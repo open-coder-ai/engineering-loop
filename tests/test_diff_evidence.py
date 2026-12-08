@@ -1,0 +1,509 @@
+"""Tests for diff_evidence.py: five detectors, each with a hit fixture and non-hit fixtures that look like it."""
+import os
+import sys
+import threading
+import time
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, RepoCase, can_symlink, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import diff_evidence
+
+
+
+class Evidence(RepoCase):
+    """Build two commits in a temporary repository and read what the detectors list between them."""
+
+    def pair(self, before, after, folder=""):
+        """Commit the files of `before`, then those of `after` (None deletes), and return the listed items.
+
+        A test that tries several fixtures gives each its own `folder`, so one fixture's files never touch another's.
+        """
+        for name, text in before.items():
+            write(self.repo, os.path.join(folder, name), text)
+        base = self.commit("before")
+        for name, text in after.items():
+            if text is None:
+                os.remove(os.path.join(self.repo, folder, name))
+            else:
+                write(self.repo, os.path.join(folder, name), text)
+        head = self.commit("after")
+        return diff_evidence.analyse(self.repo, base, head)
+
+    def listed(self, before, after, detector, folder=""):
+        """Return the items of one detector."""
+        items, _ = self.pair(before, after, folder)
+        return [item for item in items if item[2] == detector]
+
+    def assert_hits(self, before, after, detector, count=1, folder=""):
+        """The fixture lists `count` items from the detector."""
+        found = self.listed(before, after, detector, folder)
+        self.assertEqual(len(found), count, found)
+        return found
+
+    def assert_no_hits(self, before, after, detector, folder=""):
+        """The look-alike fixture lists nothing from the detector."""
+        self.assertEqual(self.listed(before, after, detector, folder), [])
+
+
+class NewKnob(Evidence):
+    """Detector 1: an added option, environment read or defaulted parameter on an existing function."""
+
+    BASE = "import argparse\n\n\ndef run(a):\n    return a\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n" \
+           "    parser.add_argument('--old')\n    return parser\n"
+
+    def test_an_added_option_is_listed(self):
+        after = self.BASE.replace("return parser", "parser.add_argument('--fast')\n    return parser")
+        found = self.assert_hits({"tool.py": self.BASE}, {"tool.py": after}, "new-knob")
+        self.assertIn("--fast", found[0][3])
+
+    def test_an_added_environment_read_is_listed_in_each_form(self):
+        for number, read in enumerate(("os.environ['MODE']", "os.getenv('MODE')", "os.environ.get('MODE')")):
+            after = "import os\n" + self.BASE.replace("return a", f"return {read}")
+            self.assert_hits({"tool.py": self.BASE}, {"tool.py": after}, "new-knob", folder=f"f{number}")
+
+    def test_a_defaulted_parameter_added_to_an_existing_function_is_listed(self):
+        after = self.BASE.replace("def run(a):", "def run(a, strict=False):")
+        found = self.assert_hits({"tool.py": self.BASE}, {"tool.py": after}, "new-knob")
+        self.assertIn("strict", found[0][3])
+
+    def test_a_parameter_on_a_new_function_is_not_listed(self):
+        after = self.BASE + "\n\ndef fresh(a, strict=False):\n    return a, strict\n"
+        self.assert_no_hits({"tool.py": self.BASE}, {"tool.py": after}, "new-knob")
+
+    def test_a_parameter_without_a_default_and_a_write_to_the_environment_are_not_listed(self):
+        after = "import os\n" + self.BASE.replace("def run(a):", "def run(a, b):").replace(
+            "return a", "os.environ['MODE'] = '1'\n    return a")
+        self.assert_no_hits({"tool.py": self.BASE}, {"tool.py": after}, "new-knob")
+
+    def test_an_option_or_a_read_in_a_new_file_or_a_new_function_is_not_listed(self):
+        script = "import argparse\nimport os\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n" \
+                 "    parser.add_argument('--new')\n    return os.getenv('X')\n"
+        self.assert_no_hits({"keep.py": "x = 1\n"}, {"script.py": script}, "new-knob", folder="new_file")
+        after = self.BASE + "\n\n" + script.split("\n\n\n", 1)[1].replace("main", "fresh")
+        self.assert_no_hits({"tool.py": self.BASE}, {"tool.py": "import os\n" + after}, "new-knob", folder="new_function")
+
+    def test_an_environment_read_in_a_test_file_is_not_listed(self):
+        before = {"tests/test_tool.py": "def test_a():\n    pass\n"}
+        after = {"tests/test_tool.py": "import os\n\n\ndef test_a():\n    assert os.getenv('HOME') != 'x'\n"}
+        self.assert_no_hits(before, after, "new-knob")
+
+
+class DeadOnArrival(Evidence):
+    """Detector 2: an added name that no tracked Python file uses."""
+
+    BASE = "def old():\n    return 1\n"
+
+    def test_an_unused_function_class_and_constant_are_each_listed(self):
+        after = self.BASE + "\n\ndef spare():\n    return 2\n\n\nclass Spare:\n    pass\n\n\nSPARE = 3\n"
+        found = self.assert_hits({"lib.py": self.BASE}, {"lib.py": after}, "dead-on-arrival", 3)
+        self.assertEqual(sorted(item[3].split("`")[1] for item in found), ["SPARE", "Spare", "spare"])
+
+    def test_a_name_used_only_by_itself_or_only_in_its_docstring_is_listed(self):
+        after = self.BASE + '\n\ndef again(n):\n    return again(n - 1)\n\n\ndef doc():\n    """doc is described here."""\n'
+        found = self.assert_hits({"lib.py": self.BASE}, {"lib.py": after}, "dead-on-arrival", 2)
+        self.assertEqual(sorted(item[3].split("`")[1] for item in found), ["again", "doc"])
+
+    def test_a_name_used_in_a_test_is_not_listed(self):
+        before = {"lib.py": self.BASE, "tests/test_lib.py": "def test_a():\n    assert True\n"}
+        after = {"lib.py": self.BASE + "\n\ndef spare():\n    return 2\n",
+                 "tests/test_lib.py": "from lib import spare\n\n\ndef test_a():\n    assert spare() == 2\n"}
+        self.assert_no_hits(before, after, "dead-on-arrival")
+
+    def test_a_name_in_all_is_not_listed(self):
+        before = {"lib.py": "__all__ = []\n" + self.BASE}
+        after = {"lib.py": "__all__ = ['spare']\n" + self.BASE + "\n\ndef spare():\n    return 2\n"}
+        self.assert_no_hits(before, after, "dead-on-arrival")
+
+    def test_a_name_used_by_another_function_or_another_module_is_not_listed(self):
+        before = {"lib.py": self.BASE, "other.py": "x = 1\n"}
+        after = {"lib.py": self.BASE + "\n\ndef spare():\n    return 2\n\n\ndef caller():\n    return spare()\n",
+                 "other.py": "import lib\n\nlib.caller()\n"}
+        self.assert_no_hits(before, after, "dead-on-arrival")
+
+    def test_a_name_imported_by_another_module_is_not_listed(self):
+        before = {"lib.py": self.BASE, "other.py": "x = 1\n"}
+        after = {"lib.py": self.BASE + "\n\ndef spare():\n    return 2\n", "other.py": "from lib import spare\n"}
+        self.assert_no_hits(before, after, "dead-on-arrival")
+
+    def test_main_dunders_test_functions_decorated_names_and_entry_points_are_not_listed(self):
+        added = ("\n\ndef main():\n    pass\n\n\ndef __enter__():\n    pass\n\n\ndef test_x():\n    pass\n\n\n"
+                 "@staticmethod\ndef decorated():\n    pass\n\n\ndef entry():\n    pass\n")
+        before = {"lib.py": self.BASE, "pyproject.toml": "[project.scripts]\n"}
+        after = {"lib.py": self.BASE + added, "pyproject.toml": "[project.scripts]\ntool = 'lib:entry'\n"}
+        self.assert_no_hits(before, after, "dead-on-arrival")
+
+    def test_a_name_that_already_existed_is_not_listed(self):
+        after = self.BASE.replace("return 1", "return 2")
+        self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": after}, "dead-on-arrival")
+
+
+class PassThroughWrapper(Evidence):
+    """Detector 3: a function whose whole body is one call passing its own parameters unchanged."""
+
+    BASE = "def other(a, b):\n    return a + b\n"
+
+    def after(self, wrapper):
+        """Return the module text with the wrapper added."""
+        return self.BASE + "\n\n" + wrapper
+
+    def test_a_plain_wrapper_is_listed_with_or_without_a_docstring(self):
+        for number, wrapper in enumerate((
+                "def thin(a, b):\n    return other(a, b)\n",
+                'def thin(a, b):\n    """Thin."""\n    return other(a, b)\n',
+                "def thin(a, b, *rest, flag, **more):\n    return other(a, b, *rest, flag=flag, **more)\n")):
+            self.assert_hits({"lib.py": self.BASE}, {"lib.py": self.after(wrapper)}, "pass-through-wrapper",
+                             folder=f"f{number}")
+
+    def test_a_method_that_only_calls_super_is_listed(self):
+        wrapper = "class A(B):\n    def run(self, a):\n        return super().run(a)\n"
+        self.assert_hits({"lib.py": self.BASE}, {"lib.py": self.after(wrapper)}, "pass-through-wrapper")
+
+    def test_a_wrapper_that_adds_an_argument_is_not_listed(self):
+        self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": self.after("def f(a, b):\n    return other(a, b, 1)\n")},
+                            "pass-through-wrapper")
+
+    def test_a_wrapper_with_try_except_or_validation_is_not_listed(self):
+        for number, wrapper in enumerate((
+                "def f(a, b):\n    try:\n        return other(a, b)\n    except ValueError:\n        return 0\n",
+                "def f(a, b):\n    if a < 0:\n        raise ValueError(a)\n    return other(a, b)\n",
+                "def f(a, b):\n    log(a)\n    return other(a, b)\n")):
+            self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": self.after(wrapper)}, "pass-through-wrapper",
+                                folder=f"f{number}")
+
+    def test_a_wrapper_that_renames_reorders_changes_or_defaults_an_argument_is_not_listed(self):
+        for number, wrapper in enumerate((
+                "def f(a, b):\n    return other(b, a)\n", "def f(a, b):\n    return other(a + 1, b)\n",
+                "def f(a, b=2):\n    return other(a, b)\n", "def f(a, b):\n    return other(x=a, y=b)\n",
+                "def f(a, b):\n    return other(a)\n", "def f(a, b):\n    return other(*a, b)\n")):
+            self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": self.after(wrapper)}, "pass-through-wrapper",
+                                folder=f"f{number}")
+
+    def test_a_decorated_function_and_a_function_the_diff_did_not_touch_are_not_listed(self):
+        before = {"lib.py": self.BASE + "\n\ndef old(a, b):\n    return other(a, b)\n"}
+        after = {"lib.py": before["lib.py"] + "\n\n@cache\ndef f(a, b):\n    return other(a, b)\n"}
+        self.assert_no_hits(before, after, "pass-through-wrapper")
+
+
+class RemovedGuard(Evidence):
+    """Detector 4: a deleted raise, assert, except or if-raise/return line that is not added back in the file."""
+
+    BASE = ("def check(x, table):\n    # raise if x is bad\n    if x is None:\n        raise ValueError('x')\n"
+            "    assert x > 0, 'positive'\n    try:\n        return table[x]\n    except KeyError:\n        return 0\n"
+            "\n\ndef early(x):\n    if not x:\n        return None\n    return x\n")
+
+    def test_each_deleted_guard_shape_is_listed(self):
+        for number, (old, new) in enumerate((
+                ("    if x is None:\n        raise ValueError('x')\n", ""),
+                ("    assert x > 0, 'positive'\n", ""),
+                ("    except KeyError:\n        return 0\n", "    except OSError:\n        return 0\n"),
+                ("    if not x:\n        return None\n", ""),
+                ("        raise ValueError('x')\n", "        pass\n"))):
+            found = self.listed({"lib.py": self.BASE}, {"lib.py": self.BASE.replace(old, new)}, "removed-guard",
+                                f"f{number}")
+            self.assertEqual(len(found), 1, (old, found))
+
+    def test_a_guard_moved_inside_the_same_file_is_not_listed(self):
+        moved = self.BASE.replace("    if x is None:\n        raise ValueError('x')\n", "")
+        moved += "\n\ndef other(x):\n    if x is None:\n        raise ValueError('x')\n    return x\n"
+        self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": moved}, "removed-guard")
+
+    def test_a_deleted_comment_about_a_guard_is_not_listed(self):
+        self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": self.BASE.replace("    # raise if x is bad\n", "")},
+                            "removed-guard")
+
+    def test_a_guard_with_only_its_message_changed_is_not_listed(self):
+        self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": self.BASE.replace("ValueError('x')", "ValueError('y')")},
+                            "removed-guard")
+
+    def test_a_guard_deleted_with_its_function_is_not_listed_and_is_counted(self):
+        after = self.BASE.split("\n\ndef early")[0] + "\n"
+        items, notes = self.pair({"lib.py": self.BASE}, {"lib.py": after})
+        self.assertEqual([item for item in items if item[2] == "removed-guard"], [])
+        self.assertTrue(any("deleted together with the function" in note for note in notes), notes)
+
+    def test_a_guard_deleted_in_another_file_is_listed_even_when_this_file_has_one_like_it(self):
+        before = {"a.py": self.BASE, "b.py": self.BASE}
+        found = self.listed(before, {"a.py": self.BASE.replace("    assert x > 0, 'positive'\n", "")},
+                            "removed-guard")
+        self.assertEqual(len(found), 1)
+
+
+class TestRecomputesExpected(Evidence):
+    """Detector 5: a test whose expected value comes from the same call or from a copy of the code under test."""
+
+    PROD = "def f(x):\n    return x * 2\n\n\ndef g(a, b):\n    return a + b\n"
+    TEST_HEAD = "import unittest\n\nfrom lib import f, g\n\n\nclass T(unittest.TestCase):\n"
+
+    def module_text(self, body):
+        """Return the test module text with one test method holding the body."""
+        return self.TEST_HEAD + "".join(f"    {line}\n" if line else "\n" for line in body.split("\n"))
+
+    def run_one(self, body, name="test_a"):
+        """Return the detector's items for a test method with this body, each in a folder of its own."""
+        self.count = getattr(self, "count", 0) + 1
+        text = self.module_text(f"def {name}(self):\n    " + body.replace("\n", "\n    "))
+        return self.listed({"lib.py": self.PROD, "tests/test_lib.py": self.TEST_HEAD + "    def test_old(self):\n"
+                            "        pass\n"}, {"tests/test_lib.py": text}, "test-recomputes-expected",
+                           f"f{self.count}")
+
+    def test_the_hit_shapes_are_listed(self):
+        for body in ("assert f(3) == f(3)", "expected = f(3)\nassert f(3) == expected",
+                     "self.assertEqual(g(1, 2), g(1, 2))", "expected = g(1, 2)\nself.assertEqual(expected, g(1, 2))"):
+            found = self.run_one(body)
+            self.assertEqual(len(found), 1, (body, found))
+
+    def test_a_helper_in_the_test_file_that_copies_the_changed_function_is_listed(self):
+        before = {"lib.py": "def f(x):\n    return x\n", "tests/test_lib.py": self.TEST_HEAD + "    pass\n"}
+        text = ("import unittest\n\nfrom lib import f\n\n\ndef reference(y):\n    return y * 2\n\n\n"
+                "class T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(f(3), reference(3))\n")
+        after = {"lib.py": self.PROD, "tests/test_lib.py": text}
+        found = self.assert_hits(before, after, "test-recomputes-expected")
+        self.assertIn("copies", found[0][3])
+
+    def test_a_comparison_with_a_literal_or_a_different_function_is_not_listed(self):
+        for body in ("assert f(3) == 6", "self.assertEqual(g(1, 2), 3)", "assert f(3) == g(3, 3)",
+                     "assert f(3) == reference(3)"):
+            self.assertEqual(self.run_one(body), [], body)
+
+    def test_a_reference_implementation_that_is_not_a_copy_is_not_listed(self):
+        before = {"lib.py": "def f(x):\n    return x\n", "tests/test_lib.py": self.TEST_HEAD + "    pass\n"}
+        text = ("import unittest\n\nfrom lib import f\n\n\ndef slow_reference(y):\n    return sum([y, y])\n\n\n"
+                "class T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(f(3), slow_reference(3))\n")
+        self.assert_no_hits(before, {"lib.py": self.PROD, "tests/test_lib.py": text}, "test-recomputes-expected")
+
+    def test_idempotence_and_round_trip_tests_are_not_listed(self):
+        for body in ("assert f(f(3)) == f(3)", "assert decode(encode(3)) == 3", "assert decode(encode(x)) == x"):
+            self.assertEqual(self.run_one(body), [], body)
+
+    def test_a_test_that_says_it_checks_determinism_is_not_listed(self):
+        for name in ("test_f_is_deterministic", "test_output_stable", "test_same_result_twice"):
+            self.assertEqual(self.run_one("assert f(3) == f(3)", name), [], name)
+
+    def test_a_property_test_through_a_library_is_not_listed(self):
+        text = self.TEST_HEAD.replace("import unittest\n", "import unittest\n\nfrom hypothesis import given\n")
+        text += "    @given(ints())\n    def test_a(self, x):\n        assert f(x) == f(x)\n"
+        before = {"lib.py": self.PROD, "tests/test_lib.py": "x = 1\n"}
+        self.assert_no_hits(before, {"tests/test_lib.py": text}, "test-recomputes-expected")
+
+    def test_a_value_read_before_a_change_and_compared_after_it_is_not_listed(self):
+        """A snapshot (read, change something, read again, compare) is not a recomputed expectation."""
+        for number, body in enumerate((
+                "before = f(3)\nself.run_it()\nassert f(3) == before",
+                ("with open('a') as handle:\n    before = handle.read()\nself.run_it()\n"
+                 "with open('a') as handle:\n    self.assertEqual(handle.read(), before)"))):
+            self.count = 100 + number
+            self.assertEqual(self.run_one(body), [], body)
+
+    def test_a_test_the_diff_did_not_touch_is_not_listed(self):
+        before = {"lib.py": self.PROD, "tests/test_lib.py": self.module_text("def test_old(self):\n    assert f(3) == f(3)")}
+        after = {"tests/test_lib.py": before["tests/test_lib.py"] + "\n    def test_new(self):\n        assert f(3) == 6\n"}
+        self.assert_no_hits(before, after, "test-recomputes-expected")
+
+
+class NotChecked(Evidence):
+    """What the script cannot read is named, never reported as none found."""
+
+    def test_an_unparseable_file_is_named_and_not_skipped_silently(self):
+        items, notes = self.pair({"lib.py": "x = 1\n"}, {"lib.py": "def broken(:\n"})
+        self.assertEqual(items, [])
+        self.assertIn("lib.py: unparseable", notes)
+
+    def test_non_python_files_are_counted_as_not_read(self):
+        _, notes = self.pair({"a.js": "1\n"}, {"a.js": "2\n", "b.go": "package b\n"})
+        self.assertIn("2 changed file(s) that are not Python were not read", notes)
+
+    def test_a_deleted_python_file_is_counted_as_not_read(self):
+        _, notes = self.pair({"lib.py": "def f():\n    raise ValueError\n"}, {"lib.py": None})
+        self.assertIn("1 deleted Python file(s) were not read", notes)
+
+    def test_a_symlink_as_a_changed_file_is_not_followed(self):
+        if not can_symlink():
+            self.skipTest("no symlinks here")
+        target = os.path.join(self.repo, "real.py")
+        write(self.repo, "real.py", "x = 1\n")
+        base = self.commit("real")
+        os.remove(target)
+        os.symlink(os.path.join(os.path.dirname(self.repo), "outside.py"), target)
+        head = self.commit("link")
+        items, notes = diff_evidence.analyse(self.repo, base, head)
+        self.assertEqual(items, [])
+        self.assertIn("real.py: not a regular file", notes)
+
+    def test_a_fifo_in_the_working_tree_does_not_hang_the_run(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no fifo here")
+        write(self.repo, "lib.py", "x = 1\n")
+        base = self.commit("one")
+        write(self.repo, "lib.py", "x = 1\n\n\ndef spare():\n    return 2\n")
+        head = self.commit("two")
+        os.mkfifo(os.path.join(self.repo, "pipe.py"))
+        done = []
+        worker = threading.Thread(target=lambda: done.append(diff_evidence.analyse(self.repo, base, head)),
+                                  daemon=True)
+        worker.start()
+        worker.join(60)
+        self.assertFalse(worker.is_alive(), "the run hung on a fifo")
+        self.assertEqual(len(done[0][0]), 1)
+
+    def test_a_revision_that_names_no_commit_is_reported_not_raised(self):
+        items, notes = diff_evidence.analyse(self.repo, "no-such", "HEAD")
+        self.assertEqual(items, [])
+        self.assertTrue(notes[0].startswith("nothing:"), notes)
+
+
+class Hostile(Evidence):
+    """A repository's own config and attributes run no program."""
+
+    def test_a_hostile_git_config_runs_nothing(self):
+        marker = os.path.join(self.repo, "ran-marker")
+        command = f"touch {marker}"
+        write(self.repo, ".gitattributes", "*.py diff=evil filter=evil\n")
+        before = {"lib.py": "def old():\n    return 1\n"}
+        for name, text in before.items():
+            write(self.repo, name, text)
+        base = self.commit("one")
+        write(self.repo, "lib.py", before["lib.py"] + "\n\ndef spare():\n    return 2\n")
+        head = self.commit("two")
+        config = os.path.join(self.repo, ".git", "config")
+        with open(config, "a", encoding="utf-8") as handle:
+            handle.write(f'[core]\n\tfsmonitor = {command}\n[filter "evil"]\n\tclean = {command}\n\tsmudge = {command}\n'
+                         f'[credential]\n\thelper = !{command}\n[diff "evil"]\n\ttextconv = {command}\n'
+                         f'[diff]\n\texternal = {command}\n')
+        self.git("status", "--short")  # proves the config would run a program on an ordinary read
+        self.assertTrue(os.path.exists(marker), "the hostile config does not fire here, so the test proves nothing")
+        os.remove(marker)
+        items, _ = diff_evidence.analyse(self.repo, base, head)
+        self.assertFalse(os.path.exists(marker), "a program named in .git/config ran")
+        self.assertEqual([item[2] for item in items], ["dead-on-arrival"])
+
+
+class Bounds(Evidence):
+    """The size cap and the time box."""
+
+    def functions_text(self, count, start=0):
+        """Return module text of `count` unused functions of five lines each."""
+        return "".join(f"def spare_{start + n}(a):\n    if a:\n        return a\n    return {n}\n\n\n"
+                       for n in range(count))
+
+    def many(self, files, per_file):
+        """Add `files` modules of `per_file` functions each (6 lines apiece); return (base, head)."""
+        self.git("commit", "-q", "--allow-empty", "-m", "empty")
+        base = self.git("rev-parse", "HEAD")
+        for number in range(files):
+            write(self.repo, f"pkg/m{number}.py", self.functions_text(per_file, number * per_file))
+        return base, self.commit("many")
+
+    def test_a_file_over_one_mebibyte_is_named_not_read(self):
+        write(self.repo, "big.py", "x = 1\n")
+        base = self.commit("small")
+        write(self.repo, "big.py", "# " + "x" * diff_evidence.MAX_FILE_BYTES + "\n\n\ndef spare():\n    return 1\n")
+        head = self.commit("big")
+        items, notes = diff_evidence.analyse(self.repo, base, head)
+        self.assertEqual(items, [])
+        self.assertIn("big.py: over 1 MiB", notes)
+
+    def test_a_file_just_under_one_mebibyte_is_read(self):
+        write(self.repo, "big.py", "x = 1\n")
+        base = self.commit("small")
+        tail = "\n\ndef spare():\n    return 1\n"
+        write(self.repo, "big.py", "#" + "x" * (diff_evidence.MAX_FILE_BYTES - len(tail) - 2) + "\n" + tail)
+        head = self.commit("big")
+        items, notes = diff_evidence.analyse(self.repo, base, head)
+        self.assertEqual([item[2] for item in items], ["dead-on-arrival"], notes)
+
+    def test_a_diff_of_ten_thousand_lines_finishes_inside_its_time_box_and_lists_every_name(self):
+        base, head = self.many(files=20, per_file=84)  # 20 x 84 x 6 lines = 10,080 added lines
+        items, notes = diff_evidence.analyse(self.repo, base, head)
+        self.assertFalse([note for note in notes if "time limit" in note], notes)
+        self.assertEqual(len(items), 20 * 84)
+
+    def test_time_grows_with_the_diff_not_faster_than_the_diff(self):
+        """4x the lines costs under 8x the CPU time (a growth bound, never a wall-clock assertion)."""
+        small = self.measure(5)
+        large = self.measure(20)
+        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+
+    def measure(self, files):
+        """Return the least CPU seconds of three analyses of a diff of `files` modules, 84 functions each."""
+        base, head = self.many(files, 84)
+        best = None
+        for _ in range(3):
+            start = time.process_time()
+            diff_evidence.analyse(self.repo, base, head)
+            best = min(best or 1e9, time.process_time() - start)
+        self.git("reset", "-q", "--hard", base)
+        return best
+
+    def test_when_the_time_is_up_the_rest_is_named_as_not_checked(self):
+        write(self.repo, "lib.py", "x = 1\n")
+        base = self.commit("one")
+        write(self.repo, "lib.py", "x = 1\n\n\ndef spare():\n    return 2\n")
+        head = self.commit("two")
+        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.0):
+            items, notes = diff_evidence.analyse(self.repo, base, head)
+        self.assertEqual(items, [])
+        self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
+
+
+class Command(Evidence):
+    """The command line: it writes the report and exits 0 whatever it finds."""
+
+    def two_commits(self):
+        """Return (base, head) of a change that lists one item."""
+        write(self.repo, "lib.py", "x = 1\n")
+        base = self.commit("one")
+        write(self.repo, "lib.py", "x = 1\n\n\ndef spare():\n    return 2\n")
+        return base, self.commit("two")
+
+    def test_a_listed_item_prints_numbered_with_file_line_detector_and_tier_and_exits_0(self):
+        base, head = self.two_commits()
+        code, out, _ = run_script("diff_evidence.py", base, head, "--repo", self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("1. lib.py:4 [dead-on-arrival, tier B]", out)
+        self.assertIn("## Not checked", out)
+
+    def test_out_names_a_file_or_a_folder(self):
+        base, head = self.two_commits()
+        folder = os.path.join(self.repo, "out")
+        os.makedirs(folder)
+        for target, result in ((os.path.join(folder, "r.md"), "r.md"), (folder, "yagni-evidence.md")):
+            code, out, _ = run_script("diff_evidence.py", base, head, "--repo", self.repo, "--out", target)
+            self.assertEqual((code, out), (0, ""))
+            with open(os.path.join(folder, result), encoding="utf-8") as handle:
+                self.assertIn("dead-on-arrival", handle.read())
+
+    def test_a_report_path_that_is_a_symlink_is_not_written_through(self):
+        if not can_symlink():
+            self.skipTest("no symlinks here")
+        base, head = self.two_commits()
+        victim = write(self.repo, "victim.txt", "keep\n")
+        link = os.path.join(self.repo, "report.md")
+        os.symlink(victim, link)
+        code, out, err = run_script("diff_evidence.py", base, head, "--repo", self.repo, "--out", link)
+        self.assertEqual(code, 0)
+        self.assertIn("not written", err)
+        self.assertIn("dead-on-arrival", out)
+        with open(victim, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "keep\n")
+
+    def test_a_missing_revision_exits_0_and_says_nothing_was_checked(self):
+        code, out, _ = run_script("diff_evidence.py", "no-such", "HEAD", "--repo", self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("nothing:", out)
+
+    def test_a_clean_diff_says_how_many_it_listed_not_that_none_were_found(self):
+        write(self.repo, "lib.py", "x = 1\n")
+        base = self.commit("one")
+        write(self.repo, "lib.py", "x = 2\n")
+        head = self.commit("two")
+        code, out, _ = run_script("diff_evidence.py", base, head, "--repo", self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("0 items listed by the shapes below.", out)
+        self.assertNotIn("none found", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
