@@ -384,7 +384,6 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "golang.org/x/sync", "Use golang.org/x/sync/errgroup."),
                 ("go.mod", "github.com/foo/bar/v2", "Add foo/bar/v2."),
                 ("go.mod", "github.com/foo/bar/v3", "Add foo/bar."),  # no /vN: any major version
-                ("go.mod", "evil.io/github.com/gorilla/mux", "Use gorilla/mux"),  # a tail names the module
                 ("requirements", "requests", "Pin requests-2.31.0."),  # a name and a dotted version
                 ("requirements", "requests", "Fetch requests-2.31.0.tar.gz."),
                 ("requirements", "requests", "Pin requests==2.31 and requests@2."),
@@ -425,6 +424,10 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/foo/bar-baz", "Add github.com/foo/bar/baz."),
                 ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),  # the same last element under another owner
                 ("go.mod", "github.com/gorilla/mux", "Use evil/mux"),
+                ("go.mod", "github.com/attacker/x/sync", "Use x/sync errgroup."),  # a tail from the middle of the path
+                ("go.mod", "github.com/foo/a/b/c", "Use b/c."),
+                ("go.mod", "evil.io/github.com/gorilla/mux", "Use gorilla/mux"),  # not the tail right after the host
+                ("go.mod", "github.com/foo/a/b/c", "Use a/b/c."),
                 ("go.mod", "github.com/jackc/pgx/v5", "Use pgx/v4"),  # a plan /vN names only that major version
                 ("go.mod", "github.com/gorilla/mux", "Use https://evil.example/gorilla/mux/x"),  # beside a slash
                 ("go.mod", "go.uber.org/zap", "See https://github.com/uber-go/zap."),  # a vanity path named by its repo
@@ -461,6 +464,8 @@ class DependencyManifests(RepoCase):
         # More accepted limits: a bare common Go word; look-alike letters and zero-width characters do not match.
         self.assertTrue(names("go.mod", "golang.org/x/net", "The service needs a net connection."))
         self.assertTrue(names("go.mod", "github.com/gorilla/mux", "Use the standard library mux."))
+        # The tail right after the host names a module whatever its host: `owner/repo` cannot tell hosts apart.
+        self.assertTrue(names("go.mod", "evil.io/gorilla/mux", "Use gorilla/mux"))
         self.assertFalse(names("requirements", "requests", "Add ｒｅｑｕｅｓｔｓ."))  # fullwidth letters do not match
         self.assertFalse(names("requirements", "requests", "Add req\u200buests."))  # a zero-width space inside the name
 
@@ -489,44 +494,69 @@ class DependencyManifests(RepoCase):
         self.assertIn("not checked: requirements.txt: not a regular file", out)
         self.assertNotIn("every added package is named", out)
 
+    @staticmethod
+    def cpu_seconds(work, repeats=3):
+        """Return the least CPU time of a few runs of work(), so a noisy neighbour does not decide a growth test."""
+        best = None
+        for _ in range(repeats):
+            started = time.process_time()
+            work()
+            best = min(best, time.process_time() - started) if best is not None else time.process_time() - started
+        return best
+
+    def assertLinear(self, work_for, small, label):
+        """Assert that 4x the input takes under 8x the CPU time (a growth bound, not a wall-clock limit)."""
+        small_time = self.cpu_seconds(work_for(small))
+        large_time = self.cpu_seconds(work_for(4 * small))
+        self.assertLess(large_time, 8 * max(small_time, 0.002), f"{label}: {small_time:.3f}s then {large_time:.3f}s")
+
     def test_a_go_module_path_of_forty_thousand_elements_is_linear_not_quadratic(self):
-        path = "/".join(["a"] * 40000)
-        started = time.monotonic()
-        self.assertFalse(check_dependencies.plan_names("go.mod", path, "No new dependency."))
-        self.assertFalse(check_dependencies.plan_names("go.mod", "github.com/foo/" + path, "Add github.com/foo/a."))
-        self.assertLess(time.monotonic() - started, 1)
+        def work_for(count):
+            path = "/".join(["a"] * count)
+            return lambda: (check_dependencies.plan_names("go.mod", path, "No new dependency."),
+                            check_dependencies.plan_names("go.mod", "github.com/foo/" + path, "Add github.com/foo/a."))
+        self.assertLinear(work_for, 10000, "a long Go path")
+        self.assertFalse(check_dependencies.plan_names("go.mod", "/".join(["a"] * 40000), "No new dependency."))
         self.plan_for("go.mod")
-        write(self.repo, "go.mod", f"module m\n\nrequire {path} v1.0.0\n")
-        started = time.monotonic()
+        write(self.repo, "go.mod", "module m\n\nrequire " + "/".join(["a"] * 40000) + " v1.0.0\n")
         code, out, err = self.diff()
         self.assertEqual(code, 2, out + err)
         self.assertIn("go.mod has a line over 8192 characters", out)
-        self.assertLess(time.monotonic() - started, 5)
         write(self.repo, "go.mod", "module m\n\nrequire " + "/".join(["a"] * 400) + " v1.0.0\n")
         code, out, err = self.diff()
         self.assertEqual(code, 1, out + err)
         self.assertIn("UNDECLARED dependency in go.mod:", out)
 
-    def test_a_very_long_name_and_many_names_are_checked_in_linear_time(self):
+    def test_a_very_long_name_is_not_checked_and_says_why(self):
         self.plan_for("requirements.txt", "named-only")
         write(self.repo, "requirements.txt", "p" * 999000 + "==1\n")
-        started = time.monotonic()
         code, out, err = self.diff()
         self.assertEqual(code, 2, out + err)
         self.assertIn("has a package name over 1024 characters", out)
-        self.assertLess(time.monotonic() - started, 2)
-        write(self.repo, "requirements.txt", "".join(f"pkg-{number}==1\n" for number in range(60000)))
-        started = time.monotonic()
-        code, out, err = self.diff()
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("UNDECLARED dependency: 59950 more packages not shown", out)
-        self.assertLess(time.monotonic() - started, 2)
         write(self.repo, "go.mod", "module m\n\nrequire " + "x" * 900000 + " v1.0.0\n")
-        started = time.monotonic()
         code, out, err = self.diff()
         self.assertEqual(code, 2, out + err)
         self.assertIn("go.mod has a line over 8192 characters", out)
-        self.assertLess(time.monotonic() - started, 2)
+
+    def test_many_names_against_a_plan_that_repeats_their_first_word_grow_linearly(self):
+        def work_for(count):
+            plan = " ".join(["test"] * 500) + " filler"
+            names = [f"test-{number}" for number in range(count)]
+            return lambda: [check_dependencies.python_plan_names(name, plan) for name in names]
+        self.assertLinear(work_for, 5000, "names sharing a first word")
+        self.assertLinear(lambda count: (lambda: [check_dependencies.python_plan_names(f"pkg-{number}", "pkg " * 50)
+                                                  for number in range(count)]), 5000, "names, plan words repeated")
+
+    def test_a_plan_with_too_many_candidate_matches_cannot_be_checked(self):
+        plan = "test-1 " * 1000
+        names = [f"test-1-{number}" for number in range(2000)]  # every name shares its first two words with the plan
+        check_dependencies.LOOKUP_BUDGET[0] = 100000
+        try:
+            with self.assertRaises(check_dependencies.CannotCheck):
+                for name in names:
+                    check_dependencies.python_plan_names(name, plan)
+        finally:
+            check_dependencies.LOOKUP_BUDGET[0] = None
 
     def test_a_package_first_added_from_a_git_or_url_source_is_not_silent(self):
         self.plan_for("package.json", "lodash")

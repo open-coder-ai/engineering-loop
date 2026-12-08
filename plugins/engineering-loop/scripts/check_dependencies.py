@@ -653,7 +653,8 @@ VERSION_AFTER = re.compile(r"/v\d+(?![^\W_])")
 DOTTED_VERSION = re.compile(r"\d+(?:\.\d+)+(?![^\W_])")
 MAX_NAME_CHARS = 1024
 MAX_LINE_CHARS = 8192
-MAX_SUFFIX_ELEMENTS = 5
+MAX_LOOKUP_WORK = 1_000_000  # candidate matches tried over one check; past it the check cannot finish in time
+LOOKUP_BUDGET = [None]  # set by check_manifests; None means no limit (a direct call)
 
 
 ALNUM_RUN = re.compile(r"[^\W_]+")
@@ -661,12 +662,16 @@ ALNUM_RUN = re.compile(r"[^\W_]+")
 
 @lru_cache(maxsize=8)
 def plan_index(text):
-    """Return the plan text lower-cased and the start offsets of its letter-and-digit runs, by run."""
+    """Return the lower-cased plan, the start offsets of its letter-and-digit runs by run, and by pair of runs."""
     text = text.casefold()
-    starts = {}
+    starts, pairs, previous = {}, {}, None
     for found in ALNUM_RUN.finditer(text):
-        starts.setdefault(found.group(), []).append(found.start())
-    return text, starts
+        run = found.group()
+        starts.setdefault(run, []).append(found.start())
+        if previous is not None:
+            pairs.setdefault((previous[0], run), []).append(previous[1])
+        previous = (run, found.start())
+    return text, starts, pairs
 
 
 def is_version(element):
@@ -709,11 +714,12 @@ def match_parts(text, begin, parts, separators):
 
 
 def go_forms(name):
-    """Return the ways a plan may name a Go module: (parts, version, shorter, bare) with parts as one literal.
+    """Return the ways a plan may name a Go module as (path text, version, is a tail, is the bare last element).
 
-    The full path (a /vN suffix ignored here, handled by the version rule); and each tail of the path after the host
-    (`owner/repo`, `x/sync`, `pgx`), at most MAX_SUFFIX_ELEMENTS long and not starting with a host-like element.
-    A tail is not accepted directly after `/` (the tail of another path); a one-element tail is not accepted beside `/`.
+    The full path (a /vN suffix is handled by the version rule); the tail that starts right after the host
+    (`owner/repo`, `x/sync`); and the last element on its own (`mux`, `pgx`). A tail is not accepted directly after
+    `/` (the tail of another path), a bare last element not beside `/`, and a tail does not start with a host-like
+    element. A tail from the middle of the path (`x/sync` of `attacker/x/sync`) names nothing.
     """
     elements = [element for element in name.rstrip("/").split("/") if element]
     version = ""
@@ -722,13 +728,10 @@ def go_forms(name):
     if not elements:
         return []
     forms = [("/".join(elements), version, False, False)]
-    for first in range(max(1, len(elements) - MAX_SUFFIX_ELEMENTS), len(elements)):
-        tail = elements[first:]
-        if len(tail) > 1 and "." in tail[0]:
-            continue
-        if len(tail) == 1 and is_version(tail[0]):
-            continue
-        forms.append(("/".join(tail), version, True, len(tail) == 1))
+    if len(elements) > 2 and "." not in elements[1]:
+        forms.append(("/".join(elements[1:]), version, True, False))
+    if len(elements) > 1 and not is_version(elements[-1]):
+        forms.append((elements[-1], version, True, True))
     return forms
 
 
@@ -764,19 +767,24 @@ def forms_for(kind, name):
         literal = [([name], "", "", False, False)] if name else []
     found = []
     for parts, separators, version, tail, bare in literal:
-        run = ALNUM_RUN.search(parts[0])
-        if run:
-            found.append((parts, separators, run.group(), run.start(), version, tail, bare))
+        runs = list(ALNUM_RUN.finditer(parts[0] + "-" + "-".join(parts[1:])))[:2]
+        if runs:
+            key = tuple(found_run.group() for found_run in runs)
+            found.append((parts, separators, key, runs[0].start(), version, tail, bare))
     return found
 
 
 def bounded_name(text, name, kind="package.json"):
     """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
-    text, starts = plan_index(text)
+    text, starts, pairs = plan_index(text)
     unscoped = kind == "package.json" and not name.startswith("@")
     go = kind == "go.mod"
-    for parts, separators, run, lead, version, tail, bare in forms_for(kind, name):
-        for start in starts.get(run, ()):
+    for parts, separators, key, lead, version, tail, bare in forms_for(kind, name):
+        for start in (pairs.get(key, ()) if len(key) == 2 else starts.get(key[0], ())):
+            if LOOKUP_BUDGET[0] is not None:
+                LOOKUP_BUDGET[0] -= 1
+                if LOOKUP_BUDGET[0] < 0:
+                    raise CannotCheck("the plan holds too many candidate matches to check the package names in time")
             begin = start - lead
             if begin < 0 or not left_ok(text, begin) or (tail and text[begin - 1:begin] == "/"):
                 continue
@@ -940,6 +948,7 @@ def check_manifests(repo, base, head, files, plan_text, task):
     if not dependency_files and not dropped and not listing_notes and not special:
         return [], [], [], []
     text = plan_text_for(plan_text, task)
+    LOOKUP_BUDGET[0] = MAX_LOOKUP_WORK
     undeclared, cannot, checked = [], [], []
     notes = (listing_notes + [f"{path}: in a build-output folder, not read" for path in dropped]
              + [f"{path}: not a regular file" for path in special])
@@ -989,7 +998,11 @@ def check_manifests(repo, base, head, files, plan_text, task):
             cannot.append((path, f"unexpected {type(error).__name__}: {error}"))
             continue
         kind = manifest_kind(path)
-        undeclared += [(path, name) for name in sorted(added) if not plan_names(kind, name, text)]
+        try:
+            undeclared += [(path, name) for name in sorted(added) if not plan_names(kind, name, text)]
+        except CannotCheck as error:
+            cannot.append((path, str(error)))
+    LOOKUP_BUDGET[0] = None
     notes = list(dict.fromkeys(notes))
     checked = [path for path in checked if not any(note.startswith(path + ": ") for note in notes)]
     return undeclared, cannot, checked, notes
