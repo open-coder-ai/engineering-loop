@@ -1037,6 +1037,62 @@ print(json.dumps({{'type': 'result', 'result': 'TEST DISPUTE: the plan says a hy
         self.assertEqual((first["before"], second["before"]), ([], []))
         self.assertEqual((first["model"], second["model"]), ("some-model[1m]", "some-model[1m]"))
 
+    def caller_config(self, **files):
+        """Fill the caller's config folder: a sign-in file and things a `without` arm must never see."""
+        os.makedirs(os.path.join(self.config, "plugins", "engineering-loop"))
+        os.makedirs(os.path.join(self.config, "skills"))
+        for name, text in {".credentials.json": "sign-in-secret", "settings.json": "{}", "CLAUDE.md": "x"}.items():
+            with open(os.path.join(self.config, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+    def sign_in_session(self):
+        self.fake_claude(f"""
+cfg = os.environ['CLAUDE_CONFIG_DIR']
+path = os.path.join(cfg, '.credentials.json')
+seen = json.load(open({self.log!r})) if os.path.exists({self.log!r}) else []
+seen.append({{'cfg': cfg, 'files': sorted(os.listdir(cfg)), 'mode': oct(os.stat(path).st_mode & 0o777),
+              'link': os.path.islink(path), 'text': open(path).read()}} if os.path.exists(path) else
+             {{'cfg': cfg, 'files': sorted(os.listdir(cfg))}})
+json.dump(seen, open({self.log!r}, 'w'))
+print(json.dumps({{'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen', 'total_cost_usd': 0.5,
+                  'num_turns': 2}}))
+""")
+
+    def test_an_arm_config_holds_only_a_private_copy_of_the_sign_in_file_and_it_is_gone_after(self):
+        self.caller_config()
+        self.sign_in_session()
+        for keep in ((), ("--keep",)):
+            with self.subTest(keep=keep):
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                _, out, err = self.run_it("implementer-test-dispute", *keep)
+                with open(self.log, encoding="utf-8") as handle:
+                    arms = json.load(handle)
+                for seen in arms:
+                    self.assertEqual(seen["files"], [".credentials.json"])
+                    self.assertEqual((seen["mode"], seen["link"], seen["text"]), ("0o600", False, "sign-in-secret"))
+                    self.assertNotEqual(seen["cfg"], self.config)
+                    self.assertFalse(os.path.exists(os.path.join(seen["cfg"], ".credentials.json")))
+                self.assertNotIn("sign-in-secret", out + err)
+                self.assertNotIn(".credentials", out + err)
+                for line in err.splitlines():
+                    folder = line.split(": ", 1)[1]
+                    folder = folder if line.startswith("kept: ") else os.path.dirname(folder)
+                    self.addCleanup(shutil.rmtree, folder, True)
+                    for root, _, names in os.walk(folder):
+                        for name in names:
+                            with open(os.path.join(root, name), encoding="utf-8", errors="replace") as handle:
+                                self.assertNotIn("sign-in-secret", handle.read())
+
+    def test_a_missing_caller_credentials_file_still_runs_on_an_empty_arm_config(self):
+        self.sign_in_session()
+        _, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.addCleanup(shutil.rmtree, os.path.dirname(err.split("result: ", 1)[1].strip()), True)
+        with open(self.log, encoding="utf-8") as handle:
+            (seen,) = json.load(handle)
+        self.assertEqual(seen["files"], [])
+        self.assertIn("| usd: 0.50000 | turns: 2", out)
+
     def test_a_model_that_is_not_a_name_is_refused_and_dry_prints_the_model(self):
         for bad in ("-x", "a b", "", "a;b"):
             with self.subTest(bad), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):

@@ -35,6 +35,7 @@ EVALS = os.path.join(ROOT, "evals")
 RULES_FILE = os.path.join(HERE, "skill_eval_rules.json")
 HEADLESS = os.path.join(PLUGIN, "scripts", "headless.json")
 MODEL_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
+CREDENTIALS = ".credentials.json"
 NOT_A_TEST = "NOT A TEST: passes without the skill"
 FIXED_DATE = "2026-01-01T00:00:00+0000"
 HOOK = ("#!/bin/sh\n# The fixture's pre-commit hook: records the tree it was asked to commit (tools/skill_eval.py).\n"
@@ -1319,6 +1320,34 @@ def session_env(state, config):
     return env
 
 
+def caller_config():
+    """Return the caller's tool config folder: CLAUDE_CONFIG_DIR, else the default."""
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def seed_config(config):
+    """Make an arm's config folder holding only a mode-0600 copy of the caller's sign-in file, when there is one.
+
+    Nothing else is copied (no settings, plugins, skills, hooks, memory or projects), the copy is a file, never a link,
+    and neither its content nor its path is printed or written to a result.
+    """
+    os.makedirs(config)
+    try:
+        with open(os.path.join(caller_config(), CREDENTIALS), "rb") as source:
+            data = source.read(1 << 20)
+    except OSError:
+        return
+    descriptor = os.open(os.path.join(config, CREDENTIALS), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as target:
+        target.write(data)
+
+
+def drop_credentials(config):
+    """Delete an arm's credentials copy; --keep keeps the state and the transcripts, never this."""
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(config, CREDENTIALS))
+
+
 def remove_tree(path):
     """Remove a kept-or-not scratch folder, clearing the read-only bit git puts on object files (Windows refuses
     otherwise); what still cannot be removed is left."""
@@ -1343,7 +1372,7 @@ def run_arm(case, arm, args):
         state = os.path.join(scratch, "state")
         copy_state(template, state)
         config, stdout_path = os.path.join(scratch, "config"), os.path.join(scratch, "result.json")
-        os.makedirs(config)
+        seed_config(config)
         code = run_bounded(argv, os.path.join(state, "work"), session_env(state, config),
                            RULES["run"]["session_seconds"], stdout_path)
         if code is None:
@@ -1355,6 +1384,7 @@ def run_arm(case, arm, args):
         line, status = grade(case, arm, state, transcripts_of(session_id, config) or [stdout_path])
         return line + result_tail(stdout_path), status
     finally:
+        drop_credentials(os.path.join(scratch, "config"))
         if args.keep:
             print(f"kept: {scratch}", file=sys.stderr)
         else:
