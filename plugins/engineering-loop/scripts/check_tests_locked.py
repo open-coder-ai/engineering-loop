@@ -180,12 +180,14 @@ def changed_since_manifest(repo, manifest):
 
 def changed_since_commit(repo, commit, head):
     """Return (locked file count, files the tests commit touched that differ at head or in the working tree)."""
-    locked = git(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root", commit)
+    locked = git(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
+                 "--end-of-options", commit)
     if not locked:
         stop(f"commit {commit} changed no files")
     revisions = [commit, head] if head else [commit]
     literal = [f":(literal){name}" for name in locked]
-    return len(locked), sorted(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", *literal))
+    changed = git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions, "--", *literal)
+    return len(locked), sorted(changed)
 
 
 def check(args):
@@ -341,7 +343,7 @@ def locked_files(data):
 
 def mode_and_blob_at(repo, revision, name):
     """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it."""
-    result = git_run(repo, ["ls-tree", "-z", revision, "--", name], flags=["--literal-pathspecs"])
+    result = git_run(repo, ["ls-tree", "-z", "--end-of-options", revision, "--", name], flags=["--literal-pathspecs"])
     fields = result.stdout.split(b"\0")[0].partition(b"\t")[0].split()
     if result.returncode != 0 or len(fields) != 3:
         return None, None
@@ -655,7 +657,7 @@ def files_to_lock(args):
     held = tracked_at(args.repo)
     if args.commit:
         touched = git(args.repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
-                      args.commit)
+                      "--end-of-options", args.commit)
         skipped = sum(1 for name in touched if is_build_output(name, tracked=held))
         modes = {name: mode_and_blob_at(args.repo, args.commit, name)[0] for name in touched
                  if not is_build_output(name, tracked=held)}
@@ -941,7 +943,8 @@ def committed_lock(folder, spec, strict=False):
 def reached(repo, head, files):
     """Say whether any (path, sha256) of a lock is the content of that path in a commit reachable from head."""
     for name, value in sorted(files.items()):
-        log = git_run(repo, ["log", f"--max-count={HISTORY_COMMITS}", "--format=%H", head or "HEAD", "--", name],
+        log = git_run(repo, ["log", f"--max-count={HISTORY_COMMITS}", "--format=%H", "--end-of-options", head or "HEAD",
+                             "--", name],
                       flags=["--literal-pathspecs"], text=True, encoding="utf-8", errors="replace")
         if any(digest_at(repo, commit, name) == value for commit in log.stdout.split()):
             return True
