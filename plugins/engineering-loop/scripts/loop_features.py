@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import uuid
 
 import loop_paths
@@ -28,6 +29,12 @@ TEMPLATE = """# Feature: {name}
 - Human checks: none
 - Size: about [n] tasks
 """
+
+
+def shown(name):
+    """Return a split or feature name as printable text: control, format and line-break characters become ?."""
+    escaped = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
+    return "".join("?" if unicodedata.category(char) in escaped else char for char in str(name))
 
 
 def suggestion(name):
@@ -255,7 +262,7 @@ def clear_untracked(paths):
         if names == sorted([loop_paths.RESERVATION, loop_paths.FEATURE_FILE]) and loop_paths.untracked_file(
                 paths["specs"], claim):
             loop_paths.rmtree(folder, ignore_errors=True)
-            notes.append(f"removed {split}/{name}: a crash left it uncommitted")
+            notes.append(f"removed {shown(split)}/{shown(name)}: a crash left it uncommitted")
     return notes
 
 
@@ -330,7 +337,7 @@ def recover(paths, strict=True):
                         notes.append(f"lost {name}: {why}; your commit was reverted")
             undo_losses()
             for _, split, name in reservations(paths):
-                notes.append(f"pushed the reservation of {split}/{name}")
+                notes.append(f"pushed the reservation of {shown(split)}/{shown(name)}")
             if reservations(paths):
                 push(paths, "the reservations", undo_losses)
         finally:
@@ -363,7 +370,7 @@ def check_name(paths, name):
     held = loop_paths.feature_dir(paths, name)
     if held:
         split = os.path.basename(os.path.dirname(held))
-        raise Failed(f"taken: {split}/{name} ({state_of(paths, split, name, held)})")
+        raise Failed(f"taken: {shown(split)}/{shown(name)} ({state_of(paths, split, name, held)})")
     features, splits = upstream_where(paths)
     if name in splits:
         raise Failed(f"{name} is the name of a split upstream; a feature and a split never share a name")
@@ -439,7 +446,8 @@ def open_split(paths, wanted):
     if len(open_ones) == 1:
         return open_ones[0], False
     if open_ones:
-        raise Failed(f"more than one split is open ({', '.join(open_ones)}); name one with --split")
+        names = ", ".join(shown(one) for one in open_ones)
+        raise Failed(f"more than one split is open ({names}); name one with --split")
     return new_release(paths), True
 
 
@@ -533,7 +541,7 @@ def list_features(args):
         print("no features")
         return 0
     header = ("feature", "split", "state", "approved", "overlaps")
-    cells = [header] + [(row["feature"], row["split"], row["state"], APPROVAL_LABELS[row["approved"]],
+    cells = [header] + [(shown(row["feature"]), shown(row["split"]), row["state"], APPROVAL_LABELS[row["approved"]],
                          ", ".join(row["overlaps"]) or "-") for row in table]
     widths = [max(len(line[column]) for line in cells) for column in range(len(header))]
     for line in cells:
@@ -550,8 +558,8 @@ def show(args):
     split = os.path.basename(os.path.dirname(folder))
     unpushed = {name for _, _, name in reservations(paths)}
     for label, value in (
-        ("feature", args.name), ("split", split), ("kind", loop_paths.split_kind(os.path.dirname(folder))),
-        ("feature folder", folder), ("branch", f"loop/{args.name}"),
+        ("feature", args.name), ("split", shown(split)), ("kind", loop_paths.split_kind(os.path.dirname(folder))),
+        ("feature folder", shown(folder)), ("branch", f"loop/{args.name}"),
         ("state", state_of(paths, split, args.name, folder, unpushed)),
         ("approval", APPROVAL_LABELS[approval_of(paths, split, folder)]),
     ):
@@ -600,14 +608,14 @@ def move_refusal(paths, name, source, dest, splits):
     for split in (source, dest):
         status = status_of(splits[split])
         if live_claim(status, name):
-            return f"it has a live run claim in {split}"
+            return f"it has a live run claim in {shown(split)}"
         state = ((status.get("items") or {}).get(name) or {}).get("state")
         if state in FINAL:
-            return f"it is {state} in {split}'s status.json and has history there"
+            return f"it is {shown(state)} in {shown(split)}'s status.json and has history there"
     if status_of(splits[dest]).get("shipped"):
-        return f"{dest} is shipped"
+        return f"{shown(dest)} is shipped"
     if loop_paths.split_kind(splits[source]) != loop_paths.split_kind(splits[dest]):
-        return f"{source} and {dest} are not the same kind of split"
+        return f"{shown(source)} and {shown(dest)} are not the same kind of split"
     if pushed_branch(paths, name):
         return f"loop/{name} is pushed, so it has begun"
     return None
@@ -627,7 +635,7 @@ def drop(args):
         split = os.path.basename(os.path.dirname(folder))
         status = status_of(os.path.dirname(folder))
         if live_claim(status, args.name):
-            raise Failed(f"{args.name} has a live run claim in {split}; stop the run first")
+            raise Failed(f"{args.name} has a live run claim in {shown(split)}; stop the run first")
         if is_dropped(folder):
             print(f"{args.name} is dropped already")
             return 0
@@ -639,7 +647,7 @@ def drop(args):
             push(paths, f"the drop of {args.name}")
     finally:
         os.remove(lock)
-    print(f"dropped: {split}/{args.name} (the folder and the name stay reserved)")
+    print(f"dropped: {shown(split)}/{args.name} (the folder and the name stay reserved)")
     return 0
 
 

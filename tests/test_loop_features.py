@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
@@ -15,6 +16,10 @@ import loop_features  # noqa: E402
 import loop_paths  # noqa: E402
 
 NAME = "demo"
+
+
+HOSTILE_FORMS = {"ESC": "\x1b[2J", "BEL": "\x07", "NEL": "\x85", "CSI": "\x9b", "ZWSP": "\u200b", "RLO": "\u202e",
+                 "LRI": "\u2066", "newline": "\nforged-row  release-9  merged  approved  -"}
 
 
 class Features(RepoCase):
@@ -505,6 +510,31 @@ class ListShow(Features):
         self.assertEqual(sorted(lines[1:]), sorted([["bug-fix-login", "release-1", "open", "no", "-"],
                                                     ["csv-export", "release-1", "open", "no", "-"],
                                                     ["dark-mode", "release-2", "open", "no", "-"]]))
+
+    def hostile_split(self, form):
+        """Write a split folder whose name holds the form, with one feature in it; return (split name, feature name)."""
+        bad, feature = "s" + HOSTILE_FORMS[form] + "x", "hostile-" + form.lower()
+        folder = os.path.join(self.project, bad)
+        write(folder, "split.md", "kind: project\n")
+        write(folder, f"{feature}/feature.md", f"# Feature: {feature}\n")
+        return bad, feature
+
+    def test_a_hostile_split_name_is_escaped_in_list_and_show(self):
+        """ESC, BEL, NEL, CSI, ZWSP, RLO, LRI and a newline in a split folder's name never reach the table raw."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                bad, feature = self.hostile_split(form)
+                for text in (self.ok("list", "--split", bad), self.ok("show", feature)):
+                    for char in [one for one in hostile if unicodedata.category(one) in ("Cc", "Cf")]:
+                        self.assertNotIn(char, text.replace("\n", ""))
+                    self.assertEqual([line for line in text.splitlines() if line.startswith("forged-row")], [])
+                self.assertEqual(len(self.ok("list", "--split", bad).splitlines()), 2)
+                self.assertEqual(json.loads(self.ok("list", "--split", bad, "--json"))[0]["split"], bad)
+
+    def test_plain_names_print_unchanged(self):
+        """A split and a feature name made of letters, digits and hyphens are printed as they are."""
+        for name in ("release-1", "csv-export", "x" * 70):
+            self.assertEqual(loop_features.shown(name), name)
 
     def test_list_takes_a_split_and_prints_json(self):
         rows = json.loads(self.ok("list", "--split", "release-2", "--json"))

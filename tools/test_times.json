@@ -4088,6 +4088,10 @@
   "test_feature_overlap.ForkPointTest.test_a_file_both_main_and_the_project_branch_changed_is_in_neither_feature": 0.874,
   "test_feature_overlap.ForkPointTest.test_random_histories_agree_with_each_features_own_commits": 4.625,
   "test_feature_overlap.OracleCase.runTest": 0.052,
-  "test_feature_overlap.UnreadableFeatureTest.test_a_hostile_split_name_is_escaped_in_the_status_line_and_the_report": 0.289
+  "test_feature_overlap.UnreadableFeatureTest.test_a_hostile_split_name_is_escaped_in_the_status_line_and_the_report": 0.289,
+  "test_feature_overlap.UnreadableFeatureTest.test_a_hostile_split_name_is_escaped_in_the_lock_file_unreadable_line": 1.05,
+  "test_feature_overlap.UnreadableFeatureTest.test_a_hostile_split_name_is_escaped_in_the_status_items_refusal": 1.0,
+  "test_loop_features.ListShow.test_a_hostile_split_name_is_escaped_in_list_and_show": 5.72,
+  "test_loop_features.ListShow.test_plain_names_print_unchanged": 1.31
  }
 }

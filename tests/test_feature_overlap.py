@@ -4,6 +4,7 @@ import io
 import json
 import os
 import random
+import shutil
 import stat
 import ssl
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import threading
 import tempfile
 import time
+import unicodedata
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -25,6 +27,10 @@ import project_verify  # noqa: E402
 
 SHA = "a" * 64
 TEST_HOME = {"ENGINEERING_LOOP_SPECS": ""}
+
+
+HOSTILE_FORMS = {"ESC": "\x1b[2J", "BEL": "\x07", "NEL": "\x85", "CSI": "\x9b", "ZWSP": "\u200b", "RLO": "\u202e",
+                 "LRI": "\u2066", "newline": "\nforged line: alpha and beta [s1] change the same files:"}
 
 
 class ModuleShapeTest(unittest.TestCase):
@@ -982,6 +988,41 @@ class UnreadableFeatureTest(OverlapCase):
         self.assertEqual(len([line for line in text.splitlines() if line.startswith("alpha and beta")]), 1)
         self.assertNotIn("\n", status["items"]["alpha"]["overlaps"][0])
         self.assertNotIn("\n", status["items"]["beta"]["overlaps"][0])
+
+    def assert_plain(self, text, form):
+        """The text holds no control or format character of the form and no line the split name forged."""
+        for char in [one for one in HOSTILE_FORMS[form] if unicodedata.category(one) in ("Cc", "Cf")]:
+            self.assertNotIn(char, text.replace("\n", ""))
+        self.assertEqual([line for line in text.splitlines() if line.startswith("forged line")], [])
+
+    def test_a_hostile_split_name_is_escaped_in_the_lock_file_unreadable_line(self):
+        """A split whose tests-lock.json is unreadable is named in the result and the report with its name escaped."""
+        self.branch("alpha", {"x.py": "x\n"})
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                folder = self.split("s" + hostile + "x", ["alpha"])
+                write(folder, "tests-lock.json", "not json\n")
+                found = feature_overlap.compute(self.paths, self.repo)
+                lines = found[feature_overlap.LOCKS_KEY]
+                self.assertEqual(len(lines), 1)
+                self.assertTrue(lines[0].startswith("lock file unreadable: s?"), lines[0])
+                self.assert_plain("\n".join(lines) + "\n" + "\n".join(feature_overlap.report_lines(found)), form)
+                shutil.rmtree(folder)
+
+    def test_a_hostile_split_name_is_escaped_in_the_status_items_refusal(self):
+        """A split whose status.json items is not an object is refused with its name escaped, on every command."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                folder = self.split("s" + hostile + "x", ["alpha"])
+                write(folder, "status.json", json.dumps({"items": [1]}))
+                with self.assertRaises(feature_overlap.Unreadable) as raised:
+                    feature_overlap.compute(self.paths, self.repo)
+                self.assertTrue(str(raised.exception).startswith("status items of s?"), str(raised.exception))
+                self.assert_plain(str(raised.exception), form)
+                code, out, err = self.main()
+                self.assertNotEqual(code, 0)
+                self.assert_plain(out + err, form)
+                shutil.rmtree(folder)
 
     def test_a_cut_pairing_is_not_reported_as_no_overlap(self):
         """After a partial note the report never ends by saying no two features overlap."""
