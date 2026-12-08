@@ -128,10 +128,11 @@ def upstream_files(paths):
     """Return every file path of this project the upstream branch holds, relative to the project folder."""
     if not (in_git(paths) and has_upstream(paths)):
         return []
-    code, out, error = run_git(paths["specs"], "ls-tree", "-r", "--name-only", "@{u}", "--", project_rel(paths) + "/")
+    code, out, error = run_git(paths["specs"], "ls-tree", "-r", "-z", "--name-only", "@{u}", "--",
+                              project_rel(paths) + "/")
     if code != 0:
         raise Failed(f"cannot read the upstream of {paths['specs']}: {error}")
-    return [line[len(project_rel(paths)) + 1:] for line in out.splitlines()]
+    return [line[len(project_rel(paths)) + 1:] for line in out.split("\0") if line]
 
 
 def upstream_where(paths, files=None):
@@ -191,9 +192,9 @@ def reservations(paths):
     code, out, _ = run_git(paths["specs"], "log", "--reverse", "--format=%H", "@{u}..HEAD")
     pattern = re.compile("^" + re.escape(project_rel(paths)) + r"/([^/]+)/([^/]+)/" + loop_paths.RESERVATION + "$")
     for sha in out.split() if code == 0 else []:
-        listed = run_git(paths["specs"], "diff-tree", "--root", "--no-commit-id", "--name-status", "-r", sha)[1]
-        for line in listed.splitlines():
-            kind, _, path = line.partition("\t")
+        listed = run_git(paths["specs"], "diff-tree", "-z", "--root", "--no-commit-id", "--name-status", "-r",
+                          sha)[1].split("\0")
+        for kind, path in zip(listed[0::2], listed[1::2]):  # -z: status NUL path NUL, a path never quoted
             hit = pattern.match(path)
             if kind == "A" and hit and os.path.isfile(os.path.join(paths["specs"], path)) \
                     and git(paths["specs"], "rev-parse", f"{sha}:{path}") == git(paths["specs"], "rev-parse",
