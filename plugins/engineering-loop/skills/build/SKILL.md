@@ -161,7 +161,8 @@ A finding that a requirement cannot be met as written (`findings-format.md`): st
 outside spec step 6, and never build against it as written.
 
 ## After the last task
-- Collect every `non-blocking:` line of the run's findings files into
+- Collect every `non-blocking:` line of the run's findings files, except a `non-blocking: [removed]` line of the plan
+  stage (it stays in `findings-plan.md`; the branch reviewer is not given it, so it never becomes `fix before merge:`), into
   `[spec-folder]/.run/handoff/branch/non-blocking.md` and give it to the branch reviewer below; with one task there is no branch
   review and each task review has already read its own. The reviewer gives a verdict on each line (`findings-format.md`, Verdicts); you save its reply unchanged to
   `[spec-folder]/.run/handoff/branch/triage.md` and run `triage` (`run-log.md`).

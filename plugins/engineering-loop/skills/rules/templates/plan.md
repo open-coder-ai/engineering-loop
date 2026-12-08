@@ -1,4 +1,5 @@
 # Plan [feature]: [title]
+<!-- template: rollback-line -->
 
 ## How it works today
 [Short: the parts of the code this touches, with file paths.]
@@ -35,3 +36,4 @@
 - Test files: [paths, each added to by this task only] · Interfaces: [names and signatures other tasks or callers use, or none]
 - Sizing: files [n: list] · module [name] · public interface [yes/no] · data or migration [yes/no] · config or CI [yes/no] → [small | full]
 - Risk: [normal | high] · Checks: [areas, or none]   <!-- areas: api, ui, data, security, infra, dependencies, docs, ai. A high-risk task is never small. -->
+- Rollback: [how it is undone, or none: why nothing needs undoing]   <!-- only on a task whose sizing says data or migration yes; leave the line out of any other task -->
