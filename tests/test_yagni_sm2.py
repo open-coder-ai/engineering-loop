@@ -538,6 +538,18 @@ class DependencyManifests(RepoCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn("go.mod has a line over 8192 characters", out)
 
+    def test_sixty_thousand_added_names_end_to_end_are_undeclared_not_cannot_check(self):
+        self.plan_for("requirements.txt", "named-only")
+        write(self.repo, "requirements.txt", "".join(f"pkg-{number}==1\n" for number in range(60000)))
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency: 59950 more packages not shown (first 50 listed, 60000 in all)", out)
+        self.assertNotIn("CANNOT CHECK", out)
+        self.plan_for("requirements.txt", "pkg " * 20)  # the plan repeats the first word of every name
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertNotIn("CANNOT CHECK", out)
+
     def test_many_names_against_a_plan_that_repeats_their_first_word_grow_linearly(self):
         def work_for(count):
             plan = " ".join(["test"] * 500) + " filler"
