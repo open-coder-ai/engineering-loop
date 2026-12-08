@@ -26,9 +26,16 @@ except SystemExit as stop:
     code = stop.code
 else:
     code = 0
-print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024, file=sys.stderr)
+peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+try:
+    with open("/proc/self/status", encoding="ascii") as status:
+        peak = next(int(line.split()[1]) // 1024 for line in status if line.startswith("VmHWM:"))
+except (OSError, StopIteration, ValueError):
+    pass
+print(peak, file=sys.stderr)
 sys.exit(code)
 """
+CHILD_HOLDING = CHILD.replace("loop_md.read_text(sys.argv[2])", "held = bytearray(int(sys.argv[2]) * 1048576)")
 
 
 def old_read_text(path):
@@ -37,14 +44,32 @@ def old_read_text(path):
         return handle.read()
 
 
-def read_in_child(path):
-    """Run loop_md.read_text on a path in a fresh process; return (exit code, stderr text, seconds, peak MB)."""
+def read_in_child(path, child=CHILD):
+    """Run loop_md.read_text on a path in a fresh process; return (exit code, stderr text, seconds, peak MB).
+
+    On Linux the peak is the child's own VmHWM: ru_maxrss survives the exec and carries the test process's size at
+    the fork, so a heavy module run earlier in the same shard would inflate it.
+    """
     started = time.monotonic()
-    result = subprocess.run([sys.executable, "-c", CHILD, SCRIPTS, path], capture_output=True, text=True, check=False,
+    result = subprocess.run([sys.executable, "-c", child, SCRIPTS, path], capture_output=True, text=True, check=False,
                             timeout=30)
     seconds = time.monotonic() - started
     *lines, peak = result.stderr.strip().splitlines()
     return result.returncode, "\n".join(lines), seconds, int(peak)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the child's own peak is read from /proc")
+class Measure(unittest.TestCase):
+    """The peak is the child's own: a heavy parent does not inflate it and a heavy child is still seen."""
+
+    def test_a_child_that_really_holds_300_mb_reports_more_than_200(self):
+        self.assertGreater(read_in_child("300", CHILD_HOLDING)[3], 200)
+
+    def test_a_heavy_parent_does_not_inflate_the_childs_peak(self):
+        weight = bytearray(400 * 1048576)
+        weight[::4096] = b"x" * len(weight[::4096])
+        self.assertLess(read_in_child("1", CHILD_HOLDING)[3], 200)
+        del weight
 
 
 class Odd(unittest.TestCase):

@@ -2329,6 +2329,8 @@
   "test_loop_md_bounded.Names.test_a_run_inside_the_deadline_is_returned": 0.2,
   "test_loop_md_bounded.Names.test_a_run_over_the_deadline_stops_naming_it": 1.0,
   "test_loop_md_bounded.Names.test_the_real_caps_are_256_mb_and_120_s": 0.0,
+  "test_loop_md_bounded.Measure.test_a_child_that_really_holds_300_mb_reports_more_than_200": 0.5,
+  "test_loop_md_bounded.Measure.test_a_heavy_parent_does_not_inflate_the_childs_peak": 0.5,
   "test_loop_md_bounded.Odd.test_a_directory_is_refused": 0.0,
   "test_loop_md_bounded.Odd.test_a_fifo_nobody_writes_to_reads_as_empty_without_blocking": 0.0,
   "test_loop_md_bounded.Odd.test_a_fifo_whose_writer_stalls_stops_at_the_five_second_deadline": 5.6,
