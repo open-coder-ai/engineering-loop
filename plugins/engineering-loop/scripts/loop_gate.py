@@ -3411,13 +3411,14 @@ class Judge:
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
+        bare = []
         if word == "config":
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
             if sets_bare(args, target if resolved else folder) and judges_config(target if resolved else folder):
-                return [BARE_REFUSAL]
+                bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]
@@ -3439,7 +3440,7 @@ class Judge:
             if alias.startswith("!"):
                 return self.run(" ".join([alias[1:], *(shlex.quote(token) for token in args)]), target, depth, hops + 1)
             return self.git(options + words(alias) + args, folder, text, depth, hops + 1, (*trail, word))
-        found = []
+        found = list(bare)
         event = commit_event(word, args)
         where = target if resolved else folder
         if resolved and self.project_mode(where):
