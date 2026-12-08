@@ -1,9 +1,10 @@
 """check_coverage.py --stage plan against a task flagged data or migration, with and without a Rollback line."""
+import json
 import os
 import tempfile
 import unittest
 
-from helpers import write
+from helpers import run_script, write
 from test_check_coverage import PLAN, SPEC, TASKS, cover
 
 MARK = "<!-- template: rollback-line -->\n"
@@ -131,3 +132,73 @@ class RollbackLine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MarkerRecordedAtBegin(unittest.TestCase):
+    """A plan begun from the marked template is refused when it loses the marker; any other plan is left alone."""
+
+    def folder(self, plan=MARK + PLAN + DATA + "Rollback: restore the dump\n"):
+        """Return a spec folder holding spec.md and the given plan.md."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "spec.md", SPEC)
+        write(folder.name, "plan.md", plan)
+        return folder.name
+
+    def begin(self, folder, *extra):
+        """Record the start of a plan-stage agent in the folder's run log."""
+        settings = write(folder, "settings.md", "Budget per run: 50 agent runs \u00b7 none tokens\n")
+        code, out, err = run_script("collect_run_summary.py", "begin", folder, "--stage", "plan", "--agent",
+                                    "planner-agent", "--settings", settings, *extra, cwd=folder)
+        self.assertEqual(code, 0, out + err)
+
+    def log_line(self, folder, event):
+        """Write one run-log event by hand, as a log from before the record existed would hold it."""
+        write(folder, ".run/run-log.jsonl", json.dumps(event) + "\n")
+
+    def test_begin_records_the_template_version_of_a_plan_stage_agent_only(self):
+        folder = self.folder()
+        self.begin(folder)
+        run_script("collect_run_summary.py", "begin", folder, "--stage", "build", "--agent", "builder-agent",
+                   "--settings", os.path.join(folder, "settings.md"), cwd=folder)
+        with open(os.path.join(folder, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle if line.strip()]
+        self.assertEqual([event.get("plan_template") for event in events], ["rollback-line", None])
+
+    def test_the_marker_deleted_after_begin_is_refused(self):
+        folder = self.folder()
+        self.begin(folder)
+        write(folder, "plan.md", PLAN + DATA)
+        code, out, err = cover(folder, "--stage", "plan")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("plan.md lacks the line <!-- template: rollback-line -->", out)
+        self.assertIn("T01: data or migration is yes", out)
+
+    def test_a_planner_fix_round_that_drops_the_marker_is_refused(self):
+        folder = self.folder()
+        self.begin(folder)
+        code, out, err = cover(folder, "--stage", "plan")
+        self.assertEqual(code, 0, out + err)
+        self.begin(folder, "--findings-file", ".run/handoff/findings-plan.md")
+        write(folder, "plan.md", PLAN + DATA + "Rollback: restore the dump\n")
+        code, out, err = cover(folder, "--stage", "plan")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("plan.md lacks the line", out)
+
+    def test_the_marker_kept_after_begin_passes(self):
+        folder = self.folder()
+        self.begin(folder)
+        code, out, err = cover(folder, "--stage", "plan")
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_plan_with_no_begin_record_or_an_old_template_one_passes_without_the_marker(self):
+        bare = self.folder(PLAN + DATA)
+        old = self.folder(PLAN + DATA)
+        self.log_line(old, {"kind": "start", "stage": "plan", "agent": "planner-agent", "time": "2026-01-01 00:00 UTC"})
+        later = self.folder(PLAN + DATA)
+        self.log_line(later, {"kind": "start", "stage": "plan", "agent": "planner-agent", "time": "2026-01-01 00:00 UTC"})
+        self.begin(later)  # a later begin under a newer plugin does not turn an old plan into a new one
+        for folder in (bare, old, later):
+            code, out, err = cover(folder, "--stage", "plan")
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("note: T01 is data or migration yes", out)

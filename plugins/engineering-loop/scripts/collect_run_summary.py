@@ -70,7 +70,7 @@ FIELDS = (
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
     "withdrawn", "stood", "lines", "reply", "behaviour", "behaviour_lines", "behaviour_text", "withdrawn_lines",
     "read", "code_added", "code_removed", "test_added", "test_removed", "pack_item", "line", "dropped_bytes",
-    "dropped_sha256",
+    "dropped_sha256", "plan_template",
 )
 PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
 
@@ -834,6 +834,20 @@ def budget_lock(spec_dir, name="budget.lock"):
             os.remove(path)
 
 
+PLAN_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "rules", "templates",
+                             "plan.md")
+TEMPLATE_MARK = re.compile(r"^<!-- template: ([\w-]+) -->[ \t]*$", re.MULTILINE)
+
+
+def plan_template_version():
+    """Return the version name the plan template carries in its marker line, or None when it carries none."""
+    try:
+        found = TEMPLATE_MARK.search(read_text(PLAN_TEMPLATE))
+    except OSError:
+        return None
+    return found.group(1) if found else None
+
+
 def begin(args):
     """Check the budget and, only when there is room, record the start of one agent run: one call, one line."""
     with budget_lock(args.spec_dir):
@@ -849,6 +863,8 @@ def begin_locked(args):
         return 1
     values = given(args)
     values["tokens"] = None
+    if args.stage == "plan":
+        values["plan_template"] = plan_template_version()  # check_coverage refuses a plan that lost this marker
     if args.findings_file:
         target = findings_target(args.spec_dir, args.findings_file)
         if os.path.exists(target):

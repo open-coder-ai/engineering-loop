@@ -6,6 +6,7 @@ import os
 import re
 import sys
 
+import collect_run_summary
 import select_checks
 import verify_record
 from check_sizing import parse_block, task_id
@@ -316,11 +317,20 @@ def rollback_finding(text):
     return None
 
 
-def task_findings(plan_text, repo, notes=None):
+def begun_from_marked_template(spec_dir):
+    """Say whether the run log's first plan-stage begin recorded the template that carries the rollback marker."""
+    if not spec_dir:
+        return False
+    first = next((event for event in collect_run_summary.load_or_empty(spec_dir)
+                  if event["kind"] == "start" and event.get("stage") == "plan"), None)
+    return bool(first) and f"<!-- template: {first.get('plan_template')} -->" == ROLLBACK_MARKER
+
+
+def task_findings(plan_text, repo, notes=None, spec_dir=None):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks.
 
     A plan without the template's rollback marker is not refused for a missing Rollback line; a note is appended to
-    notes.
+    notes. A plan whose first plan-stage begin recorded the marked template is refused when the marker is gone.
     """
     ids = [task for task in map(task_id, section(plan_text, "Tasks")) if task]
     if not ids:
@@ -328,6 +338,11 @@ def task_findings(plan_text, repo, notes=None):
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
     sensitive = select_checks.sensitive_paths(repo, None)
     findings, after, owner, packs = [], {}, {}, []
+    marked = ROLLBACK_MARKER in plan_text
+    if not marked and begun_from_marked_template(spec_dir):
+        marked = True
+        findings.append(f"plan.md lacks the line {ROLLBACK_MARKER}, which the template it was begun from carries; "
+                        "put it back at the top, so the Rollback check applies")
     known = [cells[0] for cells in table_rows(section(plan_text, "Requirement coverage"))]
     named = set()
     findings += [f"{task}: more than one task is headed ### {task} (give each task its own ID)"
@@ -374,7 +389,7 @@ def task_findings(plan_text, repo, notes=None):
         findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
                      if name not in planned]
         if block["data_or_migration"] and (problem := rollback_finding(text)):
-            if ROLLBACK_MARKER in plan_text:
+            if marked:
                 findings.append(f"{task}: {problem}")
             elif notes is not None:
                 notes.append(f"note: {task} is data or migration yes with no usable Rollback line; this plan predates "
@@ -513,7 +528,7 @@ def main(argv=None):
     if args.stage == "plan" and os.path.exists(plan_path):
         plan_text = read_text(plan_path)
         notes = []
-        more, packs = task_findings(plan_text, args.repo, notes)
+        more, packs = task_findings(plan_text, args.repo, notes, args.spec_dir)
         absent, not_checked = missing_files(plan_text, args.repo, args.spec_dir)
         findings += more + absent
         for line in [*notes, *not_checked]:
