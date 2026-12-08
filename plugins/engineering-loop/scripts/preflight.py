@@ -143,6 +143,11 @@ def no_gh(ctx):
     return ctx["gh"] == ["gh"] and shutil.which("gh") is None
 
 
+def no_origin(repo):
+    """Say what is missing when origin is: 'no remote' for a repo with none, else 'no origin remote'."""
+    return "no remote" if not (loop_paths.git(repo, "remote") or "").split() else "no origin remote"
+
+
 def check_repo(ctx):
     """Check 2: git and gh work, origin is the production repo named, and the default branch is the one named."""
     repo, text = ctx["root"], ctx["pre"]
@@ -151,7 +156,7 @@ def check_repo(ctx):
         return "FAIL", "'Production repo:' in preflight.md is not owner/name; a person must correct it and approve"
     url = loop_paths.git(repo, "remote", "get-url", "origin")
     if url is None and no_gh(ctx):
-        return "SKIP", ("not run: no remote and no gh, so neither origin nor GitHub was asked about "
+        return "SKIP", (f"not run: {no_origin(repo)} and no gh, so neither origin nor GitHub was asked about "
                         f"{named}; add origin and install gh to run this check")
     if url is None:
         return "FAIL", f"the clone has no origin remote; a person must add it: git remote add origin <url of {named}>"
@@ -522,9 +527,10 @@ def check_commands(ctx):
     code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
     if code != 0:
         return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
-    local = ""
+    ctx.pop("after", None)
     if ctx.get("repo_only") and no_gh(ctx) and loop_paths.git(ctx["root"], "remote", "get-url", "origin") is None:
-        local = "; not run: no remote, so HEAD was not compared with origin's default branch"
+        ctx["after"] = ("SKIP", "origin compare: not run: " + no_origin(ctx["root"]) +
+                        ", so HEAD was not compared with origin's default branch")
     elif ctx.get("repo_only"):
         default = plain(raw(ctx["pre"], "Default branch")) or "main"
         _, branches, why = remote_heads(ctx["root"], default)
@@ -555,7 +561,7 @@ def check_commands(ctx):
         return "FAIL", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
                         f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
                         "(a test that needs a credential cannot be an approved command), or correct preflight.md")
-    return "PASS", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting + local
+    return "PASS", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
 
 
 def version_of(program, cwd):
@@ -897,6 +903,10 @@ def run_checks(ctx, out=sys.stdout):
             status, message = "FAIL", f"could not run ({type(error).__name__}); a person must run this check by hand"
         print(f"{status} {number:>2} {name}: {message}", file=out)
         found.append(status)
+        extra = ctx.pop("after", None)
+        if extra:
+            print(f"{extra[0]} {number:>2} {name}: {extra[1]}", file=out)
+            found.append(extra[0])
     return found
 
 
