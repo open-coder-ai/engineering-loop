@@ -32,6 +32,22 @@ def one_line(name, lines):
     return f"areas {areas}; packs: {packs or 'none'}; {security}".rstrip("; ")
 
 
+def fix_round_line(args, plan, repo):
+    """Print the fix-round files line when there is one (nothing when none); return (exit, lines) on a failure."""
+    arguments = [plan, args.task, "--base", args.fix_base, "--repo", repo]
+    arguments += (["--head", args.head] if args.head else [])
+    for name in args.findings:
+        arguments += ["--findings", name]
+    for name in args.output:
+        arguments += ["--output", name]
+    code, lines = run("check_fix_round.py", *arguments, repo=repo)
+    if code:
+        return code, lines
+    for line in lines:
+        print(line)
+    return None
+
+
 def main(argv=None):
     """Run the three checks; exit 0 when all pass, 1 when one fails, 2 when one could not check."""
     console_replace()
@@ -42,8 +58,15 @@ def main(argv=None):
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
+    parser.add_argument("--fix-base", help="after a fix round: the commit before it; adds the fix-round files line")
+    parser.add_argument("--findings", action="append", default=[], metavar="FILE",
+                        help="with --fix-base: a findings file the round answers (repeat for more)")
+    parser.add_argument("--output", action="append", default=[], metavar="FILE",
+                        help="with --fix-base: the real output of a failed check the round answers (repeat)")
     parser.add_argument("--tail", type=int, default=0, help="on a failure print only the last N lines of its text")
     args = parser.parse_args(argv)
+    if (args.findings or args.output) and not args.fix_base:
+        parser.error("--findings and --output need --fix-base")
     repo, spec_dir = os.path.abspath(args.repo), os.path.abspath(args.spec_dir)
     plan = os.path.join(spec_dir, "plan.md")
     extra = (["--head", args.head] if args.head else []) + (["--settings", args.settings] if args.settings else [])
@@ -72,6 +95,12 @@ def main(argv=None):
             print(f"  ({len(lines) - len(shown)} earlier line(s) left out: run {script} alone to read them)")
         for line in shown:
             print(f"  {line}")
+    if args.fix_base:
+        failed = fix_round_line(args, plan, repo)
+        if failed:  # advisory: a failure is shown but does not change the exit code
+            print(f"fix-round-files: COULD NOT CHECK (exit {failed[0]})")
+            for line in failed[1]:
+                print(f"  {line}")
     print(f"task {args.task}: {'all four checks passed' if not worst else 'not passed; read the lines above'}")
     return worst
 

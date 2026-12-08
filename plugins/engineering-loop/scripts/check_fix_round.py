@@ -1,0 +1,116 @@
+"""List the files a fix round changed that no finding names and the task's plan entry does not declare."""
+import argparse
+import os
+import re
+import sys
+
+from check_dependencies import CannotCheck
+from check_sizing import parse_block, sizing_line
+from check_tool_configs import changes, declared_matcher, pair_moves
+from loop_md import console_replace, read_text, shown, stop
+
+MAX_SHOWN = 20
+ROW = re.compile(r"\s*(?:non-)?blocking:", re.IGNORECASE)
+TOKEN = re.compile(r"[\w.@+~/\\-]+")
+LINE_SUFFIX = re.compile(r"(?::\d+(?:[:-]\d+)*|#L\d+(?:-L?\d+)?)$")
+
+
+def named_paths(text):
+    """Return the path-like words of a text, without backticks, a leading ./, a :line or #Lnn, or end punctuation."""
+    found = set()
+    for token in TOKEN.findall(text):
+        token = token.replace("\\", "/").rstrip(".,;:-")
+        token = LINE_SUFFIX.sub("", token).rstrip(".,;:-")
+        while token.startswith("./"):
+            token = token[2:]
+        token = token.lstrip("/")
+        if token:
+            found.add(token)
+    return found
+
+
+def finding_rows(text):
+    """Return the text of the finding rows (a line starting blocking: or non-blocking:) of a findings file."""
+    return "\n".join(line for line in text.splitlines() if ROW.match(line))
+
+
+def names(path, words):
+    """Say whether a finding's word names the path: the whole path, or a trailing part of it from a folder boundary."""
+    for word in words:
+        if path == word or path.endswith("/" + word):
+            return True
+    return False
+
+
+def unexplained(files, words, declares):
+    """Return the diff entries (status, old path, new path) that no finding word names and no declared entry names."""
+    found = []
+    for status, old_path, new_path in files:
+        paths = {old_path, new_path}
+        if any(names(path, words) or declares(path) for path in paths):
+            continue
+        found.append((status, old_path, new_path))
+    return found
+
+
+def label(entry):
+    """Return how a path is written in the line: a rename shows both paths, a delete says so."""
+    status, old_path, new_path = entry
+    if status == "R":
+        return f"{new_path} (renamed from {old_path})"
+    if status == "C":
+        return f"{new_path} (copied from {old_path})"
+    return f"{old_path} (deleted)" if status == "D" else new_path
+
+
+def report(task, entries):
+    """Return the one input line for the reviewer, or '' when every file is named or declared."""
+    if not entries:
+        return ""
+    shown_paths = ", ".join(shown(label(entry)) for entry in entries[:MAX_SHOWN])
+    more = f", and {len(entries) - MAX_SHOWN} more ({len(entries)} in all)" if len(entries) > MAX_SHOWN else ""
+    return (f"fix round {task}: {len(entries)} changed file(s) that no finding names and the task does not declare "
+            f"(file names, for you to judge; nothing is refused): {shown_paths}{more}")
+
+
+def main(argv=None):
+    """Print the line when a fix round changed an unexplained file, nothing otherwise; exit 0, or 2 when unreadable."""
+    console_replace()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plan", help="path to plan.md")
+    parser.add_argument("task", help="task ID, for example T01")
+    parser.add_argument("--base", required=True, help="the commit before the fix round")
+    parser.add_argument("--head", help="the fix round's last commit; omit to compare the working tree")
+    parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
+    parser.add_argument("--findings", action="append", default=[], metavar="FILE",
+                        help="a findings file the round answers; only its finding rows count (repeat for more)")
+    parser.add_argument("--output", action="append", default=[], metavar="FILE",
+                        help="the real output of a failed check or CI log the round answers; all of it counts")
+    args = parser.parse_args(argv)
+    if not args.findings and not args.output:
+        stop("name what the round answers: --findings FILE or --output FILE")
+    repo = os.path.abspath(args.repo)
+    block = parse_block(sizing_line(read_text(args.plan), args.task))
+    words = set()
+    for path in args.findings:
+        words |= named_paths(finding_rows(read_text(path)))
+    for path in args.output:
+        words |= named_paths(read_text(path))
+    try:
+        files = changes(repo, args.base, args.head)
+    except CannotCheck as error:
+        stop(str(error))
+    if not args.head:
+        try:
+            files = pair_moves(repo, args.base, files, lambda path: True)
+        except CannotCheck:
+            pass  # a move stays a delete and an added file: both are listed, which is the safe reading
+    declares, _ = declared_matcher(block["files"], repo)
+    line = report(args.task, unexplained(files, words, declares))
+    if line:
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
