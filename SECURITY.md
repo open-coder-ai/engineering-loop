@@ -242,7 +242,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   that rule, nor a setting outside the list.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
-- **The approved test commands are not sandboxed.** They run in four places: preflight check 6 (at `start`,
+- **The approved test commands are sandboxed in one of four places, and only on Linux with Landlock.** They run in four places: preflight check 6 (at `start`,
   `resume` and `finish`), the suite on an item's tip before it is delivered, the suite on the project branch
   (between items and at `finish`), and the verifier's runs in its verify checkout through `run_in_checkout.py`.
   All four use one helper (`suite_clone.py`): a fresh clone of the commit that shares no object file with the
@@ -254,7 +254,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   cmd.exe or PowerShell), or as an argument list with no shell when it is one program with plain arguments. `/bin/sh`
   is never used (dash exits 0 for `false &> x`, so a failing suite would read as passing): with no bash, a command
   that needs a shell could not run, which stops the step (or fails check 6) and is not recorded as a failing suite.
-  `run_in_checkout.py` always runs an argument list. The commands get the step's (or the session's) environment
+  `run_in_checkout.py` always runs an argument list, and it is the one place with a box (below). The commands get the step's (or the session's) environment
   less every variable that chooses a repository, worktree, object store or config file (git's own
   `rev-parse --local-env-vars` list less `GIT_CONFIG_COUNT`, plus the discovery and config-file variables of git(1):
   `GIT_DIR`, `GIT_WORK_TREE`, `GIT_IMPLICIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
@@ -274,6 +274,22 @@ which is the list to read before you decide a refusal that did not happen is a v
   `~/.git-credentials`, `gh`'s login), use the network, and push with a credential it finds. It can also set its
   own `GIT_CONFIG_COUNT` and undo the credential reset. Other secrets in the environment or on disk are not
   removed. Approving a test command does not pin the code it runs; the final pull request is the control.
+  The verifier's runs through `run_in_checkout.py` (the other three places have no box yet) run in the verify box
+  where the machine is Linux with Landlock ABI 4 or later (`verify_box.py`, policy in `verify_box.json`). It stops
+  network to anything outside the machine (a private network namespace with loopback up; where the kernel refuses
+  one, every IP socket is refused, loopback too), writes outside the checkout, the temp folder and `/dev`, reads of
+  the home folder except listed tool caches and, read-only, the files git's global config names (never a listed
+  credential store), new unix sockets and datagram socketpairs unless `--allow-unix-sockets` is given (no preflight
+  line approves it yet, so the flag is the caller's choice), and, from ABI 6, signals to processes outside the box.
+  Measured limits (Linux 6.18, ABI 7, one root user): `/proc/<pid>/cmdline` and `status` of the user's other
+  processes stay readable; below ABI 6 other processes of the user can be signalled; with `--allow-unix-sockets` a
+  command can connect to pathname unix sockets outside the box; the checkout may sit in a hidden folder of the home
+  folder that is not a listed secret; a git file whose path below the home folder has a part with `token`,
+  `credential` or `secret` in it is left unreadable (git can stop on it); a command that needs a unix listener
+  (forkserver pools, `multiprocessing` managers, `dmypy`, `tmux`, a redis unix socket) needs the flag. Unmeasured:
+  non-root users, ABIs 4 to 6, aarch64 and any machine that is not this one. Where the box is not available (macOS,
+  Windows, an older or refusing kernel) the command runs without it and one line says so, and nothing in this
+  section applies.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
   merge policy asks you to set GitHub's own required checks. Outside project mode the verification record is the
   verifier agent's table: `check pr` and `check merge` read it as written, and no test suite runs at either. Only the

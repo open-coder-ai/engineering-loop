@@ -16,6 +16,7 @@ from loop_md import console_replace, stop
 
 ALLOWED = "ENGINEERING_LOOP_ALLOWED"  # the driver sets it for an item session: the preflight's allowed commands
 DROPPED = ("PYTHONPATH", "PYTHONHOME", "NODE_PATH")
+ALLOW_UNIX_SOCKETS = False  # main sets it from --allow-unix-sockets; the box refuses new unix sockets otherwise
 
 
 def allowed_commands():
@@ -51,12 +52,12 @@ def clean_env(checkout):
     return suite_clone.environment(own, checkout)
 
 
-def boxed(words, checkout, env, unix=False):
+def boxed(words, checkout, env):
     """Return the argument list that runs words in the verify box (verify_box.py replaces itself with the command, so
     the process and its group are the command's). Where the box is not available, print its one line and return words.
 
     A command that cannot start stops here, as it does unboxed (the launcher would exit 127 instead). New unix sockets
-    stay refused unless unix is true (--allow-unix-sockets, only from a preflight line a person approved).
+    stay refused unless ALLOW_UNIX_SOCKETS is true (--allow-unix-sockets, only from a preflight line a person approved).
     """
     ready, reason = verify_box.available()
     if not ready:
@@ -71,11 +72,11 @@ def boxed(words, checkout, env, unix=False):
         stop(f"{program} could not start: {os.strerror(errno.ENOENT)}")
     if not os.access(found, os.X_OK):
         stop(f"{program} could not start: {os.strerror(errno.EACCES)}")
-    flags = ["--allow-unix-sockets"] if unix else []
+    flags = ["--allow-unix-sockets"] if ALLOW_UNIX_SOCKETS else []
     return [sys.executable, verify_box.__file__, "--checkout", checkout, *flags, "--", *words]
 
 
-def run_bounded(words, checkout, seconds, unix=False):
+def run_bounded(words, checkout, seconds):
     """Run the command in its own process group, for at most seconds; return its exit code.
 
     The command runs in the verify box where Linux has Landlock (see boxed). The output and the error stream are the
@@ -86,7 +87,7 @@ def run_bounded(words, checkout, seconds, unix=False):
     import project_run  # here, not at the top: project_run imports this module
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     env = clean_env(checkout)
-    words = boxed(words, checkout, env, unix)
+    words = boxed(words, checkout, env)
     try:
         process = subprocess.Popen(words, cwd=checkout, env=env, stdin=subprocess.DEVNULL, **flags)
     except OSError as error:
@@ -108,6 +109,7 @@ def run_bounded(words, checkout, seconds, unix=False):
 
 def main(argv=None):
     """Check the folder and the command, then run it there; exit with its exit code."""
+    global ALLOW_UNIX_SOCKETS
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-unix-sockets", action="store_true",
@@ -116,6 +118,7 @@ def main(argv=None):
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
     checkout, words = args.folder, args.command
+    ALLOW_UNIX_SOCKETS = args.allow_unix_sockets
     if not words:
         parser.error("name the command to run")
     recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
@@ -130,7 +133,7 @@ def main(argv=None):
     if VENV.match(words[0]):
         words = [os.path.join(os.path.abspath(checkout), words[0]), *words[1:]]  # the checkout's own, on any system
     import project_run
-    return run_bounded(words, checkout, project_run.COMMAND_SECONDS, args.allow_unix_sockets)
+    return run_bounded(words, checkout, project_run.COMMAND_SECONDS)
 
 
 if __name__ == "__main__":
