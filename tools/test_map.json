@@ -79,6 +79,8 @@
   "plugins/engineering-loop/scripts/project_unpark.py": ["test_figure", "test_gate_project_active", "test_project_unpark", "test_skill_commands"],
   "plugins/engineering-loop/scripts/project_verify.py": ["test_command_census", "test_dry_run_agent", "test_dry_run_project", "test_figure", "test_headless_rules", "test_project_final", "test_project_final_hidden", "test_project_final_records", "test_project_lead", "test_project_permissions", "test_project_review_at_merge", "test_project_run", "test_project_trust", "test_project_trust_site", "test_record_hidden", "test_record_placeholders", "test_review_fixes_record"],
   "plugins/engineering-loop/scripts/run_in_checkout.py": ["test_figure", "test_final_round", "test_headless_rules", "test_review3_driver", "test_run_in_checkout"],
+  "plugins/engineering-loop/scripts/run_order.json": ["test_run_order"],
+  "plugins/engineering-loop/scripts/run_order.py": ["test_figure", "test_run_order", "test_skill_commands"],
   "plugins/engineering-loop/scripts/run_trace.py": ["test_figure", "test_run_trace", "test_skill_commands"],
   "plugins/engineering-loop/scripts/scrub_content.py": ["test_scrub_content", "test_scrub_definitions", "test_ship_after_open", "test_untrusted_request", "test_windows_portability"],
   "plugins/engineering-loop/scripts/secret_files.json": ["test_guard_index", "test_loop_gate", "test_select_tests"],

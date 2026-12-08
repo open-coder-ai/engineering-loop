@@ -36,6 +36,7 @@ LIBRARIES = (
     "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it; not drawn
     "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the figure draws it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn
+    "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run; it decides nothing, so not drawn
 )
 
 
