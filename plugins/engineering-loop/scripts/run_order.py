@@ -7,20 +7,29 @@ Output, one line each, every value taken from the log escaped (one event, one li
   run order: <E> event(s) read, <U> line(s) unread, from <path>
   - unread: line <N>: <reason>
   - <step>[ <task>]: <OUTCOME> (<proof>)
-  run order: <n> FOLLOWED, <n> BROKEN, <n> GATED, <n> UNREACHED, <n> UNREADABLE[; incomplete: <U> line(s) unread]
+  run order: <n> FOLLOWED, <n> BROKEN, <n> GATED, <n> UNREACHED, <n> UNREADABLE (<p> no-red)
+             [; incomplete: <U> line(s) unread]
 OUTCOME is one of five tokens, none a part of another:
   FOLLOWED    every occurrence of the step is in order; the proof names the last pair of events
   BROKEN      an occurrence is out of order or its earlier event is missing; the proof names the first such one
   GATED       in order by its own events, but a gate step ('after') is BROKEN, so it is not counted
   UNREACHED   the log holds no occurrence of the step's later event (the run stopped before it)
-  UNREADABLE  the log cannot show the step (no event records it, or an event names no task)
+  UNREADABLE  the log cannot show the step: no event records it, an event names no task, or an occurrence has no
+              red before it and none later from the same tests (<p> no-red counts these rows)
+A value from the log that is not short and plain prints as %<percent-encoded start>~<8 hex of its sha256>.
+Limits, by the log: a task with no red at all is UNREADABLE, never BROKEN, because a task of pin tests records no red
+and the log has no pin field (plan.md and test-notes.md hold it; EC-14 adds it to the log). No gap or resume asks for
+a new red. On the small path a builder run before the first red is UNREADABLE, never BROKEN, because the builder
+writes and may repair its tests then and the skill is silent on it.
 Exit 0: no BROKEN, no GATED, no unread line, and at least one event; 1: otherwise; 2: the log or spec cannot be read.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
 import sys
+import urllib.parse
 
 import collect_run_summary
 from loop_md import console_replace, read_text, stop
@@ -28,8 +37,9 @@ from loop_md import console_replace, read_text, stop
 SPEC_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_order.json")
 PER = ("task",)
 MATCH_KEYS = ("kind",) + collect_run_summary.FIELDS
-MATCHERS = ("first", "then", "applies", "since", "first_after", "then_after", "closed")
-STEP_KEYS = {"id", "per", "after", "unread", "why", "none"} | set(MATCHERS)
+MATCHERS = ("first", "then", "applies", "since", "first_after", "then_after", "closed", "renew")
+STEP_KEYS = {"id", "per", "after", "unread", "why", "none", "late"} | set(MATCHERS)
+LATE = ("BROKEN", "UNREADABLE")
 OUTCOMES = ("FOLLOWED", "BROKEN", "GATED", "UNREACHED", "UNREADABLE")
 SAFE = re.compile(r"[A-Za-z0-9_.:/@+-]{1,80}")
 BUILD_RUN = ("start", "agent", "cancelled")
@@ -62,6 +72,8 @@ def spec_problem(spec):
                 problem = matcher_problem(step.get(key))
                 if problem:
                     return f"step {name} '{key}': {problem}"
+        if step.get("late", "BROKEN") not in LATE or ("late" in step and "none" not in step):
+            return f"step {name}: 'late' is BROKEN or UNREADABLE, and needs 'none'"
         if step.get("per") not in (None,) + PER:
             return f"step {name}: 'per' is one of {', '.join(PER)}"
         after = step.get("after", [])
@@ -90,9 +102,15 @@ def matcher_problem(matcher):
 
 
 def esc(value):
-    """Return a value from the log as one safe token: plain when it is short and plain, else its ascii() form."""
+    """Return a value from the log as one token: as it is when short and plain, else percent-encoded with a hash.
+
+    The encoded form holds only letters, digits, '_.-~%', so no value can print a space, ':' or '(' of the grammar.
+    """
     text = value if isinstance(value, str) else f"<{type(value).__name__}>"
-    return text if SAFE.fullmatch(text) else ascii(text[:80])
+    if SAFE.fullmatch(text):
+        return text
+    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+    return "%" + urllib.parse.quote(text[:60], safe="", errors="backslashreplace") + "~" + digest
 
 
 def esc_path(path):
@@ -144,48 +162,68 @@ def wanted(matcher):
 
 
 def grade_one(step, events):
-    """Return (outcome, proof) for one step over one group of events, every occurrence of 'then' graded in one pass."""
-    candidate, since, open_runs, seen = None, None, {}, {"first_after": False, "then_after": False, "first": False}
-    occurrences, bad, first_bad, last_good, later = 0, 0, None, None, None
+    """Return (outcome, proof) for one step over one group of events, every occurrence of 'then' graded in one pass.
+
+    With 'none', an occurrence with no 'first' before it waits: a 'first' that comes later, with no 'renew' event
+    between, makes it 'late' (BROKEN unless the step says UNREADABLE); a 'renew' event or the end leaves it unreadable.
+    """
+    candidate, since, open_runs, open_count = None, None, {}, 0
+    seen = {"first_after": False, "then_after": False}
+    occurrences, bad, first_bad, last_good, unreadable, waiting = 0, 0, None, None, 0, []
     for number, event in events:
         if matches(event, step.get("since")):  # a restart: the earlier events no longer count
             since, candidate, seen["first_after"], seen["then_after"] = (number, event), None, False, False
         if matches(event, step["then"]) and ("then_after" not in step or seen["then_after"]):
             occurrences += 1
-            running = [item for runs in open_runs.values() for item in runs]
             problem = ""
-            if candidate is None:
+            if candidate is None and "none" in step:
+                waiting.append((number, event))
+            elif candidate is None:
                 problem = f"missing: no {wanted(step['first'])}" + (f" since {shown(*since)}" if since else "")
                 problem += f" before {shown(number, event)}"
-            elif running:
-                problem = f"{shown(*running[0])} has no return before {shown(number, event)}"
+            elif open_count:
+                if first_bad is None:
+                    running = min(runs[0] for runs in open_runs.values() if runs)
+                    problem = f"{shown(*running)} has no return before {shown(number, event)}"
+                else:
+                    problem = "a build agent still running"
             if problem:
                 bad += 1
                 first_bad = first_bad or problem
-            else:
-                last_good = f"{shown(*candidate)}; {shown(number, event)}"
+            elif candidate is not None:
+                last_good = (candidate, (number, event))
         if matches(event, step.get("closed")) and event["kind"] in BUILD_RUN:
             runs = open_runs.setdefault(str(event.get("agent")), [])
             if event["kind"] == "start":
                 runs.append((number, event))
+                open_count += 1
             elif runs:
                 runs.pop(0)
+                open_count -= 1
+        if waiting and matches(event, step.get("renew")):
+            unreadable, waiting = unreadable + len(waiting), []
         if matches(event, step["first"]):
-            seen["first"] = True
-            later = later or ((number, event) if first_bad and first_bad.startswith("missing") else None)
+            if waiting and step.get("late", "BROKEN") == "BROKEN":
+                bad += len(waiting)
+                first_bad = first_bad or (f"out of order: no {wanted(step['first'])} before {shown(*waiting[0])}; "
+                                          f"{shown(number, event)} comes after it")
+            elif waiting:
+                unreadable += len(waiting)
+            waiting = []
             if "first_after" not in step or seen["first_after"]:
                 candidate = (number, event)
         for key in ("first_after", "then_after"):
             if matches(event, step.get(key)):
                 seen[key] = True
+    unreadable += len(waiting)
     if not occurrences:
         return "UNREACHED", f"no {wanted(step['then'])}"
-    if bad and "none" in step and not seen["first"]:
-        return "UNREADABLE", step["none"]
     if bad:
-        order = f"; out of order: {shown(*later)} comes after it" if later else ""
-        return "BROKEN", f"{bad} of {occurrences} occurrence(s); first: {first_bad}{order}"
-    return "FOLLOWED", f"{occurrences} occurrence(s); last: {last_good}"
+        return "BROKEN", f"{bad} of {occurrences} occurrence(s); first: {first_bad}"
+    if unreadable:
+        return "UNREADABLE", f"{unreadable} of {occurrences} occurrence(s) with no {wanted(step['first'])} before " \
+                             f"them: {step['none']}"
+    return "FOLLOWED", f"{occurrences} occurrence(s); last: {shown(*last_good[0])}; {shown(*last_good[1])}"
 
 
 def by_task(events):
@@ -223,11 +261,16 @@ def grade(spec, events):
             gates = [gate for gate in step.get("after", []) if (gate, None) in broken or (gate, task) in broken
                      or (task is None and any(name == gate for name, _ in broken))]
             if outcome == "FOLLOWED" and gates:
-                outcome, proof = "GATED", f"its gate step {gates[0]} is BROKEN; its own events: {proof}"
+                outcome, proof = "GATED", f"its gate step {gates[0]} failed; its own events: {proof}"
             if outcome == "BROKEN":
                 broken.add((step["id"], task))
             rows.append((step["id"], task, outcome, proof))
     return rows
+
+
+def waits(spec):
+    """Return the ids of the steps whose occurrences may wait for a red ('none'): their UNREADABLE rows are no-red."""
+    return {step["id"] for step in spec["steps"] if "none" in step}
 
 
 def load_spec(path):
@@ -258,6 +301,8 @@ def main(argv=None):
     if not args.log:
         stop("give a run log, or a spec folder")
     path = collect_run_summary.log_path(args.log) if os.path.isdir(args.log) else args.log
+    if not os.path.exists(path):
+        stop(f"cannot read {esc_path(path)}: no such file")
     events, unread = read_events(path)
     rows = grade(spec, events)
     print(f"run order: {len(events)} event(s) read, {len(unread)} line(s) unread, from {esc_path(path)}")
@@ -266,8 +311,9 @@ def main(argv=None):
     for name, task, outcome, proof in rows:
         print(f"- {name}{' ' + esc(task) if task else ''}: {outcome} ({proof})")
     counts = {name: sum(1 for row in rows if row[2] == name) for name in OUTCOMES}
+    no_first = sum(1 for name, _, outcome, _ in rows if outcome == "UNREADABLE" and name in waits(spec))
     print("run order: " + ", ".join(f"{counts[name]} {name}" for name in OUTCOMES)
-          + (f"; incomplete: {len(unread)} line(s) unread" if unread else ""))
+          + f" ({no_first} no-red)" + (f"; incomplete: {len(unread)} line(s) unread" if unread else ""))
     return 1 if counts["BROKEN"] or counts["GATED"] or unread or not events else 0
 
 

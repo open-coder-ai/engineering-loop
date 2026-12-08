@@ -16,6 +16,8 @@ import collect_run_summary  # noqa: E402
 import run_order  # noqa: E402
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "run_order")
+READ = ("red-before-builder-code", "red-before-implementation", "review-after-builder-code",
+        "review-after-implementer", "spec-before-plan")
 UNREAD = ("lock-before-implementation", "no-pull-request-before-record", "test-commit-before-implementation",
           "verify-on-stamped-commit")
 BAD = ("BROKEN", "GATED")
@@ -124,6 +126,47 @@ def ordinary(log, shape, rng):
             log.full_task(task)
             log.run("build", "security-reviewer-agent", task)
             log.run("build", "reviewer-agent", task)
+        elif shape == "gap-resume":  # S1, S8: implementer returns PLAN GAP (once or twice), planner fixes, resumes
+            log.run("build", "test-author-agent", task)
+            log.red(task)
+            log.run("build", "implementer-agent", task)
+            for _ in range(rng.randint(1, 2)):
+                log.rec("plan-gap", task=task, why="sizing EXCEEDED")
+                log.run("plan", "planner-agent")
+                log.run("build", "implementer-agent", task)
+            log.run("build", "reviewer-agent", task)
+        elif shape == "spec-gap-resume":  # S1b: spec gap after the build, spec and plan redone, tests unchanged
+            log.run("build", "test-author-agent", task)
+            log.red(task)
+            log.run("build", "implementer-agent", task)
+            log.run("build", "reviewer-agent", task)
+            log.rec("spec-gap", task=task, why="R2 cannot be met")
+            log.run("spec", "spec-critic-agent")
+            log.run("plan", "planner-agent")
+            log.run("build", "implementer-agent", task)
+            log.run("build", "reviewer-agent", task)
+        elif shape == "small-repair":  # S2: the builder repairs its tests on a setup error before their red
+            log.run("build", "builder-agent", task)
+            log.rec("fix-round", stage="build", task=task)
+            log.run("build", "builder-agent", task)
+            log.red(task)
+            log.run("build", "builder-agent", task)
+            log.run("build", "reviewer-agent", task)
+        elif shape == "small-pin":  # S5: small path, pin tests only
+            pins.append(task)
+            log.run("build", "builder-agent", task)
+            log.run("build", "builder-agent", task)
+            log.run("build", "reviewer-agent", task)
+        elif shape == "pin-then-red":  # S7: pin tests only first, a plan gap adds a test with its red, resume
+            pins.append(task)
+            log.run("build", "test-author-agent", task)
+            log.run("build", "implementer-agent", task)
+            log.rec("plan-gap", task=task, why="a new requirement row")
+            log.run("plan", "planner-agent")
+            log.run("build", "test-author-agent", task)
+            log.red(task)
+            log.run("build", "implementer-agent", task)
+            log.run("build", "reviewer-agent", task)
         elif shape == "corrected":
             log.full_task(task)
             log.run("build", "test-author-agent", task)
@@ -140,7 +183,7 @@ def ordinary(log, shape, rng):
 
 
 SHAPES = ("full", "small", "rounds", "cancelled", "plan-gap", "reviewers", "interleaved", "spec-gap", "pin",
-          "mixed", "corrected")
+          "mixed", "corrected", "gap-resume", "spec-gap-resume", "small-repair", "small-pin", "pin-then-red")
 
 
 def violation(log, shape):
@@ -195,24 +238,22 @@ def violation(log, shape):
         log.run("build", "reviewer-agent", "T02")
         log.run("build", "builder-agent", "T02")
         return "review-after-builder-code", "T02"
-    if shape == "small-code-before-red":
-        log.run("build", "builder-agent", "T02")
-        log.run("build", "builder-agent", "T02")
-        log.red("T02")
-        log.run("build", "reviewer-agent", "T02")
-        return "red-before-builder-code", "T02"
-    if shape == "restart-without-red":
-        log.full_task("T02")
-        log.rec("plan-gap", task="T02", why="the plan lacks the export path")
+    if shape == "red-late-after-new-tests":  # no red in attempt 1 (pin or skipped), then a red after the restart
         log.run("build", "test-author-agent", "T02")
         log.run("build", "implementer-agent", "T02")
+        log.rec("plan-gap", task="T02", why="x")
+        log.run("plan", "planner-agent")
+        log.run("build", "test-author-agent", "T02")
+        log.rec("start", stage="build", agent="implementer-agent", task="T02", model="inherit")
+        log.red("T02")
+        log.rec("agent", stage="build", agent="implementer-agent", task="T02", model="inherit")
         return "red-before-implementation", "T02"
     raise AssertionError(shape)
 
 
 VIOLATIONS = ("plan-before-spec", "spec-gap-plan-first", "red-while-running", "red-after-return", "reviewer-early",
               "implementer-never-returned", "round-two-reviewer-early", "small-review-after-tests",
-              "small-code-before-red", "restart-without-red")
+              "red-late-after-new-tests")
 
 
 def grade_folder(spec_dir):
@@ -258,7 +299,7 @@ class RunOrder(unittest.TestCase):
     def test_the_built_in_spec_file_is_valid_and_names_only_what_the_run_log_holds(self):
         spec = run_order.load_spec(None)
         self.assertEqual(run_order.spec_problem(spec), "")
-        self.assertTrue(set(UNREAD) <= {step["id"] for step in spec["steps"]})
+        self.assertEqual({step["id"] for step in spec["steps"]}, set(READ) | set(UNREAD))
         for step in spec["steps"]:
             for key in run_order.MATCHERS:
                 kinds = step.get(key, {}).get("kind", [])
@@ -292,8 +333,8 @@ class RunOrder(unittest.TestCase):
     def test_a_red_record_after_the_implementer_start_is_out_of_order(self):
         code, out = self.run_main(os.path.join(FIXTURES, "out-of-order.jsonl"))
         self.assertEqual(code, 1, out)
-        self.assertIn("- red-before-implementation T02: BROKEN (1 of 1 occurrence(s); first: missing: no red before "
-                      "line 21 start build implementer-agent T02; out of order: line 23 red T02 comes after it)", out)
+        self.assertIn("- red-before-implementation T02: BROKEN (1 of 1 occurrence(s); first: out of order: no red "
+                      "before line 21 start build implementer-agent T02; line 23 red T02 comes after it)", out)
         self.assertIn("- red-before-implementation T01: FOLLOWED", out)
 
     def test_ordinary_runs_of_every_shape_have_no_step_broken_or_gated(self):
@@ -307,9 +348,11 @@ class RunOrder(unittest.TestCase):
             wrong += [(shape, row) for row in graded if row[2] in BAD]
             for task in pin_tasks:
                 pins += 1
-                self.assertEqual(outcomes(graded)[("red-before-implementation", task)], "UNREADABLE")
+                found = outcomes(graded)
+                step = "red-before-builder-code" if shape == "small-pin" else "red-before-implementation"
+                self.assertEqual(found[(step, task)], "UNREADABLE", (shape, task))
         self.assertEqual(wrong, [])
-        self.assertEqual(pins, 20)
+        self.assertEqual(pins, 108)
         self.assertGreater(rows, 1500)
 
     def test_every_violation_is_broken_on_its_own_step_and_nothing_else_is_broken(self):
@@ -342,12 +385,14 @@ class RunOrder(unittest.TestCase):
         log.rec("start", stage="build", agent="reviewer-agent", task="T02", model="inherit")
         code, out = run_script("run_order.py", log.spec_dir)[:2]
         self.assertEqual(code, 1, out)
-        self.assertIn("- red-before-implementation T01: GATED (its gate step spec-before-plan is BROKEN; its own "
+        self.assertIn("- red-before-implementation T01: GATED (its gate step spec-before-plan failed; its own "
                       "events: 1 occurrence(s)", out)
         self.assertIn("- red-before-implementation T02: BROKEN", out)
         self.assertIn("- review-after-implementer T01: GATED", out)
         self.assertIn("- review-after-implementer T02: GATED", out)
-        self.assertIn("run order: 0 FOLLOWED, 2 BROKEN, 3 GATED, 0 UNREACHED, 4 UNREADABLE", out)
+        self.assertIn("run order: 0 FOLLOWED, 2 BROKEN, 3 GATED, 0 UNREACHED, 4 UNREADABLE (0 no-red)", out)
+        gated = [line for line in out.splitlines() if ": GATED (" in line]
+        self.assertFalse(any("BROKEN" in line for line in gated), gated)
 
     def test_build_events_with_no_task_belong_to_the_one_task_or_are_unreadable(self):
         log = Log(self.spec_dir())
@@ -403,18 +448,23 @@ class RunOrder(unittest.TestCase):
         self.assertFalse(any(line.startswith("- review-after-implementer T01") for line in lines), out)
         self.assertNotIn("\x1b", out)
         self.assertNotIn("\x07", out)
-        self.assertIn("- red-before-implementation 'T01: FOLLOWED (ok)\\n- review-after-implementer T01': FOLLOWED",
-                      out)
+        rows = [line for line in lines if line.startswith("- red-before-implementation ")]
+        self.assertEqual(len(rows), 1, out)
+        self.assertRegex(rows[0].split(" ")[2], r"^%T01%3A%20FOLLOWED%20%28ok%29%0A[A-Za-z0-9_.%-]*~[0-9a-f]{8}:$")
+        self.assertEqual(rows[0].count(": FOLLOWED ("), 1, rows[0])
 
     def test_odd_lines_are_unread_never_a_traceback(self):
         lines = ['{"kind": ["start"]}', '{"kind": {"a": 1}}', "[" * 100000, '{"a":' * 50000 + "1" + "}" * 50000,
                  '{"kind": "red", "task": ["T01"]}', '{"kind": "lock"}', "not json", "\x00\x01"]
-        path = write(self.spec_dir(), "run-log.jsonl", "﻿" + json.dumps({"kind": "question"}) + "\n"
+        path = write(self.spec_dir(), "run-log.jsonl", "\ufeff" + json.dumps({"kind": "question"}) + "\n"
                      + "\n".join(lines) + "\n")
         code, out, err = run_script("run_order.py", path)
         self.assertEqual(code, 1, err)
         self.assertNotIn("Traceback", err)
         self.assertIn("1 event(s) read, 8 line(s) unread", out)
+        for number in range(2, 10):
+            self.assertIn(f"- unread: line {number}: not an event 'record' writes", out)
+        self.assertTrue(out.splitlines()[-1].endswith("; incomplete: 8 line(s) unread"), out)
 
     def test_an_odd_spec_is_refused_with_exit_2_never_a_traceback(self):
         bad = [
@@ -437,6 +487,7 @@ class RunOrder(unittest.TestCase):
             code, _, err = run_script("run_order.py", log, "--spec", path)
             self.assertEqual(code, 2, (text[:80], err))
             self.assertNotIn("Traceback", err)
+            self.assertIn(f"spec {path}" if number < len(bad) else f"cannot read the spec {path}", err)
 
     def test_time_grows_linearly_with_the_number_of_tasks(self):
         spec = run_order.load_spec(None)
@@ -491,6 +542,73 @@ class RunOrder(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("- verify-after-task: FOLLOWED (1 occurrence(s); last: line 26 task T02; line 27 start verify "
                       "verifier-agent)", out)
+        self.assertIn("run order: 1 FOLLOWED, 0 BROKEN, 0 GATED, 0 UNREACHED, 0 UNREADABLE (0 no-red)", out)
+
+    def test_two_megabytes_of_hostile_lines_are_each_printed_unread(self):
+        path = write(self.spec_dir(), "run-log.jsonl", ('{"kind": [' + "{" * 500 + "\n") * 3000)
+        code, out, err = run_script("run_order.py", path)
+        self.assertEqual(code, 1, err)
+        self.assertIn("0 event(s) read, 3000 line(s) unread", out)
+        self.assertTrue(out.splitlines()[-1].endswith("; incomplete: 3000 line(s) unread"))
+
+    def test_a_red_moved_after_its_implementer_start_is_broken_in_every_ordinary_full_task(self):
+        rng, moved, caught = random.Random(11), 0, 0
+        for number in range(60):
+            log = Log(self.spec_dir())
+            for task in [f"T{n:02d}" for n in range(1, rng.randint(2, 6) + 1)]:
+                log.run("build", "test-author-agent", task)
+                log.rec("start", stage="build", agent="implementer-agent", task=task, model="inherit")
+                log.red(task)
+                log.rec("agent", stage="build", agent="implementer-agent", task=task, model="inherit")
+                log.run("build", "reviewer-agent", task)
+                for _ in range(rng.randint(0, 2)):
+                    log.rec("fix-round", stage="build", task=task)
+                    log.run("build", "implementer-agent", task)
+                    log.run("build", "reviewer-agent", task)
+                moved += 1
+            found = outcomes(grade_folder(log.spec_dir))
+            caught += sum(1 for (name, _), outcome in found.items()
+                          if name == "red-before-implementation" and outcome == "BROKEN")
+        self.assertGreater(moved, 200)
+        self.assertEqual(caught, moved)
+
+    def test_three_violations_print_three_broken_rows_and_two_print_two(self):
+        log = Log(self.spec_dir())  # GA: plan before spec; T01 red after its start; reviewer before the return
+        log.run("plan", "planner-agent")
+        log.run("spec", "spec-critic-agent")
+        log.run("build", "test-author-agent", "T01")
+        log.rec("start", stage="build", agent="implementer-agent", task="T01", model="inherit")
+        log.red("T01")
+        log.rec("start", stage="build", agent="reviewer-agent", task="T01", model="inherit")
+        log.rec("agent", stage="build", agent="implementer-agent", task="T01", model="inherit")
+        log.rec("agent", stage="build", agent="reviewer-agent", task="T01", model="inherit")
+        log.full_task("T02")
+        rows = grade_folder(log.spec_dir)
+        self.assertEqual(sum(1 for row in rows if row[2] == "BROKEN"), 3, rows)
+        self.assertEqual(sum(1 for row in rows if row[2] == "GATED"), 2, rows)
+        log = Log(self.spec_dir())  # GB: both in one task, the spec in order
+        log.front()
+        log.run("build", "test-author-agent", "T01")
+        log.rec("start", stage="build", agent="implementer-agent", task="T01", model="inherit")
+        log.red("T01")
+        log.rec("start", stage="build", agent="reviewer-agent", task="T01", model="inherit")
+        log.rec("agent", stage="build", agent="implementer-agent", task="T01", model="inherit")
+        self.assertEqual(sum(1 for row in grade_folder(log.spec_dir) if row[2] == "BROKEN"), 2)
+
+    def test_small_path_code_before_red_is_unreadable_and_counted_as_no_red(self):
+        log = Log(self.spec_dir())
+        log.front()
+        log.run("build", "builder-agent", "T01")
+        log.run("build", "builder-agent", "T01")
+        log.red("T01")
+        log.run("build", "reviewer-agent", "T01")
+        log.full_task("T02", pin=True)
+        code, out, _ = run_script("run_order.py", log.spec_dir)
+        self.assertEqual(code, 0, out)
+        self.assertIn("- red-before-builder-code T01: UNREADABLE (1 of 1 occurrence(s) with no red before them: the "
+                      "builder may be writing or repairing its tests", out)
+        self.assertIn("- red-before-implementation T02: UNREADABLE (1 of 1 occurrence(s)", out)
+        self.assertIn(" 6 UNREADABLE (2 no-red)", out)
 
 
 if __name__ == "__main__":

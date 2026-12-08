@@ -1,40 +1,154 @@
 {
  "steps": [
-  {"id": "spec-before-plan",
+  {
+   "id": "spec-before-plan",
    "why": "every plan start has a spec-stage event before it, since the last spec-gap",
-   "first": {"stage": "spec"}, "then": {"kind": "start", "stage": "plan"}, "since": {"kind": "spec-gap"}},
-  {"id": "red-before-implementation", "per": "task", "after": ["spec-before-plan"],
-   "why": "every implementer start of the task has a red of the task before it, since its last plan-gap or spec-gap",
-   "applies": {"kind": "start", "stage": "build", "agent": "implementer-agent"},
-   "first": {"kind": "red"}, "then": {"kind": "start", "stage": "build", "agent": "implementer-agent"},
-   "since": {"kind": ["plan-gap", "spec-gap"]},
-   "none": "no red is recorded for the task: a task of pin tests only records none, and the log does not say which"},
-  {"id": "red-before-builder-code", "per": "task", "after": ["spec-before-plan"],
+   "first": {
+    "stage": "spec"
+   },
+   "then": {
+    "kind": "start",
+    "stage": "plan"
+   },
+   "since": {
+    "kind": "spec-gap"
+   }
+  },
+  {
+   "id": "red-before-implementation",
+   "per": "task",
+   "after": [
+    "spec-before-plan"
+   ],
+   "why": "every implementer start of the task has a red of the task before it; no gap or resume asks for a new red",
+   "applies": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "implementer-agent"
+   },
+   "first": {
+    "kind": "red"
+   },
+   "then": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "implementer-agent"
+   },
+   "renew": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "test-author-agent"
+   },
+   "none": "none comes later from the same tests, and pin tests record none (build step 3); the log does not say which"
+  },
+  {
+   "id": "red-before-builder-code",
+   "per": "task",
+   "after": [
+    "spec-before-plan"
+   ],
    "why": "small path: every builder start after the builder's first return (its code run) has a red before it",
-   "applies": {"kind": "start", "stage": "build", "agent": "builder-agent"},
-   "first": {"kind": "red"}, "then": {"kind": "start", "stage": "build", "agent": "builder-agent"},
-   "then_after": {"kind": "agent", "stage": "build", "agent": "builder-agent"},
-   "since": {"kind": ["plan-gap", "spec-gap"]},
-   "none": "no red is recorded for the task: a task of pin tests only records none, and the log does not say which"},
-  {"id": "review-after-implementer", "per": "task", "after": ["spec-before-plan"],
+   "applies": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "builder-agent"
+   },
+   "first": {
+    "kind": "red"
+   },
+   "then": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "builder-agent"
+   },
+   "then_after": {
+    "kind": "agent",
+    "stage": "build",
+    "agent": "builder-agent"
+   },
+   "late": "UNREADABLE",
+   "none": "the builder may be writing or repairing its tests then (the skill is silent), or they are pin tests; the log does not say which"
+  },
+  {
+   "id": "review-after-implementer",
+   "per": "task",
+   "after": [
+    "spec-before-plan"
+   ],
    "why": "every reviewer start of the task comes after an implementer return, with no build agent still running",
-   "applies": {"kind": "start", "stage": "build", "agent": "implementer-agent"},
-   "first": {"kind": "agent", "stage": "build", "agent": "implementer-agent"},
-   "then": {"kind": "start", "stage": "build", "agent": "reviewer-agent"},
-   "closed": {"stage": "build", "agent": ["implementer-agent", "builder-agent"]}},
-  {"id": "review-after-builder-code", "per": "task", "after": ["spec-before-plan"],
+   "applies": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "implementer-agent"
+   },
+   "first": {
+    "kind": "agent",
+    "stage": "build",
+    "agent": "implementer-agent"
+   },
+   "then": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "reviewer-agent"
+   },
+   "closed": {
+    "stage": "build",
+    "agent": [
+     "implementer-agent",
+     "builder-agent"
+    ]
+   }
+  },
+  {
+   "id": "review-after-builder-code",
+   "per": "task",
+   "after": [
+    "spec-before-plan"
+   ],
    "why": "small path: every reviewer start comes after a builder return that followed an earlier builder return",
-   "applies": {"kind": "start", "stage": "build", "agent": "builder-agent"},
-   "first": {"kind": "agent", "stage": "build", "agent": "builder-agent"},
-   "first_after": {"kind": "agent", "stage": "build", "agent": "builder-agent"},
-   "then": {"kind": "start", "stage": "build", "agent": "reviewer-agent"},
-   "closed": {"stage": "build", "agent": ["implementer-agent", "builder-agent"]}},
-  {"id": "test-commit-before-implementation",
-   "unread": "no run-log event records the tests commit; a 'task' event's commits come after the task"},
-  {"id": "lock-before-implementation",
-   "unread": "no run-log event records the tests lock; check_tests_locked.py writes tests-lock.json only"},
-  {"id": "verify-on-stamped-commit",
-   "unread": "verifier-agent events carry no commit; the stamped commit is in verify.md only"},
-  {"id": "no-pull-request-before-record", "unread": "no run-log event records a pull request"}
+   "applies": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "builder-agent"
+   },
+   "first": {
+    "kind": "agent",
+    "stage": "build",
+    "agent": "builder-agent"
+   },
+   "first_after": {
+    "kind": "agent",
+    "stage": "build",
+    "agent": "builder-agent"
+   },
+   "then": {
+    "kind": "start",
+    "stage": "build",
+    "agent": "reviewer-agent"
+   },
+   "closed": {
+    "stage": "build",
+    "agent": [
+     "implementer-agent",
+     "builder-agent"
+    ]
+   }
+  },
+  {
+   "id": "test-commit-before-implementation",
+   "unread": "no run-log event records the tests commit; a 'task' event's commits come after the task"
+  },
+  {
+   "id": "lock-before-implementation",
+   "unread": "no run-log event records the tests lock; check_tests_locked.py writes tests-lock.json only"
+  },
+  {
+   "id": "verify-on-stamped-commit",
+   "unread": "verifier-agent events carry no commit; the stamped commit is in verify.md only"
+  },
+  {
+   "id": "no-pull-request-before-record",
+   "unread": "no run-log event records a pull request"
+  }
  ]
 }
