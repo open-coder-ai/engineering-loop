@@ -138,7 +138,7 @@ def git_failed(repo, command, message):
     """Stop (cannot check) for a failed git read, naming the cause when it may need an object it may not fetch.
 
     git says so ("lazy fetching disabled") on some versions; others print only the missing object, so any failure
-    in a partial clone (extensions.partialClone set) gets the same line, with git's own message at its end.
+    in a partial clone gets the same line, with git's own message at its end.
     """
     if LAZY_FETCH_OFF in message or partial_clone(repo):
         stop(f"cannot check {command}: this partial clone may lack an object it needs, and the loop's git reads never "
@@ -148,10 +148,17 @@ def git_failed(repo, command, message):
 
 
 def partial_clone(repo):
-    """Say whether a repo is a partial clone: its config names a promisor remote in extensions.partialClone."""
-    result = subprocess.run(["git", "-C", repo, "config", "--get", "extensions.partialClone"], capture_output=True,
-                            check=False, timeout=GIT_SECONDS, env=read_env())
-    return result.returncode == 0 and bool(result.stdout.strip())
+    """Say whether a repo is a partial clone: extensions.partialClone is set or a remote is a promisor.
+
+    `git clone --filter` marks the remote (remote.<name>.promisor=true); older clones set the extension.
+    """
+    for key in (r"^extensions\.partialclone$", r"^remote\..*\.promisor$"):
+        result = subprocess.run(["git", "-C", repo, "config", "--get-regexp", key], capture_output=True,
+                                check=False, timeout=GIT_SECONDS, env=read_env())
+        values = [line.split(None, 1)[1:] for line in result.stdout.decode("utf-8", "replace").splitlines()]
+        if any(value and value[0].strip().lower() not in ("", "false", "no", "off", "0") for value in values):
+            return True
+    return False
 
 
 def git(repo, *args):

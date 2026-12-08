@@ -207,6 +207,11 @@ class Clones(unittest.TestCase):
                 self.assertIn("git fetch --refetch --no-filter origin", err)
                 self.assertEqual(len(err.strip().splitlines()), 1)
 
+    def test_a_clone_made_with_a_filter_is_a_partial_clone_and_the_others_are_not(self):
+        # git clone --filter marks remote.origin.promisor; it does not set extensions.partialClone
+        found = {kind: loop_md.partial_clone(repo) for kind, repo in self.clones.items()}
+        self.assertEqual(found, {"normal": False, "shallow": False, "blobless": True, "treeless": True})
+
     def test_a_treeless_clone_still_reads_head(self):
         with mock.patch.dict(os.environ, plain_env(), clear=True):
             self.assertEqual(loop_md.tracked_at(self.clones["treeless"]), loop_md.tracked_at(self.clones["normal"]))
