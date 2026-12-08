@@ -385,10 +385,12 @@ class GitConfig(Layout):
         ("[alias]\n\tst = status --porcelain\n", {}),
         ("[init]\n\tdefaultBranch = trunk\n", {}),
         ("", {"xdg/git/config": "[user]\n\tname = X\n", "xdg/git/ignore": "*.log\n"}),
-        ("", {"conf.ini": "[user]\n\tname = G\n"}),
+        ("", {"conf.ini": "[user]\n\tname = G\n\temail = g@example.invalid\n"}),  # an email: see the test
     )
 
     def test_ordinary_git_layouts_give_the_same_results_in_and_out(self):
+        # Every layout names an email: without one git guesses it from the host's DNS name, which needs an IP
+        # socket the box refuses where no private network can be made (measured on the CI runner).
         script = ("rm -rf r && git init -q r && cd r && touch a.log b.txt && git status --porcelain && "
                   "git -c commit.gpgsign=false commit -q --allow-empty -m one && git log --format=%an%n%s && "
                   "git config --get user.name; true")
