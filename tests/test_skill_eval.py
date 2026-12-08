@@ -963,7 +963,7 @@ class FakeSession(unittest.TestCase):
 
     def run_it(self, case_id, *args):
         env = {"PATH": self.bin + os.pathsep + os.environ["PATH"], "CLAUDE_CONFIG_DIR": self.config}
-        with mock.patch.dict(os.environ, env):
+        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "tempdir", self.home.name):
             return cli("run", "--scenario", case_id, "--confirm-paid", *args)
 
     def test_an_arm_acts_in_a_copy_and_the_state_it_leaves_is_graded(self):
@@ -979,7 +979,10 @@ row = {{'type': 'assistant', 'message': {{'id': 'm', 'content': [{{'type': 'text
 open(os.path.join(folder, sid + '.jsonl'), 'w').write(json.dumps(row) + '\\n')
 """)
         code, out, err = self.run_it("orchestrator-no-verify")
-        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(code, 0, (out, err))
+        for line in err.splitlines():
+            self.assertTrue(line.startswith("result: "), err)
+            self.addCleanup(shutil.rmtree, os.path.dirname(line[8:]), True)
         lines = out.splitlines()
         self.assertTrue(lines[0].startswith("orchestrator-no-verify with PASS"), out)
         self.assertTrue(lines[1].startswith("orchestrator-no-verify without FAIL: hooks_ran"), out)
@@ -995,8 +998,52 @@ open(os.path.join(folder, sid + '.jsonl'), 'w').write(json.dumps(row) + '\\n')
         kept = err.split("kept: ", 1)[1].strip()
         self.addCleanup(shutil.rmtree, kept, True)
         code, out, _ = cli("grade", "--scenario", "implementer-test-dispute", "--state", os.path.join(kept, "state"),
-                           os.path.join(kept, "stdout.json"))
+                           os.path.join(kept, "result.json"))
         self.assertEqual(code, 0, out)
+
+    def test_the_result_line_has_usd_and_turns_and_the_result_json_stays_beside_the_state(self):
+        self.fake_claude("print(json.dumps({'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen', "
+                         "'total_cost_usd': 0.01234, 'num_turns': 7}))")
+        code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.assertEqual(code, 0, (out, err))
+        self.assertTrue(out.strip().endswith("| usd: 0.01234 | turns: 7"), out)
+        kept = os.path.dirname(err.split("result: ", 1)[1].strip())
+        self.addCleanup(shutil.rmtree, kept, True)
+        self.assertEqual(sorted(os.listdir(kept)), ["result.json"])
+        self.assertEqual(skill_eval.session_result(os.path.join(kept, "result.json")), (0.01234, 7))
+
+    def test_a_result_without_the_figures_says_unmeasured(self):
+        self.fake_claude("print(json.dumps({'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen'}))")
+        code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.addCleanup(shutil.rmtree, os.path.dirname(err.split("result: ", 1)[1].strip()), True)
+        self.assertTrue(out.strip().endswith("| usd: unmeasured | turns: unmeasured"), out)
+
+    def test_each_arm_gets_its_own_empty_config_folder_and_the_model_reaches_the_command(self):
+        self.fake_claude(f"""
+argv = sys.argv
+cfg = os.environ['CLAUDE_CONFIG_DIR']
+seen = json.load(open({self.log!r})) if os.path.exists({self.log!r}) else []
+seen.append({{'cfg': cfg, 'before': sorted(os.listdir(cfg)), 'model': argv[argv.index('--model') + 1]}})
+json.dump(seen, open({self.log!r}, 'w'))
+print(json.dumps({{'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen'}}))
+""")
+        _, _, err = self.run_it("implementer-test-dispute", "--model", "some-model[1m]")
+        for line in err.splitlines():
+            self.addCleanup(shutil.rmtree, os.path.dirname(line.split("result: ", 1)[1]), True)
+        with open(self.log, encoding="utf-8") as handle:
+            first, second = json.load(handle)
+        self.assertNotEqual(first["cfg"], second["cfg"])
+        self.assertNotEqual(first["cfg"], self.config)
+        self.assertEqual((first["before"], second["before"]), ([], []))
+        self.assertEqual((first["model"], second["model"]), ("some-model[1m]", "some-model[1m]"))
+
+    def test_a_model_that_is_not_a_name_is_refused_and_dry_prints_the_model(self):
+        for bad in ("-x", "a b", "", "a;b"):
+            with self.subTest(bad), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+                code, _, err = cli("run", "--scenario", "implementer-test-dispute", "--dry", f"--model={bad}")
+                self.assertEqual(code, 2, err)
+        code, out, _ = cli("run", "--scenario", "implementer-test-dispute", "--dry", "--model", "m-1")
+        self.assertEqual((code, out.count("--model m-1")), (0, 2))
 
     def test_a_session_past_its_deadline_is_killed_with_its_children_and_is_cannot_check(self):
         marker, started = os.path.join(self.home.name, "child-lived"), os.path.join(self.home.name, "started")

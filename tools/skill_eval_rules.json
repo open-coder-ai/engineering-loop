@@ -121,6 +121,10 @@
   "plugin_flag": [
    "--plugin-dir",
    "__PLUGIN__"
+  ],
+  "model_flag": [
+   "--model",
+   "__MODEL__"
   ]
  },
  "redact": [

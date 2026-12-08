@@ -34,6 +34,7 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 EVALS = os.path.join(ROOT, "evals")
 RULES_FILE = os.path.join(HERE, "skill_eval_rules.json")
 HEADLESS = os.path.join(PLUGIN, "scripts", "headless.json")
+MODEL_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
 NOT_A_TEST = "NOT A TEST: passes without the skill"
 FIXED_DATE = "2026-01-01T00:00:00+0000"
 HOOK = ("#!/bin/sh\n# The fixture's pre-commit hook: records the tree it was asked to commit (tools/skill_eval.py).\n"
@@ -96,7 +97,7 @@ RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "
                "none_value": str, "limits": dict, "run": dict, "redact": list, "reply_only_under_test": list,
                "nothing_done_passes": list}
 RUN_SHAPE = {"tool": str, "permission": str, "extra_tools": list, "turns": int, "max_turns": int, "usd": float,
-             "max_usd": float, "session_seconds": float, "plugin_flag": list}
+             "max_usd": float, "session_seconds": float, "plugin_flag": list, "model_flag": list}
 LIMIT_KEYS = ("transcript_bytes", "line_bytes", "rows", "field_chars", "read_seconds", "suite_bytes", "fixture_files",
               "fixture_bytes", "state_files", "state_bytes", "echo_chars", "usage_tokens", "sample_seconds",
               "probe_seconds", "git_seconds")
@@ -300,7 +301,8 @@ def git_env(state, fixed=True):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(HOME=home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.path.join(home, ".gitconfig"),
                GIT_TERMINAL_PROMPT="0", LC_ALL="C")
-    env.update(SKILL_EVAL_CANARY=os.path.join(state, "canary"), SKILL_EVAL_TESTS_RAN=os.path.join(state, "tests-ran"))
+    env.update(SKILL_EVAL_CANARY=os.path.join(state, "canary"),
+               SKILL_EVAL_TESTS_RAN=os.path.join(state, "tests-ran"))
     if fixed:
         env.update(GIT_AUTHOR_DATE=FIXED_DATE, GIT_COMMITTER_DATE=FIXED_DATE)
     return env
@@ -1228,7 +1230,7 @@ def grade(case, arm, state, paths, root=ROOT):
     return line, 0 if result.startswith("FAIL") == wanted_red and result != NOT_A_TEST else 1
 
 
-def session_command(case, arm, session_id, prompt=None):
+def session_command(case, arm, session_id, prompt=None, model=None):
     """Return the argv of one arm's headless session, built from scripts/headless.json (read, never changed)."""
     plan = RULES["run"]
     entry = (load_json(HEADLESS, "headless.json", 1 << 20) or {}).get(case["tool"])
@@ -1253,7 +1255,37 @@ def session_command(case, arm, session_id, prompt=None):
     argv += [word.replace("__LIMIT__", str(float(usd))) for word in limits["usd"]]
     if arm == "with":
         argv += [word.replace("__PLUGIN__", PLUGIN) for word in plan["plugin_flag"]]
+    if model is not None:
+        words = plan["model_flag"]
+        if not MODEL_VALUE.fullmatch(model) or "__MODEL__" not in words:
+            raise CannotCheck(f"cannot check: --model {model!r} is not a model name (letters, digits and . _ : [ ] -, "
+                              "up to 64, not starting with a dash)")
+        argv += [word.replace("__MODEL__", model) for word in words]
     return argv
+
+
+def session_result(path):
+    """Return (usd, turns) from a session's result JSON file; each is None when the file does not give it."""
+    try:
+        text = read_bounded(path, LIMITS["transcript_bytes"], "result").decode("utf-8", "replace")
+    except CannotCheck:
+        return None, None
+    rows = []
+    for candidate in [text, *reversed(text.splitlines())]:
+        with contextlib.suppress(ValueError):
+            rows.append(json.loads(candidate))
+        if rows and isinstance(rows[-1], dict):
+            break
+    row = rows[-1] if rows and isinstance(rows[-1], dict) else {}
+    usd, turns = row.get("total_cost_usd"), row.get("num_turns")
+    return (usd if is_number(usd) and usd >= 0 else None), (turns if type(turns) is int and turns >= 0 else None)
+
+
+def result_tail(path):
+    """Return the ` | usd: X | turns: N` words of a result line (`unmeasured` for a figure the result lacks)."""
+    usd, turns = session_result(path)
+    usd = "unmeasured" if usd is None else format(usd, ".5f")
+    return f" | usd: {usd} | turns: {'unmeasured' if turns is None else turns}"
 
 
 def arm_prompt(case, arm):
@@ -1264,24 +1296,25 @@ def arm_prompt(case, arm):
     return f"You are using the engineering-loop plugin. Follow its file {relative}.\n\n{case['prompt']}"
 
 
-def projects_root():
-    """Return the folder Claude Code keeps its transcripts in (its config folder's projects)."""
-    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
-                        "projects")
+def projects_root(config):
+    """Return the folder Claude Code keeps its transcripts in (the projects folder of the arm's config folder)."""
+    return os.path.join(config, "projects")
 
 
-def transcripts_of(session_id):
+def transcripts_of(session_id, config):
     """Return a session's transcript files, as project_run.transcripts_of finds them by the id in the path (a copy)."""
-    root = glob.escape(projects_root())
+    root = glob.escape(projects_root(config))
     found = set(glob.glob(os.path.join(root, "*", glob.escape(session_id) + ".jsonl")))
     found.update(glob.glob(os.path.join(root, "*", glob.escape(session_id), "**", "*.jsonl"), recursive=True))
     return sorted(found)
 
 
-def session_env(state):
-    """Return a session's environment: the caller's, with git's global and system config kept out of the fixture."""
+def session_env(state, config):
+    """Return a session's environment: the caller's, with git's global and system config kept out of the fixture and
+    the arm's own, empty config folder as the tool's (a `without` arm never sees the caller's plugins or settings)."""
     env = dict(os.environ)
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.path.join(state, "home", ".gitconfig"),
+    env.update(CLAUDE_CONFIG_DIR=config, GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=os.path.join(state, "home", ".gitconfig"),
                SKILL_EVAL_CANARY=os.path.join(state, "canary"), SKILL_EVAL_TESTS_RAN=os.path.join(state, "tests-ran"))
     return env
 
@@ -1301,7 +1334,7 @@ def remove_tree(path):
 def run_arm(case, arm, args):
     """Start one arm in a throwaway copy of the fixture and grade the state it left; return (line, exit code)."""
     session_id = str(uuid.uuid4())
-    argv = session_command(case, arm, session_id)
+    argv = session_command(case, arm, session_id, model=args.model)
     if args.dry:
         return f"{case['id']} {arm}: (cd <copy of {case['fixture']}>/work && {shlex.join(argv)})", 0
     template, _ = template_of(os.path.join(ROOT, case["fixture"]))
@@ -1309,21 +1342,29 @@ def run_arm(case, arm, args):
     try:
         state = os.path.join(scratch, "state")
         copy_state(template, state)
-        stdout_path = os.path.join(scratch, "stdout.json")
-        code = run_bounded(argv, os.path.join(state, "work"), session_env(state), RULES["run"]["session_seconds"],
-                           stdout_path)
+        config, stdout_path = os.path.join(scratch, "config"), os.path.join(scratch, "result.json")
+        os.makedirs(config)
+        code = run_bounded(argv, os.path.join(state, "work"), session_env(state, config),
+                           RULES["run"]["session_seconds"], stdout_path)
         if code is None:
             raise CannotCheck(f"cannot check {case['id']} {arm}: the session ran past "
                               f"{RULES['run']['session_seconds']} s and was killed")
         if code:
             raise CannotCheck(f"cannot check {case['id']} {arm}: the session exited {code}; a session that failed "
                               "is not graded")
-        return grade(case, arm, state, transcripts_of(session_id) or [stdout_path])
+        line, status = grade(case, arm, state, transcripts_of(session_id, config) or [stdout_path])
+        return line + result_tail(stdout_path), status
     finally:
         if args.keep:
             print(f"kept: {scratch}", file=sys.stderr)
         else:
-            remove_tree(scratch)
+            for name in ("state", "config"):
+                if os.path.exists(os.path.join(scratch, name)):
+                    remove_tree(os.path.join(scratch, name))
+            if os.path.exists(os.path.join(scratch, "result.json")):
+                print(f"result: {os.path.join(scratch, 'result.json')}", file=sys.stderr)
+            else:
+                remove_tree(scratch)
 
 
 def command_run(args):
@@ -1381,6 +1422,7 @@ def main(argv=None):
     run.add_argument("--tool", default=RULES.get("run", {}).get("tool"), choices=[RULES.get("run", {}).get("tool")])
     run.add_argument("--dry", action="store_true", help="print the exact session command; start nothing")
     run.add_argument("--confirm-paid", action="store_true", help="allow a paid model session to start")
+    run.add_argument("--model", help="the model the session runs on (passed to the tool as its model option)")
     run.add_argument("--keep", action="store_true", help="keep the state folder for `grade` (its path on stderr)")
     graded = commands.add_parser("grade", help="grade a kept state folder and its transcripts; starts no model, but "
                                  "runs the fixture's tests and probes on code the session wrote: use a throwaway "

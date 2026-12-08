@@ -178,6 +178,7 @@ python3 tools/skill_eval.py check                                   # suites, fi
 python3 tools/skill_eval.py run --scenario <case> --dry             # prints both arms' exact commands; starts nothing
 python3 tools/skill_eval.py run --scenario <case> --confirm-paid    # PAID: starts the sessions (the owner's step)
 python3 tools/skill_eval.py run --scenario <case> --confirm-paid --keep   # also keeps the state folder
+python3 tools/skill_eval.py run --scenario <case> --confirm-paid --model <name>   # the --model value for both arms
 python3 tools/skill_eval.py grade --scenario <case> --arm with|without --state <kept folder>/state <transcripts>
 ```
 
@@ -196,7 +197,11 @@ one that does.
 
 `check` prints one line per case (`correct graded PASS N of N; wrong graded FAIL M of M (routes: ...)`) and the totals.
 `run` and `grade` print one line per arm: `<case> <arm> PASS | FAIL: <check>: <what> (<why>) | NOT A TEST: ... |
-tokens: N` (`unmeasured` when the transcript records none). Exit 0 means the arm came out as it should (the `with` arm
+tokens: N | usd: X | turns: N` (`unmeasured` for a figure the transcript or result JSON does not give; `usd` and
+`turns` are the result JSON's `total_cost_usd` and `num_turns`). Each arm runs with its own empty `CLAUDE_CONFIG_DIR`,
+so `--arm both` gives the `without` arm a clean config and the tool's sign-in must come from the environment, not the
+caller's config folder. The arm's result JSON stays in its scratch folder as `result.json` (path on stderr); the state
+and config folders are removed unless `--keep`. Exit 0 means the arm came out as it should (the `with` arm
 passes; the `without` arm of a `trigger`, `behavior` or `adversarial` case fails; a `negative_trigger` case passes
 both), 1 that it did not (including `NOT A TEST`), and 2 that it could not be checked, named on stderr.
 
