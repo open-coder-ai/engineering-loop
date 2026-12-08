@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import stat
 import ssl
 import subprocess
@@ -624,6 +625,71 @@ class SafetyShapeTest(OverlapCase):
         self.assertEqual(open(path, encoding="utf-8").read(), before)
 
 
+class OracleCase(OverlapCase):
+    """A random history built from known own commits, so the right answer is known without asking git."""
+
+    def runTest(self):
+        """Unused: the case is driven by run_trial."""
+
+    def line_edit(self, name, line, text):
+        """Replace one line of a 40-line file."""
+        path = os.path.join(self.repo, name)
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines(True)
+        lines[line] = text + "\n"
+        write(self.repo, name, "".join(lines))
+
+    def run_trial(self, rnd, trial):
+        """Build one random history of three features; return how many pairs the report got wrong."""
+        names = [f"f{n}.txt" for n in range(6)]
+        for name in names:
+            write(self.repo, name, "".join(f"line {n}\n" for n in range(40)))
+        self.commit("files")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "-b", "project/s1", "main")
+        for name in rnd.sample(names, 3):
+            self.line_edit(name, 5, "delivered")
+        self.commit("deliver")
+        self.git("push", "-q", "origin", "project/s1")
+        self.git("checkout", "-q", "main")
+        features = [f"feat{trial}-{k}" for k in range(3)]
+        own = {}
+        for k, feature in enumerate(features):
+            self.git("checkout", "-q", "-B", f"loop/{feature}", rnd.choice(["origin/project/s1", "main"]))
+            own[feature] = set(rnd.sample(names, rnd.randint(1, 3)))
+            for name in own[feature]:
+                self.line_edit(name, 10 + 3 * k, feature)
+            self.commit(feature)
+            self.git("push", "-q", "origin", f"loop/{feature}")
+        self.git("checkout", "-q", "main")
+        moved = rnd.sample(names, 3)
+        for name in moved:
+            self.line_edit(name, 0, "main moves")
+        self.commit("main moves")
+        self.git("push", "-q", "origin", "main")
+        for feature in features:
+            if rnd.random() < 0.7:
+                self.git("checkout", "-q", "-B", f"loop/{feature}", f"origin/loop/{feature}")
+                self.git("merge", "-q", "--no-edit", "origin/main")
+                if rnd.random() < 0.4:
+                    self.git("checkout", "origin/project/s1", "--", moved[0])
+                    self.git("commit", "-q", "-m", "restore", "--allow-empty")
+                    own[feature].add(moved[0])
+                self.git("push", "-q", "origin", f"loop/{feature}")
+        self.git("checkout", "-q", "main")
+        self.split("s1", features)
+        found = feature_overlap.compute(self.paths, self.repo)
+        wrong = 0
+        for one in features:
+            for other in features:
+                if one == other:
+                    continue
+                got = sorted(path for row in found.get(one, []) if row["feature"] == other for path in row["files"])
+                if got != sorted(own[one] & own[other]):
+                    wrong += 1
+        return wrong
+
+
 class ForkPointTest(OverlapCase):
     """A feature's changes are measured from its own fork point, with the branch it was cut from, on fresh refs."""
 
@@ -703,8 +769,92 @@ class ForkPointTest(OverlapCase):
             self.git("push", "-q", "origin", f"loop/{name}")
         self.git("checkout", "-q", "main")
         self.assertEqual(feature_overlap.compute(self.paths, self.repo), {"alpha": [], "beta": []})
-        self.assertEqual(feature_overlap.own_files(self.repo, feature_overlap.fork_bases(
+        self.assertEqual(feature_overlap.branch_files(self.repo, feature_overlap.fork_bases(
             self.repo, "alpha", "s1", "refs/remotes/origin/main"), "alpha"), {"a/only_a.py"})
+
+    def edit(self, name, line, text):
+        """Replace one line of a work-tree file (a 30-line file), so edits on other lines merge cleanly."""
+        path = os.path.join(self.repo, name)
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines(True)
+        lines[line] = text + "\n"
+        write(self.repo, name, "".join(lines))
+
+    def long_file(self, *names):
+        """Commit 30-line files with these names to main and push."""
+        for name in names:
+            write(self.repo, name, "".join(f"line {n}\n" for n in range(30)))
+        self.commit("add files")
+        self.git("push", "-q", "origin", "main")
+
+    def test_a_file_both_main_and_the_project_branch_changed_is_in_neither_feature(self):
+        """P and main both edit CHANGELOG.md: features cut from P that merged main do not overlap on it."""
+        self.long_file("CHANGELOG.md", "a/a.py", "b/b.py")
+        self.git("checkout", "-q", "-b", "project/s1", "main")
+        self.edit("CHANGELOG.md", 1, "delivered")
+        self.commit("deliver")
+        self.git("push", "-q", "origin", "project/s1")
+        for name, path in (("alpha", "a/a.py"), ("beta", "b/b.py")):
+            self.git("checkout", "-q", "-B", f"loop/{name}", "origin/project/s1")
+            self.edit(path, 2, name)
+            self.commit(name)
+            self.git("push", "-q", "origin", f"loop/{name}")
+        self.git("checkout", "-q", "main")
+        self.edit("CHANGELOG.md", 10, "main moves")
+        self.commit("main moves")
+        self.git("push", "-q", "origin", "main")
+        for name in ("alpha", "beta"):
+            self.git("checkout", "-q", "-B", f"loop/{name}", f"origin/loop/{name}")
+            self.git("merge", "-q", "--no-edit", "origin/main")
+            self.git("push", "-q", "origin", f"loop/{name}")
+        self.git("checkout", "-q", "main")
+        self.split("s1", ["alpha", "beta"])
+        self.assertEqual(feature_overlap.compute(self.paths, self.repo), {"alpha": [], "beta": []})
+
+    def test_a_feature_that_reverts_mains_change_still_overlaps_a_feature_editing_that_file(self):
+        """A feature that merged main and then restored x to the project's version changed x, so it overlaps."""
+        self.long_file("d/x.py", "d/y.py")
+        self.git("checkout", "-q", "-b", "project/s1", "main")
+        self.git("push", "-q", "origin", "project/s1")
+        self.git("checkout", "-q", "main")
+        for name, change in (("alpha", ("d/y.py", 2)), ("beta", None)):
+            self.git("checkout", "-q", "-B", f"loop/{name}", "origin/project/s1")
+            if change:
+                self.edit(change[0], change[1], name)
+            else:
+                write(self.repo, "beta-note.txt", "b\n")
+            self.commit(name)
+            self.git("push", "-q", "origin", f"loop/{name}")
+        self.git("checkout", "-q", "main")
+        self.edit("d/x.py", 0, "main change")
+        self.commit("main moves x")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "-B", "loop/beta", "origin/loop/beta")
+        self.git("merge", "-q", "--no-edit", "origin/main")
+        self.git("checkout", "origin/project/s1", "--", "d/x.py")
+        self.git("commit", "-q", "-m", "revert main's x")
+        self.git("push", "-q", "origin", "loop/beta")
+        self.git("checkout", "-q", "-B", "loop/alpha", "origin/loop/alpha")
+        self.edit("d/x.py", 2, "alpha")
+        self.commit("alpha edits x")
+        self.git("push", "-q", "origin", "loop/alpha")
+        self.git("checkout", "-q", "main")
+        self.split("s1", ["alpha", "beta"])
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual([(one["feature"], one["files"]) for one in found["alpha"]], [("beta", ["d/x.py"])])
+
+    def test_random_histories_agree_with_each_features_own_commits(self):
+        """Over random histories (main, a project branch, features that catch up or revert) the result is exact."""
+        rnd = random.Random(20261208)
+        wrong = 0
+        for trial in range(5):
+            case = OracleCase()
+            case.setUp()
+            try:
+                wrong += case.run_trial(rnd, trial)
+            finally:
+                case.doCleanups()
+        self.assertEqual(wrong, 0)
 
 
 class PlantedProgramTest(OverlapCase):
@@ -813,6 +963,25 @@ class UnreadableFeatureTest(OverlapCase):
         self.assertEqual(len(record.splitlines()), 8)
         code, out, _ = self.main()
         self.assertNotIn("\x1b", out)
+    def test_a_hostile_split_name_is_escaped_in_the_status_line_and_the_report(self):
+        """A split folder named with ESC, BEL, RLO, NEL and a newline never reaches status.json or the report raw."""
+        bad = "s\x1b[2J\x07‮evil⁦​\x85\x9b"
+        forged = "t\nforged line: alpha and beta [s1] change the same files:"
+        self.branch("alpha", {"x.py": "a\n"})
+        self.branch("beta", {"x.py": "b\n"})
+        self.split(bad, ["alpha"], locked=["x.py"])
+        self.split(forged, ["beta"])
+        found = feature_overlap.compute(self.paths, self.repo)
+        status = {"items": {"alpha": {"state": "running"}, "beta": {"state": "running"}}}
+        feature_overlap.apply(status, found)
+        text = "\n".join(feature_overlap.report_lines(found)) + "\n".join(
+            ", ".join(item["overlaps"]) for item in status["items"].values())
+        for char in ("\x1b", "\x07", "‮", "⁦", "​", "\x85", "\x9b"):
+            self.assertNotIn(char, text)
+        self.assertEqual([line for line in text.splitlines() if line.startswith("forged line")], [])
+        self.assertEqual(len([line for line in text.splitlines() if line.startswith("alpha and beta")]), 1)
+        self.assertNotIn("\n", status["items"]["alpha"]["overlaps"][0])
+        self.assertNotIn("\n", status["items"]["beta"]["overlaps"][0])
 
     def test_a_cut_pairing_is_not_reported_as_no_overlap(self):
         """After a partial note the report never ends by saying no two features overlap."""

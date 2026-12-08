@@ -115,23 +115,10 @@ def default_base(repo):
 
 
 def fork_bases(repo, feature, split, default):
-    """Return the refs a feature's own changes are measured against: the default and its split's project branch."""
-    ref = f"{REMOTE}/loop/{feature}"
-    found = [default]
+    """Return the refs a feature was cut from or caught up with: the default and its split's project branch."""
     project = f"{REMOTE}/project/{split}"
     exists = git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{project}^{{commit}}")[0] == 0
-    if project != default and exists and git(repo, "merge-base", "--end-of-options", project, ref)[0] == 0:
-        found.append(project)
-    return found
-
-
-def own_files(repo, bases, feature):
-    """Return the files the feature changed against every base: what only one base lacks (a delivery) drops out."""
-    reads = [branch_files(repo, base, feature) for base in bases]
-    if reads[0] is None:
-        return None
-    partial = next((read.partial for read in reads if read.partial), None)
-    return BranchRead(set.intersection(*[set(read) for read in reads]), partial)
+    return [default, project] if project != default and exists else [default]
 
 
 def origin_url(repo):
@@ -174,18 +161,21 @@ def fetch(repo):
 
 
 def branch_files(repo, base, feature):
-    """Return the capped set of paths the feature branch changed since its merge-base; None with no branch."""
+    """Return the capped set of paths the feature's own commits changed (not the bases'); None with no branch.
+
+    `base` is one ref or a list: a commit reachable from any of them (a delivery, merged-in main) is not the feature's.
+    """
     if not loop_paths.FEATURE_NAME.match(feature) or feature.startswith("-"):
         return None
     ref = f"{REMOTE}/loop/{feature}"
     if git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{ref}^{{commit}}")[0]:
         return None
-    commit = verify_ref(repo, base, "base")
+    commits = [verify_ref(repo, one, "base") for one in ([base] if isinstance(base, str) else base)]
     with tempfile.TemporaryFile(prefix="feature-overlap-diff-") as output:
-        code, _ = git(repo, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", "-z",
-                      f"{commit}...{ref}", "--", stdout=output)
+        code, _ = git(repo, "log", "--no-merges", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv",
+                      "-z", "--format=", "--end-of-options", ref, *[f"^{one}" for one in commits], "--", stdout=output)
         if code != 0:
-            raise Unreadable(f"git diff of {base} and {ref} failed in {repo}")
+            raise Unreadable(f"git log of {ref} not in {base} failed in {repo}")
         output.flush()
         output.seek(0, os.SEEK_END)
         size = output.tell()
@@ -195,14 +185,16 @@ def branch_files(repo, base, feature):
     if size > MAX_BYTES:
         cut.append(f"{MAX_BYTES} bytes")
     parts = data.split(b"\0")
-    if parts and parts[-1] == b"":
-        parts.pop()
-    elif size > MAX_BYTES and parts:
+    if size > MAX_BYTES and parts:
         parts.pop()  # a byte-cut final name is incomplete
-    if len(parts) > MAX_FILES:
-        parts = parts[:MAX_FILES]
-        cut.append(f"{MAX_FILES} files")
-    files = [part.decode("utf-8", "surrogateescape") for part in parts if part]
+    files = set()
+    for part in parts:
+        if part:
+            files.add(part.decode("utf-8", "surrogateescape"))
+        if len(files) > MAX_FILES:
+            files.discard(max(files))
+            cut.append(f"{MAX_FILES} files")
+            break
     message = None
     if cut:
         message = f"overlap check cut off at {' and '.join(cut)}; the result is partial"
@@ -218,7 +210,7 @@ def live_features(paths, only_split=None):
             continue
         items = status.get("items") or {}
         if not isinstance(items, dict):
-            raise Unreadable(f"status items of {split} are unreadable: items is not an object")
+            raise Unreadable(f"status items of {shown(split)} are unreadable: items is not an object")
         for name, item in sorted(items.items()):
             if isinstance(item, dict) and item.get("state") not in DONE:
                 found.append((name, split))
@@ -232,9 +224,9 @@ def locked_by_split(paths):
         try:
             lock, problem = check_tests_locked.project_lock(folder)
         except SystemExit as error:
-            raise Unreadable(f"cannot read lock file of {split}: status {error.code}") from error
+            raise Unreadable(f"cannot read lock file of {shown(split)}: status {error.code}") from error
         if problem:
-            problems.append(f"lock file unreadable: {split}")
+            problems.append(f"lock file unreadable: {shown(split)}")
         held[split] = set(check_tests_locked.locked_files(lock)) if lock else set()
     return held, problems
 
@@ -322,13 +314,14 @@ def safe_name(path):
 def summary(overlap):
     """Return the one line status.json and `list` show for an overlap."""
     files = overlap["files"]
-    shown = [safe_name(name) for name in files[:SHOWN]]
-    text = f"{overlap['feature']} [{overlap['split']}]: {', '.join(shown)}"
+    names = [safe_name(name) for name in files[:SHOWN]]
+    text = f"{overlap['feature']} [{shown(overlap['split'])}]: {', '.join(names)}"
     text += f" (+{len(files) - SHOWN} more)" if len(files) > SHOWN else ""
     if overlap["same_split"]:
         text += "; same split: the catch-up session resolves it"
     locked = overlap["locked"]
-    return text + "".join(f"; {safe_name(name)} locked in {', '.join(where)}" for name, where in sorted(locked.items()))
+    return text + "".join(f"; {safe_name(name)} locked in {', '.join(shown(one) for one in where)}"
+                          for name, where in sorted(locked.items()))
 
 
 def compute(paths, repo, base=None, only_split=None, fetch_first=True, seconds=None):
@@ -356,7 +349,7 @@ def report(paths, repo, base, only_split, fetch_first):
             if git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{REMOTE}/loop/{name}^{{commit}}")[0]:
                 unreadable[name] = {"split": split, "reason": f"no pushed branch loop/{name} on origin"}
                 continue
-            read = own_files(repo, [explicit] if explicit else fork_bases(repo, name, split, default), name)
+            read = branch_files(repo, explicit or fork_bases(repo, name, split, default), name)
         except Expired:
             partial.append(f"overlap check cut off at the {REPORT_SECONDS} second report time; the result is partial")
             break
@@ -424,9 +417,8 @@ def report_lines(found, only=None):
         for one in found[name]:
             lines.append(f"{shown(name)} and {shown(one['feature'])} [{shown(one['split'])}] change the same files"
                          f"{' (same split)' if one['same_split'] else ' (different splits: a person orders the PRs)'}:")
-            lines += [f"  {safe_name(path)}"
-                      + (f"  (locked in {', '.join(one['locked'][path])})" if path in one["locked"] else "")
-                      for path in one["files"]]
+            lines += [f"  {safe_name(path)}" + (f"  (locked in {', '.join(shown(at) for at in one['locked'][path])})"
+                                                  if path in one["locked"] else "") for path in one["files"]]
     if lines and not any(" and " in line and "change the same files" in line for line in lines):
         lines.append("the pairing was cut, so other overlaps may exist" if found.get(PARTIAL_KEY)
                      else "no two readable running features change the same files")
