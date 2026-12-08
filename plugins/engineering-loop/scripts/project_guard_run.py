@@ -33,8 +33,12 @@ def clean(text, limit=TEXT_LIMIT):
 
 
 def environment():
-    """Return the environment of the scan: the driver's own, without git variables that redirect it or Python's."""
-    return {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "PYTHON"))}
+    """Return the environment of the scan and its git: the driver's own, without git variables that redirect it or
+    Python's, then with no lazy fetch and no transport (its git never contacts a remote; an object missing from a
+    partial clone is not fetched, even by a git before 2.45 that ignores GIT_NO_LAZY_FETCH)."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "PYTHON"))}
+    env.update({"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""})
+    return env
 
 
 def not_run(why):

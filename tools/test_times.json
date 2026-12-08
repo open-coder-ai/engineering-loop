@@ -96,6 +96,7 @@
   "test_import_spec_safety": 0.1,
   "test_import_spec_speckit": 0.4,
   "test_input_limits": 1.1,
+  "test_lazy_fetch_harden": 11.1,
   "test_line_length": 0.0,
   "test_lock_contention": 0.1,
   "test_lock_strict": 5.1,
@@ -3877,6 +3878,14 @@
   "test_specs_routing.AccountConfig.test_the_identity_of_the_account_reaches_git_in_the_specs_repo": 0.108,
   "test_specs_routing.UnroutedGit.test_dry_run_git_probe_and_the_sandbox_preflight_run_no_program": 0.112,
   "test_specs_routing.UnroutedGit.test_suite_clone_git_runs_no_program": 0.063,
-  "test_verify_record.VerifyRecord.test_a_long_result_cell_is_quoted_to_60_characters_like_the_ran_cell": 0.317
+  "test_verify_record.VerifyRecord.test_a_long_result_cell_is_quoted_to_60_characters_like_the_ran_cell": 0.317,
+  "test_lazy_fetch_harden.LazyFetch.test_a_git_that_ignores_the_variable_reaches_no_remote_either": 5.465,
+  "test_lazy_fetch_harden.LazyFetch.test_loop_git": 1.158,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_a_driver_checkout": 1.076,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_a_repo_that_is_not_the_specs_repo": 1.807,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_a_repo_whose_local_remote_this_process_trusts": 0.739,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_the_specs_repo": 0.844,
+  "test_lazy_fetch_harden.LazyFetch.test_the_guard_runs_commit_listing_and_merge": 0.63,
+  "test_lazy_fetch_harden.LazyFetch.test_the_guard_runs_listing_with_a_trusted_local_remote": 0.657
  }
 }
