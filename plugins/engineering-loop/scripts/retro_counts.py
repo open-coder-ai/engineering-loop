@@ -3,23 +3,32 @@ import argparse
 import codecs
 import contextlib
 import datetime
-import hashlib
 import json
 import math
 import os
+import re
 import stat
 import sys
+import tempfile
 import time
 
-import loop_paths
+try:
+    import fcntl
+except ImportError:  # Windows: msvcrt locks a byte instead; either lock goes when its process dies
+    fcntl = None
+    import msvcrt
+
 from collect_run_summary import REQUIRED
-from loop_md import MAX_BYTES, READ_SECONDS, console_replace, read_bounded, stop, write_atomic
+from loop_md import MAX_BYTES, READ_SECONDS, console_replace, read_bounded, stop
 
 LOG_NAME = "run-log.jsonl"
 STATUSES = ("proposed", "applied", "rejected")
 SHOWN_UNREAD = 20  # unread lines printed per log; the rest of that log's unread lines are counted on one line
 TIME_FORMAT = "%Y-%m-%d %H:%M UTC"
 WRITE_TRIES = 3
+# a folder name the loop never gives a live run: a backup, a copy, an old or archived one
+BACKUP_NAME = re.compile(r"(?i)^(?:backups?|old|archived?)$|\.(?:bak|old|orig|backup)$|~$|[ _.-]copy(?:[ _.-]?\d+)?$"
+                         r"|^copy[ _.-]of[ _.-]")
 NOT_COUNTED = ("not counted: the same check-pack item with a blocking finding, and the pack item of a withdrawal: "
                "the run log records no check-pack item (collect_run_summary.py has no field for one)")
 STRINGS = ("fingerprint", "policy", "agent", "reply", "findings_file", "time")
@@ -27,12 +36,20 @@ EXIT_CODES = """exit codes:
   0  counted; unread lines, when there are any, are listed as unread: lines
   1  refused: --status other than proposed; nothing written
   2  cannot check: no folder, no run log under it, a log or the ledger cannot be read or trusted, the time limit
-     passed, or the ledger cannot be written; the ledger is then left as it was
+     passed (waiting for the ledger's lock included), or the ledger cannot be written; the ledger is then left as
+     it was. Also 2 when an entry written is not found in the ledger read back after the write.
 
-A run is one run log. A log whose events (kind, fields and time) are the start of, or all of, another log's events
-is a copy or backup of that run and is counted once with it; the duplicate: lines name them. A line whose time is not
-in the writer's form is unread. A ledger date is UTC: YYYY-MM-DD means the end of that day, or give
-YYYY-MM-DD HH:MM UTC. A rejected row is printed again only for a run with an event strictly later than the rejection."""
+A run is one run log at [spec folder]/.run/run-log.jsonl, the one place collect_run_summary.py writes it. A log is
+not counted, and is named on a not a run: line, when it is told apart as a copy by its path, never by its events:
+  - it is not in a folder named .run (a log copied beside .run or into .run/backup);
+  - a folder on its path below the folder given is named backup, backups, old, archive or archived, ends in .bak,
+    .old, .orig, .backup or ~, ends in copy or copy N, or starts with copy of;
+  - its spec folder is inside another counted run's spec folder;
+  - it is the same file as a log counted before it (a hard link).
+Two runs whose logs hold the same events are two runs. A line whose time is not in the writer's form is unread.
+A ledger date is UTC: YYYY-MM-DD means the end of that day, or give YYYY-MM-DD HH:MM UTC. A rejected row is printed
+again only for a run with an event strictly later than the rejection. A cut last line is listed as unread and says
+so."""
 
 
 class OutOfTime(Exception):
@@ -133,7 +150,8 @@ def parse_log(data, deadline):
     events, unread, total = [], [], 0
     if data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]
-    for number, raw in enumerate(data.split(b"\n"), 1):
+    lines = data.split(b"\n")
+    for number, raw in enumerate(lines, 1):
         if time.monotonic() > deadline:
             raise OutOfTime
         raw = raw.rstrip(b"\r")
@@ -144,28 +162,39 @@ def parse_log(data, deadline):
             events.append(event)
             continue
         total += 1
+        if number == len(lines):
+            why += "; the last line has no line end: the writer may have stopped mid-line"
         if len(unread) < SHOWN_UNREAD:
             unread.append((number, why))
     return events, unread, total
 
 
-def digests(events):
-    """Return one hash per event, in order: what the log itself says, so a copy of it hashes the same."""
-    return [hashlib.sha256(json.dumps(event, sort_keys=True).encode()).digest() for event in events]
-
-
-def same_runs(logs):
-    """Group the logs (place, digests, keys) into runs: a log whose events are the start of, or all of, another log's
-    events is a copy of that run (a backup taken then, or now); return [(id, keys, [copies' places])]."""
-    runs = []
-    for place, marks, keys in sorted(logs, key=lambda log: -len(log[1])):  # stable: the first place in order leads
-        for run in runs:
-            if run["marks"][:len(marks)] == marks:
-                run["copies"].append(place)
-                break
+def copy_reasons(folder, paths):
+    """Return {path: why it is a copy, not a run} for the logs the path rules (in the usage text) set aside."""
+    why, specs, files = {}, {}, {}
+    for path in paths:
+        parent = os.path.dirname(path)
+        if os.path.basename(parent) != ".run":
+            why[path] = "not in a .run folder, where the writer keeps a live run's log"
+            continue
+        spec = os.path.dirname(parent)
+        names = os.path.relpath(spec, folder).replace(os.sep, "/").split("/")
+        named = [name for name in names if BACKUP_NAME.search(name)]
+        if named:
+            why[path] = f"a backup or copy by its folder name {clean(named[0])!r}"
         else:
-            runs.append({"id": place, "marks": marks, "keys": keys, "copies": []})
-    return [(run["id"], run["keys"], run["copies"]) for run in runs]
+            specs[path] = os.path.normcase(os.path.abspath(spec))
+    for path, spec in specs.items():
+        inside = [other for other in specs.values() if spec.startswith(other + os.sep)]
+        if inside:
+            why[path] = f"inside the run folder {folder_id(folder, os.path.join(min(inside), '.run', LOG_NAME))}"
+            continue
+        with contextlib.suppress(OSError):
+            node = os.lstat(path)
+            first = files.setdefault((node.st_dev, node.st_ino), path)
+            if first != path:
+                why[path] = f"the same file as {folder_id(folder, first)} (a hard link)"
+    return why
 
 
 def row_keys(events):
@@ -187,13 +216,15 @@ def row_keys(events):
     return keys
 
 
-def count(folder, threshold, seconds):
+def count(folder, threshold, deadline):
     """Count the run logs under the folder; return a dict of what was read, what was not, the runs and the rows."""
-    deadline = time.monotonic() + seconds
     seen = {"logs": find_logs(folder, deadline), "failed": [], "unread": [], "unread_total": 0, "copies": []}
-    logs = []
+    copies, per_key = copy_reasons(folder, seen["logs"]), {}
     for path in seen["logs"]:
         place = folder_id(folder, path)
+        if path in copies:
+            seen["copies"].append((place, copies[path]))
+            continue
         data, why = read_log(path)
         if data is None:
             seen["failed"].append((place, why))
@@ -201,16 +232,35 @@ def count(folder, threshold, seconds):
         events, unread, total = parse_log(data, deadline)
         seen["unread"].append((place, unread, total))
         seen["unread_total"] += total
-        if events:
-            logs.append((place, digests(events), row_keys(events)))
-    per_key = {}
-    for run_id, keys, copies in same_runs(logs):
-        seen["copies"].extend((place, run_id) for place in copies)
-        for key, times in keys.items():
-            per_key.setdefault(key, {})[run_id] = times
+        for key, times in row_keys(events).items():
+            per_key.setdefault(key, {})[place] = times
     seen["rows"] = sorted(((key, found) for key, found in per_key.items() if len(found) >= threshold),
                           key=lambda row: (-len(row[1]), row[0]))
     return seen
+
+
+def check_ledger_path(path):
+    """Stop when the ledger's path goes through a linked folder, or the ledger has another name (a hard link)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    while True:
+        if os.path.islink(folder):
+            stop(f"cannot check {clean(path)}: its folder {clean(folder)} is a link; give the real path")
+        upper = os.path.dirname(folder)
+        if upper == folder:
+            break
+        folder = upper
+    with contextlib.suppress(FileNotFoundError):
+        if os.lstat(path).st_nlink > 1:
+            stop(f"cannot check {clean(path)}: the ledger has another name (a hard link); give it one name only")
+
+
+def snapshot(path):
+    """Return what tells a save of the file apart: (size, mtime_ns, inode, device), or None when there is none."""
+    try:
+        node = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    return node.st_size, node.st_mtime_ns, node.st_ino, node.st_dev
 
 
 def ledger_bytes(path):
@@ -273,31 +323,46 @@ def ledger_state(entries, key, runs):
     return "ledger: new, proposed", True, True
 
 
+def try_lock(descriptor):
+    """Take an exclusive lock on the open file without waiting; the system drops it when the holder's process ends."""
+    try:
+        if fcntl:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError:
+        return False
+
+
 @contextlib.contextmanager
-def ledger_lock(path):
-    """Hold the ledger's lock file beside it, so two runs never write the ledger at once (the budget lock's way)."""
-    lock, last = path + ".lock", None
-    for _ in range(1200):
+def ledger_lock(path, deadline):
+    """Hold the lock on the file beside the ledger until the deadline at most. A live holder is waited for; a holder
+    that died left no lock, as the system drops it, so a lock file left behind does not block the next run."""
+    lock = path + ".lock"
+    while True:
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
+            descriptor = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o644)
         except OSError as error:
-            if not loop_paths.lock_busy(error):
-                stop(f"cannot write {clean(path)}: its lock {clean(lock)} cannot be created ({error.strerror}); "
-                     "nothing written")
-            last = error
-            with contextlib.suppress(OSError):
-                if time.time() - os.path.getmtime(lock) > 120:
-                    os.remove(lock)
-            time.sleep(0.05)
-    else:
-        stop(loop_paths.lock_message(lock, last, f"cannot write {clean(path)}: another run holds {clean(lock)}; "
-                                                 "nothing written"))
+            stop(f"cannot write {clean(path)}: its lock {clean(lock)} cannot be opened ({error.strerror}); "
+                 "nothing written")
+        if try_lock(descriptor):
+            try:
+                held, there = os.fstat(descriptor), os.lstat(lock)
+                if (held.st_dev, held.st_ino) == (there.st_dev, there.st_ino):
+                    break  # the file locked is still the one at the path, not one an earlier holder removed
+            except OSError:
+                pass
+        os.close(descriptor)
+        if time.monotonic() > deadline:
+            stop(f"cannot write {clean(path)}: another run held {clean(lock)} until the time limit; nothing written")
+        time.sleep(0.05)
     try:
         yield
     finally:
         with contextlib.suppress(OSError):
             os.remove(lock)
+        os.close(descriptor)
 
 
 def decide(rows, entries):
@@ -313,38 +378,63 @@ def decide(rows, entries):
     return lines, added
 
 
-def write_ledger(path, rows):
+def replace_if_unchanged(path, text, seen):
+    """Write the text to a file beside the ledger, then put it in the ledger's place only if the ledger is still the
+    file read (size, mtime_ns, inode): return whether it was put there. The window left is that check and the rename."""
+    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".write-", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+        os.chmod(temporary, stat.S_IMODE(os.lstat(path).st_mode) if seen else 0o644)
+        if snapshot(path) != seen:
+            os.remove(temporary)
+            return False
+        os.replace(temporary, path)
+        return True
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+        raise
+
+
+def write_ledger(path, rows, deadline):
     """Under the lock, re-read the ledger, add the new proposed entries, and change no entry already there.
 
-    Return (row lines, entries confirmed in the file); stop when it cannot be written or keeps changing under us."""
-    with ledger_lock(path):
+    Return (row lines, entries meant, entries found in the file after the write); stop when it cannot be written or
+    keeps changing under us."""
+    with ledger_lock(path, deadline):
         for _ in range(WRITE_TRIES):
+            seen = snapshot(path)
             before = ledger_bytes(path)
+            if snapshot(path) != seen:
+                continue  # saved while being read: read it again
             top, entries = parse_ledger(path, before)
             lines, added = decide(rows, entries)
             if not added:
-                return lines, []
-            if ledger_bytes(path) != before:
-                continue  # a person saved it meanwhile: read it again
+                return lines, [], []
             text = json.dumps({**top, "entries": entries + added}, indent=2, sort_keys=True) + "\n"
+            if len(text.encode("utf-8")) > MAX_BYTES:
+                stop(f"cannot write {clean(path)}: with the new entries it would be over "
+                     f"{MAX_BYTES // 1024 // 1024} MB, more than this script reads back; nothing written")
             try:
-                write_atomic(path, text)
+                if not replace_if_unchanged(path, text, seen):
+                    continue  # a person saved it meanwhile: read it again and add to what they saved
             except OSError as error:
                 stop(f"cannot write {clean(path)}: {error.strerror}; nothing written")
             _, written = parse_ledger(path, ledger_bytes(path))
-            return lines, [entry for entry in added if entry in written]
+            return lines, added, [entry for entry in added if entry in written]
     stop(f"cannot write {clean(path)}: it changed during each of {WRITE_TRIES} tries; nothing written")
 
 
 def report(seen, threshold):
     """Print what was read, what was not, the copies and the unread lines."""
-    print(f"retro counts: {len(seen['logs']) - len(seen['failed'])} run log(s) read, "
-          f"{len(seen['copies'])} copied log(s) counted once, {seen['unread_total']} unread line(s), "
+    print(f"retro counts: {len(seen['logs']) - len(seen['failed']) - len(seen['copies'])} run log(s) read, "
+          f"{len(seen['copies'])} log(s) set aside as copies by their path, {seen['unread_total']} unread line(s), "
           f"a row needs {threshold} run(s) or more")
     for place, why in seen["failed"]:
         print(f"cannot check: {place}: {why}")
-    for place, first in seen["copies"]:
-        print(f"duplicate: {place} holds the same events as the start of {first}: a copy of that run, counted once")
+    for place, why in seen["copies"]:
+        print(f"not a run: {place}: {why}")
     for place, unread, total in seen["unread"]:
         for number, why in unread:
             print(f"unread: {place} line {number}: {why}")
@@ -373,23 +463,25 @@ def main(argv=None):
         stop("--threshold is at least 1 and --seconds a finite number, 0 or more")
     if not os.path.isdir(args.folder):
         stop(f"cannot check: {clean(args.folder)} is not a folder")
+    deadline = time.monotonic() + args.seconds
     if args.ledger:
+        check_ledger_path(args.ledger)
         parse_ledger(args.ledger, ledger_bytes(args.ledger))  # an untrusted ledger stops before any counting
     try:
-        seen = count(args.folder, args.threshold, args.seconds)
+        seen = count(args.folder, args.threshold, deadline)
     except OutOfTime:
         stop(f"cannot check {clean(args.folder)}: over the time limit of {args.seconds:g} s; "
              "nothing counted or written")
     if not seen["logs"]:
         stop(f"cannot check {clean(args.folder)}: no {LOG_NAME} under it, so there is nothing to count")
     report(seen, args.threshold)
-    rows, added = seen["rows"], []
+    rows, added, confirmed = seen["rows"], [], []
     if not args.ledger:
         lines = [(f"- {key}: {len(runs)} runs: {', '.join(sorted(runs))}", True) for key, runs in rows]
     elif seen["failed"]:
         lines, _ = decide(rows, parse_ledger(args.ledger, ledger_bytes(args.ledger))[1])
     else:
-        lines, added = write_ledger(args.ledger, rows)
+        lines, added, confirmed = write_ledger(args.ledger, rows, deadline)
     for line, show in lines:
         if show:
             print(line)
@@ -404,7 +496,12 @@ def main(argv=None):
         held = sum(1 for _, show in lines if not show)
         if held:
             print(f"ledger: {held} row(s) not printed: rejected, and no run newer than the rejection")
-        print(f"ledger: {len(added)} proposed entr{'y' if len(added) == 1 else 'ies'} added to {clean(args.ledger)}")
+        print(f"ledger: {len(confirmed)} proposed entr{'y' if len(confirmed) == 1 else 'ies'} added to "
+              f"{clean(args.ledger)}")
+        if len(confirmed) < len(added):
+            print(f"ledger: {len(added) - len(confirmed)} entr{'y' if len(added) - len(confirmed) == 1 else 'ies'} "
+                  "written but not found in the file after the write; check it")
+            return 2
     return 0
 
 

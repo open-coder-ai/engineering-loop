@@ -1,4 +1,5 @@
 """Tests for retro_counts.py: rows repeated across run logs, unread lines, the ledger and its re-raise rule."""
+import io
 import json
 import os
 import random
@@ -318,9 +319,8 @@ class Review(RetroCase):
         code, out, err = self.retro()
         self.assertEqual(code, 0, err)
         self.assertEqual(self.rows(out), [])
-        self.assertIn("2 copied log(s) counted once", out)
-        self.assertIn("duplicate: backup/001-a holds the same events as the start of 001-a: a copy of that run, "
-                      "counted once", out)
+        self.assertIn("2 log(s) set aside as copies by their path", out)
+        self.assertIn("not a run: backup/001-a: a backup or copy by its folder name 'backup'", out)
 
     def test_two_runs_and_a_copy_of_one_inside_its_own_folder_make_no_row(self):
         self.run_log("001-a", [FINGERPRINT])
@@ -330,7 +330,7 @@ class Review(RetroCase):
         shutil.copytree(os.path.join(self.folder, "002-b"), os.path.join(self.folder, "002-b.bak"))
         _, out, _ = self.retro()
         self.assertEqual(self.rows(out), [])
-        self.assertIn("3 copied log(s) counted once", out)
+        self.assertIn("3 log(s) set aside as copies by their path", out)
 
     def test_a_backup_taken_mid_run_is_that_run_but_two_runs_with_one_first_event_are_two(self):
         path = self.run_log("001-a", [FINGERPRINT, REFUSAL], when="2026-12-01 10:00 UTC")
@@ -342,7 +342,7 @@ class Review(RetroCase):
         self.run_log("002-b", [FINGERPRINT, SPEC_GAP], when="2026-12-01 10:00 UTC")
         self.run_log("003-c", [FINGERPRINT, PLAN_GAP], when="2026-12-01 10:00 UTC")
         _, out, _ = self.retro()
-        self.assertIn("duplicate: backup holds the same events as the start of 001-a", out)
+        self.assertIn("not a run: backup: not in a .run folder", out)
         self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 3 runs: 001-a, 002-b, 003-c"])
 
     def test_a_run_that_repeats_one_thing_many_times_is_still_one_run(self):
@@ -525,6 +525,157 @@ class Review(RetroCase):
         self.assertEqual(code, 0)
         for line in ("0  counted", "1  refused", "2  cannot check"):
             self.assertIn(line, out)
+
+
+class RoundThree(RetroCase):
+    """Runs alike in one minute, a save before the rename, a dead or live lock holder, and the surviving mutants."""
+
+    def test_three_real_runs_recorded_back_to_back_in_one_minute_are_three_runs(self):
+        script = os.path.join(SCRIPTS, "collect_run_summary.py")
+        for run in ("001-a", "002-b", "003-c"):
+            subprocess.run([sys.executable, script, "record", os.path.join(self.folder, run), "refusal",
+                            "--policy", "loop-gate", "--agent", "a", "--where", "pre-tool"], check=True,
+                           capture_output=True)
+        code, out, err = self.retro()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rows(out), ["- gate rule loop-gate refusing: 3 runs: 001-a, 002-b, 003-c"])
+        self.assertNotIn("not a run:", out)
+
+    def test_a_run_folder_inside_another_run_folder_and_a_hard_link_are_not_runs(self):
+        self.run_log("001-a", [FINGERPRINT])
+        self.run_log("002-b", [FINGERPRINT])
+        self.run_log(os.path.join("002-b", "nested"), [FINGERPRINT])
+        os.makedirs(os.path.join(self.folder, "003-c", ".run"))
+        try:
+            os.link(collect_run_summary.log_path(os.path.join(self.folder, "001-a")),
+                    collect_run_summary.log_path(os.path.join(self.folder, "003-c")))
+        except OSError:
+            self.skipTest("hard links are not allowed here")
+        _, out, _ = self.retro()
+        self.assertEqual(self.rows(out), [])
+        self.assertIn("not a run: 002-b/nested: inside the run folder 002-b", out)
+        self.assertIn("not a run: 003-c: the same file as 001-a (a hard link)", out)
+
+    def test_a_save_between_the_write_and_the_rename_is_read_again_not_overwritten(self):
+        self.three_runs()
+        self.write_ledger([])
+        kept = {"key": "a person's note", "status": "applied", "commit": "abc1234"}
+        real_chmod, calls = os.chmod, []
+
+        def chmod_then_save(*args, **kwargs):
+            """Set the mode, then let a person save the ledger once, just before the script would rename."""
+            real_chmod(*args, **kwargs)
+            calls.append(1)
+            if len(calls) == 1:
+                saved = self.ledger + ".person"
+                with open(saved, "w", encoding="utf-8") as handle:
+                    json.dump({"entries": [kept]}, handle)
+                os.replace(saved, self.ledger)
+
+        with mock.patch.object(retro_counts.os, "chmod", chmod_then_save), mock.patch("sys.stdout"):
+            code = retro_counts.main([self.folder, "--ledger", self.ledger])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.entries()[0], kept)
+        self.assertEqual([entry["status"] for entry in self.entries()], ["applied", "proposed"])
+
+    def test_a_lock_file_left_by_a_dead_run_does_not_block_the_next(self):
+        self.three_runs()
+        with open(self.ledger + ".lock", "w", encoding="utf-8"):
+            pass
+        started = time.monotonic()
+        code, out, err = self.retro("--ledger", self.ledger, "--seconds", "20")
+        self.assertEqual(code, 0, err)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertIn("ledger: 1 proposed entry added", out)
+
+    def test_a_live_holder_is_waited_for_until_the_time_limit_and_nothing_is_written(self):
+        self.three_runs()
+        descriptor = os.open(self.ledger + ".lock", os.O_CREAT | os.O_RDWR)
+        try:
+            self.assertTrue(retro_counts.try_lock(descriptor))
+            started = time.monotonic()
+            code, out, err = self.retro("--ledger", self.ledger, "--seconds", "1")
+            waited = time.monotonic() - started
+        finally:
+            os.close(descriptor)
+        self.assertEqual(code, 2)
+        self.assertIn("another run held", err)
+        self.assertGreaterEqual(waited, 0.9)
+        self.assertLess(waited, 15)
+        self.assertFalse(os.path.exists(self.ledger))
+        code, out, _ = self.retro("--ledger", self.ledger)
+        self.assertEqual(code, 0)
+        self.assertIn("ledger: 1 proposed entry added", out)
+
+    def test_an_entry_not_found_in_the_file_after_the_write_is_not_reported_as_added(self):
+        self.three_runs()
+        out = io.StringIO()
+        with mock.patch.object(retro_counts.os, "replace", lambda source, target: None), \
+                mock.patch("sys.stdout", out):
+            code = retro_counts.main([self.folder, "--ledger", self.ledger])
+        self.assertEqual(code, 2)
+        self.assertIn("ledger: 0 proposed entries added", out.getvalue())
+        self.assertIn("1 entry written but not found in the file after the write", out.getvalue())
+
+    def test_a_backslash_is_escaped_so_a_written_escape_and_a_real_newline_are_two_rows(self):
+        for number in range(6):
+            policy = "a\\nb" if number < 3 else "a\nb"
+            self.run_log(f"{number:03d}-run", [("refusal", {**REFUSAL[1], "policy": policy})])
+        _, out, _ = self.retro()
+        self.assertEqual(sorted(self.rows(out)), ["- gate rule a\\\\nb refusing: 3 runs: 000-run, 001-run, 002-run",
+                                                  "- gate rule a\\nb refusing: 3 runs: 003-run, 004-run, 005-run"])
+
+    def test_a_time_limit_that_is_not_a_finite_number_is_refused(self):
+        self.three_runs()
+        for seconds in ("nan", "inf", "-inf", "-1"):
+            code, _, err = self.retro(f"--seconds={seconds}")
+            self.assertEqual(code, 2, seconds)
+            self.assertIn("--seconds a finite number", err)
+
+    def test_a_cut_last_line_says_the_writer_may_have_stopped(self):
+        path = self.run_log("001-a", [FINGERPRINT, REFUSAL])
+        with open(path, "rb") as handle:
+            data = handle.read()
+        with open(path, "wb") as handle:
+            handle.write(data[:-10])
+        code, out, _ = self.retro()
+        self.assertEqual(code, 0)
+        self.assertIn("unread: 001-a line 2: not JSON (a cut line or another writer); the last line has no line end",
+                      out)
+
+    def test_a_write_that_would_put_the_ledger_over_its_read_cap_is_refused_and_nothing_written(self):
+        self.three_runs()
+        filler = [{"key": f"k{number}", "status": "proposed", "proposal": "x" * 120} for number in range(11000)]
+        with open(self.ledger, "w", encoding="utf-8") as handle:
+            json.dump({"entries": filler}, handle)
+        with open(self.ledger, "rb") as handle:
+            before = handle.read()
+        self.assertLess(len(before), 2 * 1024 * 1024)
+        code, _, err = self.retro("--ledger", self.ledger)
+        self.assertEqual(code, 2)
+        self.assertIn("would be over 2 MB", err)
+        with open(self.ledger, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
+    def test_a_ledger_under_a_linked_folder_or_with_a_second_name_is_refused(self):
+        self.three_runs()
+        real = os.path.dirname(self.ledger)
+        linked = os.path.join(tempfile.mkdtemp(), "linked")
+        try:
+            os.symlink(real, linked)
+        except OSError:
+            self.skipTest("symbolic links are not allowed here")
+        code, _, err = self.retro("--ledger", os.path.join(linked, "retro-ledger.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("is a link; give the real path", err)
+        self.write_ledger([])
+        os.link(self.ledger, self.ledger + ".other")
+        code, _, err = self.retro("--ledger", self.ledger)
+        self.assertEqual(code, 2)
+        self.assertIn("another name (a hard link)", err)
+        self.assertEqual(self.entries(), [])
 
 
 class Ordinary(RetroCase):
