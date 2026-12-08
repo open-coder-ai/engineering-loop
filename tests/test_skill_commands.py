@@ -32,6 +32,7 @@ HELPERS = {
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run
     "run_order_git.py",  # imported by run_order.py; no command of its own
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
+    "diff_evidence.py",  # TEMPORARY (W2-16): not wired; a later item names it in the reviewer step
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

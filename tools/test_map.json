@@ -21,6 +21,7 @@
   "plugins/engineering-loop/scripts/commit_subjects.py": ["test_commit_subjects", "test_figure", "test_skill_commands"],
   "plugins/engineering-loop/scripts/commit_subjects_types.json": ["test_commit_subjects"],
   "plugins/engineering-loop/scripts/deferral_ledger.py": ["test_deferral_ledger", "test_figure", "test_skill_commands"],
+  "plugins/engineering-loop/scripts/diff_evidence.py": ["test_diff_evidence", "test_figure", "test_skill_commands", "test_windows_audit", "test_windows_portability"],
   "plugins/engineering-loop/scripts/dry_run.py": ["test_confirmation2_driver", "test_dry_run", "test_dry_run_agent", "test_dry_run_clean_guard", "test_dry_run_hook_mark", "test_dry_run_project", "test_dry_run_strict", "test_figure", "test_gate_git_options", "test_gate_records_env", "test_headless_rules", "test_loop_gate", "test_select_tests", "test_untrusted_request", "test_windows_portability"],
   "plugins/engineering-loop/scripts/dry_run_agent.py": ["test_dry_run_agent", "test_figure", "test_skill_commands"],
   "plugins/engineering-loop/scripts/dry_run_cases/**": ["test_command_census", "test_dry_run", "test_headless_rules", "test_preflight", "test_project_guard_followup", "test_review3_checks", "test_review_fixes_record", "test_untrusted_request"],
