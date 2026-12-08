@@ -58,7 +58,7 @@ FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
-    "withdrawn", "stood", "lines", "reply",
+    "withdrawn", "stood", "lines", "reply", "read",
 )
 
 
@@ -152,6 +152,46 @@ def begin_files(events):
     return paired
 
 
+def open_runs(events):
+    """Return {(stage, agent): [(task, findings file or None), ...]} for the starts no return or cancel has closed.
+
+    Keyed on stage and agent, as `write` balances them. A return that read a file closes the start that named it; any
+    other return closes a start that named none; a cancel closes any start. Each prefers its own task, then the oldest.
+    """
+    held = {}
+    for event in events:
+        if event["kind"] not in ("start", "agent", "cancelled"):
+            continue
+        runs = held.setdefault((str(event.get("stage")), str(event.get("agent"))), [])
+        task = event.get("task")
+        if event["kind"] == "start":
+            runs.append((task, event.get("findings_file")))
+            continue
+        fits = runs
+        if event["kind"] == "agent":
+            fits = [run for run in runs if run[1] == event.get("read")]
+        closed = ([run for run in fits if run[0] == task] or fits)[:1]
+        if closed:
+            runs.remove(closed[0])
+    return held
+
+
+def unread_file_refusal(args, command):
+    """Return why a return that read no findings file is refused, or '': an open start it would close named one."""
+    runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
+    named = [file for task, file in runs if file and (task == args.task or not any(not f for _, f in runs))]
+    if not named or any(task == args.task and not file for task, file in runs):
+        return ""
+    return (f"{command}: REFUSED, nothing recorded for {where(args)}; its begin named {named[0]}, so its return is "
+            f"recorded only by end --findings-file with that file: the counts come from the file, never from flags")
+
+
+def unread_starts(events):
+    """Return a line for each open start that named a findings file no return has read."""
+    return [f"stage {stage}, {agent}{' ' + task if task else ''}: begin named {file}, and no return read it"
+            for (stage, agent), runs in sorted(open_runs(events).items()) for task, file in runs if file]
+
+
 def finding_check_refusal(args):
     """Return why a finding-check is refused: a negative count, or counts not adding to the task's blocking findings."""
     counts = {"reproduced": args.reproduced, "security-routed": args.security_routed, "sent-back": args.sent_back}
@@ -186,6 +226,11 @@ def record(args):
         refusal = red_refusal(args.test, args.output)
         if refusal:
             stop(refusal)
+    if args.kind == "agent":
+        refusal = unread_file_refusal(args, "record agent")
+        if refusal:
+            print(refusal)
+            return 1
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
@@ -436,6 +481,13 @@ def write(args):
         print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
         print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
         return 1
+    unread = unread_starts(events)
+    if unread:
+        print(f"run summary: REFUSED ({len(unread)} findings file(s) named at begin and never read at end)")
+        for line in unread:
+            print(f"- {line}")
+        print("End each such run with end --findings-file and the file its begin named, or record it 'cancelled'.")
+        return 1
     bare = no_agent_rows(args.spec_dir, events)
     if bare:
         print(f"run summary: REFUSED ({len(bare)} stage(s) ran an agent that has no row)")
@@ -652,10 +704,11 @@ def begin_locked(args):
     return 0
 
 
-def finish(args, counts, file=None):
-    """Record the return of one agent run, with its findings counts when it has them; return the line to print."""
+def finish(args, counts, file=None, read=None):
+    """Record the return of one agent run, with its findings counts and the file read when it has them; return the
+    line to print."""
     values = given(args)
-    values["findings_file"] = None
+    values["findings_file"], values["read"] = None, read
     if counts:
         values["blocking"], values["non_blocking"] = counts
     add_event(args.spec_dir, "agent", values)
@@ -680,28 +733,22 @@ def amend(args):
     return 0
 
 
-def named_at_begin(args):
-    """Return the findings file the latest open start of this stage, agent and task named, or None."""
-    named = None
-    for event in load_or_empty(args.spec_dir):
-        if all(event.get(name) == getattr(args, name) for name in ("stage", "agent", "task")):
-            if event["kind"] == "start":
-                named = event.get("findings_file")
-            elif event["kind"] in ("agent", "cancelled"):
-                named = None
-    return named
-
-
 def end(args):
     """Record the return of one agent run; with its findings file, check the count first and refuse a mismatch."""
     if args.amend:
         if not args.wrong_report:
             stop("--amend needs --wrong-report")
         return amend(args)
-    counts = None
+    counts, given_file = None, None
+    if not args.findings_file:
+        refusal = unread_file_refusal(args, "end")
+        if refusal:
+            print(refusal)
+            return 1
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
-        if given_file != named_at_begin(args):
+        runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
+        if given_file not in [file for task, file in runs if task == args.task]:
             stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
@@ -710,7 +757,7 @@ def end(args):
             print(message)
             print(f"end: REFUSED, nothing recorded for {where(args)}; save the reply again, in full, then end again")
             return 1
-    print(f"end: {finish(args, counts, args.findings_file)}")
+    print(f"end: {finish(args, counts, args.findings_file, given_file)}")
     return 0
 
 
