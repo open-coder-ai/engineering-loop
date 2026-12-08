@@ -1,6 +1,8 @@
 """Scan a git range with the guardrail packs the index lists and print only what the change adds."""
 import argparse
 import collections
+import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -10,9 +12,10 @@ import traceback
 
 from guard_checks import report
 from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
-from guard_checks.gitchange import changed_files
+from guard_checks.gitchange import changed_files, head_files
 from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
-from guard_checks.supply_chain import install_script, lockfile_without_manifest, unparsable_manifest, unpinned_action
+from guard_checks.supply_chain import (install_script, lockfile_without_manifest, unparsable_manifest, unpinned_action,
+                                       unpinned_run_once)
 from guard_checks.text_checks import invisible_char, unconditional_test_skip
 from loop_md import console_replace, stop
 
@@ -26,9 +29,11 @@ REGISTRY = {
     "supply-chain/unpinned-action": unpinned_action,
     "supply-chain/install-script": install_script,
     "supply-chain/lockfile-without-manifest": lockfile_without_manifest,
+    "supply-chain/unpinned-run-once": unpinned_run_once,
     "text/invisible-character": invisible_char,
     "tests/unconditional-skip": unconditional_test_skip,
 }
+HEAD_FILES = "supply-chain/unpinned-run-once"  # the one check also handed files of the tree at head (installed=)
 
 
 def baseline(change):
@@ -99,12 +104,16 @@ def every_reading(check):
     return bool(data("checks.json").get(check, {}).get("all_readings"))
 
 
-def scan(change, pack):
-    """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned."""
+def scan(change, pack, installed=()):
+    """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned;
+    installed (path, text) rows from the tree at head go to the run-once check only."""
     found = {}
     for check in pack["checks"]:
+        run = REGISTRY[check]
+        if check == HEAD_FILES:
+            run = functools.partial(run, installed=installed)
         for view in views(change) if every_reading(check) else [change]:
-            for item in added_findings(REGISTRY[check], view, baseline(view)):
+            for item in added_findings(run, view, baseline(view)):
                 found.setdefault((item.check, item.file, item.line), item)
     refuse = pack["mode"] == "enforce" and pack.get("unscanned", "fail") == "fail"
     skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
@@ -119,12 +128,12 @@ def scan(change, pack):
     return list(found.values()) + skipped
 
 
-def run_pack(change, pack):
+def run_pack(change, pack, installed=()):
     """Return (findings, outcome, error text): pass, fail (a blocker), skipped (no files) or error (a check crashed)."""
     if not change:
         return [], "skipped", None
     try:
-        found = scan(change, pack)
+        found = scan(change, pack, installed)
     except Exception as error:  # a crashing check must end as an error outcome, not a pass
         return [], "error", f"{type(error).__name__}: {error}"
     return found, "fail" if any(item.severity == "blocker" for item in found) else "pass", None
@@ -147,7 +156,8 @@ def command_scan(args):
     if [part is None for part in spans] not in ([False, False, True], [True, True, False]):
         stop("scan takes --base and --head, or --commit alone")
     change, skipped = changed_files(args.repo, *((None, args.commit) if args.commit else (args.base, args.head)))
-    results = [(index[name], *run_pack(change, index[name])) for name in dict.fromkeys(wanted)]
+    installed = installed_files(args.repo, args.commit or args.head, [index[name] for name in wanted], change)
+    results = [(index[name], *run_pack(change, index[name], installed)) for name in dict.fromkeys(wanted)]
     enforced = any(item.severity == "blocker" for pack, items, _, _ in results if pack["mode"] == "enforce"
                    for item in items)
     errors = [(pack["id"], why) for pack, _, outcome, why in results if outcome == "error"]
@@ -165,6 +175,19 @@ def command_scan(args):
     for name, why in errors:
         print(report.esc(f"error: pack {name} could not run: {why}"), file=sys.stderr)
     return code
+
+
+def installed_files(repo, head, packs, change):
+    """Return the run-once check's installed files at head, read only when a pack runs it and the change has a file
+    it reads."""
+    rules = data("run_once.json")
+    if not change or not any(HEAD_FILES in pack["checks"] for pack in packs):
+        return []
+    if not any(file.new is not None and any(fnmatch.fnmatchcase(file.path, glob) for glob in rules["paths"])
+               for file in change):
+        return []
+    names = {name for runner in rules["runners"] for name in runner["installed_by"]}
+    return head_files(repo, head, names, rules["head_files"]["max_bytes"], rules["head_files"]["max_total_bytes"])
 
 
 def command_packs(args):

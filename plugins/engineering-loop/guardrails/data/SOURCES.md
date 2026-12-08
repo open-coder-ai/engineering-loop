@@ -47,10 +47,12 @@ record. The marker applies to no other check.
   parse. A call is read only where a command starts (`command_start`), so `$WRAP npx foo`, a call continued from the
   line before and a runner named under an alias are not read; a word holding `$` or `{` is not read. Only no version
   and `@latest` are reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpm dlx`, `yarn dlx`, `bunx` and
-  `npm exec` are not in the runner list. An npm name with no version passes when a lockfile or `package.json` of the
-  change holds it (or the package its bin name maps to in the short `bins` list), even if npx runs before the install;
-  another bin whose name differs from its package is reported. uvx and pipx run an isolated copy, so no lockfile
-  passes them.
+  `npm exec` are not in the runner list. An npm name with no version passes when a lockfile or `package.json` holds
+  it (or holds the package its bin name maps to in the short `bins` list), even if npx runs before the install;
+  another bin whose name differs from its package is reported. Those files are read from the change and, for this
+  check only, from the tree at head, capped by `head_files`; a file over a cap is not read, and git is told not to
+  fetch a blob a partial clone lacks (`GIT_NO_LAZY_FETCH`, which git before 2.44 ignores). uvx and pipx run an
+  isolated copy, so no lockfile passes them.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not

@@ -122,3 +122,29 @@ def _strict(raw):
     except UnicodeDecodeError:
         return False
     return True
+
+
+def head_files(repo, head, names, limit, total):
+    """Return (path, text) of every file at head whose base name is in names, read through the hardened git calls.
+
+    A file over limit bytes, past total bytes in all, or whose blob is not here is left out: git is told not to
+    fetch a missing object (GIT_NO_LAZY_FETCH, git 2.44 and later), so a partial clone is never fetched from.
+    """
+    rows = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head)).stdout.split(b"\0")
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    blobs, found, held = Blobs(HARDENED, repo, {**env, "GIT_NO_LAZY_FETCH": "1"}), [], 0
+    try:
+        for row in rows:
+            info, _, path = row.partition(b"\t")
+            words = info.split()
+            name = path.decode("utf-8", "surrogateescape")
+            if len(words) != 3 or words[1] != b"blob" or os.path.basename(name) not in names:
+                continue
+            raw, _ = blobs.get(words[2].decode("ascii", "replace"), limit)
+            if raw is None or held + len(raw) > total:
+                continue
+            held += len(raw)
+            found.append((name, raw.decode("utf-8", errors="replace")))
+    finally:
+        blobs.close()
+    return found

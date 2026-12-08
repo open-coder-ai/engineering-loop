@@ -176,14 +176,16 @@ def installed(name, files, rules):
                for pattern in rules["installed_patterns"].get(base, []) for each in names)
 
 
-def unpinned_run_once(change):
+def unpinned_run_once(change, installed=()):
     """Report a line of a workflow or script that runs a package once by npx, uvx or pipx run with no version or
-    @latest; an npm name with no version passes when a lockfile or manifest in the change holds it."""
+    @latest; an npm name with no version passes when a lockfile or manifest in the change or in installed (the
+    (path, text) of those files at head) holds it."""
     rules, found = data("run_once.json"), []
     calls = [(runner, re.compile(rules["command_start"] + r"\s+".join(map(re.escape, runner["command"].split()))
                                  + r"(?=\s)(.*)$")) for runner in rules["runners"]]
     unpinned = re.compile(rules["unpinned_version"], re.IGNORECASE)
     texts = [(os.path.basename(file.path), file.new) for file in change if file.new is not None]
+    texts += [(os.path.basename(path), text) for path, text in installed]
     for file in change:
         if file.new is None or not any(fnmatch.fnmatchcase(file.path, glob) for glob in rules["paths"]):
             continue
