@@ -1,11 +1,13 @@
 """Tests that scrub_content.py strips hidden text, reports it, and refuses what it cannot read."""
 import importlib.util
+import io
 import os
 import subprocess
 import sys
 import time
 import unicodedata
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS
 
@@ -22,6 +24,14 @@ def scrub(data):
     raw = data if isinstance(data, bytes) else data.encode("utf-8")
     done = subprocess.run([sys.executable, SCRIPT], input=raw, capture_output=True, check=False)
     return done.returncode, done.stdout, done.stderr.decode("utf-8")
+
+
+def scrub_module():
+    """Import the script as a module, for a test that patches its clock."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import scrub_content
+    return scrub_content
 
 
 def cleaned(data):
@@ -372,6 +382,139 @@ class FailClosed(unittest.TestCase):
                 if code == 2:
                     self.assertEqual(out, b"")
                 self.assertNotIn(b"<!--", out)
+
+    def test_no_loop_over_the_input_runs_long_between_two_clock_checks(self):
+        module = scrub_module()
+        size = 1000  # each loop over the input below runs about this many times, or more
+        text = "".join((
+            "".join(f"[d{i}]: https://e.test/{i}\n" for i in range(size)), "Use [d1] and [d2].\n\n",
+            "".join(f"- item {i} `code` \\< <b>b</b> [x{i}] ![a{i}](u) &#8203;&amp;\u200b\n" for i in range(size)),
+            "\n" + "`a` \\< <i>t</i> " * size + "\n\n",
+            "<a " + " ".join(f'k{i}="v"' for i in range(size)) + ">x</a>\n\n", '<p title="' + "q" * 4 * size + '">y</p>\n\n',
+            "< " * size + "\n\n", "<div hidden>" + "<div>z</div>" * size + "</div>\n\n",
+            '<span style="' + "/*c*/" * size + 'color:red">s</span>\n\n', "<!-- c -->" * size + "\n\n",
+            "![" + "w" * 4 * size + "](u)\n\n", "![" + "w " * 2 * size + "] and [" + "v " * 2 * size + "]\n\n",
+            "\\[" * size + "\n\n" + "[" * size + "]" * size + "\n\n" + "`" * size + "\n\n"))
+        state = {"since": 0, "longest": 0}
+        real_check = module.check_clock
+
+        def check_clock():
+            state["longest"], state["since"] = max(state["longest"], state["since"]), 0
+            real_check()
+
+        def count_lines(frame, event, _arg):
+            if event == "line":
+                state["since"] += 1
+            return count_lines
+
+        def trace(frame, _event, _arg):
+            return count_lines if frame.f_code.co_filename == module.__file__ else None
+        with mock.patch.object(module, "CLOCK_STEPS", 8, create=True), \
+                mock.patch.object(module, "MAX_SECONDS", 10 ** 6), \
+                mock.patch.object(module, "MAX_WALL_SECONDS", 10 ** 6, create=True), \
+                mock.patch.object(module, "check_clock", check_clock):
+            sys.settrace(trace)
+            try:
+                module.scrub(text)
+            finally:
+                sys.settrace(None)
+        # with a check every 8 steps, correct code runs under 200 lines between two checks; a loop with no check
+        # runs at least 2 lines per item of the input, over 2000 here
+        self.assertLess(max(state["longest"], state["since"]), 400)
+
+    def test_a_passed_limit_refuses_in_every_function_that_loops_over_the_input(self):
+        module = scrub_module()
+        items = 2 * 1024  # more than one CLOCK_STEPS of items in each loop
+        text = "[x]: # (\n" + "a&#8203;b `c` \\< [y] ![a](u) <i k=1>d</i> <!-- x -->\n" * items + "    code\n"
+        attributes = " k=1" * items
+        calls = {
+            "block_lines": lambda: module.block_lines(text),
+            "markdown_reading": lambda: module.markdown_reading(text),
+            "markdown_reading by line": lambda: module.markdown_reading(text, by_line=True),
+            "code_spans": lambda: module.code_spans("`a` \\< " * items, 0, [], []),
+            "tokenize": lambda: module.tokenize(text),
+            "definitions": lambda: module.definitions("[d]: u\n" * items),
+            "drop_definitions": lambda: module.drop_definitions(text, [(0, 9, "x")] * items),
+            "clocked": lambda: list(module.clocked(range(items))),
+            "bracketed": lambda: list(module.bracketed(text)),
+            "bracket_pairs": lambda: module.bracket_pairs(text),
+            "drop_image_alt": lambda: module.drop_image_alt(text),
+            "drop_characters": lambda: module.drop_characters(text, {}),
+            "drop_entities": lambda: module.drop_entities(text, {}),
+            "drop_comments": lambda: module.drop_comments(text, {}),
+            "strip_css": lambda: module.strip_css("/*c*/" * items),
+            "drop_hidden_blocks": lambda: module.drop_hidden_blocks(text, {}),
+            "is_hidden": lambda: module.is_hidden("a", attributes),
+            "clean_tag": lambda: module.clean_tag(("tag", False, "a", attributes, False, "<a>"), {}),
+            "drop_markdown": lambda: module.drop_markdown(text, {}),
+        }
+        for name, call in calls.items():
+            with self.subTest(function=name):
+                module.READINGS.clear()
+                with mock.patch.object(module, "DEADLINE", [None]):
+                    call()  # with no limit set the text is read without error
+                for passed in ((0.0, 10.0 ** 9), (10.0 ** 9, 0.0)):  # the CPU limit passed, then the wall limit
+                    module.READINGS.clear()
+                    with mock.patch.object(module, "DEADLINE", [passed]), \
+                            mock.patch.object(module, "cpu_clock", lambda: 1.0), \
+                            mock.patch.object(module, "wall_clock", lambda: 1.0), self.assertRaises(module.Refused):
+                        call()
+
+    def test_the_limit_is_cpu_time_and_wall_time_only_bounds_a_busy_machine(self):
+        module = scrub_module()
+        text = "Plain words, `code`, <b>bold</b> and [a link](u).\n" * 3000
+
+        def run(cpu, wall):
+            """Run main() on the text with each clock reading 0 at the start and then the value given."""
+            readings = {"cpu": iter([0.0]), "wall": iter([0.0])}
+            stdout = io.BytesIO()
+            with mock.patch.object(module, "cpu_clock", lambda: next(readings["cpu"], cpu)), \
+                    mock.patch.object(module, "wall_clock", lambda: next(readings["wall"], wall)), \
+                    mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(text.encode("utf-8")))), \
+                    mock.patch.object(sys, "stdout", io.TextIOWrapper(stdout)), \
+                    mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
+                code = module.main([])
+                sys.stdout.flush()
+                return code, stdout.getvalue(), stderr.getvalue()
+        code, out, _ = run(cpu=4.0, wall=7.0)  # a slow machine: 7 s of wall time for 4 s of CPU time
+        self.assertEqual((code, out.decode("utf-8")), (0, text))
+        code, out, err = run(cpu=6.0, wall=1.0)
+        self.assertEqual((code, out), (2, b""))
+        self.assertIn("used over 5 seconds of CPU time", err)
+        code, out, err = run(cpu=1.0, wall=9.0)
+        self.assertEqual((code, out), (2, b""))
+        self.assertIn("took over 8 seconds", err)
+
+    def test_a_run_of_escaped_brackets_is_read_in_linear_time(self):
+        code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import scrub_content as m\n"
+                "def best(n):\n"
+                "    text = '\\\\[' * n\n"
+                "    return min(timed(text) for _ in range(5))\n"
+                "def timed(text):\n"
+                "    started = time.process_time()\n"
+                "    for _ in range(5):\n"
+                "        m.drop_definitions(text, [(0, 0, 'x')])\n"  # one definition: the labels in use are read
+                "    return time.process_time() - started\n"
+                "print(best(1 << 16) / best(1 << 14))\n")
+        try:
+            done = subprocess.run([sys.executable, "-c", code, SCRIPTS], capture_output=True, text=True, timeout=300,
+                                  check=True)
+        except subprocess.TimeoutExpired:  # only a guard against a hang; the check is the growth ratio below
+            self.fail("reading 128 KiB of \\[ beside one definition did not finish")
+        self.assertLess(float(done.stdout), 8)  # 4 times the input: about 4 times the time, not 16
+
+    def test_a_whole_run_on_escaped_brackets_beside_a_definition_grows_in_proportion_to_the_input(self):
+        module = scrub_module()
+
+        def best(pairs):
+            text = "[a]: b\n" + "\\[" * pairs
+            times = []
+            for _ in range(3):
+                started = time.process_time()
+                module.scrub(text)
+                times.append(time.process_time() - started)
+            return min(times)
+        self.assertLess(best(1 << 14) / best(1 << 12), 8)  # 4 times the input: about 4 times the CPU time, not 16
 
     def test_comment_openers_beside_declarations_finish_within_the_time_limit(self):
         started = time.monotonic()
