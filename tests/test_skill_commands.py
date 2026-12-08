@@ -20,6 +20,8 @@ HELPERS = {
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
+    "check_fix_round.py",  # TEMPORARY: run by check_task.py (W3-06); no skill names it until the P6 redo
+    "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
     "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
     "run_trace.py",  # TEMPORARY: no skill runs it until the retro section of SP4 lands; remove this entry with that section
