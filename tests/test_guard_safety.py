@@ -60,12 +60,19 @@ class Safety(GitCase):
             self.assertIn("--no-replace-objects", argv)
             # round 7 (A1): GIT_ALLOW_PROTOCOL is the one git variable set on purpose, to https and ssh here
             # P5c round 5: git runs on the loop's private copy of the git folder, so the loop sets these itself
+            # W2-44e: GIT_NO_LAZY_FETCH on every git; no transport at all for a command that contacts no remote
             loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS",
-                         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+                         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL",
+                         "GIT_CONFIG_NOSYSTEM", "GIT_NO_LAZY_FETCH")
             self.assertFalse([name for name in env if name.startswith("GIT_") and name not in loops_own
                               and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))], argv)
             self.assertNotEqual(env.get("GIT_DIR"), "elsewhere")
-            self.assertTrue(env.get("GIT_ALLOW_PROTOCOL", "https:ssh").startswith("https:ssh"), argv)
+            self.assertEqual(env["GIT_NO_LAZY_FETCH"], "1", argv)
+            paths = gitchange.loop_git.loop_paths
+            if paths.git_target(argv, None)[1] in paths.CONTACTS:
+                self.assertTrue(env["GIT_ALLOW_PROTOCOL"].startswith("https:ssh"), argv)
+            else:
+                self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "", argv)
         diff = next(argv for argv, _ in seen if "diff" in argv)
         self.assertTrue({"--no-ext-diff", "--no-textconv", "--"} <= set(diff))
         self.assertTrue(all("show" not in argv for argv, _ in seen), "blobs are read with cat-file, which applies no filter")

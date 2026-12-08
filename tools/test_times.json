@@ -98,6 +98,7 @@
   "test_import_spec_safety": 0.1,
   "test_import_spec_speckit": 0.4,
   "test_input_limits": 1.1,
+  "test_lazy_fetch_harden": 11.1,
   "test_line_length": 0.0,
   "test_lock_contention": 0.1,
   "test_lock_strict": 5.1,
@@ -3937,6 +3938,14 @@
   "test_feature_overlap.SignalTest.test_sigterm_leaves_no_private_git_folder": 1.0,
   "test_feature_overlap.SshOriginTest.test_fetch_reaches_ssh_and_not_the_repos_ssh_command": 1.0,
   "test_feature_overlap.UnreadableFeatureTest.test_a_feature_without_a_pushed_branch_is_reported_unreadable": 1.0,
-  "test_feature_overlap.UnreadableFeatureTest.test_a_name_outside_the_feature_name_rule_is_reported_unreadable": 1.0
+  "test_feature_overlap.UnreadableFeatureTest.test_a_name_outside_the_feature_name_rule_is_reported_unreadable": 1.0,
+  "test_lazy_fetch_harden.LazyFetch.test_a_git_that_ignores_the_variable_reaches_no_remote_either": 5.465,
+  "test_lazy_fetch_harden.LazyFetch.test_loop_git": 1.158,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_a_driver_checkout": 1.076,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_a_repo_that_is_not_the_specs_repo": 1.807,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_a_repo_whose_local_remote_this_process_trusts": 0.739,
+  "test_lazy_fetch_harden.LazyFetch.test_run_in_on_the_specs_repo": 0.844,
+  "test_lazy_fetch_harden.LazyFetch.test_the_guard_runs_commit_listing_and_merge": 0.63,
+  "test_lazy_fetch_harden.LazyFetch.test_the_guard_runs_listing_with_a_trusted_local_remote": 0.657
  }
 }
