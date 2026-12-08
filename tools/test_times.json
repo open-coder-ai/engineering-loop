@@ -186,7 +186,9 @@
   "test_windows_audit": 0.5,
   "test_windows_gh": 0.0,
   "test_windows_portability": 0.1,
-  "test_workflows": 0.0
+  "test_workflows": 0.0,
+  "test_check_coverage_rollback": 0.9,
+  "test_plan_pack_lines": 0.0
  },
  "tests": {
   "test_a2_fail_closed.GitHookScript.test_no_python_refuses_on_a_loop_branch_only": 0.1,
@@ -4012,6 +4014,22 @@
   "test_feature_overlap.ForkPointTest.test_a_file_both_main_and_the_project_branch_changed_is_in_neither_feature": 0.874,
   "test_feature_overlap.ForkPointTest.test_random_histories_agree_with_each_features_own_commits": 4.625,
   "test_feature_overlap.OracleCase.runTest": 0.052,
-  "test_feature_overlap.UnreadableFeatureTest.test_a_hostile_split_name_is_escaped_in_the_status_line_and_the_report": 0.289
+  "test_feature_overlap.UnreadableFeatureTest.test_a_hostile_split_name_is_escaped_in_the_status_line_and_the_report": 0.289,
+  "test_check_coverage_rollback.RollbackLine.test_a_data_task_with_a_rollback_line_passes": 0.113,
+  "test_check_coverage_rollback.RollbackLine.test_a_data_task_with_no_rollback_line_is_a_finding": 0.077,
+  "test_check_coverage_rollback.RollbackLine.test_a_plain_task_with_no_rollback_line_passes": 0.054,
+  "test_check_coverage_rollback.RollbackLine.test_a_plan_from_the_old_template_with_data_no_passes_and_one_with_data_yes_names_the_missing_line": 0.107,
+  "test_check_coverage_rollback.RollbackLine.test_a_rollback_line_after_a_dot_on_the_risk_line_counts": 0.053,
+  "test_check_coverage_rollback.RollbackLine.test_a_rollback_line_on_a_plain_task_is_not_needed_or_refused": 0.053,
+  "test_check_coverage_rollback.RollbackLine.test_a_rollback_of_none_with_no_reason_or_the_template_placeholder_is_a_finding": 0.381,
+  "test_check_coverage_rollback.RollbackLine.test_a_task_that_gives_rollback_twice_is_a_finding": 0.058,
+  "test_plan_pack_lines.PackLines.test_the_api_pack_has_no_contract_line_yet": 0.0,
+  "test_plan_pack_lines.PackLines.test_the_data_ui_and_docs_packs_carry_their_line": 0.0,
+  "test_plan_pack_lines.PackLines.test_the_retire_when_note_is_written_once_for_every_pack": 0.0,
+  "test_plan_pack_lines.PlanText.test_no_script_reads_removed_md": 0.002,
+  "test_plan_pack_lines.PlanText.test_removed_md_has_a_template_with_the_four_columns": 0.0,
+  "test_plan_pack_lines.PlanText.test_the_challenger_is_handed_removed_md_and_raises_a_finding_not_a_refusal": 0.001,
+  "test_plan_pack_lines.PlanText.test_the_plan_skill_and_planner_name_the_rollback_line_and_the_pin_cases": 0.0,
+  "test_plan_pack_lines.PlanText.test_the_plan_template_has_the_rollback_line_for_a_data_or_migration_task": 0.0
  }
 }
