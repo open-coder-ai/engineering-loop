@@ -20,6 +20,7 @@ New here? Read [Getting started](getting-started.md), then [Concepts](concepts.m
 | [Roadmap](roadmap.md) | What is in review, approved and proposed |
 | [Decisions](decisions.md) | The public decisions behind the design |
 | [Standards](STANDARDS.md) | Which standards and patterns the loop uses, plans to use and does not use |
+| [Skill evals](SKILL_EVALS.md) | See how `tools/skill_eval.py` tests what an agent does with a skill: `skill_eval.py check` runs with no model, and the paid arms (`--confirm-paid`) are the owner's command |
 | [Chock integration](chock-integration.md) | How the loop and the Chock guardrail tool fit together |
 
 The plugin's own README, [`plugins/engineering-loop/README.md`](../plugins/engineering-loop/README.md), is the
