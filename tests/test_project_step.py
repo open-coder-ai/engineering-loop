@@ -1,4 +1,5 @@
 """Tests for project_step.py: the driver's own steps, one per call, run beside each other against the stand-ins."""
+import contextlib
 import glob
 import json
 import os
@@ -16,6 +17,7 @@ from test_project_run import ProjectHarness
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+import project_step  # noqa: E402
 import project_sync  # noqa: E402
 import project_trust  # noqa: E402
 
@@ -825,6 +827,171 @@ for _ in range(25):
         self.assertEqual(len(calls), 2)
         self.assertTrue(project_run.holder_alive(project_run.read_json(ctx["lock"])))
         project_run.drop_lock(ctx)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+class SignalWindows(unittest.TestCase):
+    """A termination signal anywhere from a session's launch to the release of the project lock: the session is on
+    its item's record and ended, its run's lock let go, and no later write of the step waits on its own lock."""
+
+    TRIES = 50
+    LAUNCH = ("launched", "marked", "joined")  # after Popen returns, in the marker's write, in join_job
+    LOCK = ("unlocking", "unlocked")  # in the release of the project lock: before and after its file is removed
+
+    def setUp(self):
+        """A run's context with the step's own lock and signal handlers, and a session that sleeps until ended."""
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        handlers = {number: signal.getsignal(number) for number in project_step.SIGNALS}
+        self.addCleanup(lambda: [signal.signal(number, handler) for number, handler in handlers.items()])
+        self.sessions, self.window, self.armed, self.waits = [], None, False, []
+        self.addCleanup(self.kill_all)
+        real_popen, real_mark, real_join, real_drop = (project_run.subprocess.Popen, project_run.session_mark,
+                                                       project_run.join_job, project_run.drop_lock)
+
+        def popen(argv, *args, **kwargs):
+            process = real_popen(argv, *args, **kwargs)
+            if argv == self.argv:
+                self.sessions.append(process)
+                self.armed = True
+                self.fire("launched")
+            return process
+
+        def session_mark(ctx, item, process=None, **kwargs):
+            real_mark(ctx, item, process, **kwargs)
+            if process is not None:
+                self.fire("marked")
+
+        def join_job(process):
+            real_join(process)
+            self.fire("joined")
+
+        def drop_lock(ctx):
+            self.fire("unlocking")
+            real_drop(ctx)
+            self.fire("unlocked")
+
+        self.argv = [sys.executable, "-c", "import time; time.sleep(60)"]
+        for name, value in (("session_mark", session_mark), ("join_job", join_job), ("drop_lock", drop_lock),
+                            ("budget_stop", lambda ctx, status: None), ("check_plugin", lambda *a, **k: None),
+                            ("session_usd", lambda ctx, status: 1.0), ("launch_mode", lambda *args: "strict"),
+                            ("session_argv", lambda *args, **kwargs: self.argv), ("save", self.save),
+                            ("count_session", lambda *args: None), ("check_state", lambda ctx: None),
+                            ("project_seconds_left", lambda ctx, status: 60.0)):
+            patcher = mock.patch.object(project_run, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(project_run.subprocess, "Popen", popen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(project_sync, "LIMIT", 5)  # a wait on the lock fails the test, never hangs it
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def kill_all(self):
+        """End every session a try left alive, so a failing test leaves no process behind."""
+        for process in self.sessions:
+            if process.poll() is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=30)
+
+    def fire(self, window):
+        """Send the step SIGTERM when the launch under test reaches the window; once per try."""
+        if self.armed and window == self.window:
+            self.armed = False
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    @staticmethod
+    def save(ctx, status, force=False):
+        """Write as save does as far as the lock goes: under the project lock (run.synced)."""
+        with project_run.synced(ctx, status):
+            pass
+
+    def context(self, tag):
+        """Return a fresh run's context and status for one try, with the step's sync and handlers installed."""
+        home = os.path.join(self.folder, tag)
+        os.makedirs(home)
+        ctx = {"lock": os.path.join(home, "project.lock"), "status": os.path.join(home, "status.json"),
+               "state": None, "sessions_dir": os.path.join(home, "sessions"), "agent": "claude",
+               "agent_command": None, "commands": [], "specs": home, "production": home,
+               "cfg": {"permissions": "auto", "session_limits": {}, "stall_minutes": 0, "hours": 1},
+               "killed": project_step.listen}
+        project_sync.install(ctx, own=["W001"])
+        project_step.listen()
+        entry = {"state": "running", "elapsed": 0.0}
+        status = {"items": {"W001": entry}, "totals": {"sessions": 0}, "runs": {"W001": {"pid": os.getpid()}}}
+        return ctx, status, entry
+
+    def cut_off(self, window, tag):
+        """Run one launch with SIGTERM sent in the window; return what was left: session ids, live sessions, lock
+        and the seconds the step's next write waited for the project lock."""
+        ctx, status, entry = self.context(tag)
+        self.window, self.armed = window, False
+        with self.assertRaises(KeyboardInterrupt):
+            project_run.run_session(ctx, status, "prompt", entry)
+        self.assertFalse(self.armed, f"{window}: the signal was never sent")
+        process = self.sessions[-1]
+        begun = time.monotonic()
+        try:
+            with project_run.synced(ctx, status):  # the step's own finally, as in project_step.run_item
+                pass
+        except project_run.Refused:
+            pass
+        waited = time.monotonic() - begun
+        return {"recorded": ctx["last_session"]["session_id"] in (entry.get("session_ids") or []),
+                "alive": process.poll() is None, "session": status.get("session"),
+                "lock": os.path.exists(ctx["lock"]), "waited": waited,
+                "marker": glob.glob(os.path.join(ctx["sessions_dir"], "*" + project_run.MARK))}
+
+    def tally(self, windows):
+        """Cut TRIES launches off, the windows in turn; return the counts the item's done-when names."""
+        found = {"unrecorded": 0, "alive": 0, "session left": 0, "lock left": 0, "marker left": 0, "waits over 5 s": 0}
+        for number in range(self.TRIES):
+            left = self.cut_off(windows[number % len(windows)], f"try-{number}")
+            found["unrecorded"] += not left["recorded"]
+            found["alive"] += left["alive"]
+            found["session left"] += left["session"] is not None
+            found["lock left"] += left["lock"]
+            found["marker left"] += bool(left["marker"])
+            found["waits over 5 s"] += left["waited"] > 5
+            self.kill_all()
+        return found
+
+    def test_a_signal_between_the_launch_and_the_record_leaves_the_session_recorded_and_ended(self):
+        self.assertEqual(self.tally(self.LAUNCH), dict.fromkeys(
+            ("unrecorded", "alive", "session left", "lock left", "marker left", "waits over 5 s"), 0))
+
+    def test_a_signal_while_the_lock_is_released_leaves_the_session_ended_and_no_wait(self):
+        self.assertEqual(self.tally(self.LOCK[:1]), dict.fromkeys(
+            ("unrecorded", "alive", "session left", "lock left", "marker left", "waits over 5 s"), 0))
+
+    def test_a_signal_after_the_lock_file_is_removed_leaves_the_session_ended(self):
+        self.assertEqual(self.tally(self.LOCK[1:]), dict.fromkeys(
+            ("unrecorded", "alive", "session left", "lock left", "marker left", "waits over 5 s"), 0))
+
+    def test_a_run_that_is_not_cut_off_records_its_session_and_lets_the_lock_go(self):
+        ctx, status, entry = self.context("plain")
+        self.argv = [sys.executable, "-c", "pass"]
+        self.assertTrue(project_run.run_session(ctx, status, "prompt", entry))
+        self.assertEqual(entry["session_ids"], [ctx["last_session"]["session_id"]])
+        self.assertIsNone(status["session"])
+        self.assertFalse(os.path.exists(ctx["lock"]))
+        self.assertEqual(signal.getsignal(signal.SIGTERM), project_step.interrupted)  # the step's handler is back
+
+    def test_a_lock_naming_this_process_is_its_own_and_a_lock_of_another_live_one_is_waited_on(self):
+        ctx = {"lock": os.path.join(self.folder, "p.lock")}
+        project_run.take_lock(ctx)  # left by a write of this process that a signal cut off before it let go
+        begun = time.monotonic()
+        project_sync.hold(ctx)
+        self.assertLess(time.monotonic() - begun, 1)
+        project_run.drop_lock(ctx)
+        self.assertFalse(os.path.exists(ctx["lock"]))
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(lambda: other.poll() is None and (other.kill(), other.wait()))
+        write(self.folder, "p.lock", json.dumps({"pid": other.pid, "start": project_run.start_time(other.pid)}))
+        with mock.patch.object(project_sync, "LIMIT", 0.5), self.assertRaises(project_run.Refused):
+            project_sync.hold(ctx)  # another live process's lock is still waited on, then refused
 
 
 class Refresh(unittest.TestCase):
