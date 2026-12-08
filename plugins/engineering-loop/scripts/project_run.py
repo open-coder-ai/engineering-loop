@@ -48,7 +48,7 @@ import project_verify
 import run_in_checkout
 import suite_clone
 import verify_sweep
-from loop_md import console_replace, shell_command, split_command
+from loop_md import console_replace, shell_command, split_command, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -134,14 +134,6 @@ def read_json(path):
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
-
-
-def write_atomic(path, text):
-    """Write a file through a temporary file in its own folder, so no reader sees half of it."""
-    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
-    with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
-        out.write(text)
-    os.replace(temporary, path)
 
 
 def sha256(path):

@@ -170,7 +170,9 @@ def open_runs(events):
             continue
         fits = runs
         if event["kind"] == "agent":
-            fits = [run for run in runs if run[1] == event.get("read")]
+            read = event.get("read")
+            fits = [run for run in runs if run[1] == read] or [
+                run for run in runs if run[1] and read and round_family(run[1]) == round_family(read)]
         closed = ([run for run in fits if run[0] == task] or fits)[:1]
         if closed:
             runs.remove(closed[0])
@@ -299,19 +301,55 @@ def open_starts(args):
     return held
 
 
+def parse_event(line):
+    """Return the event a run-log line holds, or None when the line is not one."""
+    try:
+        event = json.loads(line)
+        event["kind"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return event
+
+
 def load(spec_dir):
     """Return the events in the run log, or stop when a line is not an event."""
-    events = []
-    for number, line in enumerate(read_text(log_path(spec_dir)).splitlines(), 1):
+    events, lines = [], read_text(log_path(spec_dir)).splitlines()
+    last = max((number for number, line in enumerate(lines, 1) if line.strip()), default=0)
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        try:
-            event = json.loads(line)
-            event["kind"]
-        except (ValueError, KeyError, TypeError):
-            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'")
+        event = parse_event(line)
+        if event is None:
+            hint = "; a cut last line is dropped by 'repair'" if number == last else ""
+            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
         events.append(event)
     return events
+
+
+def repair(args):
+    """Drop a cut last line of the run log and say so; any other bad line is left for a person."""
+    path = log_path(args.spec_dir)
+    if not os.path.exists(path):
+        print(f"repair: no run log at {path}; nothing to repair")
+        return 0
+    lines = read_text(path).splitlines()
+    bad = [number for number, line in enumerate(lines, 1) if line.strip() and parse_event(line) is None]
+    last = max((number for number, line in enumerate(lines, 1) if line.strip()), default=0)
+    if bad and bad != [last]:
+        print(f"repair: REFUSED, line {bad[0]} of {path} is not an event and is not the last line; only a cut last "
+              "line is dropped. Nothing changed; a person edits the file")
+        return 1
+    kept = [line for number, line in enumerate(lines, 1) if line.strip() and number not in bad]
+    if not bad and read_text(path) == "".join(line + "\n" for line in kept):
+        print("repair: the run log is whole; nothing to repair")
+        return 0
+    write_atomic(path, "".join(line + "\n" for line in kept))
+    if bad:
+        print(f"repair: dropped line {bad[0]} of {path} ({len(lines[bad[0] - 1].encode())} bytes, not an event: a "
+              f"write cut short); kept {len(kept)} event(s)")
+    else:
+        print(f"repair: the last line of {path} had no line end; added it; kept {len(kept)} event(s)")
+    return 0
 
 
 def tally(names):
@@ -797,14 +835,18 @@ def end(args):
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
-        if given_file not in [file for task, file in runs if task == args.task]:
+        named = [file for task, file in runs if task == args.task]
+        if given_file not in named and not cut_sibling(args.spec_dir, given_file, named):
             stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         counts, message = check_findings(read_text(args.findings_file), args.findings_file)
         if counts is None:
             print(message)
-            print(f"end: REFUSED, nothing recorded for {where(args)}; save the reply again, in full, then end again")
+            again = "save the reply again, in full"
+            if cut_file(args.spec_dir, given_file):
+                again = f"save the reply in full as {next_round(args.spec_dir, given_file)}, which end takes"
+            print(f"end: REFUSED, nothing recorded for {where(args)}; {again}, then end again")
             return 1
     print(f"end: {finish(args, counts, args.findings_file, given_file)}")
     return 0
@@ -825,6 +867,31 @@ def findings_rel(spec_dir, target):
     return os.path.relpath(target, os.path.realpath(spec_dir)).replace(os.sep, "/")
 
 
+def round_family(rel):
+    """Return a findings file's path without its -roundN suffix: the name every round of one file shares."""
+    return re.sub(r"-round\d+(?=\.md$)", "", rel)
+
+
+def next_round(spec_dir, rel):
+    """Return the findings file's name with the first -roundN suffix that is not used yet."""
+    stem = round_family(rel)[:-len(".md")]
+    number = 2
+    while os.path.exists(os.path.join(spec_dir, f"{stem}-round{number}.md")):
+        number += 1
+    return f"{stem}-round{number}.md"
+
+
+def cut_file(spec_dir, rel):
+    """Say whether the findings file exists and fails its own check: a reply whose save was cut short."""
+    path = os.path.join(spec_dir, rel)
+    return os.path.isfile(path) and check_findings(read_text(path), path)[0] is None
+
+
+def cut_sibling(spec_dir, rel, named):
+    """Say whether rel is another round of a findings file in named whose save was cut short."""
+    return any(name != rel and round_family(name) == round_family(rel) and cut_file(spec_dir, name) for name in named)
+
+
 def given_paths(spec_dir):
     """Return the findings files the orchestrator named in `begin --findings-file`, relative to the spec folder."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
@@ -835,7 +902,8 @@ def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
     text = stdin_text().rstrip() + "\n"
-    if findings_rel(args.spec_dir, target) not in given_paths(args.spec_dir):
+    rel, named = findings_rel(args.spec_dir, target), given_paths(args.spec_dir)
+    if rel not in named and not cut_sibling(args.spec_dir, rel, named):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
               "(begin --findings-file); write only the exact file you were given")
         return 1
@@ -849,6 +917,10 @@ def save_findings(args):
         with open(target, "x", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except FileExistsError:
+        if cut_file(args.spec_dir, rel):
+            print(f"save-findings: REFUSED ({args.file} exists and is cut short; it is never overwritten. Save the "
+                  f"reply as {next_round(args.spec_dir, rel)} in the same folder: save-findings and end take it)")
+            return 1
         print(f"save-findings: REFUSED ({args.file} exists; an earlier round's file is never overwritten, "
               "name this one -round2, -round3)")
         return 1
@@ -1254,6 +1326,9 @@ def main(argv=None):
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
+    rpr = commands.add_parser("repair", help="drop a cut last line of the run log; say which")
+    rpr.add_argument("spec_dir", help="the spec folder in the specs repo")
+    rpr.set_defaults(run=repair)
     bgn.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
     bgn.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
     bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
