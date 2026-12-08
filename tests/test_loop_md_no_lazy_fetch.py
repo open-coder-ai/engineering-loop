@@ -355,9 +355,14 @@ class CannotAnswer(unittest.TestCase):
                 self.assertEqual(len(err.strip().splitlines()), 1)
 
     def test_a_different_owner_stops(self):
-        # git refuses a repo another user owns; the loop drops the caller's GIT_*, so ask for it through read_env
+        # git refuses a repo another user owns; the loop drops the caller's GIT_*, so ask for it through read_env.
+        # A runner's global config may list safe.directory=*, so no global or system config is read here.
         repo = self.repo()
-        with mock.patch.object(loop_md, "read_env", lambda: {**plain_env(), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}):
+        empty = os.path.join(os.path.dirname(repo), "empty-gitconfig")
+        open(empty, "w", encoding="utf-8").close()
+        owner = {**plain_env(), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_GLOBAL": empty,
+                 "GIT_CONFIG_NOSYSTEM": "1"}
+        with mock.patch.object(loop_md, "read_env", lambda: owner):
             code, err = stopped(self, loop_md.tracked_at, repo)
         self.assertEqual(code, 2, err)
 
