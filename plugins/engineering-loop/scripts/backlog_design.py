@@ -1,6 +1,8 @@
 """Print what a backlog item is handed from design.md: its screens, their Components rows, the Visual language."""
+import json
 import os
 import re
+import stat
 
 from loop_md import section, stop, table_rows
 
@@ -46,6 +48,34 @@ def item_screens(backlog, folder, item):
     return [] if backlog.is_empty(value) else list(dict.fromkeys(backlog.words(value)))
 
 
+def token_lines(backlog, folder, visual):
+    """Return the '## Tokens' lines for a design.tokens.json beside design.md, or [] when there is none to hand over.
+
+    The path always; then each token whose dotted name the Visual language text writes, with its type and value.
+    A file that does not parse lists the path alone: `check` is what refuses it.
+    """
+    path = os.path.join(folder, backlog.TOKENS)
+    try:
+        regular = stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return []
+    if not regular:
+        return []
+    lines = ["## Tokens", f"{path} (shape checked by check_backlog.py, not read for use in a screen)"]
+    try:
+        root = json.loads(backlog.read_bytes(path, backlog.TOKEN_CAP, "a token file").decode("utf-8-sig"),
+                          parse_constant=backlog.not_json_constant)
+        tokens, _, _ = backlog.token_walk(root)
+    except (ValueError, RecursionError, AttributeError):
+        return lines + [""]
+    for name, (node, kind) in sorted((".".join(key), value) for key, value in tokens.items()):
+        if re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-]|\.\w)", visual):
+            shown = json.dumps(node["$value"], ensure_ascii=False, separators=(",", ":"))
+            lines.append(f"- {backlog.shown(name)}: {kind or 'no type'} {backlog.shown(shown[:200])}"
+                         + ("..." if len(shown) > 200 else ""))
+    return lines + [""]
+
+
 def show(backlog, path, item):
     """Print the item's design text and return 0; 1 when it names a screen design.md lacks; stop (2) with no design."""
     folder = backlog.folder_of(path)
@@ -64,7 +94,11 @@ def show(backlog, path, item):
         return 0
     print(f"design: {item} is handed {', '.join(screens)} from {DESIGN}\n")
     print("## Visual language")
-    print("\n".join(section(text, "Visual language")).strip() + "\n")
+    visual = "\n".join(section(text, "Visual language")).strip()
+    print(visual + "\n")
+    tokens = token_lines(backlog, folder, visual)
+    if tokens:
+        print("\n".join(tokens))
     print("## Components used")
     print("\n".join(component_lines(section(text, "Components"), screens)) or "none names these screens")
     print()

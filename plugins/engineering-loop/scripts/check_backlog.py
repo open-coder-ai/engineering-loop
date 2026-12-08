@@ -34,6 +34,10 @@ PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) 
 WALK_CAP = 10_000  # entries in one walk, run files not counted; 2,000 seen in review, and the record stays readable
 HASH_CAP = 2 ** 30  # bytes hashed in one walk: 1 GiB, read in pieces (a 20 MB video seen in review)
 MOCK_CAP = 8 * 2 ** 20  # a mock is parsed whole: 8 MB of tags parse in about 3 s (a 3 MB mock seen in review)
+TOKENS = "design.tokens.json"  # optional, beside design.md: a DTCG file the loop checks for shape only
+TOKEN_CAP = 2 * 2 ** 20  # a token file is parsed whole: the largest real design systems are a few hundred KB
+TOKEN_SHOWN = 20  # findings printed for one token file; the rest are counted
+ALIAS = re.compile(r"\{[^{}]+\}")  # a whole string of this form is a token alias: {group.token}
 MOVE_OUT = "the project folder holds plan text, so move large or generated files (images, videos, exports) out of it"
 FD_WALK = all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")) and os.scandir in os.supports_fd \
     and os.open in os.supports_dir_fd  # folders can be opened and listed by descriptor (not on Windows)
@@ -151,21 +155,22 @@ def sha256(path, entry=None, budget=None, dir_fd=None):
     return digest.hexdigest()
 
 
-def read_bytes(path):
-    """Return a mock's bytes; stop (cannot check) when it is not a regular file or is over MOCK_CAP (it is parsed)."""
+def read_bytes(path, cap=None, what="a mock"):
+    """Return a mock's (or, with its cap, a token file's) bytes; stop (cannot check) past the cap, as it is parsed."""
+    cap = MOCK_CAP if cap is None else cap
     descriptor, _ = opened(path)
     chunks, size = [], 0
     try:
-        while size <= MOCK_CAP and (chunk := os.read(descriptor, min(1 << 20, MOCK_CAP + 1 - size))):
+        while size <= cap and (chunk := os.read(descriptor, min(1 << 20, cap + 1 - size))):
             chunks.append(chunk)
             size += len(chunk)
     except OSError as error:
         stop(f"cannot read {shown(path)}: {error.strerror}")
     finally:
         os.close(descriptor)
-    if size > MOCK_CAP:
-        stop(f"cannot check {shown(path)}: a mock is parsed whole, and this one is over "
-             f"{MOCK_CAP // 2 ** 20} MB; cut it down or split it")
+    if size > cap:
+        stop(f"cannot check {shown(path)}: {what} is parsed whole, and this one is over "
+             f"{cap // 2 ** 20} MB; cut it down or split it")
     return b"".join(chunks)
 
 
@@ -846,12 +851,99 @@ def item_screen_findings(items, known):
     return found + [f"{DESIGN}: screen {screen} is named by no item" for screen in sorted(known) if screen not in named]
 
 
+def not_json_constant(name):
+    """Refuse NaN and Infinity, which JSON does not have."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def token_walk(root):
+    """Return ({path tuple: (token object, its type)}, whether a group extends another, the type findings).
+
+    Iterative, so a deeply nested file costs no stack. A token is an object holding $value (also a group's $root); a
+    group is any other object, and keys that start with $ (but $root) are properties, never walked. The type is the
+    token's own $type, else the closest group's, else None; only a $type that is not a string is a finding.
+    """
+    tokens, found, extends = {}, [], False
+    stack = [((), root, None)]
+    while stack:
+        path, node, inherited = stack.pop()
+        own = node.get("$type", inherited)
+        if "$value" in node:
+            if not isinstance(node.get("$type", ""), str):
+                found.append((path, "has a $type that is not a string"))
+            tokens[path] = (node, own if isinstance(own, str) else None)
+            continue
+        extends = extends or "$extends" in node
+        stack += [(path + (key,), child, own if isinstance(own, str) else None) for key, child in node.items()
+                  if isinstance(child, dict) and (not key.startswith("$") or key == "$root")]
+    return tokens, extends, found
+
+
+def alias_names(value):
+    """Return the whole-string aliases {a.b} inside a token's $value (the value itself, or any part of one)."""
+    names, stack = [], [value]
+    while stack:
+        part = stack.pop()
+        if isinstance(part, str) and ALIAS.fullmatch(part):
+            names.append(part[1:-1])
+        elif isinstance(part, dict):
+            stack += part.values()
+        elif isinstance(part, list):
+            stack += part
+    return names
+
+
+def token_file_problems(data):
+    """Return the shape problems of a token file's bytes (JSON, an object, string $type, resolvable aliases).
+
+    Nothing else of the format is checked: no value shape, no $type name, no $ref pointer, no cycle. An alias is
+    looked up by its path only, and not at all when the file has a group with $extends (the target may come from there).
+    """
+    try:
+        root = json.loads(data.decode("utf-8-sig"), parse_constant=not_json_constant)
+    except UnicodeDecodeError:
+        return ["is not UTF-8 text"]
+    except RecursionError:
+        return ["is nested too deeply to read"]
+    except ValueError as error:
+        return [f"is not valid JSON ({error})"]
+    if not isinstance(root, dict):
+        return ["is not a JSON object at the top level"]
+    tokens, extends, found = token_walk(root)
+    problems = [f"token {shown('.'.join(path)) or '(top level)'} {why}" for path, why in found]
+    if not extends:
+        problems += [f"token {shown('.'.join(path))} names the alias {{{shown(name)}}}, which is no token"
+                     for path, (node, _) in sorted(tokens.items()) for name in alias_names(node["$value"])
+                     if tuple(name.split(".")) not in tokens]
+    return problems
+
+
+def token_findings(folder):
+    """Return the findings for design.tokens.json beside design.md: a shape check only, nothing for no such file."""
+    path = os.path.join(folder, TOKENS)
+    try:
+        kind = os.lstat(path).st_mode
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR):
+            return []
+        stop(f"cannot check {shown(path)}: {error.strerror}")
+    if stat.S_ISLNK(kind):
+        print(f"not read: {TOKENS}: a symbolic link", file=sys.stderr)
+        return [f"{TOKENS}: symbolic links are not allowed in the project folder"]
+    problems = token_file_problems(read_bytes(path, TOKEN_CAP, "a token file"))
+    more = len(problems) - TOKEN_SHOWN
+    return [f"{TOKENS}: {why} (shape check only)" for why in problems[:TOKEN_SHOWN]] + (
+        [f"{TOKENS}: and {more} more (shape check only)"] if more > 0 else [])
+
+
 def design_findings(folder, goals, items):
     """Return the findings for design.md and design/, or for a design/ or a Screens value with no design.md."""
     path = os.path.join(folder, DESIGN)
     if not os.path.isfile(path):
         found = [f"{DESIGN_DIR}/ is there but {DESIGN} is not: write {DESIGN} or remove the folder"] \
             if os.path.lexists(os.path.join(folder, DESIGN_DIR)) else []
+        found += [f"{TOKENS} is there but {DESIGN} is not: write {DESIGN} or remove the file"] \
+            if os.path.lexists(os.path.join(folder, TOKENS)) else []
         for token, _, fields, _ in items:
             value = fields.get("Screens", "").split("<!--")[0].strip().strip("`").strip()
             if value and value.lower() != "none":
@@ -901,7 +993,7 @@ def design_findings(folder, goals, items):
                 found.append(f"{shown(rel)}: is not a regular file (a pipe, a socket or a device), so it was not read")
             elif other and rel not in named:
                 found.append(f"{shown(rel)}: named by the Mock of no screen")
-    return found + flow_findings(text, goals, known) + item_screen_findings(items, known)
+    return found + token_findings(folder) + flow_findings(text, goals, known) + item_screen_findings(items, known)
 
 
 def check_folder(folder, settings):
