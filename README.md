@@ -13,6 +13,9 @@ Install, in Claude Code:
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
+Which agents get the gate's pre-action hook, and what checks the others:
+[Getting started](docs/getting-started.md#which-agents-get-a-hook).
+
 First run, in your project (to try the loop first without touching any repo of yours, run `/engineering-loop:dry-run`):
 
     /engineering-loop:idea-to-pr add CSV export to the reports page

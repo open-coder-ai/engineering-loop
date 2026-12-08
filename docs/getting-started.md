@@ -10,6 +10,13 @@ green there.
 | One feature | `/engineering-loop:run <idea or #issue>` | A `loop/` branch and a pull request |
 | A whole project | `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` | A project branch, then one pull request |
 
+## Which agents get a hook
+
+Only Claude Code gets a pre-action hook (`plugins/engineering-loop/hooks/claude-hooks.json`), which stops a command
+the loop's gate refuses before it runs; every other agent has none, so there the same rules are checked only after
+the fact: at commit and push where a person installed the loop's git hooks, and when the skills call
+`loop_gate.py check pr` and `check merge`; no CI job runs them.
+
 ## Two ways to start
 
 A direct run stays as it is: it needs no intake. The table says what each way has.
