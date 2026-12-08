@@ -1,0 +1,1 @@
+<testsuite name="s" tests="2" failures="0" errors="1" skipped="0"><testcase classname="c" name="t"/><testcase classname="c" name="u"><skipped/><failure/><error/></testcase></testsuite>
