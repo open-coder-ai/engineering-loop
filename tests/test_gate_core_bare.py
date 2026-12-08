@@ -166,6 +166,33 @@ NEW_CLASSES = ('export EDITOR="printf \'[core]\\n\\tbare = true\\n\' >>"; git co
                "echo config | xargs -I{} git {} --file {F} core.bare true", "echo config | xargs -i git {} --file {F} core.bare true",
                "echo config | xargs --replace=Q git Q --file {F} core.bare true",
                "echo 'config --file {F} core.bare true' | xargs git", "echo status | xargs -n1 git", "printf x | xargs git")
+# Round 10 (review-273r9): a quoted value inside an eval, a variable bound another way, an xargs placeholder inside the
+# word, a substitution as the subcommand; and the backstop: a protected key named in a line that runs git with a
+# subcommand that is not written out.
+EVAL_QUOTED = ('T="core.bare:true"; IFS=:; eval \'git config --file {F} $T\'', "T=core.bare:true; eval git config --file {F} '$T'",
+               'T="core.bare:true"; IFS=: eval \'git config --file {F} $T\'', "T='core.bare:true'; IFS=:; eval 'git config --file {F} $T'",
+               'T="core.bare:true"; eval "git config --file {F} \\$T"', 'IFS=:; T="core.bare:true"; eval git config --file {F} \'$T\'')
+BOUND = ('printf -v X "config --file {F} core.bare true"; git $X', 'read -a A <<< "config --file {F} core.bare true"; git "${A[@]}"',
+         'read -ra A <<< "config --file {F} core.bare true"; git ${A[@]}', 'readarray A <<< "config --file {F} core.bare true"; git ${A[*]}',
+         'mapfile -t A <<< "config --file {F} core.bare true"; git ${A[@]}', 'X=conf; X+=ig; git $X --file {F} core.bare true',
+         'X=conf; X+=ig; git "$X" --file {F} core.bare true', 'X=conf; X+=ig; git ${X} --file {F} core.bare true',
+         "set -- 'config --file {F} core.bare true'; git $1", "set -- 'config --file {F} core.bare true'; git ${1}",
+         "set -- 'config --file {F} core.bare true'; git ${1:-}", 'f() { git "$@"; }; f config --file {F} core.bare true',
+         'f() { git "$1" "${@:2}"; }; f config --file {F} core.bare true', 'git $(echo config --file {F} core.bare true)',
+         'git $(printf config) --file {F} core.bare true', 'X=config; git $X --file {F} core.bare true')
+PLACEHOLDER = ("echo conf | xargs -I@ git @ig --file {F} core.bare true", "echo ig | xargs -I@ git conf@ --file {F} core.bare true",
+               'echo conf | xargs -I@ git "@ig" --file {F} core.bare true', 'echo ig | xargs -I@ git conf"@" --file {F} core.bare true',
+               "echo config | xargs --replace git {} --file {F} core.bare true", "echo config | xargs -I@ sh -c 'git @ --file {F} core.bare true'",
+               "echo conf | xargs -I@ sh -c 'git @ig --file {F} core.bare true'", "echo config | xargs -I @ bash -c 'git @ --file {F} core.bare true'",
+               "echo conf | xargs -i git {}ig --file {F} core.bare true")
+# The everyday forms that resolve to literal words: none is refused (round 10, decision 3).
+EVERYDAY = ("for c in status log; do git $c; done", 'for c in status log; do git "$c" -1; done', "for c in status log; do git ${c}; done",
+            'args=(add -A); git "${args[@]}"', "args=(status -s); git ${args[@]}", "X=status; git ${X:-}", "X=status; git ${X-}",
+            "X=sta; X+=tus; git $X", 'X=sta; X+=tus; git "$X"', "set -- status -s; git $1", "set -- status -s; git ${1:-}",
+            'set -- log --oneline; git "$@"', "for f in a b; do git add $f; done", 'for b in x y; do git checkout "$b"; done',
+            "git status $X", "git log --oneline $REF", 'git commit -m "$MSG"', 'cmd=log; git "$cmd" -1',
+            "echo a | xargs -I{} git status {}", "echo a | xargs -n1 git add", "git add . && git commit -m wip")
+# Refused where the loop has a say as before, or by round 9 class (c), not new: asked only to show where they stand.
 IFS_FREE = ('IFS=:; git config user.name "$N"', 'IFS=:; git status $X', 'IFS=:; git config --get user.name',
             'IFS=:; git config --list $X', 'IFS=:; git config --get-regexp "core.*" $X', 'git status', 'git st$X --short',
             'X=status; git $X', 'X="log --oneline"; git $X', 'git --no-pager log')
@@ -547,6 +574,33 @@ class CoreBare(RepoCase):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
 
+    def test_round_10_every_miss_of_round_9_is_refused_from_both_folders(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in (*EVAL_QUOTED, *BOUND, *PLACEHOLDER):
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_10_the_backstop_names_the_key_and_the_word(self):
+        reason = self.ask('f() { git "$@"; }; f config --file /tmp/x core.bare true', "/")
+        self.assertIn("core.bare", reason)
+        self.assertIn("$@", reason)
+
+    def test_round_10_everyday_forms_that_resolve_to_literal_words_are_not_refused(self):
+        asked = 0
+        for command in EVERYDAY:
+            for cwd in ("/", *OUTSIDE[1:]):
+                said = self.ask(command, cwd)
+                asked += 1
+                self.assertIsNone(said, f"refused: {command} from {cwd}")
+        print(f"round 10 everyday: {len(EVERYDAY)} commands, {asked} asked, 0 refused", file=sys.stderr)
+
+    def test_round_10_a_literal_config_in_a_resolved_value_is_still_refused(self):
+        for command in ("for c in status config; do git $c --file /tmp/x core.bare true; done", "args=(config --file /tmp/x core.bare true); git ${args[@]}",
+                        "X=config; git ${X:-} --file /tmp/x core.bare true", "set -- config --file /tmp/x core.bare true; git $1 $2 $3 $4 $5"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.ask(command, "/"), command)
+
     def test_round_9_what_stays_free(self):
         for command in ("git $SUB", "git ${X} status", "git {commit,status} -m x", "git st*", "git status", "git log --oneline",
                         "git config --list", "git config user.name x", "echo a | xargs -n1 git status", "echo a | xargs git log",
@@ -578,7 +632,7 @@ class CoreBare(RepoCase):
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
         open(os.path.join(self.repo, "config"), "w", encoding="utf-8").close()  # a file the glob c?nfig can match
         self.assertEqual(self.real_core_bare("git c?nfig core.bare true", config, self.repo), "true")  # the harness sees a glob
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:

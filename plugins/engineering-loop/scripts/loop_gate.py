@@ -220,6 +220,11 @@ CONFIG_IFS_REFUSAL = ("git config could not be read: the command line changes IF
 SUBCOMMAND_REFUSAL = ("git {word} could not be read: its subcommand is built at run time and IFS is changed, or its "
                       "words name core.bare, so it may be a config write the gate guards. Write the subcommand out.")
 IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
+PROTECTED_TEXT = re.compile(
+    r"core\.(?:bare|worktree|hookspath|sshcommand|fsmonitor)|include(?:if\.[^\s]*)?\.path|extensions\.refstorage|"
+    r"remote\.[^\s.]*\.(?:push)?url|url\.[^\s]*\.insteadof", re.IGNORECASE)  # keys the gate guards
+BACKSTOP_REFUSAL = ("the line names a git setting the gate guards ({key}) and runs git with a subcommand that is not "
+                    "written out ({word}): the gate cannot tell whether it is config. Write the subcommand out.")
 EVAL_WORD = re.compile(r"(?<![A-Za-z0-9_])eval(?![A-Za-z0-9_])")
 STDIN_GIT_REFUSAL = ("git run by xargs with its subcommand taken from stdin or from a -I placeholder, or with none "
                      "written out, could be git config, which the gate cannot read: write the subcommand out.")
@@ -2306,10 +2311,12 @@ def standalone(token, text):
     return re.search(rf"(?:^|(?<=[\s;|&(])){re.escape(token)}(?=$|[\s;|&)])", text) is not None
 
 
-def resolved_word(token, text):
+def resolved_word(token, text, strict=False):
     """Say whether a word is in no way written in a command's text (not as a word, not in quotes, no $ left in it): it
     is what an assignment or an eval's text resolved it to."""
-    return "$" not in token and not standalone(token, text) and not re.search(rf"([\"']){re.escape(token)}\1", text)
+    if "$" in token or standalone(token, text):
+        return False
+    return strict or not re.search(rf"([\"']){re.escape(token)}\1", text)  # under an eval a quoted value splits too
 
 
 def plain_config_read(args, text=None):
@@ -2395,20 +2402,10 @@ def assigned_names(source):
     text = plain_text(source)
     names = set(re.findall(r"(?<![\w$])([A-Za-z_]\w*)\+?=", text))
     names |= set(re.findall(r"\b(?:declare|local|export|readonly|typeset|for|read)\s+(?:-\w+\s+)*([A-Za-z_]\w*)", text))
+    names |= set(re.findall(r"printf\s+-v\s+([A-Za-z_]\w*)", text))
+    for chunk in re.findall(r"\b(?:read|mapfile|readarray)\b([^;|&\n]*)", text):
+        names |= {word for word in re.findall(r"[A-Za-z_]\w*", chunk) if len(word) > 1 or word.isupper()}
     return names | ({"@", "*"} if re.search(r"(?<![\w-])set\s+(?:--|[^;|&\n]+)|(?<![\w-])shift\b", text) else set())
-
-
-def not_resolved(word, source):
-    """Say whether a subcommand word names a variable the line assigns without being the plain $NAME the gate has
-    resolved: an operator (${X:-}, ${X//z}, ${X@E}), an array, $@ or $*, a $! or a glob that can match config."""
-    names = assigned_names(source)
-    if re.search(r"\$\{!", word):
-        return bool(names)
-    if re.search(r"\$\{?[@*]|\[[@*]\]", word):
-        return bool(names & {"@", "*"}) or bool(re.search(r"=\(|declare\s+-[aA]", plain_text(source)))
-    if any(name in names for name in EXPANDED.findall(word)):
-        return True
-    return bool(re.search(r"[?*\[]", word)) and fnmatch.fnmatchcase("config", word)
 
 
 def placeholders(options):
@@ -2430,11 +2427,99 @@ def placeholders(options):
 
 
 def xargs_git_unreadable(options, run):
-    """Say whether a git that xargs runs has no subcommand written out, or takes it from a -I placeholder."""
+    """Say whether a git that xargs runs has no subcommand written out, or a -I placeholder in (or as) its subcommand
+    word, or sits in a shell -c string whose git subcommand holds the placeholder."""
+    marks = placeholders(options)
+    if program_name(run[0]) in ("sh", "bash", "dash", "zsh", "ksh") and "-c" in run:
+        text = " ".join(run[run.index("-c") + 1:])
+        return any(re.search(rf"\bgit\s+(?:-\S+\s+)*\S*{re.escape(mark)}", text) for mark in marks) or bool(
+            re.search(r"\bgit\s*(?:$|[;|&])", text))
     if program_name(run[0]) != "git":
         return False
     word = subcommand(run[1:], GIT_VALUE_FLAGS)[1]
-    return word is None or word in placeholders(options)
+    return word is None or any(mark in word for mark in marks)
+
+
+LITERAL_WORD = re.compile(r"[^\s$`*?\[\]{}()<>|&;\\]*\Z")
+
+
+def literal(word):
+    """Say whether a word holds no expansion, glob or brace: it is what it says."""
+    return LITERAL_WORD.match(word) is not None
+
+
+def known_values(name, source):
+    """Return the literal values a variable can have in a command line (a scalar, an array, a for list, `set --`), as
+    a list of its words, or None when any binding of it is not literal (read, printf -v, mapfile, a substitution)."""
+    positional = name in ("@", "*") or name.isdigit()
+    if positional:
+        found = re.findall(r"(?<![\w-])set\s+--\s*([^;|&\n]*)", source)
+        if not found or any(not literal("".join(re.findall(r"[^\s'\"]+", chunk))) for chunk in found):
+            return None
+        return [part for chunk in found for part in shell_words("x " + chunk, 1)] or None
+    if re.search(rf"(?:read|printf\s+-v|mapfile|readarray)\b[^;|&\n]*(?<![\w$]){re.escape(name)}\b", source):
+        return None
+    values = None
+    for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(\+?)=(\([^)]*\)|\"[^\"]*\"|'[^']*'|[^\s;|&]*)|"
+                             rf"\bfor\s+{re.escape(name)}\s+in\s+([^;\n]*)", source):
+        plus, value, loop = match.group(1), match.group(2), match.group(3)
+        if loop is not None:
+            words_ = shell_words("x " + loop, 1)
+            values = words_
+        elif value.startswith("("):
+            words_ = shell_words("x " + value[1:-1], 1)
+            values = [*(values or []), *words_] if plus else words_
+        else:
+            words_ = [value.strip("\"'")]
+            values = [(old + words_[0]) for old in (values or [""])] if plus else words_
+        if any(not literal(word) for word in words_):
+            return None
+    return values
+
+
+def not_resolved(word, source):
+    """Say whether a subcommand word cannot be settled: it names a variable the line assigns and its literal values
+    are unknown, an operator other than the default (${X:-}, ${X-}) or the element forms is applied, or one of the
+    literal values is or begins with config; or it is a glob that can match config. Plain literal values (a for list,
+    a literal array, X=status, X+=, set -- words) are resolved, and refused only if one of them is config."""
+    if re.search(r"[?*\[]", word) and not re.search(r"\$", word):
+        return fnmatch.fnmatchcase("config", word)
+    referenced = re.findall(r"\$\{?!?([A-Za-z_]\w*|[@*]|\d)", word)
+    if not referenced:
+        return False
+    assigned = assigned_names(source)
+    if re.search(r"\$\{!", word):
+        return bool(assigned)
+    for name in referenced:
+        if name not in assigned and not (name.isdigit() or name in ("@", "*")):
+            continue
+        values = known_values(name, source)
+        plain = re.fullmatch(rf"\$\{{?{re.escape(name)}(?:\[[@*0]\])?(?::?-[^}}]*)?\}}?", word.strip("\"'"))
+        if values is None or not plain:
+            return name in assigned or (name in ("@", "*") and "set" in source)
+        if any((value.split() or [""])[0] == "config" for value in values[:1] if True) or any(
+                (value.split() or [""])[0] == "config" for value in values):
+            return True
+    return False
+
+
+def backstop(source):
+    """Say whether a line names a protected git setting (core.bare, include.path, ...) and runs git with a subcommand
+    that is not a plain literal word (a variable, a substitution, a glob, an xargs placeholder, a function argument):
+    the gate cannot tell whether that is config. Ordinary lines never name these keys."""
+    text = plain_text(source)
+    key = PROTECTED_TEXT.search(text)
+    if not key:
+        return ""
+    for match in re.finditer(r"(?<![\w./$-])git(?=\s|$)", source):
+        words = shell_words(source, match.end())
+        at = 0
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
+        subcommand_word = words[at] if at < len(words) else None
+        if subcommand_word is None or not re.fullmatch(r"[a-z][a-z0-9-]*", subcommand_word):
+            return BACKSTOP_REFUSAL.format(key=key.group(0), word=subcommand_word or "none")
+    return ""
 
 
 def shell_words(source, at):
@@ -3317,6 +3402,8 @@ class Judge:
         command = current_branch_pushes(gate_lines.joined(command))
         first = self.source is None
         self.start = self.start or cwd
+        if first and backstop(command):
+            found.append(backstop(command))
         if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
@@ -3725,8 +3812,9 @@ class Judge:
         word = "push" if sent else word
         args = resplit(args, text) if word == "config" else args
         line = self.source or text
+        under_eval = bool(EVAL_WORD.search(plain_text(line)))  # a variable inside an eval is split, quoted or not
         if word == "config" and ifs_touched(line) and not plain_config_read(args, line) and (
-                expanded or any(resolved_word(token, line) for token in args)):  # also a word an eval's text resolved
+                expanded or any(resolved_word(token, line, under_eval) for token in args)):
             return [CONFIG_IFS_REFUSAL]
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
