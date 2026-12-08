@@ -741,7 +741,7 @@ def write_report(text, target):
         if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode):
             raise OSError("not a regular file")
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-        with os.fdopen(os.open(target, flags, 0o644), "w", encoding="utf-8", newline="\n") as handle:
+        with os.fdopen(os.open(target, flags, 0o600), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except OSError as error:
         print(f"note: the report was not written to {target}: {error}", file=sys.stderr)

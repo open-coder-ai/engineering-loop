@@ -475,6 +475,13 @@ class Command(Evidence):
             with open(os.path.join(folder, result), encoding="utf-8") as handle:
                 self.assertIn("dead-on-arrival", handle.read())
 
+    @unittest.skipIf(os.name == "nt", "no POSIX permission bits")
+    def test_a_new_report_file_is_private_to_its_owner(self):
+        base, head = self.two_commits()
+        target = os.path.join(self.repo, "private.md")
+        run_script("diff_evidence.py", base, head, "--repo", self.repo, "--out", target)
+        self.assertEqual(os.stat(target).st_mode & 0o077, 0)
+
     def test_a_report_path_that_is_a_symlink_is_not_written_through(self):
         if not can_symlink():
             self.skipTest("no symlinks here")
