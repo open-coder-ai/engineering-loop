@@ -2334,7 +2334,7 @@ def deliver(ctx, status, item, result, spec):
                           "without the driver, so none of the driver's checks ran on it")
     start = status["items"][item].get("base")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
-        return "parked", MOVED
+        return "parked", "project branch moved"
     ctx.pop("test_changes", None)  # set by tests_lock_park below for this delivery only
     verified = spec_lock(spec)  # the item lock the checks below read; only this one is promoted
     broken = lock_refusal(ctx, spec, commit)
