@@ -944,6 +944,99 @@ class BeginEndAndSaveFindings(unittest.TestCase):
             self.assertEqual(code, 0, f"{command} {out}")
         self.assertEqual([e.get("blocking") for e in self.events() if e["kind"] == "agent"], [2, None, 0])
 
+    REVIEWER = ("--stage", "build", "--agent", "reviewer-agent")
+
+    def two_tasks_begun(self, second_names_file=False):
+        """Begin the reviewer of T01 naming a findings file, then of T02 naming one or none; return both files."""
+        files = [self.file("findings-review.md"),
+                 os.path.join(self.spec_dir, ".run", "handoff", "T02", "findings-review.md")]
+        self.script("begin", *self.REVIEWER, "--task", "T01", "--findings-file", files[0])
+        self.script("begin", *self.REVIEWER, "--task", "T02", *(("--findings-file", files[1]) if second_names_file else ()))
+        return files
+
+    def test_end_with_a_file_needs_the_file_begin_named_for_that_task_not_another_tasks(self):
+        first, second = self.two_tasks_begun(second_names_file=True)
+        for task, other in (("T02", first), ("T01", second)):
+            code, out = self.script("end", *self.REVIEWER, "--task", task, "--findings-file", other)
+            self.assertEqual(code, 2, out)
+            self.assertIn("is not the file begin named for", out)
+        self.assertEqual([e for e in self.events() if e["kind"] == "agent"], [])
+        for task, file in (("T02", second), ("T01", first)):
+            write(os.path.dirname(file), "findings-review.md", self.CLEAN)
+            self.assertEqual(self.script("end", *self.REVIEWER, "--task", task, "--findings-file", file)[0], 0)
+        self.assertEqual([e["task"] for e in self.events() if e["kind"] == "agent"], ["T02", "T01"])
+
+    def test_a_return_that_read_no_file_closes_a_start_of_another_task_that_named_none(self):
+        self.two_tasks_begun()
+        for task in ("T03", "T02"):
+            code, out = self.script("end", *self.REVIEWER, "--task", task)
+            self.assertEqual(code, 0, f"{task} {out}")
+            self.script("begin", *self.REVIEWER, "--task", "T02")
+        self.assertEqual([e["task"] for e in self.events() if e["kind"] == "agent"], ["T03", "T02"])
+
+    def test_a_return_of_the_task_that_named_a_file_is_refused_while_another_task_has_a_start_with_none(self):
+        self.two_tasks_begun()
+        for command in ("end", "record agent"):
+            code, out = self.script(*command.split(), *self.REVIEWER, "--task", "T01")
+            self.assertEqual(code, 1, f"{command} {out}")
+            self.assertIn("its begin named .run/handoff/T01/findings-review.md", out)
+        self.assertEqual(self.script("end", *self.REVIEWER, "--task", "T02")[0], 0)
+        self.assertEqual(self.script("end", *self.REVIEWER, "--task", "T01")[0], 1)
+
+    def test_a_return_of_a_task_that_began_nothing_is_refused_when_every_open_start_named_a_file(self):
+        self.two_tasks_begun(second_names_file=True)
+        for command in ("end", "record agent"):
+            code, out = self.script(*command.split(), *self.REVIEWER, "--task", "T03")
+            self.assertEqual(code, 1, f"{command} {out}")
+            self.assertIn("its begin named", out)
+        self.assertEqual([e for e in self.events() if e["kind"] == "agent"], [])
+
+    def test_a_second_begin_cannot_name_a_findings_file_an_open_start_already_names(self):
+        self.given("findings-review.md")
+        code, out = self.given("findings-review.md")
+        self.assertEqual(code, 2, out)
+        self.assertIn("already named by an open start", out)
+        write(self.handoff, "findings-review.md", self.CLEAN)
+        where = (*self.REVIEWER, "--task", "T01", "--findings-file", self.file("findings-review.md"))
+        self.assertEqual(self.script("end", *where)[0], 0)
+        self.assertEqual(self.script("end", *where)[0], 2)
+        self.assertEqual(len([e for e in self.events() if e["kind"] == "start"]), 1)
+
+    def test_the_begin_refusal_names_the_recorded_file_and_the_cancel_command_to_run(self):
+        self.given("findings-review.md")
+        spelled = os.path.join(self.handoff, "..", "T01", "findings-review.md")
+        code, out = self.script("begin", *self.REVIEWER, "--task", "T01", "--findings-file", spelled)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{spelled} (recorded as .run/handoff/T01/findings-review.md)", out)
+        self.assertIn("run: collect_run_summary.py record", out)
+        self.assertIn("cancelled --stage build --agent reviewer-agent --task T01", out)
+
+    def test_a_crashed_reviewer_is_cancelled_with_the_printed_command_and_the_rerun_begin_succeeds(self):
+        self.given("findings-review.md")
+        code, out = self.given("findings-review.md")
+        self.assertEqual(code, 2, out)
+        command = out.split("run: collect_run_summary.py ", 1)[1].split()
+        self.assertEqual(self.script(command[0], *command[1:][1:])[0], 0)
+        self.assertEqual(self.given("findings-review.md")[0], 0)
+
+    def test_the_refusal_holds_across_agents_and_across_tasks(self):
+        self.given("findings-review.md")
+        for extra in (("--agent", "branch-reviewer-agent"), ("--task", "T02"), ("--stage", "plan")):
+            code, out = self.given("findings-review.md", **{extra[0][2:]: extra[1]})
+            self.assertEqual(code, 2, f"{extra} {out}")
+            self.assertIn("already named by an open start", out)
+        self.assertEqual(len([e for e in self.events() if e["kind"] == "start"]), 1)
+
+    def test_a_return_that_read_no_file_of_a_third_task_needs_the_other_tasks_file_less_start_to_pass(self):
+        self.two_tasks_begun()
+        self.assertEqual(self.script("end", *self.REVIEWER, "--task", "T03")[0], 0)
+        self.assertEqual(self.script("end", *self.REVIEWER, "--task", "T03")[0], 1)
+
+    def test_a_cancelled_start_frees_its_findings_file_name_for_the_next_begin(self):
+        self.given("findings-review.md")
+        self.assertEqual(self.script("record", "cancelled", *self.REVIEWER, "--task", "T01")[0], 0)
+        self.assertEqual(self.given("findings-review.md")[0], 0)
+
     def test_end_takes_a_file_or_counts_but_not_both(self):
         write(self.handoff, "findings-review.md", self.REPLY)
         code, _ = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--blocking", "1",

@@ -10,8 +10,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import tracemalloc
 import unittest
 from unittest import mock
+from xml.etree import ElementTree
 
 from helpers import SCRIPTS, run_script, write
 
@@ -157,7 +159,8 @@ class RealReports(Checkout):
         rel = self.place(fixture("real", "pytest-mixed.xml"))
         status, lines = self.run_it(rel, names=("test_a", "test_m.test_c", "absent"))
         self.assertEqual(status, 1, lines)
-        self.assertEqual([line.split(":")[1].strip() for line in lines[1:]], ["test_a", "test_m.test_c", "absent"])
+        self.assertEqual([line.split(":")[1].strip().split(" (")[0] for line in lines[1:]],
+                         ["test_a", "test_m.test_c", "absent"])
         self.assertEqual([counts(line) for line in lines[1:]], [(1, 0, 0, 0, 0), (0, 1, 0, 0, 0), (0, 0, 0, 0, 0)])
         self.assertEqual(self.run_it(rel, names=("test_a",))[0], 1)  # the whole report still has a failure
         self.assertEqual(self.run_it(self.place(fixture("real", "pytest-green.xml")), names=("test_a",))[0], 0)
@@ -200,7 +203,8 @@ class FixedLine(Checkout):
             for name in sorted(os.listdir(os.path.join(FIXTURES, folder))):
                 data = fixture(folder, name)
                 rel = self.place(data)
-                cases, _ = junit_report.parse(data)
+                tree = ElementTree.fromstring(data)
+                cases = [(case.get("classname", ""), case.get("name", "")) for case in tree.iter("testcase")]
                 names = sorted({case[1] for case in cases} | {f"{case[0]}.{case[1]}" for case in cases if case[0]})
                 status, lines = self.run_it(rel, names=names)
                 for line in lines:
@@ -520,7 +524,8 @@ class Review2(Checkout):
         status, lines = self.run_it(rel, names=(" later", " s"), runner_exit=0)
         self.assertEqual(status, 2, lines)
         self.assertEqual(counts(lines[0]), (2, 0, 0, 2, 0))
-        self.assertEqual(lines[1], "junit xml: cannot check case _later: it may be a jest todo, a bare case outside tests")
+        self.assertEqual(lines[1], f"junit xml: cannot check case {junit_report.named(' later')}: it may be a jest "
+                                   "todo, a bare case outside tests")
         self.assertEqual(counts(lines[2]), (0, 0, 0, 1, 0))
         shortfall = b'<testsuites name="jest tests"><testsuite tests="0" failures="0" errors="0">' \
             b'<testcase name="a"><skipped/></testcase><testcase name="b"><skipped/></testcase></testsuite></testsuites>'
@@ -549,6 +554,149 @@ class Review2(Checkout):
             self.assertEqual(code, 2, out)
             self.assertTrue(out.startswith("junit xml: cannot check: --runner-exit is given more than once"), out)
             self.assertIsNotNone(verify_record.ran_verdict(out.strip()))
+
+
+JEST = b'<testsuites name="jest tests" tests="%d" failures="0" errors="0" time="1"><testsuite name="a" errors="0" ' \
+       b'failures="0" skipped="0" tests="%d">%s</testsuite></testsuites>'
+
+
+def jest(said, *cases):
+    """Return a jest-junit shaped report whose suite says `said` tests over the given (name, time, body) cases."""
+    rows = b"".join(b'<testcase classname=" %s" name=" %s" time="%s">%s</testcase>' % (
+        name.encode(), name.encode(), time.encode(), body.encode()) for name, time, body in cases)
+    return JEST % (said, said, rows)
+
+
+class FollowUps(Checkout):
+    """W2-49: the review of #216 round 3: case labels, jest todos per case, a rerun beside a todo, suite names."""
+
+    def label(self, rel, name, runner_exit=0):
+        """Return (exit status, lines) for one --case name."""
+        return self.run_it(rel, names=(name,), runner_exit=runner_exit)
+
+    def shown(self, rel, name):
+        """Return the label a --case line prints for a name."""
+        found = re.match(r"junit xml: (.*?): \d+ passed", self.label(rel, name)[1][1])
+        assert found
+        return found.group(1)
+
+    def test_case_labels_that_clean_to_the_same_text_still_differ(self):
+        data = (b'<testsuite name="pytest" tests="4" failures="2" errors="0" skipped="0">'
+                b'<testcase classname="t" name="test_p[1]"/><testcase classname="t" name="test_p[2]"><failure/>'
+                b'</testcase><testcase classname="t" name="test_token_v1"/><testcase classname="t" '
+                b'name="test_token_v2"><failure/></testcase></testsuite>')
+        rel = self.place(data)
+        shown = {name: self.shown(rel, name) for name in
+                 ("test_p[1]", "test_p[2]", "test_token_v1", "test_token_v2", "test_token_v3")}
+        self.assertEqual(len(set(shown.values())), 5, shown)
+        for name, text in shown.items():
+            self.assertEqual(text, junit_report.named(name))
+            self.assertRegex(text, r"^[A-Za-z/._-]+ \([b-t]{8}\)$")
+        green = self.place(GREEN)
+        self.assertEqual(len({self.shown(green, name) for name in ("t", "c.t", "u")}), 3)
+
+    def test_the_digest_holds_no_digit_and_no_word_a_verdict_reader_could_take(self):
+        rng = random.Random(49)
+        for _ in range(2000):
+            name = "".join(chr(rng.randint(1, 0x2fff)) for _ in range(rng.randint(0, 12)))
+            digest = junit_report.named(name).rsplit("(", 1)[1].rstrip(")")
+            self.assertRegex(digest, r"^[bcdfghjklmnpqrst]{8}$")
+        self.assertEqual(junit_report.named("x"), junit_report.named("x"))
+        self.assertNotEqual(junit_report.named("x"), junit_report.named("y"))
+        self.assertEqual(junit_report.named("\ud800"), junit_report.named("\ud800"))
+
+    def test_a_case_label_line_still_reads_as_the_verdict_it_holds(self):
+        rel = self.place(fixture("real", "pytest-mixed.xml"))
+        for name in ("test_a", "test_m.test_c", "absent", "test_b[1]", "ok", "passed", "1 passed"):
+            for status_line in self.label(rel, name)[1][1:]:
+                intended = junit_report.good(counts(status_line))
+                self.assertEqual(verify_record.ran_verdict(status_line) is None, intended, status_line)
+                self.assertIn(junit_report.named(name), status_line)
+
+    def test_a_refused_case_line_holds_the_digest_too(self):
+        rel = self.place(fixture("real", "jest-todo-green.xml"))
+        lines = self.label(rel, " later")[1]
+        self.assertIn(f"cannot check case {junit_report.named(' later')}:", lines[-1])
+
+    def test_a_jest_case_with_a_time_above_zero_is_passed_though_its_file_holds_a_todo(self):
+        rel = self.place(fixture("real", "jest-todo-green.xml"))
+        status, lines = self.run_it(rel, names=(" a", " later", " s", " b"), runner_exit=0)
+        self.assertEqual(status, 2, lines)
+        self.assertEqual(counts(lines[1]), (1, 0, 0, 0, 0))
+        self.assertTrue(lines[1].startswith(f"junit xml: {junit_report.named(' a')}: 1 passed"), lines)
+        self.assertIn("cannot check case", lines[2])
+        self.assertEqual(counts(lines[3]), (0, 0, 0, 1, 0))
+        self.assertIn("cannot check case", lines[4])  # " b" passed in 0 s: it cannot be told from the todo
+        status, lines = self.run_it(rel, names=(" a",), runner_exit=0)
+        self.assertEqual((status, counts(lines[1])), (0, (1, 0, 0, 0, 0)), lines)
+
+    def test_a_shortfall_larger_than_the_zero_time_cases_leaves_every_case_unknown(self):
+        data = jest(1, ("a", "0.5", ""), ("b", "0.5", ""), ("c", "0", ""))
+        rel = self.place(data)
+        status, lines = self.run_it(rel, names=(" a", " c"), runner_exit=0)
+        self.assertEqual((status, counts(lines[0])), (2, (1, 0, 0, 2, 0)), lines)
+        self.assertTrue(all("cannot check case" in line for line in lines[1:]), lines)
+        for odd in ("", "x", "-1", "nan", "0.0", "1e-9x", "\u0663"):  # no time above zero a reader can trust
+            data = jest(1, ("a", odd, ""), ("b", "0", ""))
+            lines = self.run_it(self.place(data), names=(" a",), runner_exit=0)[1]
+            self.assertIn("cannot check case", lines[1], (odd, lines))
+        for good_time in ("0.5", " 0.5 ", "1e-3", "3"):
+            data = jest(1, ("a", good_time, ""), ("b", "0", ""))
+            lines = self.run_it(self.place(data), names=(" a",), runner_exit=0)[1]
+            self.assertEqual(counts(lines[1]), (1, 0, 0, 0, 0), (good_time, lines))
+
+    def test_a_flaky_sibling_does_not_let_a_todo_read_as_passed(self):
+        data = (b'<testsuites name="jest tests" tests="1"><testsuite name="a" tests="1">'
+                b'<testcase name="must reject bad token"/><testcase name="f"><flakyFailure/></testcase></testsuite>'
+                b"</testsuites>")
+        status, lines = self.run_it(self.place(data), names=("must reject bad token",), runner_exit=0)
+        self.assertEqual(status, 2, lines)
+        self.assertIn("cannot check case", lines[1])
+        self.assertEqual(counts(lines[0]), (1, 0, 0, 1, 1), lines)
+        for said in (b'tests="1" failures="3"', b'tests="1" skipped="9"'):  # a rerun allowance for jest is not taken
+            crafted = data.replace(b'tests="1"><testsuite name="a" tests="1"', b"" + said.split(b" ")[0] +
+                                   b'><testsuite name="a" ' + said)
+            self.assertEqual(self.run_it(self.place(crafted))[0], 2)
+        surefire = fixture("real", "surefire-flaky.xml")
+        self.assertEqual(self.run_it(self.place(surefire), runner_exit=0)[0], 0)
+
+    def test_a_jest_root_with_a_name_of_its_own_is_told_by_its_attributes(self):
+        custom = fixture("real", "jest-custom-suite-name.xml")
+        status, lines = self.run_it(self.place(custom), names=(" alpha", " later"), runner_exit=0)
+        self.assertEqual(status, 2, lines)
+        self.assertEqual(counts(lines[0]), (1, 0, 0, 1, 0))
+        self.assertEqual(counts(lines[1]), (1, 0, 0, 0, 0))
+        self.assertIn("cannot check case", lines[2])
+        short = custom.replace(b'errors="0" time', b'errors="0" skipped="0" time', 1)
+        self.refused(self.place(short), "says tests 1, its cases count 2")
+        pytest = (b'<testsuites name="pytest tests"><testsuite name="pytest" tests="0"><testcase name="a"/>'
+                  b"</testsuite></testsuites>")
+        self.refused(self.place(pytest), "says tests 0, its cases count 1")
+
+    def test_memory_does_not_grow_with_the_cases_of_a_report(self):
+        peaks = []
+        # a small chunk, so two small reports cross many chunks; no deadline, so a busy machine cannot refuse them
+        with mock.patch.object(junit_report, "PARSE_CHUNK", 4096), \
+                mock.patch.object(junit_report, "PARSE_SECONDS", 3600):
+            for size in (2000, 4000):
+                data = jest(size, *[("t", "0.001", "")] * size)
+                self.assertGreater(len(data), 16 * junit_report.PARSE_CHUNK)
+                tracemalloc.start()
+                try:
+                    junit_report.parse(data, ("zzz",))
+                    peaks.append(tracemalloc.get_traced_memory()[1])
+                finally:
+                    tracemalloc.stop()
+        self.assertLessEqual(peaks[1], peaks[0] + 16 * 1024, peaks)
+
+    def test_the_jest_root_must_be_a_testsuites_element(self):
+        for root in (b'name="jest tests" tests="1" failures="0" errors="0" time="1"',
+                     b'name="my project" tests="1" failures="0" errors="0" time="1"'):
+            data = (b"<testsuite " + root + b'><testcase name="a" time="0.5"/><testcase name="b" time="0"/></testsuite>')
+            self.refused(self.place(data), "says tests 1, its cases count 2")
+        # the same counts under a testsuites root are a jest report: one todo, one pass
+        jest_ok = jest(1, ("a", "0.5", ""), ("b", "0", ""))
+        self.assertEqual(self.run_it(self.place(jest_ok), runner_exit=0)[0], 0)
 
 
 class MovedHead(unittest.TestCase):
