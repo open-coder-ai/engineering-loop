@@ -1962,8 +1962,7 @@ class ToolLine(unittest.TestCase):
             self.assertIn("- Tool: engineering-loop version unmeasured · commit unmeasured", handle.read())
 
     def test_this_repositorys_own_layout_reports_the_commit(self):
-        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        plugin = os.path.join(repo, "plugins", "engineering-loop")
-        head = self.git(repo, "rev-parse", "HEAD")
-        line = self.tool(plugin)
+        folder = os.path.dirname(SCRIPTS)
+        head = self.git(folder, "rev-parse", "HEAD")
+        line = self.tool(folder)
         self.assertRegex(line, rf"^- Tool: engineering-loop version \S+ · commit {head}( \(modified\))?$")
