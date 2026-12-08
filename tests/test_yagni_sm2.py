@@ -76,7 +76,7 @@ class RunSummaryLineCounts(RepoCase):
 
 
 NAMING_SPELLINGS = (
-    ("requirements", "requests", ("requests", "Requests", "REQUESTS", "requests==2.31.0")),
+    ("requirements", "requests", ("requests", "Requests", "REQUESTS", "requests==2.31.0", "requests-2.31.0", "requests-2.31.0.tar.gz")),
     ("requirements", "ruamel.yaml", ("ruamel.yaml", "ruamel_yaml", "ruamel-yaml", "Ruamel.YAML")),
     ("requirements", "python-dateutil", ("python-dateutil", "python_dateutil", "python.dateutil")),
     ("requirements", "pydantic", ("pydantic", "pydantic[email]", "pydantic==2.5", "pydantic>=2,<3")),
@@ -86,9 +86,12 @@ NAMING_SPELLINGS = (
     ("package.json", "lodash", ("lodash", "Lodash", "lodash@4.17.21")),
     ("package.json", "next", ("next", "NEXT", "next@14")),
     ("cargo.toml", "serde_json", ("serde_json", "serde-json", "Serde_JSON")),
-    ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0", "GitHub.com/Gorilla/Mux")),
-    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v3", "github.com/foo/bar", "bar", "github.com/foo/bar/v3")),
-    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar")),
+    ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0", "GitHub.com/Gorilla/Mux",
+                                       "gorilla/mux")),
+    ("go.mod", "github.com/jackc/pgx/v5", ("github.com/jackc/pgx/v5", "jackc/pgx", "pgx", "pgx/v5", "jackc/pgx/v5")),
+    ("go.mod", "golang.org/x/sync", ("golang.org/x/sync", "x/sync", "sync")),
+    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v3", "github.com/foo/bar", "bar", "foo/bar", "github.com/foo/bar/v3")),
+    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar", "foo/bar", "foo/bar/v2", "bar/v2")),
     ("go.mod", "github.com/foo/bar", ("github.com/foo/bar", "bar", "github.com/foo/bar/v1")),  # a /v1 folder
 )
 
@@ -110,7 +113,7 @@ NAME_ATTR_TEMPLATES = ("{n}.get()", "{n}.exceptions", "{n}.comments", "{n}-based
 
 NON_NAMING = (
     ("requirements", "requests", ("request", "requests-mock", "grequests", "requestsx", "xrequests", "requests2",
-                                  "requests-oauthlib", "requests-2.31.0", "requests-2", "requests.get()", "requests_toolbelt", "prequests", "")),
+                                  "requests-oauthlib", "requests-2", "requests-2.x", "requests.get()", "requests_toolbelt", "prequests", "")),
     ("requirements", "numpy", ("py", "numpydoc", "numpy2", "numpy-stubs", "pynumpy", "num")),
     ("requirements", "django", ("djangorestframework", "django-rest-framework", "django.contrib", "djang")),
     ("requirements", "toml", ("tomli", "toml-sort", "tomllib", "tomlkit")),
@@ -126,8 +129,8 @@ NON_NAMING = (
     ("go.mod", "github.com/foo/bar/v2", ("v2", "v3", "github.com/foo/baz/v2", "github.com/foo/bar-extra", "foo")),
     # The same last element under another owner or another major version is another module.
     ("go.mod", "github.com/evil/mux", ("github.com/gorilla/mux", "gorilla/mux", "tools/mux", "x/y/mux")),
-    ("go.mod", "evil.io/github.com/gorilla/mux", ("github.com/gorilla/mux", "gorilla/mux")),
-    ("go.mod", "github.com/aws/aws-sdk-go", ("github.com/aws-aws/sdk-go", "aws/aws-sdk-go", "sdk-go", "aws")),
+    ("go.mod", "evil.io/github.com/gorilla/mux", ("github.com/gorilla/mux", "x/gorilla/mux", "evil.io/gorilla/mux")),
+    ("go.mod", "github.com/aws/aws-sdk-go", ("github.com/aws-aws/sdk-go", "aws-aws/sdk-go", "sdk-go", "aws")),
     ("go.mod", "github.com/aws-aws/sdk-go", ("github.com/aws/aws-sdk-go", "aws-sdk-go")),
     ("go.mod", "github.com/hashicorp-go/version", ("github.com/hashicorp/go-version",)),
     ("go.mod", "github.com/google-go/cmp", ("github.com/google/go-cmp",)),
@@ -136,7 +139,7 @@ NON_NAMING = (
     ("go.mod", "gopkg.in/yaml/v3", ("gopkg.in/yaml.v3",)),
     ("go.mod", "github.com/foo/bar-baz", ("github.com/foo/bar/baz", "github.com/foo/bar_baz")),
     ("go.mod", "github.com/acme/tool", ("github.com/other/tool", "other/tool", "github.com/other/tools")),
-    ("go.mod", "github.com/foo/bar/v3", ("bar/v2", "foo/bar/v2", "v2", "foo/bar", "github.com/foo/bar/v2",
+    ("go.mod", "github.com/foo/bar/v3", ("bar/v2", "foo/bar/v2", "v2", "github.com/foo/bar/v2",
                                          "github.com/foo/bar/v1", "github.com/foo/bar/v4")),
     ("go.mod", "github.com/foo/bar", ("github.com/foo/bar/v2", "github.com/foo/bar/v3")),
     ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v1", "github.com/foo/bar/v3")),
@@ -373,6 +376,17 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v3."),
                 ("requirements", "ruamel.yaml", "Add ruamel_yaml."),  # PEP 503: '-', '_' and '.' are one
                 ("cargo.toml", "serde_json", "Add serde-json."),
+                # a Go plan mention of the tail of the path names the module (owner/repo, x/sync, pgx/v5)
+                ("go.mod", "github.com/gorilla/mux", "Use gorilla/mux"),
+                ("go.mod", "github.com/jackc/pgx/v5", "Use pgx/v5"),
+                ("go.mod", "github.com/jackc/pgx/v5", "Use jackc/pgx."),
+                ("go.mod", "golang.org/x/sync", "Use x/sync"),
+                ("go.mod", "golang.org/x/sync", "Use golang.org/x/sync/errgroup."),
+                ("go.mod", "github.com/foo/bar/v2", "Add foo/bar/v2."),
+                ("go.mod", "github.com/foo/bar/v3", "Add foo/bar."),  # no /vN: any major version
+                ("go.mod", "evil.io/github.com/gorilla/mux", "Use gorilla/mux"),  # a tail names the module
+                ("requirements", "requests", "Pin requests-2.31.0."),  # a name and a dotted version
+                ("requirements", "requests", "Fetch requests-2.31.0.tar.gz."),
                 ("requirements", "requests", "Pin requests==2.31 and requests@2."),
                 ("requirements", "requests", "Add requests?"),
                 ("requirements", "requests", "Add tools/requests."),
@@ -398,7 +412,7 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."),  # a /vN plan path names only that major
                 ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."),
                 ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar/v1."),
-                ("go.mod", "github.com/foo/bar/v3", "Add foo/bar."),
+                ("go.mod", "github.com/foo/bar/v3", "Add foo/bar/v2."),
                 # a full path must equal the manifest path, separators and all
                 ("go.mod", "evil.io/github.com/gorilla/mux", "Add github.com/gorilla/mux."),
                 ("go.mod", "github.com/aws/aws-sdk-go", "Add github.com/aws-aws/sdk-go."),
@@ -409,7 +423,12 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/golang/jwt", "Add github.com/golang-jwt/jwt/v5."),
                 ("go.mod", "gopkg.in/yaml/v3", "Add gopkg.in/yaml.v3."),
                 ("go.mod", "github.com/foo/bar-baz", "Add github.com/foo/bar/baz."),
-                ("go.mod", "github.com/gorilla/mux", "Use gorilla/mux"),  # a tail beside a slash is no name
+                ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),  # the same last element under another owner
+                ("go.mod", "github.com/gorilla/mux", "Use evil/mux"),
+                ("go.mod", "github.com/jackc/pgx/v5", "Use pgx/v4"),  # a plan /vN names only that major version
+                ("go.mod", "github.com/gorilla/mux", "Use https://evil.example/gorilla/mux/x"),  # beside a slash
+                ("go.mod", "go.uber.org/zap", "See https://github.com/uber-go/zap."),  # a vanity path named by its repo
+                ("go.mod", "github.com/gorilla/mux", "Use mux/v2."),
                 # a file name or brand ending in .js is not the package of that stem
                 ("package.json", "highlight", "Add highlight.js."),
                 ("package.json", "chart", "Add chart.js."),
@@ -424,7 +443,8 @@ class DependencyManifests(RepoCase):
                 ("package.json", "@scope/pkg", "Add scope/pkg."),
                 ("package.json", "node", "Add node-7z."),  # a hyphen and a digit is not a version
                 ("package.json", "react", "Add react-360."),
-                ("requirements", "requests", "Pin requests-2.31.0."),
+                ("requirements", "requests", "Add requests-2."),  # a hyphen and one number is not a version
+                ("requirements", "requests", "Add requests-2.x."),
                 ("requirements", "ruamel.yaml", "Add ruamel yaml."),
                 ("requirements", "requests", "Add requests.get."),
                 ("requirements", "pandas", "Add pandas.DataFrame."),
@@ -480,12 +500,33 @@ class DependencyManifests(RepoCase):
         started = time.monotonic()
         code, out, err = self.diff()
         self.assertEqual(code, 2, out + err)
-        self.assertIn("go.mod module path is over 1024 characters", out)
+        self.assertIn("go.mod has a line over 8192 characters", out)
         self.assertLess(time.monotonic() - started, 5)
         write(self.repo, "go.mod", "module m\n\nrequire " + "/".join(["a"] * 400) + " v1.0.0\n")
         code, out, err = self.diff()
         self.assertEqual(code, 1, out + err)
         self.assertIn("UNDECLARED dependency in go.mod:", out)
+
+    def test_a_very_long_name_and_many_names_are_checked_in_linear_time(self):
+        self.plan_for("requirements.txt", "named-only")
+        write(self.repo, "requirements.txt", "p" * 999000 + "==1\n")
+        started = time.monotonic()
+        code, out, err = self.diff()
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("has a package name over 1024 characters", out)
+        self.assertLess(time.monotonic() - started, 2)
+        write(self.repo, "requirements.txt", "".join(f"pkg-{number}==1\n" for number in range(60000)))
+        started = time.monotonic()
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency: 59950 more packages not shown", out)
+        self.assertLess(time.monotonic() - started, 2)
+        write(self.repo, "go.mod", "module m\n\nrequire " + "x" * 900000 + " v1.0.0\n")
+        started = time.monotonic()
+        code, out, err = self.diff()
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("go.mod has a line over 8192 characters", out)
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_a_package_first_added_from_a_git_or_url_source_is_not_silent(self):
         self.plan_for("package.json", "lodash")

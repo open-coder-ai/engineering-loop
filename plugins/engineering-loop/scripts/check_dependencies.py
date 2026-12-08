@@ -463,6 +463,10 @@ def cargo_dependencies(data, notes=None, path="Cargo.toml", sources=None):
 
 def go_mod_code(line):
     """Return one go.mod line up to a comment marker outside a quoted string."""
+    if len(line) > MAX_LINE_CHARS:
+        raise CannotCheck(f"go.mod has a line over {MAX_LINE_CHARS} characters: {line[:60]}")
+    if '"' not in line:
+        return line.split("//", 1)[0].strip()
     quoted, escaped = False, False
     for index, char in enumerate(line):
         if escaped:
@@ -488,8 +492,6 @@ def parse_go_mod(text, notes=None, path="go.mod"):
     def module_name(module):
         if module.startswith('"'):
             note_once("quoted module paths")
-        elif len(module) > MAX_GO_PATH_CHARS:
-            raise CannotCheck(f"go.mod module path is over {MAX_GO_PATH_CHARS} characters: {module[:60]}")
         else:
             found.add(module)
 
@@ -539,16 +541,21 @@ def parse_dependencies(path, text, notes=None, sources=None):
     if kind is None:
         raise CannotCheck(f"{path} is not a dependency manifest")
     if kind == "package.json":
-        return parse_package_json(text)
-    if kind == "requirements":
-        return parse_requirements(text, notes, path, sources)
-    if kind == "pyproject.toml":
-        return parse_pyproject(text, notes, path, sources)
-    if kind == "go.mod":
-        return parse_go_mod(text, notes, path)
-    if kind == "cargo.toml":
-        return cargo_dependencies(parse_toml(text), notes, path, sources)
-    raise CannotCheck(f"{path} is not a supported format")
+        found = parse_package_json(text)
+    elif kind == "requirements":
+        found = parse_requirements(text, notes, path, sources)
+    elif kind == "pyproject.toml":
+        found = parse_pyproject(text, notes, path, sources)
+    elif kind == "go.mod":
+        found = parse_go_mod(text, notes, path)
+    elif kind == "cargo.toml":
+        found = cargo_dependencies(parse_toml(text), notes, path, sources)
+    else:
+        raise CannotCheck(f"{path} is not a supported format")
+    for name in found:
+        if len(name) > MAX_NAME_CHARS:
+            raise CannotCheck(f"{path} has a package name over {MAX_NAME_CHARS} characters: {name[:60]}")
+    return found
 
 
 def bytes_at_revision(repo, revision, path):
@@ -641,9 +648,12 @@ def plan_text_for(plan_text, task):
 
 SCOPE_BEFORE = re.compile(r"@[^\s/@]+/$")
 VERSION_ELEMENT = re.compile(r"v\d+")
-LEFT_EDGE = r"(?<![^\W_])(?<![^\W_][-_.])"  # not joined to a further letter or digit, directly or by '-', '_' or '.'
-RIGHT_EDGE = r"(?![^\W_])(?![-_.][^\W_])"
-MAX_GO_PATH_CHARS = 1024
+JOINERS = "-_."
+VERSION_AFTER = re.compile(r"/v\d+(?![^\W_])")
+DOTTED_VERSION = re.compile(r"\d+(?:\.\d+)+(?![^\W_])")
+MAX_NAME_CHARS = 1024
+MAX_LINE_CHARS = 8192
+MAX_SUFFIX_ELEMENTS = 5
 
 
 ALNUM_RUN = re.compile(r"[^\W_]+")
@@ -664,73 +674,122 @@ def is_version(element):
     return bool(VERSION_ELEMENT.fullmatch(element.casefold()))
 
 
-def go_path_forms(name):
-    """Return a Go module path without /vN, its last non-version element (None when it is the path), and the vN."""
+def left_ok(text, begin):
+    """Return whether a match starting at begin is not joined to a further letter or digit, directly or by - _ ."""
+    if begin and text[begin - 1].isalnum():
+        return False
+    return not (begin >= 2 and text[begin - 1] in JOINERS and text[begin - 2].isalnum())
+
+
+def right_ok(text, end):
+    """Return whether a match ending at end is not joined on; `-` and a dotted version (-2.31.0) is not a join."""
+    following = text[end:end + 2]
+    if following[:1].isalnum():
+        return False
+    if len(following) == 2 and following[0] in JOINERS and following[1].isalnum():
+        return following[0] == "-" and bool(DOTTED_VERSION.match(text, end + 1))
+    return True
+
+
+def match_parts(text, begin, parts, separators):
+    """Return the end of parts matched from begin (joined by any run of the separator characters), or -1."""
+    position = begin
+    for index, part in enumerate(parts):
+        if not text.startswith(part, position):
+            return -1
+        position += len(part)
+        if index < len(parts) - 1:
+            end = position
+            while end < len(text) and text[end] in separators:
+                end += 1
+            if end == position:
+                return -1
+            position = end
+    return position
+
+
+def go_forms(name):
+    """Return the ways a plan may name a Go module: (parts, version, shorter, bare) with parts as one literal.
+
+    The full path (a /vN suffix ignored here, handled by the version rule); and each tail of the path after the host
+    (`owner/repo`, `x/sync`, `pgx`), at most MAX_SUFFIX_ELEMENTS long and not starting with a host-like element.
+    A tail is not accepted directly after `/` (the tail of another path); a one-element tail is not accepted beside `/`.
+    """
     elements = [element for element in name.rstrip("/").split("/") if element]
     version = ""
     while len(elements) > 1 and is_version(elements[-1]):
         version = elements.pop().casefold()
-    path = "/".join(elements)
-    last = elements[-1] if elements else ""
-    return path, (last if len(elements) > 1 and not is_version(last) else None), version
+    if not elements:
+        return []
+    forms = [("/".join(elements), version, False, False)]
+    for first in range(max(1, len(elements) - MAX_SUFFIX_ELEMENTS), len(elements)):
+        tail = elements[first:]
+        if len(tail) > 1 and "." in tail[0]:
+            continue
+        if len(tail) == 1 and is_version(tail[0]):
+            continue
+        forms.append(("/".join(tail), version, True, len(tail) == 1))
+    return forms
 
 
-def spelled(parts, joiner):
-    """Return a pattern body for name parts that may be joined by any run of the joiner class, or None."""
-    return joiner.join(re.escape(part) for part in parts if part) if any(parts) else None
+def go_version_ends(text, end, version):
+    """Return the ends to try after a Go path: past /vN (or /v1 for an unsuffixed module) first, then none."""
+    marker = "/" + (version or "v1")
+    after = text[end + len(marker):end + len(marker) + 1]
+    return ([end + len(marker)] if text.startswith(marker, end) and not after.isalnum() else []) + [end]
 
 
-@lru_cache(maxsize=256)
-def name_patterns(kind, name):
-    """Return (pattern, first run, characters before it) for each way the plan may name this package.
+def another_version_follows(text, end):
+    """Return whether a /vN path element follows (a plan path with another major version)."""
+    return bool(VERSION_AFTER.match(text, end))
+
+
+def forms_for(kind, name):
+    """Return (parts, separators, first run, lead, version, tail, bare) for each way the plan may name this package.
 
     The rule is the manifest's own name, case-insensitively, and nothing else. Python names also match across '-', '_'
-    and '.' (PEP 503) and Cargo names across '-' and '_'. A Go module is named by its full path, or by its last path
-    element when that is not part of a longer path (no host given). A plan path without /vN names the module at any
-    major version; a plan path with /vN names only that major version (/v1 is the unsuffixed module).
-    A match must start at a letter-and-digit run, so the plan is looked up by run, not scanned once per package.
+    and '.' (PEP 503) and Cargo names across '-' and '_'. A Go module is named by its full path or by a tail of it
+    (see go_forms). A plan path without /vN names the module at any major version; a plan path with /vN names only
+    that major version (/v1 is the unsuffixed module). A match must start at a letter-and-digit run, so the plan is
+    looked up by run, not scanned once per package.
     """
     name = name.casefold()
-    if kind in ("requirements", "pyproject.toml"):
-        parts = re.split(r"[-_.]+", name)
-        forms = [(spelled(parts, "[-_.]+"), parts[0], "")]
-    elif kind == "cargo.toml":
-        parts = re.split(r"[-_]+", name)
-        forms = [(spelled(parts, "[-_]+"), parts[0], "")]
+    if kind in ("requirements", "pyproject.toml", "cargo.toml"):
+        separators = "-_" if kind == "cargo.toml" else "-_."
+        parts = [part for part in re.split("[" + re.escape(separators) + "]+", name) if part]
+        literal = [(parts, separators, "", False, False)] if parts else []
     elif kind == "go.mod":
-        path, last, version = go_path_forms(name)
-        # a plan path without /vN names the module at any major version; with /vN it names only that major version
-        # (a /v1 folder names the unsuffixed module)
-        suffix = "(?:/" + re.escape(version or "v1") + ")?(?!/v\\d+(?![^\\W_]))"
-        forms = [(re.escape(path) + suffix if path else None, path, "")]
-        if last:
-            forms.append((re.escape(last), last, "bare"))
+        literal = [([path], "", version, tail, bare) for path, version, tail, bare in go_forms(name)]
     else:
-        forms = [(re.escape(name) if name else None, name, "")]
+        literal = [([name], "", "", False, False)] if name else []
     found = []
-    for body, literal, mode in forms:
-        run = ALNUM_RUN.search(literal or "")
-        if not body or not run:
-            continue
-        before = "(?<!/)" if mode == "bare" else ""
-        after = "(?!/)" if mode == "bare" else ""
-        found.append((re.compile(before + LEFT_EDGE + body + RIGHT_EDGE + after), run.group(), run.start()))
-    return tuple(found)
+    for parts, separators, version, tail, bare in literal:
+        run = ALNUM_RUN.search(parts[0])
+        if run:
+            found.append((parts, separators, run.group(), run.start(), version, tail, bare))
+    return found
 
 
 def bounded_name(text, name, kind="package.json"):
     """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
     text, starts = plan_index(text)
     unscoped = kind == "package.json" and not name.startswith("@")
-    for pattern, run, lead in name_patterns(kind, name):
+    go = kind == "go.mod"
+    for parts, separators, run, lead, version, tail, bare in forms_for(kind, name):
         for start in starts.get(run, ()):
             begin = start - lead
-            if begin < 0 or not pattern.match(text, begin):
+            if begin < 0 or not left_ok(text, begin) or (tail and text[begin - 1:begin] == "/"):
+                continue
+            end = match_parts(text, begin, parts, separators)
+            if end < 0:
                 continue
             if unscoped and (text.endswith("@", 0, begin)
                              or SCOPE_BEFORE.search(text[max(0, begin - 220):begin])):  # `@scope/pkg` is not `pkg`
                 continue
-            return True
+            for stop in (go_version_ends(text, end, version) if go else [end]):
+                if right_ok(text, stop) and not (go and another_version_follows(text, stop)) and not (
+                        bare and text[stop:stop + 1] == "/"):
+                    return True
     return False
 
 
