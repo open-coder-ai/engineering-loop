@@ -18,7 +18,7 @@ from guard_checks import sarif  # noqa: E402
 PACK = next(iter(INDEX))  # the shipped pack; no test names a pack id
 BIG_TEXT = b"x" * 5_000_001
 ODD_NAMES = ["src/app (1).py", "docs/a#b.md", "what?.txt", "100%.txt", "ünï.txt", "dir with space/x.js", "a'b.txt",
-             "plain.py", "deep/er/path/file.md", "UPPER.TXT", "a;b.txt", "tilde~.txt", "[brackets].txt", "x=y.txt"]
+             "plain.py", "deep/er/path/file.md", "UPPER.TXT", "a;b.txt", "tilde~.txt", "[brackets].txt", "x=y.txt", "back\\slash.env"]
 
 
 def run_main(*argv):
@@ -261,6 +261,10 @@ class Check(unittest.TestCase):
         self.refuses(lambda log: log["runs"][0]["invocations"][0].update(executionSuccessful="yes"), "boolean")
         self.refuses(lambda log: log.update(runs={}), "not an array")
         self.refuses(lambda log: log.update({"$schema": "https://example.com/x"}), "schema")
+
+    def test_a_backslash_in_a_file_name_is_encoded_not_turned_into_a_slash(self):
+        self.assertEqual(sarif.uri_of("back\\slash.env"), "back%5Cslash.env")
+        self.assertEqual(sarif.uri_of("dir/a b#c?d%e.txt"), "dir/a%20b%23c%3Fd%25e.txt")
 
     def test_21_runs_are_refused_by_limits_and_20_are_not(self):
         log = good_log()

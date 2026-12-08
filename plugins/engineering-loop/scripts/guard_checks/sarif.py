@@ -39,7 +39,7 @@ def plugin_version():
 
 def uri_of(path):
     """Return a repo-relative path as a relative URI reference: percent-encoded, forward slashes kept."""
-    return urllib.parse.quote(path.replace("\\", "/"), safe="/", errors="surrogateescape")
+    return urllib.parse.quote(path, safe="/", errors="surrogateescape")
 
 
 def wrap(rows, version, failure=None):
