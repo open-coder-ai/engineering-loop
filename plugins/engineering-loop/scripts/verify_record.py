@@ -759,6 +759,12 @@ def main(argv=None):
     cis.add_argument("--production-key", help="with --branch: the key a project folder's .production-key holds")
     cis.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     cis.set_defaults(run=ci)
+    for name, text in (("stamp-folder", "the header line for a folder-mode record"),
+                       ("check-folder", "is a folder-mode verify.md about the latest snapshot")):
+        fold = commands.add_parser(name, help=text)
+        fold.add_argument("spec_dir", help="the spec folder")
+        fold.add_argument("--folder", required=True, help="the plain project folder in folder mode")
+        fold.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     for sub in (chk, stp):
         sub.add_argument("spec_dir", help="the spec folder in the specs repo")
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
@@ -770,6 +776,9 @@ def main(argv=None):
         raise
     if args.command == "ci":
         return args.run(args)
+    if args.command in ("stamp-folder", "check-folder"):
+        import verify_folder
+        return verify_folder.run(args)
     try:
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
