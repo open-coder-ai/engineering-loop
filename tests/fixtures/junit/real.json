@@ -293,6 +293,20 @@
    ],
    "differs": "jest-junit writes the todo as a bare case outside tests=; it is counted as skipped"
   },
+  "jest-custom-suite-name.xml": {
+   "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit (package.json: jest-junit suiteName \"my project\")",
+   "version": "jest 30.5.2, jest-junit 17.0.0, Node v22.23.5",
+   "console": "Tests: 1 todo, 1 passed, 2 total",
+   "runner": [
+    1,
+    0,
+    0,
+    1,
+    0
+   ],
+   "green": true,
+   "runner_exit": 0
+  },
   "jest-todo-mixed.xml": {
    "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit",
    "version": "jest 30.5.2, jest-junit 17.0.0, Node v22.23.5",

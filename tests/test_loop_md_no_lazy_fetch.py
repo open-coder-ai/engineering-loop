@@ -314,10 +314,15 @@ class FirstRun(RepoCase):
                                     "--repo", self.repo)
         self.assertEqual(code, 0, out + err)
         code, out, err = run_script("check_tests_locked.py", "lock", spec, "--task", "T01", "--also", "tests/test_a.py",
-                                    "build/test_x.py", "--repo", self.repo)
+                                    "--repo", self.repo)
         self.assertEqual(code, 0, out + err)
         with open(os.path.join(spec, "tests-lock.json"), encoding="utf-8") as handle:
-            self.assertIn("build/test_x.py", json.load(handle)["tasks"]["T01"]["files"])
+            self.assertEqual(list(json.load(handle)["tasks"]["T01"]["files"]), ["tests/test_a.py"])
+        # W2-57: a staged build/ file is not tracked until a commit says so, so naming it is refused, as on main
+        code, out, err = run_script("check_tests_locked.py", "lock", spec, "--task", "T02", "--also", "build/test_x.py",
+                                    "--repo", self.repo)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("build output, never test files", out)
         code, out, err = run_script("check_tests_locked.py", "verify-lock", spec, "--repo", self.repo)
         self.assertEqual(code, 0, out + err)
 
@@ -541,6 +546,167 @@ class NoCommitYet(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         run(folder.name, "init", "-q")
         self.assertEqual(loop_md.tracked_at(folder.name), set())
+
+
+class PathsPrintEscaped(unittest.TestCase):
+    """W2-52: a path loop_md.read_text names in a stop prints on one line, control characters escaped."""
+
+    def test_an_absent_file_with_a_hostile_name_stops_on_one_clean_line(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        names = ["t\x1b[31mRED\x1b]0;title\x07\rx\nerror: forged line", "a\nb", "\x1b[2J", "tab\there", "\x7f", "\x85",
+                 "\u202eevil", "plain-name"]
+        for name in names:
+            with self.subTest(name=name):
+                code, err = stopped(self, loop_md.read_text, os.path.join(folder.name, name))
+                self.assertEqual(code, 2)
+                self.assertEqual(len(err.rstrip("\n").splitlines()), 1, repr(err))
+                self.assertTrue(all(c.isprintable() for c in err.rstrip("\n")), repr(err))
+
+    def test_a_directory_and_a_plain_missing_file_still_name_the_path(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        code, err = stopped(self, loop_md.read_text, folder.name)
+        self.assertIn(f"cannot check {folder.name}: it is a directory", err)
+        missing = os.path.join(folder.name, "nothing.md")
+        code, err = stopped(self, loop_md.read_text, missing)
+        self.assertIn(f"cannot read {missing}: No such file or directory", err)
+
+
+def unborn_repo(case, staged=()):
+    """Return a repo whose HEAD is a branch with no commit, holding the given staged files."""
+    folder = tempfile.TemporaryDirectory()
+    case.addCleanup(folder.cleanup)
+    repo = os.path.realpath(folder.name)
+    run(repo, "init", "-q", "-b", "main")
+    for name in staged:
+        write(repo, name, "x = 1\n")
+    if staged:
+        run(repo, "add", "-f", *staged)
+    return repo
+
+
+class DropWithNothingToCheckAgainst(RepoCase):
+    """W2-55: lock --drop with no commit and nothing staged has no tracked set to check against, so it stops."""
+
+    def lock_in_a_repo_with_history(self):
+        """Lock build/test_x.py from a commit; return (the spec folder, its lock bytes)."""
+        specs, project = self.specs_repo()
+        spec = os.path.join(project, "001-x")
+        write(self.repo, "build/test_x.py", "assert 1\n")
+        tests = self.commit("[001] T01 tests: build")
+        code, out, err = run_script("check_tests_locked.py", "lock", spec, "--task", "T01", "--commit", tests,
+                                    "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(spec, "tests-lock.json"), "rb") as handle:
+            return spec, handle.read()
+
+    def drop(self, spec, repo):
+        """Run lock --drop build/test_x.py with an approver in a repo."""
+        return run_script("check_tests_locked.py", "lock", spec, "--task", "T01", "--drop", "build/test_x.py",
+                          "--reason", "r", "--approved-by", "reviewer-agent", "--repo", repo)
+
+    def test_no_commit_and_an_emptied_index_stops_with_one_line_and_leaves_the_lock(self):
+        spec, before = self.lock_in_a_repo_with_history()
+        for emptied in (True, False):
+            with self.subTest(emptied=emptied):
+                repo = unborn_repo(self, staged=["src/a.py"] if emptied else [])
+                if emptied:
+                    run(repo, "rm", "-q", "--cached", "-r", ".")
+                code, out, err = self.drop(spec, repo)
+                self.assertEqual(code, 2, out + err)
+                self.assertEqual(len(err.strip().splitlines()), 1, err)
+                self.assertIn("--drop", err)
+                with open(os.path.join(spec, "tests-lock.json"), "rb") as handle:
+                    self.assertEqual(handle.read(), before)
+
+    def test_no_commit_with_a_staged_file_and_a_repo_with_a_commit_still_drop(self):
+        spec, before = self.lock_in_a_repo_with_history()
+        repo = unborn_repo(self, staged=["src/a.py"])
+        code, out, err = self.drop(spec, repo)
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(spec, "tests-lock.json"), "rb") as handle:
+            self.assertNotEqual(handle.read(), before)
+
+
+class StagedBuildOutputIsNotTracked(unittest.TestCase):
+    """W2-57: with no commit, a forced-staged file under build/ is still build output; only a commit says tracked."""
+
+    def test_refuse_build_output_reads_the_committed_set_only(self):
+        import check_tests_locked
+        repo = unborn_repo(self, staged=["tests/test_a.py", "build/test_x.py"])
+        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check_tests_locked.refuse_build_output(["build/test_x.py"], "--also", repo), 1)
+            self.assertIsNone(check_tests_locked.refuse_build_output(["tests/test_a.py"], "--also", repo))
+        self.assertEqual(loop_md.tracked_at(repo, committed=True), set())
+
+    def test_after_a_commit_a_tracked_file_under_build_is_not_build_output(self):
+        import check_tests_locked
+        repo = unborn_repo(self, staged=["build/test_x.py"])
+        run(repo, "commit", "-q", "-m", "c")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            self.assertIsNone(check_tests_locked.refuse_build_output(["build/test_x.py"], "--also", repo))
+            self.assertEqual(loop_md.tracked_at(repo, committed=True), {"build/test_x.py"})
+
+    def test_a_repo_git_cannot_read_still_stops_for_the_committed_set(self):
+        for state in STATES:
+            with self.subTest(state=state):
+                folder = tempfile.TemporaryDirectory()
+                self.addCleanup(folder.cleanup)
+                repo = broken(upstream(os.path.realpath(folder.name)), state)
+                code, err = stopped(self, loop_md.tracked_at, repo, "HEAD", True)
+                self.assertEqual(code, 2, err)
+
+
+class LocationVariables(unittest.TestCase):
+    """W2-57: GIT_INDEX_FILE is cross-checked like GIT_DIR; a ceiling that hides the folder's repo is dropped."""
+
+    def repo(self):
+        """Return a fresh repo with three commits."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return upstream(os.path.realpath(folder.name))
+
+    def test_another_repo_s_index_cannot_change_what_the_reads_list(self):
+        repo, other = self.repo(), self.repo()
+        run(other, "rm", "-q", "-r", "a")
+        index = os.path.join(other, ".git", "index")
+        for value in (index, os.path.relpath(index, repo)):
+            with self.subTest(index=value), mock.patch.dict(os.environ, {**plain_env(), "GIT_INDEX_FILE": value},
+                                                            clear=True):
+                self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), HEAD_FILES)
+
+    def test_an_index_kept_in_the_repo_s_own_git_folder_is_read(self):
+        repo = self.repo()
+        alternate = os.path.join(repo, ".git", "alternate-index")
+        env = {**plain_env(), "GIT_INDEX_FILE": alternate}
+        subprocess.run(["git", "-C", repo, "read-tree", "HEAD"], check=True, env=env)
+        subprocess.run(["git", "-C", repo, "rm", "-q", "--cached", "-r", "a"], check=True, env=env)
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), ["b/g0.txt", "b/g1.txt"])
+
+    def test_a_ceiling_at_the_repo_does_not_stop_a_folder_inside_it(self):
+        repo = self.repo()
+        inside = os.path.join(repo, "a")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            expected = loop_md.tracked_at(inside)
+        with mock.patch.dict(os.environ, {**plain_env(), "GIT_CEILING_DIRECTORIES": repo}, clear=True):
+            self.assertEqual(loop_md.tracked_at(inside), expected)
+            self.assertEqual(sorted(loop_md.git(inside, "ls-files", "-z")), sorted(
+                name[2:] for name in HEAD_FILES if name.startswith("a/")))
+
+    def test_a_ceiling_above_the_repo_changes_nothing_and_a_non_repo_still_stops(self):
+        repo = self.repo()
+        with mock.patch.dict(os.environ, {**plain_env(), "GIT_CEILING_DIRECTORIES": os.path.dirname(repo)},
+                             clear=True):
+            self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        with mock.patch.dict(os.environ, {**plain_env(), "GIT_CEILING_DIRECTORIES": empty.name}, clear=True):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop:
+                loop_md.tracked_at(os.path.join(os.path.realpath(empty.name), "nothing-here"))
+            self.assertEqual(stop.exception.code, 2)
 
 
 if __name__ == "__main__":
