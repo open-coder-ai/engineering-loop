@@ -114,7 +114,7 @@ class Ledger(unittest.TestCase):
     def test_a_tracked_symlink_is_not_followed(self):
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
-        target = write(outside.name, "secret.py", marker("#"))
+        target = write(outside.name, "far.py", marker("#"))
         self.track({"a.py": marker("#")})
         os.symlink(target, os.path.join(self.repo, "link.py"))
         self.git("add", "-A")
@@ -231,17 +231,17 @@ class Ledger(unittest.TestCase):
     def test_a_path_out_of_the_work_tree_is_not_read(self):
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
-        secret = write(outside.name, "secret.py", marker("#", limit="SECRET"))
-        self.track({"a.py": marker("#"), "d/secret.py": "x = 1\n"})
-        self.write_index([("a.py", marker("#")), ("d/secret.py", "x = 1\n"),
-                          (os.path.relpath(secret, self.repo), "x = 1\n"), (secret, "x = 1\n")])
+        away = write(outside.name, "far.py", marker("#", limit="FAR-AWAY"))
+        self.track({"a.py": marker("#"), "d/far.py": "x = 1\n"})
+        self.write_index([("a.py", marker("#")), ("d/far.py", "x = 1\n"),
+                          (os.path.relpath(away, self.repo), "x = 1\n"), (away, "x = 1\n")])
         if can_symlink():
-            os.remove(os.path.join(self.repo, "d", "secret.py"))
+            os.remove(os.path.join(self.repo, "d", "far.py"))
             os.rmdir(os.path.join(self.repo, "d"))
             os.symlink(outside.name, os.path.join(self.repo, "d"))
         code, out, err = run_script("deferral_ledger.py", "list", self.repo)
         self.assertEqual(code, 0)
-        self.assertNotIn("SECRET", out)
+        self.assertNotIn("FAR-AWAY", out)
         self.assertEqual(out.splitlines()[0].split("\t")[:2], ["a.py:1", "ok"])
         refused = [line for line in err.splitlines() if line.endswith(": outside the work tree")]
         self.assertEqual(len(refused), 3 if can_symlink() else 2, err)
