@@ -117,10 +117,13 @@ def asked_git(repo, *args):
     """Run a git command and return its finished process; while the gate's hook runs, each question is asked once."""
     def ask():
         """Run git once."""
-        # a partial clone's promisor remote would run the command its own config names to fetch a missing object
+        # a partial clone's promisor remote would run the command its own config names to fetch a missing object:
+        # GIT_NO_LAZY_FETCH stops the fetch on a git that knows it (2.45.0 on), an empty GIT_ALLOW_PROTOCOL allows no
+        # transport on older ones. Every caller reads this repo only; those that reach a remote (preflight, dry_run)
+        # run their own git
         return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
                               errors="surrogateescape", check=False, timeout=120,
-                              env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+                              env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""})
     if GIT_CACHE is None:
         return ask()
     key = (repo, args)

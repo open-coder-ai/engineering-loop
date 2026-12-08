@@ -1,6 +1,6 @@
 """W2-44a: git calls through loop_paths and loop_gate never lazy-fetch, so a repo's own config runs no command."""
-import contextlib
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -14,6 +14,7 @@ from test_loop_md_no_lazy_fetch import hostile, plain_env, run, upstream, url
 sys.path.insert(0, SCRIPTS)
 import loop_gate
 import loop_paths
+import preflight
 
 VARIANTS = ("U", "X", "S", "P")
 CLONES = {"normal": [], "shallow": ["--depth", "4"], "blobless": ["--filter=blob:none"],
@@ -109,6 +110,46 @@ class Hostile(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertIsNone(loop_paths.git(work, "log", "-1", missing))
             self.assertNotEqual(loop_paths.run_git(work, "log", "-1", missing)[0], 0)
+
+    def test_a_git_that_ignores_no_lazy_fetch_still_runs_no_command(self):
+        # upstream git honours GIT_NO_LAZY_FETCH from 2.45.0; this stand-in drops it, as an older git ignores it
+        for kind in VARIANTS:
+            with self.subTest(variant=kind):
+                work, missing, marker, env = self.build(kind)
+                folder = tempfile.TemporaryDirectory()
+                self.addCleanup(folder.cleanup)
+                stand_in = os.path.join(folder.name, "git")
+                with open(stand_in, "w", encoding="utf-8") as handle:
+                    handle.write(f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{shutil.which('git')}' \"$@\"\n")
+                os.chmod(stand_in, 0o700)
+                env["PATH"] = folder.name + os.pathsep + env["PATH"]
+                with mock.patch.dict(os.environ, env, clear=True):
+                    loop_paths.asked_git(work, "log", "-1", missing)
+                    loop_paths.git(work, "rev-parse", "--verify", missing + "^{commit}")
+                    loop_paths.run_git(work, "cat-file", "-p", missing)
+                    loop_gate.git(work, "show", missing + ":a/f0.txt", check=False)
+                self.assertFalse(os.path.exists(marker), "a read through loop_paths ran the command")
+                subprocess.run([stand_in, "-C", work, "log", "-1", missing], capture_output=True, check=False,
+                               env={**env, "GIT_NO_LAZY_FETCH": "1"})
+                self.assertTrue(os.path.exists(marker), "the stand-in must ignore GIT_NO_LAZY_FETCH")
+
+    def test_a_caller_s_environment_cannot_turn_the_fetch_back_on(self):
+        work, missing, marker, env = self.build("U")
+        env.update({"GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "file:ext:ssh"})
+        with mock.patch.dict(os.environ, env, clear=True):
+            loop_paths.asked_git(work, "log", "-1", missing)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_caller_that_must_reach_the_remote_still_does(self):
+        # preflight.remote_heads runs its own git (decision 15), not asked_git: it keeps its transport
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = os.path.realpath(folder.name)
+        work = os.path.join(root, "work")
+        run(root, "clone", "-q", "--no-local", upstream(root), work)
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            head, branches, why = preflight.remote_heads(work, "main")
+        self.assertEqual((head, sorted(branches), why), ("main", ["main"], ""))
 
 
 class Ordinary(unittest.TestCase):
