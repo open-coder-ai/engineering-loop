@@ -202,8 +202,6 @@ EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a c
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
 BARE_KEY = re.compile(r"core\.bare\Z", re.IGNORECASE)
-CORE_SECTION = re.compile(r"core\Z", re.IGNORECASE)
-UNREAD_KEY = re.compile(r"[$`{]")  # a config key built at run time: the gate cannot tell which setting it names
 BARE_REFUSAL = ("setting core.bare makes git judge a loop repo's folder as a bare repo, which the gate then treats as "
                 "no repo of the loop: only a person sets it.")
 INCLUDE_REFUSAL = ("git -c include.path (or includeIf) reads settings from a file the gate does not read, which can "
@@ -2213,15 +2211,29 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
+RUNTIME_PART = re.compile(r"\$\{[^}]*\}?|\$\([^)]*\)?|\$\w+|\$[@*#?!$-]|`[^`]*`?|\[[^\]]*\]?|\{[^}]*\}?|[*?$`{\[]")
+
+
+def could_name(word, whole):
+    """Say whether a config key or section word names `whole` (core.bare or core), case folded as git does. A word with
+    run-time parts (a variable, a substitution, a glob, a brace) is a pattern, each part any text: `core.$X`, `$K` and
+    `c${O}re.bare` can name core.bare; `user.${K}` and `submodule.$name.url` cannot."""
+    word = word.strip()
+    if not UNREAD_WORD.search(word):
+        return re.fullmatch(re.escape(whole), word, re.IGNORECASE) is not None
+    pattern = ".*".join(re.escape(part) for part in RUNTIME_PART.split(word))
+    return re.fullmatch(pattern, whole, re.IGNORECASE) is not None
+
+
 def config_unread_word(args):
-    """Return the first word of a git config command's options or key (or sections) that is built at run time, else
-    ''; none for a plain read (--get*, --list, or one key with no value), whose words may be anything.
+    """Return the first word of a git config command that is built at run time and can mean what the gate guards, else
+    ''. An option word (--fil$(echo e), $A) is one whatever it holds. A key or a section word is one when, as a pattern,
+    it can name core.bare (or core); a plain read (--get*, --list) is none.
 
     The value of the key is free: `git config user.name "$NAME"` passes. An option's value is free too (--file "$F").
     """
     parsed = gate_config.parse(args)
-    if parsed.action in ("get", "list") or parsed.action is None and len(parsed.names) == 1 \
-            and not UNREAD_WORD.search(parsed.names[0]):
+    if parsed.action in ("get", "list"):
         return ""
     for token in args:
         if token == "--":
@@ -2229,29 +2241,22 @@ def config_unread_word(args):
         if token.startswith("-") and UNREAD_WORD.search(token.partition("=")[0]):
             return token
     odd = next(iter(parsed.unreadable), "")
-    keys = parsed.names[:2] if parsed.action == "rename-section" else parsed.names[:1]
-    return odd or next((name for name in keys if UNREAD_WORD.search(name)), "")
-
-
-def could_be_core(name, whole):
-    """Say whether a name that holds a run-time part (a variable, a substitution, a brace) can spell `whole`: the
-    literal text before the first such part must begin it (core.${K} can be core.bare, user.${K} cannot)."""
-    first = UNREAD_KEY.search(name)
-    return first is None or whole.startswith(name[:first.start()].lower())
+    if parsed.action in ("rename-section", "remove-section"):
+        keys, whole = (parsed.names[:2] if parsed.action == "rename-section" else parsed.names[:1]), "core"
+    else:
+        keys, whole = parsed.names[:1], "core.bare"
+    return odd or next((name for name in keys if UNREAD_WORD.search(name) and could_name(name, whole)), "")
 
 
 def bare_write(args):
-    """Return (found, sure, filed) for a git config command that may write core.bare.
-
-    found: a write of the key core.bare, of a section renamed into or out of core, of a key or section name built at
-    run time, or of a section core removed with --file. sure: the name is read in full as core.bare or core, or its
-    literal start can spell one. filed: --file, -f or --file= is given, so the write may land in any repo's config
-    (the file is a link made by the same command, a glob, a variable, stdin): sure alone refuses it, in any folder.
-    """
+    """Return (named, filed) for a git config command that writes what can be core.bare: the key, or a section renamed
+    into or out of core (or removed, with --file), each read as could_name reads it, run-time parts included.
+    filed: --file, -f or --file= is given, so the write may land in any repo's config (a link made by the same command,
+    a glob, a variable, stdin): named and filed together refuse it in any folder."""
     parsed = gate_config.parse(args)
     filed = bool(parsed.files)
     if not gate_config.writes(parsed):
-        return False, False, filed
+        return False, filed
     names = [name.strip() for name in parsed.names]
     if parsed.action == "rename-section":
         keys, whole = names[:2], "core"
@@ -2259,10 +2264,7 @@ def bare_write(args):
         keys, whole = names[:1], "core"
     else:
         keys, whole = names[:1], "core.bare"
-    exact = CORE_SECTION if whole == "core" else BARE_KEY
-    sure = any(exact.match(name) or UNREAD_KEY.search(name) and could_be_core(name, whole) for name in keys)
-    found = sure or any(UNREAD_KEY.search(name) for name in keys)
-    return found, sure, filed
+    return any(could_name(name, whole) for name in keys), filed
 
 
 def bare_option(options):
@@ -3497,13 +3499,13 @@ class Judge:
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
-            found_bare, sure_bare, filed_bare = bare_write(args)
-            if found_bare and (judges_config(target if resolved else folder) or filed_bare and sure_bare):
+            found_bare, filed_bare = bare_write(args)
+            if found_bare and (judges_config(target if resolved else folder) or filed_bare):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
             set_here = {setting.partition("=")[2] for flag, setting in option_pairs(options)
                         if flag == "-c" and setting.startswith("engineeringloop.envset=")}
             for scope in gate_config.parse(args).scopes:  # GIT_CONFIG_GLOBAL=f git config --global core.bare true
-                if found_bare and sure_bare and CONFIG_SCOPE_ENV.get(scope) in set_here:
+                if found_bare and CONFIG_SCOPE_ENV.get(scope) in set_here:
                     return [CONFIG_ENV_REFUSAL.format(scope=f"--{scope}", name=CONFIG_SCOPE_ENV[scope])]
             defined = config_alias(args)
             if defined:

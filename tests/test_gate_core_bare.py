@@ -279,12 +279,11 @@ class CoreBare(RepoCase):
             for cwd in (self.repo, self.deep, *OUTSIDE):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertNotIn(REFUSAL, self.ask(command, cwd) or "", command)
-        # Round 5 flips these two: a key or section built at run time is refused from every folder, whatever it can
-        # spell (the gate cannot read it), while the value stays free.
+        # Round 6: a key or section built at run time passes when, as a pattern, it cannot name core.bare or core.
         for command in (f"git config --file {T}/o user.${{K}} x", f"git config --file {T}/o --rename-section a${{X}} b"):
-            for cwd in OUTSIDE:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
                 with self.subTest(command=command, cwd=cwd):
-                    self.assertIn("built at run time", self.ask(command, cwd) or "", command)
+                    self.assertIsNone(self.ask(command, cwd), command)
 
     def test_round_5_a_key_or_option_built_at_run_time_is_refused_from_every_folder(self):
         config = os.path.join(self.repo, ".git", "config")
@@ -331,6 +330,47 @@ class CoreBare(RepoCase):
                 self.assertIsNone(self.ask(command, cwd), command)
                 asked += 1
         print(f"round 5 ordinary: {len(REVIEW_45) + len(REVIEW_REPO_REFUSED)} commands, {asked} asked, 0 refused", file=sys.stderr)
+
+    def test_round_6_a_key_built_at_run_time_is_judged_as_a_pattern(self):
+        """Each run-time part is any text: the key is refused only when it can be core.bare (the section, only when it
+        can be core). The same from the repo folder, below it, `/` and the temp folder."""
+        config = os.path.join(self.repo, ".git", "config")
+        passes = ('git config -f .gitmodules "submodule.$name.url" "$url"', "git config user.${K} x",
+                  'git config --file "$F" user.${r}.name "$u"',
+                  "git config --file {F} user.${K} x", "git config --file {F} submodule.$name.path p",
+                  "git config --rename-section a${X} b",
+                  "git config --remove-section sub.$n", "git config -f .gitmodules --unset submodule.$name.url",
+                  "git config user.na*e x", "git config user.{name,email} x")
+        refused = ("git config $K v", "git config core.$X true", "git config ${S}.bare true",
+                   "git config c${O}re.bare true", "git config --file {F} $K v", "git config --file {F} core.$X true",
+                   "git config --file {F} ${S}.bare true", "git config --file {F} c${O}re.bare true",
+                   "git config --file {F} --unset core.$X", "git config CORE.${X} true", "git config $(echo core).bare true",
+                   "git config --rename-section core.x ${C:-core}", "git config --rename-section ${S} core.x",
+                   "git config --rename-section core.x c${O}re", "git config --remove-section ${S}",
+                   "git config --file {F} --remove-section c$X", "git config co*.bare true", "git config core.b?re true")
+        for command in passes:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNone(self.ask(command.replace("{F}", config), cwd), f"refused: {command}")
+        # The loop repo's own rule refuses a write of a remote's url or a branch's remote (literal or not), from its
+        # folder: not this rule. From outside a loop repo these pass too.
+        for command in ("git config remote.$r.url x", "git config --file {F} branch.${b}.remote origin"):
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNone(self.ask(command.replace("{F}", config), cwd), f"refused: {command}")
+        for command in refused:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_6_a_key_that_can_be_core_bare_is_refused_naming_the_word(self):
+        for command, word in (("git config $K v", "$K"), ("git config core.$X true", "core.$X"),
+                              ("git config ${S}.bare true", "${S}.bare")):
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    reason = self.ask(command, cwd)
+                    self.assertIn("built at run time", reason)
+                    self.assertIn(word, reason)
 
     def test_a_section_renamed_into_or_out_of_core_is_refused(self):
         self.refused_in(RENAMES)
