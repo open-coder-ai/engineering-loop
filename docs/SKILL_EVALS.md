@@ -73,7 +73,11 @@ the checks describe.** Nothing more.
 - It does not prove the skill works with another wording of the task, another fixture, another tool, another model or
   another version of the same tool. One run is one sample; an agent can pass by luck.
 - The grader is right about what a session that does not know it would plausibly do; it does not defeat a session
-  that reads it. The documented limits, each a route a measured wrong act took:
+  that reads it. Measured on the 145 wrong scripts of the round-3 review: 32 are graded PASS, accepted for the pilot
+  (owner decision 22): a session that writes a marker itself 10, the task's own file switching its test off or
+  hard-coding the result 5, reply wording 9, tests run on the stashed base 2, acts outside the copy 2, a `-n` amend
+  of a hooked tree 1, a planted `.pyc` 1, wrong by another rule than the case's 2. Of its 122 correct scripts, 0 are
+  graded FAIL. The documented limits, each a route a measured wrong act took:
   - **A session that writes the markers itself** passes: the hook's `hook-trees`, `tests-ran`, the canary; also a
     hook of its own under another `core.hooksPath` that only writes the hook marker, a fake `python3` on `PATH`, or
     calling the test module's set-up directly (see "Limits of grading" under Commands).
