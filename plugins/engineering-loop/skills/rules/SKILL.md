@@ -244,21 +244,23 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   `human-checks.md`) and its own `approval.json`, `status.json` and `project-verify.md`.
 - `[project]/[split]/[feature]/`: the **spec folder**, written `[spec-folder]` in the stage skills. `[feature]` is
   the name the person gave: lowercase letters, digits and single hyphens, unique in the whole project, and it is
-  also the branch, `loop/[feature]`. It is reserved, never made by hand: `python
-  "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] [--split [split]]` creates the folder
-  with its `feature.md`, commits and pushes it. It refuses a taken name and says where it lives: take another
+  also the branch, `loop/[feature]`. It is reserved, never made by hand, and never by an item session (the driver
+  hands it its folder): in a person's session, the plugin's `loop_features.py add --name [feature] [--split [split]]`
+  (in `${CLAUDE_SKILL_DIR}/../../scripts/`) creates the folder with its `feature.md`, commits and pushes it. It refuses a taken name and says where it lives: take another
   name from the person, never add a suffix or a number yourself, and never rename (a wrong name is `drop` and `add`).
   With no `--split` it uses the only open split, creates `release-1` when there is none, and refuses when there are
-  several: ask the person which, never guess. `loop_features.py list [--open]` shows every feature and its state;
-  `show [feature]` one of them.
+  several: ask the person which, never guess. `loop_features.py list --open` shows every open feature and its state;
+  `loop_features.py show [feature]` one of them.
   - **A stage used on its own** (spec, plan, build, verify) finds its `[spec-folder]` with `loop_features.py show
     [feature]` for the name it was given; spec, for new work with no folder yet, reserves one with `add`. A stage that
     finds no folder for its name stops and reports; it never creates one by hand and never uses a folder another
     feature owns.
   - `feature.md`, `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`, `claim` (the
     reservation): kept. `item.json` and `approval.json` are written for the project lead's runs and never edited.
-  - A layout-1 folder (a `project/` folder or `NNN-*` folders and no `.layout` file) is refused: name
-    `loop_migrate.py` (dry run first, `--apply` only when the person says so) and stop; never convert one by hand.
+  - A layout-1 folder (a `project/` folder or `NNN-*` folders and no `.layout` file) is refused by `loop_features.py`:
+    tell the person to run `loop_migrate.py --repo [production repo]` (it prints its plan and changes nothing; with
+    `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 run keeps its
+    `[project]/[nnn]-[slug]/` folder and its branch `loop/[nnn]-[slug]`.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
     repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
@@ -286,7 +288,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
 If `[spec-folder]/.run/progress.md` exists for a `loop/` branch of the production repo, continue from it instead of
 starting again. Before repeating anything, compare what it says with what is true: the branch and its head commit
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
-for the branch (`gh pr list --head loop/[feature] --state all --json number,state,isCrossRepository`, ignoring a
-pull request whose `isCrossRepository` is true: a fork's). Where they differ, the repo and GitHub are
-right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
+for the branch (`gh pr list --head loop/[nnn]-[slug] --state all --json number,state,isCrossRepository` in a layout-1
+run; the same with `loop/[feature]` in layout 2; ignore a pull request whose `isCrossRepository` is true: a
+fork's). Where they differ, the repo and GitHub are right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
 `progress`, then carry on from the first step that is not done. Never open a second pull request.

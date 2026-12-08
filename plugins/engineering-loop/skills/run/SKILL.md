@@ -1,7 +1,7 @@
 ---
 name: run
 description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request for a person to merge. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
-argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--feature [feature] --base [project branch]] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
+argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--feature [feature] --base [project branch] | --item W00N --base [project branch] (layout 1)] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
 ---
 
 # Engineering loop: run everything
@@ -13,17 +13,17 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 0. **Ready?** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo (after
    `... loop_paths.py" set --specs [folder]` when `--specs` was given). If no specs repo is set, or the settings file
    it names is missing, follow the `engineering-loop:setup` skill first. Then read `guardrails.md` and `run-log.md` in the rules
-   skill, arm and read the guardrails as `guardrails.md` says, and record `guardrails` once (`run-log.md`). With `--feature`, also read `project-mode.md` now: it changes step 0, the feature folder,
+   skill, arm and read the guardrails as `guardrails.md` says, and record `guardrails` once (`run-log.md`). With `--feature` (layout 1: `--item`), also read `project-mode.md` now: it changes step 0, the feature folder,
    the branch, every stage and the end of the run.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
    read progress.md, run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder]
-   --compare` for its branch and pushed head, and check any existing pull request, before repeating anything. Otherwise take the input, and read nothing of it here: for `#n` take only the number and use the slug `issue-n`
+   --compare` for its branch and pushed head, and check any existing pull request, before repeating anything. Otherwise take the input, and read nothing of it here: for `#n` take only the number and use the name `issue-n`
    (the issue is read only through spec step 1, which checks its author and scrubs
    it first); for an idea, propose a short feature name. When questions are allowed the person confirms the name; with
    `--no-questions` record the proposed name as assumed. Never add a suffix or number to a taken name.
-   A standalone run belongs to a single split, never a project split: when none exists, create one with
-   python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add --single. Reserve the feature with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split single`. It creates and pushes the spec
+   A standalone run belongs to a single split, never a project split: when none exists, create one with the plugin's
+   `loop_features.py split add` and `--single` (in `${CLAUDE_SKILL_DIR}/../../scripts/`). Reserve the feature with
+   `loop_features.py add --name [feature] --split single` from the same folder. It creates and pushes the spec
    folder and prints the folder and the branch. Never choose the name silently and never create the folder by hand. Create that branch,
    `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and render progress.md with
    `... collect_run_summary.py" progress [spec-folder] --stage spec`.
@@ -51,5 +51,5 @@ stops there: `merge-policy.md` says who merges.
 group are started with for this run, and `--model-agents <model>` sets all three; `models.md` in the rules skill gives
 the groups, the precedence and the orchestrator agent's own model.
 
-Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]` before
-python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start --split [split].
+Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (layout 2:
+the split folder, `[project]/[split]`) before the split starts (`project-lead`).

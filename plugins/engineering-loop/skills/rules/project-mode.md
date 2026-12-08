@@ -1,6 +1,6 @@
 # Project mode and item runs
 
-Read this when the spec folder holds an `item.json`, or the run was started with `--feature`.
+Read this when the spec folder holds an `item.json`, or the run was started with `--feature` (layout 1: `--item`).
 
 ## Starting an item run
 `--feature [feature]` and `--base [project branch]` go together, name the feature to run and the `project/[split]`
@@ -17,12 +17,12 @@ change nothing else. As its last act, in every outcome, an item run writes `[spe
 (`reason` is one line when the state is not merged; `commit` is null when nothing was pushed). Anything
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
-A split is started from the production repo with python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start
---split [split] by the project lead (its skill), or with project_run.py start --split [split], the driver's own
-loop, which a person runs in their own terminal; when a background command ends before the driver, `status` then
-`resume` carries on. The driver starts one fresh session per feature
-and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`, each with
-`--split [split]`. The driver
+A split is started from the production repo by the project lead (its skill, through `project_step.py`), or with the
+driver's own loop, `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` with `--split [split]`, which a
+person runs in their own terminal; when a background command ends before the driver, `status` then `resume` carries
+on. The driver starts one fresh session per feature and judges each from its `result.json`; the other commands are
+`resume`, `status`, `stop` and `finish`, each with `--split [split]`. A layout-1 folder (items `W00N`, `--item`)
+runs the same way without `--split` until P8 migrates it. The driver
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
 settings file, and judges an item only by the one spec folder made during its session, confirmed with git and `result.json`; the driver asks GitHub nothing about an item.
 
@@ -40,7 +40,7 @@ files. The one script write into the split is `project-sync` updating `tests-loc
 - **Anything that needs a person parks.** Write `result.json` `parked` with a one-line reason, push nothing more,
   and report. The run never waits for a person and never asks one.
 - **Spec.** A repair item (`repair-1`, made by the driver) has no `feature.md`: its scope is its prompt; read the rest
-  below as written. A feature whose approved `spec.md` already stands (the prompt says `--spec approved`) skips this
+  below as written. A feature whose `approval.json` lists a `spec.md` (the person wrote and approved it) skips this
   step: read it as it is, never rewrite it, and a flaw in it is a SPEC GAP. Otherwise read the feature's `feature.md`, the
   split's `brief.md`, `rules.md`, `decisions.md`, the reference files the feature points to (`ref/`) and the specs of the
   features in its "After". There is no question step. Each "Must" line becomes one
@@ -48,11 +48,15 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   applies, by ID and wording; the Source line names the feature. An ambiguity that changes what gets built and that the
   folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
   and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
-- **Design (only when `[split]/design.md` exists and the feature's `Screens:` names screens).** Without a design, or with
+- **Design (only when `project/design.md` exists and the item's `Screens:` names screens).** In layout 2: when
+  `[split]/design.md` exists and the feature's `Screens:` names screens. Without a design, or with
   `Screens: none`, no step of an item run changes. Otherwise, before the spec, run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/[split] --feature [feature]` (read-only; exit 0 when it
-  prints or the feature has `Screens: none`, 1 when the feature names a screen the design lacks, 2 with no `design.md`, an
-  unreadable file or a feature not in the split) and keep what it prints: the item's screens' sections, the Components rows they use,
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/project --item [item ID]` in a layout-1
+  folder (until P8 migrates it), or in layout 2
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/[split] --feature [feature]` (read-only;
+  exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no
+  `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split) and keep what
+  it prints: the item's screens' sections, the Components rows they use,
   the Visual language and the mock paths. The spec lists each screen under Constraints by its `S` ID and turns each
   State and each Control into a requirement or cites it; give the planner and the challenger the printed text; a task
   that builds a screen cites its `S` ID and its mock path in its approach, so build reads them through the plan and
@@ -122,10 +126,11 @@ What these do and do not prove, plainly:
   a file added after approval.
 - `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
-- The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [split folder]` prints its header, `check [split folder]` refuses it when stale or unequal to `status.json`.
-  `finish` writes its header lines and closes the split at the branch head, so no feature runs until a person's
-  project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull request
-  merges, a person's loop_features.py ship [split] ends the split. The record is outside the approval hash. `check`
+- The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` (layout 2: the split folder)
+  prints its header, `check` with the same folder refuses it when stale or unequal to `status.json`.
+  `finish` writes its header lines and, in layout 2, closes the split at the branch head, so no feature runs until a
+  person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull
+  request merges, a person's loop_features.py ship [split] ends the split. The record is outside the approval hash. `check`
   vouches for the head, the approval and lock hashes, the feature table against the approved feature files and `status.json`,
   the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
   and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the feature rows and the
