@@ -320,8 +320,8 @@ class Cleanup(Layout):
         self.fail(f"folders left: {self.folders()}")
 
     def test_the_folder_is_removed_with_its_contents_after_the_command_ends(self):
-        result = self.run_command(["sh", "-c", 'echo x > "$TMPDIR/a"; mkdir "$TMPDIR/d"; echo x > "$TMPDIR/d/b"; '
-                                               'ls "$TMPDIR" | wc -l'])
+        script = 'echo x > "$TMPDIR/a"; mkdir "$TMPDIR/d"; echo x > "$TMPDIR/d/b"; ls "$TMPDIR" | wc -l'
+        result = self.run_command(["sh", "-c", script])
         self.assertEqual(result.stdout.strip(), "2", result.stderr)
         self.gone()
 
@@ -334,6 +334,11 @@ class Cleanup(Layout):
         self.env["HOME"] = os.path.join(self.checkout, "home")
         os.makedirs(self.env["HOME"])
         self.run_command(["true"])
+        self.gone()
+
+    def test_twelve_runs_leave_no_folder_behind(self):
+        for _ in range(12):
+            self.assertEqual(self.run_command(["true"]).returncode, 0)
         self.gone()
 
     def test_the_watcher_holds_nothing_the_caller_waits_for(self):
@@ -410,10 +415,61 @@ class PathFolders(Layout):
             self.assertEqual((inside.returncode, inside.stdout), (0, "from-path\n"), (folder, inside.stderr))
 
     def test_a_path_folder_that_is_or_holds_a_secret_is_not_granted(self):
-        for folder in (".ssh", ".config/gh", ".aws/bin", ".local", ".config", ".local/share/keyrings", ".kube/x/bin"):
+        for folder in (".ssh", ".config/gh", ".aws/bin", ".local", ".config", ".local/share/keyrings", ".kube/x/bin",
+                       ".azure", ".password-store", ".config/glab-cli", ".config/other", ".local/share/other"):
             self.program(folder)
             result = self.run_on_path(folder)
             self.assertNotEqual(result.stdout, "from-path\n", folder)
+
+    def put(self, path, text="x", mode=0o600):
+        """Write a file under the home folder."""
+        full = os.path.join(self.home, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.chmod(full, mode)
+
+    def test_a_path_folder_that_holds_something_secret_like_is_not_granted_and_the_line_says_so(self):
+        cases = {"bin": ["token.json", "mycred", "sub/deep/secrets", "a/b/c/.env", "credentials", ".gitlab_token"],
+                 "proj": [".env", ".env.production", ".envrc"]}
+        for folder, names in cases.items():
+            for name in names:
+                path = os.path.join(folder, name)
+                self.put(path)
+                self.program(folder)
+                result = self.run_on_path(folder)
+                self.assertNotEqual(result.stdout, "from-path\n", path)
+                self.assertIn(f"PATH folder ~/{folder} is not granted", result.stderr, path)
+                os.remove(os.path.join(self.home, path))
+
+    def test_programs_with_secret_like_names_and_ordinary_data_files_do_not_stop_the_grant(self):
+        self.put("bin/git-credential-helper", "#!/bin/sh\n", 0o700)
+        self.put("bin/tokenize", "#!/bin/sh\n", 0o700)
+        self.put("bin/README.md", "r")
+        self.put("bin/lib/helpers.py", "x")
+        self.program("bin")
+        result = self.run_on_path("bin")
+        self.assertEqual((result.returncode, result.stdout), (0, "from-path\n"), result.stderr)
+        self.assertNotIn("not granted", result.stderr)
+
+    def test_a_path_folder_with_too_many_entries_to_look_through_is_not_granted(self):
+        self.program("bin")
+        with mock.patch.object(verify_box, "SCAN_ENTRIES", 3):
+            for index in range(5):
+                self.put(f"bin/f{index}")
+            folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "bin"), [], [])
+        self.assertEqual(folders, [])
+        self.assertIn("more than 3 entries", notes[0])
+
+    def test_a_path_folder_in_a_folder_that_holds_credentials_is_not_granted(self):
+        policy = verify_box.load_policy()
+        secrets = [os.path.realpath(os.path.join(self.home, path)) for path in policy["secrets"]]
+        for path in (".config/other", ".local/share/x", ".docker/bin", ".gradle/x", ".m2/x"):
+            os.makedirs(os.path.join(self.home, path))
+            folders, notes = verify_box.path_folders(self.home, secrets, os.path.join(self.home, path),
+                                                     policy["secret_words"], policy["secret_names"])
+            self.assertEqual(folders, [], path)
+            self.assertIn("holds credentials", notes[0], path)
 
     def test_a_path_folder_is_read_only_and_the_home_folder_itself_is_not_granted(self):
         self.program("bin")

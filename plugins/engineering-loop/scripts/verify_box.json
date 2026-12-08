@@ -50,5 +50,5 @@
   "secret_words": ["token", "tokens", "credential", "credentials", "secret", "secrets"],
   "secret_names": [".gitlab_token", ".github_token", ".gh_token", ".npm_token", "access_token", ".access_token",
                    "credentials.json", "credentials.toml", "credentials.yml", "credentials.yaml", "credentials.db",
-                   "secrets.json", "secrets.toml", "secrets.yml", "secrets.yaml", "token.json", "tokens.json"]
+                   ".env", ".envrc", "secrets.json", "secrets.toml", "secrets.yml", "secrets.yaml", "token.json", "tokens.json"]
 }

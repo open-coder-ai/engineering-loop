@@ -133,23 +133,69 @@ def check_places(checkout, temp, home, secrets):
                 raise Unsafe(f"{folder} holds or lies in the secret {secret}, and the box would grant it")
 
 
-def path_folders(home, secrets, path_env):
-    """Return the folders of PATH (a string) below the home folder that are, hold and lie in no listed secret."""
-    found = []
+SCAN_DEPTH, SCAN_ENTRIES = 4, 2000  # how deep and how many entries a PATH folder is looked through for secrets
+DATA_SECRETS = ("cred", "token", "secret", "passw")  # in the name of a file that is not a program: a secret of its own
+
+
+def holds_secret(folder, words, names, depth=SCAN_DEPTH):
+    """Return what in folder (to a depth, SCAN_ENTRIES entries at most) looks like a secret, else "": an entry that
+    denied() would refuse, a .env file, a file that is no program with a secret-like word in its name, or too much
+    to look through."""
+    left = [SCAN_ENTRIES]
+    pending = [(folder, depth)]
+    while pending:
+        here, level = pending.pop()
+        try:
+            entries = list(os.scandir(here))
+        except OSError as error:
+            return f"{here} cannot be read ({error.strerror})"
+        left[0] -= len(entries)
+        if left[0] < 0:
+            return f"more than {SCAN_ENTRIES} entries to look through"
+        for entry in entries:
+            low = entry.name.lower()
+            if low in names or low.lstrip(".") in words or low == ".env" or low.startswith(".env."):
+                return os.path.join(here, entry.name)
+            isdir = entry.is_dir(follow_symlinks=False)
+            data = not isdir and not entry.stat(follow_symlinks=False).st_mode & 0o111
+            if data and any(word in low for word in DATA_SECRETS):
+                return os.path.join(here, entry.name)
+            if isdir and level > 1:
+                pending.append((entry.path, level - 1))
+    return ""
+
+
+def path_folders(home, secrets, path_env, words, names):
+    """Return (folders, notes) for PATH (a string): the folders below the home folder that the box may read and run
+    from, and one note for each it will not (a listed secret in it or around it, a secret-like entry in it)."""
+    found, notes = [], []
+    parents = {os.path.dirname(secret) for secret in secrets if os.path.dirname(secret) != home}
     for entry in path_env.split(os.pathsep):
         folder = os.path.realpath(entry) if os.path.isabs(entry) else ""
-        if (folder and folder != home and inside(folder, home) and os.path.isdir(folder)
-                and not any(inside(secret, folder) or inside(folder, secret) for secret in secrets)):
+        if not (folder and folder != home and inside(folder, home) and os.path.isdir(folder)) or folder in found:
+            continue
+        why = ""
+        if any(inside(secret, folder) or inside(folder, secret) for secret in secrets):
+            why = "it is or holds a listed secret"
+        elif any(inside(folder, parent) for parent in parents):
+            why = "it lies in a folder that holds credentials"
+        else:
+            hit = holds_secret(folder, words, names)
+            why = f"it holds {shown(hit, home) if hit.startswith(os.sep) else hit}" if hit else ""
+        if why:
+            notes.append(f"{PREFIX}PATH folder {shown(folder, home)} is not granted ({why}): a program in it will not "
+                         "run in the box")
+        else:
             found.append(folder)
-    return list(dict.fromkeys(found))
+    return found, notes
 
 
-def grants(checkout, policy, home, version, git=None, temp=None, path_env=""):
+def grants(checkout, policy, home, version, git=None, temp=None, path_dirs=()):
     """Return [(folder, rights)] for the folders that exist: system and cache folders, then checkout, temp and /dev.
 
     A cache folder that resolves to one holding a listed secret, or into one, is left out (a link can point anywhere).
-    The temp folder is the system's unless one is given (the box gives its own, made in it). The folders of path_env (a
-    PATH string) under the home folder are read and run from, unless one is or holds a listed secret.
+    The temp folder is the system's unless one is given (the box gives its own, made in it). The path_dirs (the
+    vetted PATH folders under the home folder, from path_folders) are read and run from.
     """
     everything = handled(version)
     secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
@@ -161,7 +207,7 @@ def grants(checkout, policy, home, version, git=None, temp=None, path_env=""):
                 found.append((path, rights))
     if git is None:
         git = git_files(checkout, home, secrets, policy["secret_words"], policy["secret_names"])[0]
-    found += [(folder, READ) for folder in git + path_folders(home, secrets, path_env)]
+    found += [(folder, READ) for folder in git + list(path_dirs)]
     temp = os.path.realpath(temp or tempfile.gettempdir())
     check_places(os.path.realpath(checkout), temp, home, secrets)
     found += [(os.path.realpath(checkout), everything), (temp, everything), ("/dev", everything)]
@@ -508,7 +554,9 @@ def enter(checkout, policy=None, unix=False):
     check_places(real, parent, home, secrets)  # before anything is made in it
     private = os.path.realpath(tempfile.mkdtemp(prefix="verify-box-", dir=parent))
     clean_up_after(private)  # whatever happens next, the folder goes when this process ends
-    rules = grants(real, policy, home, version, git, private, os.environ.get("PATH", ""))
+    on_path, notes = path_folders(home, secrets, os.environ.get("PATH", ""), policy["secret_words"],
+                                  policy["secret_names"])
+    rules = grants(real, policy, home, version, git, private, on_path)
     reason = refusal(rules, home)
     if reason:
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
@@ -540,7 +588,7 @@ def enter(checkout, policy=None, unix=False):
     except OSError:
         filtered = False
     return [line(namespace, version, filtered, unix, [shown(path, home) for path in git],
-                 [shown(path, home) for path in refused], mounted)]
+                 [shown(path, home) for path in refused], mounted)] + notes
 
 
 def main(argv=None):
