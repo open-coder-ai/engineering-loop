@@ -8,7 +8,7 @@ import sys
 import time
 
 from collect_run_summary import REQUIRED
-from loop_md import MAX_BYTES, READ_SECONDS, read_bounded, read_text, stop, write_atomic
+from loop_md import MAX_BYTES, READ_SECONDS, console_replace, read_bounded, read_text, stop, write_atomic
 
 LOG_NAME = "run-log.jsonl"
 STATUSES = ("proposed", "applied", "rejected")
@@ -219,6 +219,7 @@ def print_unread(unread):
 
 def main(argv=None):
     """Print one row per thing repeated in the threshold's number of runs or more; propose new rows in the ledger."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", help="the folder to search for run logs (run-log.jsonl), at any depth")
     parser.add_argument("--threshold", type=int, default=3, help="the fewest runs a row needs (default 3)")
