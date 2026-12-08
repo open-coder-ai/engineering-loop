@@ -1,4 +1,4 @@
-"""Tests for check_task.py: the three checks that follow a build task, in one call."""
+"""Tests for check_task.py: the four checks that follow a build task, in one call."""
 import os
 
 from helpers import RepoCase, run_script, write
@@ -37,17 +37,32 @@ class CheckTask(RepoCase):
         return run_script("check_task.py", self.spec, "--task", task, "--base", self.base, "--repo", self.repo,
                           *extra, env=self.env)
 
-    def test_three_passing_checks_print_one_line_each_and_a_verdict(self):
+    def test_four_passing_checks_print_one_line_each_and_a_verdict(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
         code, out, err = self.check()
         self.assertEqual(code, 0, out + err)
         lines = out.strip().splitlines()
-        self.assertEqual(len(lines), 4, out)
+        self.assertEqual(len(lines), 5, out)
         self.assertTrue(lines[0].startswith("verify-lock: tests locked: ok"), lines[0])
         self.assertTrue(lines[1].startswith("sizing: sizing T01: ok"), lines[1])
         self.assertTrue(lines[2].startswith("select_checks: areas none"), lines[2])
         self.assertIn("security reviewer agent: no", lines[2])
-        self.assertEqual(lines[3], "task T01: all three checks passed")
+        self.assertTrue(lines[3].startswith("tool-configs: tool configs T01: ok"), lines[3])
+        self.assertEqual(lines[4], "task T01: all four checks passed")
+
+    def test_an_undeclared_lint_config_edit_is_refused_and_a_declared_one_passes(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("tool-configs: FAILED (exit 1)", out)
+        self.assertIn("  - ruff.toml: added, and no declared file of T01 names it; add it to a plan task, or leave it", out)
+        plan = PLAN.replace("files [2: src/reports/export.py, tests/test_export.py]",
+                            "files [3: src/reports/export.py, tests/test_export.py, ruff.toml]")
+        write(self.spec, "plan.md", plan)
+        code, out, err = self.check()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("tool-configs: tool configs T01: ok", out)
 
     def test_the_diff_line_names_the_packs_and_the_security_answer(self):
         write(self.repo, "auth/session.py", "def guard(user):\n    verify_password(user)\n")
@@ -92,7 +107,7 @@ class CheckTask(RepoCase):
                                   env=self.env)
         self.assertEqual(code, 2, out)
         self.assertIn("sizing: COULD NOT CHECK (exit 2)", out)
-        self.assertNotIn("all three checks passed", out)
+        self.assertNotIn("all four checks passed", out)
 
     def test_tail_keeps_only_the_last_lines_of_a_failing_check(self):
         for name in ("a.py", "b.py", "c.py"):

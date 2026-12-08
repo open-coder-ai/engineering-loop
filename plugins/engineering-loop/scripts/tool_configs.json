@@ -1,0 +1,17 @@
+{
+  "_": "Lint, formatter and type-checker configuration check_tool_configs.py refuses to see changed unless a plan task declares it. names: file base names (fnmatch, ignoring case) where the whole file counts. sections: for a shared file, only these parts count; any other part of the file may change freely. toml: dotted table names; json: top-level keys; ini: section names (fnmatch).",
+  "names": [
+    ".eslintrc", ".eslintrc.*", "eslint.config.*", ".eslintignore", "ruff.toml", ".ruff.toml", "biome.json",
+    "biome.jsonc", ".biomeignore", ".prettierrc", ".prettierrc.*", "prettier.config.*", ".prettierignore",
+    ".stylelintrc", ".stylelintrc.*", "stylelint.config.*", ".stylelintignore", "tsconfig*.json", "mypy.ini",
+    ".mypy.ini", ".flake8", ".pylintrc", "pylintrc", ".isort.cfg", "pyrightconfig.json", ".golangci.yml",
+    ".golangci.yaml", ".golangci.toml", ".golangci.json", ".rubocop.yml", ".rubocop_todo.yml"
+  ],
+  "sections": {
+    "pyproject.toml": {"toml": ["tool.ruff", "tool.mypy", "tool.black", "tool.isort", "tool.pylint", "tool.pyright",
+                                "tool.flake8"]},
+    "package.json": {"json": ["eslintConfig", "eslintIgnore", "prettier", "stylelint"]},
+    "setup.cfg": {"ini": ["flake8", "mypy", "mypy-*", "pylint", "isort"]},
+    "tox.ini": {"ini": ["flake8"]}
+  }
+}
