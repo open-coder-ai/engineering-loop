@@ -2,9 +2,10 @@
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, can_symlink, run_script, write
 
 
 _REPO = []
@@ -463,6 +464,199 @@ class PlanTasks(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"check packs \(as planned\): .*api\.md, .*security\.md")
         self.assertIn("security reviewer agent: yes", out)
+
+
+TODAY = """
+## How it works today
+{lines}
+"""
+
+
+class ListedFilesExist(unittest.TestCase):
+    """check_coverage.py --stage plan: each file '## How it works today' lists as existing is in the checkout."""
+
+    def setUp(self):
+        """Build a checkout with a few files and folders."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = os.path.join(folder.name, "repo")
+        for name in ("src/export.py", "docs/my notes.md", "src/lib/inner.py", "tests/test_export.py", "Makefile"):
+            write(self.repo, name, "x\n")
+        self.specs = os.path.join(folder.name, "specs")
+
+    def plan(self, lines, heading="## How it works today", tasks=TASKS):
+        """Write the spec folder with a plan whose section under the heading holds the lines."""
+        write(self.specs, "spec.md", SPEC)
+        title, rest = PLAN.split("\n", 1)
+        write(self.specs, "plan.md", title + "\n\n" + heading + "\n" + lines + "\n" + rest + tasks)
+
+    def run_plan(self, lines, heading="## How it works today", tasks=TASKS):
+        """Run the plan stage for a plan with the lines under the heading; return (code, out, err)."""
+        self.plan(lines, heading, tasks)
+        return run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo, cwd=self.specs)
+
+    def test_a_listed_file_that_is_missing_is_refused_with_file_and_line(self):
+        code, out, _ = self.run_plan("- `src/export.py` writes rows\n- src/missing.py reads them")
+        self.assertEqual(code, 1, out)
+        self.assertIn("plan.md line 5: src/missing.py is listed as existing but is not in the checkout", out)
+        self.assertNotIn("src/export.py is listed", out)
+
+    def test_the_line_number_is_the_line_even_when_the_same_text_is_earlier(self):
+        write(self.specs, "spec.md", SPEC)
+        title, rest = PLAN.split("\n", 1)
+        text = title + "\n\n- src/missing.py\n\n## How it works today\n- src/missing.py"
+        write(self.specs, "plan.md", text + "\n" + rest + TASKS)
+        out = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo)[1]
+        self.assertIn("plan.md line 6: src/missing.py", out)
+
+    def test_a_file_a_line_says_is_absent_is_printed_not_required(self):
+        code, out, _ = self.run_plan("- `src/csv_writer.py` does not exist yet\n- src/old.py was removed\n- `src/ignored.py` "
+                                     "is generated")
+        self.assertEqual(code, 0, out)
+        self.assertIn("not checked: src/csv_writer.py (the line says it is absent)", out)
+
+    def test_the_word_new_does_not_exempt_a_line(self):
+        code, out, _ = self.run_plan("- the new parser reads `src/missing.py`")
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/missing.py is listed as existing", out)
+
+    def test_a_file_only_a_task_names_is_not_required(self):
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=TASKS.replace("src/export.py, tests", "src/brand_new.py, tests"))
+        self.assertEqual(code, 0, out)
+
+    def test_dot_prefix_position_suffixes_and_a_directory(self):
+        code, out, _ = self.run_plan("- ./src/export.py\n- `src/export.py:12`, `src/export.py:3-9`, `src/export.py#top`\n"
+                                     "- `src/lib/`, `src/lib`, `./tests/`")
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.run_plan("- `src/other.py:12` and `src/nope/`")
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/other.py is listed", out)
+        self.assertIn("src/nope/ is listed", out)
+
+    FORMS = ("tests/helpers.py:12:5", "tests/helpers.py:L12", "tests/helpers.py:run_script", "tests/helpers.py::Class::test_y",
+             "tests/helpers.py:12:", "tests/helpers.py@abc123", "tests/helpers.py's", "tests/helpers.py\u2019s",
+             "tests/helpers.py\u2014the", "tests/helpers.py\u2026", "tests/helpers.py,", "tests/helpers.py(see)",
+             "tests/helpers.py:3-9", "tests/helpers.py#top")
+
+    def test_a_path_ends_at_the_first_colon_hash_at_quote_dash_ellipsis_comma_or_bracket(self):
+        write(self.repo, "tests/helpers.py", "x\n")
+        for form in self.FORMS:
+            for line in (f"- `{form}` is used", f"- see {form} here", f"- see {form}"):
+                code, out, _ = self.run_plan(line)
+                self.assertEqual(code, 0, f"{line}: {out}")
+        code, out, _ = self.run_plan("- `tests/gone.py:12:5` and tests/gone2.py's and tests/gone3.py\u2014the")
+        self.assertEqual(code, 1, out)
+        for name in ("gone.py", "gone2.py", "gone3.py"):
+            self.assertIn(f"tests/{name} is listed", out)
+
+    def test_a_markdown_link_target_is_checked(self):
+        write(self.repo, "tools/real.py", "x\n")
+        lines = ["- [x](tools/gone.py)", "- see [the tool](./tools/gone2.py#top) now", "| [a](tools/gone3.py) | b |",
+                 "- [t](tools/gone4.py \"title\")", "- [e](<tools/gone5.py>)", "1. [d](tools/gone6/)",
+                 "- ([p](tools/gone7.py))"]
+        code, out, _ = self.run_plan("\n".join(lines))
+        self.assertEqual(code, 1, out)
+        for name in ("gone.py", "gone2.py", "gone3.py", "gone4.py", "gone5.py", "gone6/", "gone7.py"):
+            self.assertIn(f"tools/{name} is listed", out)
+        code, out, _ = self.run_plan("- [r](tools/real.py) [u](https://example.com/a/b) [m](mailto:a@b.c) [o](../x/y.md) "
+                                     "[h](#anchor) [q](tools/real.py#top)")
+        self.assertEqual(code, 0, out)
+
+    def test_a_comma_separates_tokens_and_a_cut_character_before_a_slash_is_part_of_the_name(self):
+        write(self.repo, "tests/helpers.py", "x\n")
+        for line in ("- `tests/helpers.py,tests/gone.py`", "- tests/helpers.py,tests/gone.py", "- tests/@x/gone.py",
+                     "- `tests/#x/gone.py`", "- `src/@scope/pkg/index.ts`"):
+            code, out, _ = self.run_plan(line)
+            self.assertEqual(code, 1, f"{line}: {out}")
+        write(self.repo, "src/Makefile", "x\n")
+        write(self.repo, "docs/reference.md", "x\n")
+        os.makedirs(os.path.join(self.repo, "tests", "fixtures"), exist_ok=True)
+        ordinary = ("`docs/reference.md#/hooks`", "tests/helpers.py@origin/main", "docs/reference.md#usage/install",
+                    "tests/helpers.py:12-src/export.py:40", "tests/fixtures@v1.2", "tests/fixtures@1.0.0",
+                    "src/Makefile@v1.2", "tests/fixtures\u2014e.g.", "src/Makefile:build.o",
+                    "https://example.com/compare/v1,docs/v2.html", "`src/{export,other}.py`",
+                    "`tests/fixtures:gone.py` (the known limit)")
+        for form in ordinary:
+            code, out, _ = self.run_plan("- " + form)
+            self.assertEqual(code, 0, f"{form}: {out}")
+        code, out, _ = self.run_plan("- `tests/helpers.py,src/export.py` and tests/helpers.py:12,src/export.py:3 and "
+                                     "`src/Makefile:12` `src/Makefile:run_script`")
+        self.assertEqual(code, 0, out)
+
+    def test_a_link_target_beside_the_plan_file_passes_and_one_in_a_code_span_is_not_a_link(self):
+        write(self.specs, "docs/design.md", "x\n")
+        self.assertEqual(self.run_plan("- [design](docs/design.md)")[0], 0)
+        code, out, _ = self.run_plan("- [other](docs/nowhere.md)")
+        self.assertEqual(code, 1, out)
+        code, out, _ = self.run_plan("- the syntax `[x](tests/zzz.py)` is shown, and the text [y](tests/zzz.py) too")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("zzz.py is listed"), 1)
+        self.assertEqual(self.run_plan("- the syntax `[x](tests/zzz.py)` is shown")[0], 0)
+
+    def test_things_that_are_not_paths_are_silently_ignored(self):
+        lines = ("- run `pytest tests/ -q` and `git log origin/main..HEAD` or `make test/all`\n"
+                 "- `application/json`, `@scope/pkg`, `img/app:1.2`, https://example.com/a/b.html, and/or, Node.js\n"
+                 "- `docs/my notes.md` has a space, so it is not one token\n"
+                 "```\nsrc/in_a_fence.py\n```\n")
+        code, out, _ = self.run_plan(lines)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("not checked", out)
+
+    def test_a_link_out_of_the_checkout_is_a_finding_and_is_not_read(self):
+        if not can_symlink():
+            self.skipTest("no symlinks here")
+        os.symlink(os.path.dirname(self.repo), os.path.join(self.repo, "src", "out"))
+        os.symlink("loop_b", os.path.join(self.repo, "src", "loop_a"))
+        os.symlink("loop_a", os.path.join(self.repo, "src", "loop_b"))
+        code, out, _ = self.run_plan("- `src/out/specs/spec.md`\n- `src/loop_a`")
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/out/specs/spec.md is a link out of the checkout", out)
+        self.assertIn("src/loop_a is listed as existing", out)
+
+    def test_the_heading_matches_at_any_level_and_in_other_forms(self):
+        for heading in ("# How it works today", "### How it works today", "## 1. How it works today", "## **How it works today**",
+                        "## How it works today:", "## HOW IT WORKS TODAY ##", "## How it works today (the code)"):
+            code, out, _ = self.run_plan("- src/missing.py", heading)
+            self.assertEqual(code, 1, f"{heading}: {out}")
+
+    def test_cut_character_scans_are_linear_in_the_length_of_the_token(self):
+        for name, line in (("repeated links", "- " + "[a](docs/x.md)" * (2000000 // 14)),
+                           ("a chain of cut characters", "- `tests/x" + ":a/" * 166000 + "`")):
+            start = time.monotonic()
+            code, out, _ = self.run_plan(line)
+            self.assertLess(time.monotonic() - start, 2.0, name)
+            self.assertIn(code, (0, 1), f"{name}: {out[:200]}")
+
+    def test_a_long_line_is_read_in_linear_time(self):
+        start = time.monotonic()
+        code, out, _ = self.run_plan("- " + "a." * 1000000 + " and `src/export.py`")
+        self.assertEqual(code, 0, out)
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_the_cap_counts_distinct_paths_not_repeats(self):
+        self.assertEqual(self.run_plan("\n".join(["- `src/export.py`"] * 3000))[0], 0)
+        many = "\n".join(f"- `src/f{n}.py`" for n in range(2001))
+        code, _, err = self.run_plan(many)
+        self.assertEqual(code, 2, err)
+
+    def test_a_plan_with_no_such_section_passes_and_an_unclosed_fence_cannot_be_checked(self):
+        write(self.specs, "spec.md", SPEC)
+        write(self.specs, "plan.md", PLAN + TASKS)
+        self.assertEqual(run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo)[0], 0)
+        write(self.specs, "plan.md", PLAN + TASKS + "\n```\nnever closed\n")
+        code, _, err = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo)
+        self.assertEqual(code, 2, err)
+        self.assertIn("never closed", err)
+
+    def test_a_repo_that_is_not_a_folder_cannot_be_checked(self):
+        self.plan("- src/export.py")
+        code, _, err = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo",
+                                  os.path.join(self.repo, "no-such"))
+        self.assertEqual(code, 2, err)
+
+    def test_the_verify_stage_does_not_read_the_listed_files(self):
+        self.plan("- src/missing.py")
+        self.assertNotIn("src/missing.py", run_script("check_coverage.py", self.specs, "--repo", self.repo)[1])
 
 
 if __name__ == "__main__":
