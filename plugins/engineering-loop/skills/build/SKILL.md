@@ -115,7 +115,12 @@ progress.md that the baseline was red; verify still needs the suite green.
    "Repeated failure"): exit 1 means the same failure as the last round, so start no further round and go to "When a
    task keeps failing". The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
    `engineering-loop:builder-agent`), given the diagnosis written for the table below, every open findings file,
-   and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests. A security finding is routed exactly like the reviewer's; you never
+   and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
+   A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
+   the builder agent, tests only) writes one new test from the input the finding names, you commit it
+   "[feature] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
+   (`record ... red`); only then does the implementer or builder agent fix. `record ... task` and `write` print each
+   `[behaviour]` finding that has no red record after its return (`run-log.md`, Behaviour findings); read them. A security finding is routed exactly like the reviewer's; you never
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
