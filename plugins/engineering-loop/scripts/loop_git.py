@@ -12,9 +12,32 @@ SAFE = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color")
 
 
+TRANSPORT_VERBS = ("clone", "fetch", "pull", "push")  # what keeps its transport: they exist to reach a remote
+
+
+def stripped_env(args=(), env=None):
+    """Return env (default os.environ) with no GIT_* name, lazy fetch off, and transports off but for transport verbs.
+
+    In a partial clone a missing object makes git fetch it from the promisor remote, and the repo's own config names
+    the command that fetch runs (remote.<name>.uploadpack, an ext:: URL, core.sshCommand), so a read would run it. The
+    names are added after the stripping, or a caller's GIT_* strip would drop them. GIT_NO_LAZY_FETCH=1 stops the fetch
+    on a git that knows it (upstream 2.45.0 on); an empty GIT_ALLOW_PROTOCOL allows no transport, which older gits
+    honour too. A verb that talks to a remote on purpose (the first word of args that is not a leading `-c key=value`
+    pair is in TRANSPORT_VERBS) keeps its transport; any other leading option, as `-C` or `--git-dir`, does not.
+    """
+    env = {name: value for name, value in (os.environ if env is None else env).items() if not name.startswith("GIT_")}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    place = 0
+    while place + 1 < len(args) and args[place] == "-c":
+        place += 2
+    if place >= len(args) or args[place] not in TRANSPORT_VERBS:
+        env["GIT_ALLOW_PROTOCOL"] = ""
+    return env
+
+
 def git(repo, *args):
-    """Run git in a folder with no GIT_* variable and a fixed argv; return the finished process or stop without git."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    """Run git in a folder with no caller GIT_* variable and a fixed argv; return the finished process or stop."""
+    env = stripped_env(args)
     try:
         return subprocess.run([*SAFE, "-C", repo, *args], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", check=False, env=env)

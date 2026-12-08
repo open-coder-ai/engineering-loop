@@ -16,10 +16,9 @@ BOMS = (b"\xff\xfe", b"\xfe\xff")
 RAW = re.compile(r"^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$")
 
 
-def run_git(repo, *args, check=True, no_fetch=False):
-    """Return a hardened git command's finished process (stdout as bytes) with no GIT_* variable, or stop on failure."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env.update({"GIT_NO_LAZY_FETCH": "1"} if no_fetch else {})
+def run_git(repo, *args, check=True):
+    """Return a hardened git command's finished process (stdout as bytes) with no caller GIT_* variable, or stop."""
+    env = loop_git.stripped_env(args)
     try:
         done = subprocess.run([*HARDENED, "-C", repo, *args], stdin=subprocess.DEVNULL, capture_output=True,
                               check=False, env=env)
@@ -73,8 +72,7 @@ def changed_files(repo, base, head):
     base = empty_tree(repo) if base is None else resolve(repo, base)
     limits = data("limits.json")
     counts, change, assets = collections.Counter(), [], set(limits["binary_extensions"])
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    blobs = Blobs(HARDENED, repo, env)
+    blobs = Blobs(HARDENED, repo, loop_git.stripped_env(("cat-file",)))
     try:
         return read_change(repo, base, head, blobs, limits, counts, change, assets)
     finally:
@@ -127,11 +125,10 @@ def _strict(raw):
 
 def head_files(repo, head, names, limit, total):
     """Return ((path, text) read, (path, why) not read) for the files at head named in names; no object is fetched."""
-    done = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head), check=False, no_fetch=True)
+    done = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head), check=False)
     if done.returncode != 0:
         raise OSError(f"git ls-tree: {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env["GIT_NO_LAZY_FETCH"] = "1"  # git 2.44 and later: a blob a partial clone lacks stays absent
+    env = loop_git.stripped_env(("cat-file",))  # a blob a partial clone lacks stays absent
     found, skipped, held, blobs = [], [], 0, None
     try:
         for row in done.stdout.split(b"\0"):
