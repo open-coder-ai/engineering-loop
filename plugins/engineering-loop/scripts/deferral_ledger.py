@@ -120,8 +120,34 @@ def outside(top, full, name, parents):
     return parent != top and not parent.startswith(top.rstrip(os.sep.encode()) + os.sep.encode())
 
 
-def text_of(path):
-    """Return (text, None) for a file read only for signals, or (None, why it was not read); never stops."""
+def can_open_below():
+    """Say whether this platform can open a path one folder at a time from a folder descriptor, following no link."""
+    return all(hasattr(os, flag) for flag in ("O_DIRECTORY", "O_NOFOLLOW")) and os.open in os.supports_dir_fd
+
+
+def open_below(top, name, flags):
+    """Open a tracked name below the folder top, one folder at a time from a descriptor, following no link anywhere.
+
+    A folder swapped for a link after outside() looked at it fails here (ELOOP or ENOTDIR) instead of being read.
+    """
+    folder = os.open(top, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        *folders, last = name.split(b"/")
+        for part in folders:
+            deeper = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = deeper
+        return os.open(last, flags | os.O_NOFOLLOW, dir_fd=folder)
+    finally:
+        os.close(folder)
+
+
+def text_of(path, top, name):
+    """Return (text, None) for a file read only for signals, or (None, why it was not read); never stops.
+
+    The lstat on the path only skips a link, pipe, device or large file cheaply; what is read is decided on the
+    descriptor open_below returns, so a swap between the two reads nothing outside top.
+    """
     try:
         info = os.lstat(path)
     except OSError as error:
@@ -132,12 +158,15 @@ def text_of(path):
         return None, f"over {MAX_BYTES // 1024 // 1024} MB"
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
-        descriptor = os.open(path, flags)
+        descriptor = open_below(top, name, flags)
     except OSError as error:
         return None, error.strerror
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
             return None, "not a regular file"
+        if info.st_size > MAX_BYTES:
+            return None, f"over {MAX_BYTES // 1024 // 1024} MB"
         data = read_bounded(descriptor)
     except OSError as error:
         return None, error.strerror
@@ -167,6 +196,8 @@ def rows(text):
 
 def ledger(repo):
     """Print one row per marker in the repo's tracked files and the summary line; return 0."""
+    if not can_open_below():
+        stop("cannot list: this platform cannot open a file without following links (no dir_fd), so nothing is read")
     os.environ["GIT_NO_LAZY_FETCH"] = "1"
     top = work_tree(repo)
     base = os.fsencode(repo)
@@ -179,7 +210,7 @@ def ledger(repo):
         elif outside(top, full, name, parents):
             text, why = None, "outside the work tree"
         else:
-            text, why = text_of(full)
+            text, why = text_of(full, top, name)
         for number, line in rows(text or ""):
             if time.monotonic() > deadline:
                 text, why = None, f"run deadline at line {number}"

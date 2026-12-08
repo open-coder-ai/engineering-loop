@@ -391,6 +391,59 @@ class Ledger(unittest.TestCase):
                                                        "not read: b.py: run deadline"])
         self.assertTrue(out.getvalue().splitlines()[-1].startswith("markers: 2 (ok 2,"), out.getvalue())
 
+    @SYMLINKS
+    def test_a_folder_swapped_for_a_link_after_the_check_is_not_read(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        write(outside.name, "far.py", marker("#", limit="FAR-AWAY"))
+        self.track({"a.py": marker("#"), "d/far.py": marker("#", limit="NEAR")})
+        checked = deferral_ledger.outside
+
+        def check_then_swap(top, full, name, parents):
+            """Pass the check on the real folder, then swap it for a link out, as a racing writer could."""
+            found = checked(top, full, name, parents)
+            if name == b"d/far.py":
+                os.rename(os.path.join(self.repo, "d"), os.path.join(self.repo, "d-moved"))
+                os.symlink(os.path.realpath(outside.name), os.path.join(self.repo, "d"))
+            return found
+
+        out, err = io.StringIO(), io.StringIO()
+        deferral_ledger.outside = check_then_swap
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = deferral_ledger.ledger(self.repo)
+        finally:
+            deferral_ledger.outside = checked
+        self.assertEqual(code, 0)
+        self.assertNotIn("FAR-AWAY", out.getvalue())
+        self.assertEqual([row.split("\t")[0] for row in out.getvalue().splitlines()[:-1]], ["a.py:1"])
+        self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+        self.assertTrue(err.getvalue().startswith("not read: d/far.py: "), err.getvalue())
+
+    def test_an_absolute_name_or_a_dotdot_part_is_refused_even_when_it_lands_inside(self):
+        self.track({"a.py": marker("#"), "d/b.py": "x = 1\n"})
+        self.write_index([("a.py", marker("#")), ("d/b.py", "x = 1\n"), ("d/../a.py", marker("#")),
+                          (os.path.join(self.repo, "a.py"), marker("#"))])
+        code, rows, summary, unread = self.listing()
+        self.assertEqual(code, 0)
+        self.assertEqual([row.split("\t")[0] for row in rows], ["a.py:1"])
+        self.assertEqual(sorted(line.rsplit(": ", 1)[1] for line in unread), ["outside the work tree"] * 2)
+        self.assertTrue(summary.startswith("markers: 1 (ok 1,"), summary)
+
+    def test_a_platform_that_cannot_open_below_a_folder_descriptor_lists_nothing_and_says_why(self):
+        self.track({"a.py": marker("#")})
+        able = deferral_ledger.can_open_below
+        out, err = io.StringIO(), io.StringIO()
+        deferral_ledger.can_open_below = lambda: False
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as end:
+                deferral_ledger.ledger(self.repo)
+        finally:
+            deferral_ledger.can_open_below = able
+        self.assertEqual((end.exception.code, out.getvalue()), (2, ""))
+        self.assertEqual(err.getvalue().splitlines(), ["error: cannot list: this platform cannot open a file without "
+                                                       "following links (no dir_fd), so nothing is read"])
+
 
 if __name__ == "__main__":
     unittest.main()
