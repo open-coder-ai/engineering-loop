@@ -297,9 +297,9 @@ class Boxed(Helper):
 
     def test_a_command_that_cannot_start_stops_as_it_does_unboxed(self):
         """Review of #235: the launcher exits 127 on an exec failure; unboxed the helper exits 2 with the reason."""
-        for name, text, mode in (("badshebang", "#!/no/such/interpreter\n", 0o755), ("noshebang", "echo hi\n", 0o755),
-                                 ("plain", "x", 0o644), ("noexec", "#!/bin/sh\n", 0o644),
-                                 ("shebang-not-executable", "#!/etc/hostname\n", 0o755)):
+        for name, text, mode in (("badshebang", "#!/no/such/interpreter\n", 0o700), ("noshebang", "echo hi\n", 0o700),
+                                 ("plain", "x", 0o600), ("noexec", "#!/bin/sh\n", 0o600),
+                                 ("shebang-not-executable", "#!/etc/hostname\n", 0o700)):
             with open(os.path.join(self.checkout, name), "w", encoding="utf-8") as handle:
                 handle.write(text)
             os.chmod(os.path.join(self.checkout, name), mode)
@@ -330,7 +330,7 @@ class Boxed(Helper):
                            ("rel", "#!fx/sh_ok\necho ok\n")):
             with open(os.path.join(self.checkout, name), "w", encoding="utf-8") as handle:
                 handle.write(text)
-            os.chmod(os.path.join(self.checkout, name), 0o755)
+            os.chmod(os.path.join(self.checkout, name), 0o700)
         self.env[run_in_checkout.ALLOWED] = json.dumps(["nm", "./rel", "rel"])
         path = "fx:" + os.environ["PATH"]
         for words in (("nm",), ("./rel",)):
