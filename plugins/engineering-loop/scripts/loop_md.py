@@ -19,6 +19,7 @@ ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
 MAX_BYTES = 2 * 1024 * 1024
 MAX_GIT_BYTES = 256 * 1024 * 1024
 GIT_SECONDS = 120
+LAZY_FETCH_OFF = "lazy fetching disabled"  # what git prints when GIT_NO_LAZY_FETCH stops it fetching a missing object
 READ_SECONDS = 5
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
@@ -133,6 +134,15 @@ def read_env():
     return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
 
 
+def git_failed(command, message):
+    """Stop (cannot check) for a failed git read, naming the cause when it needed an object it may not fetch."""
+    if LAZY_FETCH_OFF in message:
+        stop(f"cannot check {command}: this partial clone lacks an object it needs, and the loop's git reads never "
+             "fetch one (a repo's config can make that fetch run a command); fetch the history yourself, for example "
+             f"git fetch --refetch --no-filter origin, then run it again ({message.splitlines()[-1]})")
+    stop(f"{command}: {message}")
+
+
 def git(repo, *args):
     """Return the NUL-separated names a git command prints as a list, or stop when git fails.
 
@@ -165,7 +175,7 @@ def git(repo, *args):
     if late.is_set():
         stop(f"cannot check {command}: it took over {GIT_SECONDS} s")
     if process.returncode != 0:
-        stop(f"{command}: {message}")
+        git_failed(command, message)
     text = data.decode("utf-8", errors="replace")
     del data
     return [item for item in text.split("\0") if item]
@@ -275,11 +285,19 @@ def is_build_output(path, patterns=None, tracked=()):
 
 
 def tracked_at(repo, revision="HEAD"):
-    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
+    """Return the set of paths a commit has, empty when the revision names no commit (a repo with no commit yet).
+
+    Any other failure stops (cannot check), never an empty set: callers read the set as the paths the repo has, and an
+    empty one would let a tracked path under build/ or dist/ pass as build output.
+    """
     result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", revision],
                             capture_output=True, check=False, timeout=120, env=read_env())
     if result.returncode != 0:
-        return set()
+        named = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", revision],
+                               capture_output=True, check=False, timeout=120, env=read_env())
+        if named.returncode != 0:
+            return set()
+        git_failed(f"git ls-tree {revision}", result.stderr.decode("utf-8", errors="replace").strip())
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 
 
