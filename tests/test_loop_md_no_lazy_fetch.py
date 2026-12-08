@@ -149,7 +149,7 @@ class Hostile(unittest.TestCase):
         stand_in = os.path.join(folder.name, "git")
         with open(stand_in, "w", encoding="utf-8") as handle:
             handle.write(f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{real}' \"$@\"\n")
-        os.chmod(stand_in, 0o755)
+        os.chmod(stand_in, 0o700)
         env = {**plain_env(), "PATH": folder.name + os.pathsep + os.environ.get("PATH", "")}
         reads_made = [(loop_md.git, (self.work, "diff", "--name-only", "--no-renames", "-z", self.missing, "HEAD")),
                       (loop_md.git, (self.work, "diff-tree", "-r", "--name-only", "-z", self.missing)),
@@ -283,7 +283,7 @@ class Fsmonitor(unittest.TestCase):
         hook = os.path.join(root, "hook.sh")
         with open(hook, "w", encoding="utf-8") as handle:
             handle.write(f"#!/bin/sh\ntouch '{marker}'\n")
-        os.chmod(hook, 0o755)
+        os.chmod(hook, 0o700)
         run(repo, "config", "core.fsmonitor", hook.replace("\\", "/"))
         with open(os.path.join(repo, "a", "f0.txt"), "a", encoding="utf-8") as handle:
             handle.write("edit\n")
