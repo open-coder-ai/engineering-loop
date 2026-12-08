@@ -80,16 +80,19 @@ def unquote(text):
 
 
 def work_tree(repo):
-    """Return the real top of the work tree the folder is in (bytes); stop (exit 2) when it is in none."""
+    """Return the real path of the folder named (bytes), the bound of every read; stop (exit 2) outside a work tree.
+
+    The bound is the folder the caller named, never git's idea of the top: the scanned repository's own config
+    (core.worktree) sets that, and could set it to / .
+    """
     try:
-        result = subprocess.run(["git", "-C", repo, *SAFE, "rev-parse", "--is-inside-work-tree", "--show-toplevel"],
+        result = subprocess.run(["git", "-C", repo, *SAFE, "rev-parse", "--is-inside-work-tree"],
                                 capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired):
         result = None
-    lines = result.stdout.splitlines() if result is not None and result.returncode == 0 else []
-    if len(lines) != 2 or lines[0] != b"true":
+    if result is None or result.returncode != 0 or result.stdout.strip() != b"true":
         stop(f"cannot list: {repo} is not a git work tree")
-    return os.path.realpath(lines[1])
+    return os.path.realpath(os.fsencode(repo))
 
 
 def tracked(repo):
@@ -102,11 +105,18 @@ def tracked(repo):
     return list(dict.fromkeys(unquote(line) for line in lines if line))
 
 
-def outside(top, full, name):
-    """Say whether a tracked name can reach a file outside the work tree: absolute, a .. part, or a linked folder."""
-    if os.path.isabs(name) or name.startswith(b"/") or b".." in name.replace(b"\\", b"/").split(b"/"):
+def outside(top, full, name, parents):
+    """Say whether a tracked name can reach a file outside the folder named: absolute, a .. part or a linked folder.
+
+    parents caches the resolved folder of each name's folder, so 200,000 names in a few folders resolve a few times.
+    """
+    parts = re.split(rb"[\\/]", name) if os.name == "nt" else name.split(b"/")
+    if os.path.isabs(name) or name.startswith(b"/") or b".." in parts:
         return True
-    parent = os.path.realpath(os.path.dirname(full))
+    folder = os.path.dirname(full)
+    if folder not in parents:
+        parents[folder] = os.path.realpath(folder)
+    parent = parents[folder]
     return parent != top and not parent.startswith(top.rstrip(os.sep.encode()) + os.sep.encode())
 
 
@@ -160,13 +170,13 @@ def ledger(repo):
     os.environ["GIT_NO_LAZY_FETCH"] = "1"
     top = work_tree(repo)
     base = os.fsencode(repo)
-    counts, unread = dict.fromkeys(STATUSES, 0), 0
+    counts, unread, parents = dict.fromkeys(STATUSES, 0), 0, {}
     deadline = time.monotonic() + RUN_SECONDS
     for name in tracked(repo):
         full = os.path.join(base, name)
         if time.monotonic() > deadline:
             text, why = None, "run deadline"
-        elif outside(top, full, name):
+        elif outside(top, full, name, parents):
             text, why = None, "outside the work tree"
         else:
             text, why = text_of(full)

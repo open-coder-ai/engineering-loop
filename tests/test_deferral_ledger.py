@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 from helpers import SCRIPTS, SYMLINKS, can_symlink, run_script, write
@@ -202,7 +203,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual([row.split("\t")[:2] for row in rows], [["in/a.py:1", "ok"]])
         self.assertTrue(summary.startswith("markers: 1 (ok 1,"), summary)
 
-
     def test_spaces_after_trigger_take_linear_time(self):
         self.track({"a.py": f"# {TOKEN}: limit=a; trigger=" + " " * 200_000 + ";\n"})
         started = time.monotonic()
@@ -303,6 +303,94 @@ class Ledger(unittest.TestCase):
         code, rows, _, _ = self.listing()
         self.assertEqual(code, 0)
         self.assertEqual(rows, ["a\\u202e.py:1\tok\tx\\u2028y\tz\\u202ew\\u2066"])
+
+    def promisor(self, out_on_disk):
+        """Make the repo a sparse-index clone of a promisor remote whose upload-pack command makes a file; return it."""
+        self.track({"in/a.py": marker("#"), "out/b.py": "x = 1\n"})
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one")
+        self.git("sparse-checkout", "init", "--cone", "--sparse-index")
+        self.git("sparse-checkout", "set", "in")
+        tree = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD:out"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        os.remove(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))
+        if out_on_disk:
+            write(self.repo, "out/untracked.txt", "x\n")
+        made = os.path.join(os.path.dirname(self.repo), os.path.basename(self.repo) + "-made")
+        self.addCleanup(lambda: os.path.exists(made) and os.remove(made))
+        for key, value in (("extensions.partialClone", "origin"), ("remote.origin.promisor", "true"),
+                           ("remote.origin.partialclonefilter", "blob:none"), ("remote.origin.url", self.repo),
+                           ("remote.origin.uploadpack", f"touch '{made}';:")):
+            self.git("config", key, value)
+        return made
+
+    def test_a_promisor_remote_runs_no_command_when_the_sparse_folder_is_on_disk(self):
+        made = self.promisor(out_on_disk=True)
+        code, rows, _, _ = self.listing()
+        self.assertFalse(os.path.exists(made))
+        self.assertEqual(code, 0)
+        self.assertEqual([row.split("\t")[:2] for row in rows], [["in/a.py:1", "ok"]])
+
+    def test_a_sparse_folder_is_listed_as_itself_and_not_expanded(self):
+        made = self.promisor(out_on_disk=False)
+        code, rows, summary, unread = self.listing()
+        self.assertFalse(os.path.exists(made))
+        self.assertEqual(code, 0)
+        self.assertEqual([row.split("\t")[:2] for row in rows], [["in/a.py:1", "ok"]])
+        self.assertEqual([line.split(": ")[1] for line in unread], ["out/"])
+        self.assertTrue(summary.endswith("; not read: 1"), summary)
+
+    @SYMLINKS
+    def test_a_worktree_set_to_the_root_by_the_repos_config_does_not_widen_what_is_read(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        write(outside.name, "far.py", marker("#", limit="FAR-AWAY"))
+        os.symlink(os.path.realpath(outside.name), os.path.join(self.repo, "d"))
+        self.write_index([(os.path.join(self.repo, "d", "far.py").lstrip(os.sep), "x = 1\n")])
+        self.git("config", "core.worktree", os.sep)
+        code, out, err = run_script("deferral_ledger.py", "list", self.repo)
+        self.assertEqual(code, 0)
+        self.assertNotIn("FAR-AWAY", out)
+        self.assertEqual(err.splitlines(), ["not read: d/far.py: outside the work tree"])
+
+    def test_a_repo_under_a_folder_whose_name_holds_a_newline_is_listed(self):
+        if os.name == "nt":
+            self.skipTest("a file name cannot hold a newline on Windows")
+        parent = os.path.join(self.repo, "nl\nname")
+        os.mkdir(parent)
+        inner = os.path.join(parent, "repo")
+        subprocess.run(["git", "init", "-q", inner], check=True, capture_output=True)
+        write(inner, "a.py", marker("#"))
+        subprocess.run(["git", "-C", inner, "add", "-A"], check=True, capture_output=True)
+        code, out, _ = run_script("deferral_ledger.py", "list", inner)
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("a.py:1\tok\t"), out)
+
+    def test_a_backslash_is_an_ordinary_character_in_a_posix_name(self):
+        if os.name == "nt":
+            self.skipTest("a backslash separates folders on Windows")
+        self.track({"..\\up.py": marker("#"), "a\\..\\b.py": marker("#")})
+        code, rows, summary, unread = self.listing()
+        self.assertEqual((code, unread), (0, []))
+        self.assertEqual(sorted(row.split("\t")[1] for row in rows), ["ok", "ok"])
+        self.assertTrue(summary.startswith("markers: 2 (ok 2,"), summary)
+
+    def test_the_run_deadline_stops_a_file_between_rows(self):
+        self.track({"a.py": marker("#") * 5, "b.py": marker("#")})
+        ticks = iter(range(100))
+        out, err = io.StringIO(), io.StringIO()
+        old_time, old_seconds = deferral_ledger.time, deferral_ledger.RUN_SECONDS
+        deferral_ledger.time, deferral_ledger.RUN_SECONDS = types.SimpleNamespace(monotonic=lambda: next(ticks)), 3
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = deferral_ledger.ledger(self.repo)
+        finally:
+            deferral_ledger.time, deferral_ledger.RUN_SECONDS = old_time, old_seconds
+        self.assertEqual(code, 0)
+        self.assertEqual([row.split("\t")[0] for row in out.getvalue().splitlines()[:-1]], ["a.py:1", "a.py:2"])
+        self.assertEqual(err.getvalue().splitlines(), ["not read: a.py: run deadline at line 3",
+                                                       "not read: b.py: run deadline"])
+        self.assertTrue(out.getvalue().splitlines()[-1].startswith("markers: 2 (ok 2,"), out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
