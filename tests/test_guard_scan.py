@@ -17,7 +17,7 @@ class Git(GitCase):
     def test_a_commit_that_adds_a_violation_of_each_check_is_reported_by_each(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({
-            "a.py": f'aws = "{AWS}"\n', ".env": "A=1\n", ".github/workflows/ci.yml": "steps:\n  - uses: actions/checkout@v4\n",
+            "a.py": f'aws = "{AWS}"\n', ".env": "A=1\n", ".github/workflows/ci.yml": "steps:\n  - uses: actions/checkout@v4\n  - run: npx foo@latest\n",
             "package.json": '{"scripts": {"postinstall": "node x.js"}}\n', "web/package-lock.json": "{}\n",
             "b.py": f"x = '{BIDI}'\n", "tests/test_a.py": "@unittest.skip('x')\ndef test_a(): pass\n",
             "tests/test_m.py": f"URL = {TEST_URL}  # guard-scan: fixture\n"})
@@ -26,7 +26,7 @@ class Git(GitCase):
         found = json.loads(out)
         self.assertEqual(sorted({item["ruleId"] for item in found["results"]}), sorted(guard_scan.REGISTRY))
         self.assertEqual({item["level"] for item in found["results"]}, {"error", "warning"})
-        self.assertEqual(found["blockers"], len(found["results"]) - 1)
+        self.assertEqual(found["blockers"], len(found["results"]) - 2, "the marker use and the run-once row warn")
 
     def test_the_findings_format_is_the_loops_rows_then_the_count_line_and_a_clean_run_says_none(self):
         base = self.git("rev-parse", "HEAD")
@@ -213,3 +213,79 @@ class Git(GitCase):
             self.assertEqual(code, 1)
             self.assertEqual([line.split("]")[0] for line in out.splitlines()[2:-1]], ["blocking: [tests/unconditional-skip"])
             self.assertIn("extra-demo-pack", run_script("guard_scan.py", "packs", "--index", path)[1])
+
+
+class HeadFiles(GitCase):
+    """The run-once check reads lockfiles and manifests from the tree at head; no other check sees them."""
+
+    LOCK = '{"packages": {"node_modules/eslint": {"version": "9.0.0"}}}\n'
+
+    def enforce_index(self, folder):
+        """Return the path of a copy of the shipped index with every pack in enforce mode."""
+        with open(guard_scan.INDEX, encoding="utf-8") as handle:
+            data = json.load(handle)
+        for pack in data["packs"]:
+            pack["mode"] = "enforce"
+        path = os.path.join(folder, "enforce.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        return path
+
+    def test_a_name_in_a_lockfile_outside_the_change_passes_and_an_unpinned_one_warns_even_under_enforce(self):
+        base = self.commit({"package-lock.json": self.LOCK})
+        head = self.commit({".github/workflows/ci.yml": "steps:\n  - run: npx eslint .\n  - run: npx foo\n"})
+        with tempfile.TemporaryDirectory() as folder:
+            code, out, _ = self.scan(base, head, "--no-header", "--index", self.enforce_index(folder))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), ["non-blocking: [supply-chain/unpinned-run-once] .github/workflows/ci.yml:3: "
+                                            "npx runs foo with no version", "findings: 0 blocking, 1 non-blocking"])
+
+    def test_the_tree_is_read_only_when_a_pack_runs_the_check_and_the_change_has_a_file_it_reads(self):
+        base = self.commit({"package-lock.json": self.LOCK})
+        script = self.commit({"ci.sh": "npx eslint .\n"})
+        plain = self.commit({"a.py": "x = 1\n"})
+        calls = []
+        with unittest.mock.patch.object(guard_scan, "head_files", lambda *a: calls.append(a[1]) or ([], [])), \
+                unittest.mock.patch("sys.stdout", new_callable=__import__("io").StringIO):
+            for start, end in ((base, script), (script, plain)):
+                guard_scan.command_scan(guard_scan.build_parser().parse_args(
+                    ["scan", "--repo", self.repo, "--base", start, "--head", end, "--packs", ",".join(INDEX)]))
+        self.assertEqual(calls, [script])
+        self.assertEqual(guard_scan.installed_files(self.repo, script, [{"checks": ["text/invisible-character"]}],
+                                                    [guard_scan.ChangedFile("ci.sh", None, "npx x\n", "added")]), [])
+
+    def test_a_file_over_the_cap_or_past_the_total_is_left_out(self):
+        from guard_checks.gitchange import head_files
+        head = self.commit({"package-lock.json": self.LOCK, "web/package.json": '{"a": "1"}\n', "a.py": "x\n"})
+        names = {"package-lock.json", "package.json"}
+        self.assertEqual(sorted(path for path, _ in head_files(self.repo, head, names, 1000, 1000)[0]),
+                         ["package-lock.json", "web/package.json"])
+        self.assertEqual([path for path, _ in head_files(self.repo, head, names, 20, 1000)[0]], ["web/package.json"])
+        self.assertEqual(head_files(self.repo, head, names, 20, 1000)[1], [("package-lock.json", "too-large")])
+        self.assertEqual(len(head_files(self.repo, head, names, 1000, len(self.LOCK))[0]), 1)
+        self.assertEqual(head_files(self.repo, head, names, 1000, len(self.LOCK))[1],
+                         [("web/package.json", "past-the-total")])
+
+    def test_a_head_read_that_fails_costs_only_the_lockfile_pass_and_says_so(self):
+        base = self.commit({"sub/deep/a.txt": "x\n", "package-lock.json": self.LOCK})
+        head = self.commit({"ci.sh": "npx eslint .\n", "a.py": f'aws = "{AWS}"\n'})
+        tree = self.git("rev-parse", f"{head}:sub/deep")
+        os.remove(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))  # an unchanged subtree is lost
+        code, out, err = self.scan(base, head, "--no-header")
+        self.assertEqual(code, 0, err)
+        self.assertIn("[secrets/credential-pattern] a.py:1", out)
+        self.assertIn("[supply-chain/unpinned-run-once] ci.sh:1: npx runs eslint with no version", out)
+        self.assertEqual([line for line in err.splitlines() if line.startswith("note:")][0][:80],
+                         "note: [supply-chain/unpinned-run-once] lockfiles at head not read (git ls-tree: ")
+
+    def test_a_head_file_not_read_is_named_on_stderr(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"ci.sh": "npx eslint .\n"})
+        with unittest.mock.patch.object(guard_scan, "head_files", lambda *a: ([], [("package-lock.json", "too-large")])), \
+                unittest.mock.patch("sys.stdout", new_callable=__import__("io").StringIO), \
+                unittest.mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+            code = guard_scan.command_scan(guard_scan.build_parser().parse_args(
+                ["scan", "--repo", self.repo, "--base", base, "--head", head, "--packs", ",".join(INDEX)]))
+        self.assertEqual(code, 0)
+        self.assertIn("note: [supply-chain/unpinned-run-once] package-lock.json at head not read (too-large)",
+                      err.getvalue())
