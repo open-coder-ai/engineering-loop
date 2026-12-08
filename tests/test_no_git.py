@@ -1,4 +1,5 @@
 """A script that needs git, run where no git binary is on PATH, ends with one line naming git and exit 2, no traceback."""
+import json
 import os
 import shutil
 import tempfile
@@ -53,6 +54,18 @@ class NoGitOnPath(unittest.TestCase):
                 lines = [line for line in err.splitlines() if line.strip()]
                 self.assertEqual(len(lines), 1, err)
                 self.assertIn(NO_GIT, lines[0])
+
+    def test_the_gate_hook_in_a_plain_folder_answers_as_it_did_with_git_gone(self):
+        """A missing git must not turn the hook's answer into exit 2: Bash is allowed, an Edit is denied in JSON."""
+        for tool, given in (("Bash", {"command": "ls"}),
+                            ("Edit", {"file_path": os.path.join(self.proj, "app.py"), "old_string": "x", "new_string": "y"})):
+            with self.subTest(tool=tool):
+                event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given,
+                                    "cwd": self.proj, "session_id": "s"})
+                code, out, err = run_script("loop_gate.py", "hook", cwd=self.proj, env={"PATH": self.bin}, stdin=event)
+                self.assertEqual(code, 0, (out, err))
+                self.assertNotIn("Traceback", err)
+                self.assertEqual("deny" in out, tool == "Edit", out)
 
 
 if __name__ == "__main__":

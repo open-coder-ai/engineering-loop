@@ -2581,6 +2581,7 @@
   "test_models.Models.test_every_agent_file_says_model_inherit": 0.0,
   "test_models.Models.test_the_groups_cover_exactly_the_agents_in_the_manifest": 0.0,
   "test_no_git.NoGitOnPath.test_each_script_refuses_with_one_line_and_exit_2": 0.4,
+  "test_no_git.NoGitOnPath.test_the_gate_hook_in_a_plain_folder_answers_as_it_did_with_git_gone": 0.5,
   "test_no_git.NoGitOnPath.test_the_path_really_has_no_git": 0.0,
   "test_person_step.Accept.test_accept_without_a_grant_names_the_prompt": 0.0,
   "test_person_step.Approve.test_a_grant_lets_approve_run_in_an_agents_shell_and_without_one_it_refuses": 0.2,
