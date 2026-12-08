@@ -101,7 +101,7 @@ SPLIT = ('T="core.bare true"; git config --file {F} $T', 'T="core.bare true"; gi
          'F2="{F} core.bare"; git config -f $F2 true', 'F2="{F} core.bare"; git config -f$F2 true',
          'K="core.bare"; V="true"; git config --file {F} $K $V', 'git config --file {F} --type $T true',
          'git config --file $F2 user.name x', 'git config --file=$F2 user.name x', 'git config -f $F2 user.name x',
-         'T=core.bare\ true; git config --file {F} $T', 'export T="core.bare true"; git config --file {F} $T',
+         r'T=core.bare\ true; git config --file {F} $T', 'export T="core.bare true"; git config --file {F} $T',
          'T="core.bare true"; git config --file {F} ${T}', 'T="core.bare true"; git config --file {F} ${T:-x}',
          'git config --file {F} $K.bare true')
 # Quoted expansions do not split, and an expansion after the key is free.
@@ -141,6 +141,31 @@ SUBCOMMAND_UNKNOWN = ('git $(echo config) --file {F} core.bare true', 'git c$X -
                       'git ${S} --file {F} $(printf core).bare true', 'git $(echo config) -f {F} $\'\\x63ore.bare\' true')
 SUBCOMMAND_BARE_FREE = ("git $X", "git ${X} status", "git $(echo status)", "git {commit,status} -m x", "git $X log --oneline",
                         "git $(echo log) -n 3 HEAD", 'git ${X} -c user.name="A B" status')
+# Round 9 (review-273r8): class (a) IFS in any spelling and an eval, (b) a subcommand built from a variable the line assigns,
+# (c) the new classes: --edit and include.path with a file, xargs placeholders and a bare git.
+IFS_HIDDEN = (r'export I\FS=:; T=core.bare:true; git config --file {F} $T', 'declare IF""S=:; T=core.bare:true; git config --file {F} $T',
+              'typeset "I"FS=:; T=core.bare:true; git config --file {F} $T', "export I$'F'S=:; T=core.bare:true; git config --file {F} $T",
+              'readonly "I"F"S"=:; T=core.bare:true; git config --file {F} $T', "local 'IF'S=:; T=core.bare:true; git config --file {F} $T",
+              "T=core.bare:true; IFS=:; eval 'git config --file {F} $T'", 'T=core.bare:true; IFS=:; eval "git config --file {F} \\$T"',
+              "T=core.bare:true; eval 'git config --file {F} $T'", 'IFS=: eval "git config --file {F} $T"')
+OPERATORS = tuple(f'X="config --file {{F}} core.bare true"; git {form}' for form in (
+    "${X:-}", "${X-}", "${X#}", "${X:0}", "${X//z}", "${X%z}", "${X@E}", "${X:+$X}", "${!Y}", "command git ${X:-}".replace("command git ", ""),
+    "$Z$X", "${X:-}")) + (
+    'X="config --file {F} core.bare true"; Y=; git ${Y:-$X}', 'X=(config --file {F} core.bare true); git ${X[@]}',
+    'X=(config --file {F} core.bare true); git "${X[@]}"', 'set -- config --file {F} core.bare true; git "$@"',
+    'set -- config --file {F} core.bare true; git $@', 'set -- config --file {F} core.bare true; git $*',
+    'X="config --file {F} core.bare true"; command git ${X:-}', 'X="config --file {F} core.bare true"; env git ${X:-}')
+GLOBS = ("git c?nfig --file {F} core.bare true", "git c*g --file {F} core.bare true", "git [c]onfig --file {F} core.bare true",
+         "git co* --file {F} core.bare true", "git conf?g --file {F} core.bare true", "git c[o]nfig --file {F} core.bare true")
+NEW_CLASSES = ('export EDITOR="printf \'[core]\\n\\tbare = true\\n\' >>"; git config --file {F} --edit',
+               "git config --file {F} --edit", "git config -f {F} -e", "git config --file={F} --edit",
+               "printf '[core]\\n\\tbare = true\\n' > {F}.inc; git config --file {F} include.path {F}.inc",
+               "git config --file {F} --add include.path {F}.inc", "git config -f {F} includeIf.gitdir:/a/.path {F}.inc",
+               "git config --file {F} --replace-all include.path {F}.inc",
+               "echo config | xargs -I@ git @ --file {F} core.bare true", "echo config | xargs -I X git X --file {F} core.bare true",
+               "echo config | xargs -I{} git {} --file {F} core.bare true", "echo config | xargs -i git {} --file {F} core.bare true",
+               "echo config | xargs --replace=Q git Q --file {F} core.bare true",
+               "echo 'config --file {F} core.bare true' | xargs git", "echo status | xargs -n1 git", "printf x | xargs git")
 IFS_FREE = ('IFS=:; git config user.name "$N"', 'IFS=:; git status $X', 'IFS=:; git config --get user.name',
             'IFS=:; git config --list $X', 'IFS=:; git config --get-regexp "core.*" $X', 'git status', 'git st$X --short',
             'X=status; git $X', 'X="log --oneline"; git $X', 'git --no-pager log')
@@ -332,7 +357,7 @@ class CoreBare(RepoCase):
                     f"git config --file {T}/o user.name x", f"git config --file {T}/o --unset user.name",
                     f"git config --file {T}/o --rename-section a b", f"git config --file {T}/o --remove-section a",
                     f"git config -f {T}/o alias.st status", f"git config --file={T}/o --list",
-                    f"git config --file /dev/stdin --list < /dev/null", f"git config --file {T}/o core.barefoot x",
+                    "git config --file /dev/stdin --list < /dev/null", f"git config --file {T}/o core.barefoot x",
                     f"git config --file {T}/o --get-regexp 'core.*'")
         for command in commands:
             for cwd in (self.repo, self.deep, *OUTSIDE):
@@ -501,6 +526,36 @@ class CoreBare(RepoCase):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertNotIn("could not be read", self.ask(command, cwd) or "", command)
 
+    def test_round_9_a_hidden_ifs_or_an_eval_makes_every_unquoted_expansion_a_run_time_part(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in IFS_HIDDEN:
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_9_a_subcommand_built_from_a_variable_the_line_assigns_is_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in (*OPERATORS, *GLOBS):
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_9_the_new_classes_are_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in NEW_CLASSES:
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_9_what_stays_free(self):
+        for command in ("git $SUB", "git ${X} status", "git {commit,status} -m x", "git st*", "git status", "git log --oneline",
+                        "git config --list", "git config user.name x", "echo a | xargs -n1 git status", "echo a | xargs git log",
+                        "ls | xargs -I{} echo {}", "IFS=: read a b <<< x; git status", 'eval "ls"', "git log --grep=eval",
+                        "git commit -m 'I FS'", "git config --file /tmp/o.cfg user.name x", "git config --file /tmp/o.cfg --list"):
+            with self.subTest(command=command):
+                self.assertNotIn("could not be read", self.ask(command, "/") or "", command)
+                self.assertNotIn("xargs with its subcommand", self.ask(command, "/") or "", command)
+
     def real_core_bare(self, command, config, cwd=None):
         """Run a command in bash against the repo, as the person's shell would, and return core.bare read back; the
         repo is put back after."""
@@ -508,7 +563,10 @@ class CoreBare(RepoCase):
         env.pop("GIT_CONFIG_PARAMETERS", None)
         subprocess.run(["bash", "-c", command.replace("{F}", config)], cwd=cwd or self.repo, env=env,
                        capture_output=True, timeout=60, check=False)
-        got = subprocess.run(["git", "config", "--file", config, "--get", "core.bare"], capture_output=True, text=True)
+        got = subprocess.run(["git", "--git-dir", os.path.dirname(config), "config", "--get", "core.bare"],
+                             capture_output=True, text=True, check=False)  # includes are followed, as in the repo
+        for step in (("--unset-all", "include.path"), ("--unset-all", "core.bare")):
+            subprocess.run(["git", "config", "--file", config, *step], check=False, capture_output=True)
         subprocess.run(["git", "config", "--file", config, "core.bare", "false"], check=False, capture_output=True)
         return got.stdout.strip()
 
@@ -518,7 +576,9 @@ class CoreBare(RepoCase):
         shown to see a change: a plain `git config core.bare true`, run without the gate, reads back true."""
         config = os.path.join(self.repo, ".git", "config")
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        open(os.path.join(self.repo, "config"), "w", encoding="utf-8").close()  # a file the glob c?nfig can match
+        self.assertEqual(self.real_core_bare("git c?nfig core.bare true", config, self.repo), "true")  # the harness sees a glob
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:

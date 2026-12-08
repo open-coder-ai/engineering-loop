@@ -93,6 +93,7 @@ COMMAND_ENV = "<command-env>"  # a variable that names a command git or a progra
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 STDIN_CONFIG = "<stdin-config>"
+STDIN_GIT = "<stdin-git>"
 POSITIONAL = "<positional>"
 CARRIED = "<carried>"  # a program xargs or parallel runs on words from its input
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
@@ -219,6 +220,12 @@ CONFIG_IFS_REFUSAL = ("git config could not be read: the command line changes IF
 SUBCOMMAND_REFUSAL = ("git {word} could not be read: its subcommand is built at run time and IFS is changed, or its "
                       "words name core.bare, so it may be a config write the gate guards. Write the subcommand out.")
 IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
+EVAL_WORD = re.compile(r"(?<![A-Za-z0-9_])eval(?![A-Za-z0-9_])")
+STDIN_GIT_REFUSAL = ("git run by xargs with its subcommand taken from stdin or from a -I placeholder, or with none "
+                     "written out, could be git config, which the gate cannot read: write the subcommand out.")
+NOT_RESOLVED_REFUSAL = ("git {word} could not be read: its subcommand is built from a variable this command line "
+                        "assigns (an operator, an array, $@ or a glob the gate does not resolve), so it may be config. "
+                        "Write the subcommand out.")
 STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
                         "read them (core.bare is one a loop repo's agent does not set): write the command out.")
 OUTPUT_WORDS = ("diff", "log", "show")
@@ -1735,6 +1742,8 @@ def programs(command, cwd, variables=None, moves=None):
                     found.append(([STDIN_PUSH], folder, text))
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_config(run):
                     found.append(([STDIN_CONFIG], folder, text))
+                if run and program_name(tokens[0]) == "xargs" and xargs_git_unreadable(tokens[1:], run):
+                    found.append(([STDIN_GIT], folder, text))
                 if run and program_name(tokens[0]) == "xargs" and gate_unread.runs_shell(run, program_name):
                     found.append(([XARGS_SHELL], folder, text))
                 if run:
@@ -2229,7 +2238,7 @@ SUBSTITUTED = re.compile(r"\$(?!\w|\{)|`")  # what is left of a $(...) or a back
 def unquoted_expansions(text):
     """Return the names of the variables a command's text expands outside quotes, and "(" for an unquoted $(...) or
     backtick: the words bash splits at blanks. A $'...' word is quoted (its escapes are not expansions)."""
-    found, at, quote = set(), 0, ""
+    found, at, quote, ansi = set(), 0, "", False
     while at < len(text):
         char = text[at]
         if quote == "'":
@@ -2297,6 +2306,12 @@ def standalone(token, text):
     return re.search(rf"(?:^|(?<=[\s;|&(])){re.escape(token)}(?=$|[\s;|&)])", text) is not None
 
 
+def resolved_word(token, text):
+    """Say whether a word is in no way written in a command's text (not as a word, not in quotes, no $ left in it): it
+    is what an assignment or an eval's text resolved it to."""
+    return "$" not in token and not standalone(token, text) and not re.search(rf"([\"']){re.escape(token)}\1", text)
+
+
 def plain_config_read(args, text=None):
     """Say whether a git config command only reads: --get*, --list, or one literal key with no value. With the text,
     every word must be written out in it (a word that came out of an expansion may be several)."""
@@ -2350,6 +2365,8 @@ def bare_write(args, expanded=frozenset()):
     if not gate_config.writes(parsed):
         return False, filed
     names = [name.strip() for name in parsed.names]
+    if filed and (parsed.action == "edit" or names and INCLUDE_KEY.match(names[0])):
+        return True, filed  # --edit with a file opens an editor of the agent's choosing; an include may name core.bare
     if parsed.action == "rename-section":
         keys, whole = names[:2], "core"
     elif parsed.action == "remove-section" and filed:
@@ -2357,6 +2374,67 @@ def bare_write(args, expanded=frozenset()):
     else:
         keys, whole = names[:1], "core.bare"
     return any(could_name(name, whole, expanded) for name in keys), filed
+
+
+def plain_text(source):
+    """Return a command text as bash reads its words: quotes, backslashes and the $ of $'...' dropped, so that a
+    backslash-split, quote-split or ANSI-C-split spelling of IFS all read IFS."""
+    return re.sub(r"\$(?=['\"])|[\\'\"]", "", source)
+
+
+def ifs_touched(source):
+    """Say whether a command line may change IFS, in any spelling, or runs an eval beside a git config (whose
+    expansions are then read at run time): every unquoted expansion in it is a run-time part."""
+    text = plain_text(source)
+    return bool(IFS_WORD.search(text)) or bool(EVAL_WORD.search(text) and re.search(r"config", text))
+
+
+def assigned_names(source):
+    """Return the variable names a command line assigns (NAME=, NAME+=, an array, a declaration, a for or read), and
+    the marks @ and * when it sets the positional words (set -- ...)."""
+    text = plain_text(source)
+    names = set(re.findall(r"(?<![\w$])([A-Za-z_]\w*)\+?=", text))
+    names |= set(re.findall(r"\b(?:declare|local|export|readonly|typeset|for|read)\s+(?:-\w+\s+)*([A-Za-z_]\w*)", text))
+    return names | ({"@", "*"} if re.search(r"(?<![\w-])set\s+(?:--|[^;|&\n]+)|(?<![\w-])shift\b", text) else set())
+
+
+def not_resolved(word, source):
+    """Say whether a subcommand word names a variable the line assigns without being the plain $NAME the gate has
+    resolved: an operator (${X:-}, ${X//z}, ${X@E}), an array, $@ or $*, a $! or a glob that can match config."""
+    names = assigned_names(source)
+    if re.search(r"\$\{!", word):
+        return bool(names)
+    if re.search(r"\$\{?[@*]|\[[@*]\]", word):
+        return bool(names & {"@", "*"}) or bool(re.search(r"=\(|declare\s+-[aA]", plain_text(source)))
+    if any(name in names for name in EXPANDED.findall(word)):
+        return True
+    return bool(re.search(r"[?*\[]", word)) and fnmatch.fnmatchcase("config", word)
+
+
+def placeholders(options):
+    """Return what xargs replaces in its command: -I X, -IX, -i (the {} default), -iX, --replace[=X]."""
+    found, at = set(), 0
+    while at < len(options):
+        token = options[at]
+        if token == "-I" and at + 1 < len(options):
+            found.add(options[at + 1])
+            at += 1
+        elif token.startswith("-I") and len(token) > 2:
+            found.add(token[2:])
+        elif token == "-i" or token == "--replace":
+            found.add("{}")
+        elif token.startswith(("-i", "--replace=")) and len(token) > 2:
+            found.add(token.partition("=")[2] if token.startswith("--") else token[2:])
+        at += 1
+    return found
+
+
+def xargs_git_unreadable(options, run):
+    """Say whether a git that xargs runs has no subcommand written out, or takes it from a -I placeholder."""
+    if program_name(run[0]) != "git":
+        return False
+    word = subcommand(run[1:], GIT_VALUE_FLAGS)[1]
+    return word is None or word in placeholders(options)
 
 
 def shell_words(source, at):
@@ -3268,6 +3346,8 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
+            elif tokens[0] == STDIN_GIT:
+                found += [STDIN_GIT_REFUSAL]
             elif tokens[0] == STDIN_CONFIG:
                 found += [STDIN_CONFIG_REFUSAL]
             elif tokens[0] == XARGS_SHELL:
@@ -3623,25 +3703,30 @@ class Judge:
                  and (token == word or re.match(r"--?[a-z][\w-]*\s", token) and not token.startswith(("-c", "-C")))
                  and not re.search(rf"(?<![=\w])([\"']){re.escape(token)}\1", text)]
         if loose:  # a variable of several words among git's options or in the subcommand place
-            if IFS_WORD.search(self.source or text):
+            if ifs_touched(self.source or text):
                 return [SUBCOMMAND_REFUSAL.format(word=loose[0].split()[0])]
             pieces = [part for token in (*options, word) for part in (token.split() if token in loose else [token])]
             return self.git(pieces + args, folder, text, depth, hops, trail)
-        if expanded and IFS_WORD.search(self.source or text) and not standalone(word, text):
+        if expanded and ifs_touched(self.source or text) and not standalone(word, text):
             return [SUBCOMMAND_REFUSAL.format(word=word)]  # an expansion in the subcommand place, with IFS changed
+        if (EXPANSION.search(word) or BRACES.search(word) or re.search(r"[?*\[]", word)) and not_resolved(
+                word, self.source or text):
+            return [NOT_RESOLVED_REFUSAL.format(word=word)]
         if EXPANSION.search(word) or BRACES.search(word):
-            for rest_words in words_after_a_built_subcommand(self.source or text) if could_name(
+            for rest_words in [*words_after_a_built_subcommand(self.source or text), args] if could_name(
                     word, "config", expanded) else ():  # a subcommand that may be config: judge the words as config's
                 found_bare, filed_bare = bare_write(rest_words, expanded)
                 if config_unread_word(rest_words, expanded, hypothetical=True) or found_bare and (
                         filed_bare or judges_config(target if resolved else folder)) or (
-                        expanded and IFS_WORD.search(self.source or text) and not plain_config_read(rest_words)):
+                        expanded and ifs_touched(self.source or text) and not plain_config_read(rest_words)):
                     return [SUBCOMMAND_REFUSAL.format(word=word)]
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         sent = word if word in ("send-pack", "http-push") else None
         word = "push" if sent else word
         args = resplit(args, text) if word == "config" else args
-        if word == "config" and expanded and IFS_WORD.search(self.source or text) and not plain_config_read(args, text):
+        line = self.source or text
+        if word == "config" and ifs_touched(line) and not plain_config_read(args, line) and (
+                expanded or any(resolved_word(token, line) for token in args)):  # also a word an eval's text resolved
             return [CONFIG_IFS_REFUSAL]
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
