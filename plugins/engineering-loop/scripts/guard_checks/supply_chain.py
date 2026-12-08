@@ -1,5 +1,7 @@
-"""Checks for the supply chain: unpinned actions, install scripts and a lockfile changed without its manifest."""
+"""Supply-chain checks: unpinned actions and run-once packages, install scripts, a lockfile without its manifest."""
+import bisect
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -108,3 +110,427 @@ def lockfile_without_manifest(change):
             found.append(finding("supply-chain/lockfile-without-manifest", file, 0,
                                  f"the lockfile changed and none of {', '.join(manifests)} did", file.path))
     return found
+
+
+def unpinned_run_once(change, installed=()):
+    """Report an added command that runs a package once (npx, uvx, pipx run) with no version or @latest."""
+    rules, found = data("run_once.json"), []
+    texts = [(os.path.basename(file.path), file.new) for file in change if file.new is not None]
+    texts += [(os.path.basename(path), text) for path, text in installed]
+    unpinned, verdicts = re.compile(rules["unpinned_version"], re.IGNORECASE), {}
+    for file in change:
+        if file.new is None:
+            continue
+        rows = {}
+        for number, words in commands(file.path, split_lines(file.new), rules):
+            for runner, args in calls(words, rules):
+                for spec in packages(runner, args):
+                    if (runner["command"], spec) not in verdicts:
+                        verdicts[runner["command"], spec] = reason(runner, spec, texts, unpinned, rules)
+                why = [verdicts[runner["command"], spec] for spec in packages(runner, args)
+                       if verdicts[runner["command"], spec]]
+                if why:
+                    rows.setdefault(number, []).extend(why)
+        lines = file.new and split_lines(file.new).split("\n")
+        found += [finding("supply-chain/unpinned-run-once", file, number, "; ".join(why), lines[number - 1],
+                          rules["level"]) for number, why in sorted(rows.items())]
+    return found
+
+
+def kind_of(path, rules):
+    """Return which reader a path gets (yaml, shell, make, docker, json), or None when the check skips it."""
+    for kind in ("yaml", "shell", "make", "docker", "json"):
+        if any(fnmatch.fnmatchcase(path, glob) for glob in rules[f"{kind}_paths"]):
+            return kind
+    return None
+
+
+def commands(path, text, rules):
+    """Yield (line number, words) of each command in a file's text, as its reader finds it."""
+    kind = kind_of(path, rules)
+    if kind == "json":
+        yield from json_commands(text, rules)
+    elif kind:
+        lines = {"yaml": yaml_lines, "shell": shell_lines, "make": make_lines, "docker": docker_lines}[kind]
+        yield from shell_commands(lines(text.split("\n"), rules), rules)
+
+
+def shell_lines(lines, rules):
+    """Yield (number, text) of every line of a shell script."""
+    yield from enumerate(lines, 1)
+
+
+def make_lines(lines, rules):
+    """Yield (number, text) of each recipe of a Makefile or justfile (an indented line, or after `target: ;`)."""
+    for number, line in enumerate(lines, 1):
+        if line[:1] in ("\t", " ") and line.strip():
+            yield number, line.strip().lstrip(rules["make_recipe_marks"])
+            if not line.rstrip().endswith("\\"):
+                yield number, None  # each recipe line is its own shell
+        elif ";" in line and ":" in line.partition(";")[0] and "=" not in line.partition(";")[0].replace("==", ""):
+            yield number, line.partition(";")[2].strip().lstrip(rules["make_recipe_marks"])
+            yield number, None
+
+
+def docker_lines(lines, rules):
+    """Yield (number, text) of each RUN, CMD or ENTRYPOINT instruction: its text, continued lines and heredoc body."""
+    going, ending = False, None
+    for number, line in enumerate(lines, 1):
+        if ending is not None:
+            yield number, line
+            if line.strip() == ending:
+                ending = None
+                yield number, None
+            continue
+        if going:
+            yield number, line
+        else:
+            words = line.split()
+            if not words or words[0].upper() not in rules["docker_instructions"]:
+                continue
+            first = next((at for at, word in enumerate(words[1:], 1) if not word.startswith("--")), len(words))
+            line = exec_form(" ".join(words[first:]))  # RUN --mount=... and the other flags are passed over
+            yield number, line
+        ending = heredoc_word(line, line.find("<<"), rules)
+        going = line.rstrip().endswith("\\")
+        if not going and ending is None:
+            yield number, None
+
+
+def heredoc_word(text, index, rules):
+    """Return the end word of a heredoc that starts at index (<<WORD, <<-WORD, << 'WORD'), else None."""
+    if index < 0 or not text.startswith("<<", index) or text.startswith("<<<", index):
+        return None
+    rest = text[index + 2:index + 202].lstrip("-").split()
+    word = rest[0].strip("'\"\\") if rest else ""
+    return word if re.match(rules["heredoc_word"], word) else None
+
+
+def exec_form(text):
+    """Return a Dockerfile exec-form JSON list as shell words joined by spaces, else the text."""
+    if text.lstrip().startswith("["):
+        try:
+            items = json.loads(text)
+        except ValueError:
+            return text
+        if isinstance(items, list) and all(isinstance(item, str) for item in items):
+            return " ".join("'" + item.replace("'", "") + "'" for item in items)
+    return text
+
+
+def yaml_lines(lines, rules):
+    """Yield (number, text) of the command text under a run: or script: key: an inline value, a block or a list."""
+    depth, listed = None, False
+    for number, line in enumerate(lines, 1):
+        stripped = line.lstrip(" ")
+        indent = len(line) - len(stripped)
+        item = stripped[:1] == "-" and stripped[1:2] in (" ", "\t")
+        body = stripped[1:].lstrip(" \t") if item else stripped
+        if depth is not None and (not stripped.strip() or indent > depth or listed and indent == depth and item):
+            yield number, unquote(body.strip()) if listed and item else line
+            if listed and item:
+                yield number, None  # each list item is its own command text
+            continue
+        if depth is not None:
+            depth = None
+            yield number, None
+        key, colon, value = body.partition(":")
+        if not colon or key.strip("\"'") not in rules["yaml_command_keys"] or value[:1] not in ("", " ", "\t"):
+            continue
+        value = value.strip()
+        if not value or value[0] in "|>":
+            depth, listed = indent + len(stripped) - len(body), not value
+        elif not value.startswith(rules["comment"]):
+            yield number, unquote(value)
+            yield number, None
+    yield len(lines), None
+
+
+def unquote(value):
+    """Return a YAML scalar's text: a whole double-quoted one decoded, a whole single-quoted one unescaped."""
+    if len(value) > 1 and value[0] == value[-1] == '"':
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    if len(value) > 1 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    return value
+
+
+class Pairs(list):
+    """A JSON object kept as its (key, value) pairs, so a repeated key is not lost."""
+
+
+def json_commands(text, rules):
+    """Yield (line number, words) of each command in the json_command_keys values of a package.json."""
+    try:
+        top = json.loads(text.lstrip("﻿"), object_pairs_hook=Pairs)
+    except ValueError:
+        return
+    if not isinstance(top, Pairs):
+        return
+    place(top, iter(key_offsets(text)))
+    breaks = [at for at, char in enumerate(text) if char == "\n"]
+    for (name, table), _ in zip(top, top.offsets):
+        if name not in rules["json_command_keys"] or not isinstance(table, Pairs):
+            continue
+        for (_, command), spot in zip(table, table.offsets):
+            number = bisect.bisect_left(breaks, spot) + 1 if spot is not None else 1
+            for each in command if isinstance(command, list) else [command]:
+                if isinstance(each, str):
+                    for _, words in shell_commands([(number, each)], rules):
+                        yield number, words
+
+
+def key_offsets(text):
+    """Yield the offset of every object key of a JSON text, in file order (one pass)."""
+    string, index = re.compile(r'"(?:[^"\\]|\\.)*"'), text.find('"')
+    while index >= 0:
+        found = string.match(text, index)
+        if not found:
+            return
+        after = found.end()
+        while after < len(text) and text[after] in " \t\r\n":
+            after += 1
+        if text[after:after + 1] == ":":
+            yield index
+        index = text.find('"', found.end())
+
+
+def place(node, offsets):
+    """Give every object its keys' offsets (.offsets), walking in file order: a key, then its value."""
+    if isinstance(node, Pairs):
+        node.offsets = []
+        for _, value in node:
+            node.offsets.append(next(offsets, None))
+            place(value, offsets)
+    elif isinstance(node, list):
+        for value in node:
+            place(value, offsets)
+
+
+def shell_commands(lines, rules):
+    """Yield (line number, words) of each command in numbered lines; a line of None ends a command text."""
+    pending, start, ending, held = "", 0, None, []
+    for number, line in [*lines, (0, None)]:
+        if ending is not None and line is not None and line.strip() != ending:
+            held.append((number, line))
+            continue
+        if line is None and ending is not None:
+            yield from shell_commands(held, rules)  # a heredoc with no end word: its lines were commands after all
+        if line is None or ending is not None:
+            text, ending, held = pending, None, []
+            pending = ""
+            if line is not None or not text:
+                continue  # the end word of a heredoc, or nothing pending
+        else:
+            if not pending:
+                start = number
+            if line.rstrip().endswith("\\") and (len(line.rstrip()) - len(line.rstrip().rstrip("\\"))) % 2:
+                pending += line.rstrip()[:-1] + "\n"
+                continue
+            text, pending = pending + line, ""
+        found, ending = split_commands(text, rules)
+        breaks = [at for at, char in enumerate(text) if char == "\n"] if "\n" in text else []
+        for offset, words in found:
+            yield start + bisect.bisect_left(breaks, offset), words
+        ending = None if line is None else ending
+
+
+def split_commands(text, rules):
+    """Return ([(offset, words)], heredoc end word or None): the commands of a text, split once, left to right."""
+    ops = sorted(rules["operators"], key=len, reverse=True)
+    starts = {op[0] for op in ops}
+    found, words, word, quote, frames, started, at, ending, index = [], [], [], None, [], False, 0, None, 0
+
+    def close():
+        nonlocal word, started
+        if started or word:
+            words.append("".join(word))
+        word, started = [], False
+
+    def cut(position):
+        nonlocal words, at
+        close()
+        if words:
+            found.append((at, words))
+        words, at = [], position
+
+    def begin():
+        nonlocal at
+        if not (words or word or started):
+            at = index  # a command's line is the line of its first word
+
+    while index < len(text):
+        char = text[index]
+        closes = frames and quote is None and (char == ")" and frames[-1][0] == "$(" or char == "`" == frames[-1][0])
+        if quote == "'":
+            end = text.find("'", index)
+            end = len(text) if end < 0 else end
+            word.append(text[index:end])  # a single-quoted run has no substitution: take it whole
+            index, quote = end + 1, None
+            continue
+        elif quote is None and (text.startswith("$((", index) or text.startswith("((", index) and not (words or word)):
+            end = text.find("))", index)
+            end = len(text) if end < 0 else end + 2
+            begin()
+            word.append("$((...))")  # arithmetic: its << and >> are shifts, not redirections
+            started, index = True, end
+            continue
+        elif closes:
+            cut(index)
+            _, quote, word, started, words, at = frames.pop()
+            word.append("$(...)")  # the value of a substitution is not known
+            started = True
+        elif char == "`" or char == "$" and text[index + 1:index + 2] == "(":
+            frames.append(("`" if char == "`" else "$(", quote, word, started, words, at))
+            words, word, started, quote = [], [], False, None
+            index += 1 if char == "`" else 2
+            at = index
+            continue
+        elif quote == '"':
+            quote = None if char == '"' else quote
+            word.append("" if char == '"' else char)
+        elif char in "'\"":
+            begin()
+            quote, started = char, True
+        elif char == rules["comment"] and not (started or word):
+            end = text.find("\n", index)
+            index = len(text) if end < 0 else end
+            continue
+        elif text.startswith("<<<", index):
+            cut(index + 3)  # a here-string: one word of input, not a heredoc
+            index += 3
+            continue
+        elif char == "<" and heredoc_word(text, index, rules) is not None:
+            end_word = heredoc_word(text, index, rules)
+            close()
+            first = words[0].rpartition("/")[2] if words else ""
+            ending = None if not first or first in rules["shell_words"] else end_word  # a shell's body is commands
+            index = text.find(end_word, index) + len(end_word)
+            index += 1 if text[index:index + 1] in "'\"" else 0
+            continue
+        else:
+            op = char in starts and next((op for op in ops if text.startswith(op, index)), None)
+            if op:
+                cut(index + len(op))
+                index += len(op)
+                continue
+            if char.isspace():
+                close()
+            else:
+                begin()
+                word.append(char)
+        index += 1
+    cut(len(text))
+    return found, ending
+
+
+def calls(words, rules, depth=0):
+    """Yield (runner, words after it) when a command's words, past assignments and prefix words, start a runner."""
+    assignment, prefixes, index = re.compile(rules["assignment"]), rules["prefix_words"], 0
+    while index < len(words):
+        word = words[index]
+        if assignment.match(word):
+            index += 1
+        elif word in prefixes:
+            index += 1
+            while index < len(words) and words[index].startswith("-"):
+                index += 1
+            index += prefixes[word]
+        else:
+            break
+    here = words[index:]
+    if here and here[0].startswith("$(...)") and len(here[0]) > 6:
+        here = [here[0][6:], *here[1:]]  # make's $(Q)npx: a variable that expands to nothing or @
+    for runner in rules["runners"]:
+        parts = runner["command"].split()
+        if here[:1] and here[0].rpartition("/")[2] == parts[0] and here[1:len(parts)] == parts[1:]:
+            yield runner, here[len(parts):]
+            return
+    if not here or depth >= 3:
+        return
+    name = here[0].rpartition("/")[2]
+    if name in rules["shell_words"]:
+        script = next((here[at + 1] for at in range(1, len(here) - 1)
+                       if here[at].startswith("-") and not here[at].startswith("--") and "c" in here[at]), None)
+        for _, inner in split_commands(script, rules)[0] if script else ():
+            yield from calls(inner, rules, depth + 1)
+        return
+    wrapper = next((len(each.split()) for each in rules["wrappers"] if here[:len(each.split())] == each.split()), 0)
+    for at in range(wrapper, len(here) if wrapper else 0):
+        if any(here[at].rpartition("/")[2] == runner["command"].split()[0] for runner in rules["runners"]):
+            yield from calls(here[at:], rules, depth + 1)
+            return
+        if " " in here[at]:
+            for _, inner in split_commands(here[at], rules)[0]:
+                yield from calls(inner, rules, depth + 1)
+
+
+def packages(runner, tokens):
+    """Return the package specs a runner's call names, or [] when it runs only what is installed."""
+    specs, extra, index = [], [], 0
+    while index < len(tokens):
+        token = tokens[index]
+        name, equals, value = token.partition("=")
+        if token == "--":
+            specs = specs or tokens[index + 1:index + 2]
+            break
+        if not token.startswith("-") or token == "-":
+            specs = specs or [token]
+            break
+        if name in runner["local_options"]:
+            return []
+        if name in runner["package_options"] + runner["extra_options"] + runner["value_options"] and not equals:
+            index += 1
+            value = tokens[index] if index < len(tokens) else ""
+        if name in runner["package_options"]:
+            specs.append(value)
+        elif name in runner["extra_options"]:
+            extra.append(value)
+        index += 1
+    return specs + extra
+
+
+def split_spec(spec, ecosystem, rules):
+    """Return (name, version) of a package spec; the version is '' when the spec names none."""
+    if ecosystem == "npm":
+        at = spec.find("@", 1)
+        return (spec, "") if at < 0 else (spec[:at], spec[at + 1:])
+    found = re.search(rules["versions"][ecosystem]["separator"], spec)
+    return (spec, "") if not found else (spec[:found.start()], spec[found.start():].lstrip("=<>~!@ "))
+
+
+def installed(name, files, rules):
+    """Say whether a lockfile or manifest holds the package name, or a package its bin name maps to."""
+    names, keys = {name, *rules["bins"].get(name, [])}, tuple(rules["manifest_keys"])
+    return any(names & names_in(base, text, tuple(rules["installed_names"].get(base, ())), keys)
+               for base, text in files)
+
+
+@functools.lru_cache(maxsize=64)
+def names_in(base, text, patterns, keys):
+    """Return the package names a lockfile (by its patterns) or a package.json (by its manifest keys) holds."""
+    if patterns:
+        return frozenset(found for pattern in patterns for found in re.findall(pattern, text))
+    try:
+        manifest = json.loads(text.lstrip("\ufeff"))
+    except ValueError:
+        return frozenset()
+    if not isinstance(manifest, dict):
+        return frozenset()
+    return frozenset(name for key in keys if isinstance(manifest.get(key), dict) for name in manifest[key])
+
+
+def reason(runner, spec, texts, unpinned, rules):
+    """Return why a spec is unpinned, or '' when it is pinned, installed or not a registry name this check reads."""
+    if not spec or any(mark in spec for mark in rules["unread_marks"]):
+        return ""
+    ecosystem = runner["ecosystem"]
+    name, version = split_spec(spec, ecosystem, rules)
+    if not re.match(rules["versions"][ecosystem]["name"], name, re.IGNORECASE) or not unpinned.match(version):
+        return ""
+    if not version and installed(name, [(base, text) for base, text in texts if base in runner["installed_by"]], rules):
+        return ""
+    return f"{runner['command']} runs {name} " + ("with @latest" if version else "with no version")

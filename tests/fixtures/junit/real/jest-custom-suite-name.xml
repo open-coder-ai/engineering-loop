@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="my project" tests="1" failures="0" errors="0" time="0.204">
+  <testsuite name="undefined" errors="0" failures="0" skipped="0" timestamp="2026-12-08T03:34:21" time="0.122" tests="1">
+    <testcase classname=" alpha" name=" alpha" time="0.002">
+    </testcase>
+    <testcase classname=" later" name=" later" time="0">
+    </testcase>
+  </testsuite>
+</testsuites>

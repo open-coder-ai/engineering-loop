@@ -546,8 +546,7 @@ def write(args):
         print("Record 'start' and 'agent' for every agent of the stage, on the small path too, then write again.")
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(summary(args.spec_dir, events, args.result, args.ci, args.left_open))
+    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
@@ -749,6 +748,14 @@ def begin_locked(args):
             stop(f"begin: {args.findings_file} exists; an earlier round's file is never overwritten "
                  "(name this one -round2, -round3)")
         values["findings_file"] = findings_rel(args.spec_dir, target)
+        for (stage, agent), runs in open_runs(load_or_empty(args.spec_dir)).items():
+            for task, file in runs:
+                if file == values["findings_file"]:
+                    given_as = f"{args.findings_file} (recorded as {file})" if args.findings_file != file else file
+                    cancel = f"collect_run_summary.py record {args.spec_dir} cancelled --stage {stage} --agent {agent}"
+                    stop(f"begin: {given_as} is already named by an open start of {stage} {agent}"
+                         f"{' ' + task if task else ''}; if that agent never returned, run: "
+                         f"{cancel}{' --task ' + task if task else ''}")
     add_event(args.spec_dir, "start", values)
     print(f"begin: {where(args)} recorded; budget ok ({shown})")
     return 0
