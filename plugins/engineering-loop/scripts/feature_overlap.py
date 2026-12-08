@@ -114,18 +114,24 @@ def default_base(repo):
     return f"{REMOTE}/{name}"
 
 
-def fork_base(repo, feature, split, default):
-    """Return the ref a feature was cut from: its split's project branch or the default, whichever is nearer."""
+def fork_bases(repo, feature, split, default):
+    """Return the refs a feature's own changes are measured against: the default and its split's project branch."""
     ref = f"{REMOTE}/loop/{feature}"
-    best, fewest = default, None
-    for candidate in (f"{REMOTE}/project/{split}", default):
-        if candidate != default and git(repo, "rev-parse", "--verify", "-q", "--end-of-options",
-                                        f"{candidate}^{{commit}}")[0]:
-            continue
-        code, out = git(repo, "rev-list", "--count", "--end-of-options", f"{candidate}..{ref}")
-        if code == 0 and out.strip().isdigit() and (fewest is None or int(out) < fewest):
-            best, fewest = candidate, int(out)
-    return best
+    found = [default]
+    project = f"{REMOTE}/project/{split}"
+    exists = git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{project}^{{commit}}")[0] == 0
+    if project != default and exists and git(repo, "merge-base", "--end-of-options", project, ref)[0] == 0:
+        found.append(project)
+    return found
+
+
+def own_files(repo, bases, feature):
+    """Return the files the feature changed against every base: what only one base lacks (a delivery) drops out."""
+    reads = [branch_files(repo, base, feature) for base in bases]
+    if reads[0] is None:
+        return None
+    partial = next((read.partial for read in reads if read.partial), None)
+    return BranchRead(set.intersection(*[set(read) for read in reads]), partial)
 
 
 def origin_url(repo):
@@ -299,6 +305,12 @@ def clean_text(text):
     return "".join("?" if unicodedata.category(char) in escaped else char for char in str(text))
 
 
+def shown(name):
+    """Return a feature or split name as printable text: control characters escaped, long names cut."""
+    text = clean_text(name)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
 def safe_name(path):
     """Return a file name safe to print or write: control/format characters escaped, capped, inline code."""
     clean = clean_text(path)
@@ -344,7 +356,7 @@ def report(paths, repo, base, only_split, fetch_first):
             if git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{REMOTE}/loop/{name}^{{commit}}")[0]:
                 unreadable[name] = {"split": split, "reason": f"no pushed branch loop/{name} on origin"}
                 continue
-            read = branch_files(repo, explicit or fork_base(repo, name, split, default), name)
+            read = own_files(repo, [explicit] if explicit else fork_bases(repo, name, split, default), name)
         except Expired:
             partial.append(f"overlap check cut off at the {REPORT_SECONDS} second report time; the result is partial")
             break
@@ -404,19 +416,20 @@ def report_lines(found, only=None):
     """Return the printed report: each feature with overlaps, each overlap with its files in full."""
     lines = list(found.get(LOCKS_KEY, [])) + list(found.get(PARTIAL_KEY, []))
     unreadable = found.get(UNREADABLE_KEY, {})
-    lines += [f"{name} [{problem['split']}]: unreadable: {problem['reason']}" for name, problem in
-              sorted(unreadable.items()) if not only or name == only]
+    lines += [f"{shown(name)} [{shown(problem['split'])}]: unreadable: {problem['reason']}"
+              for name, problem in sorted(unreadable.items()) if not only or name == only]
     for name in sorted(found):
         if name in SPECIAL_KEYS or (only and name != only):
             continue
         for one in found[name]:
-            lines.append(f"{name} and {one['feature']} [{one['split']}] change the same files"
+            lines.append(f"{shown(name)} and {shown(one['feature'])} [{shown(one['split'])}] change the same files"
                          f"{' (same split)' if one['same_split'] else ' (different splits: a person orders the PRs)'}:")
             lines += [f"  {safe_name(path)}"
                       + (f"  (locked in {', '.join(one['locked'][path])})" if path in one["locked"] else "")
                       for path in one["files"]]
     if lines and not any(" and " in line and "change the same files" in line for line in lines):
-        lines.append("no two readable running features change the same files")
+        lines.append("the pairing was cut, so other overlaps may exist" if found.get(PARTIAL_KEY)
+                     else "no two readable running features change the same files")
     return lines or ["no two running features change the same files"]
 
 
@@ -444,7 +457,7 @@ def record_lines(status):
     return ["", "## Overlaps", "", "Running features that changed the same files (detected from the branch diffs; a "
             "person decides the merge order across splits):", "",
             "| Feature | Overlap |", "| --- | --- |",
-            *[f"| {name} | {clean_text(text).replace('|', '/')} |" for name, text in rows]]
+            *[f"| {shown(name)} | {clean_text(text).replace('|', '/')} |" for name, text in rows]]
 
 
 @contextlib.contextmanager

@@ -688,6 +688,24 @@ class ForkPointTest(OverlapCase):
         found = feature_overlap.compute(self.paths, self.repo)
         self.assertEqual([(one["feature"], one["files"]) for one in found["alpha"]], [("beta", ["x.py"])])
 
+    def test_features_cut_from_a_project_branch_that_then_caught_up_with_main_show_neither_side(self):
+        """D (delivered on project/s1) and M (main moved) are in neither feature's diff, though both merged main."""
+        self.project_branch("s1", {"core/delivered.py": "d\n"})
+        self.split("s1", ["alpha", "beta"])
+        self.branch("alpha", {"a/only_a.py": "a\n"}, base="project/s1")
+        self.branch("beta", {"b/only_b.py": "b\n"}, base="project/s1")
+        write(self.repo, "core/new_on_main.py", "m\n")
+        self.commit("main moves")
+        self.git("push", "-q", "origin", "main")
+        for name in ("alpha", "beta"):
+            self.git("checkout", "-q", "-B", f"loop/{name}", f"origin/loop/{name}")
+            self.git("merge", "-q", "--no-edit", "main")
+            self.git("push", "-q", "origin", f"loop/{name}")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(feature_overlap.compute(self.paths, self.repo), {"alpha": [], "beta": []})
+        self.assertEqual(feature_overlap.own_files(self.repo, feature_overlap.fork_bases(
+            self.repo, "alpha", "s1", "refs/remotes/origin/main"), "alpha"), {"a/only_a.py"})
+
 
 class PlantedProgramTest(OverlapCase):
     """Config that makes git run a program during a fetch or a diff stays silent (alternate refs, a promisor remote)."""
@@ -778,6 +796,30 @@ class UnreadableFeatureTest(OverlapCase):
         found = feature_overlap.compute(self.paths, self.repo)
         self.assertIn("not a feature name", found[feature_overlap.UNREADABLE_KEY]["ab"]["reason"])
         self.assertIn("ab [one]: unreadable", "\n".join(feature_overlap.report_lines(found)))
+
+    def test_names_with_control_characters_cannot_forge_report_lines(self):
+        """A status.json key with ESC, BEL and a newline is escaped in the text report and the record."""
+        evil = "evil\x1b[2J\x07\nalpha and beta [s1] change the same files:\n  `forged`"
+        folder = self.split("s1", ["alpha"])
+        write(folder, "status.json", json.dumps({"items": {"alpha": {"state": "running"}, evil: {"state": "running"}}}))
+        self.branch("alpha", {"x.py": "x\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        text = "\n".join(feature_overlap.report_lines(found))
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("\x07", text)
+        self.assertFalse([line for line in text.splitlines() if line.startswith("alpha and beta")])
+        record = "\n".join(feature_overlap.record_lines({"items": {evil: {"overlaps": ["unreadable: x"]}}}))
+        self.assertNotIn("\x1b", record)
+        self.assertEqual(len(record.splitlines()), 8)
+        code, out, _ = self.main()
+        self.assertNotIn("\x1b", out)
+
+    def test_a_cut_pairing_is_not_reported_as_no_overlap(self):
+        """After a partial note the report never ends by saying no two features overlap."""
+        found = {"alpha": [], feature_overlap.PARTIAL_KEY: ["overlap check cut off at the report time"]}
+        lines = feature_overlap.report_lines(found)
+        self.assertNotIn("no two readable running features change the same files", lines)
+        self.assertIn("the pairing was cut, so other overlaps may exist", lines)
 
 
 class SshOriginTest(OverlapCase):
