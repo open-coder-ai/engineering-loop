@@ -89,6 +89,7 @@
   "test_guard_index_pin": 0.8,
   "test_guard_marker_evasion": 8.6,
   "test_guard_safety": 0.9,
+  "test_guard_sarif": 9.1,
   "test_guard_scan": 4.4,
   "test_guard_secret_shapes": 19.6,
   "test_guard_unscanned": 2.0,
