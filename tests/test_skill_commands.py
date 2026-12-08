@@ -27,6 +27,7 @@ HELPERS = {
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
     "retro_counts.py",  # TEMPORARY until W3-09 wires it into the retro skill
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run
+    "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
