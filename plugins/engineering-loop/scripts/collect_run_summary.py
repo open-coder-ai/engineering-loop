@@ -12,7 +12,7 @@ import unicodedata
 
 import check_sizing
 import loop_paths
-from loop_md import console_replace, read, read_text, section, stdin_text, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read, read_text, section, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -546,24 +546,68 @@ def feature_name(spec_dir):
     return os.path.basename(spec) if inside else None
 
 
-def tool_line(plugin_dir):
-    """Return the Tool line: the plugin.json version and the git commit of the plugin folder, else 'unmeasured'."""
-    version, commit = "unmeasured", "unmeasured"
+LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
+
+
+@contextlib.contextmanager
+def own_repo_only():
+    """Run the body with the caller's git location variables removed, so git finds the folder's own repo."""
+    held = {name: os.environ.pop(name) for name in LOCATION if name in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(held)
+
+
+def tool_version(plugin_dir):
+    """Return the version in the plugin's plugin.json, or 'unmeasured' when it cannot be read or is not a version."""
     manifest = os.path.join(plugin_dir, ".claude-plugin", "plugin.json")
     try:
-        found = json.loads(read_text(manifest)).get("version") if os.path.isfile(manifest) else None
-        if isinstance(found, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", found):
-            version = found
-    except (SystemExit, ValueError, AttributeError):
-        pass
+        if not os.path.isfile(manifest) or os.path.getsize(manifest) > MAX_BYTES:
+            return "unmeasured"
+        found = json.loads(read_text(manifest)).get("version")
+    except (SystemExit, OSError, ValueError, AttributeError, RecursionError):
+        return "unmeasured"
+    if isinstance(found, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", found):
+        return found
+    return "unmeasured"
+
+
+def git_text(plugin_dir, *args):
+    """Return the text of a git read in the plugin folder, or None when git fails or the call stops."""
     try:
-        head = read(plugin_dir, "rev-parse", "HEAD") if os.path.isdir(plugin_dir) else None
+        done = read(plugin_dir, *args)
     except SystemExit:
-        head = None
-    text = head.stdout.decode("ascii", "replace").strip() if head else ""
-    if head and head.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", text):
-        commit = text
-    return f"- Tool: engineering-loop version {version} · commit {commit}"
+        return None
+    return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
+
+
+def tool_commit(plugin_dir):
+    """Return the plugin's own commit (with ' (modified)' when its folder differs), else 'unmeasured'.
+
+    Only when git's top folder is the plugin folder or the folder that holds it as plugins/engineering-loop, and
+    plugin.json is tracked at HEAD there; a plugin inside another repository or a gitfile to one gives 'unmeasured'.
+    """
+    root = os.path.realpath(plugin_dir)
+    with own_repo_only():
+        top = git_text(root, "rev-parse", "--show-toplevel") if os.path.isdir(root) else None
+        if not top:
+            return "unmeasured"
+        top = os.path.realpath(top)
+        if root not in (top, os.path.realpath(os.path.join(top, "plugins", "engineering-loop"))):
+            return "unmeasured"
+        rel = os.path.relpath(os.path.join(root, ".claude-plugin", "plugin.json"), top).replace(os.sep, "/")
+        head = git_text(root, "rev-parse", "HEAD")
+        if (git_text(top, "ls-tree", "--name-only", "HEAD", "--", rel) != rel
+                or not head or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head)):
+            return "unmeasured"
+        changed = git_text(root, "status", "--porcelain", "--untracked-files=all", "--", ".")
+    return "unmeasured" if changed is None else head + (" (modified)" if changed else "")
+
+
+def tool_line(plugin_dir):
+    """Return the Tool line: the plugin.json version and the git commit of the plugin folder, else 'unmeasured'."""
+    return f"- Tool: engineering-loop version {tool_version(plugin_dir)} · commit {tool_commit(plugin_dir)}"
 
 
 def summary(spec_dir, events, result, ci, left_open, plugin_dir=PLUGIN_DIR):

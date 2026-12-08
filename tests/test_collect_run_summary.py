@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1863,10 +1864,13 @@ class ToolLine(unittest.TestCase):
                                        capture_output=True, text=True).stdout.strip()
         return root
 
-    def tool(self, root):
+    def tool(self, root, env=None):
         """Record one event, write the summary for that plugin folder and return its Tool line."""
         self.record("stage", "--stage", "build")
-        text = self.summary("--plugin-dir", root)
+        code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir, "--plugin-dir", root, env=env)
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
+            text = handle.read()
         lines = [line for line in text.splitlines() if line.startswith("- Tool:")]
         self.assertEqual(len(lines), 1, text)
         return lines[0]
@@ -1878,9 +1882,9 @@ class ToolLine(unittest.TestCase):
     def test_a_plugin_folder_outside_git_gives_the_version_and_unmeasured_commit(self):
         self.assertEqual(self.tool(self.plugin()), "- Tool: engineering-loop version 7.8.9 · commit unmeasured")
 
-    def test_a_missing_plugin_json_gives_unmeasured_version_and_keeps_the_commit(self):
+    def test_a_missing_plugin_json_gives_unmeasured_twice_because_no_tracked_manifest_ties_the_commit_to_it(self):
         root = self.plugin(manifest=False, in_git=True)
-        self.assertEqual(self.tool(root), f"- Tool: engineering-loop version unmeasured · commit {self.head}")
+        self.assertEqual(self.tool(root), "- Tool: engineering-loop version unmeasured · commit unmeasured")
 
     def test_nothing_readable_gives_unmeasured_twice_never_blank(self):
         root = self.plugin(manifest=False)
@@ -1894,4 +1898,72 @@ class ToolLine(unittest.TestCase):
     def test_the_default_is_the_plugin_that_runs_the_script(self):
         self.record("stage", "--stage", "build")
         line = next(line for line in self.summary().splitlines() if line.startswith("- Tool:"))
-        self.assertRegex(line, r"^- Tool: engineering-loop version \d+\.\d+\.\d+\S* · commit ([0-9a-f]{40}|unmeasured)$")
+        self.assertRegex(line, r"^- Tool: engineering-loop version \d+\.\d+\.\d+\S* · commit ([0-9a-f]{40}( \(modified\))?|unmeasured)$")
+
+    UNMEASURED = "- Tool: engineering-loop version 7.8.9 · commit unmeasured"
+
+    def git(self, root, *args):
+        """Run git in a folder with no user config and return its text."""
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            env.pop(name, None)
+        ident = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+        return subprocess.run(["git", "-C", root, *ident, *args], check=True, env=env, capture_output=True,
+                              text=True).stdout.strip()
+
+    def test_a_plugin_copied_into_a_subfolder_of_another_repository_gives_unmeasured_commit(self):
+        inner = self.plugin()
+        outer = tempfile.TemporaryDirectory()
+        self.addCleanup(outer.cleanup)
+        self.git(outer.name, "init", "-q")
+        write(outer.name, "a.txt", "a\n")
+        self.git(outer.name, "add", ".")
+        self.git(outer.name, "commit", "-q", "-m", "outer")
+        copy = os.path.join(outer.name, "sub", "plugin")
+        shutil.copytree(inner, copy)
+        self.assertEqual(self.tool(copy), self.UNMEASURED)
+
+    def test_a_gitfile_pointing_at_another_repository_gives_unmeasured_commit(self):
+        other = self.plugin(manifest=False, in_git=True)
+        root = self.plugin()
+        write(root, ".git", f"gitdir: {os.path.join(other, '.git')}\n")
+        self.assertEqual(self.tool(root), self.UNMEASURED)
+
+    def test_a_git_dir_in_the_environment_naming_another_repository_gives_unmeasured_commit(self):
+        other = self.plugin(in_git=True)
+        env = {"GIT_DIR": os.path.join(other, ".git"), "GIT_WORK_TREE": other}
+        self.assertEqual(self.tool(self.plugin(), env=env), self.UNMEASURED)
+
+    def test_a_git_dir_in_the_environment_does_not_hide_the_plugins_own_commit(self):
+        other = self.plugin(in_git=True)
+        root = self.plugin(in_git=True)
+        env = {"GIT_DIR": os.path.join(other, ".git")}
+        self.assertEqual(self.tool(root, env=env), f"- Tool: engineering-loop version 7.8.9 · commit {self.head}")
+
+    def test_a_plugin_folder_with_uncommitted_changes_says_modified(self):
+        root = self.plugin(in_git=True)
+        head = self.head
+        write(root, "new.txt", "untracked\n")
+        self.assertEqual(self.tool(root), f"- Tool: engineering-loop version 7.8.9 · commit {head} (modified)")
+
+    def test_a_deeply_nested_plugin_json_gives_unmeasured_version_and_write_still_exits_0(self):
+        root = self.plugin()
+        write(os.path.join(root, ".claude-plugin"), "plugin.json", "[" * 100000)
+        self.assertEqual(self.tool(root), "- Tool: engineering-loop version unmeasured · commit unmeasured")
+
+    def test_a_plugin_json_over_2_mb_gives_unmeasured_version_and_prints_nothing_to_stderr(self):
+        root = self.plugin()
+        pad = "x" * 2200000
+        write(os.path.join(root, ".claude-plugin"), "plugin.json", '{"version": "7.8.9", "pad": "' + pad + '"}')
+        self.record("stage", "--stage", "build")
+        code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir, "--plugin-dir", root)
+        self.assertEqual((code, err), (0, ""), out)
+        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
+            self.assertIn("- Tool: engineering-loop version unmeasured · commit unmeasured", handle.read())
+
+    def test_this_repositorys_own_layout_reports_the_commit(self):
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        plugin = os.path.join(repo, "plugins", "engineering-loop")
+        head = self.git(repo, "rev-parse", "HEAD")
+        line = self.tool(plugin)
+        self.assertRegex(line, rf"^- Tool: engineering-loop version \S+ · commit {head}( \(modified\))?$")
