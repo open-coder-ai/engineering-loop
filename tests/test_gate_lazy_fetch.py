@@ -55,14 +55,15 @@ def reason(answer):
 
 def attempted(answer, honours=True):
     """Say whether the refusal shows the gate tried the read that needs the missing object and was stopped at the
-    first stop: git said lazy fetching is off (or the object is not there) and named no transport. A git that ignores
+    first stop: git said lazy fetching is off or the tree is not there and named no transport. A git that ignores
     the variable (honours False) is stopped by the empty transport list instead, and says so."""
     text = reason(answer)
     if "could not check" not in text and "could not be read" not in text:
         return False
     if not honours:
         return True
-    return ("lazy fetching disabled" in text or "not a tree object" in text) and "transport" not in text
+    return any(said in text for said in ("lazy fetching disabled", "not a tree object", "unable to read tree")) \
+        and "transport" not in text
 
 
 @POSIX
