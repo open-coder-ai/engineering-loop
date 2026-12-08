@@ -2206,29 +2206,36 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
-def bare_targets(args, where):
-    """Return the folders a git config command that may write core.bare is judged in, [] when it is not one.
+def could_be_core(name, whole):
+    """Say whether a name that holds a run-time part (a variable, a substitution, a brace) can spell `whole`: the
+    literal text before the first such part must begin it (core.${K} can be core.bare, user.${K} cannot)."""
+    first = UNREAD_KEY.search(name)
+    return first is None or whole.startswith(name[:first.start()].lower())
 
-    A write may be a key core.bare, a key or a section name built at run time, or a section renamed into or out of
-    core. With --file, whatever the file is (a link made in the same command, a glob, ~+, /dev/stdin, a variable), the
-    folder the command runs in is judged; so is the folder of a .git the path names, if it names one.
+
+def bare_write(args):
+    """Return (found, sure, filed) for a git config command that may write core.bare.
+
+    found: a write of the key core.bare, of a section renamed into or out of core, of a key or section name built at
+    run time, or of a section core removed with --file. sure: the name is read in full as core.bare or core, or its
+    literal start can spell one. filed: --file, -f or --file= is given, so the write may land in any repo's config
+    (the file is a link made by the same command, a glob, a variable, stdin): sure alone refuses it, in any folder.
     """
     parsed = gate_config.parse(args)
+    filed = bool(parsed.files)
     if not gate_config.writes(parsed):
-        return []
+        return False, False, filed
     names = [name.strip() for name in parsed.names]
-    renaming = parsed.action == "rename-section"
-    sections = names[:2] if renaming else names[:1] if parsed.action == "remove-section" and parsed.files else []
-    named = any(CORE_SECTION.match(name) or UNREAD_KEY.search(name) for name in sections)
-    keyed = bool(names) and not renaming and (bool(BARE_KEY.match(names[0])) or bool(UNREAD_KEY.search(names[0])))
-    if not (named or keyed):
-        return []
-    found = [where]
-    if parsed.files:
-        parts = os.path.realpath(os.path.join(where, gate_trust.home_path(parsed.files[-1]))).split(os.sep)
-        inside = next((at for at, part in enumerate(parts) if part.lower() == ".git"), None)
-        found += [os.sep.join(parts[:inside]) or os.sep] if inside is not None else []
-    return found
+    if parsed.action == "rename-section":
+        keys, whole = names[:2], "core"
+    elif parsed.action == "remove-section" and filed:
+        keys, whole = names[:1], "core"
+    else:
+        keys, whole = names[:1], "core.bare"
+    exact = CORE_SECTION if whole == "core" else BARE_KEY
+    sure = any(exact.match(name) or UNREAD_KEY.search(name) and could_be_core(name, whole) for name in keys)
+    found = sure or any(UNREAD_KEY.search(name) for name in keys)
+    return found, sure, filed
 
 
 def bare_option(options):
@@ -3460,7 +3467,8 @@ class Judge:
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
-            if any(judges_config(place) for place in bare_targets(args, target if resolved else folder)):
+            found_bare, sure_bare, filed_bare = bare_write(args)
+            if found_bare and (judges_config(target if resolved else folder) or filed_bare and sure_bare):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
             defined = config_alias(args)
             if defined:

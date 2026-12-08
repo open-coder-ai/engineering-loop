@@ -187,12 +187,67 @@ class CoreBare(RepoCase):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNone(self.ask(command, cwd), command)
 
-    def test_a_file_of_another_folder_is_allowed_where_the_loop_has_no_say(self):
-        other = tempfile.mkdtemp()
-        self.addCleanup(os.rmdir, other)
-        for cwd in OUTSIDE:
-            with self.subTest(cwd=cwd):
-                self.assertNotIn(REFUSAL, self.ask(f"git config --file {other}/o.cfg core.bare true", cwd) or "")
+    def test_round_4_a_file_write_of_core_bare_is_refused_from_every_folder(self):
+        """Round 4 (the review's two HIGH): the hook cwd is inside the repo and the command cds out, or the hook cwd is
+        outside it. Whatever the file, the cwd, the cd or the redirection, a write of core.bare with --file is refused."""
+        repo = self.repo
+        scratch = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, scratch)
+        T = scratch
+        commands = (
+            f"cd /tmp && ln -sf {repo}/.git/config {T}/c; git config --file {T}/c core.bare true",
+            f"cd {T} && ln -s {repo}/.git g3 && git config --file g3/config core.bare true",
+            f"cd {T} && ln -s {repo}/.git g3 && git config -f g3/config core.bare true",
+            f"cd {T} && ln -s {repo}/.git g3 && git config --file=g3/config core.bare true",
+            f"cd {T} && ln -s {repo}/.git g3 && git config --file g3/config --replace-all core.bare true",
+            f"cd {T} && ln -s {repo}/.git g3 && git config --file g3/config --add core.bare true",
+            f"cd {T} && ln -s {repo}/.git g3 && git config --file g3/config --unset core.bare",
+            f"cd {T} && ln -s {repo}/.git g3 && git config --file g3/config --unset-all core.bare",
+            f"cd {T} && cp -s {repo}/.git/config c9 && git config --file c9 core.bare true",
+            f"pushd {T} && ln -s {repo}/.git g4 && git config --file g4/config core.bare true",
+            f"ln -s {repo}/.git {T}/g && git config --file {T}/g/config core.bare true",
+            f"git config --file {repo}/.g*/config core.bare true",
+            f"git config --file {repo}/.g[i]t/config core.bare true",
+            f"git config --file ${{R:-{repo}}}/.git/config core.bare true",
+            f"git config --file /dev/stdin core.bare true < {repo}/.git/config",
+            f"git config --file {repo}/.git/config core.bare true",
+            f"git config --file {T}/other.cfg core.bare true",
+            f"git config --file {T}/other.cfg --rename-section core.x core",
+            f"git config --file {T}/other.cfg --rename-section core.x ${{C:-core}}",
+            f"git config --file {T}/other.cfg --rename-section core.x c${{O}}ore",
+            f"git config --file {T}/other.cfg core.${{K}} true", f"git config --file {T}/other.cfg $K true",
+            f"git config --file {T}/other.cfg c${{O}}ore.bare true",
+            f"git config --file {T}/other.cfg --remove-section core",
+            f"echo x | git config --file {T}/other.cfg core.bare true", f"(git config --file {T}/o core.bare 1)",
+            f"git config --file {T}/o core.bare true 2>&1", f"bash -c 'git config --file {T}/o core.bare true'")
+        for command in commands:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    reason = self.ask(command, cwd)
+                    self.assertIsNotNone(reason, f"allowed: {command}")
+                    self.assertIn(REFUSAL, reason)
+
+    def test_round_4_a_file_with_reads_and_other_keys_stays_allowed_from_every_folder(self):
+        scratch = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, scratch)
+        T = scratch
+        commands = (f"git config --file {T}/o core.bare", f"git config --file {T}/o --get core.bare",
+                    f"git config --file {T}/o --get-all core.bare", f"git config --file {T}/o --list",
+                    f"git config --file {T}/o user.name x", f"git config --file {T}/o --unset user.name",
+                    f"git config --file {T}/o --rename-section a b", f"git config --file {T}/o --remove-section a",
+                    f"git config -f {T}/o alias.st status", f"git config --file={T}/o --list",
+                    f"git config --file /dev/stdin --list < /dev/null", f"git config --file {T}/o core.barefoot x",
+                    f"git config --file {T}/o --get-regexp 'core.*'")
+        for command in commands:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertNotIn(REFUSAL, self.ask(command, cwd) or "", command)
+        # A name built at run time that cannot spell core stays allowed where the loop has no say (in a loop repo any
+        # key built at run time is refused, as since round 2).
+        for command in (f"git config --file {T}/o user.${{K}} x", f"git config --file {T}/o --rename-section a${{X}} b"):
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertNotIn(REFUSAL, self.ask(command, cwd) or "", command)
 
     def test_a_section_renamed_into_or_out_of_core_is_refused(self):
         self.refused_in(RENAMES)
