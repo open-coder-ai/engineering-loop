@@ -585,6 +585,103 @@ class Edges(Runs):
             self.assertEqual(check_backlog.sha256(path), hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest())
 
 
+class FollowUps(Runs):
+    """W2-53: a cap names its remedy, the identity check sees a swapped folder, no traceback, names escaped."""
+
+    def at_the_cap_plus_one(self):
+        """Build a folder whose walk holds SMALL + 1 entries; return it."""
+        folder = self.build()
+        counted = sum(len(dirs) + len(names) for _, dirs, names in os.walk(folder))
+        for number in range(SMALL - counted + 1):
+            write(folder, f"notes/n{number}.txt", "x")
+        return folder
+
+    @LINKS
+    def test_a_parent_folder_swapped_for_a_link_after_the_listing_is_refused(self):
+        folder = self.build()
+        put(folder, "notes/a.txt", b"inside")
+        outside = os.path.join(os.path.dirname(folder), "outside")
+        put(outside, "a.txt", b"outside")
+        real, swapped = os.path.join(folder, "notes"), []
+
+        def swap_then_hash(path, entry=None, budget=None):
+            if not swapped and entry is not None and os.path.dirname(path) == real:
+                swapped.append(True)
+                os.rename(real, real + "-aside")
+                os.symlink(outside, real)
+            return original(path, entry, budget)
+
+        original = check_backlog.sha256
+        with mock.patch.object(check_backlog, "sha256", swap_then_hash):
+            code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
+        self.assertTrue(swapped)
+        self.assertEqual(code, 2, out)
+        self.assertIn("it changed while it was read", out)
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_a_file_that_vanishes_after_the_listing_stops_instead_of_a_traceback(self):
+        folder = self.build()
+        path = os.path.join(folder, "brief.md")
+
+        class Gone:
+            def stat(self, follow_symlinks=True):
+                raise FileNotFoundError(2, "No such file or directory")
+
+        with self.assertRaises(SystemExit) as stopped:
+            check_backlog.sha256(path, Gone())
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_a_file_bigger_than_the_budget_is_never_read(self):
+        folder = self.build()
+        put(folder, "notes/big.bin", b"x" * 100)
+        path = os.path.join(folder, "notes", "big.bin")
+        with mock.patch.object(check_backlog.os, "read", side_effect=AssertionError("read")):
+            with self.assertRaises(SystemExit) as stopped:
+                check_backlog.sha256(path, None, {"left": 10, "root": folder})
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_the_walk_cap_message_names_the_folder_the_cap_and_what_to_move(self):
+        folder = self.at_the_cap_plus_one()
+        code, out = self.in_process("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"cannot check {folder}: more than {SMALL} entries in it and its folders; "
+                      f"{check_backlog.MOVE_OUT}", out)
+
+    def test_the_hash_cap_message_names_the_folder_the_file_and_what_to_move(self):
+        folder = self.build()
+        with mock.patch.object(check_backlog, "HASH_CAP", 10):
+            code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"cannot check {folder}: its files pass 0 GiB (the walk was at ", out)
+        self.assertIn("); " + check_backlog.MOVE_OUT, out)
+
+    def test_the_mock_cap_message_says_what_to_do(self):
+        folder = self.designed()
+        with mock.patch.object(check_backlog, "MOCK_CAP", 10):
+            code, out = self.in_process("check", folder, cap=CAP)
+        self.assertEqual(code, 2, out)
+        self.assertIn("a mock is parsed whole, and this one is over 0 MB; cut it down or split it", out)
+
+    def test_a_check_pack_name_with_control_characters_cannot_forge_a_finding_line(self):
+        folder = self.build()
+        write(folder, "checks/\x1b[2Jbad\nerror: fake.md", "no sections\n")
+        code, out, _ = self.script("check", folder)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("\x1b", out)
+        self.assertFalse([line for line in out.splitlines() if line.startswith("error: fake")], out)
+        self.assertIn("checks/\\x1b[2Jbad\\nerror: fake.md: section", out)
+
+    def test_a_name_added_after_approval_is_escaped_in_the_finding(self):
+        folder = self.approved(self.build())
+        put(folder, "notes/\x1b]0;t\x07\nerror: fake.txt", b"x")
+        code, out, _ = self.script("verify-approval", folder)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\x07", out)
+        self.assertFalse([line for line in out.splitlines() if line.startswith("error: fake")], out)
+        self.assertIn("notes/\\x1b]0;t\\x07\\nerror: fake.txt was added after approval", out)
+
+
 class SameAsBefore(unittest.TestCase):
     """On ordinary folders the bounded walk hashes and lists exactly what os.walk did."""
 
