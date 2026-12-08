@@ -237,6 +237,50 @@ class DefaultSignals(Layout):
 
 
 @unittest.skipUnless(READY, NOT_HERE)
+class PathFolders(Layout):
+    """A program in a PATH folder below the home folder runs in the box, unless the folder is or holds a secret."""
+
+    FOLDERS = ("bin", ".local/bin", ".cargo/bin", ".pyenv/shims", ".asdf/shims", ".volta/bin", "go/bin", ".deno/bin",
+               "tools/node_modules/.bin", ".claude/hooks/refuse", "my secrets-scan/bin", ".nvm/versions/node/v1/bin")
+
+    def program(self, folder, name="hello"):
+        """Put a shell script in a folder of the home folder; return its path."""
+        full = os.path.join(self.home, folder)
+        os.makedirs(full, exist_ok=True)
+        path = os.path.join(full, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\necho from-path\n")
+        os.chmod(path, 0o755)
+        return path
+
+    def run_on_path(self, folder, boxed=True):
+        """Run the program named hello with folder on PATH; return the result."""
+        self.env["PATH"] = os.path.join(self.home, folder) + os.pathsep + os.environ["PATH"]
+        return self.run_command(["hello"], boxed=boxed)
+
+    def test_programs_in_path_folders_below_the_home_folder_run_as_they_do_without_the_box(self):
+        for folder in self.FOLDERS:
+            self.program(folder)
+            outside, inside = self.run_on_path(folder, False), self.run_on_path(folder)
+            self.assertEqual((outside.returncode, outside.stdout), (0, "from-path\n"), folder)
+            self.assertEqual((inside.returncode, inside.stdout), (0, "from-path\n"), (folder, inside.stderr))
+
+    def test_a_path_folder_that_is_or_holds_a_secret_is_not_granted(self):
+        for folder in (".ssh", ".config/gh", ".aws/bin", ".local", ".config", ".local/share/keyrings", ".kube/x/bin"):
+            self.program(folder)
+            result = self.run_on_path(folder)
+            self.assertNotEqual(result.stdout, "from-path\n", folder)
+
+    def test_a_path_folder_is_read_only_and_the_home_folder_itself_is_not_granted(self):
+        self.program("bin")
+        self.env["PATH"] = os.path.join(self.home, "bin") + os.pathsep + self.home + os.pathsep + os.environ["PATH"]
+        with open(os.path.join(self.home, "other.txt"), "w", encoding="utf-8") as handle:
+            handle.write("o")
+        met = self.probe(f"write:{os.path.join(self.home, 'bin', 'new')}", f"read:{os.path.join(self.home, 'other.txt')}")
+        self.assertEqual({value.split(":")[0] for value in met.values()}, {"PermissionError"}, met)
+
+
+@unittest.skipUnless(READY, NOT_HERE)
 class Network(Layout):
     """The two forms of the network stop, measured on a server the test starts on 127.0.0.1 (decision D1)."""
 

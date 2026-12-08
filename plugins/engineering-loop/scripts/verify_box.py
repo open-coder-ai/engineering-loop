@@ -130,11 +130,23 @@ def check_places(checkout, temp, home, secrets):
                 raise Unsafe(f"{folder} holds or lies in the secret {secret}, and the box would grant it")
 
 
-def grants(checkout, policy, home, version, git=None, temp=None):
+def path_folders(home, secrets, path_env):
+    """Return the folders of PATH (a string) below the home folder that are, hold and lie in no listed secret."""
+    found = []
+    for entry in path_env.split(os.pathsep):
+        folder = os.path.realpath(entry) if os.path.isabs(entry) else ""
+        if (folder and folder != home and inside(folder, home) and os.path.isdir(folder)
+                and not any(inside(secret, folder) or inside(folder, secret) for secret in secrets)):
+            found.append(folder)
+    return list(dict.fromkeys(found))
+
+
+def grants(checkout, policy, home, version, git=None, temp=None, path_env=""):
     """Return [(folder, rights)] for the folders that exist: system and cache folders, then checkout, temp and /dev.
 
     A cache folder that resolves to one holding a listed secret, or into one, is left out (a link can point anywhere).
-    The temp folder is the system's unless one is given (the box gives its own, made in it).
+    The temp folder is the system's unless one is given (the box gives its own, made in it). The folders of path_env (a
+    PATH string) under the home folder are read and run from, unless one is or holds a listed secret.
     """
     everything = handled(version)
     secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
@@ -146,7 +158,7 @@ def grants(checkout, policy, home, version, git=None, temp=None):
                 found.append((path, rights))
     if git is None:
         git = git_files(checkout, home, secrets, policy["secret_words"], policy["secret_names"])[0]
-    found += [(path, READ) for path in git]
+    found += [(folder, READ) for folder in git + path_folders(home, secrets, path_env)]
     temp = os.path.realpath(temp or tempfile.gettempdir())
     check_places(os.path.realpath(checkout), temp, home, secrets)
     found += [(os.path.realpath(checkout), everything), (temp, everything), ("/dev", everything)]
@@ -423,7 +435,7 @@ def enter(checkout, policy=None, unix=False):
     parent = os.path.realpath(tempfile.gettempdir())
     check_places(real, parent, home, secrets)  # before anything is made in it
     private = os.path.realpath(tempfile.mkdtemp(prefix="verify-box-", dir=parent))
-    rules = grants(real, policy, home, version, git, private)
+    rules = grants(real, policy, home, version, git, private, os.environ.get("PATH", ""))
     reason = refusal(rules, home)
     if reason:
         os.rmdir(private)
