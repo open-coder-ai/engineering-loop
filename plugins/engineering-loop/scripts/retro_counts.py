@@ -26,9 +26,11 @@ STATUSES = ("proposed", "applied", "rejected")
 SHOWN_UNREAD = 20  # unread lines printed per log; the rest of that log's unread lines are counted on one line
 TIME_FORMAT = "%Y-%m-%d %H:%M UTC"
 WRITE_TRIES = 3
-# a folder name the loop never gives a live run: a backup, a copy, an old or archived one
-BACKUP_NAME = re.compile(r"(?i)^(?:backups?|old|archived?)$|\.(?:bak|old|orig|backup)$|~$|[ _.-]copy(?:[ _.-]?\d+)?$"
-                         r"|^copy[ _.-]of[ _.-]")
+# a whole folder name that holds copies of runs, never a run itself: checked only between the folder given and a spec
+# folder, never on the spec folder (an item's slug such as 002-fix-copy or 011-copy) nor above the folder given
+CONTAINER = re.compile(r"(?i)^(?:backups?|bak|bkp|copies|snapshots?|copy(?:[ _-]?\d+)?|backup[ _-]\d[\w.-]*)$")
+# an ending a copy tool adds to a folder's name; a copy only when the name without it is a sibling run folder
+COPY_ENDING = re.compile(r"(?i)^(?P<base>.+?)(?:\.(?:bak|old|orig)|~| copy(?: \d+)?| - copy(?: \(\d+\))?| \(\d+\))$")
 NOT_COUNTED = ("not counted: the same check-pack item with a blocking finding, and the pack item of a withdrawal: "
                "the run log records no check-pack item (collect_run_summary.py has no field for one)")
 STRINGS = ("fingerprint", "policy", "agent", "reply", "findings_file", "time")
@@ -42,8 +44,11 @@ EXIT_CODES = """exit codes:
 A run is one run log at [spec folder]/.run/run-log.jsonl, the one place collect_run_summary.py writes it. A log is
 not counted, and is named on a not a run: line, when it is told apart as a copy by its path, never by its events:
   - it is not in a folder named .run (a log copied beside .run or into .run/backup);
-  - a folder on its path below the folder given is named backup, backups, old, archive or archived, ends in .bak,
-    .old, .orig, .backup or ~, ends in copy or copy N, or starts with copy of;
+  - a folder between the folder given and its spec folder has, as its whole name, one of backup, backups, bak,
+    bkp, copies, snapshot, snapshots, copy, copy N or backup-[date] (never a spec folder's own name: 002-fix-copy is
+    a run);
+  - its spec folder's name is a sibling run folder's name plus a copy ending (.bak, .old, .orig, ~, " copy",
+    " copy N", " - Copy", " - Copy (N)" or " (N)"): 001-a.bak beside 001-a is a copy, 020-tests.bak alone is a run;
   - its spec folder is inside another counted run's spec folder;
   - it is the same file as a log counted before it (a hard link).
 Two runs whose logs hold the same events are two runs. A line whose time is not in the writer's form is unread.
@@ -169,6 +174,18 @@ def parse_log(data, deadline):
     return events, unread, total
 
 
+def copy_by_name(folder, spec):
+    """Return why a spec folder is a copy by its path's names (the rules in the usage text), or ''."""
+    names = os.path.relpath(spec, folder).replace(os.sep, "/").split("/")
+    held = [name for name in names[:-1] if CONTAINER.match(name)]
+    if held:
+        return f"inside a folder of copies, {clean(held[0])!r}"
+    ending = COPY_ENDING.match(names[-1])
+    if ending and os.path.isfile(os.path.join(os.path.dirname(spec), ending.group("base"), ".run", LOG_NAME)):
+        return f"a copy of the run folder beside it, {clean(ending.group('base'))!r}, by its name {clean(names[-1])!r}"
+    return ""
+
+
 def copy_reasons(folder, paths):
     """Return {path: why it is a copy, not a run} for the logs the path rules (in the usage text) set aside."""
     why, specs, files = {}, {}, {}
@@ -178,10 +195,9 @@ def copy_reasons(folder, paths):
             why[path] = "not in a .run folder, where the writer keeps a live run's log"
             continue
         spec = os.path.dirname(parent)
-        names = os.path.relpath(spec, folder).replace(os.sep, "/").split("/")
-        named = [name for name in names if BACKUP_NAME.search(name)]
+        named = copy_by_name(folder, spec)
         if named:
-            why[path] = f"a backup or copy by its folder name {clean(named[0])!r}"
+            why[path] = named
         else:
             specs[path] = os.path.normcase(os.path.abspath(spec))
     for path, spec in specs.items():
@@ -191,6 +207,8 @@ def copy_reasons(folder, paths):
             continue
         with contextlib.suppress(OSError):
             node = os.lstat(path)
+            if node.st_ino == 0:
+                continue  # a file system with no inode numbers: no hard link can be told
             first = files.setdefault((node.st_dev, node.st_ino), path)
             if first != path:
                 why[path] = f"the same file as {folder_id(folder, first)} (a hard link)"
@@ -404,10 +422,8 @@ def write_ledger(path, rows, deadline):
     keeps changing under us."""
     with ledger_lock(path, deadline):
         for _ in range(WRITE_TRIES):
-            seen = snapshot(path)
+            seen = snapshot(path)  # a save after this, while reading included, fails the check before the rename
             before = ledger_bytes(path)
-            if snapshot(path) != seen:
-                continue  # saved while being read: read it again
             top, entries = parse_ledger(path, before)
             lines, added = decide(rows, entries)
             if not added:

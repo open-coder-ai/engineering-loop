@@ -4,6 +4,7 @@ import json
 import os
 import random
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -320,7 +321,7 @@ class Review(RetroCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.rows(out), [])
         self.assertIn("2 log(s) set aside as copies by their path", out)
-        self.assertIn("not a run: backup/001-a: a backup or copy by its folder name 'backup'", out)
+        self.assertIn("not a run: backup/001-a: inside a folder of copies, 'backup'", out)
 
     def test_two_runs_and_a_copy_of_one_inside_its_own_folder_make_no_row(self):
         self.run_log("001-a", [FINGERPRINT])
@@ -676,6 +677,141 @@ class RoundThree(RetroCase):
         self.assertEqual(code, 2)
         self.assertIn("another name (a hard link)", err)
         self.assertEqual(self.entries(), [])
+
+
+class RoundFour(RetroCase):
+    """Item slugs that end in copy are runs; folders of copies and sibling copies are not; the last mutants."""
+
+    SLUGS = ("001-add-copy", "002-update-marketing-copy", "003-ux-copy", "004-fix-copy-2", "011-copy",
+             "015-offline-copy-2", "023-deep-copy", "024-shallow-copy", "025-image-copy", "019-copy_1", "014-v2.old",
+             "018-fix-typo~", "020-tests.bak", "005-copy-editor", "006-backups-feature", "007-copy-of-record",
+             "008-archive-search", "009-old-api", "010-restore-from-backup", "backup", "Backup", "012-bak-files",
+             "013-snapshots", "016-x (draft)", "017-copies")
+
+    def test_every_item_slug_is_a_run_even_when_it_ends_like_a_copy(self):
+        for slug in self.SLUGS:
+            self.run_log(slug, [FINGERPRINT])
+        code, out, err = self.retro()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("not a run:", out)
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: {len(self.SLUGS)} runs: "
+                                          + ", ".join(sorted(self.SLUGS))])
+
+    def test_runs_in_a_project_folder_named_backups_archive_or_old_are_runs(self):
+        for project in ("backups", "archive", "old"):
+            for run in ("001-a", "002-b", "003-c"):
+                self.run_log(os.path.join(project, run), [FINGERPRINT])
+        folder, self.folder = self.folder, os.path.join(self.folder, "backups")
+        _, out, _ = self.retro()
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 3 runs: 001-a, 002-b, 003-c"])
+        self.folder = folder
+        _, out, _ = self.retro()
+        self.assertIn("not a run: backups/001-a: inside a folder of copies, 'backups'", out)
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 6 runs: archive/001-a, archive/002-b, "
+                                          "archive/003-c, old/001-a, old/002-b, old/003-c"])
+
+    def test_each_folder_of_copies_is_set_aside(self):
+        for run in ("001-a", "002-b", "003-c"):
+            self.run_log(run, [FINGERPRINT])
+        for holder in ("bak", "bkp", "backup", "Backups", "copies", "snapshots", "snapshot", "copy", "copy-2",
+                       "backup-2026-12-01"):
+            shutil.copytree(os.path.join(self.folder, "001-a"), os.path.join(self.folder, holder, "001-a"))
+        _, out, _ = self.retro()
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 3 runs: 001-a, 002-b, 003-c"])
+        self.assertIn("10 log(s) set aside as copies by their path", out)
+
+    def test_a_copy_ending_is_a_copy_only_beside_the_run_folder_it_copies(self):
+        self.run_log("001-a", [FINGERPRINT])
+        for copy in ("001-a~", "001-a.bak", "001-a.old", "001-a.orig", "001-a copy", "001-a copy 2", "001-a - Copy",
+                     "001-a - Copy (2)", "001-a (1)"):
+            shutil.copytree(os.path.join(self.folder, "001-a"), os.path.join(self.folder, copy))
+        self.run_log("018-fix-typo~", [FINGERPRINT])
+        self.run_log("020-tests.bak", [FINGERPRINT])
+        _, out, _ = self.retro()
+        self.assertIn("9 log(s) set aside as copies by their path", out)
+        self.assertIn("not a run: 001-a~: a copy of the run folder beside it, '001-a', by its name '001-a~'", out)
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 3 runs: 001-a, 018-fix-typo~, 020-tests.bak"])
+
+    def test_same_inode_on_two_devices_or_inode_zero_is_not_a_hard_link(self):
+        for run in ("001-a", "002-b", "003-c"):
+            self.run_log(run, [FINGERPRINT])
+        real_lstat, devices = os.lstat, {}
+
+        def fake(inode):
+            """Return an lstat that gives every log one inode, on a device of its own folder."""
+            def lstat(path, *args, **kwargs):
+                node = real_lstat(path, *args, **kwargs)
+                if not str(path).endswith(retro_counts.LOG_NAME):
+                    return node
+                device = devices.setdefault(os.path.dirname(os.path.dirname(path)), len(devices) + 1)
+                values = list(node)
+                values[1], values[2] = inode, device if inode else 7
+                return os.stat_result(values)
+            return lstat
+
+        for inode in (42, 0):
+            out = io.StringIO()
+            with mock.patch.object(retro_counts.os, "lstat", fake(inode)), mock.patch("sys.stdout", out):
+                retro_counts.main([self.folder])
+            self.assertNotIn("hard link", out.getvalue(), inode)
+            self.assertIn(f"- failure fingerprint {FP}: 3 runs: 001-a, 002-b, 003-c", out.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "modes are POSIX")
+    def test_a_new_ledger_and_the_lock_are_created_for_the_owner_only(self):
+        self.three_runs()
+        modes, real_remove = {}, os.remove
+
+        def remove(path, *args, **kwargs):
+            """Note the lock's mode before it goes."""
+            if str(path).endswith(".lock"):
+                modes["lock"] = stat.S_IMODE(os.lstat(path).st_mode)
+            return real_remove(path, *args, **kwargs)
+
+        with mock.patch.object(retro_counts.os, "remove", remove), mock.patch("sys.stdout"):
+            self.assertEqual(retro_counts.main([self.folder, "--ledger", self.ledger]), 0)
+        self.assertEqual(modes["lock"] & 0o077, 0)
+        self.assertEqual(stat.S_IMODE(os.lstat(self.ledger).st_mode) & 0o077, 0)
+
+    def test_a_same_size_edit_in_place_before_the_rename_is_read_again_not_overwritten(self):
+        self.three_runs()
+        self.write_ledger([{"key": "a person's note", "status": "rejected", "date": "2026-12-01", "reason": "aaaa"}])
+        real_chmod, calls = os.chmod, []
+
+        def chmod_then_edit(*args, **kwargs):
+            """Let a person change four letters in place, same size and file, once, just before the rename."""
+            real_chmod(*args, **kwargs)
+            calls.append(1)
+            if len(calls) == 1:
+                with open(self.ledger, "r+b") as handle:
+                    data = handle.read()
+                    handle.seek(0)
+                    handle.write(data.replace(b"aaaa", b"bbbb"))
+                later = os.stat(self.ledger).st_mtime + 2
+                os.utime(self.ledger, (later, later))
+
+        with mock.patch.object(retro_counts.os, "chmod", chmod_then_edit), mock.patch("sys.stdout"):
+            self.assertEqual(retro_counts.main([self.folder, "--ledger", self.ledger]), 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.entries()[0]["reason"], "bbbb")
+
+    @unittest.skipIf(os.name == "nt", "a locked file cannot be removed there")
+    def test_a_lock_file_replaced_after_it_was_locked_is_locked_again(self):
+        self.three_runs()
+        real_try, calls = retro_counts.try_lock, []
+
+        def try_then_replace(descriptor):
+            """Lock, then, once, let an earlier holder's cleanup put a new file at the lock's path."""
+            calls.append(1)
+            taken = real_try(descriptor)
+            if len(calls) == 1:
+                os.remove(self.ledger + ".lock")
+                with open(self.ledger + ".lock", "w", encoding="utf-8"):
+                    pass
+            return taken
+
+        with mock.patch.object(retro_counts, "try_lock", try_then_replace), mock.patch("sys.stdout"):
+            self.assertEqual(retro_counts.main([self.folder, "--ledger", self.ledger]), 0)
+        self.assertEqual(len(calls), 2)
 
 
 class Ordinary(RetroCase):
