@@ -675,15 +675,25 @@ class FollowUps(Checkout):
 
     def test_memory_does_not_grow_with_the_cases_of_a_report(self):
         peaks = []
-        for size in (20000, 80000):
+        for size in (16000, 32000):  # both past the 256 KiB parse chunk, where the old reader's peak doubled
             data = jest(size, *[("t", "0.001", "")] * size)
+            self.assertGreater(len(data), junit_report.PARSE_CHUNK)
             tracemalloc.start()
             try:
                 junit_report.parse(data, ("zzz",))
                 peaks.append(tracemalloc.get_traced_memory()[1])
             finally:
                 tracemalloc.stop()
-        self.assertLessEqual(peaks[1], peaks[0] + 256 * 1024, peaks)
+        self.assertLessEqual(peaks[1], peaks[0] + 64 * 1024, peaks)
+
+    def test_the_jest_root_must_be_a_testsuites_element(self):
+        for root in (b'name="jest tests" tests="1" failures="0" errors="0" time="1"',
+                     b'name="my project" tests="1" failures="0" errors="0" time="1"'):
+            data = (b"<testsuite " + root + b'><testcase name="a" time="0.5"/><testcase name="b" time="0"/></testsuite>')
+            self.refused(self.place(data), "says tests 1, its cases count 2")
+        # the same counts under a testsuites root are a jest report: one todo, one pass
+        jest_ok = jest(1, ("a", "0.5", ""), ("b", "0", ""))
+        self.assertEqual(self.run_it(self.place(jest_ok), runner_exit=0)[0], 0)
 
 
 class MovedHead(unittest.TestCase):
