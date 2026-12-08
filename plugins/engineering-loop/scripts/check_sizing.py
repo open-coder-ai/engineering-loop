@@ -7,6 +7,7 @@ import posixpath
 import re
 import sys
 
+import loop_folder
 import loop_paths
 from loop_md import console_replace, git, read_text, stop, untracked
 
@@ -69,6 +70,8 @@ def parse_block(line):
 
 def changed_files(repo, base, head):
     """Return the files the task changed: base to head, or base to the working tree and untracked non-build files."""
+    if loop_folder.mode(repo):
+        return loop_folder.changed_files(repo, base, head)
     revisions = [base, head] if head else [base]
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
     if not head:

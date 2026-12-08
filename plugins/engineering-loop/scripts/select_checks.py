@@ -14,6 +14,7 @@ import time
 
 import check_dependencies
 import check_sizing
+import loop_folder
 import loop_md
 import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
@@ -383,6 +384,8 @@ def unseen_lines(repo, name, unread):
 
 def diff_text(repo, base, head, unread):
     """Return git's -U0 diff as text, cut at 32 MiB or 60 s; a cut adds a reason to `unread` and prints one note."""
+    if loop_folder.mode(repo):
+        return loop_folder.diff_text(repo, base, head, unread)
     revisions = [base, head] if head else [base]
     try:
         made = set(loop_paths.SNAPSHOTS)
@@ -542,8 +545,13 @@ def diff(args):
     declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
     files = changed_files(args.repo, args.base, args.head)
-    packages, cannot, checked, notes = check_dependencies.check_manifests(
-        args.repo, args.base, args.head, files, plan_text, args.task)
+    if loop_folder.mode(args.repo):
+        packages, cannot, checked = [], [], []
+        notes = [("dependency manifests are compared with git only; this folder is in folder mode, so no added "
+                  "package was checked against the plan")]
+    else:
+        packages, cannot, checked, notes = check_dependencies.check_manifests(
+            args.repo, args.base, args.head, files, plan_text, args.task)
     for note in notes[:MAX_FINDINGS_SHOWN]:
         print(f"not checked: {note}")
     if len(notes) > MAX_FINDINGS_SHOWN:
