@@ -1,5 +1,6 @@
 """Tests that check_author.py trusts only admin or write, validates its inputs and never goes through a shell."""
 import os
+import subprocess
 import tempfile
 import unittest
 
@@ -94,6 +95,43 @@ class CheckAuthor(unittest.TestCase):
         self.assertNotIn("shell=True", source)
         self.assertNotIn("os.system", source)
         self.assertNotIn("graphql", source.lower())
+
+
+class NoGh(unittest.TestCase):
+    """B1: git without GitHub. A missing gh is named, and nothing is trusted that was not checked."""
+
+    def setUp(self):
+        """Make a local git repo with no remote and a stand-in gh in a folder that is not on PATH."""
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.folder, ignore_errors=True))
+        self.repo = os.path.join(self.folder, "local")
+        os.makedirs(self.repo)
+        subprocess.run(["git", "-C", self.repo, "init", "-q", "-b", "main"], check=True, capture_output=True)
+        self.gh_dir = os.path.join(self.folder, "bin")
+        os.makedirs(self.gh_dir)
+        stand_in(self.gh_dir, "gh", FAKE)
+        self.log = os.path.join(self.folder, "log")
+
+    def test_no_gh_and_no_remote_is_refused_and_the_message_says_nothing_was_checked(self):
+        code, out, err = run_script("check_author.py", "acme/app", "dana", cwd=self.repo,
+                                    env={"PATH": os.path.join(self.folder, "empty")})
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("could not run gh", err)
+        self.assertIn("was not checked", err)
+        self.assertIn("dana on acme/app", err)
+
+    def test_with_gh_present_no_refusal_is_relaxed_and_no_message_blames_a_missing_gh(self):
+        env = {"PATH": self.gh_dir + os.pathsep + os.environ["PATH"], "FAKE_GH_LOG": self.log}
+        for answer, wanted in (("admin", 0), ("write", 0), ("read", 1), ("none", 1), ("triage", 1), ("", 1)):
+            with self.subTest(answer=answer):
+                code, _, err = run_script("check_author.py", "acme/app", "dana", cwd=self.repo,
+                                          env={**env, "FAKE_GH_OUT": answer})
+                self.assertEqual(code, wanted)
+                self.assertNotIn("was not checked", err)
+        code, _, err = run_script("check_author.py", "acme/app", "dana", cwd=self.repo,
+                                  env={**env, "FAKE_GH_ERR": "gh: Not Found (HTTP 404)"})
+        self.assertEqual(code, 1)
+        self.assertNotIn("was not checked", err)
 
 
 if __name__ == "__main__":

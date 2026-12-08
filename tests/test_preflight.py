@@ -939,5 +939,74 @@ class TemplateCommands(unittest.TestCase):
         self.assertEqual(preflight.missing_commands(project_run.allowed_commands(text)), [])
 
 
+def without_gh(folder):
+    """Fill folder with a link to every program on PATH except gh, so the default gh command is not found."""
+    for part in os.environ["PATH"].split(os.pathsep):
+        for name in os.listdir(part) if os.path.isdir(part) else ():
+            if name != "gh" and not os.path.lexists(os.path.join(folder, name)):
+                os.symlink(os.path.join(part, name), os.path.join(folder, name))
+    return folder
+
+
+class NoGh(Case):
+    """B1, git without GitHub: with the default gh absent the forge checks say 'not run', never PASS."""
+
+    def setUp(self):
+        """Hide the default gh from this process, as an absent gh is."""
+        super().setUp()
+        real = shutil.which
+        hide = mock.patch.object(preflight.shutil, "which", lambda name, *a, **k: None if name == "gh" else real(
+            name, *a, **k))
+        hide.start()
+        self.addCleanup(hide.stop)
+
+    def test_check_2_is_not_run_without_gh_and_still_asks_git_about_origin(self):
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no gh"), message)
+        self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual((status, "origin has no branch main" in message), ("FAIL", True), message)
+
+    def test_check_2_without_gh_and_without_a_remote_is_not_run_no_remote(self):
+        self.git("remote", "remove", "origin")
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no remote"), message)
+
+    def test_check_3_without_gh_and_without_a_remote_is_not_run_no_remote(self):
+        self.git("remote", "remove", "origin", repo=self.specs)
+        status, message = self.status(preflight.check_specs, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no remote"), message)
+
+    def test_check_8_without_gh_names_the_ci_secrets_it_could_not_read(self):
+        self.set_preflight(**{"Keys and accounts": "DEPLOY_TOKEN"})
+        status, message = self.status(preflight.check_keys, gh=["gh"])
+        self.assertEqual(status, "FAIL")
+        self.assertIn("CI secrets not checked: no gh", message)
+
+    def test_the_command_line_runs_a_local_repo_with_no_remote_and_no_gh_and_prints_no_pass_for_the_forge(self):
+        self.git("remote", "remove", "origin")
+        self.git("remote", "remove", "origin", repo=self.specs)
+        bin_dir = without_gh(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, bin_dir, True)
+        code, out, err = run_script("preflight.py", "repo", self.folder, "--specs", self.specs, cwd=self.repo,
+                                    env={"PATH": bin_dir, "ENGINEERING_LOOP_HOME": os.environ["ENGINEERING_LOOP_HOME"]})
+        self.assertEqual(code, 0, out + err)
+        lines = {line.split()[1]: line for line in out.splitlines()[:-1]}
+        self.assertTrue(lines["2"].startswith("SKIP") and "not run: no remote" in lines["2"], out)
+        self.assertTrue(lines["3"].startswith("SKIP") and "not run: no remote" in lines["3"], out)
+        self.assertTrue(lines["6"].startswith("PASS") and "not run: no remote" in lines["6"], out)
+
+    def test_with_gh_present_or_named_by_the_person_no_refusal_is_relaxed(self):
+        status, message = self.status(preflight.check_repo, gh=["no-such-gh-program"])
+        self.assertEqual((status, "not installed" in message), ("FAIL", True))
+        self.git("remote", "remove", "origin")
+        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")  # the stand-in gh is present: still fails
+        self.git("remote", "remove", "origin", repo=self.specs)
+        self.assertEqual(self.status(preflight.check_specs)[0], "FAIL")
+
+
 if __name__ == "__main__":
     unittest.main()
