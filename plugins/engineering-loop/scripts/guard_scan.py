@@ -1,7 +1,6 @@
 """Scan a git range with the guardrail packs the index lists and print only what the change adds."""
 import argparse
 import collections
-import fnmatch
 import functools
 import hashlib
 import json
@@ -10,7 +9,7 @@ import re
 import sys
 import traceback
 
-from guard_checks import report
+from guard_checks import report, supply_chain
 from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
 from guard_checks.gitchange import changed_files, head_files
 from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
@@ -105,8 +104,8 @@ def every_reading(check):
 
 
 def scan(change, pack, installed=()):
-    """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned;
-    installed (path, text) rows from the tree at head go to the run-once check only."""
+    """Return what a pack's checks add under every reading (any one counts), then the files not scanned."""
+    # installed: (path, text) of lockfiles and manifests at head, handed to the run-once check only
     found = {}
     for check in pack["checks"]:
         run = REGISTRY[check]
@@ -178,16 +177,24 @@ def command_scan(args):
 
 
 def installed_files(repo, head, packs, change):
-    """Return the run-once check's installed files at head, read only when a pack runs it and the change has a file
-    it reads."""
+    """Return the run-once check's lockfiles and manifests at head when a pack runs it and a changed file is read."""
     rules = data("run_once.json")
     if not change or not any(HEAD_FILES in pack["checks"] for pack in packs):
         return []
-    if not any(file.new is not None and any(fnmatch.fnmatchcase(file.path, glob) for glob in rules["paths"])
-               for file in change):
+    if not any(file.new is not None and supply_chain.kind_of(file.path, rules) for file in change):
         return []
     names = {name for runner in rules["runners"] for name in runner["installed_by"]}
-    return head_files(repo, head, names, rules["head_files"]["max_bytes"], rules["head_files"]["max_total_bytes"])
+    caps = rules["head_files"]
+    try:
+        found, skipped = head_files(repo, head, names, caps["max_bytes"], caps["max_total_bytes"])
+    except (Exception, SystemExit) as error:  # only this check's lockfile pass is lost, never the scan
+        why = str(error) or type(error).__name__
+        print(report.esc(f"note: [{HEAD_FILES}] lockfiles at head not read ({why}); no lockfile pass"), file=sys.stderr)
+        return []
+    for path, why in skipped:
+        print(report.esc(f"note: [{HEAD_FILES}] {path} at head not read ({why}); no lockfile pass from it"),
+              file=sys.stderr)
+    return found
 
 
 def command_packs(args):

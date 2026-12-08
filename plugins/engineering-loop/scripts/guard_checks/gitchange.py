@@ -16,9 +16,10 @@ BOMS = (b"\xff\xfe", b"\xfe\xff")
 RAW = re.compile(r"^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$")
 
 
-def run_git(repo, *args, check=True):
+def run_git(repo, *args, check=True, no_fetch=False):
     """Return a hardened git command's finished process (stdout as bytes) with no GIT_* variable, or stop on failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env.update({"GIT_NO_LAZY_FETCH": "1"} if no_fetch else {})
     try:
         done = subprocess.run([*HARDENED, "-C", repo, *args], stdin=subprocess.DEVNULL, capture_output=True,
                               check=False, env=env)
@@ -125,26 +126,33 @@ def _strict(raw):
 
 
 def head_files(repo, head, names, limit, total):
-    """Return (path, text) of every file at head whose base name is in names, read through the hardened git calls.
-
-    A file over limit bytes, past total bytes in all, or whose blob is not here is left out: git is told not to
-    fetch a missing object (GIT_NO_LAZY_FETCH, git 2.44 and later), so a partial clone is never fetched from.
-    """
-    rows = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head)).stdout.split(b"\0")
+    """Return ((path, text) read, (path, why) not read) for the files at head named in names; no object is fetched."""
+    done = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head), check=False, no_fetch=True)
+    if done.returncode != 0:
+        raise OSError(f"git ls-tree: {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    blobs, found, held = Blobs(HARDENED, repo, {**env, "GIT_NO_LAZY_FETCH": "1"}), [], 0
+    env["GIT_NO_LAZY_FETCH"] = "1"  # git 2.44 and later: a blob a partial clone lacks stays absent
+    found, skipped, held, blobs = [], [], 0, None
     try:
-        for row in rows:
+        for row in done.stdout.split(b"\0"):
             info, _, path = row.partition(b"\t")
             words = info.split()
             name = path.decode("utf-8", "surrogateescape")
             if len(words) != 3 or words[1] != b"blob" or os.path.basename(name) not in names:
                 continue
-            raw, _ = blobs.get(words[2].decode("ascii", "replace"), limit)
-            if raw is None or held + len(raw) > total:
+            blobs = blobs or Blobs(HARDENED, repo, env)
+            raw, why = blobs.get(words[2].decode("ascii", "replace"), limit)
+            if why == "unreadable":
+                blobs.close()
+                blobs = None  # a missing object can end the batch process: start a new one for the next file
+            if raw is not None and held + len(raw) > total:
+                raw, why = None, "past-the-total"
+            if raw is None:
+                skipped.append((name, why))
                 continue
             held += len(raw)
             found.append((name, raw.decode("utf-8", errors="replace")))
     finally:
-        blobs.close()
-    return found
+        if blobs:
+            blobs.close()
+    return found, skipped

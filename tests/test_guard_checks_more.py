@@ -181,6 +181,63 @@ class RunOnce(unittest.TestCase):
         self.assertEqual(self.lines("build:\n\t@npx foo\n", "Makefile"), [2])
         self.assertEqual(self.lines("set -e\nCI=1 npx foo && echo done\n", "tools/x.sh"), [2])
 
+    def test_the_two_slow_inputs_of_the_review_take_linear_time(self):
+        def seconds(files):
+            """Return the best of three times the check takes on the files."""
+            best = None
+            for _ in range(3):
+                start = time.monotonic()
+                self.found(*files)
+                best = min(best or 1e9, time.monotonic() - start)
+            return best
+
+        for build in (lambda n: [added("ci.sh", "';a='" * n + "\n")],
+                      lambda n: [added("ci.sh", "npx eslint .\n"),
+                                 added("package.json", '{"devDependencies": {"eslint": "1"' + " " * (n * 3) + "x\n")],
+                      lambda n: [added("ci.sh", ";npx a" * n + "\n")]):
+            small, large = seconds(build(8000)), seconds(build(32000))
+            self.assertLess(large, 8 * small + 0.05, "4x the input must not take 16x the time")
+            self.assertLess(large, 5, "the nested repeat took 25 s at a quarter of this size")
+
+    def test_prose_and_text_that_is_not_a_command_stay_silent(self):
+        workflow = ("steps:\n  - name: npx build step\n  - name: npx smoke\n    description: \"npx wrapper for the tool\"\n"
+                    "    title: uvx upgrade notes\n    with:\n      args: npx foo\n    run: |\n"
+                    "      echo \"npx is not installed\"\n      echo 'uvx ruff failed'\n      echo npx is required >&2\n"
+                    "      git commit -m 'npx foo added'\n      sed -i 's|npx foo|npx foo@1.0.0|' f\n"
+                    "      cat <<EOF\n      npx foo\n      uvx ruff\n      EOF\n      printf '%s\\n' \"run npx foo\"\n")
+        self.assertEqual(self.lines(workflow), [])
+        self.assertEqual(self.lines('{"description": "npx starter for apps", "keywords": ["npx foo"]}\n',
+                                    "package.json"), [])
+        self.assertEqual(self.lines('FROM x\nLABEL description="npx foo image"\nENV HINT="uvx ruff"\n', "Dockerfile"),
+                         [])
+        self.assertEqual(self.lines("X := hello\nnpx-note:\n\techo 'npx foo'\n", "Makefile"), [])
+        self.assertEqual(self.lines("cat > a.md <<'EOF'\nnpx foo\nEOF\necho done\n", "tools/x.sh"), [])
+
+    def test_commands_in_each_reader_are_found(self):
+        self.assertEqual(self.lines("job:\n  script:\n    - npm ci\n    - npx cowsay\n", ".gitlab-ci.yml"), [4])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      echo \"X=$(npx -y @p/b install)\" >> e\n"), [3])
+        self.assertEqual(self.lines("FROM x\nRUN --mount=type=cache,target=/c npx a\nrun npx b\nCMD [\"npx\", \"c\"]\n"
+                                    "RUN apt-get x && \\\n    npx d\n", "Dockerfile"), [2, 3, 4, 6])
+        self.assertEqual(self.lines("all:\n\t@npx a\n\t$(Q)npx b\n", "Makefile"), [2, 3])
+        self.assertEqual(self.lines("sudo -E npx a\ntimeout 60 npx b\n{ npx c; }\n! npx d\n/usr/bin/npx e\n"
+                                    "nohup npx f &\n", "x.sh"), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(self.lines('{"scripts": {"a": "x", "b": "npx c"}, "lint-staged": {"*.js": ["npx d"]}}\n',
+                                    "package.json"), [1])
+
+    def test_a_comment_hides_a_call_and_a_hash_inside_a_word_does_not(self):
+        self.assertEqual(self.lines("# npx a\necho ok # npx b\necho a#b; npx c\n# x; npx d\necho ok # then; npx e\n",
+                                    "x.sh"), [3])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      # a && npx a\n      npx b  # c; npx c\n"), [4])
+
+    def test_a_bin_whose_name_differs_from_its_package_passes_in_every_lockfile(self):
+        for name, text in (("package-lock.json", '{"packages": {"node_modules/@biomejs/biome": {}}}\n'),
+                           ("package.json", '{"devDependencies": {"@biomejs/biome": "1.0.0"}}\n'),
+                           ("yarn.lock", '"@biomejs/biome@^1.0.0":\n  version "1.0.0"\n'),
+                           ("pnpm-lock.yaml", "packages:\n  '@biomejs/biome@1.0.0':\n"),
+                           ("bun.lock", '{"packages": {"@biomejs/biome": ["@biomejs/biome@1.0.0"]}}\n')):
+            self.assertEqual(self.found(added("ci.sh", "npx biome ci\n"), added(name, text)), [], name)
+        self.assertEqual(len(self.found(added("ci.sh", "npx biome ci\n"))), 1)
+
     def test_only_an_added_call_is_reported(self):
         old = "steps:\n  - run: npx foo\n"
         self.assertEqual(self.found(edited(WORKFLOW, old, old + "  - run: make\n")), [])

@@ -258,7 +258,34 @@ class HeadFiles(GitCase):
         from guard_checks.gitchange import head_files
         head = self.commit({"package-lock.json": self.LOCK, "web/package.json": '{"a": "1"}\n', "a.py": "x\n"})
         names = {"package-lock.json", "package.json"}
-        self.assertEqual(sorted(path for path, _ in head_files(self.repo, head, names, 1000, 1000)),
+        self.assertEqual(sorted(path for path, _ in head_files(self.repo, head, names, 1000, 1000)[0]),
                          ["package-lock.json", "web/package.json"])
-        self.assertEqual([path for path, _ in head_files(self.repo, head, names, 20, 1000)], ["web/package.json"])
-        self.assertEqual(len(head_files(self.repo, head, names, 1000, len(self.LOCK))), 1)
+        self.assertEqual([path for path, _ in head_files(self.repo, head, names, 20, 1000)[0]], ["web/package.json"])
+        self.assertEqual(head_files(self.repo, head, names, 20, 1000)[1], [("package-lock.json", "too-large")])
+        self.assertEqual(len(head_files(self.repo, head, names, 1000, len(self.LOCK))[0]), 1)
+        self.assertEqual(head_files(self.repo, head, names, 1000, len(self.LOCK))[1],
+                         [("web/package.json", "past-the-total")])
+
+    def test_a_head_read_that_fails_costs_only_the_lockfile_pass_and_says_so(self):
+        base = self.commit({"sub/deep/a.txt": "x\n", "package-lock.json": self.LOCK})
+        head = self.commit({"ci.sh": "npx eslint .\n", "a.py": f'aws = "{AWS}"\n'})
+        tree = self.git("rev-parse", f"{head}:sub/deep")
+        os.remove(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))  # an unchanged subtree is lost
+        code, out, err = self.scan(base, head, "--no-header")
+        self.assertEqual(code, 0, err)
+        self.assertIn("[secrets/credential-pattern] a.py:1", out)
+        self.assertIn("[supply-chain/unpinned-run-once] ci.sh:1: npx runs eslint with no version", out)
+        self.assertEqual([line for line in err.splitlines() if line.startswith("note:")][0][:80],
+                         "note: [supply-chain/unpinned-run-once] lockfiles at head not read (git ls-tree: ")
+
+    def test_a_head_file_not_read_is_named_on_stderr(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"ci.sh": "npx eslint .\n"})
+        with unittest.mock.patch.object(guard_scan, "head_files", lambda *a: ([], [("package-lock.json", "too-large")])), \
+                unittest.mock.patch("sys.stdout", new_callable=__import__("io").StringIO), \
+                unittest.mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+            code = guard_scan.command_scan(guard_scan.build_parser().parse_args(
+                ["scan", "--repo", self.repo, "--base", base, "--head", head, "--packs", ",".join(INDEX)]))
+        self.assertEqual(code, 0)
+        self.assertIn("note: [supply-chain/unpinned-run-once] package-lock.json at head not read (too-large)",
+                      err.getvalue())

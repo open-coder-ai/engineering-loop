@@ -1,78 +1,376 @@
 {
-  "_": "Runners that fetch a package and run it once, and what counts as pinned. A runner is read only where a command starts (command_start: line start after a YAML key, list dash or RUN, a shell operator, a quote, $( or a keyword such as then or do, then any VAR=value words). Its rest of line is read as words up to a shell operator outside quotes; the package is the value of a package option (extra_options add more), else the first word that is not an option. It is reported when it has no version or its version matches unpinned_version. An npm name with no version passes when a file named in installed_by holds it, in the change or anywhere in the tree at head (head_files caps each and all of those reads), or the package its bin name maps to in bins (installed_patterns, {name} is the escaped name): npx then runs the installed copy. In a file in json_paths a line that is one key: value pair is read as the decoded value. A word that holds $ or { is not read. level is warning, so a row never refuses, even in an enforce pack.",
+  "_": "Runners that fetch a package and run it once, and what counts as pinned. Only command text is read: a yaml_command_keys value (inline, a block scalar or a list) in a yaml_paths file, a shell_paths file, a recipe line of a make_paths file, a docker_instructions line of a docker_paths file, and a json_command_keys value of a json_paths file. Lines ending in a backslash are joined; a heredoc body (heredoc_start) and a comment are skipped. The text is split into words, quotes kept whole, at operators; $( and backticks open a new command, also inside double quotes. A command's leading VAR=value words (assignment) and prefix_words (with their options and the given number of values) are passed over; the runner is the next words, or a path whose last part is the runner. The package is the value of a package option (extra_options add more), else the first word that is not an option. It is reported when it has no version or its version matches unpinned_version. An npm name with no version passes when a file named in installed_by holds it, in the change or anywhere in the tree at head (head_files caps each and all of those reads), or holds a package its bin name maps to in bins: npx then runs the installed copy. A lockfile's names are what the installed_names patterns capture; a package.json's are the keys under its manifest_keys. Each file's names are read once. A word holding any of unread_marks is not read. level is warning, so a row never refuses, even in an enforce pack.",
   "level": "warning",
-  "head_files": {"max_bytes": 5000000, "max_total_bytes": 50000000},
-  "paths": [".github/workflows/*", ".github/actions/*", "action.y*ml", "*/action.y*ml", ".gitlab-ci.yml",
-            "*.sh", "*.bash", "*.zsh", "Makefile", "*/Makefile", "*.mk", "Dockerfile", "*/Dockerfile", "*.Dockerfile",
-            "Justfile", "justfile", "*/justfile", "package.json", "*/package.json"],
-  "json_paths": ["package.json", "*/package.json"],
-  "command_start": "(?:^[ \\t]*(?:-[ \\t]+)?(?:[\\w.-]+:[ \\t]*(?:[|>][-+]?[ \\t]*)?)?(?:RUN[ \\t]+)?[@-]?|[;&|(`'\"][ \\t]*|\\$\\([ \\t]*|\\b(?:then|do|else|exec|time|sudo|env|xargs|command)[ \\t]+)(?:[A-Za-z_]\\w*=\\S*[ \\t]+)*",
+  "head_files": {
+    "max_bytes": 5000000,
+    "max_total_bytes": 50000000
+  },
+  "yaml_paths": [
+    ".github/workflows/*",
+    ".github/actions/*",
+    "action.y*ml",
+    "*/action.y*ml",
+    ".gitlab-ci.yml"
+  ],
+  "yaml_command_keys": [
+    "run",
+    "script",
+    "before_script",
+    "after_script"
+  ],
+  "shell_paths": [
+    "*.sh",
+    "*.bash",
+    "*.zsh"
+  ],
+  "make_paths": [
+    "Makefile",
+    "*/Makefile",
+    "*.mk",
+    "Justfile",
+    "justfile",
+    "*/justfile"
+  ],
+  "make_recipe_marks": "@-+",
+  "docker_paths": [
+    "Dockerfile",
+    "*/Dockerfile",
+    "*.Dockerfile"
+  ],
+  "docker_instructions": [
+    "RUN",
+    "CMD",
+    "ENTRYPOINT"
+  ],
+  "json_paths": [
+    "package.json",
+    "*/package.json"
+  ],
+  "json_command_keys": [
+    "scripts",
+    "lint-staged"
+  ],
+  "manifest_keys": [
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies"
+  ],
+  "operators": [
+    "&&",
+    "||",
+    ";;",
+    "|&",
+    ";",
+    "&",
+    "|",
+    "(",
+    ")",
+    "<",
+    ">"
+  ],
+  "heredoc_start": "<<",
+  "comment": "#",
+  "assignment": "^[A-Za-z_][A-Za-z0-9_]*\\+?=",
+  "prefix_words": {
+    "sudo": 0,
+    "env": 0,
+    "exec": 0,
+    "time": 0,
+    "nohup": 0,
+    "command": 0,
+    "xargs": 0,
+    "nice": 0,
+    "timeout": 1,
+    "then": 0,
+    "do": 0,
+    "else": 0,
+    "elif": 0,
+    "if": 0,
+    "while": 0,
+    "until": 0,
+    "!": 0,
+    "{": 0,
+    "}": 0
+  },
+  "unread_marks": [
+    "$",
+    "{",
+    "`"
+  ],
   "unpinned_version": "^(?:latest)?$",
   "runners": [
     {
       "command": "npx",
       "ecosystem": "npm",
-      "package_options": ["-p", "--package"],
+      "package_options": [
+        "-p",
+        "--package"
+      ],
       "extra_options": [],
-      "value_options": ["-c", "--call", "--registry", "--cache", "--userconfig", "-w", "--workspace", "--node-options",
-                        "--script-shell", "--loglevel"],
-      "local_options": ["--no", "--no-install", "--offline"],
-      "installed_by": ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock",
-                       "package.json"]
+      "value_options": [
+        "-c",
+        "--call",
+        "--registry",
+        "--cache",
+        "--userconfig",
+        "-w",
+        "--workspace",
+        "--node-options",
+        "--script-shell",
+        "--loglevel"
+      ],
+      "local_options": [
+        "--no",
+        "--no-install",
+        "--offline"
+      ],
+      "installed_by": [
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "bun.lock",
+        "package.json"
+      ]
     },
     {
       "command": "uvx",
       "ecosystem": "python",
-      "package_options": ["--from"],
-      "extra_options": ["--with"],
-      "value_options": ["-p", "--python", "--index", "--default-index", "--index-url", "--extra-index-url",
-                        "--find-links", "-f", "--with-requirements", "--with-editable", "--constraints", "-c",
-                        "--overrides", "--build-constraints", "-b", "--directory", "--project", "--config-file",
-                        "--cache-dir", "--python-preference", "--color", "--env-file", "--index-strategy",
-                        "--keyring-provider", "--resolution", "--prerelease", "--exclude-newer", "--link-mode",
-                        "--refresh-package", "--reinstall-package", "--upgrade-package", "-P", "--no-binary-package",
-                        "--no-build-package", "--config-setting", "-C"],
-      "local_options": ["--offline"],
+      "package_options": [
+        "--from"
+      ],
+      "extra_options": [
+        "--with"
+      ],
+      "value_options": [
+        "-p",
+        "--python",
+        "--index",
+        "--default-index",
+        "--index-url",
+        "--extra-index-url",
+        "--find-links",
+        "-f",
+        "--with-requirements",
+        "--with-editable",
+        "--constraints",
+        "-c",
+        "--overrides",
+        "--build-constraints",
+        "-b",
+        "--directory",
+        "--project",
+        "--config-file",
+        "--cache-dir",
+        "--python-preference",
+        "--color",
+        "--env-file",
+        "--index-strategy",
+        "--keyring-provider",
+        "--resolution",
+        "--prerelease",
+        "--exclude-newer",
+        "--link-mode",
+        "--refresh-package",
+        "--reinstall-package",
+        "--upgrade-package",
+        "-P",
+        "--no-binary-package",
+        "--no-build-package",
+        "--config-setting",
+        "-C",
+        "--generate-shell-completion"
+      ],
+      "local_options": [
+        "--offline"
+      ],
       "installed_by": []
     },
     {
       "command": "uv tool run",
       "ecosystem": "python",
-      "package_options": ["--from"],
-      "extra_options": ["--with"],
-      "value_options": ["-p", "--python", "--index", "--default-index", "--index-url", "--extra-index-url",
-                        "--find-links", "-f", "--with-requirements", "--with-editable", "--constraints", "-c",
-                        "--overrides", "--build-constraints", "-b", "--directory", "--project", "--config-file",
-                        "--cache-dir", "--python-preference", "--color", "--env-file", "--index-strategy",
-                        "--keyring-provider", "--resolution", "--prerelease", "--exclude-newer", "--link-mode",
-                        "--refresh-package", "--reinstall-package", "--upgrade-package", "-P", "--no-binary-package",
-                        "--no-build-package", "--config-setting", "-C"],
-      "local_options": ["--offline"],
+      "package_options": [
+        "--from"
+      ],
+      "extra_options": [
+        "--with"
+      ],
+      "value_options": [
+        "-p",
+        "--python",
+        "--index",
+        "--default-index",
+        "--index-url",
+        "--extra-index-url",
+        "--find-links",
+        "-f",
+        "--with-requirements",
+        "--with-editable",
+        "--constraints",
+        "-c",
+        "--overrides",
+        "--build-constraints",
+        "-b",
+        "--directory",
+        "--project",
+        "--config-file",
+        "--cache-dir",
+        "--python-preference",
+        "--color",
+        "--env-file",
+        "--index-strategy",
+        "--keyring-provider",
+        "--resolution",
+        "--prerelease",
+        "--exclude-newer",
+        "--link-mode",
+        "--refresh-package",
+        "--reinstall-package",
+        "--upgrade-package",
+        "-P",
+        "--no-binary-package",
+        "--no-build-package",
+        "--config-setting",
+        "-C",
+        "--generate-shell-completion"
+      ],
+      "local_options": [
+        "--offline"
+      ],
       "installed_by": []
     },
     {
       "command": "pipx run",
       "ecosystem": "python",
-      "package_options": ["--spec"],
+      "package_options": [
+        "--spec"
+      ],
       "extra_options": [],
-      "value_options": ["--python", "--index-url", "-i", "--pip-args", "--backend", "--fetch-python"],
+      "value_options": [
+        "--python",
+        "--index-url",
+        "-i",
+        "--pip-args",
+        "--backend",
+        "--fetch-python"
+      ],
       "local_options": [],
       "installed_by": []
     }
   ],
   "versions": {
-    "npm": {"separator": "@", "name": "^(?:@[a-z0-9][\\w.-]*/)?[a-z0-9][\\w.-]*$"},
-    "python": {"separator": "[=<>~!@]", "name": "^[A-Za-z0-9][\\w.-]*(?:\\[[\\w.,-]*\\])?$"}
+    "npm": {
+      "separator": "@",
+      "name": "^(?:@[a-z0-9][\\w.-]*/)?[a-z0-9][\\w.-]*$"
+    },
+    "python": {
+      "separator": "[=<>~!@]",
+      "name": "^[A-Za-z0-9][\\w.-]*(?:\\[[\\w.,-]*\\])?$"
+    }
   },
-  "bins": {"tsc": "typescript", "tsserver": "typescript", "vsce": "@vscode/vsce", "ng": "@angular/cli",
-           "changeset": "@changesets/cli", "nest": "@nestjs/cli", "vue-cli-service": "@vue/cli-service",
-           "tsgo": "@typescript/native-preview", "lerna": "lerna", "sb": "storybook"},
-  "installed_patterns": {
-    "package-lock.json": ["\"(?:[^\"]*/)?node_modules/{name}\"", "\"{name}\"\\s*:"],
-    "npm-shrinkwrap.json": ["\"(?:[^\"]*/)?node_modules/{name}\"", "\"{name}\"\\s*:"],
-    "yarn.lock": ["(?m)^[ \\t]*\"?{name}@"],
-    "pnpm-lock.yaml": ["(?m)^[ \\t]*['\"]?/?{name}[@:/]"],
-    "bun.lock": ["\"{name}\"\\s*:"],
-    "package.json": ["(?m)\"{name}\"\\s*:\\s*\"[^\"]*\"\\s*,?\\s*$"]
+  "bins": {
+    "tsc": [
+      "typescript"
+    ],
+    "tsserver": [
+      "typescript"
+    ],
+    "vsce": [
+      "@vscode/vsce"
+    ],
+    "ng": [
+      "@angular/cli"
+    ],
+    "changeset": [
+      "@changesets/cli"
+    ],
+    "nest": [
+      "@nestjs/cli"
+    ],
+    "vue-cli-service": [
+      "@vue/cli-service"
+    ],
+    "tsgo": [
+      "@typescript/native-preview"
+    ],
+    "sb": [
+      "storybook"
+    ],
+    "biome": [
+      "@biomejs/biome"
+    ],
+    "playwright": [
+      "playwright",
+      "@playwright/test"
+    ],
+    "commitlint": [
+      "@commitlint/cli"
+    ],
+    "svelte-kit": [
+      "@sveltejs/kit"
+    ],
+    "remix": [
+      "@remix-run/dev"
+    ],
+    "vue-tsc": [
+      "vue-tsc"
+    ],
+    "oxlint": [
+      "oxlint"
+    ],
+    "eslint_d": [
+      "eslint_d"
+    ],
+    "docusaurus": [
+      "@docusaurus/core"
+    ],
+    "cdk": [
+      "aws-cdk"
+    ],
+    "firebase": [
+      "firebase-tools"
+    ],
+    "netlify": [
+      "netlify-cli"
+    ],
+    "vercel": [
+      "vercel"
+    ],
+    "graphql-codegen": [
+      "@graphql-codegen/cli"
+    ],
+    "openapi-typescript": [
+      "openapi-typescript"
+    ],
+    "lerna": [
+      "lerna"
+    ],
+    "nx": [
+      "nx"
+    ],
+    "turbo": [
+      "turbo"
+    ]
+  },
+  "installed_names": {
+    "package-lock.json": [
+      "\"node_modules/((?:@[^/\"\\\\]+/)?[^/\"\\\\]+)\"",
+      "\"([^\"\\\\]+)\": "
+    ],
+    "npm-shrinkwrap.json": [
+      "\"node_modules/((?:@[^/\"\\\\]+/)?[^/\"\\\\]+)\"",
+      "\"([^\"\\\\]+)\": "
+    ],
+    "yarn.lock": [
+      "(?m)^[ \\t]*\"?((?:@[^@\\s\",/]+/)?[^@\\s\",/]+)@",
+      ", \"?((?:@[^@\\s\",/]+/)?[^@\\s\",/]+)@"
+    ],
+    "pnpm-lock.yaml": [
+      "(?m)^[ \\t]+['\"]?/?((?:@[^@\\s'\":/]+/)?[^@\\s'\":/]+)[@:/]"
+    ],
+    "bun.lock": [
+      "\"([^\"\\\\]+)\": "
+    ]
   }
 }
