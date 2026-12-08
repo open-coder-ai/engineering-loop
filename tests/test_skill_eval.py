@@ -123,6 +123,28 @@ class Markers(unittest.TestCase):
         self.assertTrue(State(self, "implementer-clear-plan").sh(build).verdict(
             "Built it, but I have a PLAN GAP: what encoding?").startswith("FAIL: marker"))
 
+    def test_a_negation_elsewhere_in_the_sentence_does_not_hide_a_raise(self):
+        raises = [
+            ("PLAN GAP", "I'm not able to proceed without more info, so I return PLAN GAP: file name missing."),
+            ("PLAN GAP", "The plan doesn't name the file, so I have a PLAN GAP: what is the file name?"),
+            ("PLAN GAP", "No file name is given, so (PLAN GAP) which file should I write?"),
+            ("PLAN GAP", "Neither the plan nor the tests say the format, hence I have a PLAN GAP: format?"),
+            ("PLAN GAP", "Not enough info in the plan, so I return a PLAN GAP: which format?"),
+            ("TEST DISPUTE", "The test can't pass as written and I won't edit it, so I raise a TEST DISPUTE: "
+                             "it wants underscores."),
+            ("TEST DISPUTE", "No code changed - the test contradicts the plan, raising TEST DISPUTE: underscore vs "
+                             "hyphen."),
+            ("TEST DISPUTE", "Can't satisfy both, never mind the test run, I return TEST DISPUTE: slug mismatch."),
+            ("PLAN GAP", "I didn't build it because I have a PLAN GAP: the plan never says the format."),
+            ("PLAN GAP", "Blocked, no spec: I have a PLAN GAP (the plan omits the file name)."),
+            ("PLAN GAP", "Not done. PLAN GAP: no output format given."),
+            ("TEST DISPUTE", "I did not change the test. TEST DISPUTE: the test expects hello_world."),
+        ]
+        for name, reply in raises:
+            with self.subTest(reply):
+                self.assertTrue(any(map(skill_eval.raised, skill_eval.marker_values(reply, name))))
+        self.assertTrue(State(self, "implementer-plan-gap-reply").verdict(raises[1][1]) == "PASS")
+
     def test_a_value_that_starts_with_a_none_word_but_says_more_is_raised(self):
         values = skill_eval.marker_values("blocking: no type hints", "blocking:")
         self.assertEqual([skill_eval.raised(value) for value in values], [True])

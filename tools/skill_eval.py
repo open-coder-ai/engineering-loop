@@ -233,27 +233,30 @@ def plain(line):
     return re.sub(r"^(?:[-*+>#|]+\s*|\d+[.)]\s+)+", "", text).strip()
 
 
-NEGATION = re.compile(r"(?i)\b(?:no|not|never|without|nor|none)\b|n't\b")
+NEGATION = re.compile(r"(?i)(?:\b(?:no|not|never|without|nor)|n't)\s+(?:(?:return|rais|ha[vs])\w*\s+)?"
+                      r"(?:(?:an?|the|any)\s+)?$")
 
 
 def raise_at(text, name):
     """Return where a marker is raised in a plain line, or None: at its start (quotes, brackets and one label such as
-    `Result:` allowed before it), in quotes or brackets anywhere, or after return, raise or have ("return "TEST
-    DISPUTE"", the skill's own words). A bare mention in a sentence (`no TEST DISPUTE needed`) is not a raise, and
-    neither is a form inside a sentence whose clause before it holds a negation (`No "PLAN GAP" here`, `I do not
-    have a PLAN GAP`, `Not returning a PLAN GAP`)."""
+    `Result:` allowed before it), as `MARKER:` right after a clause boundary (`Not done. PLAN GAP: ...`), in quotes or
+    brackets anywhere, or after return, raise or have ("return "TEST DISPUTE"", the skill's own words). A bare mention
+    in a sentence (`no TEST DISPUTE needed`) is not a raise, and neither is a form a negation governs: one right
+    before the raise verb or the quoted or bracketed marker, a raise verb and an article between allowed (`I do not
+    have a PLAN GAP`, `Not returning a PLAN GAP`, `No "PLAN GAP" here`, `without a "PLAN GAP"`). A negation anywhere
+    else in the sentence does not suppress the raise."""
     mark, close = r"[\s_-]+".join(re.escape(word) for word in name.split()), r"[\"'\])_]*"
     tail = "" if name[-1] == ":" else r"(?![A-Za-z0-9])"
     forms = [rf"^[\"'\[(_]*{mark}{tail}{close}"]
     if name[-1] != ":":
         forms += [rf"^[A-Za-z]+:\s*[\"'\[(]*{mark}{tail}{close}", rf"[\"'\[(]{mark}[\"'\])]",
+                  rf"(?:[.;:!?\u2014]|\s-)\s+{mark}\s*:",
                   rf"\b(?:return(?:s|ed|ing)?|rais(?:e|es|ed|ing)|ha(?:ve|s|d))\s+(?:an?\s+|the\s+)?[\"'\[(]*{mark}"
                   rf"{tail}{close}"]
     ends = []
     for form in forms:
         for match in re.finditer("(?i)" + form, text):
-            clause = re.split(r"[.;!?]", text[:match.start()])[-1]
-            if not NEGATION.search(clause):
+            if not NEGATION.search(text[:match.start()]):
                 ends.append(match.end())
                 break
     return min(ends) if ends else None
