@@ -165,8 +165,10 @@ class PrTextCheck(unittest.TestCase):
                 self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
 
     def test_a_placeholder_home_name_is_not_reported_but_a_real_name_beside_it_is(self):
-        for name in ("nonroot", "build", "distiller", "vsts", "agent", "dev", "guest", "nobody", "x", "u", "First Last"):
-            for path in (f"/home/{name}", f"/home/{name}/.aws", f"/Users/{name}", f"C:/Users/{name}", f"C:\\Users\\{name}"):
+        names = ("nonroot", "build", "distiller", "vsts", "agent", "dev", "guest", "nobody", "x", "u", "First Last")
+        for name in names:
+            for path in (f"/home/{name}", f"/home/{name}/.aws", f"/Users/{name}", f"C:/Users/{name}",
+                         f"C:\\Users\\{name}"):
                 with self.subTest(path=path):
                     code, out, _ = self.check(f"Built it.\n{path}\n")
                     self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
