@@ -276,7 +276,7 @@ class SpecsHook(unittest.TestCase):
         path = os.path.join(specs, ".git", "hooks", "pre-commit")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("#!/bin/sh\n" + hook.format(remote="file://" + bare))
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o700)
         prod = os.path.join(root, "prod")
         os.makedirs(prod)
         run(prod, "init", "-q", "-b", "main")
