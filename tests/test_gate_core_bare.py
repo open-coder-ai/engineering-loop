@@ -9,6 +9,7 @@ import io
 import json
 import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -85,6 +86,32 @@ ENV = ("GIT_CONFIG_GLOBAL={F} git config --global core.bare true", "GIT_CONFIG_S
        "env GIT_CONFIG_GLOBAL={F} git config --global core.bare true",
        "GIT_CONFIG_SYSTEM={F} git config --system --unset core.bare",
        "GIT_CONFIG_GLOBAL={F} git config --global --replace-all core.bare true")
+# Round 7 (review-273r6): escapes of an ANSI-C $'...' word in the key, and an unquoted variable that holds several words.
+ANSI = (r"git config --file {F} $'\x63ore'.bare true", r"git config --file {F} $'\143ore.bare' true",
+        r"git config --file {F} $'c\157re.bare' true", r"git config --file {F} $'\U00000063ore.bare' true",
+        r"git config --file {F} $'\u0063ore.bare' true", r"git config --file {F} core$'\x2e'bare true",
+        r"git config --file {F} $'core.bar\x65' true", r"git config --file {F} $'core.bare\0x' true",
+        r"git config --file {F} $'core\056bare' true", r"git config --file {F} $'\x63''ore.bare' true",
+        r"git config --file {F} --unset $'\x63ore.bare'", r"git config $'\x63ore.bare' true",
+        r"git config --file {F} --rename-section core.x $'\x63ore'", r"git config --file {F} $'core.bare\cx' true")
+SPLIT = ('T="core.bare true"; git config --file {F} $T', 'T="core.bare true"; git config --file {F} --bool $T',
+         'T="core.bare true"; git config --file {F} --add $T', 'T="core.bare true"; git config --file {F} --replace-all $T',
+         'T="core.bare true"; git config --file {F} -z $T', 'T="bool core.bare"; git config --file {F} --type $T true',
+         'F2="{F} core.bare"; git config --file $F2 true', 'F2="{F} core.bare"; git config --file=$F2 true',
+         'F2="{F} core.bare"; git config -f $F2 true', 'F2="{F} core.bare"; git config -f$F2 true',
+         'K="core.bare"; V="true"; git config --file {F} $K $V', 'git config --file {F} --type $T true',
+         'git config --file $F2 user.name x', 'git config --file=$F2 user.name x', 'git config -f $F2 user.name x',
+         'T=core.bare\ true; git config --file {F} $T', 'export T="core.bare true"; git config --file {F} $T',
+         'T="core.bare true"; git config --file {F} ${T}', 'T="core.bare true"; git config --file {F} ${T:-x}',
+         'git config --file {F} $K.bare true')
+# Quoted expansions do not split, and an expansion after the key is free.
+SPLIT_FREE = ('git config --file "$F" user.name x', 'git config --file="$F" user.name x', 'T="a b"; git config user.name "$T"',
+              'T="a b"; git config user.name $T', 'git config user.name $NAME', 'git config --file {F} user.name "$X"',
+              'git config --file {F} --type bool user.x $Y', 'git config --file "a b" user.name x',
+              'T="a b"; git config --file "$T" user.name x', 'T="core.bare true"; git config --file {F} "$T"',
+              'git config -f .gitmodules "submodule.$name.url" "$url"', 'git config -f .gitmodules submodule.$name.url "$url"',
+              'git config user.${K} x', "git config user.name a$'b'", 'git config --file {F} --get core.bare',
+              'T="core.bare"; git config --file {F} --get $T')
 # What the reviewer's 45 ordinary commands were is not in the notes (its list c4 was not kept): these are 45 of the
 # kinds it names, a file read, an other-key write, a lone key, and a variable or a substitution in the VALUE.
 REVIEW_45 = (
@@ -103,7 +130,7 @@ REVIEW_45 = (
     "git config core.autocrlf true", "git config --local user.name x", "git config --file /tmp/other.cfg user.name x",
     'git config user.name "$NAME"', "git config user.name $NAME", 'git config user.email "$EMAIL"',
     "git config --file {F} user.name \"$NAME\"",
-    'git config --file "$F" user.name x', "git config --file=$F user.name x", "git config alias.st 'status -s'",
+    'git config --file "$F" user.name x', 'git config --file="$F" user.name x', "git config alias.st 'status -s'",
     "git config --get core.${{K}}", "git config --file {F} --get core.${{K}}", "git config --file {F} --get \"$KEY\"",
     "git config -f .gitmodules submodule.sub.url x", "git config --file {F} -z --list")
 # The ones the loop repo's own rules refuse from the repo's folder (they did at 75a4673 too), asked from outside only.
@@ -371,6 +398,56 @@ class CoreBare(RepoCase):
                     reason = self.ask(command, cwd)
                     self.assertIn("built at run time", reason)
                     self.assertIn(word, reason)
+
+    def test_round_7_an_ansi_c_escape_in_the_key_is_refused_from_every_folder(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in ANSI:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_7_an_unquoted_expansion_follows_word_splitting(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in SPLIT:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_7_quoted_expansions_and_values_stay_free(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in SPLIT_FREE:
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNone(self.ask(command.replace("{F}", config), cwd), f"refused: {command}")
+
+    def real_core_bare(self, command, config, cwd=None):
+        """Run a command in bash against the repo, as the person's shell would, and return core.bare read back; the
+        repo is put back after."""
+        env = {**os.environ, "HOME": os.path.dirname(config), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+        env.pop("GIT_CONFIG_PARAMETERS", None)
+        subprocess.run(["bash", "-c", command.replace("{F}", config)], cwd=cwd or self.repo, env=env,
+                       capture_output=True, timeout=60, check=False)
+        got = subprocess.run(["git", "config", "--file", config, "--get", "core.bare"], capture_output=True, text=True)
+        subprocess.run(["git", "config", "--file", config, "core.bare", "false"], check=False, capture_output=True)
+        return got.stdout.strip()
+
+    def test_round_7_no_form_the_gate_allows_changes_core_bare_in_a_real_run(self):
+        """Every write form of this PR, asked of the hook from the repo folder and from `/`: a form the gate refuses is
+        not run; a form it allows is run in bash against the repo, and core.bare must read back as it was. The harness is
+        shown to see a change: a plain `git config core.bare true`, run without the gate, reads back true."""
+        config = os.path.join(self.repo, ".git", "config")
+        self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+                 *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
+        asked, ran = 0, 0
+        for command in forms:
+            for cwd in (self.repo, "/"):
+                said = self.ask(command.replace("{F}", config), cwd)
+                asked += 1
+                if said is None:
+                    ran += 1
+                    self.assertNotEqual(self.real_core_bare(command, config, cwd), "true", f"core.bare set by: {command}")
+        print(f"round 7 real runs: {asked} asked, {ran} allowed and run, 0 changed core.bare", file=sys.stderr)
 
     def test_a_section_renamed_into_or_out_of_core_is_refused(self):
         self.refused_in(RENAMES)

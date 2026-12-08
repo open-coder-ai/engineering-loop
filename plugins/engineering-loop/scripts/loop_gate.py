@@ -212,7 +212,7 @@ CONFIG_UNREAD_REFUSAL = ("git config: the word {word} of its options or key is b
 CONFIG_ENV_REFUSAL = ("git config {scope} core.bare with {name} set in the same command writes a file the gate does "
                       "not read, and may set core.bare in a loop repo: only a person sets it.")
 CONFIG_SCOPE_ENV = {"global": "GIT_CONFIG_GLOBAL", "system": "GIT_CONFIG_SYSTEM"}
-UNREAD_WORD = re.compile(r"[$`{*?\[]")  # a run-time part or a glob in an option or a key
+UNREAD_WORD = re.compile(r"[$`{*?\[\\]")  # a run-time part or a glob in an option or a key
 STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
                         "read them (core.bare is one a loop repo's agent does not set): write the command out.")
 OUTPUT_WORDS = ("diff", "log", "show")
@@ -2211,26 +2211,84 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
-RUNTIME_PART = re.compile(r"\$\{[^}]*\}?|\$\([^)]*\)?|\$\w+|\$[@*#?!$-]|`[^`]*`?|\[[^\]]*\]?|\{[^}]*\}?|[*?$`{\[]")
+RUNTIME_PART = re.compile(r"\\.*|\$\{[^}]*\}?|\$\([^)]*\)?|\$\w+|\$[@*#?!$-]|`[^`]*`?|\[[^\]]*\]?|\{[^}]*\}?|[*?$`{\[]")
+EXPANDED = re.compile(r"\$\{?(\w+)")
+SUBSTITUTED = re.compile(r"\$(?!\w|\{)|`")  # what is left of a $(...) or a backtick once the gate has read the line
 
 
-def could_name(word, whole):
+def unquoted_expansions(text):
+    """Return the names of the variables a command's text expands outside quotes, and "(" for an unquoted $(...) or
+    backtick: the words bash splits at blanks. A $'...' word is quoted (its escapes are not expansions)."""
+    found, at, quote = set(), 0, ""
+    while at < len(text):
+        char = text[at]
+        if quote == "'":
+            at += 1 if char == "\\" and ansi else 0
+            quote = "" if char == "'" and not (at and text[at - 1] == "\\" and ansi) else quote
+        elif char == "\\":
+            at += 1
+        elif quote == '"':
+            quote = "" if char == '"' else quote
+        elif char in "'\"":
+            quote, ansi = char, False
+        elif char == "$" and text[at + 1:at + 2] == "'":
+            quote, ansi, at = "'", True, at + 1
+        elif char == "`":
+            found.add("(")
+        elif char == "$":
+            named = re.match(r"\$\{?(\w+)", text[at:])
+            found.add(named.group(1) if named else "(")
+        at += 1
+    return found
+
+
+def resplit(args, text):
+    """Return a git config command's words as bash splits them. A word of the options, an option's value or the key that
+    holds blanks and is not written out in quotes in the text came from an unquoted expansion: it is several words.
+    The values after the key stay as they are."""
+    if not unquoted_expansions(text):
+        return args
+    for _ in range(3):
+        values = list(gate_config.parse(args).names[1:])
+        words, changed = [], False
+        for token in args:
+            if token in values:
+                values.remove(token)
+                words.append(token)
+            elif re.search(r"\s", token) and not re.search(rf"(?<![=\w])([\"']){re.escape(token)}\1", text):
+                words += token.split()
+                changed = True
+            else:
+                words.append(token)
+        args = words
+        if not changed:
+            break
+    return args
+
+
+def could_name(word, whole, expanded=frozenset()):
     """Say whether a config key or section word names `whole` (core.bare or core), case folded as git does. A word with
-    run-time parts (a variable, a substitution, a glob, a brace) is a pattern, each part any text: `core.$X`, `$K` and
-    `c${O}re.bare` can name core.bare; `user.${K}` and `submodule.$name.url` cannot."""
+    run-time parts (a variable, a substitution, a glob, a brace, an escape of $'...') is a pattern, each part any text,
+    and an escape ends it (a NUL does): `core.$X`, `$K` and `c${O}re.bare` can name core.bare; `user.${K}` and
+    `submodule.$name.url` cannot. With an unquoted expansion in it (`expanded`: the names unquoted_expansions found)
+    bash may split it, so only the text before its first run-time part must begin `whole`."""
     word = word.strip()
     if not UNREAD_WORD.search(word):
         return re.fullmatch(re.escape(whole), word, re.IGNORECASE) is not None
+    if any(name in expanded for name in EXPANDED.findall(word)) or "(" in expanded and SUBSTITUTED.search(word):
+        first = UNREAD_WORD.search(word)
+        return whole.startswith(word[:first.start()].lower())
     pattern = ".*".join(re.escape(part) for part in RUNTIME_PART.split(word))
     return re.fullmatch(pattern, whole, re.IGNORECASE) is not None
 
 
-def config_unread_word(args):
+def config_unread_word(args, expanded=frozenset()):
     """Return the first word of a git config command that is built at run time and can mean what the gate guards, else
-    ''. An option word (--fil$(echo e), $A) is one whatever it holds. A key or a section word is one when, as a pattern,
-    it can name core.bare (or core); a plain read (--get*, --list) is none.
+    ''. An option word (--fil$(echo e), $A) is one whatever it holds, and so is the value of an option when it holds an
+    unquoted expansion (bash splits it). A key or a section word is one when, as a pattern, it can name core.bare (or
+    core); a plain read (--get*, --list) is none.
 
-    The value of the key is free: `git config user.name "$NAME"` passes. An option's value is free too (--file "$F").
+    The value of the key is free: `git config user.name "$NAME"` passes. A quoted option value is free (--file "$F").
     """
     parsed = gate_config.parse(args)
     if parsed.action in ("get", "list"):
@@ -2245,10 +2303,20 @@ def config_unread_word(args):
         keys, whole = (parsed.names[:2] if parsed.action == "rename-section" else parsed.names[:1]), "core"
     else:
         keys, whole = parsed.names[:1], "core.bare"
-    return odd or next((name for name in keys if UNREAD_WORD.search(name) and could_name(name, whole)), "")
+    word = next((name for name in keys if UNREAD_WORD.search(name) and could_name(name, whole, expanded)), "")
+    spare = list(parsed.names)
+    for token in args:  # an option's value (--file F, --type T, --file=F) is split by bash when it is unquoted
+        value = token.partition("=")[2] if token.startswith("--") else token
+        if token in spare:
+            spare.remove(token)
+        elif UNREAD_WORD.search(value) and not word and not odd and (
+                any(name in expanded for name in EXPANDED.findall(value))
+                or "(" in expanded and SUBSTITUTED.search(value)):
+            word = token
+    return odd or word
 
 
-def bare_write(args):
+def bare_write(args, expanded=frozenset()):
     """Return (named, filed) for a git config command that writes what can be core.bare: the key, or a section renamed
     into or out of core (or removed, with --file), each read as could_name reads it, run-time parts included.
     filed: --file, -f or --file= is given, so the write may land in any repo's config (a link made by the same command,
@@ -2264,7 +2332,7 @@ def bare_write(args):
         keys, whole = names[:1], "core"
     else:
         keys, whole = names[:1], "core.bare"
-    return any(could_name(name, whole) for name in keys), filed
+    return any(could_name(name, whole, expanded) for name in keys), filed
 
 
 def bare_option(options):
@@ -3483,6 +3551,8 @@ class Judge:
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         sent = word if word in ("send-pack", "http-push") else None
         word = "push" if sent else word
+        expanded = unquoted_expansions(text) if word == "config" else frozenset()
+        args = resplit(args, text) if word == "config" else args
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
         if word in ("config", "remote") and judges_config(target if resolved else folder, item_branch_known):
@@ -3492,14 +3562,14 @@ class Judge:
                 return found
         bare = []
         if word == "config":
-            unread_word = config_unread_word(args)
+            unread_word = config_unread_word(args, expanded)
             if unread_word:
                 return [CONFIG_UNREAD_REFUSAL.format(word=unread_word)]
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
-            found_bare, filed_bare = bare_write(args)
+            found_bare, filed_bare = bare_write(args, expanded)
             if found_bare and (judges_config(target if resolved else folder) or filed_bare):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
             set_here = {setting.partition("=")[2] for flag, setting in option_pairs(options)
