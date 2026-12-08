@@ -56,8 +56,8 @@ the core every stage follows.
   again before each fix round, so an edited one is judged on its current text and author. A request in one that the
   plan does not cover is a PLAN GAP that goes back to plan, never a change of scope.
 - The approved project folder is the user's request in writing, so it counts as instructions, on three safeguards:
-  `approval.json` holds each file's hash, the gate refuses an item run when a file differs, and only a person changes
-  the folder. An agent that finds it wrong parks the item and reports; it never edits the folder.
+  `approval.json` holds each file's hash (the split's, and one more for each feature), the gate refuses an item run when
+  a file differs, and only a person changes the folder. An agent that finds it wrong parks the item and reports; it never edits the folder.
 - **Sub-agents never** push, open or merge a pull request, change settings, CI or guardrails, or read credentials.
   Only you push and open the pull request; only a person merges it, and the driver delivers an item (an item run opens
   and merges none: see `project-mode.md`).
@@ -94,8 +94,8 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
-`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go and reserves a run's number,
-`select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
+`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, `loop_features.py` reserves a
+feature name, `select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
 `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
@@ -191,7 +191,7 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    hash, is delivered and reviewed at merge instead: the driver lists it in `status.json`, the `finish` output and
    `project-verify.md`, and the person who merges reviews it there (owner decision 2026-12-03, reversing the park
    for agent approvals). For a park, only a person's acceptance moves the item on: a person who has read the item's
-   committed lock runs `project_run.py unpark --item [W00N] --repo [repo]` in their own terminal, or allows the
+   committed lock runs `project_run.py unpark --feature [feature] --repo [repo]` in their own terminal, or allows the
    agent's call to it at the app's permission prompt (`SECURITY.md`, "A person's step from inside the agent app"),
    which records it as `tests_accepted` in `status.json` through the driver, and `resume` delivers the item after every check runs again; a change to the lock parks it again.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
@@ -214,7 +214,7 @@ commit, `check pr` before opening the pull request and `check merge` before merg
 each with a limit (`gate-layers.md`). Never use `--no-verify`, delete a git hook or set another hooks path; a hook
 file or `core.hooksPath` is changed only by a person. When the hook refuses a command it cannot read, it says to
 write git and gh out in full: do that, never route round it.
-On a branch that is not `loop/[nnn]-…`, `check pr` and `check merge` answer "not on a loop branch: nothing was
+On a branch that is not `loop/[feature]`, `check pr` and `check merge` answer "not on a loop branch: nothing was
 checked" (exit 2): that is not a pass. A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
 by fixing the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These five
 are not Chock policies and need no Chock. The gate is a check in this session, on this machine. Nothing on GitHub
@@ -223,7 +223,7 @@ enforces the verification record yet: that is why the merge policy asks for GitH
 ## Files: nothing of the loop goes into the production repo
 Two repos, never mixed:
 - The **production repo** is the one being built. It receives code and tests on one feature branch,
-  `loop/[nnn]-[slug]`: one commit per task ("[nnn] T[nn]: title"); small tasks have a tests commit first. Never
+  `loop/[feature]`: one commit per task ("[feature] T[nn]: title"); small tasks have a tests commit first. Never
   write a spec, plan, verify record, run summary, settings file or working file into it; the gate refuses it.
   Documentation, README and changelog changes the work calls for are tasks in the plan, built in the build stage:
   nothing is added to the production repo after verify, and never in ship.
@@ -231,21 +231,36 @@ Two repos, never mixed:
   there, in this project's folder. One specs repo can serve many projects.
 
 `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, prints the specs repo,
-the project folder, the settings file, the production key and the next spec number. If it says no specs repo is
+the project folder, the settings file and the production key. If it says no specs repo is
 set, follow the setup skill. If it says the folder belongs to another production repo, or that two spec folders
 share a number, stop and tell the user: never pick one. In the specs repo:
 - `[project]` is the production repo's name: the last part of its `origin` address, or its folder name when it
   has no remote. `loop_paths.py set --specs [folder] --name [name]` chooses another.
 - `[project]/engineering-loop.md`: the **settings file** for this project (template: `templates/config.md`).
-- `[project]/[nnn]-[slug]/`: the **spec folder**, written `[spec-folder]` in the stage skills. Its number is
-  reserved, never chosen by hand: `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`
-  takes the next free number, creates the folder, commits and pushes it, and prints the number, the folder and
-  the branch name.
-  - **A stage used on its own** (spec, plan, build, verify) finds its `[spec-folder]` as `[project]/[nnn]-[slug]/`
-    in the specs repo for the number it was given (`show` prints the project folder); spec, for new work with no
-    folder yet, reserves one with that `reserve` command. A stage that finds no folder for its number stops and
-    reports; it never creates one by hand.
-  - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`, `claim` (the reservation): kept.
+- `[project]/[split]/`: a **split**, a second level the person names (a release, an area, a bug batch; `release-1`
+  when none is named). Its `split.md` says `kind: project` (run by the project lead, delivered to
+  `project/[split]`) or `kind: single` (features run one at a time by the run skill, each with its own pull request).
+  A project split also holds the project documents (`brief.md`, `rules.md`, `decisions.md`, `preflight.md`,
+  `human-checks.md`) and its own `approval.json`, `status.json` and `project-verify.md`.
+- `[project]/[split]/[feature]/`: the **spec folder**, written `[spec-folder]` in the stage skills. `[feature]` is
+  the name the person gave: lowercase letters, digits and single hyphens, unique in the whole project, and it is
+  also the branch, `loop/[feature]`. It is reserved, never made by hand, and never by an item session (the driver
+  hands it its folder): in a person's session, the plugin's `loop_features.py add --name [feature] [--split [split]]`
+  (in `${CLAUDE_SKILL_DIR}/../../scripts/`) creates the folder with its `feature.md`, commits and pushes it. It refuses a taken name and says where it lives: take another
+  name from the person, never add a suffix or a number yourself, and never rename (a wrong name is `drop` and `add`).
+  With no `--split` it uses the only open split, creates `release-1` when there is none, and refuses when there are
+  several: ask the person which, never guess. `loop_features.py list --open` shows every open feature and its state;
+  `loop_features.py show [feature]` one of them.
+  - **A stage used on its own** (spec, plan, build, verify) finds its `[spec-folder]` with `loop_features.py show
+    [feature]` for the name it was given; spec, for new work with no folder yet, reserves one with `add`. A stage that
+    finds no folder for its name stops and reports; it never creates one by hand and never uses a folder another
+    feature owns.
+  - `feature.md`, `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`, `claim` (the
+    reservation): kept. `item.json` and `approval.json` are written for the project lead's runs and never edited.
+  - A layout-1 folder (a `project/` folder or `NNN-*` folders and no `.layout` file) is refused by `loop_features.py`:
+    tell the person to run `loop_migrate.py --repo [production repo]` (it prints its plan and changes nothing; with
+    `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
+    numbered spec folders and their branches; a line marked layout 1 applies only there.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
     repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
@@ -256,11 +271,15 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     inside the spec folder: give each agent the full path, and the spec folder path for every agent that writes notes:
     nothing the loop writes goes into the production repo.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
-  file, that is a commit in the specs repo, directly on its default branch, pushed at once:
+  file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
+  specs repo's index, so name every file in the add and again in the commit:
   `git -C [specs repo] add -- [spec-folder]/spec.md [spec-folder]/plan.md [spec-folder]/tests-lock.json
-  [spec-folder]/verify.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; `loop_paths.py reserve` already committed `[project]/.production-key`, so it is never staged
-  here), then `commit -m "[project] [nnn]: [stage]"`, `push`. Never `add [project]` or
-  `add -A`, and never stage `.run/`. If the push is refused because the remote moved,
+  [spec-folder]/verify.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; never
+  `[project]/.production-key`), then
+  `git -C [specs repo] commit -m "[project] [feature]: [stage]" -- [the same files]`, `push`. Never `commit` without
+  the `--` and the files, never `commit -a` or `--amend`. Never `add [project]` or `add -A`, and never stage `.run/`;
+  also never `add .`, never `stash` or `reset` in the specs repo, and never write or stage a file outside `[spec-folder]`.
+  If the push is refused because the remote moved,
   `git -C [specs repo] pull --no-rebase` and push again; never force-push. With no remote,
   commit only. Direct commits are the person's choice for the specs repo; the hard stop about the default branch is
   about the production repo. If the specs repo itself refuses a direct commit, stop and ask.
@@ -269,7 +288,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
 If `[spec-folder]/.run/progress.md` exists for a `loop/` branch of the production repo, continue from it instead of
 starting again. Before repeating anything, compare what it says with what is true: the branch and its head commit
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
-for the branch (`gh pr list --head loop/[nnn]-[slug] --state all --json number,state,isCrossRepository`, ignoring a
-pull request whose `isCrossRepository` is true: a fork's). Where they differ, the repo and GitHub are
-right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
+for the branch (`gh pr list --head loop/[nnn]-[slug] --state all --json number,state,isCrossRepository` in a layout-1
+run; the same with `loop/[feature]` in layout 2; ignore a pull request whose `isCrossRepository` is true: a
+fork's). Where they differ, the repo and GitHub are right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
 `progress`, then carry on from the first step that is not done. Never open a second pull request.

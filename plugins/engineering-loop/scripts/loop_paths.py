@@ -707,6 +707,9 @@ def git_target(argv, cwd):
 
 LOCAL_REMOTES = "local-remotes.json"  # in the loop's home: the local paths git may use as a remote (driver-written)
 TRANSPORTS = "https:ssh"  # GIT_ALLOW_PROTOCOL of the loop's git: no local or file:// remote (its hooks run here)
+NO_LAZY_FETCH = {"GIT_NO_LAZY_FETCH": "1"}  # a missing object is never fetched from the remote the repo's config names
+CONTACTS = ("clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule", "archive", "fetch-pack", "send-pack")
+LOCAL_ONLY = {**NO_LAZY_FETCH, "GIT_ALLOW_PROTOCOL": ""}  # and no transport at all: git before 2.45 ignores the first
 TRUSTED_LOCAL = set()  # real paths this process itself chose to fetch or clone from (a production repo, a checkout)
 REMOTE_VALUES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote)|remote\.pushdefault)$",
                            re.IGNORECASE)
@@ -817,14 +820,23 @@ def transport_list(argv, cwd):
     return TRANSPORTS
 
 
+def git_transports(argv, cwd):
+    """Return the variables that bound what a git argv may fetch: no lazy fetch, and the transports of transport_list
+    for a command that contacts a remote (CONTACTS), none for any other (a git that does not know GIT_NO_LAZY_FETCH
+    cannot reach a remote then either)."""
+    if git_target(argv, cwd)[1] in CONTACTS:
+        return {"GIT_ALLOW_PROTOCOL": transport_list(argv, cwd), **NO_LAZY_FETCH}
+    return dict(LOCAL_ONLY)
+
+
 def plain_env(env, extra, argv=None, cwd=None):
     """Return the environment to pass when nothing is hardened: what the caller gave and added, plus the transports
-    for a git argv; None for the process's own when there is nothing to add."""
+    and no lazy fetch for a git argv; None for the process's own when there is nothing to add."""
     if argv is None and env is None and not extra:
         return None
     full = {**(os.environ if env is None else env), **(extra or {})}
     if argv is not None:
-        full["GIT_ALLOW_PROTOCOL"] = transport_list(argv, cwd)
+        full.update(git_transports(argv, cwd))
     return full
 
 
@@ -872,7 +884,9 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
     process's) filtered, then `extra`, which the caller sets on purpose. Every git, in a specs repo or not, runs with
     GIT_ALLOW_PROTOCOL at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote
-    that is a local path, whose hooks would run here, is refused. Anything else comes back as it was given.
+    that is a local path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from
+    a partial clone is never fetched through the remote its config names (the read fails instead); a git command that
+    does not contact a remote gets no transport at all (git_transports). Anything else comes back as it was given.
     Raises NotSet when the specs repo's config or hooks are refused."""
     argv = list(argv)
     named = os.path.basename(str(argv[0])).lower() if argv else ""
@@ -893,7 +907,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
                 lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={os.devnull}"]
                 return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": os.devnull,
                                                       **(extra or {}), **snap.env(),
-                                                      "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
+                                                      **git_transports(argv, cwd)}
         if cleaned is None:
             return argv, plain_env(env, extra, argv, cwd)
         top = driver_checkout(folder) or specs_top(folder)
@@ -908,7 +922,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
         pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": os.devnull,
                                              **(extra or {}), **(snap.env() if snap else {}),
-                                             "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
+                                             **git_transports(argv, cwd)}
     where = os.path.abspath(cwd or os.getcwd())
     if argv and specs_top(where):
         lead, _ = specs_git(where)
@@ -924,7 +938,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             for number, (key, value) in enumerate(settings, start=int(values["GIT_CONFIG_COUNT"])):
                 values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
             values["GIT_CONFIG_COUNT"] = str(int(values["GIT_CONFIG_COUNT"]) + len(settings))
-        return argv, {**specs_env(env), **values, **(extra or {})}
+        return argv, {**specs_env(env), **values, **(extra or {}), **NO_LAZY_FETCH}
     return argv, plain_env(env, extra)
 
 
@@ -1543,7 +1557,7 @@ class Snapshot:
     def abort(self, state):
         """Undo a merge, rebase, cherry-pick or revert that stopped, in the private folder."""
         word = {"MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert"}.get(state, "rebase")
-        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env()}
+        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
         RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, word,
                  "--abort"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
 
@@ -1592,7 +1606,7 @@ class Snapshot:
         try:
             before, after = self.resolve(self.originals), self.resolve(self.private_now())
             if before and before != after:
-                env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env()}
+                env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
                 RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top,
                          "reset", "--keep", "-q", before], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
         except (NotSet, OSError, subprocess.SubprocessError):
@@ -1619,7 +1633,7 @@ class Snapshot:
 
     def undo_unmerged(self):
         """Undo a command that left unmerged paths and no state file to abort from, in the private folder."""
-        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env()}
+        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
         RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, "reset",
                  "--merge", "-q"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
 
