@@ -364,6 +364,43 @@ class LeftWork(StepLayout2):
         self.check(mutate, lambda one, made: os.path.isfile(os.path.join(one, ".git", "my-notes.txt"))
                    and os.path.isfile(os.path.join(one, ".git", "lfs", "objects", "aa", "obj")))
 
+    def test_a_note_in_dot_git_info_survives(self):
+        """Review round 5: only the top of .git was listed, so a file below an allowed folder was lost."""
+        def mutate(folder):
+            write(os.path.join(folder, ".git", "info"), "mynotes.txt", "kept\n")
+        self.check(mutate, lambda one, made: os.path.isfile(os.path.join(one, ".git", "info", "mynotes.txt")))
+
+    def test_a_user_hook_and_a_modified_sample_survive(self):
+        for name in ("pre-commit", "pre-push.sample"):
+            with self.subTest(name=name):
+                self.setUp()
+
+                def mutate(folder):
+                    write(os.path.join(folder, ".git", "hooks"), name, "#!/bin/sh\necho mine\n")
+                self.check(mutate, lambda one, made: os.path.isfile(os.path.join(one, ".git", "hooks", name)))
+
+    def test_a_note_in_a_cache_folder_survives_and_real_cache_files_do_not(self):
+        """Review round 5, LOW: __pycache__/notes.txt and .mypy_cache/mydata are not cache files."""
+        write(self.repo, ".gitignore", "__pycache__/\n.mypy_cache/\n")
+        self.commit("ignore caches")
+        self.git("push", "-q", "origin", "main")
+
+        def mutate(folder):
+            write(folder, "__pycache__/notes.txt", "mine\n")
+            write(folder, ".mypy_cache/mydata", "mine\n")
+            write(folder, "__pycache__/mod.cpython-313.pyc", "bytes")
+        self.check(mutate, lambda one, made: os.path.isfile(os.path.join(one, "__pycache__", "notes.txt"))
+                   and os.path.isfile(os.path.join(one, ".mypy_cache", "mydata")))
+
+    def test_the_cache_file_shapes(self):
+        import project_step
+        for path in ("__pycache__/m.cpython-313.pyc", "a/__pycache__/m.opt-2.pyc", "m.pyc", ".pytest_cache/v/cache/nodeids",
+                     ".mypy_cache/3.13/x.meta.json", ".ruff_cache/0.5.0/0123456789abcdef"):
+            self.assertTrue(project_step.cache_file(path), path)
+        for path in ("__pycache__/notes.txt", ".mypy_cache/mydata", ".pytest_cache/v/cache/mine.txt",
+                     ".ruff_cache/0.5.0/notes", "secrets.env", "build/out.bin"):
+            self.assertFalse(project_step.cache_file(path), path)
+
     def test_a_tag_on_a_pushed_commit_is_kept(self):
         """A tag is a name only this checkout has: it is not provably nothing."""
         def mutate(folder):

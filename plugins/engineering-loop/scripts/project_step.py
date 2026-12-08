@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import copy
 import json
+import re
 import signal
 import stat
 import subprocess
@@ -194,16 +195,55 @@ KEPT = 10  # the most folders moved aside (<feature>.left-<n>) that one feature 
 LOCAL_REFS = ("refs/heads/", "refs/remotes/origin/")
 
 
-GIT_NAMES = frozenset({"HEAD", "config", "description", "hooks", "info", "objects", "refs", "packed-refs", "index",
-                       "logs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG", "branches", "shallow", "MERGE_HEAD"})
-CACHES = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")  # what a test run regenerates, ignored or not
+GIT_FILES = frozenset({"HEAD", "config", "index", "packed-refs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG"})
+GIT_PATHS = re.compile(r"^(?:logs/.+|refs/.+|objects/[0-9a-f]{2}/[0-9a-f]{38,62}"
+                       r"|objects/pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)"
+                       r"|objects/info/(?:packs|commit-graph))$")
+CACHE_FILES = {".pytest_cache": {"README.md", "CACHEDIR.TAG", ".gitignore", "lastfailed", "nodeids", "stepwise"},
+               ".mypy_cache": {"CACHEDIR.TAG", ".gitignore", "missing_stubs"}}
 SHAS = 200  # the most distinct commits the check will ask the production repo about; more is not provably nothing
 
 
-def regenerable(path):
-    """Say whether an ignored path is a cache a run of the tests regenerates (a Python bytecode cache or a tool's)."""
-    parts = path.rstrip("/").split("/")
-    return any(part in CACHES for part in parts) or parts[-1].endswith((".pyc", ".pyo"))
+def git_dir_unexpected(git_dir):
+    """Return the first path in a .git folder that a clone of this loop and the git a session runs do not make (a note
+    in info/, a hook, the LFS cache, a worktree, a link), or None: the files git writes are listed, nothing else is."""
+    for root, folders, names in os.walk(git_dir):
+        for name in [*folders, *names]:
+            if os.path.islink(os.path.join(root, name)):
+                return os.path.join(root, name)
+        for name in names:
+            rel = os.path.relpath(os.path.join(root, name), git_dir).replace(os.sep, "/")
+            if rel not in GIT_FILES and not GIT_PATHS.match(rel):
+                return rel
+    return None
+
+
+def cache_file(path):
+    """Say whether a path (relative, forward slashes) is a file a test run regenerates: Python bytecode (.pyc or .pyo),
+    or one of the files pytest, mypy or ruff write in their own cache folder. A note or data file put in one is not."""
+    parts = path.split("/")
+    name = parts[-1]
+    if name.endswith((".pyc", ".pyo")):
+        return True
+    if ".pytest_cache" in parts[:-1]:
+        return name in {"README.md", "CACHEDIR.TAG", ".gitignore", "lastfailed", "nodeids", "stepwise"}
+    if ".mypy_cache" in parts[:-1]:
+        return name in {"CACHEDIR.TAG", ".gitignore", "missing_stubs"} or name.endswith(".json")
+    if ".ruff_cache" in parts[:-1]:
+        return name in {"CACHEDIR.TAG", ".gitignore"} or re.fullmatch(r"[0-9a-f]{8,}", name) is not None
+    return False
+
+
+def regenerable(folder, path):
+    """Say whether an ignored path status names is only regenerable cache: a file by its name; a folder by every file
+    in it (status names an ignored folder whole)."""
+    if not path.endswith("/"):
+        return cache_file(path)
+    for root, _, names in os.walk(os.path.join(folder, path)):
+        for name in names:
+            if not cache_file(os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/")):
+                return False
+    return True
 
 
 def held_by_origin(production, sha):
@@ -247,10 +287,11 @@ def holds_nothing_to_lose(folder, production):
     try:
         if not os.path.isdir(git_dir) or os.path.islink(git_dir):
             return False
-        if set(os.listdir(git_dir)) - GIT_NAMES or os.path.lexists(os.path.join(git_dir, "worktrees")):
-            return False  # a file or folder git itself does not make there; a worktree; the LFS cache (.git/lfs)
+        if git_dir_unexpected(git_dir) is not None:
+            return False  # a file git itself does not make in .git (info/, hooks/, lfs/, worktrees/, a link, notes)
         code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
-        if code != 0 or any(not line.startswith("!! ") or not regenerable(line[3:]) for line in changed.splitlines()):
+        if code != 0 or any(not line.startswith("!! ") or not regenerable(folder, line[3:])
+                            for line in changed.splitlines()):
             return False
         code, flags = suite_clone.git(folder, "ls-files", "-v")
         if code != 0 or any(line[:1] != "H" for line in flags.splitlines()):
