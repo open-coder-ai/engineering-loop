@@ -137,27 +137,58 @@ def unpinned_run_once(change, installed=()):
     return found
 
 
-def kind_of(path, rules):
-    """Return which reader a path gets (yaml, shell, make, docker, json), or None when the check skips it."""
-    for kind in ("yaml", "shell", "make", "docker", "json"):
+def kind_of(path, rules, text=""):
+    """Return which reader a path gets (yaml, shell, make, docker, json, ini, devcontainer), or None to skip it."""
+    for kind in ("yaml", "shell", "make", "docker", "json", "ini", "devcontainer"):
         if any(fnmatch.fnmatchcase(path, glob) for glob in rules[f"{kind}_paths"]):
             return kind
-    return None
+    return "shell" if shebang_shell(path, text, rules) else None
+
+
+def shebang_shell(path, text, rules):
+    """Say whether a file with no extension starts with a shebang line that names a shell."""
+    if "." in os.path.basename(path).lstrip(".") or not text.startswith("#!"):
+        return False
+    words = text[2:].split("\n", 1)[0].split()
+    if words and words[0].rpartition("/")[2] == "env":
+        words = [word for word in words[1:] if not word.startswith("-") and not re.match(rules["assignment"], word)]
+    return bool(words) and words[0].rpartition("/")[2] in rules["shell_words"]
 
 
 def commands(path, text, rules):
     """Yield (line number, words) of each command in a file's text, as its reader finds it."""
-    kind = kind_of(path, rules)
+    kind = kind_of(path, rules, text)
     if kind == "json":
         yield from json_commands(text, rules)
+    elif kind == "devcontainer":
+        yield from devcontainer_commands(text, rules)
     elif kind:
-        lines = {"yaml": yaml_lines, "shell": shell_lines, "make": make_lines, "docker": docker_lines}[kind]
+        lines = {"yaml": yaml_lines, "shell": shell_lines, "make": make_lines, "docker": docker_lines,
+                 "ini": ini_lines}[kind]
         yield from shell_commands(lines(text.split("\n"), rules), rules, kind == "shell")
 
 
 def shell_lines(lines, rules):
     """Yield (number, text) of every line of a shell script."""
     yield from enumerate(lines, 1)
+
+
+def ini_lines(lines, rules):
+    """Yield (number, text) of each command under a commands key of a tox.ini: its value and its indented lines."""
+    keyed = False
+    for number, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if not stripped or stripped[0] in "#;":
+            continue
+        if line[:1] not in (" ", "\t"):
+            key, equals, stripped = stripped.partition("=")
+            keyed = bool(equals) and key.strip() in rules["ini_command_keys"]
+            stripped = stripped.strip()
+        if keyed and stripped:
+            yield number, re.sub(rules["ini_command_prefix"], "", stripped)
+            if not stripped.endswith("\\"):
+                yield number, None  # each line is its own command
+    yield len(lines), None
 
 
 def make_lines(lines, rules):
@@ -301,6 +332,60 @@ def json_commands(text, rules):
             for each in command if isinstance(command, list) else [command]:
                 if isinstance(each, str):
                     for _, words in shell_commands([(number, each)], rules):
+                        yield number, words
+
+
+def jsonc(text):
+    """Return a JSON-with-comments text as JSON of the same length: comments and trailing commas become spaces."""
+    out, index, quoted, comma = list(text), 0, False, None
+    while index < len(text):
+        char = text[index]
+        if quoted:
+            if char == "\\":
+                index += 1  # the escaped character is part of the string
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted, comma = True, None
+        elif text.startswith(("//", "/*"), index):
+            end = text.find("\n" if text[index + 1] == "/" else "*/", index)
+            end = len(text) if end < 0 else end + (0 if text[index + 1] == "/" else 2)
+            out[index:end] = [" " if each != "\n" else each for each in text[index:end]]
+            index = end - 1
+        elif char == ",":
+            comma = index
+        elif char in "}]" and comma is not None:
+            out[comma] = " "
+            comma = None
+        elif not char.isspace():
+            comma = None
+        index += 1
+    return "".join(out)
+
+
+def devcontainer_commands(text, rules):
+    """Yield (line number, words) of each command in the lifecycle keys of a devcontainer.json (comments allowed)."""
+    try:
+        text = jsonc(text.lstrip("\ufeff"))
+        top = json.loads(text, object_pairs_hook=Pairs)
+    except (ValueError, RecursionError):
+        return
+    if not isinstance(top, Pairs):
+        return
+    place(top, iter(key_offsets(text)))
+    breaks = [at for at, char in enumerate(text) if char == "\n"]
+    for (name, value), spot in zip(top, top.offsets):
+        if name in rules["devcontainer_command_keys"]:
+            named = [(each, where) for (_, each), where in zip(value, value.offsets)] if isinstance(value, Pairs) else []
+            for command, where in named or [(value, spot)]:  # a string, a list of words, or an object of those
+                if not isinstance(command, (str, list)):
+                    continue
+                number = bisect.bisect_left(breaks, where) + 1 if where is not None else 1
+                if isinstance(command, list):  # the exec form: the words of one command, no shell
+                    if command and all(isinstance(word, str) for word in command):
+                        yield number, command
+                else:
+                    for _, words in shell_commands([(number, command)], rules):
                         yield number, words
 
 
@@ -508,15 +593,31 @@ def reads_shell(words, rules):
     return False
 
 
+def after_command(here, runner):
+    """Return the words after a runner's command (`uv --quiet tool run` too) when the words start it, else None."""
+    parts = runner["command"].split()
+    if not here or here[0].rpartition("/")[2] != parts[0]:
+        return None
+    index = 1
+    while len(parts) > 1 and index < len(here) and here[index].startswith("-"):
+        name = here[index].partition("=")[0]  # a global option of the tool, before its subcommand
+        if name not in runner.get("global_options", []) + runner.get("global_value_options", []):
+            return None
+        index += 2 if name in runner.get("global_value_options", []) and "=" not in here[index] else 1
+    if here[index:index + len(parts) - 1] != parts[1:]:
+        return None
+    return here[index + len(parts) - 1:]
+
+
 def calls(words, rules, depth=0):
     """Yield (runner, words after it) when a command's words, past assignments and prefix words, start a runner."""
     here = words[past_prefixes(words, rules):]
     if here and here[0].startswith("$(...)") and len(here[0]) > 6:
         here = [here[0][6:], *here[1:]]  # make's $(Q)npx: a variable that expands to nothing or @
     for runner in rules["runners"]:
-        parts = runner["command"].split()
-        if here[:1] and here[0].rpartition("/")[2] == parts[0] and here[1:len(parts)] == parts[1:]:
-            yield runner, here[len(parts):]
+        args = after_command(here, runner)
+        if args is not None:
+            yield runner, args
             return
     if not here or depth >= 3:
         return

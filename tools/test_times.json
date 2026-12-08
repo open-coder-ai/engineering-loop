@@ -3969,6 +3969,11 @@
   "test_guard_checks_more.RunOnce.test_a_make_recipe_heredoc_body_is_data_only_under_oneshell": 0.0,
   "test_guard_checks_more.RunOnce.test_an_end_word_of_a_script_heredoc_is_exact_and_one_of_a_workflow_block_is_indented": 0.0,
   "test_guard_checks_more.RunOnce.test_the_scan_of_unended_heredocs_and_deeply_nested_json_grows_linearly_with_the_input": 2.0,
-  "test_guard_scan.HeadFiles.test_a_script_with_thousands_of_unended_heredocs_does_not_stop_the_pack_or_hide_a_secret_elsewhere": 0.2
+  "test_guard_scan.HeadFiles.test_a_script_with_thousands_of_unended_heredocs_does_not_stop_the_pack_or_hide_a_secret_elsewhere": 0.2,
+  "test_guard_checks_more.RunOnce.test_a_devcontainer_lifecycle_command_is_read_with_its_comments_and_trailing_commas": 0.0,
+  "test_guard_checks_more.RunOnce.test_a_lockfile_passes_npm_exec_and_bunx_but_not_the_isolated_pnpm_dlx_and_yarn_dlx": 0.0,
+  "test_guard_checks_more.RunOnce.test_a_tox_ini_command_and_a_pre_commit_entry_are_read_and_the_other_keys_are_not": 0.0,
+  "test_guard_checks_more.RunOnce.test_an_extensionless_shebang_script_and_a_husky_hook_are_read_as_shell": 0.0,
+  "test_guard_checks_more.RunOnce.test_npm_exec_pnpm_dlx_yarn_dlx_bunx_and_uv_with_a_global_option_are_runners": 0.0
  }
 }

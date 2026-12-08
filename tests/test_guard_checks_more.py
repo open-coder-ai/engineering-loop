@@ -236,7 +236,11 @@ class RunOnce(unittest.TestCase):
                       lambda n: added("ci.sh", "x=$(cat <<E\n" * n),
                       lambda n: added(WORKFLOW, "jobs:\n  a:\n    steps:\n" + "      - run: |\n          cat <<E\n" * n),
                       lambda n: added("Dockerfile", "FROM n\nRUN <<E\n" + "x\n" * n),
-                      lambda n: added("package.json", '{"scripts": {"x": "npx a"}, "n": ' + "[" * n + "]" * n + "}\n")):
+                      lambda n: added("package.json", '{"scripts": {"x": "npx a"}, "n": ' + "[" * n + "]" * n + "}\n"),
+                      lambda n: added("tox.ini", "[testenv]\ncommands =\n" + "    npx a\n" * n),
+                      lambda n: added(".devcontainer.json", "{" + '/* c */ "a": 1, // x\n' * n + '"postCreateCommand": "npx a",}'),
+                      lambda n: added("bin/x", "#!/bin/sh\n" + "cat <<E\n" * n),
+                      lambda n: added(".pre-commit-config.yaml", "".join(f"  - id: a{i}\n    entry: npx a{i}\n" for i in range(n)))):
             small, large = seconds(build(3000)), seconds(build(12000))
             self.assertLess(large, 8 * max(small, 0.02), "4x the input must not take 8x the time")
 
@@ -269,6 +273,65 @@ class RunOnce(unittest.TestCase):
         self.assertEqual(self.lines("FROM n\nRUN npx a \\\n  && npx b\n", "Dockerfile"), [2, 3])
         self.assertEqual(self.lines("# escape=`\nFROM n\nRUN dir C:\\\nRUN npx b\n", "Dockerfile"), [4])
         self.assertEqual(self.lines("FROM n\n# escape=`\nRUN npx a \\\n  && npx b\n", "Dockerfile"), [3, 4])
+
+    def test_a_tox_ini_command_and_a_pre_commit_entry_are_read_and_the_other_keys_are_not(self):
+        tox = "[tox]\nenvlist = a\n[testenv]\nallowlist_externals = npx\ndescription = run npx cowsay\ncommands =\n    pytest\n" \
+              "    npx cowsay\n    -uvx ruff check\n    py3: pipx run black\ncommands_pre = npx a\n# npx b\n"
+        self.assertEqual(self.lines(tox, "tox.ini"), [8, 9, 10, 11])
+        self.assertEqual(self.lines("[testenv]\ncommands = npx cowsay\n", "web/tox.ini"), [2])
+        self.assertEqual(self.lines("[testenv]\ncommands = npx cowsay@1.5.0 {posargs} \\\n    --flag\ndeps = npx\n", "tox.ini"), [])
+        hooks = "repos:\n- repo: local\n  hooks:\n  - id: x\n    name: npx cowsay\n    entry: npx cowsay\n    language: system\n" \
+                "  - id: y\n    entry: bash -c 'uvx ruff'\n  - id: z\n    entry: npx cowsay@1.5.0\n"
+        self.assertEqual(self.lines(hooks, ".pre-commit-config.yaml"), [6, 9])
+        self.assertEqual(self.lines("- id: x\n  entry: pipx run black\n", ".pre-commit-hooks.yaml"), [2])
+
+    def test_a_devcontainer_lifecycle_command_is_read_with_its_comments_and_trailing_commas(self):
+        text = ('{\n  // set up\n  "name": "uses npx cowsay",\n  "postCreateCommand": "npm ci && npx cowsay",\n'
+                '  "postStartCommand": ["npx", "-y", "cowsay@1.5.0"], /* pinned */\n'
+                '  "onCreateCommand": {"a": "uvx ruff", "b": ["pipx", "run", "black==24.1.0"], "c": ["npx", "tsc"],},\n'
+                '  "updateContentCommand": "npx cowsay@1.0.0 // not a comment",\n  "features": {"x": "npx foo"},\n}\n')
+        for path in ("devcontainer.json", ".devcontainer.json", ".devcontainer/devcontainer.json",
+                     ".devcontainer/python/devcontainer.json"):
+            self.assertEqual(self.lines(text, path), [4, 6], path)
+        self.assertEqual(self.lines(text, "devcontainer.jsonc"), [])
+        self.assertEqual(self.lines('{"postCreateCommand": ', ".devcontainer.json"), [])
+
+    def test_an_extensionless_shebang_script_and_a_husky_hook_are_read_as_shell(self):
+        for path, text, expected in (("bin/deploy", "#!/usr/bin/env bash\nnpx a\n", [2]), ("setup", "#!/bin/sh -e\nuvx ruff\n", [2]),
+                                     ("run", "#! /usr/bin/env -S bash -e\nnpx a\n", [2]), ("bin/x", "#!/usr/bin/zsh\nnpx a\n", [2]),
+                                     ("bin/py", "#!/usr/bin/env python3\nnpx a\n", []), ("bin/notes", "npx a\n", []),
+                                     ("bin/deploy.txt", "#!/bin/sh\nnpx a\n", []), ("bin/empty", "#!\nnpx a\n", []),
+                                     (".husky/pre-commit", "npx a\n", [1]), ("web/.husky/pre-push", "#!/bin/sh\nnpx a\n", [2]),
+                                     (".husky/pre-commit", "cat <<EOF\n  npx a\nEOF\nnpx b\n", [4])):
+            self.assertEqual(self.lines(text, path), expected, path)
+        manifest = added("package.json", '{"devDependencies": {"lint-staged": "15.0.0"}}\n')
+        self.assertEqual(self.found(added(".husky/pre-commit", "npx lint-staged\n"), manifest), [])
+        self.assertEqual(self.found(added("bin/deploy", "#!/bin/sh\nnpx lint-staged\n"), manifest), [])
+        self.assertEqual(len(self.found(added(".husky/pre-commit", "npx lint-staged\n"))), 1)
+
+    def test_npm_exec_pnpm_dlx_yarn_dlx_bunx_and_uv_with_a_global_option_are_runners(self):
+        for bad, good in (("npm exec cowsay", "npm exec cowsay@1.5.0"), ("npm exec -- cowsay", "npm exec -- cowsay@1.5.0"),
+                          ("npm exec --package=foo@latest -- bar", "npm exec --package=foo@1.0.0 -- bar"),
+                          ("pnpm dlx cowsay", "pnpm dlx cowsay@1.5.0"), ("pnpm dlx cowsay@latest", "pnpm dlx cowsay@1.5.0"),
+                          ("pnpm dlx --package cowsay cowsay", "pnpm dlx --package cowsay@1.5.0 cowsay"),
+                          ("yarn dlx cowsay", "yarn dlx cowsay@1.5.0"), ("yarn dlx -p cowsay cowsay", "yarn dlx -p cowsay@1 cowsay"),
+                          ("bunx cowsay", "bunx cowsay@1.5.0"), ("bunx --bun cowsay", "bunx --bun cowsay@1.5.0"),
+                          ("uv --quiet tool run ruff", "uv --quiet tool run ruff==0.3.0"),
+                          ("uv -q --color never tool run ruff", "uv -q --color=never tool run ruff@0.3.0"),
+                          ("uv --cache-dir c tool run --from ruff ruff", "uv --cache-dir c tool run --from ruff==1 ruff")):
+            self.assertEqual(self.lines(f"steps:\n  - run: {bad}\n"), [2], bad)
+            self.assertEqual(self.lines(f"steps:\n  - run: {good}\n"), [], good)
+        for command in ("npm run build", "npm exec -c 'echo hi'", "pnpm dlx", "pnpm add cowsay", "pnpm exec tsc", "yarn add dlx",
+                        "bun run x", "uv --quiet pip install x", "uv --quiet tool list", "uv --bogus tool run ruff",
+                        "uv tool install ruff", "npm exec --no -- tsc"):
+            self.assertEqual(self.lines(f"steps:\n  - run: {command}\n"), [], command)
+        self.assertEqual(self.lines(json.dumps({"scripts": {"x": "cross-env A=1 pnpm dlx cowsay"}}) + "\n", "package.json"), [1])
+
+    def test_a_lockfile_passes_npm_exec_and_bunx_but_not_the_isolated_pnpm_dlx_and_yarn_dlx(self):
+        lock = added("package-lock.json", self.LOCK)
+        for command, found in (("npm exec eslint", 0), ("bunx eslint", 0), ("pnpm dlx eslint", 1), ("yarn dlx eslint", 1),
+                               ("npm exec eslint@latest", 1), ("bunx eslint@latest", 1)):
+            self.assertEqual(len(self.found(added("ci.sh", f"{command}\n"), lock)), found, command)
 
     def test_prose_and_text_that_is_not_a_command_stay_silent(self):
         workflow = ("steps:\n  - name: npx build step\n  - name: npx smoke\n    description: \"npx wrapper for the tool\"\n"

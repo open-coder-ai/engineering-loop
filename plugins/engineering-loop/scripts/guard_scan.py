@@ -183,7 +183,7 @@ def installed_files(repo, head, packs, change):
     rules = data("run_once.json")
     if not change or not any(HEAD_FILES in pack["checks"] for pack in packs):
         return []
-    if not any(file.new is not None and supply_chain.kind_of(file.path, rules) for file in change):
+    if not any(file.new is not None and supply_chain.kind_of(file.path, rules, file.new) for file in change):
         return []
     names = {name for runner in rules["runners"] for name in runner["installed_by"]}
     caps = rules["head_files"]
