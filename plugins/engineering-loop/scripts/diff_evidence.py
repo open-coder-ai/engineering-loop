@@ -18,6 +18,9 @@ from loop_md import console_replace
 MAX_FILE_BYTES = 256 * 1024
 MAX_DIFF_CHARS = 16 * 1024 * 1024
 MAX_CHANGED_LINES = 200_000
+MAX_CHANGED_FILES = 2000
+MAX_CHANGED_BYTES = 48 * 1024 * 1024
+MAX_MATCH_WORK = 400_000
 MAX_CACHED_BYTES = 512 * 1024
 MAX_COPY_LINES = 300
 MAX_USE_FILES = 1500
@@ -458,7 +461,10 @@ def packaging_names(run):
     if "packaging" not in run.names:
         text = ""
         for name in ("pyproject.toml", "setup.cfg"):
-            data, _ = run.data("head", name)
+            data, reason = run.data("head", name)
+            if reason not in (None, "absent"):
+                run.note(f"{name}: {reason}; the entry points it names are not known, so a function it names may be "
+                         "listed as dead")
             text += (data or b"").decode("utf-8", errors="replace") + "\n"
         run.names["packaging"] = frozenset(re.findall(r"\w+", text))
     return run.names["packaging"]
@@ -619,10 +625,18 @@ def messages_of(node):
 class Guard:
     """One guard in a function: what it does (the exception, or what it returns), what it is about, what it says."""
 
-    def __init__(self, node, action, tokens, where, said=frozenset()):
+    def __init__(self, node, action, tokens, where, said=frozenset(), conjuncts=None):
         """Keep the node's lines, its action, the tokens of its condition, the function holding it and its message."""
         self.first, self.last = node.lineno, node.end_lineno or node.lineno
         self.action, self.tokens, self.where, self.said = action, tokens, where, said
+        self.conjuncts = conjuncts
+
+
+def conjuncts_of(test):
+    """Return the dumps of the parts a condition requires together: an `and` splits, anything else is one part."""
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+        return frozenset(ast.dump(part) for part in test.values)
+    return frozenset({ast.dump(test)})
 
 
 def guard_of(node, conditions, where):
@@ -633,7 +647,8 @@ def guard_of(node, conditions, where):
     if isinstance(node, ast.Raise):
         return Guard(node, ("raise", exception_name(node.exc)), conditions, where, messages_of(node.exc))
     if isinstance(node, ast.Assert):
-        return Guard(node, ("assert", ""), conditions | condition_tokens(node.test), where, messages_of(node.msg))
+        return Guard(node, ("assert", ""), conditions | condition_tokens(node.test), where, messages_of(node.msg),
+                     conjuncts_of(node.test))
     if isinstance(node, ast.ExceptHandler):
         names = frozenset(exception_name(k) for k in (node.type.elts if isinstance(node.type, ast.Tuple)
                                                        else [node.type])) or frozenset({""})
@@ -642,10 +657,11 @@ def guard_of(node, conditions, where):
         inner = node.body[0]
         if isinstance(inner, ast.Raise):
             return Guard(node, ("raise", exception_name(inner.exc)), condition_tokens(node.test), where,
-                         messages_of(inner.exc))
+                         messages_of(inner.exc), conjuncts_of(node.test))
         if isinstance(inner, ast.Return):
             value = {"=>" + token for token in condition_tokens(inner.value)}
-            return Guard(node, ("return", ""), condition_tokens(node.test) | value, where)
+            return Guard(node, ("return", ""), condition_tokens(node.test) | value, where, frozenset(),
+                         conjuncts_of(node.test))
     return None
 
 
@@ -674,60 +690,137 @@ def guards(tree):
     return found
 
 
+class TooMuch(Exception):
+    """The matching of guards in one function would take longer than the time box or the work limit."""
+
+
+def narrowed(old, new):
+    """Say whether a condition now also needs something more: the old `and` parts are all there, plus others."""
+    return old.conjuncts is not None and new.conjuncts is not None and new.conjuncts > old.conjuncts
+
+
 def like(old, new, wider):
     """Say whether a guard still does what an old one did: the same action about the same things.
 
     `wider` allows what a rewording does to a condition: more names (widened, or moved to a variable), or most of
-    them kept. A guard is about the same things when the new tokens hold all the old ones, or at least half of both.
+    them kept. It does not allow an `and` part to be added: that guards less (`and DEBUG`, `and False`).
     """
     if old.action != new.action:
         return False
     if old.tokens == new.tokens:
         return True
-    if not wider:
+    if not wider or narrowed(old, new):
         return False
     both = len(old.tokens & new.tokens)
     return new.tokens >= old.tokens or (both > 0 and 2 * both >= len(old.tokens | new.tokens))
 
 
-def unmatched(old, new, removed, fresh):
+class Pool:
+    """Guards of the new function (or of the functions this change added), indexed to find a match without a scan."""
+
+    def __init__(self, guards, budget):
+        """Index by action and condition, and by action and each token."""
+        self.budget, self.work, self.alive = budget, 0, set(range(len(guards)))
+        self.guards, self.exact = guards, collections.defaultdict(list)
+        self.by_action, self.by_token = collections.defaultdict(list), collections.defaultdict(list)
+        for number, guard in enumerate(guards):
+            self.exact[(guard.action, guard.tokens)].append(number)
+            self.by_action[guard.action].append(number)
+            for token in guard.tokens:
+                self.by_token[(guard.action, token)].append(number)
+
+    def tick(self, count=1):
+        """Count work, and stop when the time box is over or one function asks for too much."""
+        self.work += count
+        if self.work > MAX_MATCH_WORK or (self.work % 256 < count and self.budget.over()):
+            raise TooMuch
+
+    def take_exact(self, guard):
+        """Remove and return a live guard with the same action and condition, or None."""
+        found = self.exact.get((guard.action, guard.tokens), [])
+        while found:
+            self.tick()
+            number = found.pop()
+            if number in self.alive:
+                self.alive.discard(number)
+                return self.guards[number]
+        return None
+
+    def find_like(self, guard, consume):
+        """Return a live guard that is the same action with a reworded or widened condition, or None."""
+        if guard.tokens:
+            seen = collections.Counter()
+            for token in guard.tokens:
+                for number in self.by_token.get((guard.action, token), ()):
+                    self.tick()
+                    if number in self.alive:
+                        seen[number] += 1
+            candidates = [number for number, count in seen.items() if 2 * count >= len(guard.tokens)]
+        else:
+            candidates = [number for number in self.by_action.get(guard.action, ()) if number in self.alive]
+            self.tick(len(candidates))
+        for number in sorted(candidates):
+            self.tick()
+            if like(guard, self.guards[number], True):
+                if consume:
+                    self.alive.discard(number)
+                return self.guards[number]
+        return None
+
+
+def unmatched(old, new, removed, fresh, budget):
     """Return the guards of `old` that are gone from `new`, where the removed lines touch the guard.
 
     Guards are matched one to one: first the same action about the same things, then the same action with a reworded
-    or widened condition. A guard that moved into a function this change added counts as still there (also when it
-    says the same thing); one that was added to another existing function does not.
+    or widened condition. A guard that moved into a function this change added (and that the file calls) counts as
+    still there; one that was added to another existing function does not. Raises TooMuch when the work is too large.
     """
-    left = list(new.get(old[0].where, ())) if old else []
-    spare = [guard for place in fresh for guard in new.get(place, ())]
+    here = Pool(list(new.get(old[0].where, ())) if old else [], budget)
+    spare = Pool([guard for place in fresh for guard in new.get(place, ())], budget)
     pending = []
     for guard in old:
-        for pool in (left, spare):
-            same = next((h for h in pool if like(guard, h, False)), None)
-            if same is not None:
-                pool.remove(same)
-                break
-        else:
+        if here.take_exact(guard) is None and spare.take_exact(guard) is None:
             pending.append(guard)
     result = []
     for guard in pending:
-        found = next((h for h in left if like(guard, h, True)), None)
+        if here.find_like(guard, guard.action[0] != "except") is not None:
+            continue  # one merged handler can stand for several
+        found = spare.find_like(guard, True)
+        if found is None and guard.said:
+            for number in sorted(spare.alive):
+                spare.tick()
+                other = spare.guards[number]
+                if other.action == guard.action and guard.said & other.said and not narrowed(guard, other):
+                    spare.alive.discard(number)
+                    found = other
+                    break
         if found is not None:
-            if guard.action[0] != "except":  # one merged handler can stand for several
-                left.remove(found)
-            continue
-        found = next((h for h in spare if like(guard, h, True) or (guard.said and guard.said & h.said
-                                                                 and guard.action == h.action)), None)
-        if found is not None:
-            spare.remove(found)
             continue
         if any(guard.first <= line <= guard.last for line in removed):
             result.append(guard)
     return result
 
 
+def called_functions(tree, names):
+    """Return the new functions a guard may have moved to: those another file can reach, and the nested ones called.
+
+    A function defined inside a function can only be reached from the file, so it counts only when the file uses it.
+    """
+    functions_here = functions(tree)
+    used = {name for name in names if name.rsplit(".", 1)[0] not in functions_here}
+    wanted = {name.rsplit(".", 1)[-1]: name for name in names if name not in used}
+    for name, line in used_names(tree):
+        if name in wanted:
+            own = functions_here.get(wanted[name])
+            first, last = span(own) if own is not None else (0, -1)
+            if not first <= line <= last:
+                used.add(wanted[name])
+    return used
+
+
 def removed_guards(run):
     """Detector 4: a deleted raise, assert, except or if-raise/return with no equivalent left in its function."""
-    inside_removed = 0
+    gone_with_function = []
     for path, change in run.sources(False):
         if change.created or not change.removed:
             continue
@@ -736,24 +829,34 @@ def removed_guards(run):
             continue
         old, new = guards(base), guards(head)
         before, now = set(functions(base)), set(functions(head))
-        fresh, removed = sorted(now - before), [number for number, _ in change.removed]
+        fresh = sorted(called_functions(head, now - before))
+        removed = [number for number, _ in change.removed]
         for place, group in old.items():
             if place and place not in now:
-                inside_removed += sum(1 for g in group if any(g.first <= n <= g.last for n in removed))
+                gone_with_function += [(path, place, g) for g in group if any(g.first <= n <= g.last for n in removed)]
                 continue
             if run.budget.over():
                 run.note("time limit: removed-guard did not read the rest of the guards")
                 return
-            for guard in unmatched(group, new, removed, fresh):
+            try:
+                lost = unmatched(group, new, removed, fresh, run.budget)
+            except TooMuch:
+                run.note(f"removed-guard: `{place or 'the module level'}` in {loop_md.shown(path)} has too many "
+                         "guards to match inside the limits: not checked")
+                continue
+            for guard in lost:
                 kind, target = guard.action
                 target = f" {target}" if target and kind != "return" else ""
                 run.add(path, guard.first, "removed-guard",
-                        f"a `{kind}{target}` guard was deleted at line {guard.first} of the base file; no equivalent "
-                        f"is left in {'`' + place + '`' if place else 'the module'} (or in a function this change "
-                        "added)")
-    if inside_removed:
-        run.note(f"removed-guard: {inside_removed} guard(s) deleted together with the function that held them "
-                 "are not listed")
+                        f"a `{kind}{target}` guard was deleted or weakened at line {guard.first} of the base file; "
+                        f"no equivalent is left in {'`' + place + '`' if place else 'the module'} (or in a function "
+                        "this change added and the file calls)")
+    for path, place, guard in gone_with_function[:20]:
+        run.note(f"removed-guard: the `{guard.action[0]}` guard at line {guard.first} of {loop_md.shown(path)} was in "
+                 f"`{place}`, which is gone from the file (deleted or renamed): not compared")
+    if len(gone_with_function) > 20:
+        run.note(f"removed-guard: {len(gone_with_function) - 20} more guards were in functions that are gone: not "
+                 "compared")
 
 
 def normal_body(function):
@@ -891,6 +994,21 @@ def analyse(repo, base, head):
     for name, commit in (("base", run.base), ("head", run.head)):
         if commit is None:
             return [], [f"nothing: the {name} revision names no commit in the repository"]
+    run.budget.start(0)
+    raw = ask(repo, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--end-of-options", run.base, run.head, "--",
+              "*.py")
+    if raw is None or raw.returncode != 0:
+        return [], ["nothing: git could not list the changed files"]
+    parts = raw.stdout.split("\0")
+    paths = [parts[n + 1] for n, entry in enumerate(parts[:-1]) if entry.startswith(":")]
+    if len(paths) > MAX_CHANGED_FILES:
+        return [], [f"nothing: not checked, {len(paths)} changed Python files is over the limit of {MAX_CHANGED_FILES}"]
+    sizes = sum(((run.tree(side) or {}).get(path) or (0, 0, 0, 0))[3] for path in paths for side in ("base", "head"))
+    if sizes > MAX_CHANGED_BYTES:
+        return [], [("nothing: not checked, the changed Python files hold "
+                     f"{sizes} bytes, over the limit of {MAX_CHANGED_BYTES}")]
+    if run.budget.over():
+        return [], ["nothing: time limit before the diff was read"]
     stat = ask(repo, "diff", "--shortstat", "--no-renames", "--end-of-options", run.base, run.head, "--", "*.py")
     if stat is None or stat.returncode != 0:
         return [], ["nothing: git could not size the diff"]

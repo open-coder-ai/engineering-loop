@@ -207,7 +207,30 @@ class RemovedGuard(Evidence):
     def test_a_guard_moved_inside_the_same_file_is_not_listed(self):
         moved = self.BASE.replace("    if x is None:\n        raise ValueError('x')\n", "")
         moved += "\n\ndef other(x):\n    if x is None:\n        raise ValueError('x')\n    return x\n"
+        moved = moved.replace("def check(x, table):\n", "def check(x, table):\n    other(x)\n")
         self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": moved}, "removed-guard")
+
+    def test_a_guard_moved_into_a_nested_function_nothing_calls_is_listed_and_a_called_one_is_not(self):
+        base = "def f(x):\n    if x is None:\n        raise ValueError('x')\n    return x\n"
+        inner = "def f(x):\n    def inner(x):\n        if x is None:\n            raise ValueError('x')\n"
+        for number, (call, count) in enumerate((("", 1), ("    inner(x)\n", 0))):
+            after = inner + call + "    return x\n"
+            self.assertEqual(len(self.listed({"lib.py": base}, {"lib.py": after}, "removed-guard", f"n{number}")),
+                             count, call)
+
+    def test_a_guard_weakened_by_an_added_and_part_is_listed_and_widened_by_or_is_not(self):
+        base = "def f(x):\n    if x < 0:\n        raise ValueError('neg')\n    return x\n"
+        for number, tail in enumerate(("x < 0 and DEBUG", "x < 0 and False", "x < 0 and x > -5")):
+            after = base.replace("x < 0", tail)
+            self.assert_hits({"lib.py": base}, {"lib.py": after}, "removed-guard", folder=f"weak{number}")
+        self.assert_no_hits({"lib.py": base}, {"lib.py": base.replace("x < 0", "x < 0 or x > 100")}, "removed-guard",
+                            folder="wide")
+
+    def test_a_guard_dropped_while_its_function_is_renamed_is_named_not_counted_away(self):
+        base = "def check(x):\n    if x is None:\n        raise ValueError('x')\n    return x\n"
+        _, notes = self.pair({"lib.py": base}, {"lib.py": "def verify(x):\n    return x\n"})
+        self.assertTrue(any("line 2 of lib.py was in `check`, which is gone from the file" in note
+                            for note in notes), notes)
 
     def test_a_deleted_comment_about_a_guard_is_not_listed(self):
         self.assert_no_hits({"lib.py": self.BASE}, {"lib.py": self.BASE.replace("    # raise if x is bad\n", "")},
@@ -221,7 +244,7 @@ class RemovedGuard(Evidence):
         after = self.BASE.split("\n\ndef early")[0] + "\n"
         items, notes = self.pair({"lib.py": self.BASE}, {"lib.py": after})
         self.assertEqual([item for item in items if item[2] == "removed-guard"], [])
-        self.assertTrue(any("deleted together with the function" in note for note in notes), notes)
+        self.assertTrue(any("which is gone from the file" in note for note in notes), notes)
 
     def test_a_guard_that_is_still_there_widened_reworded_or_moved_is_not_listed(self):
         """Review of this PR: six guards on ordinary merged work were listed though the guard remained."""
@@ -596,53 +619,111 @@ class Bounds(Evidence):
         self.assertLessEqual(run.cached_bytes, diff_evidence.MAX_CACHED_BYTES)
         self.assertLess(len(run.cache), len(names))
 
-    def test_added_names_cost_the_same_per_name_with_a_large_packaging_file(self):
-        """The packaging file is read into a set of words once; 4x the added names is under 8x the CPU time."""
-        def cpu(count):
-            """Return the least CPU seconds of three runs with `count` added names, and the items listed."""
-            self.git("commit", "-q", "--allow-empty", "-m", f"empty {count}")
-            write(self.repo, "pyproject.toml", "# " + "word " * 90_000 + "\n")
-            write(self.repo, "m.py", "x = 1\n")
-            first = self.commit("before")
-            write(self.repo, "m.py", "x = 1\n" + "".join(f"\ndef spare_{count}_{n}():\n    return {n}\n"
-                                                         for n in range(count)))
-            last = self.commit("after")
-            best = 1e9
-            for _ in range(3):
-                start = time.process_time()
-                items, _ = diff_evidence.analyse(self.repo, first, last)
-                best = min(best, time.process_time() - start)
-            return best, items
+    def test_added_names_with_a_large_packaging_file_finish_in_seconds_not_a_minute(self):
+        """The packaging file is read into a set of words once: 3,000 names beside 450 KB of words, an absolute bound."""
+        write(self.repo, "pyproject.toml", "# " + "word " * 90_000 + "\n")
+        write(self.repo, "m.py", "x = 1\n")
+        first = self.commit("before")
+        write(self.repo, "m.py", "x = 1\n" + "".join(f"\ndef spare_{n}():\n    return {n}\n" for n in range(3000)))
+        last = self.commit("after")
+        start = time.process_time()
+        items, _ = diff_evidence.analyse(self.repo, first, last)
+        self.assertEqual(len(items), 3000)
+        self.assertLess(time.process_time() - start, 6.0)  # the version that searched the text per name took minutes
 
-        small, _ = cpu(300)
-        large, items = cpu(1200)
-        self.assertEqual(len(items), 1200)
-        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+    def helper_case(self, count):
+        """Commit a 290-line helper copy and a test with `count` assertions on it; return (base, head)."""
+        body = "".join(f"    x{n} = {n}\n" for n in range(290))
+        write(self.repo, "p.py", "def ref(a):\n    return a\n")
+        write(self.repo, "test_p.py", "def test_a():\n    pass\n")
+        first = self.commit("before")
+        write(self.repo, "p.py", "def ref(a):\n" + body + "    return a\n")
+        write(self.repo, "test_p.py", "def helper(a):\n" + body + "    return a\n\n\ndef test_a():\n"
+              + "    assert ref(1) == helper(1)\n" * count)
+        return first, self.commit("after")
 
     def test_a_helper_copy_is_dumped_once_however_many_assertions_use_it(self):
-        """299-line helper and many assertions: 4x the assertions is under 8x the CPU time."""
-        body = "".join(f"    x{n} = {n}\n" for n in range(290))
-
-        def cpu(count):
-            """Return the least CPU seconds of three runs with `count` assertions, and the items listed."""
-            write(self.repo, "p.py", "def ref(a):\n    return a\n")
-            write(self.repo, "test_p.py", "def test_a():\n    pass\n")
-            first = self.commit(f"before {count}")
-            write(self.repo, "p.py", "def ref(a):\n" + body + "    return a\n")
-            write(self.repo, "test_p.py", "def helper(a):\n" + body + "    return a\n\n\ndef test_a():\n"
-                  + "    assert ref(1) == helper(1)\n" * count)
-            last = self.commit(f"after {count}")
-            best = 1e9
-            for _ in range(3):
-                start = time.process_time()
-                items, _ = diff_evidence.analyse(self.repo, first, last)
-                best = min(best, time.process_time() - start)
-            return best, items
-
-        small, _ = cpu(250)
-        large, items = cpu(1000)
+        first, last = self.helper_case(1000)
+        calls = []
+        real = diff_evidence.normal_body
+        with mock.patch.object(diff_evidence, "normal_body", lambda function: calls.append(function) or real(function)):
+            items, _ = diff_evidence.analyse(self.repo, first, last)
         self.assertEqual(len(items), 1000)
-        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+        self.assertLessEqual(len(calls), 4)
+
+    def test_assertions_stop_being_read_when_the_time_is_up(self):
+        first, last = self.helper_case(1000)
+        ticks = []
+
+        def over(_):
+            """Say the time is up after the 300th question."""
+            ticks.append(1)
+            return len(ticks) > 300
+
+        with mock.patch.object(diff_evidence.Budget, "over", over):
+            items, _ = diff_evidence.analyse(self.repo, first, last)
+        self.assertLess(len(items), 1000)
+
+    def guard_module(self, count, names):
+        """Return module text with one function of `count` guards `if <name>N: raise E`."""
+        return "def f(x):\n" + "".join(f"    if {names}{n}:\n        raise E{n % 3}('m')\n" for n in range(count))
+
+    def test_thousands_of_replaced_guards_in_one_function_are_matched_in_linear_work(self):
+        """6,000 guards all replaced by different ones: the matching is hashed, not a scan of every pair."""
+        write(self.repo, "m.py", self.guard_module(6000, "b"))
+        first = self.commit("before")
+        write(self.repo, "m.py", self.guard_module(6000, "c"))
+        last = self.commit("after")
+        calls = []
+        real = diff_evidence.like
+        with mock.patch.object(diff_evidence, "like", lambda *args: calls.append(1) or real(*args)):
+            start = time.process_time()
+            items, notes = diff_evidence.analyse(self.repo, first, last)
+            seconds = time.process_time() - start
+        self.assertLessEqual(len(calls), 6000 * 4)
+        self.assertLess(seconds, 6.0)  # the pairwise version took 12 s for 5,000 and 40 s for 11,000
+        self.assertTrue(len([item for item in items if item[2] == "removed-guard"]) == 6000 or any(
+            "time limit" in note or "too many guards" in note for note in notes), notes)
+
+    def test_guards_that_all_share_a_name_stop_at_the_work_limit_with_a_note(self):
+        """6,000 guards on `x`, all replaced by others on `x`: every pair would be tried, so the limit stops it."""
+        def module(offset):
+            """Return a function of 6,000 guards `if x > N: raise E`."""
+            return "def f(x):\n" + "".join(f"    if x > {n + offset}:\n        raise E('m')\n" for n in range(6000))
+
+        write(self.repo, "m.py", module(0))
+        first = self.commit("before")
+        write(self.repo, "m.py", module(100000))
+        last = self.commit("after")
+        start = time.process_time()
+        _, notes = diff_evidence.analyse(self.repo, first, last)
+        self.assertLess(time.process_time() - start, 8.0)
+        self.assertTrue(any("too many guards to match" in note for note in notes), notes)
+
+    def test_too_many_changed_files_or_bytes_stop_before_git_reads_their_content(self):
+        for number in range(8):
+            write(self.repo, f"d/m{number}.py", "x = 1\n")
+        first = self.commit("many")
+        for number in range(8):
+            write(self.repo, f"d/m{number}.py", "x = 1\ny = 2\n")
+        last = self.commit("more")
+        with mock.patch.object(diff_evidence, "MAX_CHANGED_FILES", 5):
+            items, notes = diff_evidence.analyse(self.repo, first, last)
+        self.assertEqual(items, [])
+        self.assertTrue(notes[0].startswith("nothing: not checked, 8 changed Python files"), notes)
+        with mock.patch.object(diff_evidence, "MAX_CHANGED_BYTES", 20):
+            items, notes = diff_evidence.analyse(self.repo, first, last)
+        self.assertEqual(items, [])
+        self.assertTrue(notes[0].startswith("nothing: not checked, the changed Python files hold"), notes)
+
+    def test_a_packaging_file_over_the_parse_cap_is_named_as_not_read(self):
+        write(self.repo, "pyproject.toml", "# " + "w" * diff_evidence.MAX_FILE_BYTES + "\n")
+        write(self.repo, "m.py", "x = 1\n")
+        first = self.commit("before")
+        write(self.repo, "m.py", "x = 1\n\n\ndef spare():\n    return 1\n")
+        last = self.commit("after")
+        _, notes = diff_evidence.analyse(self.repo, first, last)
+        self.assertTrue(any(note.startswith("pyproject.toml: over 256 KiB") for note in notes), notes)
 
     def test_the_time_box_is_checked_per_file_so_many_changed_files_stop_early(self):
         base = self.git("rev-parse", "HEAD")
@@ -677,7 +758,7 @@ class Bounds(Evidence):
         with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.0):
             items, notes = diff_evidence.analyse(self.repo, base, head)
         self.assertEqual(items, [])
-        self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
+        self.assertTrue(any("time limit" in note for note in notes), notes)
 
 
 class Command(Evidence):
