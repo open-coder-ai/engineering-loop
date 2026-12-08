@@ -733,10 +733,18 @@ class Bounds(Evidence):
         for number in range(300):
             write(self.repo, f"d/m{number}.py", "x = 1\n\n\ndef spare():\n    return 1\n")
         last = self.commit("more")
-        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.05):
+        reads = []
+
+        def clock():
+            """A clock that moves one second per reading, so the 5 second box is spent after a few readings."""
+            reads.append(1)
+            return float(len(reads))
+
+        with mock.patch.object(diff_evidence, "CLOCK", clock):
             items, notes = diff_evidence.analyse(self.repo, first, last)
         self.assertLess(len(items), 300)
         self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
+        self.assertLess(len(reads), 50)  # checked per file: the run stops after a few readings, not 300 files' worth
         self.assertEqual(base, self.git("rev-parse", "HEAD~2"))
 
     def measure(self, files):
