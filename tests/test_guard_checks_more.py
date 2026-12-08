@@ -123,6 +123,159 @@ class Uses(unittest.TestCase):
         self.assertEqual(self.lines(f"steps:\n  - uses: Docker://alpine@sha256:{'ab' * 32}\n"), [])
 
 
+class RunOnce(unittest.TestCase):
+    """A run-once package (npx, uvx, pipx run) with no version or @latest is a warning; pinned and installed ones pass."""
+
+    LOCK = '{"packages": {"node_modules/eslint": {"version": "9.0.0"}}}\n'
+
+    def found(self, *files):
+        """Return (file, line, severity) of what the run-once check adds to the files."""
+        from guard_checks.supply_chain import unpinned_run_once
+        from guard_scan import added_findings
+        change = list(files)
+        return [(item.file, item.line, item.severity)
+                for item in added_findings(unpinned_run_once, change, baseline(change))]
+
+    def lines(self, text, path=WORKFLOW):
+        """Return the line numbers reported in one added file."""
+        return [line for _, line, _ in self.found(added(path, text))]
+
+    def test_the_pairs_fire_on_latest_and_no_version_and_pass_on_a_pinned_version(self):
+        for bad, good in (("npx foo@latest", "npx foo@1.2.3"), ("npx foo", "npx foo@1.2.3"),
+                          ("npx -y @scope/foo", "npx -y @scope/foo@2.0.0"), ("uvx ruff check", "uvx ruff@0.3.0 check"),
+                          ("uvx ruff@latest", "uvx --from 'ruff==0.3.0' ruff"), ("pipx run black", "pipx run black==24.1.0"),
+                          ("pipx run --spec black black", "pipx run --spec black==24.1.0 black"),
+                          ("uv tool run --with x ruff==1", "uv tool run --with x==2 ruff==1"),
+                          ("npx --package=foo@latest bar", "npx --package=foo@1.0.0 bar")):
+            self.assertEqual(self.lines(f"steps:\n  - run: {bad}\n"), [2], bad)
+            self.assertEqual(self.lines(f"steps:\n  - run: {good}\n"), [], good)
+
+    def test_a_name_the_lockfile_or_manifest_holds_passes_with_no_version_but_not_with_latest(self):
+        script = added("ci.sh", "npx eslint .\n")
+        self.assertEqual(self.found(script), [("ci.sh", 1, "warning")])
+        self.assertEqual(self.found(script, added("package-lock.json", self.LOCK)), [])
+        self.assertEqual(self.found(script, added("yarn.lock", "eslint@^9.0.0:\n  version \"9.0.0\"\n")), [])
+        self.assertEqual(self.found(script, added("pnpm-lock.yaml", "packages:\n  /eslint@9.0.0:\n")), [])
+        self.assertEqual(self.found(added("ci.sh", "npx eslint@latest .\n"), added("package-lock.json", self.LOCK)),
+                         [("ci.sh", 1, "warning")])
+        self.assertEqual(self.found(added("ci.sh", "npx tsc -p .\n"), added("package.json", '{\n  "devDependencies": {\n'
+                                                                             '    "typescript": "^5.0.0"\n  }\n}\n')), [])
+        self.assertEqual(self.found(added("ci.sh", "uvx ruff\n"), added("uv.lock", 'name = "ruff"\n')),
+                         [("ci.sh", 1, "warning")], "uvx runs an isolated copy: a lockfile does not pin it")
+
+    def test_a_package_json_script_is_read_as_its_decoded_value(self):
+        text = '{\n  "scripts": {\n    "a": "npx only-allow pnpm",\n    "b": "npx @11ty/eleventy",\n' \
+               '    "c": "npx -p typescript@5.3 -y -- tsc"\n  },\n  "devDependencies": {"x": "1"}\n}\n'
+        self.assertEqual(self.lines(text, "package.json"), [3, 4])
+        installed = text.replace('{"x": "1"}', '{\n    "@11ty/eleventy": "^3.0.0"\n  }')
+        self.assertEqual(self.lines(installed, "docs/package.json"), [3])
+
+    def test_prose_comments_local_runs_variables_and_other_files_stay_silent(self):
+        text = ('steps:\n  - name: "Test uvx shell completions"\n  - run: for binary in uv uvx uvw; do echo; done\n'
+                "  # - run: npx foo\n  - run: npx --no-install foo\n  - run: npx $TOOL\n  - run: npx ./bin/x.js\n"
+                "  - run: uvx --help\n  - run: cp target/release/uvx dist/uvx\n  - run: npx ${{ inputs.tool }}\n"
+                "  - run: echo pnpx foo\n")
+        self.assertEqual(self.lines(text), [])
+        self.assertEqual(self.lines("npx foo@latest\n", "docs/how.md"), [])
+        self.assertEqual(self.lines("RUN npx foo@latest\n", "Dockerfile"), [1])
+        self.assertEqual(self.lines("build:\n\t@npx foo\n", "Makefile"), [2])
+        self.assertEqual(self.lines("set -e\nCI=1 npx foo && echo done\n", "tools/x.sh"), [2])
+
+    def test_the_two_slow_inputs_of_the_review_take_linear_time(self):
+        def seconds(files):
+            """Return the best of three times the check takes on the files."""
+            best = None
+            for _ in range(3):
+                start = time.monotonic()
+                self.found(*files)
+                best = min(best or 1e9, time.monotonic() - start)
+            return best
+
+        for build in (lambda n: [added("ci.sh", "';a='" * n + "\n")],
+                      lambda n: [added("ci.sh", "npx eslint .\n"),
+                                 added("package.json", '{"devDependencies": {"eslint": "1"' + " " * (n * 3) + "x\n")],
+                      lambda n: [added("ci.sh", ";npx a" * n + "\n")],
+                      lambda n: [added("package.json", '{"scripts": {' + ",".join(f'"n\\u00e9{i}": "echo"' for i in range(n // 8))
+                                       + "}}\n")],
+                      lambda n: [added("Dockerfile", "FROM n\nRUN " + "--a " * n + "npx b\n")]):
+            small, large = seconds(build(8000)), seconds(build(32000))
+            self.assertLess(large, 8 * small + 0.05, "4x the input must not take 16x the time")
+            self.assertLess(large, 5, "the nested repeat took 25 s at a quarter of this size")
+
+    def test_prose_and_text_that_is_not_a_command_stay_silent(self):
+        workflow = ("steps:\n  - name: npx build step\n  - name: npx smoke\n    description: \"npx wrapper for the tool\"\n"
+                    "    title: uvx upgrade notes\n    with:\n      args: npx foo\n    run: |\n"
+                    "      echo \"npx is not installed\"\n      echo 'uvx ruff failed'\n      echo npx is required >&2\n"
+                    "      git commit -m 'npx foo added'\n      sed -i 's|npx foo|npx foo@1.0.0|' f\n"
+                    "      cat <<EOF\n      npx foo\n      uvx ruff\n      EOF\n      printf '%s\\n' \"run npx foo\"\n")
+        self.assertEqual(self.lines(workflow), [])
+        self.assertEqual(self.lines('{"description": "npx starter for apps", "keywords": ["npx foo"]}\n',
+                                    "package.json"), [])
+        self.assertEqual(self.lines('FROM x\nLABEL description="npx foo image"\nENV HINT="uvx ruff"\n', "Dockerfile"),
+                         [])
+        self.assertEqual(self.lines("X := hello\nnpx-note:\n\techo 'npx foo'\n", "Makefile"), [])
+        self.assertEqual(self.lines("cat > a.md <<'EOF'\nnpx foo\nEOF\necho done\n", "tools/x.sh"), [])
+
+    def test_commands_in_each_reader_are_found(self):
+        self.assertEqual(self.lines("job:\n  script:\n    - npm ci\n    - npx cowsay\n", ".gitlab-ci.yml"), [4])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      echo \"X=$(npx -y @p/b install)\" >> e\n"), [3])
+        self.assertEqual(self.lines("FROM x\nRUN --mount=type=cache,target=/c npx a\nrun npx b\nCMD [\"npx\", \"c\"]\n"
+                                    "RUN apt-get x && \\\n    npx d\n", "Dockerfile"), [2, 3, 4, 6])
+        self.assertEqual(self.lines("all:\n\t@npx a\n\t$(Q)npx b\n", "Makefile"), [2, 3])
+        self.assertEqual(self.lines("sudo -E npx a\ntimeout 60 npx b\n{ npx c; }\n! npx d\n/usr/bin/npx e\n"
+                                    "nohup npx f &\n", "x.sh"), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(self.lines('{"scripts": {"a": "x", "b": "npx c"}, "lint-staged": {"*.js": ["npx d"]}}\n',
+                                    "package.json"), [1])
+
+    def test_a_comment_hides_a_call_and_a_hash_inside_a_word_does_not(self):
+        self.assertEqual(self.lines("# npx a\necho ok # npx b\necho a#b; npx c\n# x; npx d\necho ok # then; npx e\n",
+                                    "x.sh"), [3])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      # a && npx a\n      npx b  # c; npx c\n"), [4])
+
+    def test_a_here_string_or_a_shift_does_not_hide_the_lines_after_it(self):
+        self.assertEqual(self.lines('steps:\n  - run: |\n      read -r a <<< "$x"\n  - run: npx a\n  - run: uvx b\n'), [4, 5])
+        self.assertEqual(self.lines('grep a <<< "$x"; npx a\nn=$((1<<3))\nnpx b\n(( n << 2 )) && npx c\n', "a.sh"), [1, 3, 4])
+        self.assertEqual(self.lines('t:\n\tgrep a <<< "$$x"\n\tnpx a\n', "Makefile"), [3])
+        self.assertEqual(self.lines('FROM n\nRUN grep a <<< "$x"\nRUN npx a\n', "Dockerfile"), [3])
+
+    def test_a_heredoc_body_is_read_for_a_shell_and_skipped_for_data_and_an_unended_one_is_read(self):
+        self.assertEqual(self.lines("bash <<EOF\nnpx a\nEOF\nssh h <<'EOF'\nnpx b\nEOF\n", "a.sh"), [2, 5])
+        self.assertEqual(self.lines("cat <<EOF | npx a\nnpx b\nEOF\nnpx c\n", "a.sh"), [1, 4])
+        self.assertEqual(self.lines("FROM n\nRUN <<EOF\nnpx a\nEOF\nRUN cat <<EOF > /x\nnpx b\nEOF\nRUN npx c\n",
+                                    "Dockerfile"), [3, 8])
+        self.assertEqual(self.lines("cat <<EOF\nnpx a\n", "a.sh"), [2])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      cat <<EOF\n      x\n  - run: npx a\n"), [5])
+
+    def test_a_call_inside_a_shell_string_or_behind_a_wrapper_is_found(self):
+        for command in ("bash -c 'npx a'", 'sh -ec "npx a"', "cross-env A=1 npx a", "watch 'npx a'", "nodemon --exec npx a",
+                        "pnpm exec npx a", 'concurrently "npx a" "tsc -w"', "xvfb-run -a npx a", "dotenv -- npx a"):
+            self.assertEqual(self.lines(json.dumps({"scripts": {"x": command}}) + "\n", "package.json"), [1], command)
+        for command in ("bash script.sh", "watch -n 5 make", "pnpm add npx", "concurrently 'tsc -w' 'vite'"):
+            self.assertEqual(self.lines(json.dumps({"scripts": {"x": command}}) + "\n", "package.json"), [], command)
+
+    def test_a_make_rule_recipe_an_indented_item_and_a_repeated_scripts_key_are_read(self):
+        self.assertEqual(self.lines("t: ; npx a\nX := b; npx c\n", "Makefile"), [1])
+        self.assertEqual(self.lines("steps:\n  -   run: uvx a\n  -\trun: uvx b\n"), [2, 3])
+        self.assertEqual(self.lines('{\n  "scripts": {\n    "x": "npx a"\n  },\n  "scripts": {\n    "y": "npx b"\n  }\n}\n',
+                                    "package.json"), [3, 6])
+        self.assertEqual(self.lines('{"scripts": {"\\u00e9": "echo", "x": "npx a"},\n "lint-staged": {"*": "npx b"}}\n',
+                                    "package.json"), [1, 2])
+
+    def test_a_bin_whose_name_differs_from_its_package_passes_in_every_lockfile(self):
+        for name, text in (("package-lock.json", '{"packages": {"node_modules/@biomejs/biome": {}}}\n'),
+                           ("package.json", '{"devDependencies": {"@biomejs/biome": "1.0.0"}}\n'),
+                           ("yarn.lock", '"@biomejs/biome@^1.0.0":\n  version "1.0.0"\n'),
+                           ("pnpm-lock.yaml", "packages:\n  '@biomejs/biome@1.0.0':\n"),
+                           ("bun.lock", '{"packages": {"@biomejs/biome": ["@biomejs/biome@1.0.0"]}}\n')):
+            self.assertEqual(self.found(added("ci.sh", "npx biome ci\n"), added(name, text)), [], name)
+        self.assertEqual(len(self.found(added("ci.sh", "npx biome ci\n"))), 1)
+
+    def test_only_an_added_call_is_reported(self):
+        old = "steps:\n  - run: npx foo\n"
+        self.assertEqual(self.found(edited(WORKFLOW, old, old + "  - run: make\n")), [])
+        self.assertEqual(self.found(edited(WORKFLOW, old, old + "  - run: uvx ruff\n")), [(WORKFLOW, 3, "warning")])
+
+
 class SkipScan(unittest.TestCase):
     """conditional_lines makes one pass with a stack, so a big file is cheap."""
 
