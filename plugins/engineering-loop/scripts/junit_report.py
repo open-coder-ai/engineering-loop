@@ -9,17 +9,30 @@ Each `testcase` whose ancestors are all `testsuite` or `testsuites` is one case.
 the worst winning: `error` or Surefire's `rerunError` is an error; `failure` or `rerunFailure` is a fail; `skipped`
 is skipped; a case with only Surefire's `flakyFailure` or `flakyError` passed on a rerun, as Surefire counts it, and
 is passed and also counted as flaky; a case with none of these passed. Anything deeper, such as a `<failure>` inside
-`<system-out>`, is text. Each `testsuite` that carries `tests`, `failures` plus `errors`, or `skipped` must agree
-with the cases beneath it, or the report cannot be told. Surefire writes only the last rerun's totals on a suite
-that held a rerun, so there those totals may only fall short of the counted cases.
+`<system-out>`, is text.
 
-Exit 0: at least one case passed and none failed or errored. Exit 1: a fail or error, no case passed, or a named
-case did not pass. Exit 2: cannot check (the checkout or a report was refused or could not be read).
+Each `testsuite`, and the `testsuites` root, is checked against its cases, or the report cannot be told. Each total
+must equal either its count over all cases beneath it (bun, Surefire, Gradle, pytest, jest) or over its direct
+children, where a nested suite counts once when it holds any such case (node): `tests`, `skipped`, and `failures`
+plus `errors`. A failure beneath always fails the report, whichever reading its suite's totals take. Two runners'
+defaults are known to differ, measured on real reports: pytest counts subtests in `tests` but writes none as a case,
+so a suite named `pytest` may count more; jest-junit writes a todo as a bare case outside `tests`, so under a root named
+`jest tests` a suite may count fewer (and the todo reads as passed). Surefire writes only the last rerun's totals on
+a suite that held a rerun, so there they may also fall short.
+
+A report shows only what the runner wrote: a test file that failed to load can be missing from it (jest). The line is
+evidence of a pass only together with the runner's own exit status 0: pass it with --runner-exit, and the line names
+it; any other status makes the line a fail whatever the report says.
+
+Exit 0: at least one case passed, none failed or errored, and the runner's exit status, if given, is 0. Exit 1: a
+fail or error, no case passed, a named case did not pass, or a nonzero runner exit status. Exit 2: cannot check (the
+checkout or a report was refused or could not be read).
 """
 import argparse
 import fnmatch
 import hashlib
 import os
+import re
 import select
 import stat
 import sys
@@ -29,8 +42,12 @@ import xml.parsers.expat
 import verify_checkout
 from loop_md import build_output_patterns, console_replace
 
-MAX_REPORT_BYTES = 8 * 1024 * 1024
+MAX_REPORT_BYTES = 32 * 1024 * 1024
 READ_SECONDS = 5
+PARSE_SECONDS = 10
+PARSE_CHUNK = 256 * 1024
+MAX_DEPTH = 1000
+MAX_DIGITS = 9
 LIST_SECONDS = 5
 MAX_ENTRIES = 100000
 MAX_REPORTS = 10000
@@ -40,7 +57,7 @@ ERRORS = ("error", "rerunError")
 FAILS = ("failure", "rerunFailure")
 FLAKY = ("flakyFailure", "flakyError")
 RERUN = ERRORS[1:] + FAILS[1:] + FLAKY
-RANK = {"error": 4, "fail": 3, "skipped": 2, "flaky": 1, "pass": 0}
+OUTCOMES = ("error", "fail", "skipped", "flaky", "pass")
 MAGIC = "*?["
 
 
@@ -53,16 +70,31 @@ def printable(text):
     return "".join(char if char.isprintable() else "?" for char in text)
 
 
+def excerpt(text, limit=80):
+    """Return a path or value the report controls, fit for a refusal line: one line, short, every digit made #.
+
+    With no digit it cannot form a count, so no refusal line reads as a pass (`x 3 passed.xml` prints `x # passed`).
+    """
+    shown = re.sub(r"[0-9]", "#", printable(text))
+    return shown if len(shown) <= limit else shown[:limit] + "..."
+
+
 def check_checkout(checkout):
     """Return (real path, recorded commit, marker mtime) of a checkout prepare recorded; Refused otherwise."""
     real = os.path.realpath(checkout)
-    entry = verify_checkout.read_record().get(real)
+    try:
+        entry = verify_checkout.read_record().get(real)
+    except SystemExit:
+        raise Refused("the checkout record cannot be read") from None
     if not isinstance(entry, dict) or not isinstance(entry.get("token"), str):
         raise Refused("not a checkout this machine's verify_checkout.py prepared")
     marker = verify_checkout.marker_path(real)
     if os.path.islink(marker) or not os.path.isfile(marker):
         raise Refused("it has no verify checkout marker")
-    commit, token = verify_checkout.recorded_commit(real)
+    try:
+        commit, token = verify_checkout.recorded_commit(real)
+    except SystemExit:
+        raise Refused("its verify checkout marker cannot be read") from None
     if token != entry["token"]:
         raise Refused("it does not carry the token prepare recorded")
     head = verify_checkout.git(real, "rev-parse", "HEAD")
@@ -112,7 +144,7 @@ class Walk:
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError as error:
-            raise Refused(f"{'/'.join(rel)} cannot be listed: {error.strerror}") from None
+            raise Refused(f"{excerpt('/'.join(rel))} cannot be listed: {error.strerror}") from None
 
     def lookup(self, rel, name):
         """Return [(name, lstat)] for one named entry, empty when absent."""
@@ -122,7 +154,7 @@ class Walk:
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError as error:
-            raise Refused(f"{'/'.join([*rel, name])} cannot be read: {error.strerror}") from None
+            raise Refused(f"{excerpt('/'.join([*rel, name]))} cannot be read: {error.strerror}") from None
 
     def match(self, parts):
         """Return the relative paths of the regular files a pattern matches; Refused for a link or other file.
@@ -144,18 +176,18 @@ class Walk:
                 if segment != "**" and not fnmatch.fnmatchcase(name, segment):
                     continue
                 if stat.S_ISLNK(info.st_mode):
-                    raise Refused(f"{path} is a symbolic link")
+                    raise Refused(f"{excerpt(path)} is a symbolic link")
                 if stat.S_ISDIR(info.st_mode):
                     if segment == "**":
                         stack.append(((*rel, name), index))
                     elif not last:
                         stack.append(((*rel, name), index + 1))
                     elif exact:
-                        raise Refused(f"{path} is a folder, not a report")
+                        raise Refused(f"{excerpt(path)} is a folder, not a report")
                 elif not last:
                     continue
                 elif not stat.S_ISREG(info.st_mode):
-                    raise Refused(f"{path} is not a regular file")
+                    raise Refused(f"{excerpt(path)} is not a regular file")
                 else:
                     found[path] = True
             if len(found) > MAX_REPORTS:
@@ -233,71 +265,105 @@ def count(attributes, name):
     value = attributes.get(name)
     if value is None:
         return None
-    if not value.strip().isdigit() or not value.strip().isascii():
-        raise Refused(f"cannot tell: a testsuite's {name} is {printable(value)[:20]!r}, not a count")
-    return int(value.strip())
+    digits = value.strip()
+    if not digits or len(digits) > MAX_DIGITS or any(char not in "0123456789" for char in digits):
+        raise Refused(f"cannot tell: a {attributes['@']}'s {name} is not a count ({len(value)} characters)")
+    return int(digits)
 
 
-def check_suite(attributes, cases, reran):
-    """Refuse a suite whose totals disagree with the cases beneath it; a reran suite's may only fall short."""
+class Frame:
+    """An open element: a suite with its counts beneath and direct, a case with its children's names, or text."""
+
+    def __init__(self, kind, name, attributes):
+        self.kind, self.name, self.attributes, self.children, self.reran = kind, name, attributes, [], False
+        self.beneath = dict.fromkeys(OUTCOMES, 0)
+        self.direct = dict.fromkeys(OUTCOMES, 0)
+        self.members = 0
+
+
+def check_suite(frame, jest):
+    """Refuse a suite whose totals agree with neither its cases beneath nor its direct ones (see the module)."""
+    attributes = {**frame.attributes, "@": frame.name}
     tests, failures, errors, skipped = (count(attributes, name) for name in ("tests", "failures", "errors",
                                                                              "skipped"))
-    told = {
-        "tests": (tests, sum(cases.values())),
-        "failures plus errors": (None if failures is None and errors is None else (failures or 0) + (errors or 0),
-                                 cases["fail"] + cases["error"]),
-        "skipped": (skipped, cases["skipped"]),
-    }
-    for name, (said, counted) in told.items():
-        if said is None or said == counted or (reran and said < counted):
+    beneath, direct = frame.beneath, frame.direct
+    pytest = frame.name == "testsuite" and frame.attributes.get("name") == "pytest"
+    told = [("failures plus errors", None if failures is None and errors is None else (failures or 0) + (errors or 0),
+             beneath["fail"] + beneath["error"], direct["fail"] + direct["error"]),
+            ("skipped", skipped, beneath["skipped"], direct["skipped"])]
+    total = sum(beneath.values())
+    told.append(("tests", tests, total, frame.members))
+    for name, said, all_of, own in told:
+        if said is None or said in (all_of, own) or (frame.reran and said < all_of):
             continue
-        raise Refused(f"cannot tell: a testsuite says {name} {said}, its cases count {counted}")
+        if name == "tests" and ((pytest and said > all_of) or (jest and said < all_of)):
+            continue
+        raise Refused(f"cannot tell: a {frame.name} says {name} {said}, its cases count {all_of}")
 
 
 def parse(data):
-    """Return [(classname, name, outcome)] of a report's cases; Refused when it is not a JUnit report."""
+    """Return [(classname, name, outcome)] of a report's cases; Refused when it is not a JUnit report.
+
+    Linear in the input: each start tag looks only at the innermost open element. Nesting deeper than MAX_DEPTH or
+    parsing past PARSE_SECONDS is refused.
+    """
     parser = xml.parsers.expat.ParserCreate()
     parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
     parser.StartDoctypeDeclHandler = refuse_declaration
     parser.EntityDeclHandler = refuse_declaration
     parser.UnparsedEntityDeclHandler = refuse_declaration
     parser.ExternalEntityRefHandler = refuse_declaration
-    cases, stack = [], []  # stack: [name, attributes, kind, children or counts, reran]
+    cases, stack, dialect = [], [], {"jest": False}
 
     def start(name, attributes):
         if not stack and name not in ROOTS:
-            raise Refused(f"its root is <{printable(name)[:40]}>, not testsuites or testsuite")
-        structural = all(frame[2] == "suite" for frame in stack)
-        if structural and name == "testcase":
-            stack.append([name, attributes, "case", [], False])
-        elif structural and name in ROOTS:
-            stack.append([name, attributes, "suite", dict.fromkeys(RANK, 0), False])
+            raise Refused(f"its root is <{excerpt(name, 40)}>, not testsuites or testsuite")
+        if not stack:
+            dialect["jest"] = name == "testsuites" and attributes.get("name") == "jest tests"
+        if len(stack) >= MAX_DEPTH:
+            raise Refused(f"its elements nest deeper than {MAX_DEPTH}")
+        top = stack[-1] if stack else None
+        if top is None or top.kind == "suite":
+            kind = "case" if name == "testcase" else "suite" if name in ROOTS else "text"
         else:
-            if stack[-1][2] == "case":
-                stack[-1][3].append(name)
-            stack.append([name, attributes, "text", None, False])
+            kind = "text"
+            if top.kind == "case":
+                top.children.append(name)
+        stack.append(Frame(kind, name, attributes))
 
     def end(_name):
-        name, attributes, kind, data, reran = stack.pop()
-        if kind == "case":
-            result = outcome(data)
-            cases.append((attributes.get("classname", ""), attributes.get("name", ""), result))
-            data, reran = dict.fromkeys(RANK, 0), bool(set(data) & set(RERUN))
-            data[result] = 1
-        if kind == "suite" and name == "testsuite":
-            check_suite(attributes, data, reran)
-        if kind != "text" and stack:
-            parent = stack[-1]
-            for key, value in data.items():
-                parent[3][key] += value
-            parent[4] = parent[4] or reran
+        frame = stack.pop()
+        parent = stack[-1] if stack else None
+        if frame.kind == "case":
+            result = outcome(frame.children)
+            cases.append((frame.attributes.get("classname", ""), frame.attributes.get("name", ""), result))
+            parent.beneath[result] += 1
+            parent.direct[result] += 1
+            parent.members += 1
+            parent.reran = parent.reran or bool(set(frame.children) & set(RERUN))
+        elif frame.kind == "suite":
+            check_suite(frame, dialect["jest"])
+            if parent is not None:
+                for key, value in frame.beneath.items():
+                    parent.beneath[key] += value
+                parent.direct["fail"] += 1 if frame.beneath["fail"] + frame.beneath["error"] else 0
+                parent.direct["skipped"] += 1 if frame.beneath["skipped"] else 0
+                parent.members += 1
+                parent.reran = parent.reran or frame.reran
 
     parser.StartElementHandler, parser.EndElementHandler = start, end
+    deadline = time.monotonic() + PARSE_SECONDS
     try:
-        parser.Parse(data, True)
+        for offset in range(0, len(data), PARSE_CHUNK):
+            parser.Parse(data[offset:offset + PARSE_CHUNK], False)
+            if time.monotonic() > deadline:
+                raise Refused(f"it was not parsed within {PARSE_SECONDS} s")
+        parser.Parse(b"", True)
     except xml.parsers.expat.ExpatError as error:
         raise Refused(f"it is not well-formed XML ({xml.parsers.expat.ErrorString(error.code)}, "
                       f"line {error.lineno})") from None
+    except (ValueError, LookupError, UnicodeError) as error:
+        raise Refused(f"its encoding cannot be read ({error.__class__.__name__})") from None
     return cases
 
 
@@ -308,16 +374,17 @@ def tally(outcomes):
             outcomes.count("skipped"), flaky)
 
 
-def line(label, counts, reports, digest):
-    """Return the fixed count line the verifier quotes."""
+def line(label, counts, reports, digest, runner_exit=None):
+    """Return the fixed count line the verifier quotes; it names the runner's exit status, or that none was given."""
     passed, failed, errors, skipped, flaky = counts
-    return (f"{PREFIX} {label}{passed} passed, {failed} failed, {errors} errors, {skipped} skipped, {flaky} flaky "
-            f"({reports} reports, sha256 {digest[:12]})")
+    status = "not given" if runner_exit is None else str(runner_exit)
+    return (f"{PREFIX} {label}{passed} passed, {failed} failed, {errors} errors, {skipped} skipped, {flaky} flaky, "
+            f"runner exit status {status} ({reports} reports, sha256 {digest[:12]})")
 
 
-def good(counts):
-    """Say whether counts are a pass: at least one passed, none failed or errored."""
-    return counts[0] >= 1 and counts[1] == 0 and counts[2] == 0
+def good(counts, runner_exit=None):
+    """Say whether counts are a pass: at least one passed, none failed or errored, and no nonzero runner status."""
+    return counts[0] >= 1 and counts[1] == 0 and counts[2] == 0 and runner_exit in (None, 0)
 
 
 def gather(checkout, patterns):
@@ -350,12 +417,12 @@ def gather(checkout, patterns):
     return reports, refusals
 
 
-def report(checkout, patterns, names=()):
+def report(checkout, patterns, names=(), runner_exit=None):
     """Print the count line (and one per named case) or the cannot-check lines; return the exit status."""
     try:
         reports, refusals = gather(checkout, patterns)
     except Refused as reason:
-        print(f"{PREFIX} cannot check {printable(checkout)}: {reason}")
+        print(f"{PREFIX} cannot check {excerpt(checkout)}: {reason}")
         return 2
     cases = []
     for path, data in reports.items():
@@ -365,20 +432,20 @@ def report(checkout, patterns, names=()):
             refusals.append((path, str(reason)))
     if refusals:
         for path, reason in refusals:
-            print(f"{PREFIX} cannot check {printable(path)}: {reason}")
+            print(f"{PREFIX} cannot check {excerpt(path)}: {reason}")
         return 2
     digest = hashlib.sha256()
     for path in sorted(reports):
         digest.update(path.encode("utf-8", "surrogateescape") + b"\0" +
                       hashlib.sha256(reports[path]).hexdigest().encode("ascii") + b"\n")
     hexdigest, counts = digest.hexdigest(), tally([result for _, _, result in cases])
-    print(line("", counts, len(reports), hexdigest))
-    status = 0 if good(counts) else 1
+    print(line("", counts, len(reports), hexdigest, runner_exit))
+    status = 0 if good(counts, runner_exit) else 1
     for name in names:
         named = tally([result for classname, case, result in cases
                        if name in (case, f"{classname}.{case}" if classname else case)])
-        print(line(printable(name) + ": ", named, len(reports), hexdigest))
-        status = status or (0 if good(named) else 1)
+        print(line(printable(name) + ": ", named, len(reports), hexdigest, runner_exit))
+        status = status or (0 if good(named, runner_exit) else 1)
     return status
 
 
@@ -391,8 +458,11 @@ def main(argv=None):
                                                    "build/, target/ or dist/ (** for any folders)")
     parser.add_argument("--case", action="append", default=[], metavar="NAME",
                         help="also print a line for the cases with this name or classname.name")
+    parser.add_argument("--runner-exit", type=int, metavar="N",
+                        help="the runner's own exit status: a report is evidence of a pass only beside 0 (a test "
+                             "file that failed to load can be missing from it); any other status makes the line a fail")
     args = parser.parse_args(argv)
-    return report(args.checkout, args.reports, args.case)
+    return report(args.checkout, args.reports, args.case, args.runner_exit)
 
 
 if __name__ == "__main__":
