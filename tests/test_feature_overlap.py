@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import tempfile
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -70,9 +71,9 @@ class OverlapCase(RepoCase):
                                                          "changes": []}))
         return folder
 
-    def branch(self, feature, files, push=True):
-        """Create loop/feature from main with these files written (a name maps to its text), push it, return to main."""
-        self.git("checkout", "-q", "-b", f"loop/{feature}", "main")
+    def branch(self, feature, files, push=True, base="main"):
+        """Create loop/feature from `base` with these files written (a name maps to its text), push it, go to main."""
+        self.git("checkout", "-q", "-b", f"loop/{feature}", base)
         for name, text in files.items():
             write(self.repo, name, text)
         self.commit(f"work on {feature}")
@@ -218,11 +219,10 @@ class ReportTest(OverlapCase):
         self.assertEqual(found["delta"][0]["locked"], {"tests/test_shared.py": ["two"]})
 
     def test_merged_dropped_and_shipped_are_not_running(self):
-        """A merged feature, a shipped split's feature and a feature without a branch take no part."""
+        """A merged feature and a shipped split's feature take no part."""
         self.split("one", ["alpha"])
         self.split("two", ["beta"], state="merged")
         self.split("three", ["gamma"], shipped=True)
-        self.split("four", ["delta"])
         for name in ("alpha", "beta", "gamma"):
             self.branch(name, {"shared.py": name})
         found = feature_overlap.compute(self.paths, self.repo)
@@ -346,21 +346,24 @@ class HardeningTest(OverlapCase):
         class Done:
             returncode, stdout = 0, ""
 
-        def capture(repo, args, *, flags=(), env=None, extra=None, **options):
-            calls.append((list(flags), dict(env or {}), dict(extra or {})))
+        def capture(argv, env=None, **options):
+            calls.append((list(argv), dict(env or {})))
             return Done()
 
-        with mock.patch.object(loop_paths, "run_in", side_effect=capture):
+        with mock.patch.object(loop_paths, "RAW_RUN", side_effect=capture):
             feature_overlap.git(self.repo, "rev-parse", "HEAD")
-        flags, env, extra = calls[0]
+        argv, env = [call for call in calls if "rev-parse" in call[0]][0]
         for key in ("credential.helper=", "core.askPass=", "remote.origin.uploadpack=",
-                    "remote.origin.receivepack=", "core.sshCommand=", "core.fsmonitor=", "core.pager=",
-                    "fetch.recurseSubmodules=false", "submodule.recurse=false", "protocol.ext.allow=never"):
-            self.assertIn(key, flags)
+                    "remote.origin.receivepack=", "core.sshCommand=", "core.fsmonitor=false", "core.pager=",
+                    "fetch.recurseSubmodules=false", "submodule.recurse=false", "protocol.ext.allow=never",
+                    "core.alternateRefsCommand="):
+            self.assertIn(key, argv)
         self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
         self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
-        self.assertEqual(extra["GIT_ASKPASS"], "true")
-        self.assertEqual(extra["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(env["GIT_ASKPASS"], "true")
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(env["GIT_NO_LAZY_FETCH"], "1")
+        self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "")  # a read contacts no remote
 
     def https_401(self):
         """Start a localhost HTTPS server that answers 401; return (url, certificate authority file)."""
@@ -538,7 +541,7 @@ class SafetyShapeTest(OverlapCase):
         """A git timeout becomes the module's controlled unreadable result."""
         def timed_out(*args, **kwargs):
             raise subprocess.TimeoutExpired(["git"], 1)
-        with mock.patch.object(loop_paths, "run_in", side_effect=timed_out):
+        with mock.patch.object(loop_paths, "RAW_RUN", side_effect=timed_out):
             with self.assertRaisesRegex(feature_overlap.Unreadable, "timed out"):
                 feature_overlap.default_base(self.repo)
 
@@ -619,6 +622,306 @@ class SafetyShapeTest(OverlapCase):
         ctx = {**self.paths, "production": self.repo, "split": "one"}
         feature_overlap.update(ctx, {"items": {"alpha": {"state": "running"}}})
         self.assertEqual(open(path, encoding="utf-8").read(), before)
+
+
+class ForkPointTest(OverlapCase):
+    """A feature's changes are measured from its own fork point, with the branch it was cut from, on fresh refs."""
+
+    def project_branch(self, split, files):
+        """Push project/<split> from main holding one delivered commit that wrote these files."""
+        self.git("checkout", "-q", "-b", f"project/{split}", "main")
+        for name, text in files.items():
+            write(self.repo, name, text)
+        self.commit("deliver an earlier feature")
+        self.git("push", "-q", "origin", f"project/{split}")
+        self.git("checkout", "-q", "main")
+
+    def test_features_cut_from_a_project_branch_after_a_delivery_do_not_overlap_on_the_delivered_files(self):
+        """Two features cut from project/s1 that touch disjoint files share nothing: the delivery is not theirs."""
+        self.project_branch("s1", {"core/delivered.py": "d\n", "README.md": "delivered\n"})
+        self.split("s1", ["alpha", "beta"])
+        self.branch("alpha", {"a/only_a.py": "a\n"}, base="project/s1")
+        self.branch("beta", {"b/only_b.py": "b\n"}, base="project/s1")
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual(found, {"alpha": [], "beta": []})
+        self.assertEqual(self.main()[1].strip(), "no two running features change the same files")
+
+    def test_features_from_a_project_branch_still_overlap_on_a_file_both_changed(self):
+        """Control: the same layout reports a file both features changed, and only that file."""
+        self.project_branch("s1", {"core/delivered.py": "d\n"})
+        self.split("s1", ["alpha", "beta"])
+        self.branch("alpha", {"shared.py": "1\n", "a.py": "a\n"}, base="project/s1")
+        self.branch("beta", {"shared.py": "2\n", "b.py": "b\n"}, base="project/s1")
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual([(one["feature"], one["files"]) for one in found["alpha"]], [("beta", ["shared.py"])])
+
+    def test_a_stale_local_default_branch_does_not_make_caught_up_features_overlap(self):
+        """Both features merged a newer main while the local origin/main is stale: the files main changed are not theirs."""
+        self.split("one", ["alpha"])
+        self.split("two", ["beta"])
+        self.branch("alpha", {"a/only_a.py": "a\n"})
+        self.branch("beta", {"b/only_b.py": "b\n"})
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        clone = os.path.join(os.path.realpath(other.name), "c")
+        self.git("clone", "-q", self.origin, clone, repo=other.name)
+        write(clone, "core/shared.py", "main moved\n")
+        write(clone, "core/new_on_main.py", "n\n")
+        self.git("add", "-A", repo=clone)
+        self.git("commit", "-q", "-m", "main moves", repo=clone)
+        self.git("push", "-q", "origin", "main", repo=clone)
+        for name in ("alpha", "beta"):
+            self.git("checkout", "-q", "-b", f"loop/{name}", f"origin/loop/{name}", repo=clone)
+            self.git("merge", "-q", "--no-edit", "origin/main", repo=clone)
+            self.git("push", "-q", "origin", f"loop/{name}", repo=clone)
+        before = self.git("rev-parse", "refs/remotes/origin/main")
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual(found, {"alpha": [], "beta": []})
+        self.assertNotEqual(self.git("rev-parse", "refs/remotes/origin/main"), before, "the default branch is fetched")
+
+    def test_a_feature_cut_from_main_is_measured_from_main_when_a_project_branch_exists(self):
+        """With a project branch present, a feature cut from main is still read from its own fork point."""
+        self.project_branch("s1", {"core/delivered.py": "d\n"})
+        self.split("s1", ["alpha", "beta"])
+        self.branch("alpha", {"x.py": "a\n"})
+        self.branch("beta", {"x.py": "b\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual([(one["feature"], one["files"]) for one in found["alpha"]], [("beta", ["x.py"])])
+
+
+class PlantedProgramTest(OverlapCase):
+    """Config that makes git run a program during a fetch or a diff stays silent (alternate refs, a promisor remote)."""
+
+    def program(self, name):
+        """Write an executable marker program inside .git and return (marker, program)."""
+        marker = os.path.join(self.repo, "marker-" + name.replace("/", "-"))
+        script = os.path.join(self.repo, ".git", name)
+        os.makedirs(os.path.dirname(script), exist_ok=True)
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\nopen({marker!r}, 'a').write('ran')\nraise SystemExit(1)\n")
+        os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
+        return marker, script
+
+    def test_alternate_refs_command_is_not_run_by_fetch(self):
+        """core.alternateRefsCommand with an alternates file runs under a plain fetch and never under the module's."""
+        self.branch("alpha", {"src/a.py": "a\n"})
+        marker, script = self.program("alternate-refs.py")
+        self.git("config", "core.alternateRefsCommand", script)
+        write(self.repo, ".git/objects/info/alternates", os.path.join(self.origin, "objects") + "\n")
+        self.git("fetch", "-q", "origin", "+refs/heads/loop/*:refs/remotes/origin/control/*")
+        self.assertTrue(os.path.exists(marker), "control: the planted command must run for a plain fetch")
+        os.remove(marker)
+        feature_overlap.fetch(self.repo)
+        self.assertFalse(os.path.exists(marker), "fetch ran core.alternateRefsCommand")
+        self.split("one", ["alpha"])
+        feature_overlap.compute(self.paths, self.repo)
+        self.main()
+        self.assertFalse(os.path.exists(marker), "the report ran core.alternateRefsCommand")
+
+    def promisor(self, url):
+        """Make origin's loop/alpha tree missing locally and name a promisor remote whose uploadpack is the marker."""
+        feature_overlap.fetch(self.repo)
+        marker, script = self.program("promisor-upload-pack.py")
+        self.git("config", "core.repositoryformatversion", "1")
+        self.git("config", "remote.evil.url", url)
+        self.git("config", "remote.evil.promisor", "true")
+        self.git("config", "remote.evil.uploadpack", script)
+        self.git("config", "extensions.partialClone", "evil")
+        tree = self.git("rev-parse", "refs/remotes/origin/loop/alpha^{tree}")
+        os.remove(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))
+        return marker
+
+    def test_a_promisor_remote_uploadpack_is_not_run_by_the_diff(self):
+        """A promisor remote at the trusted origin runs its uploadpack under a plain diff, never under the module."""
+        self.branch("alpha", {"src/a.py": "a\n"})
+        marker = self.promisor(self.origin)
+        subprocess.run(["git", "-C", self.repo, "diff", "--name-only",
+                        "refs/remotes/origin/main...refs/remotes/origin/loop/alpha"], capture_output=True, check=False)
+        self.assertTrue(os.path.exists(marker), "control: the promisor program must run for a plain diff")
+        os.remove(marker)
+        base = feature_overlap.default_base(self.repo)
+        try:
+            feature_overlap.branch_files(self.repo, base, "alpha")
+        except feature_overlap.Unreadable:
+            pass
+        self.assertFalse(os.path.exists(marker), "branch_files ran the promisor remote's uploadpack")
+        self.split("one", ["alpha"])
+        self.main("--no-fetch")
+        self.assertFalse(os.path.exists(marker), "the report ran the promisor remote's uploadpack")
+
+
+class UnreadableFeatureTest(OverlapCase):
+    """A running feature the report cannot read is named as unreadable, never dropped."""
+
+    def test_a_feature_without_a_pushed_branch_is_reported_unreadable(self):
+        """No loop/<feature> on origin: named in the result, the report text, the status field and the record."""
+        self.split("one", ["alpha", "delta"])
+        self.branch("alpha", {"x.py": "x\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual(found[feature_overlap.UNREADABLE_KEY]["delta"]["split"], "one")
+        text = "\n".join(feature_overlap.report_lines(found))
+        self.assertIn("delta [one]: unreadable: no pushed branch loop/delta on origin", text)
+        self.assertNotEqual(feature_overlap.report_lines(found), ["no two running features change the same files"])
+        status = {"items": {"alpha": {"state": "running"}, "delta": {"state": "running"}}}
+        self.assertTrue(feature_overlap.apply(status, found))
+        self.assertEqual(status["items"]["delta"]["overlaps"], ["unreadable: no pushed branch loop/delta on origin"])
+        self.assertFalse(feature_overlap.apply(status, found))
+        self.assertIn("unreadable: no pushed branch", "\n".join(feature_overlap.record_lines(status)))
+        code, out, _ = self.main()
+        self.assertEqual(code, 0)
+        self.assertIn("delta [one]: unreadable", out)
+
+    def test_a_name_outside_the_feature_name_rule_is_reported_unreadable(self):
+        """A legacy two-letter name is not read and not dropped."""
+        self.split("one", ["alpha", "ab"])
+        self.branch("alpha", {"x.py": "x\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertIn("not a feature name", found[feature_overlap.UNREADABLE_KEY]["ab"]["reason"])
+        self.assertIn("ab [one]: unreadable", "\n".join(feature_overlap.report_lines(found)))
+
+
+class SshOriginTest(OverlapCase):
+    """An ssh origin is fetched with the person's own ssh, never a program from the repo's config."""
+
+    def test_fetch_reaches_ssh_and_not_the_repos_ssh_command(self):
+        """A fake ssh on PATH is run by the module's fetch; core.sshCommand in the repo config is not."""
+        bin_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(bin_dir.cleanup)
+        log = os.path.join(bin_dir.name, "ssh.log")
+        fake = os.path.join(bin_dir.name, "ssh")
+        with open(fake, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\necho \"$@\" >> '{log}'\nexit 255\n")
+        os.chmod(fake, 0o755)
+        marker = os.path.join(self.repo, "ssh-command-marker")
+        planted = os.path.join(bin_dir.name, "planted")
+        with open(planted, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\necho ran >> '{marker}'\nexit 255\n")
+        os.chmod(planted, 0o755)
+        self.git("config", "core.sshCommand", planted)
+        self.git("remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+        with mock.patch.dict(os.environ, {"PATH": bin_dir.name + os.pathsep + os.environ["PATH"]}):
+            with self.assertRaises(feature_overlap.Unreadable):
+                feature_overlap.fetch(self.repo)
+        self.assertTrue(os.path.exists(log), "the fetch never reached ssh")
+        self.assertFalse(os.path.exists(marker), "the fetch ran core.sshCommand")
+
+
+class ScaleTest(unittest.TestCase):
+    """compare() grows with the paths and the pairs it reports, and the whole report has a deadline."""
+
+    def test_a_hundred_features_sharing_two_thousand_files_compare_fast(self):
+        """100 features x 2,000 shared files (88 s before) finish within 10 s with every pair reported."""
+        shared = {f"core/f{n}.py" for n in range(2000)}
+        files = {f"feat-{n:03d}": shared | {f"own/{n}.py"} for n in range(100)}
+        splits = {name: "one" for name in files}
+        started = time.monotonic()
+        found = feature_overlap.compare(files, splits, {"two": {"core/f1.py"}})
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(len(found), 100)
+        self.assertEqual(len(found["feat-000"]), 99)
+        self.assertEqual(len(found["feat-000"][0]["files"]), 2000)
+        self.assertEqual(found["feat-000"][0]["locked"], {"core/f1.py": ["two"]})
+
+    def test_compare_past_its_deadline_says_partial(self):
+        """A compare told its time is over returns what it has with the partial note, never a clean result."""
+        found = feature_overlap.compare({"a": {"x"}, "b": {"x"}}, {"a": "s", "b": "s"}, {}, over=lambda: True)
+        self.assertIn(feature_overlap.PARTIAL_KEY, found)
+        self.assertNotIn("a", found)
+
+    def test_the_whole_report_has_a_deadline(self):
+        """A report whose time is up cannot start; one that runs out while reading features reports partial."""
+        base = OverlapCase("setUp")
+        base.setUp()
+        self.addCleanup(base.doCleanups)
+        base.split("one", ["alpha", "beta"])
+        base.branch("alpha", {"x.py": "a\n"})
+        base.branch("beta", {"x.py": "b\n"})
+        with self.assertRaises(feature_overlap.Unreadable):
+            feature_overlap.compute(base.paths, base.repo, seconds=0)
+        real = feature_overlap.branch_files
+        calls = []
+
+        def run_out(repo, base_ref, name):
+            calls.append(name)
+            if len(calls) > 1:
+                raise feature_overlap.Expired("out of time")
+            return real(repo, base_ref, name)
+
+        with mock.patch.object(feature_overlap, "branch_files", run_out):
+            found = feature_overlap.compute(base.paths, base.repo)
+        self.assertIn("partial", " ".join(found[feature_overlap.PARTIAL_KEY]))
+        self.assertIn("partial", "\n".join(feature_overlap.report_lines(found)))
+
+
+class NamesTest(OverlapCase):
+    """Odd file names never raise, and a name that only starts like another is another."""
+
+    def test_a_non_utf8_file_name_does_not_raise_when_the_record_is_encoded(self):
+        """A latin-1 name shared by two features reaches the status line, the record and the JSON as text."""
+        name = "d/caf\udce9.py"
+        try:
+            write(self.repo, "probe-" + name.split("/")[1], "x\n")
+        except (UnicodeEncodeError, OSError):
+            self.skipTest("this file system takes no non-UTF-8 names")
+        os.remove(os.path.join(self.repo, "probe-" + name.split("/")[1]))
+        self.split("one", ["alpha"])
+        self.split("two", ["beta"])
+        self.branch("alpha", {name: "a\n"})
+        self.branch("beta", {name: "b\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        status = {"items": {"alpha": {"state": "running"}}}
+        feature_overlap.apply(status, found)
+        "\n".join(feature_overlap.record_lines(status)).encode("utf-8")
+        json.dumps(feature_overlap.display_found(found), ensure_ascii=False).encode("utf-8")
+        json.dumps(status, ensure_ascii=False).encode("utf-8")
+        code, out, _ = self.main("--json")
+        self.assertEqual(code, 0)
+        out.encode("utf-8")
+
+    def test_a_name_that_only_starts_like_another_is_not_an_overlap(self):
+        """a/x and a/xy, a and ab, src/a.py and src/a.pyc share no path and so no overlap."""
+        found = feature_overlap.compare({"a": {"d/x", "src/a.py", "a"}, "ab": {"d/xy", "src/a.pyc", "ab"},
+                                         "abc": {"d/x/inner.py", "a/b"}}, {"a": "s", "ab": "s", "abc": "s"}, {})
+        self.assertEqual(found, {})
+
+    def test_two_branches_with_prefix_named_files_do_not_overlap(self):
+        """Through real branches: README.md vs README.md.bak and a file vs a longer one with its name as prefix."""
+        self.split("one", ["alpha", "beta"])
+        self.branch("alpha", {"lib/util.py": "a\n", "docs/a": "a\n"})
+        self.branch("beta", {"lib/util.pyc": "b\n", "docs/ab": "b\n"})
+        self.assertEqual(feature_overlap.compute(self.paths, self.repo), {"alpha": [], "beta": []})
+
+
+class SignalTest(OverlapCase):
+    """A terminated report removes the private git folders it made (a SIGKILL cannot, and may leave some)."""
+
+    def test_sigterm_leaves_no_private_git_folder(self):
+        """The command killed with SIGTERM in the middle of a fetch leaves nothing behind in its temp folder."""
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        slow = os.path.join(scratch.name, "ssh")
+        started = os.path.join(scratch.name, "started")
+        with open(slow, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\ntouch '{started}'\nsleep 60\n")
+        os.chmod(slow, 0o755)
+        self.git("remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+        temp = os.path.join(scratch.name, "tmp")
+        os.mkdir(temp)
+        code = ("import sys, json; sys.path.insert(0, %r); import feature_overlap, loop_paths; "
+                "loop_paths.locate = lambda *a, **k: json.loads(%r); "
+                "sys.exit(feature_overlap.main(['--repo', %r]))") % (SCRIPTS, json.dumps(self.paths), self.repo)
+        env = {**os.environ, "PATH": scratch.name + os.pathsep + os.environ["PATH"], "TMPDIR": temp,
+               "ENGINEERING_LOOP_HOME": os.environ["ENGINEERING_LOOP_HOME"]}
+        child = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        for _ in range(200):
+            if os.path.exists(started):
+                break
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(started), "the fetch never started")
+        child.terminate()
+        child.wait(timeout=30)
+        self.assertEqual(os.listdir(temp), [])
 
 
 if __name__ == "__main__":

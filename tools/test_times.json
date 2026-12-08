@@ -3921,6 +3921,22 @@
   "test_specs_routing.AccountConfig.test_the_identity_of_the_account_reaches_git_in_the_specs_repo": 0.108,
   "test_specs_routing.UnroutedGit.test_dry_run_git_probe_and_the_sandbox_preflight_run_no_program": 0.112,
   "test_specs_routing.UnroutedGit.test_suite_clone_git_runs_no_program": 0.063,
-  "test_verify_record.VerifyRecord.test_a_long_result_cell_is_quoted_to_60_characters_like_the_ran_cell": 0.317
+  "test_verify_record.VerifyRecord.test_a_long_result_cell_is_quoted_to_60_characters_like_the_ran_cell": 0.317,
+  "test_feature_overlap.ForkPointTest.test_a_feature_cut_from_main_is_measured_from_main_when_a_project_branch_exists": 1.0,
+  "test_feature_overlap.ForkPointTest.test_a_stale_local_default_branch_does_not_make_caught_up_features_overlap": 1.0,
+  "test_feature_overlap.ForkPointTest.test_features_cut_from_a_project_branch_after_a_delivery_do_not_overlap_on_the_delivered_files": 1.0,
+  "test_feature_overlap.ForkPointTest.test_features_from_a_project_branch_still_overlap_on_a_file_both_changed": 1.0,
+  "test_feature_overlap.NamesTest.test_a_name_that_only_starts_like_another_is_not_an_overlap": 1.0,
+  "test_feature_overlap.NamesTest.test_a_non_utf8_file_name_does_not_raise_when_the_record_is_encoded": 1.0,
+  "test_feature_overlap.NamesTest.test_two_branches_with_prefix_named_files_do_not_overlap": 1.0,
+  "test_feature_overlap.PlantedProgramTest.test_a_promisor_remote_uploadpack_is_not_run_by_the_diff": 1.0,
+  "test_feature_overlap.PlantedProgramTest.test_alternate_refs_command_is_not_run_by_fetch": 1.0,
+  "test_feature_overlap.ScaleTest.test_a_hundred_features_sharing_two_thousand_files_compare_fast": 1.0,
+  "test_feature_overlap.ScaleTest.test_compare_past_its_deadline_says_partial": 1.0,
+  "test_feature_overlap.ScaleTest.test_the_whole_report_has_a_deadline": 1.0,
+  "test_feature_overlap.SignalTest.test_sigterm_leaves_no_private_git_folder": 1.0,
+  "test_feature_overlap.SshOriginTest.test_fetch_reaches_ssh_and_not_the_repos_ssh_command": 1.0,
+  "test_feature_overlap.UnreadableFeatureTest.test_a_feature_without_a_pushed_branch_is_reported_unreadable": 1.0,
+  "test_feature_overlap.UnreadableFeatureTest.test_a_name_outside_the_feature_name_rule_is_reported_unreadable": 1.0
  }
 }
