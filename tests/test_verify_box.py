@@ -535,8 +535,8 @@ class PathFolders(Layout):
             self.assertIn(f"PATH folder ~/{folder} is not granted", result.stderr, folder)
 
     def test_a_program_with_a_secret_like_name_runs_whatever_its_execute_bit_says(self):
-        self.put("bin/api_token", "#!/bin/sh\necho x\n", 0o640)
-        self.put("bin/git-credential-helper", "#!/bin/sh\n", 0o640)
+        self.put("bin/api_token", "#!/bin/sh\necho x\n", 0o600)
+        self.put("bin/git-credential-helper", "#!/bin/sh\n", 0o600)
         self.program("bin")
         result = self.run_on_path("bin")
         self.assertEqual((result.returncode, result.stdout), (0, "from-path\n"), result.stderr)
