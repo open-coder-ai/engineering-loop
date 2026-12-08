@@ -19,7 +19,7 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 import run_in_checkout  # noqa: E402
-import verify_box  # noqa: E402
+import verify_box
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "verify_box")
 BOXED, WHY = verify_box.available()
@@ -287,9 +287,9 @@ class Boxed(Helper):
 
     def unboxed(self, *words):
         """Run the helper with the box stubbed absent; return (exit code, error text)."""
-        wrapper = ("import sys; sys.path.insert(0, %r); import verify_box; "
+        wrapper = (f"import sys; sys.path.insert(0, {SCRIPTS!r}); import verify_box; "
                    "verify_box.available = lambda: (False, 'stubbed'); import run_in_checkout; "
-                   "sys.exit(run_in_checkout.main(sys.argv[1:]))" % SCRIPTS)
+                   "sys.exit(run_in_checkout.main(sys.argv[1:]))")
         result = subprocess.run([sys.executable, "-c", wrapper, self.checkout, *words], capture_output=True,
                                 text=True, env={**os.environ, **self.env}, check=False)
         return result.returncode, "".join(line for line in result.stderr.splitlines(True)
@@ -323,6 +323,40 @@ class Boxed(Helper):
         self.assertEqual((outside[0], inside[0]), (141, 141), inside[1])
         self.assertNotIn("Broken pipe", inside[1])
 
+    def test_a_relative_path_folder_and_a_relative_interpreter_are_taken_from_the_checkout(self):
+        """Review of #235 round 2: they were looked for from the helper's own folder and refused what main runs."""
+        os.mkdir(os.path.join(self.checkout, "fx"))
+        for name, text in (("fx/nm", "#!/bin/sh\necho ok\n"), ("fx/sh_ok", "#!/bin/sh\nexec /bin/sh \"$@\"\n"),
+                           ("rel", "#!fx/sh_ok\necho ok\n")):
+            with open(os.path.join(self.checkout, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            os.chmod(os.path.join(self.checkout, name), 0o755)
+        self.env[run_in_checkout.ALLOWED] = json.dumps(["nm", "./rel", "rel"])
+        path = "fx:" + os.environ["PATH"]
+        for words in (("nm",), ("./rel",)):
+            code, out, err = run_script("run_in_checkout.py", self.checkout, *words, env={**self.env, "PATH": path})
+            self.assertEqual((code, out), (0, "ok\n"), (words, err))
+
+    def test_nothing_the_command_started_outlives_the_box(self):
+        """Review of #235 round 2: a boxed build tool's daemon (it leaves its group) stayed alive after the run."""
+        marker = os.path.join(self.checkout, "sleeper.pid")
+        code = ("import os, sys, time\n"
+                "if os.fork() == 0:\n"
+                "    os.setsid()\n"
+                "    if os.fork() == 0:\n"
+                "        open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+                "        time.sleep(60)\n"
+                "    os._exit(0)\n"
+                "while not os.path.exists(sys.argv[1]) or not os.path.getsize(sys.argv[1]):\n"
+                "    time.sleep(0.01)\n")
+        started = time.monotonic()
+        result = run_script("run_in_checkout.py", self.checkout, sys.executable, "-c", code, marker, env=self.env)
+        self.assertEqual(result[0], 0, result[2])
+        with open(marker, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        self.assertFalse(self.alive(pid))
+        self.assertLess(time.monotonic() - started, 10)
+
     def test_the_deadline_ends_a_boxed_command_and_its_group(self):
         """W1-02 through the launcher: the group is the command's, so the end reaches it."""
         code, err, taken = self.bounded("import os, time; open('pid', 'w').write(str(os.getpid())); time.sleep(60)")
@@ -339,16 +373,15 @@ class Boxed(Helper):
             self.assertEqual(run_in_checkout.boxed(words, self.checkout, os.environ.copy()), words)
 
     def test_the_helper_with_the_box_stubbed_absent_prints_one_line_and_runs_unboxed(self):
-        wrapper = ("import sys; sys.path.insert(0, %r); import verify_box; "
+        wrapper = (f"import sys; sys.path.insert(0, {SCRIPTS!r}); import verify_box; "
                    "verify_box.available = lambda: (False, 'stubbed: no Landlock'); import run_in_checkout; "
-                   "sys.exit(run_in_checkout.main(sys.argv[1:]))" % SCRIPTS)
+                   "sys.exit(run_in_checkout.main(sys.argv[1:]))")
         code_text = "import os, sys; print('out'); print('err', file=sys.stderr); print(os.environ['HOME']); sys.exit(3)"
         result = subprocess.run([sys.executable, "-c", wrapper, self.checkout, sys.executable, "-c", code_text],
                                 capture_output=True, text=True, env={**os.environ, **self.env}, check=False)
         self.assertEqual((result.returncode, result.stdout), (3, f"out\n{self.fake}\n"), result.stderr)
         self.assertEqual(sorted(result.stderr.splitlines()),
-                         sorted(["err", "verify box: not available (stubbed: no Landlock); the command ran without "
-                                        "it"]))
+                         sorted(["err", "verify box: not available (stubbed: no Landlock); the command ran without it"]))
 
 
 if __name__ == "__main__":

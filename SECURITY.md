@@ -283,9 +283,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   `--allow-unix-sockets` until a preflight line a person approved can carry it, so a verifier cannot grant it to
   itself), and, from ABI 6, signals to processes outside the box.
   Measured limits (Linux 6.18, ABI 7, one root user): `/proc/<pid>/cmdline` and `status` of the user's other
-  processes stay readable; below ABI 6 other processes of the user can be signalled; the box's exit code is the command's except where the
-  box changes the command's own signal handling (a pipe's early close, SIGPIPE, may read differently until the
-  launcher is fixed); the checkout may sit in a hidden folder of the home
+  processes stay readable; below ABI 6 other processes of the user can be signalled; a command the kernel cannot run exits 2 with the unboxed reason, except a script with a CRLF `#!` line, a file with a NUL byte or a binary format other than ELF, which exit 127; whatever the command leaves running, even out of its process group (a build tool's daemon), is ended when it returns, and a daemon already running outside the box (your own gradle) can hold a cache lock the boxed run cannot reach, so it fails; the checkout may sit in a hidden folder of the home
   folder that is not a listed secret; a git file whose path below the home folder has a part with `token`,
   `credential` or `secret` in it is left unreadable (git can stop on it); a command that needs a unix listener
   (forkserver pools, `multiprocessing` managers, `dmypy`, `tmux`, a redis unix socket) fails in this helper for now. Unmeasured:
