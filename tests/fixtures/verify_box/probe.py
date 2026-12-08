@@ -86,7 +86,14 @@ def unix_pair(_):
     second.close()
 
 
-ACTIONS = {"connect": connect, "read": read, "write": write, "own_server": own_server, "udp": udp, "mptcp": mptcp,
+def unix(path):
+    """Connect to a unix socket file."""
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(path)
+
+
+ACTIONS = {"unix": unix, "connect": connect, "read": read, "write": write, "own_server": own_server, "udp": udp, "mptcp": mptcp,
            "signal": signal, "own_child": own_child, "io_uring": io_uring, "unix_pair": unix_pair}
 
 

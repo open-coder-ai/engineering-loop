@@ -13,7 +13,6 @@ import os
 import platform
 import socket
 import struct
-import subprocess
 import sys
 import tempfile
 
@@ -35,7 +34,7 @@ SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 1
 ARCHES = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}  # seccomp's arch value, socket()'s number
 IO_URING_SETUP, X32_BIT = 425, 0x40000000  # io_uring can open sockets past seccomp; x32 calls carry this bit
 AF_UNIX, AF_INET, AF_NETLINK, AF_INET6 = 1, 2, 16, 10
-FAMILIES = {True: (AF_UNIX, AF_NETLINK, AF_INET, AF_INET6), False: (AF_UNIX, AF_NETLINK)}  # by namespace or not
+FAMILIES = {True: (AF_NETLINK, AF_INET, AF_INET6), False: (AF_NETLINK,)}  # by namespace or not; unix only by opt-in
 PREFIX = "verify box: "
 
 
@@ -238,37 +237,17 @@ def filter_sockets(families):
         raise OSError(code, os.strerror(code))
 
 
-def git_identity():
-    """Point git's global config at a file in the temp folder holding only the user's name and email.
-
-    ~/.gitconfig stays unreadable (it can hold a token in a url or a credential helper). A GIT_CONFIG_GLOBAL the
-    caller set is kept. Without git nothing is done.
-    """
-    if os.environ.get("GIT_CONFIG_GLOBAL"):
-        return
-    values = {}
-    try:
-        for key in ("user.name", "user.email"):
-            done = subprocess.run(["git", "config", "--global", "--get", key], capture_output=True, text=True,
-                                  timeout=30, check=False)
-            if done.returncode == 0 and done.stdout.strip():
-                values[key] = done.stdout.strip()
-        handle, path = tempfile.mkstemp(prefix="verify-box-git-", suffix=".config")
-        os.close(handle)
-        for key, value in values.items():
-            subprocess.run(["git", "config", "--file", path, key, value], capture_output=True, timeout=30, check=True)
-    except (OSError, subprocess.SubprocessError):
-        return
-    os.environ["GIT_CONFIG_GLOBAL"] = path
-
-
-def not_stopped(namespace, version, filtered):
-    """Return what the box does not stop, for its network form, Landlock ABI and whether the socket filter is on."""
-    found = ["connecting to unix socket files outside the box (pathname sockets)",
+def not_stopped(namespace, version, filtered, unix=False):
+    """Return what the box does not stop, for its network form, Landlock ABI, whether the socket filter is on and
+    whether unix sockets were allowed (--allow-unix-sockets)."""
+    open_unix = unix or not filtered
+    found = ["reading ~/.gitconfig (read-only; credential stores stay hidden)",
              "reading /proc/<pid>/cmdline and status of the user's other processes"]
+    if open_unix:
+        found.insert(0, "unix sockets: connecting to socket files outside the box (pathname sockets)")
     if version < 6:
         found.append("signals to the user's other processes")
-        if not namespace:
+        if open_unix and not namespace:
             found.append("abstract unix sockets outside the box")
     if not filtered:
         found.append("vsock and other non-IP sockets (unmeasured)" if namespace else
@@ -276,7 +255,7 @@ def not_stopped(namespace, version, filtered):
     return found
 
 
-def line(namespace, version, filtered):
+def line(namespace, version, filtered, unix=False):
     """Return the one line the box prints when it is on."""
     if namespace:
         form = "private network, loopback works"
@@ -284,16 +263,18 @@ def line(namespace, version, filtered):
         form = "every IP socket refused, loopback (127.0.0.1) included"
     else:
         form = "Landlock's TCP rule, loopback (127.0.0.1) TCP included"
-    missing = "; ".join(not_stopped(namespace, version, filtered))
-    return f"{PREFIX}on ({form}; Landlock ABI {version}); not stopped: {missing}"
+    sockets = "; new unix sockets refused (socketpair works)" if filtered and not unix else ""
+    missing = "; ".join(not_stopped(namespace, version, filtered, unix))
+    return f"{PREFIX}on ({form}{sockets}; Landlock ABI {version}); not stopped: {missing}"
 
 
-def enter(checkout, policy=None):
+def enter(checkout, policy=None, unix=False):
     """Put this process in the box; return the lines to print.
 
     Network: a private namespace whose loopback is up; where that is refused, every IP socket is refused (seccomp)
     and Landlock's TCP rule holds too. Files and signals: Landlock. When the box is not available nothing changes and
-    one line says so. Raises Unsafe when the checkout or the temp folder overlaps a listed secret.
+    one line says so. New unix sockets are refused unless unix is true (socketpair always works). Raises Unsafe when
+    the checkout or the temp folder overlaps a listed secret.
     """
     _, reason = available()
     if reason:
@@ -303,17 +284,16 @@ def enter(checkout, policy=None):
     reason = refusal(rules, home)
     if reason:
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
-    git_identity()
     namespace = private_network_works()
     if namespace:
         enter_private_network()
     restrict(rules, version, stop_tcp=not namespace)
     try:
-        filter_sockets(FAMILIES[namespace])
+        filter_sockets(FAMILIES[namespace] + ((AF_UNIX,) if unix else ()))
         filtered = True
     except OSError:
         filtered = False
-    return [line(namespace, version, filtered)]
+    return [line(namespace, version, filtered, unix)]
 
 
 def main(argv=None):
@@ -321,6 +301,8 @@ def main(argv=None):
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--checkout", default=".", help="the folder the command may write in (default: here)")
+    parser.add_argument("--allow-unix-sockets", action="store_true",
+                        help="let the command create unix sockets (only from a preflight line a person approved)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
     words = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -329,7 +311,7 @@ def main(argv=None):
     if not os.path.isdir(args.checkout):
         parser.error(f"{args.checkout} is not a folder")
     try:
-        lines = enter(args.checkout)
+        lines = enter(args.checkout, unix=args.allow_unix_sockets)
     except Unsafe as error:
         print(f"error: cannot check: the verify box will not start: {error}", file=sys.stderr)
         return 2

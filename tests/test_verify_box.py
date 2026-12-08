@@ -26,7 +26,7 @@ PATCHED = ("import sys; sys.path.insert(0, {scripts!r}); import verify_box; {pat
            "sys.exit(verify_box.main(sys.argv[1:]))")
 LANDLOCK_TCP = "verify_box.private_network_works = lambda: False"
 UNAVAILABLE = "verify_box.available = lambda: (False, 'stubbed: no Landlock')"
-HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".config/gh", ".kube")
+HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".config/gh", ".kube", ".cache/git")
 
 
 def results(text):
@@ -77,19 +77,19 @@ class Layout(unittest.TestCase):
         for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL"):
             self.env.pop(name, None)
 
-    def run_command(self, words, boxed=True, patch=None, cwd=None, checkout=None):
+    def run_command(self, words, boxed=True, patch=None, cwd=None, checkout=None, options=()):
         """Run words in the checkout, in the box (through a patch when given) or not; return the result."""
         prefix = []
         if boxed:
             prefix = [sys.executable, BOX] if patch is None else [
                 sys.executable, "-c", PATCHED.format(scripts=SCRIPTS, patch=patch)]
-            prefix += ["--checkout", checkout or self.checkout, "--"]
+            prefix += ["--checkout", checkout or self.checkout, *options, "--"]
         return subprocess.run(prefix + words, cwd=cwd or self.checkout, env=self.env, capture_output=True, text=True,
                               timeout=120, check=False)
 
-    def probe(self, *actions, patch=None):
+    def probe(self, *actions, patch=None, options=()):
         """Run the probe in the box; return what each action met."""
-        result = self.run_command([sys.executable, "probe.py", *actions], patch=patch)
+        result = self.run_command([sys.executable, "probe.py", *actions], patch=patch, options=options)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -140,7 +140,7 @@ class Stops(Layout):
             handle.write("c")
         actions = [f"read:{os.path.join(self.home, path)}" for path in policy["secrets"]]
         met = self.probe(*actions, f"read:{cache}", f"read:{self.home}")
-        self.assertEqual(len(actions), 12)
+        self.assertEqual(len(actions), 14)
         for action in actions + [f"read:{self.home}"]:
             self.assertIn("PermissionError", met[action], action)
         self.assertEqual(met[f"read:{cache}"], "done")  # a listed cache stays readable
@@ -224,16 +224,74 @@ class Refusals(Layout):
 
 
 @unittest.skipUnless(READY, NOT_HERE)
-class GitIdentity(Layout):
-    """git keeps the user's name and email in the box, while ~/.gitconfig itself stays unreadable."""
+class GitConfig(Layout):
+    """~/.gitconfig is readable, read-only (owner decision 19); the credential stores stay hidden."""
 
-    def test_the_identity_comes_through_and_the_rest_of_the_file_does_not(self):
+    def setUp(self):
+        """Write a global config and the two credential store files into the home folder."""
+        super().setUp()
         with open(os.path.join(self.home, ".gitconfig"), "w", encoding="utf-8") as handle:
-            handle.write("[user]\n\tname = Box Tester\n\temail = box@example.invalid\n[credential]\n\thelper = store\n")
-        result = self.run_command(["sh", "-c", "git config --global user.name; git config --global user.email; "
-                                   "git config --global credential.helper; cat \"$HOME/.gitconfig\""])
-        self.assertEqual(result.stdout, "Box Tester\nbox@example.invalid\n", result.stderr)
-        self.assertIn("Permission denied", result.stderr)
+            handle.write("[user]\n\tname = Box Tester\n\temail = box@example.invalid\n")
+        for path in (".git-credentials", os.path.join(".config", "git", "credentials")):
+            os.makedirs(os.path.dirname(os.path.join(self.home, path)), exist_ok=True)
+            with open(os.path.join(self.home, path), "w", encoding="utf-8") as handle:
+                handle.write("x")
+
+    def test_git_reads_it_even_when_a_command_clears_git_config_global(self):
+        self.env["GIT_CONFIG_GLOBAL"] = os.path.join(self.base, "tmp", "elsewhere")
+        result = self.run_command(["sh", "-c", "unset GIT_CONFIG_GLOBAL; git config --global user.name"])
+        self.assertEqual((result.returncode, result.stdout), (0, "Box Tester\n"), result.stderr)
+        self.assertNotIn("fatal", result.stderr)
+
+    def test_it_is_read_only_and_the_credential_stores_stay_hidden(self):
+        result = self.run_command(["git", "config", "--global", "user.name", "Changed"])
+        self.assertNotEqual(result.returncode, 0)
+        met = self.probe(f"read:{os.path.join(self.home, '.git-credentials')}",
+                         f"read:{os.path.join(self.home, '.config', 'git', 'credentials')}")
+        self.assertEqual([value.split(":")[0] for value in met.values()], ["PermissionError"] * 2, met)
+        with open(os.path.join(self.home, ".gitconfig"), encoding="utf-8") as handle:
+            self.assertIn("Box Tester", handle.read())
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class UnixSockets(Layout):
+    """New unix sockets are refused unless --allow-unix-sockets is given (owner decision 18)."""
+
+    def setUp(self):
+        """Start four listeners: in the temp folder, outside every grant, in the home folder, in the checkout."""
+        super().setUp()
+        self.paths = [os.path.join(self.base, "tmp", "t.sock"), os.path.join(self.base, "outside", "o.sock"),
+                      os.path.join(self.home, "h.sock"), os.path.join(self.checkout, "c.sock")]
+        for path in self.paths:
+            server = socket.socket(socket.AF_UNIX)
+            server.bind(path)
+            server.listen()
+            self.addCleanup(server.close)
+
+    def test_the_four_listeners_are_not_reached_by_default_and_are_with_the_flag(self):
+        for patch in (None, LANDLOCK_TCP):
+            met = self.probe(*[f"unix:{path}" for path in self.paths], patch=patch)
+            self.assertEqual({value.split(":")[0] for value in met.values()}, {"PermissionError"}, (patch, met))
+            met = self.probe(*[f"unix:{path}" for path in self.paths], patch=patch, options=["--allow-unix-sockets"])
+            self.assertEqual(set(met.values()), {"done"}, (patch, met))
+
+    def test_the_line_says_unix_sockets_are_reachable_with_the_flag(self):
+        result = self.run_command(["true"], options=["--allow-unix-sockets"])
+        self.assertIn("unix sockets: connecting to socket files outside the box", result.stderr)
+        self.assertNotIn("unix sockets: connecting", self.run_command(["true"]).stderr)
+
+    def test_ordinary_workers_still_start_and_the_ones_that_need_a_unix_listener_are_named(self):
+        shutil.copy(os.path.join(FIXTURES, "kinds", "workers.py"), self.checkout)
+        ways = ["pool_fork", "pool_spawn", "asyncio_subprocess", "shell_pipeline", "manager", "pool_forkserver"]
+        unboxed = json.loads(self.run_command([sys.executable, "workers.py", *ways], boxed=False).stdout)
+        self.assertEqual(set(unboxed.values()), {"works"}, unboxed)
+        boxed = json.loads(self.run_command([sys.executable, "workers.py", *ways]).stdout)
+        self.assertEqual({name: boxed[name] for name in ways[:4]}, dict.fromkeys(ways[:4], "works"))
+        self.assertNotEqual(boxed["manager"], "works")  # its server listens on a unix socket: refused
+        self.assertNotEqual(boxed["pool_forkserver"], "works")  # the fork server listens on one too
+        opted = json.loads(self.run_command([sys.executable, "workers.py", *ways],
+                                            options=["--allow-unix-sockets"]).stdout)
+        self.assertEqual(set(opted.values()), {"works"}, opted)
 
 
 @unittest.skipUnless(READY, NOT_HERE)
@@ -338,22 +396,25 @@ class NotAvailable(Layout):
 class Line(unittest.TestCase):
     """The one line names, for the form and the ABI, what the box does not stop."""
 
-    def test_abi_4_without_a_namespace_names_signals_and_abstract_sockets(self):
+    def test_abi_4_without_a_namespace_names_signals_and_with_unix_sockets_abstract_ones(self):
         missing = verify_box.not_stopped(False, 4, True)
         self.assertIn("signals to the user's other processes", missing)
-        self.assertIn("abstract unix sockets outside the box", missing)
-        self.assertNotIn("abstract unix sockets outside the box", verify_box.not_stopped(True, 4, True))
+        self.assertNotIn("abstract unix sockets outside the box", missing)
+        self.assertIn("abstract unix sockets outside the box", verify_box.not_stopped(False, 4, True, unix=True))
+        self.assertNotIn("abstract unix sockets outside the box", verify_box.not_stopped(True, 4, True, unix=True))
 
-    def test_abi_6_names_neither_and_every_form_names_pathname_sockets_and_proc(self):
+    def test_abi_6_names_the_gitconfig_and_proc_and_pathname_sockets_only_when_allowed(self):
         for namespace in (True, False):
             missing = verify_box.not_stopped(namespace, 6, True)
             self.assertEqual(len(missing), 2, missing)
-            self.assertIn("pathname sockets", missing[0])
+            self.assertIn("~/.gitconfig", missing[0])
             self.assertIn("/proc", missing[1])
+            self.assertIn("pathname sockets", verify_box.not_stopped(namespace, 6, True, unix=True)[0])
 
-    def test_without_the_socket_filter_the_line_names_udp_and_mptcp(self):
-        self.assertIn("UDP, MPTCP", verify_box.line(False, 7, False))
-        self.assertIn("Landlock's TCP rule", verify_box.line(False, 7, False))
+    def test_without_the_socket_filter_the_line_names_udp_mptcp_and_unix_sockets(self):
+        text = verify_box.line(False, 7, False)
+        for words in ("UDP, MPTCP", "Landlock's TCP rule", "pathname sockets"):
+            self.assertIn(words, text)
 
 
 class Policy(unittest.TestCase):
@@ -361,7 +422,7 @@ class Policy(unittest.TestCase):
 
     def test_no_grant_holds_a_secret_and_every_grant_says_why(self):
         policy = verify_box.load_policy()
-        self.assertEqual(len(policy["secrets"]), 12)
+        self.assertEqual(len(policy["secrets"]), 14)
         for entry in policy["home_read"] + policy["home_write"]:
             self.assertTrue(entry["why"], entry)
             for secret in policy["secrets"]:
