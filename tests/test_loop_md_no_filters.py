@@ -300,6 +300,112 @@ class Programs(unittest.TestCase):
             self.assertEqual(call.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "")
 
 
+class Signatures(unittest.TestCase):
+    """No read runs gpg.program, a hook under core.hooksPath or an editor the repo's config names."""
+
+    SHAPES = (
+        ("log with log.showSignature", ("log", "HEAD")),
+        ("log --format=%G?", ("log", "--format=%G?", "HEAD")),
+        ("show with log.showSignature", ("show", "HEAD")),
+        ("rev-list --format=%G?", ("rev-list", "--format=%G?", "HEAD")),
+    )
+
+    def setUp(self):
+        """Build a repo whose HEAD carries a gpgsig header, with a marker-writing gpg.program and a hook."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = os.path.realpath(folder.name)
+        self.repo = repository(self.root)
+        self.mark = marker(self.root, "gpg", "run")
+        program = os.path.join(self.root, "fake-gpg.sh")
+        with open(program, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\ntouch '{self.mark}'\ncat >/dev/null\n"
+                         "echo '-----BEGIN PGP SIGNATURE-----'; echo; echo YWJj; echo '-----END PGP SIGNATURE-----'\n"
+                         "echo '[GNUPG:] SIG_CREATED D 1 8 00 0 ABC' >&2\n")
+        os.chmod(program, 0o700)
+        self.program = program.replace("\\", "/")
+        run(self.repo, "config", "--remove-section", "filter.f")  # the fixture's failing filter would stop the commit
+        run(self.repo, "-c", "gpg.format=openpgp", "-c", f"gpg.program={self.program}", "-c", "user.signingkey=ABC", "commit", "-q", "-S",
+            "--allow-empty", "-m", "signed")
+        for name, value in (("gpg.format", "openpgp"), ("gpg.program", self.program), ("log.showSignature", "true")):
+            run(self.repo, "config", name, value)
+        hooks = os.path.join(self.root, "hooks")
+        os.makedirs(hooks)
+        self.hook_mark = marker(self.root, "hook", "run")
+        hook = os.path.join(hooks, "post-index-change")
+        with open(hook, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\ntouch '{self.hook_mark}'\n")
+        os.chmod(hook, 0o700)
+        run(self.repo, "config", "core.hooksPath", hooks.replace("\\", "/"))
+        run(self.repo, "config", "core.editor", f"touch '{marker(self.root, 'editor', 'run')}'; true")
+        self.clear()
+
+    def marks(self):
+        """Return which of the program, hook and editor markers exist."""
+        return [kind for kind in ("gpg", "hook", "editor") if os.path.exists(marker(self.root, kind, "run"))]
+
+    def clear(self):
+        """Remove the markers."""
+        for kind in ("gpg", "hook", "editor"):
+            with contextlib.suppress(OSError):
+                os.remove(marker(self.root, kind, "run"))
+
+    def test_the_fixture_runs_the_program_on_a_plain_read(self):
+        for label, args in self.SHAPES:
+            self.clear()
+            subprocess.run(["git", "-C", self.repo, *args], capture_output=True, check=False, env=plain_env())
+            self.assertEqual(self.marks(), ["gpg"], label)
+
+    def test_no_helper_runs_gpg_on_any_shape(self):
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            for label, args in self.SHAPES:
+                for call in (lambda a=args: loop_md.git(self.repo, *a), lambda a=args: loop_md.read(self.repo, *a),
+                             lambda a=args: loop_git.git(self.repo, *a),
+                             lambda a=args: gitchange.run_git(self.repo, *a, check=False)):
+                    self.clear()
+                    with contextlib.suppress(SystemExit):
+                        call()
+                    self.assertEqual(self.marks(), [], label)
+
+    def test_a_signed_commit_still_reads(self):
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            done = loop_md.read(self.repo, "log", "--format=%s", "HEAD")
+        self.assertEqual((done.returncode, done.stdout.split()[0]), (0, b"signed"))
+
+    def test_status_runs_no_hook_in_any_helper(self):
+        touch = os.path.join(self.repo, "b", "g0.txt")
+        control = subprocess.run(["git", "-C", self.repo, "status", "--short"], capture_output=True, check=False,
+                                 env=plain_env())
+        self.assertEqual(control.returncode, 0)
+        os.utime(touch, (1, 1))
+        subprocess.run(["git", "-C", self.repo, "status", "--short"], capture_output=True, check=False,
+                       env=plain_env())
+        self.assertTrue(os.path.exists(self.hook_mark), "the fixture must show a plain status runs the hook")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            for stamp, call in enumerate((lambda: loop_md.read(self.repo, "status", "--short"),
+                                          lambda: loop_md.git(self.repo, "status", "--short"),
+                                          lambda: loop_git.git(self.repo, "status", "--short"),
+                                          lambda: gitchange.run_git(self.repo, "status", "--short", check=False)), 2):
+                os.utime(touch, (stamp, stamp))  # a new mtime each time, so the index needs a write
+                self.clear()
+                call()
+                self.assertFalse(os.path.exists(self.hook_mark))
+
+    def test_config_edit_stops_and_opens_no_editor(self):
+        subprocess.run(["git", "-C", self.repo, "config", "--local", "--edit"], capture_output=True, check=False,
+                       env={**{k: v for k, v in plain_env().items() if k != "GIT_EDITOR"}, "TERM": "xterm"},
+                       stdin=subprocess.DEVNULL)
+        self.assertEqual(self.marks(), ["editor"], "the fixture must show a plain config --edit runs the editor")
+        self.clear()
+        for flag in ("--edit", "-e"):
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(err), \
+                    self.assertRaises(SystemExit) as stopped:
+                loop_md.git(self.repo, "config", "--local", flag)
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertEqual(self.marks(), [])
+
+
 class Ordinary(unittest.TestCase):
     """A repo that uses a filter ordinarily reads as it did: no new refusal, the same answer."""
 

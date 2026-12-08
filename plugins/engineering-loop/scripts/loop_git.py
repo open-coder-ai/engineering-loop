@@ -15,7 +15,8 @@ from loop_md import (
 )
 
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
-SAFE = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager", "--no-optional-locks"]
+SAFE = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "diff.external=", "--no-pager",
+        "--no-optional-locks"]
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color")
 
 
