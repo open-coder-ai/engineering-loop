@@ -12,7 +12,6 @@ sys.path.insert(0, SCRIPTS)
 import diff_evidence
 
 
-
 class Evidence(RepoCase):
     """Build two commits in a temporary repository and read what the detectors list between them."""
 
