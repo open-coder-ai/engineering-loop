@@ -12,6 +12,33 @@ Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockf
 `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
+`secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in
+a separate file so the copy stays byte-identical to scan-secrets 0.1.5. The secret check runs both on every line. A
+literal value on a command line or in escaped JSON is told from a name, a word or a reference by its characters: it
+holds a digit and both cases of letters, or (on a command line) a digit, a letter and one of `! $ % & * + ? ^ @`.
+- Stripe test and restricted test keys (`sk_test_`, `rk_test_`): a value with a digit and no placeholder run.
+- `--password VALUE` with a space, `--db-password VALUE`, the flag and the value as two list items (not
+  `--no-password` or `--prompt-for-password`), and a quoted value with a space: such a literal of 6 or more characters.
+- `-p VALUE` and `-pVALUE` for MongoDB tools and `rabbitmqadmin`, `-P` for `sqlcmd`, `bcp`, `zip`, `unzip` and
+  `mosquitto_*` (the tool and the flag not in two items of a list; the first such flag after the tool): such a literal
+  of 3 or more characters.
+- A quoted password of 12 or more characters that holds the other quote or an escaped quote, unless the value holds
+  the word password, a concatenation (`'"+x+"'`), a quote before `$`, `=` beside a quote, a name followed by `[` or
+  `(`, a contraction followed by `_` or a capital (`can't_be`, `Can'tBe`), `@Microsoft.KeyVault` or `!vault|`.
+- A password inside escaped JSON (one to three backslashes before each quote): such a literal of 12 or more characters
+  with a digit and both cases, unless it is a placeholder, a template, an AWS ARN, a name followed by `[` or `(`, or a
+  message code of capitalised words joined by `_`.
+A quoted or escaped value of 180 characters or more needs no closing quote, so it is found across a window end.
+
+The pattern runs on a window of a line only when the window holds one of its `needs` words (folded to lower case, with
+the four letters that `(?i)` reads as ASCII, dotted and dotless i, long s and the Kelvin sign, folded too). It searches
+a window of a long line in place, so a window start is not read as a line start.
+Base64: on each line, the first `base64_runs` (64) runs of base64 text (`A-Z a-z 0-9 + / - _`, `=` padding) of
+`base64_min` (16) to `base64_max` (4096) characters are decoded, up to `base64_file_budget` (1 MiB) of run characters
+per file; a decoding that is UTF-8 text is scanned, line by line, with both patterns. A quoted password under 12
+characters is still not reported (measured, kept). The same shapes are proposed to the catalog's owner for
+scan-secrets; if the catalog takes them, this file shrinks.
+
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
 
 ## The fixture marker (loop's own)
@@ -34,7 +61,14 @@ record. The marker applies to no other check.
 
 ## Known limits (what these checks do not catch)
 
-- Secrets: split, concatenated, base64 or otherwise encoded values; a value the pattern does not know.
+- Secrets: split, concatenated, compressed or otherwise encoded values; a value the pattern does not know. Of base64,
+  only runs of 16 to 4096 characters among the first 64 runs on a line, and 1 MiB of runs per file, are decoded, once
+  (base64 inside base64 is not read), and only a decoding that is UTF-8 text is scanned, with the copied pattern; a
+  longer run (a whole file encoded on one line) is not. The loop's own shapes miss a command-line or escaped-JSON value
+  with one letter case and no listed symbol, a value of digits only (read as a port or an id), words and identifiers
+  (`word-word-42`, `name(rest)`), a value under 6 characters after `--password`, `--pass`, `7z -p`, `redis-cli -a`,
+  a `-p` value after an earlier `-p` on the line, and a quoted password whose apostrophe happens to read as a
+  contraction followed by a capital or `_` (`ab'tX...`; 14 of 3000 random one-apostrophe values).
 - Skips: `skipIf(True)`, `skipUnless(False)` and `mark.skipif(True)` are reported, but any other condition
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
@@ -55,11 +89,13 @@ record. The marker applies to no other check.
   which turns UTF-16 and UTF-32 of ASCII (either byte order, with or without a BOM, or NULs interleaved by hand) into
   the ASCII text. A finding in either reading counts, once per line; a line number from the second reading counts the
   newline bytes left after the NULs are removed. The secret check therefore finds ASCII patterns in UTF-8, UTF-16 and
-  UTF-32 text; anything else (base64, compression, encryption, split strings, other encodings such as EBCDIC or
-  UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only: a wrong decoding makes noise
-  (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file is not seen.
+  UTF-32 text; anything else (base64 outside the bounded runs above, compression, encryption, split strings, other
+  encodings such as EBCDIC or UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only:
+  a wrong decoding makes noise (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file
+  is not seen.
 - Speed: a line with no run of four characters that are neither white space nor NUL is not given to the secret
-  pattern (`prefilter` in `secret_patterns.json`; a test holds one sample per alternative to it), and the hidden-character
+  pattern (`prefilter` in `secret_patterns.json`, the same in `secret_patterns_extra.json`; a test holds one sample
+  per alternative to each), and the hidden-character
   pattern is not run on an ASCII-only line (it needs a non-ASCII character).
 - Line numbers count CR-only endings as newlines, which git does not.
 
