@@ -129,7 +129,7 @@ def span_finding(span):
 
 
 FIELDS = ("Requirements", "Approach sections", "After", "Do", "Done when", "Test files", "Interfaces", "Sizing", "Risk",
-          "Checks")
+          "Checks", "Rollback")
 TASK_REF = re.compile(r"\bT[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
 LIKE_HEADING = re.compile(r"^\s*#{1,6}\s*T[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
 
@@ -142,6 +142,16 @@ def entry_problems(task, lines):
                                                             text, re.MULTILINE))) > 1]
     return found + [f"{task}: the entry holds '{line.strip()}', which reads as a task heading; write each task under "
                     "its own '### T..' heading, once" for line in lines[1:] if LIKE_HEADING.match(line)]
+
+
+def rollback_finding(text):
+    """Return why a data or migration task's 'Rollback:' line is not an answer, or None when it is one."""
+    value = (entry_field(text, "Rollback") or "").strip(" `[]")
+    if not value or value.lower().startswith("how it is undone"):
+        return "data or migration is yes, so a 'Rollback:' line must say how it is undone, or 'none: [the reason]'"
+    if re.fullmatch(r"none[\s:.\-–—]*", value, re.IGNORECASE):
+        return "Rollback is none with no reason; write 'none: [why nothing needs undoing]'"
+    return None
 
 
 def task_findings(plan_text, repo):
@@ -197,6 +207,8 @@ def task_findings(plan_text, repo):
         findings += [f"{task}: {finding}" for finding in unknown]
         findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
                      if name not in planned]
+        if block["data_or_migration"] and (problem := rollback_finding(text)):
+            findings.append(f"{task}: {problem}")
         risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
         heavy = block["public_interface"] or bool({"security", "data", "infra"} & set(found))
         if heavy and risk != "high":

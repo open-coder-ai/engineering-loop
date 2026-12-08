@@ -17,6 +17,8 @@ cache key, or code that deletes or rewrites existing records.
 - Run it twice: the second run changes nothing and does not fail.
 - A query on an empty set, one row, and more rows than one page.
 - A write that fails halfway leaves the data as it was.
+- A test that passes while the behaviour never ran: a task queue in eager mode, or a test transaction that never
+  commits so commit callbacks never fire. Say how the test proves the code ran.
 
 ## Code
 - Related writes happen in one transaction, or the code says what state a failure leaves.

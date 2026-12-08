@@ -16,6 +16,8 @@ Each pack has five sections, and each agent applies its own:
 | Review | reviewer agent, security reviewer agent |
 | Verify | verifier agent |
 
+- **A note on a retirable item, in every pack.** Where a plan or review item exists only because of a gap a tool could
+  close (a manual step, a workaround, a wrapper), add a `retire when: [the tool or version]` note to it.
 - **The plan picks the packs.** `check_coverage.py [spec-folder] --stage plan` compares each task's Checks line with
   the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and refuses a
   mismatch. Build reads the packs the plan lists (`check_coverage.py [spec-folder] --task T[nn]` prints them) and never selects them;

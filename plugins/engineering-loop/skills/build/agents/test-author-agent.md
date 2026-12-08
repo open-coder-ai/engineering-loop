@@ -33,7 +33,8 @@ On a redirect: the diagnosis file.
      something was called, or how many times.
    - If you think a case is missing, a boundary value needs knowledge the spec and plan do not hold, or two rows
      contradict each other, stop and return "TEST QUESTION" with the question; do not add it, do not guess.
-3. Run them. A pin test (a requirement marked unchanged behaviour) is written against the original code and must
+3. Run them. A pin test (a requirement marked unchanged behaviour, or a `pin:` case of a task that restructures code)
+   is written against the original code and must
    pass. Every other test must fail because the behaviour is missing, not because of setup or compile errors.
 
 ## On a fix round for a behaviour finding

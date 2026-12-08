@@ -27,3 +27,5 @@ output text.
 ## Verify
 - Run it and look: take the main path and one failure path in the real interface (a browser test, a screenshot, or
   the command's real output) and record what was shown.
+- A UI check never runs a journey that changes data against a production address, and uses test accounts only. With
+  no baseline to compare against, the result is "cannot tell", never pass.
