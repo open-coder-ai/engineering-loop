@@ -368,7 +368,7 @@ def summary(spec_dir, events, result, ci, left_open):
     policies = [event["policies"] for event in events if event["kind"] == "guardrails"]
     low_text = f" ({len(low)} low confidence: {', '.join(low)})" if low else " (0 low confidence)"
     lines = [
-        f"# Run summary {heading.group(1) if heading else feature_name(spec_dir) or '[nnn]: [title]'}",
+        f"# Run summary {heading.group(1) if heading else feature_name(spec_dir) or '[feature]: [title]'}",
         "",
         f"- Result: {result} · Started {events[0]['time']} · Finished {events[-1]['time']}",
         f"- Questions asked of the user: {questions} · Decisions made: {count}{low_text}",
@@ -1077,7 +1077,7 @@ def progress(args):
     doing = args.in_progress if args.in_progress is not None else busy or "nothing"
     rows = task_table(args.spec_dir, events, previous, args)
     lines = [
-        f"# Progress {number or '[nnn]'}",
+        f"# Progress {number or '[feature]'}",
         "",
         f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · Head commit: {head} "
         f"· Pushed: {live['Pushed']}",
