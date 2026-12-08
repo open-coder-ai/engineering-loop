@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import platform
+import signal
 import socket
 import stat
 import struct
@@ -118,10 +119,22 @@ def inside(path, folder):
     return os.path.commonpath([path, folder]) == folder
 
 
-def grants(checkout, policy, home, version, git=None):
+def check_places(checkout, temp, home, secrets):
+    """Raise Unsafe when the checkout or the temp folder is, holds or lies in a listed secret, or the temp folder
+    lies in a hidden folder of the home folder (both resolved)."""
+    if inside(temp, home) and temp != home and os.path.relpath(temp, home).startswith("."):
+        raise Unsafe(f"the temp folder {temp} lies in a hidden folder of the home folder, where tools keep credentials")
+    for folder in (checkout, temp):
+        for secret in secrets if not inside(home, folder) else ():  # a home inside it: refusal() says not available
+            if inside(secret, folder) or inside(folder, secret):
+                raise Unsafe(f"{folder} holds or lies in the secret {secret}, and the box would grant it")
+
+
+def grants(checkout, policy, home, version, git=None, temp=None):
     """Return [(folder, rights)] for the folders that exist: system and cache folders, then checkout, temp and /dev.
 
     A cache folder that resolves to one holding a listed secret, or into one, is left out (a link can point anywhere).
+    The temp folder is the system's unless one is given (the box gives its own, made in it).
     """
     everything = handled(version)
     secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
@@ -132,17 +145,11 @@ def grants(checkout, policy, home, version, git=None):
             if not any(inside(secret, path) or inside(path, secret) for secret in secrets):
                 found.append((path, rights))
     if git is None:
-        git = git_files(checkout, home, secrets, policy["secret_words"])[0]
+        git = git_files(checkout, home, secrets, policy["secret_words"], policy["secret_names"])[0]
     found += [(path, READ) for path in git]
-    temp = os.path.realpath(tempfile.gettempdir())
-    if inside(temp, home) and temp != home and os.path.relpath(temp, home).startswith("."):
-        raise Unsafe(f"the temp folder {temp} lies in a hidden folder of the home folder, where tools keep credentials")
-    for folder in (os.path.realpath(checkout), temp):
-        for secret in secrets if not inside(home, folder) else ():  # a home inside it: refusal() says not available
-            if inside(secret, folder) or inside(folder, secret):
-                raise Unsafe(f"{folder} holds or lies in the secret {secret}, and the box would grant it")
-        found.append((folder, everything))
-    found.append(("/dev", everything))
+    temp = os.path.realpath(temp or tempfile.gettempdir())
+    check_places(os.path.realpath(checkout), temp, home, secrets)
+    found += [(os.path.realpath(checkout), everything), (temp, everything), ("/dev", everything)]
     return [(os.path.realpath(path), rights) for path, rights in found if os.path.exists(path)]
 
 
@@ -156,16 +163,17 @@ def git_output(checkout, *args):
     return done.stdout if done.returncode == 0 else ""
 
 
-def denied(path, home, secrets, words):
-    """Say whether a resolved path is, holds or lies in a listed secret, or a part of it names one (token,
-    credential, secret), judged below the home folder only: the home folder's own name never counts."""
+def denied(path, home, secrets, words, names=()):
+    """Say whether a resolved path is, holds or lies in a listed secret, or a part of it is one: a whole word
+    (token, credential, secret and their plurals, a leading dot ignored) or a known secret file name. Parts are
+    judged below the home folder only: the home folder's own name never counts."""
     if any(inside(path, secret) or inside(secret, path) for secret in secrets):
         return True
     below = os.path.relpath(path, home) if inside(path, home) and path != home else path
-    return any(word in part.lower() for part in below.split(os.sep) for word in words)
+    return any(part.lower() in names or part.lower().lstrip(".") in words for part in below.split(os.sep))
 
 
-def git_files(checkout, home, secrets, words):
+def git_files(checkout, home, secrets, words, names=()):
     """Return (granted, denied): the paths git reads at its global level, found before the box is on.
 
     The global config files (an include, XDG_CONFIG_HOME and a preset GIT_CONFIG_GLOBAL too), the files an include
@@ -187,7 +195,7 @@ def git_files(checkout, home, secrets, words):
     granted, refused = [], []
     for path in dict.fromkeys(os.path.realpath(path) for path in named if path):
         if os.path.exists(path):
-            (refused if denied(path, home, secrets, words) else granted).append(path)
+            (refused if denied(path, home, secrets, words, names) else granted).append(path)
     return granted, refused
 
 
@@ -384,14 +392,25 @@ def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refuse
     return f"{PREFIX}on ({form}{sockets}; Landlock ABI {version}); not stopped: {missing}"
 
 
+def private_temp(folder):
+    """Point TMPDIR (and TMP, TEMP where set) and the JVM, which ignores them, at the box's own temp folder."""
+    os.environ["TMPDIR"] = folder
+    for name in ("TMP", "TEMP"):
+        if name in os.environ:
+            os.environ[name] = folder
+    options = os.environ.get("JAVA_TOOL_OPTIONS", "")
+    os.environ["JAVA_TOOL_OPTIONS"] = f"{options} -Djava.io.tmpdir={folder}".lstrip()
+
+
 def enter(checkout, policy=None, unix=False):
     """Put this process in the box; return the lines to print.
 
     Network: a private namespace whose loopback is up; where that is refused, every IP socket is refused (seccomp)
     and Landlock's TCP rule holds too. Files and signals: Landlock. When the box is not available nothing changes and
     one line says so. New unix sockets are refused unless unix is true (socketpair always works); sockets inherited
-    above stderr are closed. Raises Unsafe when the checkout or the temp folder overlaps a listed secret, or the temp
-    folder lies in a hidden folder of the home folder.
+    above stderr are closed. The command's temp folder is a new private one made in the system's (TMPDIR and the
+    JVM's java.io.tmpdir point at it); the system's own is not granted. Raises Unsafe when the checkout or the temp
+    folder overlaps a listed secret, or the temp folder lies in a hidden folder of the home folder.
     """
     _, reason = available()
     if reason:
@@ -399,11 +418,17 @@ def enter(checkout, policy=None, unix=False):
     home, version = os.path.realpath(os.path.expanduser("~")), abi()
     policy = load_policy() if policy is None else policy
     secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
-    git, refused = git_files(os.path.realpath(checkout), home, secrets, policy["secret_words"])
-    rules = grants(os.path.realpath(checkout), policy, home, version, git)
+    real = os.path.realpath(checkout)
+    git, refused = git_files(real, home, secrets, policy["secret_words"], policy["secret_names"])
+    parent = os.path.realpath(tempfile.gettempdir())
+    check_places(real, parent, home, secrets)  # before anything is made in it
+    private = os.path.realpath(tempfile.mkdtemp(prefix="verify-box-", dir=parent))
+    rules = grants(real, policy, home, version, git, private)
     reason = refusal(rules, home)
     if reason:
+        os.rmdir(private)
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
+    private_temp(private)
     close_inherited_sockets()
     namespace = private_network_works()
     if namespace:
@@ -443,6 +468,9 @@ def main(argv=None):
     for line in lines:
         print(line, file=sys.stderr)
     sys.stderr.flush()
+    for name in ("SIGPIPE", "SIGXFSZ"):  # Python ignores both and exec keeps that: a pipe closed early would not end it
+        if hasattr(signal, name):  # not on Windows
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
     try:
         os.execvp(words[0], words)
     except OSError as error:
