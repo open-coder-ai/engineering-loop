@@ -103,7 +103,7 @@ class ToolConfigs(RepoCase):
         self.assert_refused(("src/app.py",), "pyproject.toml")
 
     def test_package_json_counts_only_its_config_keys(self):
-        write(self.repo, "package.json", PACKAGE.replace('"test": "t"', '"test": "u"'))
+        write(self.repo, "package.json", PACKAGE.replace('"test": "t"', '"test": "t", "build": "b"'))
         self.assertEqual(self.check()[0], 0)
         write(self.repo, "package.json", PACKAGE.replace('"error"', '"off"'))
         self.assert_refused(("src/app.py",), "package.json")
@@ -248,7 +248,7 @@ class ToolConfigs(RepoCase):
         write(self.repo, ".pre-commit-config.yaml", "repos:\n  - repo: x\n    rev: v2\n    hooks:\n      - id: ruff\n"
               "      - id: black\n")
         write(self.repo, "tox.ini", "[tox]\nenvlist = a, b\n\n[testenv]\ncommands = pytest\n")
-        write(self.repo, "package.json", PACKAGE.replace('"test": "t"', '"test": "u", "build": "b"'))
+        write(self.repo, "package.json", PACKAGE.replace('"test": "t"', '"test": "t", "build": "b"'))
         code, out = self.check()
         self.assertEqual(code, 0, out)
 
@@ -315,17 +315,6 @@ class ToolConfigs(RepoCase):
         self.assert_refused(("src/app.py", "sub/ruff.toml"), "ruff.toml")
         self.assertNotIn("no declared file", self.check(("src/app.py", "other.toml"))[1])
 
-    def test_a_script_that_becomes_a_no_op_is_refused_and_an_ordinary_script_edit_passes(self):
-        write(self.repo, "package.json", '{"scripts": {"test": "jest", "lint:ci": "eslint .", "build": "tsc"}}\n')
-        self.base = self.commit("scripts")
-        write(self.repo, "package.json", '{"scripts": {"test": "jest --ci", "lint:ci": "eslint . --fix", '
-              '"build": "tsc -b"}}\n')
-        self.assertEqual(self.check()[0], 0)
-        write(self.repo, "package.json", '{"scripts": {"test": "echo ok", "lint:ci": "eslint .", "build": "tsc"}}\n')
-        self.assert_refused(("src/app.py",), "package.json")
-        write(self.repo, "package.json", '{"scripts": {"test": "jest", "lint:ci": "true", "build": "tsc"}}\n')
-        self.assert_refused(("src/app.py",), "package.json")
-
     def test_a_rename_is_one_change_and_either_path_declares_it(self):
         write(self.repo, "tsconfig.json", "{}\n")
         self.base = self.commit("tsconfig")
@@ -363,23 +352,46 @@ class ToolConfigs(RepoCase):
         write(self.repo, "setup.cfg", SETUP_CFG + "\n[metadata] # a note\nauthor = z\n")
         self.assertEqual(self.check()[0], 0)
 
-    def test_only_a_check_script_that_becomes_a_whole_no_op_is_refused(self):
+    def test_a_new_package_json_and_non_check_scripts_pass_whatever_they_say(self):
+        write(self.repo, "web/package.json", json.dumps({"scripts": {
+            "test": 'echo "Error: no test specified" && exit 1', "lint": "echo linting && eslint .",
+            "typecheck": "echo 'no tests yet' && exit 0", "prepare": "true", "postinstall": "echo done",
+            "pretest": "echo hi"}}) + "\n")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_an_edit_that_narrows_or_removes_part_of_an_existing_check_script_is_an_ordinary_refusal(self):
         def scripts(**values):
             """Write a package.json with these scripts."""
             write(self.repo, "package.json", json.dumps({"name": "x", "scripts": values}) + "\n")
-        scripts(test="jest", lint="eslint .", prepare="husky")
+        scripts(test="jest", lint="eslint . --max-warnings 0", prepare="husky", build="tsc")
         self.base = self.commit("scripts")
-        for name, value in (("test", 'echo "Error: no test specified" && exit 1'), ("test", "echo 'no tests yet' && exit 0"),
-                            ("prepare", "true"), ("postinstall", "echo done"), ("pretest", "echo hi"),
-                            ("lint", "echo linting && eslint ."), ("lint", "eslint . || true")):
+        scripts(test="jest", lint="eslint . --max-warnings 0", prepare="true", build="tsc -b", postinstall="echo done")
+        self.assertEqual(self.check()[0], 0)
+        for name, value in (("lint", "eslint src/a.js"), ("lint", "eslint ."), ("lint", "echo linting && eslint ."),
+                            ("test", "jest --passWithNoTests")):
             with self.subTest(name=name, value=value):
-                scripts(**{"test": "jest", "lint": "eslint .", "prepare": "husky", name: value})
-                self.assertEqual(self.check()[0], 0, value)
-        for name, value in (("test", "echo ok"), ("lint", "true"), ("lint:ci", ":"), ("typecheck", "exit 0"),
-                            ("lint", "echo hi")):
+                scripts(**{"test": "jest", "lint": "eslint . --max-warnings 0", "build": "tsc", name: value})
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"changed scripts.{name};", out)
+                self.assertNotIn("now does nothing", out)
+        scripts(test="jest", build="tsc")
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("changed scripts.lint;", out)
+
+    def test_a_check_script_that_becomes_a_whole_no_op_gets_the_no_op_label(self):
+        def scripts(**values):
+            """Write a package.json with these scripts."""
+            write(self.repo, "package.json", json.dumps({"name": "x", "scripts": values}) + "\n")
+        scripts(test="jest", lint="eslint .")
+        self.base = self.commit("scripts")
+        for name, value in (("test", "echo ok"), ("lint", "true"), ("lint:ci", ":"), ("typecheck", "exit 0")):
             with self.subTest(name=name, value=value):
-                scripts(**{"test": "jest", "lint": "eslint .", "prepare": "husky", name: value})
-                self.assert_refused(("src/app.py",), "package.json")
+                scripts(**{"test": "jest", "lint": "eslint .", name: value})
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"scripts.{name} (now does nothing)", out)
 
     def test_a_declaration_with_a_slash_or_a_leading_dot_slash_or_slash_names_that_path_from_the_root_only(self):
         write(self.repo, "sub/ruff.toml", "line-length = 100\n")

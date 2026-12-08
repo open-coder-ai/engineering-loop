@@ -343,10 +343,23 @@ def counted_parts(rule, text, path):
     return {"hooks": frozenset(HOOK_ID.findall(text))}
 
 
-def no_op_scripts(parts):
-    """Return the names of package.json check scripts that do nothing and exit 0, from the parts read of the file."""
-    scripts = parts.get("scripts.*") or {}
-    return {name for name, value in scripts.items() if isinstance(value, str) and NO_OP.fullmatch(value)}
+def script_changes(before, after):
+    """Return what happened to the check scripts: one edited or removed, or a new one that does nothing."""
+    old, new = before.get("scripts.*") or {}, after.get("scripts.*") or {}
+    found = []
+    for name in sorted(set(old) | set(new)):
+        if name in old and new.get(name) == old[name]:
+            continue
+        if name in new and no_op(new[name]):
+            found.append(f"scripts.{name} (now does nothing)")
+        elif name in old:
+            found.append(f"scripts.{name}")
+    return found
+
+
+def no_op(value):
+    """Say whether a script value does nothing and exits 0 as a whole: true, :, exit 0, or a lone echo."""
+    return isinstance(value, str) and NO_OP.fullmatch(value) is not None
 
 
 def what_changed(rule_old, rule_new, status, old_path, new_path, old, new):
@@ -366,8 +379,7 @@ def what_changed(rule_old, rule_new, status, old_path, new_path, old, new):
         gone = sorted(before.get("hooks", frozenset()) - after.get("hooks", frozenset()))
         return "removed hook " + ", ".join(gone) if gone else ""
     names = sorted(key for key in set(before) | set(after) if key != "scripts.*" and before.get(key) != after.get(key))
-    for script in sorted(no_op_scripts(after) - no_op_scripts(before)):
-        names.append(f"scripts.{script} (now does nothing)")
+    names += script_changes(before, after)
     return "changed " + ", ".join(names) if names else ""
 
 
