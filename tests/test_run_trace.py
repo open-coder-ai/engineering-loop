@@ -5,7 +5,9 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, run_script
 
@@ -478,6 +480,50 @@ class WholeField(Case):
                 self.transcript(rows)
                 out = self.summary("--session", "s1")[1]
                 self.assertEqual([name for name, _, value in chosen if tail(value) in out], [], (tool, sgr))
+
+    def test_every_two_byte_escape_sequence_is_removed_before_matching(self):
+        forms = [chr(code) for code in range(0x30, 0x7f) if chr(code) not in "[]PX^_"]
+        self.assertGreaterEqual(len(forms), 70)
+        rows = []
+        for number, final in enumerate(forms):
+            text = "api\x1b" + final + "_key=" + self.VALUE
+            rows += call("2026-01-01T00:00:00Z", number, text, "ok")
+        self.transcript(rows)
+        out = self.summary("--session", "s1")[1]
+        self.assertNotIn(self.VALUE[-10:], out)
+        self.assertNotIn("\x1b", out)
+
+    def test_a_result_of_thousands_of_newlines_then_a_token_prints_no_part_of_it(self):
+        token = "ghp_" + self.VALUE
+        rows = []
+        for number in range(3):
+            rows += call("2026-01-01T00:00:00Z", number, "same", "\n" * 3980 + token)
+        self.transcript(rows)
+        out = self.summary("--session", "s1")[1]
+        self.assertNotIn("ghp_aB3", out)
+        self.assertNotIn(token[:8], out)
+
+    def test_a_json_tool_with_thousands_of_keys_cleans_only_a_bounded_number_of_them(self):
+        big = {f"key{number}": number for number in range(15000)}
+        with mock.patch.object(run_trace, "clean", wraps=run_trace.clean) as spy:
+            copy = run_trace.stripped(big)
+        self.assertLessEqual(spy.call_count, 260)
+        self.assertLessEqual(len(copy), 260)
+        self.assertIn("...", copy)
+        rows = call("2026-01-01T00:00:00Z", 1, "", "ok", tool="mcp__x__y", tool_input=big)
+        self.transcript(rows)
+        self.assertEqual(self.summary("--session", "s1")[0], 0)
+
+    def test_the_deadline_stops_the_read_at_the_first_line(self):
+        path = self.transcript(call("2026-01-01T00:00:00Z", 1, "a", "x") * 50)
+        with self.assertRaises(run_trace.Cannot):
+            list(run_trace.rows_of(path, time.monotonic() - 1, run_trace.Notes()))
+        seen = []
+        with mock.patch.object(run_trace.time, "monotonic", side_effect=[0.0, 1.0, 1000.0, 1000.0]):
+            with self.assertRaises(run_trace.Cannot):
+                for number, _ in run_trace.rows_of(path, 500.0, run_trace.Notes()):
+                    seen.append(number)
+        self.assertLessEqual(len(seen), 2)
 
     def test_an_instruction_note_never_starts_inside_a_secret(self):
         token = "ghp_" + self.VALUE + "xyz"

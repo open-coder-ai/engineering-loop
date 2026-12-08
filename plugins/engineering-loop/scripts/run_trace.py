@@ -28,6 +28,7 @@ MAX_LINE = 8 * 1024 * 1024  # a row longer than this is not read
 MAX_FILE = 1 << 30  # bytes read from one transcript
 MAX_FILES = 200
 MAX_SECONDS = 300
+VIEW = 800  # characters of a result looked at for what is printed of it
 MAX_NOTES = 50  # lines of not-read notes kept; the rest are counted
 MAX_ROWS = 200000  # tool rows printed; the counts below cover every row
 SHOW = 120  # characters of a command or path in a row
@@ -54,7 +55,7 @@ EXIT_CODE = re.compile(r"Exit code \d+\s*$")
 
 
 def gate_line(lines):
-    """Return the line that is a gate refusal, or None.
+    """Return the index of the line that is a gate refusal, or None.
 
     A gate prefix counts only when it starts the first non-empty line of the result (after an optional `Exit code N`
     line), or follows the hook label `<Event>:<Tool> hook error: ` on that line (after the label, or after the LAST
@@ -66,17 +67,17 @@ def gate_line(lines):
         return None
     first = lines[start]
     if GATE.match(first.lstrip()):
-        return first
+        return start
     label = HOOK_ERROR.match(first.strip())
     if not label:
         return None
     rest = first.strip()[label.end():]
     after = [rest, rest[rest.rindex("]: ") + 3:]] if "]: " in rest else [rest]
     if any(GATE.match(text.lstrip()) for text in after):
-        return first
+        return start
     message = lines[start + 1] if start + 1 < len(lines) else ""
     if (not rest.strip() or rest.rstrip().endswith(":")) and GATE.match(message):
-        return message
+        return start + 1
     return None
 
 
@@ -88,7 +89,7 @@ ODD = re.compile(r"[^\x20-\x7e\n\t]|[<&]")  # a text with none of these is left 
 MAX_KEYS = 1000000  # distinct calls counted for repeats
 ANSI = re.compile(  # ECMA-48: strings (DCS, SOS, PM, APC, OSC), CSI, ESC + intermediates + final, a few single finals
     r"\x1b[PX^_].*?(?:\x1b\\|\x07|\Z)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]"
-    r"|\x1b[ -/]+[0-~]|\x1b[0-9=>c<\\]|\x1b", re.DOTALL)
+    r"|\x1b[ -/]+[0-~]|\x1b[0-~]|\x1b", re.DOTALL)
 WITHHELD = "[secret removed; rest withheld]"
 _SECRETS = []
 
@@ -123,6 +124,54 @@ def plain(text, keep=KEEP):
     return CONTROL.sub(" ", cut)
 
 
+def view(text):
+    """Return the part of a tool result that can be printed: from its first non-empty line, up to 3 non-empty lines and
+    VIEW characters. A word that the cut runs through is dropped, so a token is never half printed."""
+    start = len(text) - len(text.lstrip())
+    end, seen = start, 0
+    for found in re.finditer(r"[^\n]+", text[start:start + VIEW]):
+        if found.group(0).strip():
+            seen += 1
+        end = start + found.end()
+        if seen == 3:
+            break
+    piece = text[start:end]
+    if end < len(text) and text[end:end + 1].strip() and piece[-1:].strip():
+        piece = piece.rsplit(None, 1)[0] if len(piece.split()) > 1 else ""
+    return piece
+
+
+def analyse(content):
+    """Return (first shown line, shown lines, plain lines, whether a secret was withheld) for a tool result's text.
+
+    The secret rule runs on what can be printed (see view) before any cut by lines; the plain lines are the whole
+    result, unredacted, for the labels only. A short result is analysed once and remembered.
+    """
+    return remembered(content) if len(content) <= 1024 else examined(content)
+
+
+@functools.lru_cache(maxsize=4096)
+def remembered(content):
+    """Return examined(content), remembered for a repeated short result."""
+    return examined(content)
+
+
+def examined(content):
+    """Return analyse(content), unremembered."""
+    marked = withhold(plain(view(content)) or "")
+    shown = [row for row in marked.splitlines() if row.strip()]
+    lines = [row for row in (plain(content, 16 * KEEP) or "").splitlines() if row.strip()]
+    return (shown[0] if shown else ""), shown, lines, WITHHELD in marked
+
+
+def withhold(text):
+    """Return the text up to the first secret-pattern match, then the marker (all of it when nothing matches)."""
+    if not _SECRETS:
+        _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
+    found = _SECRETS[1].search(text) if _SECRETS[0].search(text) else None
+    return text[:found.start()] + WITHHELD if found else text
+
+
 def clean(text, limit):
     """Return the cleaned first `limit` characters of a text; a short text is cleaned once and remembered."""
     return cached(text, limit) if len(text) <= 512 else cleaned(text, limit)
@@ -140,15 +189,10 @@ def cleaned(text, limit):
     The whole field is cleaned and searched at once. At the first secret-pattern match the text before it is printed,
     then a marker, and nothing more of the field: the cost is that the tail of a field holding a secret is not shown.
     """
-    if not _SECRETS:
-        _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
     cut = plain(text)
     if cut is None:
         return "[text not shown: scrub refused it]"
-    found = _SECRETS[1].search(cut) if _SECRETS[0].search(cut) else None
-    if found:
-        cut = cut[:found.start()] + WITHHELD
-    return " ".join(cut.split())[:limit]
+    return " ".join(withhold(cut).split())[:limit]
 
 
 def full_text(value):
@@ -159,21 +203,11 @@ def full_text(value):
     return value[:16 * KEEP] if isinstance(value, str) else ""
 
 
-def first_line(value):
-    """Return the first non-empty line of a tool result (a string or a list of text parts), or an empty string."""
-    if isinstance(value, list):
-        value = "\n".join(part.get("text", "") for part in value if isinstance(part, dict)
-                          and isinstance(part.get("text"), str))
-    if not isinstance(value, str):
-        return ""
-    for line in value[:2 * KEEP].splitlines():
-        if line.strip():
-            return line
-    return ""
-
-
 def stripped(value, depth=0, budget=None):
-    """Return a copy of a JSON value with each string cleaned (secrets withheld), before it is dumped as JSON."""
+    """Return a copy of a JSON value with each string cleaned (secrets withheld), before it is dumped as JSON.
+
+    Every node, a dict key included, counts against one budget; past it the rest is withheld, not cleaned.
+    """
     budget = [200] if budget is None else budget
     budget[0] -= 1
     if budget[0] < 0 or depth > 6:
@@ -181,9 +215,22 @@ def stripped(value, depth=0, budget=None):
     if isinstance(value, str):
         return clean(value, KEEP)
     if isinstance(value, dict):
-        return {clean(str(key), 80): stripped(item, depth + 1, budget) for key, item in value.items()}
+        out = {}
+        for key, item in value.items():
+            budget[0] -= 1
+            if budget[0] < 0:
+                out["..."] = "..."
+                break
+            out[clean(str(key), 80)] = stripped(item, depth + 1, budget)
+        return out
     if isinstance(value, list):
-        return [stripped(item, depth + 1, budget) for item in value]
+        out = []
+        for item in value:
+            if budget[0] < 0:
+                out.append("...")
+                break
+            out.append(stripped(item, depth + 1, budget))
+        return out
     return value
 
 
@@ -252,7 +299,7 @@ def rows_of(path, deadline, skipped):
             total += len(line)
             if total > MAX_FILE:
                 raise Cannot(f"{path} is over {MAX_FILE >> 20} MB")
-            if number % 1024 == 0 and time.monotonic() > deadline:
+            if time.monotonic() > deadline:
                 raise Cannot(f"{path} was not read in {MAX_SECONDS} s")
             if len(line) > MAX_LINE:
                 skipped.append(f"{path}:{number}: over {MAX_LINE >> 20} MB")
@@ -343,15 +390,16 @@ class Trace:
     def result(self, part, index, number):
         """Match a tool result to its call and note an error, a denial or a gate refusal."""
         found = self.pending.pop(part.get("tool_use_id"), None) if isinstance(part.get("tool_use_id"), str) else None
-        line = first_line(part.get("content"))
-        self.look(line, index, number)
+        line, shown, lines, withheld = analyse(full_text(part.get("content")))
         note = ""
+        self.look(lines[0] if lines else line, index, number)
         if part.get("is_error") is True:
-            seen = plain(full_text(part.get("content")), 8 * KEEP)
-            lines = [row for row in (seen or "").splitlines() if row.strip()]
-            gate = gate_line(lines)
-            kind = "denied" if lines and DENIED.match(lines[0]) else "gate refusal" if gate else "error"
-            note = f"{kind}: {clean(gate or (lines[0] if lines else line), RESULT)}"
+            at = gate_line(lines)
+            kind = "denied" if lines and DENIED.match(lines[0]) else "gate refusal" if at is not None else "error"
+            row = line
+            if at is not None:
+                row = shown[at] if at < len(shown) else WITHHELD if withheld else clean(lines[at], RESULT)
+            note = f"{kind}: {clean(row, RESULT)}"
         if found is None:
             return
         record, key, name, text = found
