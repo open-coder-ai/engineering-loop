@@ -2206,24 +2206,29 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
-def bare_target(args, where):
-    """Return the folder a git config command writes core.bare for (a section rename into or out of core, a key built
-    at run time, and --file naming a repo's own .git folder through a link or from another folder count), else None."""
+def bare_targets(args, where):
+    """Return the folders a git config command that may write core.bare is judged in, [] when it is not one.
+
+    A write may be a key core.bare, a key or a section name built at run time, or a section renamed into or out of
+    core. With --file, whatever the file is (a link made in the same command, a glob, ~+, /dev/stdin, a variable), the
+    folder the command runs in is judged; so is the folder of a .git the path names, if it names one.
+    """
     parsed = gate_config.parse(args)
     if not gate_config.writes(parsed):
-        return None
+        return []
     names = [name.strip() for name in parsed.names]
-    renames = parsed.action == "rename-section" and any(CORE_SECTION.match(name) for name in names[:2])
-    if not (renames or names and (BARE_KEY.match(names[0]) or UNREAD_KEY.search(names[0]))):
-        return None
-    if not parsed.files:
-        return where
-    path = os.path.realpath(os.path.join(where, gate_trust.home_path(parsed.files[-1])))
-    parts = path.split(os.sep)
-    inside = next((at for at, part in enumerate(parts) if part.lower() == ".git"), None)
-    if inside is not None:
-        return os.sep.join(parts[:inside]) or os.sep
-    return None if gate_trust.other_file(parsed, where) else where
+    renaming = parsed.action == "rename-section"
+    sections = names[:2] if renaming else names[:1] if parsed.action == "remove-section" and parsed.files else []
+    named = any(CORE_SECTION.match(name) or UNREAD_KEY.search(name) for name in sections)
+    keyed = bool(names) and not renaming and (bool(BARE_KEY.match(names[0])) or bool(UNREAD_KEY.search(names[0])))
+    if not (named or keyed):
+        return []
+    found = [where]
+    if parsed.files:
+        parts = os.path.realpath(os.path.join(where, gate_trust.home_path(parsed.files[-1]))).split(os.sep)
+        inside = next((at for at, part in enumerate(parts) if part.lower() == ".git"), None)
+        found += [os.sep.join(parts[:inside]) or os.sep] if inside is not None else []
+    return found
 
 
 def bare_option(options):
@@ -3455,8 +3460,7 @@ class Judge:
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
-            named = bare_target(args, target if resolved else folder)
-            if named is not None and judges_config(named):
+            if any(judges_config(place) for place in bare_targets(args, target if resolved else folder)):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
             defined = config_alias(args)
             if defined:
