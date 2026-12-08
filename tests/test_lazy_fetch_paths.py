@@ -211,5 +211,96 @@ class Ordinary(unittest.TestCase):
                 self.assertEqual(changed, 0)
 
 
+class ChildEnvironment(unittest.TestCase):
+    """What asked_git hands to git: the variable, the caller's value losing, and the rule that reads only args[0]."""
+
+    def env_for(self, caller, *args):
+        """Return the environment asked_git gives its child for args, when the caller's environment is caller."""
+        with mock.patch.dict(os.environ, caller, clear=True), mock.patch.object(loop_paths.subprocess, "run") as run_:
+            loop_paths.asked_git("repo", *args)
+        return run_.call_args.kwargs["env"]
+
+    def test_every_verb_gets_the_no_lazy_fetch_variable(self):
+        for args in (("log", "-1"), ("rev-parse", "fetch"), ("fetch", "-q"), ("push", "-q"), ("pull", "-q"),
+                     ("commit", "-q", "-m", "x"), ("merge", "--no-edit", "x"), ("add", "--", "f")):
+            with self.subTest(args=args):
+                self.assertEqual(self.env_for({}, *args).get("GIT_NO_LAZY_FETCH"), "1")
+
+    def test_a_caller_cannot_turn_the_variable_off(self):
+        for value in ("0", "", "false"):
+            for args in (("log", "-1"), ("fetch", "-q"), ("commit", "-q")):
+                with self.subTest(value=value, args=args):
+                    env = self.env_for({"GIT_NO_LAZY_FETCH": value}, *args)
+                    self.assertEqual(env["GIT_NO_LAZY_FETCH"], "1")
+
+    def test_a_read_gets_the_empty_transport_list_whatever_the_caller_set(self):
+        for caller in ({}, {"GIT_ALLOW_PROTOCOL": "file:ssh"}):
+            for args in (("log", "-1"), ("rev-parse", "fetch"), ("rev-parse", "--verify", "push"),
+                         ("log", "pull"), ("ls-tree", "-r", "commit"), ("status", "--porcelain"), ("reset", "-q"),
+                         ("config", "--get", "merge.ff"), ("merge-base", "--is-ancestor", "a", "b"), ()):
+                with self.subTest(caller=caller, args=args):
+                    self.assertEqual(self.env_for(caller, *args).get("GIT_ALLOW_PROTOCOL"), "")
+
+    def test_only_args_zero_picks_the_transport(self):
+        for verb in loop_paths.REMOTE_VERBS + loop_paths.HOOK_VERBS:
+            with self.subTest(verb=verb):
+                self.assertEqual(self.env_for({"GIT_ALLOW_PROTOCOL": "file"}, verb).get("GIT_ALLOW_PROTOCOL"), "file")
+                self.assertEqual(self.env_for({}, verb).get("GIT_ALLOW_PROTOCOL"), None)
+                self.assertEqual(self.env_for({}, "rev-parse", verb).get("GIT_ALLOW_PROTOCOL"), "")
+                self.assertEqual(self.env_for({}, "log", "-1", verb).get("GIT_ALLOW_PROTOCOL"), "")
+
+    def test_the_verbs_with_a_transport_are_the_ones_that_reach_a_remote_or_run_hooks(self):
+        self.assertEqual(set(loop_paths.REMOTE_VERBS), {"push", "fetch", "pull"})
+        self.assertEqual(set(loop_paths.HOOK_VERBS), {"commit", "merge"})
+
+
+@unittest.skipIf(os.name == "nt", "the hook is a shell script")
+class SpecsHook(unittest.TestCase):
+    """The specs repo's own pre-commit hook may run git against a remote; reserve must still succeed."""
+
+    def build(self, hook):
+        """Build a production repo and a specs clone whose pre-commit hook is the script hook; return (specs, prod, env)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = os.path.realpath(folder.name)
+        bare = os.path.join(root, "r.git")
+        run(root, "init", "-q", "--bare", "-b", "main", bare)
+        seed = os.path.join(root, "seed")
+        run(root, "clone", "-q", "file://" + bare, seed)
+        run(seed, "-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "i")
+        run(seed, "push", "-q", "origin", "HEAD:main")
+        specs = os.path.join(root, "specs")
+        run(root, "clone", "-q", "file://" + bare, specs)
+        run(specs, "config", "user.name", "T")
+        run(specs, "config", "user.email", "t@e.x")
+        path = os.path.join(specs, ".git", "hooks", "pre-commit")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\n" + hook.format(remote="file://" + bare))
+        os.chmod(path, 0o755)
+        prod = os.path.join(root, "prod")
+        os.makedirs(prod)
+        run(prod, "init", "-q", "-b", "main")
+        env = {**plain_env(), "ENGINEERING_LOOP_HOME": os.path.join(root, "home"), "HOME": root}
+        return specs, prod, env
+
+    def reserve(self, hook):
+        """Run loop_paths reserve against a specs repo with that pre-commit hook; return the finished process."""
+        specs, prod, env = self.build(hook)
+        script = os.path.join(SCRIPTS, "loop_paths.py")
+        for args in (("set", "--specs", specs), ("reserve", "--slug", "a")):
+            result = subprocess.run([sys.executable, script, *args, "--repo", prod], capture_output=True, text=True,
+                                    check=False, env=env)
+        return result
+
+    def test_reserve_succeeds_when_the_hook_runs_git_against_a_remote(self):
+        result = self.reserve("git ls-remote {remote} >/dev/null || exit 1\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_hook_that_refuses_still_stops_the_reservation(self):
+        result = self.reserve("exit 1\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("could not commit the reservation", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
