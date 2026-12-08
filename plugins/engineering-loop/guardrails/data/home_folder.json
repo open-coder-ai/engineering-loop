@@ -1,5 +1,5 @@
 {
-  "_": "The home-folder rule of pr_text_check.py (the loop's own, not copied). A hit is a person's home folder: a home prefix and a name, with or without more after it (/home/NAME, /Users/NAME/x, C:\\Users\\NAME). The name is compared, case-insensitively and without a trailing dot, with generic_names; a generic account (a CI runner, a container user, a system folder, a placeholder or web-route word) is not reported. A name starts with a letter, digit or underscore in any script, so <user>, $USER, {user}, %USERNAME%, * or [name] is never a name; a name with spaces counts only when a separator and more follow it. Format characters (zero-width and the like) are removed before matching. /root, ~/ and $HOME are not reported. The path must start a word: at the line start, after white space, punctuation, a glued one-letter flag (-I, -L) or file://; so /usr/home/x, src/home/x and https://host/home/x do not count. A path right after an HTTP method (GET /home/x, curl -X POST /Users/x) is read as a route and not reported, a real name included. Known misses: odd forms such as /Volumes/<disk>/Users, C:\\Documents and Settings, /cygdrive, /export/home, ~name, vscode://file/..., URL-encoded or split paths.",
+  "_": "The home-folder rule of pr_text_check.py (the loop's own, not copied). A hit is a person's home folder: a home prefix and a name, with or without more after it (/home/NAME, /Users/NAME/x, C:\\Users\\NAME). The name is compared, case-insensitively and without a trailing dot, with generic_names; a generic account (a CI runner, a container user, a system folder, a placeholder or web-route word) is not reported. A name starts with a letter, digit or underscore in any script, so <user>, $USER, {user}, %USERNAME%, * or [name] is never a name; a name with spaces counts only when a separator and more follow it. Format characters (zero-width and the like) are removed before matching. /root, ~/ and $HOME are not reported. The path must start a word: at the line start, after white space, punctuation, a glued one-letter flag (-I, -L) or file://; so /usr/home/x, src/home/x and https://host/home/x do not count. A path right after an HTTP method in upper case (GET /home/x, curl -X POST /Users/x) is read as a route and not reported, a real name included; a lower-case word (head, patch, get) is ordinary text. Known misses: odd forms such as /Volumes/<disk>/Users, C:\\Documents and Settings, /cygdrive, /export/home, ~name, vscode://file/..., URL-encoded or split paths.",
   "rule": "local/home-folder-path",
   "pattern_lines": [
     "(?x)",
@@ -56,7 +56,19 @@
     "profile",
     "login",
     "logout",
-    "search"
+    "search",
+    "git",
+    "admin",
+    "vagrant",
+    "pi",
+    "jovyan",
+    "appuser",
+    "builder",
+    "ci",
+    "deploy",
+    "postgres",
+    "www-data",
+    "new"
   ],
-  "route_before": "(?i:\\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+)$"
+  "route_before": "\\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+$"
 }

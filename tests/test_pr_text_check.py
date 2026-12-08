@@ -141,7 +141,9 @@ class PrTextCheck(unittest.TestCase):
                      "gcc -I/home/alice/include", "ld -L/home/alice/lib", "/home/\u00e9lodie/x", "/var/home/alice/x",
                      "file:///C:/Users/alice/x", "PATH=/usr/bin:/home/alice/bin", "/home/alice", "cd /home/alice",
                      "HOME=/home/alice", "ls /Users/alice", "C:\\Users\\alice", "/home/alice/",
-                     "/Users/alice smith/Documents", "x \u200b/home/alice/x", "/home/al\u200bice/x"):
+                     "/Users/alice smith/Documents", "x \u200b/home/alice/x", "/home/al\u200bice/x",
+                     "head /home/alice/log.txt", "patch /home/alice/x.diff", "to get /home/alice/.ssh/id_rsa",
+                     "delete /home/alice/.cache", "options /Users/alice/x", "logs live in /home/alice."):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
                 self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
@@ -154,7 +156,10 @@ class PrTextCheck(unittest.TestCase):
                      "/home/xxx/x", "/home/USER/x", "/home/NAME", "/Users/Shared/tools", "C:\\Users\\Public\\Desktop",
                      "C:\\Users\\Default\\AppData", "GET /home/dashboard", "/home/index", "PATCH /Users/2819c223",
                      "GET /home/alice/settings", "curl -X POST /Users/alice/x", "/home/${USER}/x", "/home/{user}/x",
-                     "C:\\Users\\%USERNAME%\\x", "/home/*/x", "/Users/[name]/x", "src/home/alice/x"):
+                     "C:\\Users\\%USERNAME%\\x", "/home/*/x", "/Users/[name]/x", "src/home/alice/x",
+                     "/home/git/repos", "/home/admin/x", "/home/vagrant/x", "/home/pi/x", "/home/jovyan/work",
+                     "/home/appuser/x", "/home/builder/x", "/home/ci/x", "/home/deploy/x", "/home/postgres/x",
+                     "/home/www-data/x", "/Users/new/x", "logs live in /home/user."):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
                 self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
@@ -191,6 +196,12 @@ class PrTextCheck(unittest.TestCase):
             with self.subTest(case=name):
                 self.assertTrue(secrets.secret_lines(pr_text_check.ChangedFile("b", None, line, "added")))
                 self.assertEqual(pr_text_check.hits(f"intro\n{line}\n", 0, clock=lambda: 0), [(2, SECRET)])
+
+    def test_the_deadline_is_read_once_more_after_the_last_piece(self):
+        readings = iter([0, pr_text_check.MAX_SECONDS + 1])  # before the only piece, then after the loop
+        with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
+            pr_text_check.hits("one short line\n", pr_text_check.MAX_SECONDS, clock=lambda: next(readings))
+        self.assertEqual(stopped.exception.code, 2)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes on this platform")
     def test_a_named_pipe_or_another_non_regular_file_is_not_checked(self):
