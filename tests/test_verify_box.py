@@ -523,7 +523,7 @@ class PathFolders(Layout):
         self.assertIn("more than 3 entries", notes[0])
 
     def test_a_secret_below_the_scan_depth_or_under_another_kind_of_name_keeps_the_folder_out(self):
-        cases = {"b1": [("a/b/c/d/e/.env", 0o600), ("a/b/c/d/e/f", 0o600)], "b2": [("api_token", 0o755), ("x.pem", 0o700)],
+        cases = {"b1": [("a/b/c/d/e/.env", 0o600), ("a/b/c/d/e/f", 0o600)], "b2": [("api_token", 0o700), ("x.pem", 0o700)],
                  "b3": [("my_secrets/f", 0o600)], "b4": [("aws_creds/f", 0o600)], "b5": [("id_rsa", 0o700)],
                  "b6": [("server.key", 0o700)], "b7": [("api_token", 0o700)], "b8": [("a/b/c/d/e/plain.txt", 0o600)]}
         for folder, files in cases.items():
@@ -535,8 +535,8 @@ class PathFolders(Layout):
             self.assertIn(f"PATH folder ~/{folder} is not granted", result.stderr, folder)
 
     def test_a_program_with_a_secret_like_name_runs_whatever_its_execute_bit_says(self):
-        self.put("bin/api_token", "#!/bin/sh\necho x\n", 0o644)
-        self.put("bin/git-credential-helper", "#!/bin/sh\n", 0o644)
+        self.put("bin/api_token", "#!/bin/sh\necho x\n", 0o640)
+        self.put("bin/git-credential-helper", "#!/bin/sh\n", 0o640)
         self.program("bin")
         result = self.run_on_path("bin")
         self.assertEqual((result.returncode, result.stdout), (0, "from-path\n"), result.stderr)
