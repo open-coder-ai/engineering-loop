@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-from loop_md import console_replace, stop
+from loop_md import console_replace, git_failed, missing_object, stop
 
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
 SAFE = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager", "--no-optional-locks"]
@@ -85,6 +85,8 @@ def main():
         stat = ["--stat"] if args.command == "diff-stat" else []
         argv = [*DIFF, *stat, commit(repo, args.base), commit(repo, args.head), "--"]
     result = git(repo, *argv)
+    if result.returncode != 0 and missing_object(result.stderr):
+        git_failed(f"git {' '.join(argv[:1])}", result.stderr)  # cannot check, exit 2: one line naming the way out
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     return result.returncode

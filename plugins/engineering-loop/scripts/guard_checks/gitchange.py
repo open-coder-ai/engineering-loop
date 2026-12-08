@@ -5,7 +5,7 @@ import re
 import subprocess
 
 import loop_git
-from loop_md import stop
+from loop_md import git_failed, stop
 
 from guard_checks.base import ChangedFile, data
 from guard_checks.blobs import Blobs
@@ -25,7 +25,7 @@ def run_git(repo, *args, check=True):
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:
-        stop(f"git {' '.join(args)}: {done.stderr.decode('utf-8', 'replace').strip()}")
+        git_failed(f"git {' '.join(args)}", done.stderr.decode("utf-8", "replace"))
     return done
 
 

@@ -1,4 +1,6 @@
 """W2-44b: the git helpers that strip every GIT_* name never lazy-fetch, so a repo's own config runs no command."""
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -64,7 +66,7 @@ def hostile_calls(work, missing):
 
 @unittest.skipIf(os.name == "nt", "the S and P stand-ins are shell scripts")
 class Hostile(unittest.TestCase):
-    """A helper's call that names a missing object does not fetch it, in each of the four ways a config runs a command."""
+    """A helper call naming a missing object does not fetch it, in each of the four ways a config runs a command."""
 
     def build(self, kind):
         """Build the hostile clone for one variant; return (clone, missing commit, marker, environment)."""
@@ -258,6 +260,60 @@ class Ordinary(unittest.TestCase):
                     print(f"{kind} {name}: {len(reads)} reads, {changed} changed from exit 0 to a refusal",
                           file=sys.stderr)
                     self.assertEqual(changed, 0)
+
+
+class Refusal(unittest.TestCase):
+    """In a blobless or treeless clone a read needing a missing object is "cannot check": exit 2, one line, a way out."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Build one upstream and clone it blobless and treeless."""
+        cls.folder = tempfile.TemporaryDirectory()
+        root = os.path.realpath(cls.folder.name)
+        source = url(upstream(root, commits=6))
+        cls.clones = {}
+        for kind in ("blobless", "treeless"):
+            cls.clones[kind] = os.path.join(root, kind)
+            run(root, "clone", "-q", "--no-local", *CLONES[kind], source, cls.clones[kind])
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the clones."""
+        cls.folder.cleanup()
+
+    def one_line(self, text):
+        """Assert the text is one line that says cannot check and names the way out."""
+        self.assertEqual(len(text.strip().splitlines()), 1, text)
+        self.assertIn("cannot check", text)
+        self.assertIn("git fetch --refetch --no-filter", text)
+        self.assertNotIn("warning:", text)
+
+    def test_the_cli_diff_in_a_partial_clone_says_cannot_check_in_one_line(self):
+        for kind, repo in self.clones.items():
+            with self.subTest(clone=kind), mock.patch.dict(os.environ, plain_env(), clear=True):
+                done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_git.py"), "diff-stat", repo,
+                                       "HEAD~2", "HEAD"], capture_output=True, text=True, check=False)
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.one_line(done.stderr)
+
+    def test_the_gitchange_reads_in_a_partial_clone_say_cannot_check_in_one_line(self):
+        calls = {"blobless": lambda repo: gitchange.run_git(repo, "diff", "--stat", "HEAD~2", "HEAD"),
+                 "treeless": lambda repo: gitchange.changed_files(repo, "HEAD~2", "HEAD")}
+        for kind, repo in self.clones.items():
+            with self.subTest(clone=kind), mock.patch.dict(os.environ, plain_env(), clear=True):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
+                    calls[kind](repo)
+                self.assertEqual(stopped.exception.code, 2)
+                self.one_line(err.getvalue())
+
+    def test_a_failure_that_is_not_a_missing_object_keeps_git_s_own_words(self):
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            gitchange.run_git(self.clones["blobless"], "rev-parse", "--verify", "nosuchthing^{commit}")
+        self.assertNotIn("--refetch", err.getvalue())
+        self.assertIn("nosuchthing", err.getvalue())
 
 
 if __name__ == "__main__":
