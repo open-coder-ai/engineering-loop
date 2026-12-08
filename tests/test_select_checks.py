@@ -89,6 +89,10 @@ class SelectChecks(RepoCase):
         """Write a settings file listing sensitive paths, outside the project folder, and return its path."""
         return write(self.specs, "elsewhere.md", text)
 
+    def test_the_dependency_check_uses_no_raw_subprocess(self):
+        with open(os.path.join(SCRIPTS, "check_dependencies.py"), encoding="utf-8") as handle:
+            self.assertNotIn("subprocess", handle.read())
+
     def test_a_deletion_only_change_in_a_sensitive_path_selects_security_and_its_reviewer(self):
         write(self.repo, "src/billing/charge.py", "def charge(user):\n    pass\n")
         _, out, _ = self.diff("--settings", self.sensitive())
@@ -109,6 +113,21 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("- security: changed file src/AUTH/Login.py", out)
         self.assertIn("- infra: changed file dockerfile", out)
+
+    def test_a_file_renamed_out_of_a_sensitive_or_manifest_path_still_selects_its_area(self):
+        for old, new, area in ((".github/workflows/ci.yml", "notes.txt", "infra"),
+                               ("package.json", "docs-notes.txt", "dependencies")):
+            with self.subTest(old=old):
+                write(self.repo, old, "name: x\n" if old.endswith("yml") else '{"name": "x"}\n')
+                self.base = self.commit(f"add {old}")
+                self.git("mv", old, new)
+                self.assertIn(f"- {area}:", self.diff()[1])  # working tree against the base
+                head = self.commit(f"move {old}")
+                _code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--head", head,
+                                            "--repo", self.repo, env=self.env)
+                self.assertIn(f"- {area}:", out + err)  # two commits
+                self.git("mv", new, old)
+                self.base = self.commit(f"restore {old}")
 
     def test_documentation_mentioning_a_security_word_selects_only_docs(self):
         write(self.repo, "README.md", "start\nSet your password and api_key in the environment.\n")

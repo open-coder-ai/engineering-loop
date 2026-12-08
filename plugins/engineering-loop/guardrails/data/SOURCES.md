@@ -5,12 +5,45 @@ catalog's `LICENSE` and the copied files stay under it). Only data is borrowed; 
 
 | File | Copied from (path in the catalog at e3d71d0) | What was copied |
 | --- | --- | --- |
-| `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines |
+| `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines; one group rewritten (below) |
 | `invisible_chars.json` | `base/block-invisible-unicode/manifest.yaml`, `hook.gate.params.content_pattern` (block-invisible-unicode 0.1.2) | the pattern text |
 
-Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `test_skips.json`,
-`fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
+Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `run_once.json`,
+`test_skips.json`, `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
+
+`secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in
+a separate file so the copy stays as scan-secrets 0.1.5 wrote it, but for one group. The secret check runs both on every line. A
+literal value on a command line or in escaped JSON is told from a name, a word or a reference by its characters: it
+holds a digit and both cases of letters, or (on a command line) a digit, a letter and one of `! $ % & * + ? ^ @`.
+- Stripe test and restricted test keys (`sk_test_`, `rk_test_`): a value with a digit and no placeholder run.
+- `--password VALUE` with a space, `--db-password VALUE`, the flag and the value as two list items (not
+  `--no-password` or `--prompt-for-password`), and a quoted value with a space: such a literal of 6 or more characters.
+- `-p VALUE` and `-pVALUE` for MongoDB tools and `rabbitmqadmin`, `-P` for `sqlcmd`, `bcp`, `zip`, `unzip` and
+  `mosquitto_*` (the tool and the flag not in two items of a list; the first such flag after the tool): such a literal
+  of 3 or more characters.
+- A quoted password of 12 or more characters that holds the other quote or an escaped quote, unless the value holds
+  the word password, a concatenation (`'"+x+"'`), a quote before `$`, `=` beside a quote, a name followed by `[` or
+  `(`, a contraction followed by `_` or a capital (`can't_be`, `Can'tBe`), `@Microsoft.KeyVault` or `!vault|`.
+- A password inside escaped JSON (one to three backslashes before each quote): such a literal of 12 or more characters
+  with a digit and both cases, unless it is a placeholder, a template, an AWS ARN, a name followed by `[` or `(`, or a
+  message code of capitalised words joined by `_`.
+A quoted or escaped value of 180 characters or more needs no closing quote, so it is found across a window end.
+
+The pattern runs on a window of a line only when the window holds one of its `needs` words (folded to lower case, with
+the four letters that `(?i)` reads as ASCII, dotted and dotless i, long s and the Kelvin sign, folded too). It searches
+a window of a long line in place, so a window start is not read as a line start.
+Base64: on each line, the first `base64_runs` (64) runs of base64 text (`A-Z a-z 0-9 + / - _`, `=` padding) of
+`base64_min` (16) to `base64_max` (4096) characters are decoded, up to `base64_file_budget` (1 MiB) of run characters
+per file; a decoding that is UTF-8 text is scanned, line by line, with both patterns. A quoted password under 12
+characters is still not reported (measured, kept). The same shapes are proposed to the catalog's owner for
+scan-secrets; if the catalog takes them, this file shrinks.
+
+The one change to the copy: in the key-name rule, the optional type annotation (`name: type =`) is written so that a
+run of white space after the colon is read once, not once for each way to split it between the pieces of the group
+(`\s*` then the type, then `\s*` again). The first form took time quadratic in the run (8,000 spaces: seconds); the
+new one is linear and finds the same text, to the character (tests/test_secret_pattern_linear.py holds both forms).
+It uses a `(?!\s)` guard, not an atomic group, which Python 3.9 does not have. Re-copy from the catalog only with it.
 
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
 
@@ -31,14 +64,46 @@ record. The marker applies to no other check.
 
 - `install_scripts.json`: npm docs, using-npm/scripts (npm ci and npm install run preinstall, install, postinstall,
   prepublish, preprepare, prepare, postprepare), read 2026-11-27.
+- `run_once.json`: npm docs, commands/npx (npx runs a local bin when the project has the package, else fetches
+  the named or latest version; `-p`/`--package`, `--no`), uv docs, guides/tools (uvx is `uv tool run`, runs the
+  tool in an isolated environment, `pkg@version`, `--from 'pkg==version'`, `--with`), pipx docs, `pipx run`
+  (`--spec`, `pkg==version`), read 2026-12-08. The runner list, the options and what counts as pinned are data.
 
 ## Known limits (what these checks do not catch)
 
-- Secrets: split, concatenated, base64 or otherwise encoded values; a value the pattern does not know.
+- Secrets: split, concatenated, compressed or otherwise encoded values; a value the pattern does not know. Of base64,
+  only runs of 16 to 4096 characters among the first 64 runs on a line, and 1 MiB of runs per file, are decoded, once
+  (base64 inside base64 is not read), and only a decoding that is UTF-8 text is scanned, with the copied pattern; a
+  longer run (a whole file encoded on one line) is not. The loop's own shapes miss a command-line or escaped-JSON value
+  with one letter case and no listed symbol, a value of digits only (read as a port or an id), words and identifiers
+  (`word-word-42`, `name(rest)`), a value under 6 characters after `--password`, `--pass`, `7z -p`, `redis-cli -a`,
+  a `-p` value after an earlier `-p` on the line, and a quoted password whose apostrophe happens to read as a
+  contraction followed by a capital or `_` (`ab'tX...`; 14 of 3000 random one-apostrophe values).
 - Skips: `skipIf(True)`, `skipUnless(False)` and `mark.skipif(True)` are reported, but any other condition
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
+- Run-once packages (`supply-chain/unpinned-run-once`, a warning only, never a refusal): a word scan, not a shell
+  or YAML parse. Only command text is read: a `run:` or `script:` value in a workflow, a shell script, a Makefile or
+  justfile recipe (an indented line, or after `target: ;`), a Dockerfile `RUN`, `CMD` or `ENTRYPOINT` with its
+  heredoc body, and the `scripts` and `lint-staged` values of a `package.json` (a repeated key is read each time).
+  So a runner in a flow mapping (`[{run: npx a}]`), a make variable (`X := npx a`), an `env:` value or an action
+  input (`CMD: npx a`, `setup-command:`), a `.pre-commit-config.yaml`, `tox.ini`, `.mcp.json`, Python, PowerShell or
+  another CI system's file is not read. A heredoc body is read as commands when the command is a shell (`bash`,
+  `sh`, `ssh`, ... in `shell_words`) or a Dockerfile `RUN <<EOF`, and skipped otherwise; a heredoc whose end word
+  never comes is read as commands, so it cannot hide the lines after it. `<<<` (a here-string) and `$((...))` are
+  not heredocs. A comment is skipped. `sh -c '...'` and a `wrappers` command (`watch`, `nodemon --exec`,
+  `cross-env`, `pnpm exec`, ...) are read for a runner inside; a call behind a variable (`$NPX a`, `$WRAP npx a`)
+  or `eval` is not read, and a word holding `$`, `{` or a backtick is not read. Only no version and `@latest` are
+  reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpm dlx`, `yarn dlx`, `bunx` and `npm exec` are not in
+  the runner list; a URL, git or `github:` spec is not a registry name and is not read. An npm name with no version
+  passes when a lockfile or `package.json` holds it (or a package its bin name maps to in the `bins` list), even if
+  npx runs before the install; another bin whose name differs from its package is reported. Those files are read
+  from the change and, for this check only, from the tree at head, capped by `head_files`. A file over a cap, or a
+  blob a partial clone lacks, is not read: git is told not to fetch it (`GIT_NO_LAZY_FETCH`, which git before 2.44
+  ignores), and a `note:` line on stderr names the file. If the tree at head cannot be listed, a `note:` line says
+  so and the check runs with no lockfile pass; every other check runs as before. uvx and pipx run an isolated copy,
+  so no lockfile passes them.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not
@@ -55,11 +120,13 @@ record. The marker applies to no other check.
   which turns UTF-16 and UTF-32 of ASCII (either byte order, with or without a BOM, or NULs interleaved by hand) into
   the ASCII text. A finding in either reading counts, once per line; a line number from the second reading counts the
   newline bytes left after the NULs are removed. The secret check therefore finds ASCII patterns in UTF-8, UTF-16 and
-  UTF-32 text; anything else (base64, compression, encryption, split strings, other encodings such as EBCDIC or
-  UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only: a wrong decoding makes noise
-  (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file is not seen.
+  UTF-32 text; anything else (base64 outside the bounded runs above, compression, encryption, split strings, other
+  encodings such as EBCDIC or UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only:
+  a wrong decoding makes noise (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file
+  is not seen.
 - Speed: a line with no run of four characters that are neither white space nor NUL is not given to the secret
-  pattern (`prefilter` in `secret_patterns.json`; a test holds one sample per alternative to it), and the hidden-character
+  pattern (`prefilter` in `secret_patterns.json`, the same in `secret_patterns_extra.json`; a test holds one sample
+  per alternative to each), and the hidden-character
   pattern is not run on an ASCII-only line (it needs a non-ASCII character).
 - Line numbers count CR-only endings as newlines, which git does not.
 
