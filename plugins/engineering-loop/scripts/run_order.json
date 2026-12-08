@@ -39,7 +39,8 @@
     "stage": "build",
     "agent": "test-author-agent"
    },
-   "none": "none comes later from the same tests, and pin tests record none (build step 3); the log does not say which"
+   "none": "none comes later from the same tests, and pin tests record none (build step 3); the log does not say which",
+   "stale": "tests rewritten after the last red; the log cannot show which tests the implementer met (W3-14)"
   },
   {
    "id": "red-before-builder-code",

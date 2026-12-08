@@ -610,6 +610,44 @@ class RunOrder(unittest.TestCase):
         self.assertIn("- red-before-implementation T02: UNREADABLE (1 of 1 occurrence(s)", out)
         self.assertIn(" 6 UNREADABLE (2 no-red)", out)
 
+    def test_tests_rewritten_after_the_last_red_leave_the_next_implementer_start_unreadable(self):
+        reason = "tests rewritten after the last red; the log cannot show which tests the implementer met"
+        for shape in ("stale-red-restart", "corrected-no-red"):
+            log = Log(self.spec_dir())
+            log.front()
+            log.run("build", "test-author-agent", "T01")
+            log.red("T01")
+            log.run("build", "implementer-agent", "T01")
+            if shape == "stale-red-restart":  # S9: a plan gap, new tests, the implementer starts, then a red
+                log.rec("plan-gap", task="T01", why="sizing EXCEEDED")
+                log.run("plan", "planner-agent")
+                log.run("build", "test-author-agent", "T01")
+                log.rec("start", stage="build", agent="implementer-agent", task="T01", model="inherit")
+                log.red("T01")
+                log.rec("agent", stage="build", agent="implementer-agent", task="T01", model="inherit")
+            else:  # S6: a reviewer finds a test wrong, the test author corrects it, a fix round with no new red
+                log.run("build", "reviewer-agent", "T01")
+                log.run("build", "test-author-agent", "T01")
+                log.rec("fix-round", stage="build", task="T01")
+                log.run("build", "implementer-agent", "T01")
+            log.run("build", "reviewer-agent", "T01")
+            rows = {(name, task): (outcome, proof) for name, task, outcome, proof in grade_folder(log.spec_dir)}
+            outcome, proof = rows[("red-before-implementation", "T01")]
+            self.assertEqual(outcome, "UNREADABLE", (shape, proof))
+            self.assertIn("1 of 2 occurrence(s) after a start build test-author-agent that follows the last red: "
+                          + reason, proof)
+
+    def test_a_new_red_after_rewritten_tests_makes_the_restart_followed_again(self):
+        log = Log(self.spec_dir())
+        log.front()
+        log.run("build", "test-author-agent", "T01")
+        log.red("T01")
+        log.run("build", "implementer-agent", "T01")
+        log.run("build", "test-author-agent", "T01")
+        log.red("T01")
+        log.run("build", "implementer-agent", "T01")
+        self.assertEqual(outcomes(grade_folder(log.spec_dir))[("red-before-implementation", "T01")], "FOLLOWED")
+
 
 if __name__ == "__main__":
     unittest.main()

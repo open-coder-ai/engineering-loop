@@ -14,13 +14,16 @@ OUTCOME is one of five tokens, none a part of another:
   BROKEN      an occurrence is out of order or its earlier event is missing; the proof names the first such one
   GATED       in order by its own events, but a gate step ('after') is BROKEN, so it is not counted
   UNREACHED   the log holds no occurrence of the step's later event (the run stopped before it)
-  UNREADABLE  the log cannot show the step: no event records it, an event names no task, or an occurrence has no
-              red before it and none later from the same tests (<p> no-red counts these rows)
+  UNREADABLE  the log cannot show the step: no event records it, an event names no task, an occurrence has no
+              red before it and none later from the same tests, or the tests were rewritten (a test-author
+              start) after the task's last red and no new red came before it (<p> no-red counts these rows)
 A value from the log that is not short and plain prints as %<percent-encoded start>~<8 hex of its sha256>.
 Limits, by the log: a task with no red at all is UNREADABLE, never BROKEN, because a task of pin tests records no red
 and the log has no pin field (plan.md and test-notes.md hold it; W3-14 adds it to the log). No gap or resume asks for
-a new red. On the small path a builder run before the first red is UNREADABLE, never BROKEN, because the builder
-writes and may repair its tests then and the skill is silent on it.
+a new red; but tests rewritten (a test-author start) after the last red leave the next implementer start UNREADABLE,
+never FOLLOWED or BROKEN, because the log cannot show which tests it met (W3-14). On the small path a builder
+run before the first red is UNREADABLE, never BROKEN, because the builder writes and may repair its tests then and
+the skill is silent on it.
 Exit 0: no BROKEN, no GATED, no unread line, and at least one event; 1: otherwise; 2: the log or spec cannot be read.
 """
 import argparse
@@ -38,7 +41,7 @@ SPEC_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_order.
 PER = ("task",)
 MATCH_KEYS = ("kind",) + collect_run_summary.FIELDS
 MATCHERS = ("first", "then", "applies", "since", "first_after", "then_after", "closed", "renew")
-STEP_KEYS = {"id", "per", "after", "unread", "why", "none", "late"} | set(MATCHERS)
+STEP_KEYS = {"id", "per", "after", "unread", "why", "none", "late", "stale"} | set(MATCHERS)
 LATE = ("BROKEN", "UNREADABLE")
 OUTCOMES = ("FOLLOWED", "BROKEN", "GATED", "UNREACHED", "UNREADABLE")
 SAFE = re.compile(r"[A-Za-z0-9_.:/@+-]{1,80}")
@@ -60,7 +63,7 @@ def spec_problem(spec):
         if set(step) - STEP_KEYS:
             return f"step {name} has unknown key(s): {', '.join(sorted(map(str, set(step) - STEP_KEYS)))}"
         if any(not isinstance(step.get(key, ""), str) or not step.get(key, "").isprintable()
-               for key in ("why", "none", "unread")):
+               for key in ("why", "none", "unread", "stale")):
             return f"step {name}: 'why', 'none' and 'unread' are one line of text"
         if "unread" in step:
             if set(step) - {"id", "why", "unread"}:
@@ -170,6 +173,7 @@ def grade_one(step, events):
     candidate, since, open_runs, open_count = None, None, {}, 0
     seen = {"first_after": False, "then_after": False}
     occurrences, bad, first_bad, last_good, unreadable, waiting = 0, 0, None, None, 0, []
+    stale, stale_count = False, 0  # with 'stale': a 'renew' event after the last 'first' leaves that 'first' in doubt
     for number, event in events:
         if matches(event, step.get("since")):  # a restart: the earlier events no longer count
             since, candidate, seen["first_after"], seen["then_after"] = (number, event), None, False, False
@@ -178,6 +182,8 @@ def grade_one(step, events):
             problem = ""
             if candidate is None and "none" in step:
                 waiting.append((number, event))
+            elif stale and "stale" in step:
+                stale_count += 1
             elif candidate is None:
                 problem = f"missing: no {wanted(step['first'])}" + (f" since {shown(*since)}" if since else "")
                 problem += f" before {shown(number, event)}"
@@ -200,8 +206,9 @@ def grade_one(step, events):
             elif runs:
                 runs.pop(0)
                 open_count -= 1
-        if waiting and matches(event, step.get("renew")):
+        if matches(event, step.get("renew")):
             unreadable, waiting = unreadable + len(waiting), []
+            stale = candidate is not None
         if matches(event, step["first"]):
             if waiting and step.get("late", "BROKEN") == "BROKEN":
                 bad += len(waiting)
@@ -209,7 +216,7 @@ def grade_one(step, events):
                                           f"{shown(number, event)} comes after it")
             elif waiting:
                 unreadable += len(waiting)
-            waiting = []
+            waiting, stale = [], False
             if "first_after" not in step or seen["first_after"]:
                 candidate = (number, event)
         for key in ("first_after", "then_after"):
@@ -220,9 +227,15 @@ def grade_one(step, events):
         return "UNREACHED", f"no {wanted(step['then'])}"
     if bad:
         return "BROKEN", f"{bad} of {occurrences} occurrence(s); first: {first_bad}"
-    if unreadable:
-        return "UNREADABLE", f"{unreadable} of {occurrences} occurrence(s) with no {wanted(step['first'])} before " \
-                             f"them: {step['none']}"
+    no_first = f"with no {wanted(step['first'])} before them: {step.get('none')}"
+    rewritten = f"after a {wanted(step.get('renew') or {})} that follows the last {wanted(step['first'])}: " \
+                f"{step.get('stale')}"
+    if unreadable and stale_count:
+        return "UNREADABLE", (f"{unreadable + stale_count} of {occurrences} occurrence(s): {unreadable} {no_first}; "
+                              f"{stale_count} {rewritten}")
+    if unreadable or stale_count:
+        return "UNREADABLE", f"{unreadable or stale_count} of {occurrences} occurrence(s) " \
+                             f"{no_first if unreadable else rewritten}"
     return "FOLLOWED", f"{occurrences} occurrence(s); last: {shown(*last_good[0])}; {shown(*last_good[1])}"
 
 
