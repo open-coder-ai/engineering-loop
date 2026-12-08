@@ -39,6 +39,7 @@ REQUIRED = {
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
     "plan-gap": ("task", "why"),
     "spec-gap": ("task", "why"),
+    "overrule": ("task", "why", "lines"),
 }
 PLAN_GAP_LIMIT = 3
 LINE_END = re.compile(r"\r\n|\r|\n")
@@ -52,13 +53,15 @@ WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.
 EVIDENCE_MARK = " || evidence: "
 REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
 SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
+# a blocking row's mark, [behaviour] or [other] (US spelling too), straight after its label
+MARK = re.compile(r"^(?:[-*]\s+)?\**blocking\**\s*:\**\s*\[(behaviou?r|other)\]\s*\S", re.IGNORECASE)
 PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
-    "withdrawn", "stood", "lines", "reply",
+    "withdrawn", "stood", "lines", "reply", "behaviour", "behaviour_lines", "withdrawn_lines",
 )
 
 
@@ -186,6 +189,10 @@ def record(args):
         refusal = red_refusal(args.test, args.output)
         if refusal:
             stop(refusal)
+    if args.kind == "task":
+        refusal = behaviour_refusal(load_or_empty(args.spec_dir), args.task)
+        if refusal:
+            stop(f"task: {refusal}")
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
@@ -450,6 +457,14 @@ def write(args):
             print(f"- {line}")
         print("Record 'start' and 'agent' for every agent of the stage, on the small path too, then write again.")
         return 1
+    open_ = [(task, behaviour_refusal(events, task)) for task in sorted({
+        event["task"] for event in events if event["kind"] == "agent" and event.get("task") and "behaviour" in event})]
+    open_ = [(task, why) for task, why in open_ if why]
+    if open_:
+        print(f"run summary: REFUSED ({len(open_)} task(s) with a behaviour finding that has no red test after it)")
+        for task, why in open_:
+            print(f"- {why}")
+        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(summary(args.spec_dir, events, args.result, args.ci, args.left_open))
@@ -665,11 +680,16 @@ def finish(args, counts, file=None):
     values["findings_file"] = None
     if counts:
         values["blocking"], values["non_blocking"] = counts
+    marked = behaviour_rows(read_text(file)) if counts and file and args.agent in REVIEWERS else []
+    if marked:
+        values["behaviour"], values["behaviour_lines"] = len(marked), [digest(row) for row in marked]
     add_event(args.spec_dir, "agent", values)
     line = f"{where(args)} recorded"
     if counts:
         line += f" (findings: {counts[0]} blocking, {counts[1]} non-blocking)"
         line += f"; read {file}" if counts[0] and file else "; nothing blocking, the file need not be read"
+    if marked:
+        line += f"; {len(marked)} behaviour finding(s): each needs a new test recorded red before {args.task} closes"
     return line
 
 
@@ -821,6 +841,50 @@ def blocking_lines(text):
     return [line for row, line in rows if row and row.group(1).lower() == "blocking" or HIDDEN_ROW.search(line)]
 
 
+def mark_of(line):
+    """Return 'behaviour' or 'other' from a blocking row's mark, or '' when the row has none."""
+    found = MARK.match(line)
+    return "other" if found and found.group(1).lower() == "other" else "behaviour" if found else ""
+
+
+def behaviour_rows(text):
+    """Return the blocking rows of a findings file that carry the mark [behaviour], whole, in order."""
+    return [line for line in blocking_lines(text) if mark_of(line) == "behaviour"]
+
+
+def digest(line):
+    """Return the hash a send-back, recheck or overrule record keeps for a finding row."""
+    return hashlib.sha1(line.encode()).hexdigest()
+
+
+def open_behaviour(events, task):
+    """Return how many behaviour findings of a task's reviewer returns are open: not withdrawn by their reviewer, not
+    overruled, and with no red record of the task after the return that carried them."""
+    replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
+    gone = {line for event in events if event.get("task") == task
+            for line in event.get("withdrawn_lines" if event["kind"] == "recheck" else "lines", [])
+            if event["kind"] in ("recheck", "overrule")}
+    held = 0
+    for index, (event, named) in enumerate(begin_files(events)):
+        if event["kind"] != "agent" or event.get("task") != task or (named or "") in replies:
+            continue
+        rows = [line for line in event.get("behaviour_lines", []) if line not in gone]
+        if rows and not any(later["kind"] == "red" and later.get("task") == task for later in events[index + 1:]):
+            held += len(rows)
+    return held
+
+
+def behaviour_refusal(events, task):
+    """Return why a task cannot close, or '' when every behaviour finding of its reviewers has a red test after it."""
+    held = open_behaviour(events, task)
+    if not held:
+        return ""
+    return (f"{held} behaviour finding(s) of {task} have no red record after the reviewer's return that raised them; "
+            "write the new test in a [nnn] T[nn] tests: commit, run it red on the unfixed code, record it "
+            "('record red'), then fix; a general reviewer's finding that needs no test is overruled with a "
+            "reason ('overrule'), a security finding never")
+
+
 def reply_refusal(args, events, reply_rel, answered):
     """Return why the reply is not a real reviewer run after the send-back, or '' when the run log shows one."""
     ends = []
@@ -890,7 +954,8 @@ def recheck(args):
         return 1
     add_event(args.spec_dir, "recheck", {
         "task": args.task, "sent_back": len(answered), "withdrawn": len(withdrawn), "stood": len(stood),
-        "reply": reply_rel, "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered]})
+        "reply": reply_rel, "lines": [digest(line) for line in answered],
+        "withdrawn_lines": [digest(line) for line in withdrawn]})
     print(f"recheck: recorded {len(withdrawn)} withdrawn, {len(stood)} stood; an unanswered finding stays routed")
     return 0
 
@@ -918,6 +983,36 @@ def send_back(args):
         return 1
     add_event(args.spec_dir, "send-back", {"task": args.task, "sent_back": len(hashes), "lines": hashes})
     print(f"send-back: recorded {len(hashes)} finding(s) for {args.task}")
+    return 0
+
+
+def overrule(args):
+    """Record that the orchestrator agent overrules a general reviewer's behaviour finding, with the reason."""
+    if not REVIEW_FILE.fullmatch(os.path.basename(args.findings)):
+        print("overrule: REFUSED, nothing recorded (only a findings-review*.md finding is overruled)")
+        return 1
+    if not args.why.strip():
+        print("overrule: REFUSED, nothing recorded (--why is the reason, in words)")
+        return 1
+    rows = blocking_lines(read_text(args.findings))
+    events = load_or_empty(args.spec_dir)
+    chosen = []
+    for number in args.row:
+        if not 1 <= number <= len(rows):
+            print(f"overrule: REFUSED, nothing recorded ({args.findings} has {len(rows)} blocking row(s), "
+                  f"not {number})")
+            return 1
+        chosen.append(rows[number - 1])
+    hashes = [digest(line) for line in chosen]
+    carried = {line for event in events if event["kind"] == "agent" and event.get("task") == args.task
+               for line in event.get("behaviour_lines", [])}
+    if any(SECURITY_WORD.search(line) or mark_of(line) != "behaviour" for line in chosen) \
+            or len(set(hashes)) != len(hashes) or not set(hashes) <= carried:
+        print("overrule: REFUSED, nothing recorded (only a behaviour row a recorded return of this task carried is "
+              "overruled, once; a security finding never)")
+        return 1
+    add_event(args.spec_dir, "overrule", {"task": args.task, "why": args.why, "lines": hashes})
+    print(f"overrule: recorded {len(hashes)} behaviour finding(s) for {args.task}")
     return 0
 
 
@@ -1108,7 +1203,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage", "recheck", "send-back"}),
+    special = {"fingerprint", "triage", "recheck", "send-back", "overrule"}
+    rec.add_argument("kind", choices=sorted(set(REQUIRED) - special),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
@@ -1197,6 +1293,13 @@ def main(argv=None):
     rck.add_argument("--findings", required=True, help="the findings file the sent-back findings came from")
     rck.add_argument("--reply", required=True, help="the findings file the reviewer saved as its reply")
     rck.set_defaults(run=recheck)
+    ovr = commands.add_parser("overrule", help="record that a behaviour finding needs no new test, with the reason")
+    ovr.add_argument("spec_dir", help="the spec folder in the specs repo")
+    ovr.add_argument("--task", required=True, help="task ID, for example T01")
+    ovr.add_argument("--findings", required=True, help="the findings file the finding came from")
+    ovr.add_argument("--row", type=int, action="append", required=True, help="a blocking row number (1 is the first)")
+    ovr.add_argument("--why", required=True, help="why no test is needed, in words")
+    ovr.set_defaults(run=overrule)
     red = commands.add_parser("red-runs", help="print the red runs recorded for the locked tests")
     red.add_argument("spec_dir", help="the spec folder in the specs repo")
     red.set_defaults(run=red_runs)

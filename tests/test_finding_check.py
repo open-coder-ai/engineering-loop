@@ -33,9 +33,9 @@ class FindingCheck(unittest.TestCase):
         write(self.handoff, name, text)
         return os.path.join(self.handoff, name)
 
-    def script(self, *args):
+    def script(self, *args, stdin=None):
         """Run collect_run_summary.py on the spec folder and return (code, output)."""
-        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:])
+        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:], stdin=stdin)
         return code, out + err
 
     def run_reviewer(self, name="findings-review-recheck.md", agent="reviewer-agent", sent=(1,), findings="findings-review.md",
@@ -288,3 +288,183 @@ class FindingCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+BEHAVIOUR = ("blocking: [behaviour] src/a.py:3 loop never ends on an empty list, breaks plan T01 row 2\n"
+             "blocking: [other] src/a.py:1 the module name does not match the plan\n"
+             "findings: 2 blocking, 0 non-blocking\n")
+RED = ("--task", "T01", "--test", "tests/test_a.py::test_empty_list_ends",
+       "--output", "FAILED tests/test_a.py::test_empty_list_ends - AssertionError: loop did not end")
+TASK = ("--task", "T01", "--path", "small", "--declared", "2", "--actual", "2", "--commit", "a1b2c3d")
+
+
+class BehaviourFindings(unittest.TestCase):
+    """A blocking finding marked [behaviour] closes only after a new test is recorded red following its return."""
+
+    reply = FindingCheck.reply
+    script = FindingCheck.script
+    run_reviewer = FindingCheck.run_reviewer
+    end = FindingCheck.end
+    recheck = FindingCheck.recheck
+    events = FindingCheck.events
+
+    def setUp(self):
+        """Create a spec folder; the reviewer's later findings are saved by review() through save-findings."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.spec_dir = os.path.join(folder.name, "001-export")
+        write(self.spec_dir, "spec.md", SPEC)
+        write(folder.name, "engineering-loop.md", "- Budget per run: [none] agent runs · [none] tokens\n")
+        write(self.spec_dir, "plan.md", PLAN)
+        self.handoff = os.path.join(self.spec_dir, ".run", "handoff", "T01")
+        self.texts = {
+            "findings-review.md": BEHAVIOUR,
+            "findings-review-round2.md": BEHAVIOUR.splitlines(True)[0] + "findings: 1 blocking, 0 non-blocking\n",
+            "findings-security.md": "blocking: [behaviour] src/c.py:1 the token is written to the log\n"
+                                    "findings: 1 blocking, 0 non-blocking\n"}
+
+    def review(self, name="findings-review.md", agent="reviewer-agent", text=None):
+        """Record a reviewer's begin, save its findings with save-findings, then end; return the end's result."""
+        path = os.path.join(self.handoff, name)
+        self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01", "--findings-file", path)
+        code, out = self.script("save-findings", path, stdin=text or self.texts[name])
+        self.assertEqual(code, 0, out)
+        return self.script("end", "--stage", "build", "--agent", agent, "--task", "T01", "--findings-file", path)
+
+    def red(self, *extra):
+        """Record the red run of the new test."""
+        return self.script("record", "red", *RED, *extra)
+
+    def task(self):
+        """Record the task as committed; return the code and output."""
+        return self.script("record", "task", *TASK)
+
+    def kinds(self):
+        """Return the recorded kinds, in order."""
+        return [event["kind"] for event in self.events()]
+
+    def test_end_says_which_findings_need_a_test_and_keeps_their_hashes(self):
+        code, out = self.review()
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 behaviour finding(s): each needs a new test recorded red before T01 closes", out)
+        agent = [event for event in self.events() if event["kind"] == "agent"][0]
+        self.assertEqual((agent["blocking"], agent["behaviour"], len(agent["behaviour_lines"])), (2, 1, 1))
+
+    def test_a_task_with_a_behaviour_finding_and_no_red_after_it_is_not_recorded(self):
+        self.review()
+        code, out = self.task()
+        self.assertEqual(code, 2, out)
+        self.assertIn("1 behaviour finding(s) of T01 have no red record after the reviewer's return", out)
+        self.assertNotIn("task", self.kinds())
+
+    def test_the_same_task_with_a_red_record_after_the_return_is_recorded(self):
+        self.review()
+        self.assertEqual(self.red()[0], 0)
+        code, out = self.task()
+        self.assertEqual(code, 0, out)
+        self.assertIn("task", self.kinds())
+
+    def test_a_red_record_from_before_the_return_does_not_count(self):
+        self.assertEqual(self.red()[0], 0)
+        self.review()
+        self.assertEqual(self.task()[0], 2)
+
+    def test_a_red_record_of_another_task_does_not_count(self):
+        self.review()
+        self.script("record", "red", "--task", "T02", *RED[2:])
+        self.assertEqual(self.task()[0], 2)
+
+    def closes_without_a_red_record(self, text):
+        """Save the text as the reviewer's findings and require the task to close and the summary to write."""
+        self.assertEqual(self.review(text=text)[0], 0)
+        code, out = self.task()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.script("write", "--result", "x")[0], 0)
+
+    def test_an_other_finding_closes_without_a_red_record(self):
+        self.closes_without_a_red_record("blocking: [other] src/a.py:1 the name does not match the plan\n"
+                                         "findings: 1 blocking, 0 non-blocking\n")
+
+    def test_an_unmarked_finding_closes_without_a_red_record_as_before(self):
+        self.closes_without_a_red_record(ORIGINAL)
+
+    def test_the_summary_is_refused_until_the_red_record_exists(self):
+        self.review()
+        code, out = self.script("write")
+        self.assertEqual(code, 1, out)
+        self.assertIn("REFUSED (1 task(s) with a behaviour finding that has no red test after it)", out)
+        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+        self.red()
+        self.assertEqual(self.script("write")[0], 0)
+
+    def test_a_second_round_behaviour_finding_needs_its_own_red_record(self):
+        self.review()
+        self.red()
+        self.assertEqual(self.review("findings-review-round2.md")[0], 0)
+        self.assertEqual(self.task()[0], 2)
+        self.red()
+        self.assertEqual(self.task()[0], 0)
+
+    def test_a_security_reviewers_behaviour_finding_needs_a_red_record_and_is_never_overruled(self):
+        self.review("findings-security.md", "security-reviewer-agent")
+        self.assertEqual(self.task()[0], 2)
+        code, out = self.script("overrule", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-security.md"),
+                                "--row", "1", "--why", "no test")
+        self.assertEqual(code, 1, out)
+        self.assertIn("REFUSED", out)
+        self.red()
+        self.assertEqual(self.task()[0], 0)
+
+    def overrule(self, row="1", why="a one-line comment fix, nothing runs differently", findings="findings-review.md"):
+        """Run overrule on a row of a findings file."""
+        return self.script("overrule", "--task", "T01", "--findings", os.path.join(self.handoff, findings),
+                           "--row", row, "--why", why)
+
+    def test_the_orchestrator_overrules_a_general_reviewers_finding_with_a_reason(self):
+        self.review()
+        code, out = self.overrule()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.task()[0], 0)
+        event = [event for event in self.events() if event["kind"] == "overrule"][0]
+        self.assertEqual((event["task"], event["why"]), ("T01", "a one-line comment fix, nothing runs differently"))
+
+    def test_overrule_refuses_no_reason_an_other_row_a_row_no_return_carried_and_a_repeat(self):
+        self.review()
+        for refused in (self.overrule(why=" "), self.overrule(row="2"), self.overrule(row="3")):
+            self.assertEqual(refused[0], 1, refused[1])
+        self.assertEqual(self.overrule()[0], 0)
+        self.assertEqual(self.overrule()[0], 0)  # an overrule is idempotent on the run's state, not an error
+        self.assertEqual([event["kind"] for event in self.events()].count("overrule"), 2)
+        self.assertEqual(self.script("overrule", "--task", "T09", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                                     "--row", "1", "--why", "x")[0], 1)
+
+    def test_a_behaviour_finding_its_reviewer_withdraws_needs_no_red_record(self):
+        self.review()
+        self.script("send-back", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                    "--row", "1")
+        self.run_reviewer(sent=(), send=False)
+        original = "blocking: [behaviour] src/a.py:3 loop never ends on an empty list, breaks plan T01 row 2"
+        reply = self.reply(f"withdrawn: {original}\nfindings: 0 blocking, 0 non-blocking\n")
+        self.assertEqual(self.end()[0], 0)
+        self.assertEqual(self.task()[0], 2)
+        self.assertEqual(self.recheck(reply)[0], 0)
+        self.assertEqual(self.task()[0], 0)
+
+    def test_a_behaviour_finding_that_stood_after_a_send_back_still_needs_a_red_record(self):
+        self.review()
+        self.script("send-back", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                    "--row", "1")
+        self.run_reviewer(sent=(), send=False)
+        original = "blocking: [behaviour] src/a.py:3 loop never ends on an empty list, breaks plan T01 row 2"
+        reply = self.reply(f"{original} || evidence: the loop test hangs\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertEqual(self.end()[0], 0)
+        self.assertEqual(self.recheck(reply)[0], 0)
+        self.assertEqual(self.task()[0], 2)
+        self.red()
+        self.assertEqual(self.task()[0], 0)
+
+    def test_a_run_with_no_findings_file_marks_nothing_and_closes_as_before(self):
+        self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01")
+        self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "1",
+                    "--non-blocking", "0")
+        self.assertEqual(self.task()[0], 0)
