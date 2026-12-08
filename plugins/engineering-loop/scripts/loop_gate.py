@@ -216,8 +216,8 @@ UNREAD_WORD = re.compile(r"[$`{*?\[\\]")  # a run-time part or a glob in an opti
 CONFIG_IFS_REFUSAL = ("git config could not be read: the command line changes IFS and expands a word without quotes, "
                       "so bash may split that word anywhere (core.bare among the keys it can name). Quote the "
                       "expansion or leave IFS alone; a plain read is not refused.")
-SUBCOMMAND_REFUSAL = ("git {word} could not be read: its subcommand is built at run time and may be config, whose keys "
-                      "(core.bare among them) the gate guards. Write the subcommand out.")
+SUBCOMMAND_REFUSAL = ("git {word} could not be read: its subcommand is built at run time and IFS is changed, or its "
+                      "words name core.bare, so it may be a config write the gate guards. Write the subcommand out.")
 IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
 STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
                         "read them (core.bare is one a loop repo's agent does not set): write the command out.")
@@ -3572,14 +3572,21 @@ class Judge:
         if word is None:
             return []
         expanded = unquoted_expansions(text)
-        if re.search(r"\s", word) and not re.search(rf"(?<![=\w])([\"']){re.escape(word)}\1", text):
-            if IFS_WORD.search(self.source or text):  # a variable of several words in the subcommand place
-                return [SUBCOMMAND_REFUSAL.format(word=word.split()[0])]
-            return self.git([*options, *word.split(), *args], folder, text, depth, hops, trail)
-        if (EXPANSION.search(word) or BRACES.search(word)) and could_name(word, "config", expanded) or (
-                expanded and IFS_WORD.search(self.source or text) and not standalone(word, text)):
-            return [SUBCOMMAND_REFUSAL.format(word=word)]  # a subcommand of an expansion, with IFS changed, is unknown
+        loose = [token for token in (*options, word) if re.search(r"\s", token)
+                 and (token == word or re.match(r"--?[a-z][\w-]*\s", token) and not token.startswith(("-c", "-C")))
+                 and not re.search(rf"(?<![=\w])([\"']){re.escape(token)}\1", text)]
+        if loose:  # a variable of several words among git's options or in the subcommand place
+            if IFS_WORD.search(self.source or text):
+                return [SUBCOMMAND_REFUSAL.format(word=loose[0].split()[0])]
+            pieces = [part for token in (*options, word) for part in (token.split() if token in loose else [token])]
+            return self.git(pieces + args, folder, text, depth, hops, trail)
+        if expanded and IFS_WORD.search(self.source or text) and not standalone(word, text):
+            return [SUBCOMMAND_REFUSAL.format(word=word)]  # an expansion in the subcommand place, with IFS changed
         if EXPANSION.search(word) or BRACES.search(word):
+            if could_name(word, "config", expanded) and any(  # git $(echo config) --file F core.bare true: the words
+                    part.strip("\"'").lower() in ("core.bare", "core")  # after a substitution are not all kept, so the
+                    for part in re.findall(r"[^\s;|&()]+", self.source or text)):  # line is read for the key
+                return [SUBCOMMAND_REFUSAL.format(word=word)]
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         sent = word if word in ("send-pack", "http-push") else None
         word = "push" if sent else word

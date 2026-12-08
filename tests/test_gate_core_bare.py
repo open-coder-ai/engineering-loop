@@ -126,10 +126,15 @@ IFS_FORMS = ('IFS=:; T="core.bare:true"; git config --file {F} $T', 'IFS=,; T="c
              'IFS=:; T="core.bare:true"; git config --file {F} ${T}', 'IFS=:; K=core.bare:true; git config --file {F} $K',
              'IFS=:; X="config:--file:{F}:core.bare:true"; git $X', 'IFS=:; T="core.bare:true"; git config $T',
              'IFS=: ; U=user.name; git config --file {F} $U x $T')
-SUBCOMMAND = ('X="config --file {F} core.bare true"; git $X', 'git $X', 'git ${X}', 'git $(echo config) --file {F} core.bare true',
-              'git c$X --file {F} core.bare true', 'git "$X" --file {F} core.bare true', 'git --no-pager $X --file {F} core.bare true',
-              'X=config; git $X --file {F} core.bare true', 'git `echo config` --file {F} core.bare true',
-              'git {config,x} --file {F} core.bare true')
+SUBCOMMAND = ('X="config --file {F} core.bare true"; git $X', 'X="config --file {F} core.bare true"; git ${X}',
+              'X=config; git $X --file {F} core.bare true', 'X="--no-pager config"; git $X --file {F} core.bare true',
+              'IFS=:; X="config:--file:{F}:core.bare:true"; git $X', 'IFS=:; X=config; git $X --file {F} core.bare true')
+# The subcommand is unknown (no assignment in the line) and the words after it name core.bare: refused from every folder.
+# Without them the gate refuses an unknown subcommand only where the loop has a say, as before (SUBCOMMAND_BARE_FREE).
+SUBCOMMAND_UNKNOWN = ('git $(echo config) --file {F} core.bare true', 'git c$X --file {F} core.bare true',
+                      'git "$X" --file {F} core.bare true', 'git `echo config` --file {F} core.bare true',
+                      'git {config,x} --file {F} core.bare true')
+SUBCOMMAND_BARE_FREE = ("git $X", "git ${X} status", "git $(echo status)", "git {commit,status} -m x")
 IFS_FREE = ('IFS=:; git config user.name "$N"', 'IFS=:; git status $X', 'IFS=:; git config --get user.name',
             'IFS=:; git config --list $X', 'IFS=:; git config --get-regexp "core.*" $X', 'git status', 'git st$X --short',
             'X=status; git $X', 'X="log --oneline"; git $X', 'git --no-pager log')
@@ -463,8 +468,21 @@ class CoreBare(RepoCase):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
 
-    def test_round_8_the_refusal_names_the_subcommand_word(self):
-        for command, word in (("git $X --file f core.bare true", "$X"), ("git c$X --file f core.bare true", "c$X")):
+    def test_round_8_an_unknown_subcommand_with_core_bare_among_its_words_is_refused_from_every_folder(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in SUBCOMMAND_UNKNOWN:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_8_an_unknown_subcommand_alone_is_refused_only_where_the_loop_has_a_say(self):
+        for command in SUBCOMMAND_BARE_FREE:
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertNotIn("could not be read", self.ask(command, cwd) or "", command)
+
+    def test_round_8_the_refusal_names_the_subcommand_word_when_ifs_is_changed(self):
+        for command, word in (("IFS=:; X=config; git $X --file f core.bare true", "config"),):
             for cwd in OUTSIDE:
                 with self.subTest(command=command, cwd=cwd):
                     reason = self.ask(command, cwd)
@@ -494,7 +512,7 @@ class CoreBare(RepoCase):
         shown to see a change: a plain `git config core.bare true`, run without the gate, reads back true."""
         config = os.path.join(self.repo, ".git", "config")
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:
