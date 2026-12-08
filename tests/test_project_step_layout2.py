@@ -1,4 +1,5 @@
 """Tests for project_step.py on a layout-2 split: run --feature in a work checkout of its own, start, tip, finish."""
+import contextlib
 import os
 import subprocess
 import sys
@@ -151,6 +152,59 @@ class TwoSessions(StepLayout2):
         self.assertEqual(status["totals"]["sessions"], 3)
         self.assertIn(f"session {parked} catch=1", self.events_text())
         self.assertNotIn("catch_up", status["items"][parked])
+
+
+class Races(StepLayout2):
+    """A moved project branch is ordinary work: it catches up and carries on, however many features run beside."""
+
+    def round(self, names):
+        """Run the named features in parallel, both held until all have started; return their exit codes."""
+        for name in names:
+            for one in ("started-" + name, "go"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(self.tmp, one))
+        processes = [self.start_process("run", "--feature", name, split=False) for name in names]
+        end = time.monotonic() + 90
+        while time.monotonic() < end and not all(
+                os.path.exists(os.path.join(self.tmp, "started-" + name)) for name in names):
+            time.sleep(0.1)
+        open(os.path.join(self.tmp, "go"), "w").close()
+        return [(process.communicate(timeout=200), process.returncode)[1] for process in processes]
+
+    def test_a_feature_that_loses_the_delivery_race_twice_is_never_failed_and_still_delivers(self):
+        """Three features at once: two park, both catch up at once, one parks again; its third run delivers."""
+        self.started()
+        self.plan(alpha="hang_until", beta="hang_until", gamma="hang_until")
+        names = ["alpha", "beta", "gamma"]
+        self.round(names)
+        for _ in range(4):
+            parked = [name for name in names if self.status()["items"][name]["state"] == "parked"]
+            if not parked:
+                break
+            self.ok("resume")
+            self.ok("tip")
+            self.round(parked)
+        status = self.status()
+        self.assertEqual({name: status["items"][name]["state"] for name in names},
+                         {"alpha": "merged", "beta": "merged", "gamma": "merged"}, status["items"])
+        self.assertFalse([name for name in names if "ended twice" in str(status["items"][name].get("reason"))])
+        self.assertTrue(all(status["items"][name]["attempts"] == 1 for name in names), status["items"])
+
+    def test_a_session_cannot_make_its_own_park_a_catch_up_by_writing_the_text(self):
+        """Only the driver's own finding of a moved branch earns the extra session."""
+        self.started()
+        self.plan(alpha="forge_moved")
+        self.ok("run", "--feature", "alpha", split=False, code=1)
+        entry = self.status()["items"]["alpha"]
+        self.assertEqual((entry["state"], entry["reason"]), ("parked", "I say: project branch moved"))
+        self.assertNotIn("moved", entry)
+        self.plan()
+        self.ok("resume")
+        self.ok("tip")
+        got, out, err = self.step("run", "--feature", "alpha", split=False)
+        self.assertEqual(got, 2, out + err)
+        self.assertIn("cannot run now", err)
+        self.assertEqual(self.events_text().count("session alpha"), 1)
 
 
 if __name__ == "__main__":

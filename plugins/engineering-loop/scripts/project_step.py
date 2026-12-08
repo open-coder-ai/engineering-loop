@@ -20,6 +20,7 @@ import contextlib
 import copy
 import json
 import signal
+import stat
 import traceback
 
 import check_backlog
@@ -142,14 +143,12 @@ def ready(status):
     return [name for name in names if status["items"][name]["state"] in ("ready", "running")]
 
 
-BRANCH_MOVED = "project branch moved"  # the park reason of a feature whose delivery found the branch ahead of it
-
-
 def catch_up(status, item):
-    """Say whether a feature parked only because the project branch moved: run --feature then starts a catch-up
-    session (design 4.5), which merges the branch into the feature's and delivers it again."""
+    """Say whether a feature is parked because the driver found the project branch ahead of it (its own field `moved`,
+    never the reason text a session wrote): run --feature then starts a catch-up session (design 4.5), which merges the
+    branch into the feature's and delivers it again."""
     entry = status["items"].get(item) or {}
-    return entry.get("state") == "parked" and str(entry.get("reason") or "").endswith(BRANCH_MOVED)
+    return entry.get("state") == "parked" and entry.get("moved") is True
 
 
 def work_folder(ctx, feature):
@@ -171,26 +170,86 @@ def git_in(folder, *args):
     return output
 
 
+def clear_path(folder):
+    """Refuse a link, or anything that is not a folder, at the checkout's path or at a folder of <home>/work above it:
+    a clone or a session must never run through a link to another place."""
+    work = os.path.join(loop_paths.home(), "work")
+    path = work
+    for part in ["", *os.path.relpath(folder, work).split(os.sep)]:
+        path = os.path.join(path, part) if part else path
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            return
+        if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+            raise run.Refused(f"{path} is a link or not a folder: a feature's checkout is made only in a real folder "
+                              f"under {work}; a person removes or renames it, then run the feature again")
+
+
+def holds_nothing_to_lose(folder):
+    """Say whether a left checkout is provably clean and fully pushed: no change, no untracked file, and no commit that
+    no origin ref holds. Read-only and hardened (it is a driver checkout: a program-running config refuses the git);
+    anything it cannot read is not clean."""
+    loop_paths.trust_checkout(folder)
+    if not os.path.isdir(os.path.join(folder, ".git")):
+        return False
+    code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all")
+    if code != 0 or changed:
+        return False
+    code, unpushed = suite_clone.git(folder, "rev-list", "--branches", "--not", "--remotes=origin")
+    return code == 0 and not unpushed
+
+
+def settle_left(folder):
+    """Deal with a folder an earlier run left at the checkout's path: an empty one or a clean, fully pushed checkout is
+    removed; anything else (untracked files, changes, commits no origin ref holds, a folder that is no checkout) is
+    moved aside to <feature>.left-<n> and said, never deleted."""
+    if not os.path.lexists(folder):
+        return
+    if not os.listdir(folder) or holds_nothing_to_lose(folder):
+        remove_work(folder)
+        return
+    number = 1
+    while os.path.lexists(f"{folder}.left-{number}"):
+        number += 1
+    aside = f"{folder}.left-{number}"
+    os.rename(folder, aside)
+    print(f"{os.path.basename(folder)}: the checkout an earlier run left holds work that is not pushed or not "
+          f"clean; it was moved aside to {aside} (kept, never removed by the driver)")
+
+
+def origin_url(ctx, url):
+    """Return the origin as git would reach it from the production repo: an address as it is, a relative path joined to
+    the production repo's folder (git reads it from there, not from where the clone runs)."""
+    if loop_paths.SCHEME.match(url) or loop_paths.SCP.match(url) or os.path.isabs(url):
+        return url
+    return os.path.normpath(os.path.join(ctx["production"], url))
+
+
 def make_work(ctx, status, feature):
     """Make the feature's checkout: a clone of the production repo's origin on loop/[feature], cut from the feature's
     own pushed branch when it has one (a rerun), else from origin/project/[split]. Return its folder.
 
-    A folder left by an earlier run is removed first: whatever the session did there that was not pushed is not the
-    run's result. Nothing of the production clone's working tree is shared.
+    A folder left by an earlier run is removed only when it holds nothing to lose; else it is moved aside and said
+    (settle_left). A link at the path or above it is refused (clear_path). Nothing of the production clone's working
+    tree is shared.
     """
     code, url = run.run_git(ctx["production"], "remote", "get-url", "origin")
     if code != 0:
         raise run.Refused("the production repo has no origin: a feature runs in a checkout cloned from it")
+    url = origin_url(ctx, url)
     folder = work_folder(ctx, feature)
-    remove_work(folder)
+    clear_path(folder)
+    settle_left(folder)
     os.makedirs(os.path.dirname(folder), exist_ok=True)
+    clear_path(folder)
     if os.path.exists(url):
         loop_paths.trust_local(url)  # a local origin this process was told about
     loop_paths.trust_checkout(folder)  # a driver's checkout, made here by this process: guarded (config, hooks) at once
-    git_in(os.path.dirname(folder), "clone", "--quiet", "--no-checkout", "--no-hardlinks", url, folder)
+    git_in(os.path.dirname(folder), "clone", "--quiet", "--no-checkout", "--no-hardlinks", "--", url, folder)
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
-    git_in(folder, "checkout", "--quiet", "-B", f"loop/{feature}", start)
+    git_in(folder, "checkout", "--quiet", "--no-track", "-B", f"loop/{feature}", start)
     return folder
 
 
@@ -335,6 +394,7 @@ def claimed(ctx, status, backlog, item):
             raise NotNow("the project branch tip has not been checked green since it moved: project_step.py tip")
     sync.claim(status, item)
     if catching:
+        status["items"][item].pop("moved", None)
         status["items"][item]["catch_up"] = True  # drive_item starts a session though a result.json is there
     run.open_item(ctx, status, item)
     return 0

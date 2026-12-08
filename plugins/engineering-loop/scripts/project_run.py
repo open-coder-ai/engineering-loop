@@ -93,6 +93,7 @@ MIN_USD = 0.01  # a session is never started with less than this left of the pro
 NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight must start no session
 
 
+MOVED = "project branch moved"  # the park reason deliver gives; the driver's own field `moved` marks it, never the text
 FEATURE_ENV = "ENGINEERING_LOOP_FEATURE"  # layout 2: the feature a session is run for (best-effort for the gate)
 
 
@@ -2104,6 +2105,8 @@ def prepare_gate(ctx, tree, branch, tip):
     if code != 0:
         raise Refused("loop_gate.py check merge needs the production repo to have an origin")
     loop_paths.trust_local(repo)  # the production repo itself, the driver's own path
+    if layout2(ctx) and not (loop_paths.SCHEME.match(url) or loop_paths.SCP.match(url) or os.path.isabs(url)):
+        url = os.path.normpath(os.path.join(repo, url))  # a relative origin is read from the production repo's folder
     for command in (("remote", "set-url", "origin", url),
                     ("fetch", "--quiet", repo, f"+{tip}:refs/remotes/origin/{branch}")):
         code, output = run_git(tree, *command)
@@ -2331,7 +2334,7 @@ def deliver(ctx, status, item, result, spec):
                           "without the driver, so none of the driver's checks ran on it")
     start = status["items"][item].get("base")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
-        return "parked", "project branch moved"
+        return "parked", MOVED
     ctx.pop("test_changes", None)  # set by tests_lock_park below for this delivery only
     verified = spec_lock(spec)  # the item lock the checks below read; only this one is promoted
     broken = lock_refusal(ctx, spec, commit)
@@ -2412,6 +2415,8 @@ def deliver_item(ctx, status, item, entry, result, spec):
     if outcome:
         entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
             if outcome[0] == "failed" else outcome[1]
+        if layout2(ctx) and outcome == ("parked", MOVED):
+            entry["moved"] = True  # the driver found the project branch ahead: the next run is a catch-up
     else:
         entry["state"] = "merged"
 
@@ -2536,9 +2541,11 @@ def drive_item(ctx, status, item, prompt):
             entry.update(state="failed", reason=why)
             break
         check_item(ctx, status, item, entry)  # the agent does not check at step 0
-        entry["attempts"] += 1
+        catching = layout2(ctx) and entry.pop("catch_up", None)  # a catch-up after a moved branch is no failed attempt
+        if not catching:
+            entry["attempts"] += 1
         save(ctx, status)
-        print(f"{item}: starting a session (attempt {entry['attempts']})")
+        print(f"{item}: starting a " + ("catch-up " if catching else "") + f"session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
         record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
@@ -2614,6 +2621,7 @@ def check_item(ctx, status, item, entry):
 def judge_result(ctx, status, item, entry, spec):
     """Set the item's state from its result.json; a merged claim is checked and delivered (deliver_item)."""
     result = result_of(spec, item, layout2(ctx))
+    entry.pop("moved", None)  # set only by the driver's own delivery below, never from the session's text
     entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
     if any(key in result for key in OLD_KEYS):
         entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "

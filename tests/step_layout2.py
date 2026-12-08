@@ -58,6 +58,10 @@ if how.startswith("hang"):
         time.sleep(120)
 if how == "crash":
     sys.exit(1)
+if how == "forge_moved":  # a session that writes its own park, with the text of the driver's
+    json.dump({"feature": feature, "state": "parked", "commit": None, "reason": "I say: project branch moved"},
+              open(os.path.join(spec, "result.json"), "w"))
+    sys.exit(0)
 if catch:
     git("fetch", "-q", "origin")
     git("merge", "-q", "--no-edit", "origin/" + base)

@@ -608,6 +608,11 @@ class ItemRun(Layout2Base):
         self.assertEqual(self.check(), [])  # nothing locked, nothing merged: the project lock has nothing to judge
         write(self.split, "status.json", json.dumps({"items": {self.THEIRS: {"state": "merged"}}}))
         self.assertEqual(self.check(), [])  # a merged feature that locked no test: judged, nothing differs
+        write(self.split, "status.json", "{}\n")
+        self.assertEqual(self.check(), [])  # restored (it was in the base test): an empty status is judged and passes
+        write(self.split, "tests-lock.json", json.dumps({"tasks": {}, "changes": []}) + "\n")
+        self.assertEqual(self.check(), [])  # an empty lock holds nothing a change could edit: judged, passes
+        os.remove(os.path.join(self.split, "tests-lock.json"))
         write(self.mine, self.LOCKED, "locked\n")
         self.git("add", "-A", repo=self.mine)
         self.git("commit", "-q", "-m", "an earlier feature's test", repo=self.mine)
@@ -624,7 +629,7 @@ class ItemRun(Layout2Base):
         self.git("rm", "-q", "-f", os.path.join(self.split, "tests-lock.json"), repo=self.specs)
         self.git("commit", "-q", "-m", "gone", repo=self.specs)
         self.assertFalse(gate_layout2.lock_untouched(self.split, self.specs))  # it is not "never had a lock"
-        self.assertTrue(self.check(), "a lock that was dropped is a finding, not a pass")
+        self.assertTrue(self.said("was committed in the specs repo and is gone"), self.check())
 
     def test_a_status_that_cannot_be_read_refuses(self):
         write(self.split, "status.json", "{not json")

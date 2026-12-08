@@ -81,12 +81,13 @@ class WorkCheckout(StepLayout2):
         self.assertEqual(self.status()["items"]["alpha"]["state"], "failed")
         self.assertTrue(os.path.isdir(self.work("alpha")))
 
-    def test_a_folder_a_run_left_is_remade_from_the_origin_never_reused(self):
-        """Whatever an earlier run left in the feature's folder is not the new session's start."""
+    def test_a_folder_that_holds_something_is_moved_aside_never_deleted(self):
+        """A left folder with untracked files (or no checkout at all) is kept as <feature>.left-<n> and said."""
         self.started()
         os.makedirs(self.work("alpha"))
         stale = os.path.join(self.work("alpha"), "stale.txt")
-        open(stale, "w").close()
+        with open(stale, "w", encoding="utf-8") as handle:
+            handle.write("a person's note")
         self.plan(alpha="hang")
         process = self.start_process("run", "--feature", "alpha", split=False)
         try:
@@ -95,7 +96,76 @@ class WorkCheckout(StepLayout2):
                     break
                 time.sleep(0.1)
             self.assertFalse(os.path.exists(stale))
+            aside = self.work("alpha") + ".left-1"
+            with open(os.path.join(aside, "stale.txt"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "a person's note")
             self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", repo=self.work("alpha")), "loop/alpha")
+        finally:
+            process.kill()
+            process.communicate()
+
+    def test_a_parked_checkout_with_untracked_files_and_unpushed_commits_survives_the_next_run(self):
+        """Design 4.5 / review H2: the work of a feature that parked is a person's until they have read it."""
+        self.started()
+        self.plan(alpha="moved")
+        self.ok("run", "--feature", "alpha", split=False, code=1)
+        self.assertEqual(self.status()["items"]["alpha"]["state"], "parked")
+        folder = self.work("alpha")
+        with open(os.path.join(folder, "notes.txt"), "w", encoding="utf-8") as handle:
+            handle.write("untracked")
+        with open(os.path.join(folder, "local.txt"), "w", encoding="utf-8") as handle:
+            handle.write("committed, never pushed")
+        self.git("add", "local.txt", repo=folder)
+        self.git("commit", "-q", "-m", "local only", repo=folder)
+        local = self.git("rev-parse", "HEAD", repo=folder)
+        self.plan()
+        self.ok("resume")
+        self.ok("tip")
+        out = self.ok("run", "--feature", "alpha", split=False)
+        self.assertIn("moved aside", out)
+        aside = folder + ".left-1"
+        self.assertTrue(os.path.exists(os.path.join(aside, "notes.txt")))
+        self.assertEqual(self.git("rev-parse", "HEAD", repo=aside), local)
+
+    def test_a_link_at_the_checkout_path_or_above_it_is_refused_and_nothing_runs_through_it(self):
+        """A symbolic link at <home>/work/<project>/<feature> or at <home>/work/<project> is never followed."""
+        self.started()
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        os.makedirs(os.path.dirname(self.work("alpha")))
+        os.symlink(outside, self.work("alpha"))
+        got, out, err = self.step("run", "--feature", "alpha", split=False)
+        self.assertEqual(got, 2, out + err)
+        self.assertIn("link", err)
+        self.assertEqual(os.listdir(outside), [])
+        os.remove(self.work("alpha"))
+        os.rmdir(os.path.dirname(self.work("alpha")))
+        os.symlink(outside, os.path.dirname(self.work("alpha")))
+        got, out, err = self.step("run", "--feature", "alpha", split=False)
+        self.assertEqual(got, 2, out + err)
+        self.assertEqual(os.listdir(outside), [])
+        self.assertEqual(self.events_text(), "")
+
+    def test_a_relative_origin_is_read_from_the_production_repo(self):
+        """start accepted it, so run must: the clone resolves it from the production repo's folder."""
+        self.git("remote", "set-url", "origin", os.path.relpath(self.origin, self.repo))
+        self.started()
+        self.ok("run", "--feature", "alpha", split=False)
+        self.assertEqual(self.status()["items"]["alpha"]["state"], "merged")
+
+    def test_the_feature_branch_tracks_nothing(self):
+        """A bare pull or push in the checkout must never aim at the project branch."""
+        self.started()
+        self.plan(alpha="hang")
+        process = self.start_process("run", "--feature", "alpha", split=False)
+        try:
+            for _ in range(100):
+                if os.path.exists(os.path.join(self.tmp, "started-alpha")):
+                    break
+                time.sleep(0.1)
+            done = subprocess.run(["git", "-C", self.work("alpha"), "config", "--get", "branch.loop/alpha.merge"],
+                                  capture_output=True, text=True, check=False)
+            self.assertEqual((done.returncode, done.stdout), (1, ""))
         finally:
             process.kill()
             process.communicate()
