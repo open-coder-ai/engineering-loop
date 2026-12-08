@@ -15,10 +15,10 @@ import loop_paths
 from check_sizing import is_test
 from loop_md import console_replace
 
-MAX_FILE_BYTES = 1024 * 1024
+MAX_FILE_BYTES = 256 * 1024
 MAX_DIFF_CHARS = 16 * 1024 * 1024
 MAX_CHANGED_LINES = 200_000
-MAX_CACHED_BYTES = 4 * 1024 * 1024
+MAX_CACHED_BYTES = 512 * 1024
 MAX_COPY_LINES = 300
 MAX_USE_FILES = 1500
 MAX_USE_BYTES = 32 * 1024 * 1024
@@ -272,7 +272,7 @@ class Run:
         if entry[0] not in REGULAR or entry[1] != "blob":
             return None, "not a regular file"
         if entry[3] > MAX_FILE_BYTES:
-            return None, "over 1 MiB"
+            return None, "over 256 KiB, not parsed"
         done = ask(self.repo, "cat-file", "blob", entry[2])
         if done is None or done.returncode != 0:
             return None, "git cannot read it"
@@ -453,18 +453,20 @@ def use_index(run, path):
     return run.uses[path]
 
 
-def packaging_text(run):
-    """Return the text of the files that name entry points, from the head commit."""
-    text = ""
-    for name in ("pyproject.toml", "setup.cfg"):
-        data, _ = run.data("head", name)
-        text += (data or b"").decode("utf-8", errors="replace")
-    return text
+def packaging_names(run):
+    """Return the set of words in the files that name entry points, read once from the head commit."""
+    if "packaging" not in run.names:
+        text = ""
+        for name in ("pyproject.toml", "setup.cfg"):
+            data, _ = run.data("head", name)
+            text += (data or b"").decode("utf-8", errors="replace") + "\n"
+        run.names["packaging"] = frozenset(re.findall(r"\w+", text))
+    return run.names["packaging"]
 
 
 def candidates(run):
     """Return [(path, name, first line, last line)] of the added names with no use in their own file."""
-    found, packaging = [], packaging_text(run)
+    found, packaging = [], packaging_names(run)
     for path, change in run.sources(False):
         head = run.parsed("head", path)
         if head is None:
@@ -478,9 +480,12 @@ def candidates(run):
         public = exported(head)
         index = use_index(run, path)
         for name, first, last in definitions(head, change, old_names):
+            if run.budget.over():
+                run.note("time limit: dead-on-arrival did not read the rest of the added names")
+                return found
             if (name.startswith("__") and name.endswith("__")) or name in public or name == "main":
                 continue
-            if name.startswith("test") or re.search(rf"\b{re.escape(name)}\b", packaging):
+            if name.startswith("test") or name in packaging:
                 continue
             if any(not first <= line <= last for line in index.get(name, ())):
                 continue
@@ -592,53 +597,136 @@ def exception_name(node):
     return dotted(node) or plain(node)
 
 
-def guard_actions(node):
-    """Return what a guard statement does as [(kind, target)], or None when the node is not a guard.
+def condition_tokens(node):
+    """Return the names and constants an expression mentions: what a guard's condition is about."""
+    found = set()
+    for part in ast.walk(node) if node is not None else ():
+        if isinstance(part, ast.Name):
+            found.add(part.id)
+        elif isinstance(part, ast.Constant):
+            found.add(repr(part.value))
+        elif isinstance(part, ast.Attribute):
+            found.add(part.attr)
+    return frozenset(found)
 
-    The target is the exception raised or caught, or the value returned: a guard whose condition is reworded, widened
-    or moved to a variable still does the same thing, and that is what is compared.
+
+def messages_of(node):
+    """Return the longer string constants in an expression: the text a raised error tells a person."""
+    return frozenset(part.value for part in (ast.walk(node) if node is not None else ())
+                     if isinstance(part, ast.Constant) and isinstance(part.value, str) and len(part.value) >= 12)
+
+
+class Guard:
+    """One guard in a function: what it does (the exception, or what it returns), what it is about, what it says."""
+
+    def __init__(self, node, action, tokens, where, said=frozenset()):
+        """Keep the node's lines, its action, the tokens of its condition, the function holding it and its message."""
+        self.first, self.last = node.lineno, node.end_lineno or node.lineno
+        self.action, self.tokens, self.where, self.said = action, tokens, where, said
+
+
+def guard_of(node, conditions, where):
+    """Return a Guard for a statement that raises, asserts, catches, or is an if that raises or returns; else None.
+
+    A bare raise or assert is about the conditions of the ifs around it; an if-guard is about its own condition.
     """
     if isinstance(node, ast.Raise):
-        return [("raise", exception_name(node.exc))]
+        return Guard(node, ("raise", exception_name(node.exc)), conditions, where, messages_of(node.exc))
     if isinstance(node, ast.Assert):
-        return [("assert", "")]
+        return Guard(node, ("assert", ""), conditions | condition_tokens(node.test), where, messages_of(node.msg))
     if isinstance(node, ast.ExceptHandler):
-        kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
-        return [("except", exception_name(kind)) for kind in kinds]
+        names = frozenset(exception_name(k) for k in (node.type.elts if isinstance(node.type, ast.Tuple)
+                                                       else [node.type])) or frozenset({""})
+        return Guard(node, ("except", ""), names if node.type is not None else frozenset({"<all>"}), where)
     if isinstance(node, ast.If) and not node.orelse and len(node.body) == 1:
         inner = node.body[0]
         if isinstance(inner, ast.Raise):
-            return guard_actions(inner)
+            return Guard(node, ("raise", exception_name(inner.exc)), condition_tokens(node.test), where,
+                         messages_of(inner.exc))
         if isinstance(inner, ast.Return):
-            return [("return", plain(inner.value) if inner.value else "")]
+            value = {"=>" + token for token in condition_tokens(inner.value)}
+            return Guard(node, ("return", ""), condition_tokens(node.test) | value, where)
     return None
 
 
 def guards(tree):
-    """Return ({line: (actions, function, line of the if holding it)}, Counter per (function, action), per action)."""
-    owner = owner_map(tree)
-    by_line, in_function, in_file, holder = {}, collections.Counter(), collections.Counter(), {}
+    """Return {function: [Guard]} for a tree: each guard knows the conditions that enclose it, variables expanded."""
+    owner, assigned, found = owner_map(tree), collections.defaultdict(dict), collections.defaultdict(list)
     for node in ast.walk(tree):
-        actions = guard_actions(node)
-        if actions is None:
-            continue
-        where = owner_of(owner, node.lineno)
-        by_line.setdefault(node.lineno, (actions, where, holder.get(id(node))))
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            assigned[owner_of(owner, node.lineno)][node.targets[0].id] = condition_tokens(node.value)
+    stack, inner = [(tree, frozenset())], set()
+    while stack:
+        node, conditions = stack.pop()
+        where = owner_of(owner, getattr(node, "lineno", 0))
+        expand = assigned.get(where, {})
+        guard = guard_of(node, conditions, where) if id(node) not in inner else None
+        if guard is not None:
+            guard.tokens = frozenset(guard.tokens | {t for name in guard.tokens for t in expand.get(name, ())})
+            found[where].append(guard)
+            if isinstance(node, ast.If):
+                inner.add(id(node.body[0]))
+        enclosing = conditions
         if isinstance(node, ast.If):
-            holder[id(node.body[0])] = node.lineno
-        if id(node) not in holder:
-            for action in actions:
-                in_function[(where, action)] += 1
-                in_file[action] += 1
-    return by_line, in_function, in_file
+            enclosing = conditions | condition_tokens(node.test)
+        for child in ast.iter_child_nodes(node):
+            stack.append((child, enclosing))
+    return found
+
+
+def like(old, new, wider):
+    """Say whether a guard still does what an old one did: the same action about the same things.
+
+    `wider` allows what a rewording does to a condition: more names (widened, or moved to a variable), or most of
+    them kept. A guard is about the same things when the new tokens hold all the old ones, or at least half of both.
+    """
+    if old.action != new.action:
+        return False
+    if old.tokens == new.tokens:
+        return True
+    if not wider:
+        return False
+    both = len(old.tokens & new.tokens)
+    return new.tokens >= old.tokens or (both > 0 and 2 * both >= len(old.tokens | new.tokens))
+
+
+def unmatched(old, new, removed, fresh):
+    """Return the guards of `old` that are gone from `new`, where the removed lines touch the guard.
+
+    Guards are matched one to one: first the same action about the same things, then the same action with a reworded
+    or widened condition. A guard that moved into a function this change added counts as still there (also when it
+    says the same thing); one that was added to another existing function does not.
+    """
+    left = list(new.get(old[0].where, ())) if old else []
+    spare = [guard for place in fresh for guard in new.get(place, ())]
+    pending = []
+    for guard in old:
+        for pool in (left, spare):
+            same = next((h for h in pool if like(guard, h, False)), None)
+            if same is not None:
+                pool.remove(same)
+                break
+        else:
+            pending.append(guard)
+    result = []
+    for guard in pending:
+        found = next((h for h in left if like(guard, h, True)), None)
+        if found is not None:
+            if guard.action[0] != "except":  # one merged handler can stand for several
+                left.remove(found)
+            continue
+        found = next((h for h in spare if like(guard, h, True) or (guard.said and guard.said & h.said
+                                                                 and guard.action == h.action)), None)
+        if found is not None:
+            spare.remove(found)
+            continue
+        if any(guard.first <= line <= guard.last for line in removed):
+            result.append(guard)
+    return result
 
 
 def removed_guards(run):
-    """Detector 4: a deleted raise, assert, except or if-raise/return line with no equivalent left in its function.
-
-    Equivalent means the same exception raised or caught, or the same value returned, as many times in the same
-    function (and in the file): a reworded, widened or merged condition, or a guard moved, is not listed.
-    """
+    """Detector 4: a deleted raise, assert, except or if-raise/return with no equivalent left in its function."""
     inside_removed = 0
     for path, change in run.sources(False):
         if change.created or not change.removed:
@@ -646,32 +734,25 @@ def removed_guards(run):
         base, head = run.parsed("base", path), run.parsed("head", path)
         if base is None or head is None:
             continue
-        old_lines, old_function, old_file = guards(base)
-        _, new_function, new_file = guards(head)
-        still_there = set(functions(head))
-        listed = collections.Counter()
-        gone = {number for number, _ in change.removed}
-        for number, _ in change.removed:
-            found = old_lines.get(number)
-            if found is None or found[2] in gone:
-                continue  # a comment, a string, not a guard, or the body of an if-guard that is listed whole
-            actions, owner, _ = found
-            if owner and owner not in still_there:
-                inside_removed += 1
+        old, new = guards(base), guards(head)
+        before, now = set(functions(base)), set(functions(head))
+        fresh, removed = sorted(now - before), [number for number, _ in change.removed]
+        for place, group in old.items():
+            if place and place not in now:
+                inside_removed += sum(1 for g in group if any(g.first <= n <= g.last for n in removed))
                 continue
-            for action in actions:
-                lost_here = old_function[(owner, action)] - new_function[(owner, action)]
-                lost_file = old_file[action] - new_file[action]
-                if lost_here > 0 and lost_file > 0 and listed[(owner, action)] < lost_here:
-                    listed[(owner, action)] += 1
-                    target = f" {action[1]}" if action[1] and action[0] != "return" else ""
-                    run.add(path, number, "removed-guard",
-                            f"a `{action[0]}{target}` guard was deleted at line {number} of the base file; no "
-                            f"equivalent is left in {'`' + owner + '`' if owner else 'the module'} or elsewhere in "
-                            "this file")
-                    break
+            if run.budget.over():
+                run.note("time limit: removed-guard did not read the rest of the guards")
+                return
+            for guard in unmatched(group, new, removed, fresh):
+                kind, target = guard.action
+                target = f" {target}" if target and kind != "return" else ""
+                run.add(path, guard.first, "removed-guard",
+                        f"a `{kind}{target}` guard was deleted at line {guard.first} of the base file; no equivalent "
+                        f"is left in {'`' + place + '`' if place else 'the module'} (or in a function this change "
+                        "added)")
     if inside_removed:
-        run.note(f"removed-guard: {inside_removed} guard line(s) deleted together with the function that held them "
+        run.note(f"removed-guard: {inside_removed} guard(s) deleted together with the function that held them "
                  "are not listed")
 
 
@@ -717,17 +798,23 @@ class Bodies:
 
     def __init__(self, run):
         """Index the changed functions by name; nothing is dumped yet."""
-        self.found, self.done = collections.defaultdict(list), {}
+        self.run, self.found, self.done, self.helper = run, collections.defaultdict(list), {}, {}
         for path, change in run.sources(False):
             head = run.parsed("head", path)
             for function in functions(head).values() if head is not None else ():
                 if change.touches(*span(function)):
                     self.found[function.name].append(function)
 
+    def normal(self, function):
+        """Return a function's normalised body, computed once."""
+        if id(function) not in self.helper:
+            self.helper[id(function)] = normal_body(function)
+        return self.helper[id(function)]
+
     def get(self, name, default=()):
         """Return the set of normalised bodies of the changed functions with this name."""
         if name not in self.done:
-            self.done[name] = frozenset(normal_body(f) for f in self.found.get(name, ()) if copyable(f))
+            self.done[name] = frozenset(self.normal(f) for f in self.found.get(name, ()) if copyable(f))
         return self.done[name] or default
 
 
@@ -740,6 +827,8 @@ def recomputes(function, helpers, bodies):
     for block in statement_lists(function):
         recent = {}
         for statement in block:
+            if bodies.run.budget.over():
+                return
             yield from recomputed_in(statement, recent, helpers, bodies)
             single = isinstance(statement, ast.Assign) and len(statement.targets) == 1 \
                 and isinstance(statement.targets[0], ast.Name) and isinstance(statement.value, ast.Call)
@@ -763,7 +852,7 @@ def recomputed_in(statement, recent, helpers, bodies):
             continue
         for helper, other in ((left, right), (right, left)):
             copied = helpers.get(dotted(helper))
-            if copied is not None and copyable(copied) and normal_body(copied) in bodies.get(dotted(other)) \
+            if copied is not None and copyable(copied) and bodies.normal(copied) in bodies.get(dotted(other)) \
                     and [ast.dump(a) for a in helper.args] == [ast.dump(a) for a in other.args]:
                 yield node.lineno, (f"compares `{ast.unparse(other)}` with `{ast.unparse(helper)}`, whose body in "
                                     f"this test file copies `{dotted(other)}`")

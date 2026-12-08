@@ -251,6 +251,15 @@ class RemovedGuard(Evidence):
             self.assertEqual(self.listed({"lib.py": before}, {"lib.py": after}, "removed-guard", f"f{number}"), [],
                              name)
 
+    def test_a_removed_guard_is_listed_when_another_function_gains_one_or_the_condition_changes(self):
+        """Review round 2: net counts hid real removals; a guard is matched inside its own function."""
+        before = ("def f(x):\n    if x is None:\n        raise ValueError('a')\n    return x\n\n\ndef g(x):\n"
+                  "    return x\n\n\ndef h(x):\n    if x < 0:\n        raise ValueError('neg')\n    return x\n")
+        after = ("def f(x):\n    return x\n\n\ndef g(x):\n    if x is None:\n        raise ValueError('a')\n"
+                 "    return x\n\n\ndef h(x):\n    if x > 100:\n        raise ValueError('neg')\n    return x\n")
+        found = self.assert_hits({"lib.py": before}, {"lib.py": after}, "removed-guard", 2)
+        self.assertEqual([item[1] for item in found], [2, 12])
+
     def test_one_of_two_guards_with_the_same_exception_deleted_is_listed(self):
         before = "def f(x, y):\n    if x:\n        raise ValueError('x')\n    if y:\n        raise ValueError('y')\n"
         after = "def f(x, y):\n    if x:\n        raise ValueError('x')\n"
@@ -517,16 +526,16 @@ class Bounds(Evidence):
             write(self.repo, f"pkg/m{number}.py", self.functions_text(per_file, number * per_file))
         return base, self.commit("many")
 
-    def test_a_file_over_one_mebibyte_is_named_not_read(self):
+    def test_a_file_over_the_parse_cap_is_named_not_read(self):
         write(self.repo, "big.py", "x = 1\n")
         base = self.commit("small")
         write(self.repo, "big.py", "# " + "x" * diff_evidence.MAX_FILE_BYTES + "\n\n\ndef spare():\n    return 1\n")
         head = self.commit("big")
         items, notes = diff_evidence.analyse(self.repo, base, head)
         self.assertEqual(items, [])
-        self.assertIn("big.py: over 1 MiB", notes)
+        self.assertIn("big.py: over 256 KiB, not parsed", notes)
 
-    def test_a_file_just_under_one_mebibyte_is_read(self):
+    def test_a_file_just_under_the_parse_cap_is_read(self):
         write(self.repo, "big.py", "x = 1\n")
         base = self.commit("small")
         tail = "\n\ndef spare():\n    return 1\n"
@@ -577,7 +586,7 @@ class Bounds(Evidence):
     def test_the_parsed_trees_kept_stay_under_the_source_cap(self):
         names = {}
         for number in range(12):
-            names[f"m{number}.py"] = "x = 1\n" + "#" + "y" * 600_000 + "\n"
+            names[f"m{number}.py"] = "x = 1\n" + "#" + "y" * 200_000 + "\n"
         for name, text in names.items():
             write(self.repo, name, text)
         head = self.commit("many")
@@ -586,6 +595,68 @@ class Bounds(Evidence):
             self.assertIsNotNone(run.parsed("head", name))
         self.assertLessEqual(run.cached_bytes, diff_evidence.MAX_CACHED_BYTES)
         self.assertLess(len(run.cache), len(names))
+
+    def test_added_names_cost_the_same_per_name_with_a_large_packaging_file(self):
+        """The packaging file is read into a set of words once; 4x the added names is under 8x the CPU time."""
+        def cpu(count):
+            """Return the least CPU seconds of three runs with `count` added names, and the items listed."""
+            self.git("commit", "-q", "--allow-empty", "-m", f"empty {count}")
+            write(self.repo, "pyproject.toml", "# " + "word " * 90_000 + "\n")
+            write(self.repo, "m.py", "x = 1\n")
+            first = self.commit("before")
+            write(self.repo, "m.py", "x = 1\n" + "".join(f"\ndef spare_{count}_{n}():\n    return {n}\n"
+                                                         for n in range(count)))
+            last = self.commit("after")
+            best = 1e9
+            for _ in range(3):
+                start = time.process_time()
+                items, _ = diff_evidence.analyse(self.repo, first, last)
+                best = min(best, time.process_time() - start)
+            return best, items
+
+        small, _ = cpu(300)
+        large, items = cpu(1200)
+        self.assertEqual(len(items), 1200)
+        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+
+    def test_a_helper_copy_is_dumped_once_however_many_assertions_use_it(self):
+        """299-line helper and many assertions: 4x the assertions is under 8x the CPU time."""
+        body = "".join(f"    x{n} = {n}\n" for n in range(290))
+
+        def cpu(count):
+            """Return the least CPU seconds of three runs with `count` assertions, and the items listed."""
+            write(self.repo, "p.py", "def ref(a):\n    return a\n")
+            write(self.repo, "test_p.py", "def test_a():\n    pass\n")
+            first = self.commit(f"before {count}")
+            write(self.repo, "p.py", "def ref(a):\n" + body + "    return a\n")
+            write(self.repo, "test_p.py", "def helper(a):\n" + body + "    return a\n\n\ndef test_a():\n"
+                  + "    assert ref(1) == helper(1)\n" * count)
+            last = self.commit(f"after {count}")
+            best = 1e9
+            for _ in range(3):
+                start = time.process_time()
+                items, _ = diff_evidence.analyse(self.repo, first, last)
+                best = min(best, time.process_time() - start)
+            return best, items
+
+        small, _ = cpu(250)
+        large, items = cpu(1000)
+        self.assertEqual(len(items), 1000)
+        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+
+    def test_the_time_box_is_checked_per_file_so_many_changed_files_stop_early(self):
+        base = self.git("rev-parse", "HEAD")
+        for number in range(300):
+            write(self.repo, f"d/m{number}.py", "x = 1\n")
+        first = self.commit("many")
+        for number in range(300):
+            write(self.repo, f"d/m{number}.py", "x = 1\n\n\ndef spare():\n    return 1\n")
+        last = self.commit("more")
+        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.05):
+            items, notes = diff_evidence.analyse(self.repo, first, last)
+        self.assertLess(len(items), 300)
+        self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
+        self.assertEqual(base, self.git("rev-parse", "HEAD~2"))
 
     def measure(self, files):
         """Return the least CPU seconds of three analyses of a diff of `files` modules, 84 functions each."""
