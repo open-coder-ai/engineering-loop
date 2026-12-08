@@ -43,7 +43,7 @@ class VerifyCheckoutReach(RepoCase):
         self.checkout = next(line[len("checkout: "):] for line in out.splitlines() if line.startswith("checkout: "))
 
     def test_a_push_to_origin_lands_nowhere_and_no_token_is_seen(self):
-        seen = os.path.join(self.home, "seen.json")
+        seen = os.path.join(self.checkout, "seen.json")  # the box allows writes in the checkout, not beside it
         code, _, err = run_script("run_in_checkout.py", self.checkout, sys.executable, "-c", PUSH, seen,
                                   env={**self.env, "GH_TOKEN": "leak", "SSH_AUTH_SOCK": "/agent", "OLDPWD": self.repo})
         self.assertEqual(code, 0, err)

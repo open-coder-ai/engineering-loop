@@ -106,14 +106,18 @@ def declared_matcher(entries, repo):
         """Say whether a plain entry names the path, spelled exactly."""
         return (path == text) if anchored else (path.rsplit("/", 1)[-1] == text)
 
+    globs = [pattern for _, pattern, _ in found if pattern is not None]
+    exact = {text for text, pattern, anchored in found if pattern is None and anchored}
+    bare = {text for text, pattern, anchored in found if pattern is None and not anchored}
+    folded_exact, folded_bare = {text.casefold() for text in exact}, {text.casefold() for text in bare}
+
     def declares(path):
-        """Say whether any declared entry names this path."""
-        for text, pattern, anchored in found:
-            if pattern is not None:
-                if pattern.fullmatch(path):
-                    return True
-            elif same_name(path, text, anchored):
-                return True
+        """Say whether any declared entry names this path; a set lookup, so a long list costs no more per path."""
+        name = path.rsplit("/", 1)[-1]
+        if path in exact or name in bare or any(pattern.fullmatch(path) for pattern in globs):
+            return True
+        if path.casefold() not in folded_exact and name.casefold() not in folded_bare:
+            return False
         for text, pattern, anchored in found:
             if pattern is None and same_name(path.casefold(), text.casefold(), anchored):
                 folder = path.rsplit("/", 1)[0] + "/" if "/" in path and not anchored else ""
