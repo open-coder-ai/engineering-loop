@@ -90,7 +90,7 @@ class Helper(RepoCase):
                                     env=self.env)
         self.assertEqual(code, 0, out + err)
         self.checkout = next(line[len("checkout: "):] for line in out.splitlines() if line.startswith("checkout: "))
-        self.seen = os.path.join(self.home, "seen.json")
+        self.seen = os.path.join(self.checkout, "seen.json")  # the box allows writes in the checkout, not beside it
 
     def run_it(self, folder, *words, **env):
         """Run the helper; return (exit code, error text)."""
@@ -245,7 +245,6 @@ class Boxed(Helper):
         for folder in (self.fake, self.tmp, self.outside):
             os.mkdir(folder)
         shutil.copy(os.path.join(FIXTURES, "probe.py"), self.checkout)
-        self.seen = os.path.join(self.checkout, "seen.json")  # the box allows writes in the checkout, not beside it
         self.env["HOME"], self.env["TMPDIR"] = self.fake, self.tmp
         self.env[run_in_checkout.ALLOWED] = json.dumps([f"{sys.executable} -c", f"{sys.executable} probe.py"])
         with open(os.path.join(self.fake, "secret.txt"), "w", encoding="utf-8") as handle:
@@ -315,6 +314,14 @@ class Boxed(Helper):
             self.assertEqual(inside[0], 2, name)
             self.assertEqual(inside[1], outside[1], name)
             self.assertNotIn("verify box", inside[1])
+
+    def test_a_pipe_closed_early_gives_the_same_exit_code_in_the_box(self):
+        """Review of #235: the launcher's SIGPIPE setting reached the command (boxed 1, unboxed 141)."""
+        script = "set -o pipefail; yes | head -1 >/dev/null"
+        self.env[run_in_checkout.ALLOWED] = json.dumps(["bash -c"])
+        outside, inside = self.unboxed("bash", "-c", script), self.run_it(self.checkout, "bash", "-c", script)
+        self.assertEqual((outside[0], inside[0]), (141, 141), inside[1])
+        self.assertNotIn("Broken pipe", inside[1])
 
     def test_the_deadline_ends_a_boxed_command_and_its_group(self):
         """W1-02 through the launcher: the group is the command's, so the end reaches it."""

@@ -3307,6 +3307,7 @@
   "test_run_in_checkout.Boxed.test_the_three_probes_are_stopped_through_the_helper": 0.5,
   "test_run_in_checkout.Boxed.test_the_whole_group_is_ended_not_only_the_command": 1.4,
   "test_run_in_checkout.Boxed.test_where_the_box_is_not_available_the_output_differs_only_by_the_one_line": 0.3,
+  "test_run_in_checkout.Boxed.test_a_pipe_closed_early_gives_the_same_exit_code_in_the_box": 0.4,
   "test_run_in_checkout.Helper.test_a_child_that_outlives_the_command_does_not_hold_the_callers_pipe": 0.3,
   "test_run_in_checkout.Helper.test_a_command_inside_the_deadline_keeps_its_exit_code": 0.2,
   "test_run_in_checkout.Helper.test_a_command_that_never_returns_is_ended_at_the_deadline_with_cannot_check": 1.2,
