@@ -408,7 +408,7 @@ def anchor_of(specs):
 # user.name and user.email). Everything else in a specs repo's config is refused, by name, with the steps to restore.
 ALLOWED_KEYS = re.compile(
     r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks"
-    r"|autocrlf|eol|safecrlf|longpaths)"
+    r"|autocrlf|eol|safecrlf|longpaths|sparsecheckout|sparsecheckoutcone)"  # the two flags `git sparse-checkout` writes
     r"|remote\..+\.(?:url|fetch|pushurl|tagopt|prune|promisor|partialclonefilter)"
     r"|branch\..+\.(?:remote|merge|pushremote|rebase|description)"
     r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
@@ -991,6 +991,22 @@ IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
 LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
 PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)$")
 SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow")
+SHARED = re.compile(r"^sharedindex\.(?:[0-9a-f]{40}|[0-9a-f]{64})$")  # the base a split index names, in the git folder
+SHARED_LIMIT = 16  # the shared indexes the snapshot carries (git keeps a few until they expire); more is refused
+
+
+def in_git_folder(rel):
+    """Return whether a file of the snapshot belongs to the worktree's own git folder (HEAD, the index and the shared
+    indexes of a split index), not to the common one."""
+    return rel in ("HEAD", "index") or bool(SHARED.match(rel))
+
+
+def shared_names(folder, shown):
+    """Return the names of the shared indexes in an open git folder, refusing (NotSet) more than SHARED_LIMIT."""
+    names = sorted(name for name in os.listdir(folder) if SHARED.match(name))
+    if len(names) > SHARED_LIMIT:
+        raise NotSet(f"{shown} holds {len(names)} shared indexes (the loop carries {SHARED_LIMIT}); no git runs on it.")
+    return names
 
 
 REF_FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
@@ -1393,6 +1409,12 @@ class Snapshot:
                     self.create(root, name, data)
                     kept = os.lstat(os.path.join(self.base(name), name))
                     os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
+            for name in shared_names(real, self.real):  # a split index's base (a link, pipe or big file: refused)
+                data = read_below(real, name, os.path.join(self.real, name))
+                self.originals[name] = data
+                self.create(root, name, data)
+                kept = os.lstat(os.path.join(self.real, name))
+                os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
             refs = open_below(common, "refs")
             try:
                 for rel, data in walk_below(refs, os.path.join(self.common, "refs"), "refs/", not self.strict):
@@ -1447,7 +1469,7 @@ class Snapshot:
     def base(self, rel):
         """Return the real folder a file of the private folder belongs to: HEAD and the index to the git folder, the
         rest (config, refs, objects) to the common folder (the same unless a `commondir` names another)."""
-        return self.real if rel in ("HEAD", "index") else self.common
+        return self.real if in_git_folder(rel) else self.common
 
     def mkdirs(self, root, rel):
         """Make the folders of a relative path below the private folder's descriptor, one component at a time."""
@@ -1499,6 +1521,8 @@ class Snapshot:
         root = os.open(self.folder, OPEN_DIR)
         now = {}
         try:
+            for name in shared_names(root, self.folder):  # first: a written index never names a shared index not there
+                now[name] = read_below(root, name, os.path.join(self.folder, name))
             for name in SNAP_FILES:
                 now[name] = read_below(root, name, os.path.join(self.folder, name))
             refs = open_below(root, "refs")
@@ -1783,9 +1807,10 @@ class Snapshot:
             found.append(("config", merged, common))
         now = self.private_now()
         for rel, data in now.items():
-            found.append((rel, data, real if rel in ("HEAD", "index") else common))
+            found.append((rel, data, real if in_git_folder(rel) else common))
         for rel in set(self.originals) - set(now) - {"config"}:
-            found.append((rel, None, real if rel in ("HEAD", "index") else common))
+            if not SHARED.match(rel):  # a shared index git dropped is left: the real index may still name it
+                found.append((rel, None, real if in_git_folder(rel) else common))
         return found
 
     def release(self):

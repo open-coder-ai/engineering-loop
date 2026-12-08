@@ -5635,6 +5635,20 @@
   "test_verify_checkouts_p5c.SwappedCheckout.test_status_of_a_swapped_checkout_made_in_the_temp_dir_runs_nothing": 0.345,
   "test_verify_checkouts_p5c.SwappedCheckout.test_status_of_a_swapped_checkout_made_with_into_runs_nothing": 0.351,
   "test_verify_checkouts_p5c.SwappedCheckout.test_status_of_a_swapped_checkout_under_the_specs_repo_runs_nothing": 0.324,
-  "test_verify_checkouts_p5c.SwappedCheckout.test_the_checkouts_own_git_has_no_hook_and_a_cleaned_environment_wherever_it_was_made": 0.542
+  "test_verify_checkouts_p5c.SwappedCheckout.test_the_checkouts_own_git_has_no_hook_and_a_cleaned_environment_wherever_it_was_made": 0.542,
+  "test_loop_paths.SharedIndexAndSparse.test_a_shared_index_git_makes_in_the_snapshot_reaches_the_real_git_folder": 0.095,
+  "test_loop_paths.SharedIndexAndSparse.test_a_shared_index_that_is_a_folder_is_refused": 0.091,
+  "test_loop_paths.SharedIndexAndSparse.test_a_shared_index_that_is_a_link_is_refused": 0.079,
+  "test_loop_paths.SharedIndexAndSparse.test_a_shared_index_that_is_a_pipe_is_refused_and_nothing_waits_on_it": 0.09,
+  "test_loop_paths.SharedIndexAndSparse.test_a_shared_index_the_command_dropped_is_left_in_the_real_folder": 0.074,
+  "test_loop_paths.SharedIndexAndSparse.test_a_sparse_checkout_setting_in_config_is_let_through_and_a_sparse_checkout_runs": 0.09,
+  "test_loop_paths.SharedIndexAndSparse.test_a_sparse_checkout_setting_in_config_worktree_is_let_through": 0.092,
+  "test_loop_paths.SharedIndexAndSparse.test_a_sparse_flag_beside_a_program_setting_in_config_worktree_is_still_refused": 0.064,
+  "test_loop_paths.SharedIndexAndSparse.test_a_split_index_is_read_and_written_back_through_the_snapshot": 0.096,
+  "test_loop_paths.SharedIndexAndSparse.test_an_oversize_shared_index_is_refused": 0.08,
+  "test_loop_paths.SharedIndexAndSparse.test_more_shared_indexes_than_the_limit_are_refused": 0.067,
+  "test_loop_paths.SharedIndexAndSparse.test_nothing_but_the_two_sparse_flags_gets_through_of_config_worktree": 0.413,
+  "test_loop_paths.SharedIndexAndSparse.test_only_a_name_git_gives_a_shared_index_is_copied": 0.071,
+  "test_loop_paths.SharedIndexAndSparse.test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list": 0.056
  }
 }
