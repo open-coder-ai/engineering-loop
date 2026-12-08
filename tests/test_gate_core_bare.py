@@ -129,12 +129,18 @@ IFS_FORMS = ('IFS=:; T="core.bare:true"; git config --file {F} $T', 'IFS=,; T="c
 SUBCOMMAND = ('X="config --file {F} core.bare true"; git $X', 'X="config --file {F} core.bare true"; git ${X}',
               'X=config; git $X --file {F} core.bare true', 'X="--no-pager config"; git $X --file {F} core.bare true',
               'IFS=:; X="config:--file:{F}:core.bare:true"; git $X', 'IFS=:; X=config; git $X --file {F} core.bare true')
-# The subcommand is unknown (no assignment in the line) and the words after it name core.bare: refused from every folder.
-# Without them the gate refuses an unknown subcommand only where the loop has a say, as before (SUBCOMMAND_BARE_FREE).
+# The subcommand is unknown (no assignment in the line) and the words after it, judged as config's, refuse: every folder.
+# Without such words the gate refuses an unknown subcommand only where the loop has a say, as before (SUBCOMMAND_BARE_FREE).
 SUBCOMMAND_UNKNOWN = ('git $(echo config) --file {F} core.bare true', 'git c$X --file {F} core.bare true',
                       'git "$X" --file {F} core.bare true', 'git `echo config` --file {F} core.bare true',
-                      'git {config,x} --file {F} core.bare true')
-SUBCOMMAND_BARE_FREE = ("git $X", "git ${X} status", "git $(echo status)", "git {commit,status} -m x")
+                      'git {config,x} --file {F} core.bare true',
+                      # Round 8, second decision: no "core" is written in the line; the rest is judged as config's.
+                      'git $(printf config) --file {F} c$(echo o)re.bare true', 'git ${X} --file {F} core.${K} true',
+                      'git c$(echo onfig) --file {F} core.bare true', 'git $(echo config) $(echo --file) {F} core.bare true',
+                      'IFS=:; git $X --file {F} $T', 'git $(printf config) --file {F} $K true',
+                      'git ${S} --file {F} $(printf core).bare true', 'git $(echo config) -f {F} $\'\\x63ore.bare\' true')
+SUBCOMMAND_BARE_FREE = ("git $X", "git ${X} status", "git $(echo status)", "git {commit,status} -m x", "git $X log --oneline",
+                        "git $(echo log) -n 3 HEAD", 'git ${X} -c user.name="A B" status')
 IFS_FREE = ('IFS=:; git config user.name "$N"', 'IFS=:; git status $X', 'IFS=:; git config --get user.name',
             'IFS=:; git config --list $X', 'IFS=:; git config --get-regexp "core.*" $X', 'git status', 'git st$X --short',
             'X=status; git $X', 'X="log --oneline"; git $X', 'git --no-pager log')

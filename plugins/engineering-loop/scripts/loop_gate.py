@@ -2306,7 +2306,7 @@ def plain_config_read(args, text=None):
         and (text is None or all(standalone(token, text) for token in args)))
 
 
-def config_unread_word(args, expanded=frozenset()):
+def config_unread_word(args, expanded=frozenset(), hypothetical=False):
     """Return the first word of a git config command that is built at run time and can mean what the gate guards, else
     ''. An option word (--fil$(echo e), $A) is one whatever it holds, and so is the value of an option when it holds an
     unquoted expansion (bash splits it). A key or a section word is one when, as a pattern, it can name core.bare (or
@@ -2322,7 +2322,7 @@ def config_unread_word(args, expanded=frozenset()):
             break
         if token.startswith("-") and UNREAD_WORD.search(token.partition("=")[0]):
             return token
-    odd = next(iter(parsed.unreadable), "")
+    odd = "" if hypothetical else next(iter(parsed.unreadable), "")  # judged as config's words, not as config's
     if parsed.action in ("rename-section", "remove-section"):
         keys, whole = (parsed.names[:2] if parsed.action == "rename-section" else parsed.names[:1]), "core"
     else:
@@ -2357,6 +2357,53 @@ def bare_write(args, expanded=frozenset()):
     else:
         keys, whole = names[:1], "core.bare"
     return any(could_name(name, whole, expanded) for name in keys), filed
+
+
+def shell_words(source, at):
+    """Return the words of the simple command that starts at `at` in a command text, up to its ; | & or newline: a
+    $(...) or a backtick span is one `$`, quotes are dropped, a ${...} stays. The words the gate's own reading drops
+    after a substitution are all here."""
+    words, word, started, quote = [], [], False, ""
+    while at < len(source):
+        char = source[at]
+        if quote == "'":
+            quote, word = ("", word) if char == "'" else (quote, [*word, char])
+        elif char == "\\" and at + 1 < len(source):
+            word, started, at = [*word, source[at + 1]], True, at + 1
+        elif char == "$" and source[at + 1:at + 2] == "(" or char == "`":
+            depth, close = 0, ")" if char == "$" else "`"
+            for end in range(at + (2 if char == "$" else 1), len(source)):
+                depth += (source[end] == "(") - (source[end] == ")" and depth > 0)
+                if source[end] == close and (close == "`" or depth == 0 and source[end] == ")"):
+                    break
+            word, started, at = [*word, "$"], True, end
+        elif char == '"':
+            quote, started = ("" if quote == '"' else '"'), True
+        elif char == "'" and quote != '"':
+            quote, started = "'", True
+        elif quote != '"' and char in ";|&\n":
+            break
+        elif quote != '"' and char.isspace():
+            if started:
+                words.append("".join(word))
+            word, started = [], False
+        else:
+            word, started = [*word, char], True
+        at += 1
+    return [*words, "".join(word)] if started else words
+
+
+def words_after_a_built_subcommand(source):
+    """Return, for each `git` of a command text whose subcommand word is built at run time (a substitution, a variable,
+    a brace), the words that follow that word: the gate reads them as if the subcommand were config."""
+    found = []
+    for match in re.finditer(r"(?<![\w./$-])git(?=\s)", source):
+        words, at = shell_words(source, match.end()), 0
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
+        if at < len(words) and UNREAD_WORD.search(words[at]):
+            found.append(words[at + 1:])
+    return found
 
 
 def bare_option(options):
@@ -3583,10 +3630,13 @@ class Judge:
         if expanded and IFS_WORD.search(self.source or text) and not standalone(word, text):
             return [SUBCOMMAND_REFUSAL.format(word=word)]  # an expansion in the subcommand place, with IFS changed
         if EXPANSION.search(word) or BRACES.search(word):
-            if could_name(word, "config", expanded) and any(  # git $(echo config) --file F core.bare true: the words
-                    part.strip("\"'").lower() in ("core.bare", "core")  # after a substitution are not all kept, so the
-                    for part in re.findall(r"[^\s;|&()]+", self.source or text)):  # line is read for the key
-                return [SUBCOMMAND_REFUSAL.format(word=word)]
+            for rest_words in words_after_a_built_subcommand(self.source or text) if could_name(
+                    word, "config", expanded) else ():  # a subcommand that may be config: judge the words as config's
+                found_bare, filed_bare = bare_write(rest_words, expanded)
+                if config_unread_word(rest_words, expanded, hypothetical=True) or found_bare and (
+                        filed_bare or judges_config(target if resolved else folder)) or (
+                        expanded and IFS_WORD.search(self.source or text) and not plain_config_read(rest_words)):
+                    return [SUBCOMMAND_REFUSAL.format(word=word)]
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         sent = word if word in ("send-pack", "http-push") else None
         word = "push" if sent else word
