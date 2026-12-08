@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_md
@@ -134,11 +134,35 @@ class Hostile(unittest.TestCase):
 
     def test_a_git_that_names_only_the_missing_object_still_gets_the_reason(self):
         # git on the CI image prints only this for ls-tree of the missing commit, without the lazy fetch warning
-        code, err = stopped(self, loop_md.git_failed, self.work, "git ls-tree X", "fatal: not a tree object")
+        code, err = stopped(self, loop_md.git_failed, "git ls-tree X", "fatal: not a tree object")
         self.assertEqual(code, 2)
         self.assertIn(FETCH_LINE, err)
         self.assertIn("fatal: not a tree object", err)
         self.assertEqual(len(err.strip().splitlines()), 1)
+
+    @unittest.skipIf(os.name == "nt", "the stand-in git is a POSIX shell script")
+    def test_a_git_that_ignores_no_lazy_fetch_still_runs_no_command(self):
+        # upstream git honours GIT_NO_LAZY_FETCH from 2.45.0; this stand-in drops it, as an older git ignores it
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        real = shutil.which("git")
+        stand_in = os.path.join(folder.name, "git")
+        with open(stand_in, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{real}' \"$@\"\n")
+        os.chmod(stand_in, 0o755)
+        env = {**plain_env(), "PATH": folder.name + os.pathsep + os.environ.get("PATH", "")}
+        reads_made = [(loop_md.git, (self.work, "diff", "--name-only", "--no-renames", "-z", self.missing, "HEAD")),
+                      (loop_md.git, (self.work, "diff-tree", "-r", "--name-only", "-z", self.missing)),
+                      (loop_md.tracked_at, (self.work, self.missing))]
+        for call, args in reads_made:
+            with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    call(*args)
+        self.assertFalse(os.path.exists(self.marker), "a read through loop_md ran the command")
+        unprotected = subprocess.run([stand_in, "-C", self.work, "diff", "--name-only", self.missing, "HEAD"],
+                                     capture_output=True, check=False, env={**env, "GIT_NO_LAZY_FETCH": "1"})
+        self.assertEqual(unprotected.returncode, 0)
+        self.assertTrue(os.path.exists(self.marker), "the stand-in must ignore GIT_NO_LAZY_FETCH")
 
     def test_an_ordinary_read_of_objects_the_clone_has_still_works(self):
         with mock.patch.dict(os.environ, plain_env(), clear=True):
@@ -204,13 +228,17 @@ class Clones(unittest.TestCase):
                 code, err = stopped(self, call, *args)
                 self.assertEqual(code, 2)
                 self.assertIn(FETCH_LINE, err)
-                self.assertIn("git fetch --refetch --no-filter origin", err)
+                self.assertIn("git fetch --refetch --no-filter <remote>", err)
                 self.assertEqual(len(err.strip().splitlines()), 1)
 
-    def test_a_clone_made_with_a_filter_is_a_partial_clone_and_the_others_are_not(self):
-        # git clone --filter marks remote.origin.promisor; it does not set extensions.partialClone
-        found = {kind: loop_md.partial_clone(repo) for kind, repo in self.clones.items()}
-        self.assertEqual(found, {"normal": False, "shallow": False, "blobless": True, "treeless": True})
+    def test_an_unrelated_failure_in_a_partial_clone_keeps_git_s_cause_and_no_fetch_line(self):
+        for kind in ("blobless", "treeless"):
+            with self.subTest(kind=kind):
+                code, err = stopped(self, loop_md.git, self.clones[kind], "diff", "--name-only", "-z", "nosuch", "HEAD")
+                self.assertEqual(code, 2)
+                self.assertNotIn(FETCH_LINE, err)
+                self.assertIn("unknown revision", err)
+                self.assertEqual(len(err.strip().splitlines()), 1)
 
     def test_a_treeless_clone_still_reads_head(self):
         with mock.patch.dict(os.environ, plain_env(), clear=True):
@@ -241,6 +269,163 @@ class Callers(unittest.TestCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn("git ls-tree HEAD", err)
         self.assertFalse(os.path.exists(manifest))
+
+
+class Fsmonitor(unittest.TestCase):
+    """The command a repo's core.fsmonitor names never runs on a read through loop_md."""
+
+    def test_no_read_runs_the_fsmonitor_command(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = os.path.realpath(folder.name)
+        repo = upstream(root)
+        marker = os.path.join(root, "FSMONITOR")
+        hook = os.path.join(root, "hook.sh")
+        with open(hook, "w", encoding="utf-8") as handle:
+            handle.write(f"#!/bin/sh\ntouch '{marker}'\n")
+        os.chmod(hook, 0o755)
+        run(repo, "config", "core.fsmonitor", hook.replace("\\", "/"))
+        with open(os.path.join(repo, "a", "f0.txt"), "a", encoding="utf-8") as handle:
+            handle.write("edit\n")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            loop_md.git(repo, "ls-files", "-z")
+            loop_md.untracked(repo)
+            loop_md.git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+            loop_md.git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "HEAD")
+            loop_md.tracked_at(repo)
+        self.assertFalse(os.path.exists(marker))
+        subprocess.run(["git", "-C", repo, "diff", "--name-only", "HEAD"], capture_output=True, check=False,
+                       env=plain_env())
+        self.assertTrue(os.path.exists(marker), "the fixture must show a plain read runs the fsmonitor command")
+
+
+def broken(repo, state):
+    """Put a repo with commits into a state where git cannot say what HEAD tracks; return the folder to read."""
+    config = os.path.join(repo, ".git", "config")
+    if state == "bogus extension":
+        run(repo, "config", "core.repositoryformatversion", "1")
+        run(repo, "config", "extensions.bogus", "true")
+    elif state == "broken config line":
+        with open(config, "a", encoding="utf-8") as handle:
+            handle.write("[core\n\tbroken = \n")
+    elif state == "garbage HEAD":
+        with open(os.path.join(repo, ".git", "HEAD"), "w", encoding="utf-8") as handle:
+            handle.write("garbage\n")
+    elif state == "orphan branch":
+        run(repo, "checkout", "-q", "--orphan", "other")
+    elif state == "not a repository":
+        shutil.rmtree(os.path.join(repo, ".git"))
+    elif state == "missing folder":
+        return os.path.join(repo, "nothing-here")
+    elif state == "branch names a missing commit":
+        with open(os.path.join(repo, ".git", "refs", "heads", "main"), "w", encoding="utf-8") as handle:
+            handle.write("1" * 40 + "\n")
+    elif state in ("HEAD commit missing", "HEAD tree missing"):
+        name = run(repo, "rev-parse", "HEAD" if state == "HEAD commit missing" else "HEAD^{tree}")
+        run(repo, "repack", "-q", "-a", "-d")
+        packs = os.path.join(repo, ".git", "objects", "pack")
+        for pack in [os.path.join(packs, entry) for entry in os.listdir(packs) if entry.endswith(".pack")]:
+            with open(pack, "rb") as handle:
+                data = handle.read()
+            for entry in os.listdir(packs):
+                os.remove(os.path.join(packs, entry))
+            subprocess.run(["git", "-C", repo, "unpack-objects", "-q"], input=data, check=True)
+        os.remove(os.path.join(repo, ".git", "objects", name[:2], name[2:]))
+    return repo
+
+
+STATES = ("bogus extension", "broken config line", "garbage HEAD", "orphan branch", "not a repository",
+          "missing folder", "branch names a missing commit", "HEAD commit missing", "HEAD tree missing")
+
+
+class CannotAnswer(unittest.TestCase):
+    """tracked_at stops wherever git cannot say what HEAD tracks; it is empty only for a repo with nothing yet."""
+
+    def repo(self):
+        """Return a fresh repo with three commits."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return upstream(os.path.realpath(folder.name))
+
+    def test_every_state_where_git_cannot_answer_stops(self):
+        for state in STATES:
+            with self.subTest(state=state):
+                code, err = stopped(self, loop_md.tracked_at, broken(self.repo(), state))
+                self.assertEqual(code, 2, err)
+                self.assertEqual(len(err.strip().splitlines()), 1)
+
+    def test_a_different_owner_stops(self):
+        # git refuses a repo another user owns; the loop drops the caller's GIT_*, so ask for it through read_env
+        repo = self.repo()
+        with mock.patch.object(loop_md, "read_env", lambda: {**plain_env(), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}):
+            code, err = stopped(self, loop_md.tracked_at, repo)
+        self.assertEqual(code, 2, err)
+
+    def test_a_caller_s_git_dir_cannot_point_the_read_at_another_repo(self):
+        repo, other = self.repo(), self.repo()
+        run(other, "rm", "-q", "-r", "a")
+        run(other, "commit", "-q", "-m", "fewer")
+        with mock.patch.dict(os.environ, {**plain_env(), "GIT_DIR": os.path.join(other, ".git")}, clear=True):
+            self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
+            self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), HEAD_FILES)
+
+    def test_a_repo_with_no_commit_but_staged_files_stops(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "build/test_x.py", "x\n")
+        run(folder.name, "init", "-q")
+        run(folder.name, "add", "-A")
+        code, err = stopped(self, loop_md.tracked_at, folder.name)
+        self.assertEqual(code, 2, err)
+
+
+class DropUnderABrokenRepo(RepoCase):
+    """lock --drop of a tracked test under build/ is refused, never allowed, when git cannot list HEAD."""
+
+    def test_the_drop_never_passes(self):
+        specs, project = self.specs_repo()
+        spec = os.path.join(project, "001-x")
+        write(self.repo, "build/test_x.py", "assert 1\n")
+        write(self.repo, "tests/test_a.py", "assert 2\n")
+        tests = self.commit("[001] T01 tests: both")
+        code, out, err = run_script("check_tests_locked.py", "lock", spec, "--task", "T01", "--commit", tests,
+                                    "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+        for state in ("broken config line", "orphan branch", "garbage HEAD", "bogus extension"):
+            with self.subTest(state=state):
+                with open(os.path.join(self.repo, ".git", "config"), encoding="utf-8") as handle:
+                    config = handle.read()
+                with open(os.path.join(self.repo, ".git", "HEAD"), encoding="utf-8") as handle:
+                    head = handle.read()
+                broken(self.repo, state)
+                code, out, err = run_script("check_tests_locked.py", "lock", spec, "--task", "T01", "--drop",
+                                            "build/test_x.py", "--reason", "r", "--approved-by", "reviewer-agent",
+                                            "--repo", self.repo)
+                with open(os.path.join(self.repo, ".git", "config"), "w", encoding="utf-8") as handle:
+                    handle.write(config)
+                with open(os.path.join(self.repo, ".git", "HEAD"), "w", encoding="utf-8") as handle:
+                    handle.write(head)
+                self.assertNotEqual(code, 0, out + err)
+                with open(os.path.join(spec, "tests-lock.json"), encoding="utf-8") as handle:
+                    self.assertIn("build/test_x.py", handle.read())
+
+
+class ShownOnOneLine(unittest.TestCase):
+    """A name with control characters in a failed read prints escaped, on one line."""
+
+    def test_control_characters_are_escaped(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        repo = upstream(os.path.realpath(folder.name))
+        name = "t\x1b[31mRED\x1b]0;title\x07\rx\nerror: forged line"
+        for call, args in ((loop_md.git, (repo, "diff", "--name-only", "-z", name, "HEAD")),
+                           (loop_md.tracked_at, (repo, name))):
+            with self.subTest(call=call.__name__):
+                code, err = stopped(self, call, *args)
+                self.assertEqual(code, 2)
+                self.assertEqual(len(err.rstrip("\n").splitlines()), 1, repr(err))
+                self.assertFalse(any(ord(c) < 32 for c in err.rstrip("\n")), repr(err))
+                self.assertIn("\\x1b", err)
 
 
 class NoCommitYet(unittest.TestCase):
