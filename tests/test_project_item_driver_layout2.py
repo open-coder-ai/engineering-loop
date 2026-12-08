@@ -321,6 +321,86 @@ class LeftWork(StepLayout2):
         self.check(mutate, lambda one, made: subprocess.run(["git", "-C", one, "cat-file", "-e", made],
                                                             capture_output=True).returncode == 0)
 
+    def reachable(self, one, made):
+        """Say whether a commit exists in a folder's repository."""
+        return subprocess.run(["git", "-C", one, "cat-file", "-e", made], capture_output=True).returncode == 0
+
+    def test_a_commit_only_the_reflog_holds_survives(self):
+        def mutate(folder):
+            write(folder, "gone.txt", "g\n")
+            self.sh(folder, "add", "gone.txt")
+            self.sh(folder, "commit", "-q", "-m", "reset away")
+            made = self.sh(folder, "rev-parse", "HEAD")
+            self.sh(folder, "reset", "-q", "--hard", "HEAD~1")
+            return made
+        self.check(mutate, self.reachable)
+
+    def test_a_commit_of_a_deleted_branch_survives(self):
+        def mutate(folder):
+            self.sh(folder, "checkout", "-q", "-b", "side")
+            write(folder, "side.txt", "s\n")
+            self.sh(folder, "add", "side.txt")
+            self.sh(folder, "commit", "-q", "-m", "side")
+            made = self.sh(folder, "rev-parse", "HEAD")
+            self.sh(folder, "checkout", "-q", "loop/alpha")
+            self.sh(folder, "branch", "-D", "side")
+            return made
+        self.check(mutate, self.reachable)
+
+    def test_a_commit_in_a_worktree_outside_the_folder_survives(self):
+        def mutate(folder):
+            tree = folder + "-wt"
+            self.sh(folder, "worktree", "add", "-q", "-b", "wt", tree)
+            write(tree, "wt.txt", "w\n")
+            self.sh(tree, "add", "wt.txt")
+            self.sh(tree, "commit", "-q", "-m", "in the worktree")
+            return self.sh(tree, "rev-parse", "HEAD")
+        self.check(mutate, self.reachable)
+
+    def test_a_file_inside_dot_git_and_the_lfs_cache_survive(self):
+        def mutate(folder):
+            write(os.path.join(folder, ".git"), "my-notes.txt", "kept\n")
+            write(os.path.join(folder, ".git", "lfs", "objects", "aa"), "obj", "lfs\n")
+        self.check(mutate, lambda one, made: os.path.isfile(os.path.join(one, ".git", "my-notes.txt"))
+                   and os.path.isfile(os.path.join(one, ".git", "lfs", "objects", "aa", "obj")))
+
+    def test_a_tag_on_a_pushed_commit_is_kept(self):
+        """A tag is a name only this checkout has: it is not provably nothing."""
+        def mutate(folder):
+            self.sh(folder, "tag", "mine")
+        self.check(mutate, lambda one, made: bool(self.sh(one, "tag", "--list", "mine")))
+
+    def test_a_reflog_entry_whose_commit_an_origin_branch_holds_is_not_work(self):
+        """The control for the reflog: a reset to the same commit and a branch switch leave only held commits."""
+        self.started()
+        self.plan(alpha="moved")
+        self.ok("run", "--feature", "alpha", split=False, code=1)
+        folder = self.work("alpha")
+        self.sh(folder, "reset", "-q", "--hard", "HEAD")
+        self.sh(folder, "checkout", "-q", "-b", "tmp")
+        self.sh(folder, "checkout", "-q", "loop/alpha")
+        self.sh(folder, "branch", "-D", "tmp")
+        self.plan()
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--feature", "alpha", split=False)
+        self.assertEqual([name for name in os.listdir(os.path.dirname(folder)) if name.startswith("alpha")], [])
+
+    def test_twelve_reruns_over_a_checkout_with_only_a_bytecode_cache_make_no_folder_and_no_refusal(self):
+        """Review round 4, 1a and 1b: __pycache__ is no work, and a branch the origin moved past is not either."""
+        write(self.repo, ".gitignore", "__pycache__/\n")
+        self.commit("ignore caches")
+        self.git("push", "-q", "origin", "main")
+        self.started()
+        self.plan(alpha="moved_always")
+        for _ in range(12):
+            self.ok("run", "--feature", "alpha", split=False, code=1)
+            write(self.work("alpha"), "__pycache__/mod.cpython-313.pyc", "bytes")
+            self.ok("resume")
+            self.ok("tip")
+        self.assertEqual([name for name in os.listdir(os.path.dirname(self.work("alpha")))
+                          if name.startswith("alpha.left")], [])
+
     def test_a_clean_fully_pushed_checkout_is_removed_not_piled_up(self):
         """The control: nothing to lose, nothing kept."""
         self.started()
@@ -343,11 +423,11 @@ class LeftWork(StepLayout2):
         for number in range(1, project_step.KEPT + 1):
             os.makedirs(f"{folder}.left-{number}")
         with self.assertRaises(project_step.run.Refused) as caught:
-            project_step.settle_left(folder, self.origin)
+            project_step.settle_left(folder, self.repo)
         self.assertIn("alpha.left-1", str(caught.exception))
         self.assertTrue(os.path.isfile(os.path.join(folder, "mine.txt")))
         os.rmdir(f"{folder}.left-{project_step.KEPT}")
-        project_step.settle_left(folder, self.origin)
+        project_step.settle_left(folder, self.repo)
         self.assertTrue(os.path.isfile(os.path.join(f"{folder}.left-{project_step.KEPT}", "mine.txt")))
 
 
@@ -501,6 +581,28 @@ class CloneEnvironment(StepLayout2):
         with self.assertRaises(project_step.run.Refused):
             project_step.plain_clone(self.origin, folder)
         self.assertEqual(os.listdir(outside), [])
+
+    def test_a_folder_swapped_for_a_link_after_the_identity_check_is_refused_at_its_final_path(self):
+        """Review round 4, M-c: the check after the move, not before it; the link is removed, its target untouched."""
+        import project_step
+        self.started()
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        real = os.rename
+
+        def swap(source, target):
+            """Put a link where the cloned folder was, just before it is moved into place."""
+            if os.path.basename(source).startswith(".clone-"):
+                real(source, source + ".real")
+                os.symlink(outside, source)
+            return real(source, target)
+        folder = os.path.join(self.home, "work", "demo", "alpha")
+        with mock.patch.object(project_step.os, "rename", side_effect=swap):
+            with self.assertRaises(project_step.run.Refused):
+                project_step.plain_clone(self.origin, folder)
+        self.assertFalse(os.path.lexists(folder))
+        self.assertEqual(os.listdir(outside), [])
+        self.assertIsNone(loop_paths.driver_checkout(folder))
 
     def test_a_config_planted_after_the_clone_runs_nothing_in_the_hardened_steps(self):
         """The cloned checkout is guarded from its first git on: a program-running key refuses every later command."""

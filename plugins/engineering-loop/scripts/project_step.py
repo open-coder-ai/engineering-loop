@@ -194,62 +194,85 @@ KEPT = 10  # the most folders moved aside (<feature>.left-<n>) that one feature 
 LOCAL_REFS = ("refs/heads/", "refs/remotes/origin/")
 
 
-def origin_heads(url, where):
-    """Return the set of commits the origin holds at its branch and tag tips (git ls-remote, with the account's
-    environment: it contacts the production remote), or None when it cannot be asked."""
-    try:
-        done = loop_paths.run_in(where, ["ls-remote", "--heads", "--tags", "--", url], capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace", check=False, timeout=120, env=clone_environment())
-    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
-        return None
-    if done.returncode != 0:
-        return None
-    return {line.split("\t")[0] for line in done.stdout.splitlines() if "\t" in line}
+GIT_NAMES = frozenset({"HEAD", "config", "description", "hooks", "info", "objects", "refs", "packed-refs", "index",
+                       "logs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG", "branches", "shallow", "MERGE_HEAD"})
+CACHES = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")  # what a test run regenerates, ignored or not
+SHAS = 200  # the most distinct commits the check will ask the production repo about; more is not provably nothing
 
 
-def pushed(folder, tip, heads):
-    """Say whether a commit is one the origin holds or is reachable from one it holds that this checkout also has."""
-    if tip in heads:
-        return True
-    return any(suite_clone.git(folder, "cat-file", "-e", head + "^{commit}")[0] == 0
-               and suite_clone.git(folder, "merge-base", "--is-ancestor", tip, head)[0] == 0 for head in heads)
+def regenerable(path):
+    """Say whether an ignored path is a cache a run of the tests regenerates (a Python bytecode cache or a tool's)."""
+    parts = path.rstrip("/").split("/")
+    return any(part in CACHES for part in parts) or parts[-1].endswith((".pyc", ".pyo"))
 
 
-def holds_nothing_to_lose(folder, url):
+def held_by_origin(production, sha):
+    """Say whether a commit is held by the origin, as the production repo (which has just fetched it) knows: the commit
+    is there and some origin branch contains it. A commit the production repo lacks was never pushed."""
+    code, found = run.run_git(production, "for-each-ref", "--contains", sha, "--format=%(refname)",
+                              "refs/remotes/origin")
+    return code == 0 and bool(found.strip())
+
+
+def reflog_shas(logs):
+    """Return the commits every reflog under .git/logs names (old and new of each line), or None when one cannot be
+    read."""
+    found = set()
+    for root, _, names in os.walk(logs):
+        for name in names:
+            try:
+                with open(os.path.join(root, name), encoding="utf-8", errors="replace") as handle:
+                    for line in handle:
+                        found |= {word for word in line.split(" ", 2)[:2] if len(word) == 40 and word.strip("0")}
+            except OSError:
+                return None
+    return found
+
+
+def holds_nothing_to_lose(folder, production):
     """Say whether a left checkout is provably nothing: reproducible from the origin, so removing it loses no work.
 
     Read-only and hardened for the time of the check (it is a driver checkout: a program-running config refuses the
-    git); the folder is not left registered. It must hold no change, untracked or ignored file, no index flag
-    (assume-unchanged, skip-worktree), no ref but local branches and the origin's, a HEAD on a branch, no stash and no
-    notes, and every branch and origin ref tip must be a commit the origin holds (git ls-remote). Anything it cannot
-    read or ask is not provably nothing.
+    git); the folder is not left registered. It must hold no change, no untracked file, no ignored file but a cache a
+    run regenerates, no index flag (assume-unchanged, skip-worktree), no worktree, no LFS cache, no file in .git the
+    loop's own git does not make, a HEAD on a branch, only local branches and origin refs (no tag, stash or notes),
+    and every ref tip and every commit its reflogs name must be held by the origin (held_by_origin). A commit the
+    reflog alone holds is work; one reachable from an origin branch is not. Anything it cannot read is not provably
+    nothing.
     """
     real = os.path.realpath(folder)
     was = real in loop_paths.TRUSTED_CHECKOUTS
     loop_paths.trust_checkout(folder)
+    git_dir = os.path.join(folder, ".git")
     try:
-        if not os.path.isdir(os.path.join(folder, ".git")):
+        if not os.path.isdir(git_dir) or os.path.islink(git_dir):
             return False
+        if set(os.listdir(git_dir)) - GIT_NAMES or os.path.lexists(os.path.join(git_dir, "worktrees")):
+            return False  # a file or folder git itself does not make there; a worktree; the LFS cache (.git/lfs)
         code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
-        if code != 0 or changed:
+        if code != 0 or any(not line.startswith("!! ") or not regenerable(line[3:]) for line in changed.splitlines()):
             return False
         code, flags = suite_clone.git(folder, "ls-files", "-v")
         if code != 0 or any(line[:1] != "H" for line in flags.splitlines()):
             return False  # h (assume-unchanged), S (skip-worktree) and the rest: edits git does not show
-        code, head = suite_clone.git(folder, "symbolic-ref", "--quiet", "HEAD")
-        if code != 0:
+        if suite_clone.git(folder, "symbolic-ref", "--quiet", "HEAD")[0] != 0:
             return False  # a detached HEAD may hold a commit no branch does
         code, refs = suite_clone.git(folder, "for-each-ref", "--format=%(objectname) %(refname)")
         if code != 0:
             return False
-        heads = origin_heads(url, os.path.dirname(folder))
-        if heads is None:
-            return False
+        tips = set()
         for line in refs.splitlines():
             tip, _, name = line.partition(" ")
-            if not name.startswith(LOCAL_REFS) or not pushed(folder, tip, heads):
-                return False  # a tag, a stash, notes, any other ref, or a tip the origin does not hold
-        return True
+            if not name.startswith(LOCAL_REFS):
+                return False  # a tag, a stash, notes or any other ref
+            tips.add(tip)
+        logged = reflog_shas(os.path.join(git_dir, "logs"))  # read as files: the hardened git's private copy has none
+        if logged is None:
+            return False
+        tips |= logged
+        if len(tips) > SHAS or run.run_git(production, "fetch", "--quiet", "origin")[0] != 0:
+            return False
+        return all(held_by_origin(production, tip) for tip in sorted(tips))
     finally:
         if not was:
             loop_paths.TRUSTED_CHECKOUTS.discard(real)  # the clone that follows is made before it is registered again
@@ -262,13 +285,13 @@ def kept_folders(folder):
         if os.path.isdir(parent) else []
 
 
-def settle_left(folder, url):
+def settle_left(folder, production):
     """Deal with a folder an earlier run left at the checkout's path: an empty one, or one provably nothing
     (holds_nothing_to_lose), is removed; anything else is moved aside to <feature>.left-<n> and said, never deleted. At
     KEPT folders already moved aside the run is refused, naming them, so they cannot pile up unseen."""
     if not os.path.lexists(folder):
         return
-    if not os.listdir(folder) or holds_nothing_to_lose(folder, url):
+    if not os.listdir(folder) or holds_nothing_to_lose(folder, production):
         remove_work(folder)
         return
     kept = kept_folders(folder)
@@ -340,6 +363,13 @@ def plain_clone(url, folder):
         if os.path.lexists(folder):
             raise run.Refused(f"{folder} appeared while it was cloned: refused")
         os.rename(scratch, folder)
+        placed = os.lstat(folder)  # the final path, after the move: a real folder, the one made, ours
+        if (stat.S_ISLNK(placed.st_mode) or not stat.S_ISDIR(placed.st_mode)
+                or (placed.st_ino, placed.st_dev) != (made.st_ino, made.st_dev)
+                or (hasattr(os, "getuid") and placed.st_uid != os.getuid())):
+            if stat.S_ISLNK(placed.st_mode):
+                os.unlink(folder)  # the link, never what it points at
+            raise run.Refused(f"{folder} is not the folder that was cloned into (a link, or another folder): refused")
     except (OSError, subprocess.SubprocessError, loop_paths.NotSet) as error:
         if os.path.isdir(scratch) and not os.path.islink(scratch):
             remove_work(scratch)
@@ -365,7 +395,7 @@ def make_work(ctx, status, feature):
     url = origin_url(ctx, url)
     folder = work_folder(ctx, feature)
     clear_path(folder)
-    settle_left(folder, url)
+    settle_left(folder, ctx["production"])
     plain_clone(url, folder)
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
