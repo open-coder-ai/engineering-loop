@@ -68,7 +68,7 @@ def unparsable_manifest(file):
         return False
     try:
         return not isinstance(json.loads(file.new.lstrip("\ufeff")), dict)
-    except ValueError:
+    except (ValueError, RecursionError):
         return True
 
 
@@ -80,7 +80,7 @@ def install_script(change):
             continue
         try:
             scripts = json.loads(file.new.lstrip("﻿")).get("scripts", {})
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             found.append(Finding("supply-chain/install-script", file.path, 1,
                                  "package.json does not parse as JSON, so its install scripts were not read",
                                  "warning", "unparsable"))
@@ -263,7 +263,7 @@ def exec_form(text):
     if text.lstrip().startswith("["):
         try:
             items = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             return text
         if isinstance(items, list) and all(isinstance(item, str) for item in items):
             return " ".join("'" + item.replace("'", "") + "'" for item in items)
@@ -582,7 +582,8 @@ def past_prefixes(words, rules):
 
 def reads_shell(words, rules):
     """Say whether a command's input is read as a script: no command, a shell, or a container or remote run of one."""
-    here = words[past_prefixes(words, rules):]
+    here = words[:64]  # a shell or container word further in than that is not looked for: it keeps this constant time
+    here = here[past_prefixes(here, rules):]
     first = here[0].rpartition("/")[2] if here else ""
     if not first or first in rules["shell_words"]:
         return True
@@ -652,6 +653,12 @@ def packages(runner, tokens):
             break
         if name in runner["local_options"]:
             return []
+        if token.startswith("-") and name not in (runner["package_options"] + runner["extra_options"]
+                                                  + runner["value_options"] + runner.get("flag_options", [])):
+            if not equals:
+                return []  # an option this check does not know may take a value: read no package rather than a wrong one
+            index += 1
+            continue
         if name in runner["package_options"] + runner["extra_options"] + runner["value_options"] and not equals:
             index += 1
             value = tokens[index] if index < len(tokens) else ""
@@ -686,7 +693,7 @@ def names_in(base, text, patterns, keys):
         return frozenset(found for pattern in patterns for found in re.findall(pattern, text))
     try:
         manifest = json.loads(text.lstrip("\ufeff"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return frozenset()
     if not isinstance(manifest, dict):
         return frozenset()
@@ -701,6 +708,8 @@ def reason(runner, spec, texts, unpinned, rules):
     name, version = split_spec(spec, ecosystem, rules)
     if not re.match(rules["versions"][ecosystem]["name"], name, re.IGNORECASE) or not unpinned.match(version):
         return ""
+    if name in {runner["command"].split()[0] for runner in rules["runners"]}:
+        return ""  # `npm exec -- npx pkg`: the command is another runner, not a package
     if not version and installed(name, [(base, text) for base, text in texts if base in runner["installed_by"]], rules):
         return ""
     return f"{runner['command']} runs {name} " + ("with @latest" if version else "with no version")

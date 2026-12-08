@@ -257,7 +257,8 @@ class HeadFiles(GitCase):
     def test_a_script_with_thousands_of_unended_heredocs_does_not_stop_the_pack_or_hide_a_secret_elsewhere(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"ci.sh": "cat <<E\n" * 3000 + "npx eslint .\n", "a.py": f'aws = "{AWS}"\n',
-                            "package.json": '{"scripts": {"x": "npx foo"}, "n": ' + "[" * 3000 + "]" * 3000 + "}\n"})
+                            "package.json": '{"scripts": {"x": "npx foo"}, "n": ' + "[" * 100000 + "]" * 100000 + "}\n",
+                            "Dockerfile": "FROM n\nRUN " + "[" * 100000 + "\n"})
         code, out, err = self.scan(base, head, "--no-header")
         self.assertEqual(code, 0, err)
         self.assertNotIn("could not run", out + err)

@@ -237,6 +237,7 @@ class RunOnce(unittest.TestCase):
                       lambda n: added(WORKFLOW, "jobs:\n  a:\n    steps:\n" + "      - run: |\n          cat <<E\n" * n),
                       lambda n: added("Dockerfile", "FROM n\nRUN <<E\n" + "x\n" * n),
                       lambda n: added("package.json", '{"scripts": {"x": "npx a"}, "n": ' + "[" * n + "]" * n + "}\n"),
+                      lambda n: added("ci.sh", "cat <<EOF " * n + "\n"),
                       lambda n: added("tox.ini", "[testenv]\ncommands =\n" + "    npx a\n" * n),
                       lambda n: added(".devcontainer.json", "{" + '/* c */ "a": 1, // x\n' * n + '"postCreateCommand": "npx a",}'),
                       lambda n: added("bin/x", "#!/bin/sh\n" + "cat <<E\n" * n),
@@ -326,6 +327,51 @@ class RunOnce(unittest.TestCase):
                         "uv tool install ruff", "npm exec --no -- tsc"):
             self.assertEqual(self.lines(f"steps:\n  - run: {command}\n"), [], command)
         self.assertEqual(self.lines(json.dumps({"scripts": {"x": "cross-env A=1 pnpm dlx cowsay"}}) + "\n", "package.json"), [1])
+
+    def test_the_argument_of_an_option_is_never_read_as_the_package(self):
+        for command in ("uvx --constraint c.txt pkg==1", "uvx --python-platform linux pkg==1", "uvx --torch-backend cpu pkg==1",
+                        "uvx --lock-timeout 5 pkg==1", "uvx -i https://x/simple pkg==1", "uvx --cert c.pem pkg==1",
+                        "uvx --allow-insecure-host h pkg==1", "uvx --no-build-isolation-package p pkg==1",
+                        "uvx --override o.txt pkg==1", "uvx --build-constraint b.txt pkg==1", "uvx --exclude-newer-package p=d pkg==1",
+                        "uv tool run --constraint c.txt pkg==1", "npx --prefix web pkg@1", "npm exec --prefix web -- pkg@1",
+                        "npx --unknown-flag web pkg@1", "npm exec -- npx pkg@1", "pnpm dlx --allow-build x pkg@1",
+                        "bunx --cwd web pkg@1", "bunx --registry r pkg@1", "pipx run --python p pkg==1"):
+            self.assertEqual(self.lines(f"steps:\n  - run: {command}\n"), [], command)
+        for command in ("uvx --constraint c.txt pkg", "uvx -w x --no-cache pkg", "npx --prefix web pkg", "npx --yes --quiet pkg",
+                        "npm exec --prefix web -- pkg", "uvx --unknown=1 pkg", "bunx --cwd web pkg", "pnpm dlx --silent pkg"):
+            self.assertEqual(self.lines(f"steps:\n  - run: {command}\n"), [2], command)
+        self.assertEqual(self.lines("steps:\n  - run: uvx --unknown-flag pkg\n"), [], "an unknown option may take the next word")
+
+    def test_a_global_option_before_the_subcommand_and_bun_x_are_read_and_an_extra_in_the_name_is_unpinned(self):
+        for command in ("pnpm --filter web dlx pkg", "pnpm -C dir dlx pkg", "pnpm -w --silent dlx pkg", "yarn --cwd web dlx pkg",
+                        "bun x pkg", "bun x --bun pkg", "uv tool run pkg[extra]", "uvx pkg[extra]", "npm --prefix web exec pkg"):
+            self.assertEqual(self.lines(f"steps:\n  - run: {command}\n"), [2], command)
+        for command in ("pnpm --filter web dlx pkg@1.0.0", "bun x pkg@1", "uv tool run pkg[extra]==1", "bun run x", "pnpm --filter web add pkg",
+                        "yarn --cwd web add pkg", "pnpm --unknown dlx pkg"):
+            self.assertEqual(self.lines(f"steps:\n  - run: {command}\n"), [], command)
+
+    def test_a_words_list_with_many_heredoc_openers_on_one_line_is_read_in_linear_time(self):
+        def seconds(n):
+            """Return the best of two CPU times the check takes on a line of n openers."""
+            best = None
+            for _ in range(2):
+                start = time.process_time()
+                self.found(added("ci.sh", "cat <<EOF " * n + "\n"))
+                best = min(best or 1e9, time.process_time() - start)
+            return best
+
+        self.assertLess(seconds(48000), 8 * max(seconds(12000), 0.02), "4x the openers must not take 8x the time")
+
+    def test_a_text_nested_past_the_stack_makes_that_file_unread_and_the_rest_still_scanned(self):
+        for depth in (10000, 100000):
+            nested = '{"scripts": {"x": "npx a"}, "n": ' + "[" * depth + "]" * depth + "}\n"
+            for path, text in (("package.json", nested), ("Dockerfile", "FROM n\nRUN " + "[" * depth + "\n"),
+                               (".devcontainer.json", nested.replace('"scripts"', '"postCreateCommand"'))):
+                self.assertEqual(self.found(added(path, text), added("ci.sh", "npx b\n")), [("ci.sh", 1, "warning")], path)
+            from guard_checks.supply_chain import install_script, unparsable_manifest
+            self.assertTrue(unparsable_manifest(added("package.json", nested)))
+            self.assertEqual([item.message[:35] for item in install_script([added("package.json", nested)])],
+                             ["package.json does not parse as JSON"])
 
     def test_a_lockfile_passes_npm_exec_and_bunx_but_not_the_isolated_pnpm_dlx_and_yarn_dlx(self):
         lock = added("package-lock.json", self.LOCK)

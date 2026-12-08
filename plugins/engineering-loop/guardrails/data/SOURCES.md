@@ -63,9 +63,13 @@ record. The marker applies to no other check.
   the named or latest version; `-p`/`--package`, `--no`), uv docs, guides/tools (uvx is `uv tool run`, runs the
   tool in an isolated environment, `pkg@version`, `--from 'pkg==version'`, `--with`), pipx docs, `pipx run`
   (`--spec`, `pkg==version`), read 2026-12-08. The runner list, the options and what counts as pinned are data.
-  The `npm exec`, `pnpm dlx`, `yarn dlx` and `bunx` runners and the `uv` global options skipped before `tool run`
-  (W3-23) were written from the tools' usage as the review listed them; their option lists were not checked against
-  each tool's docs (unmeasured), so an option not listed there is read as the package name.
+  The `npm exec`, `pnpm dlx`, `yarn dlx`, `bun x`/`bunx` runners and the `uv` global options skipped before `tool run`
+  (W3-23) were checked on 2026-12-08 against `--help` of uv 0.11.32 (`uvx`, `uv tool run`, `uv`), npm 10.9.9
+  (`npm exec`), pnpm 10.28.0 (`pnpm dlx`) and bun 1.4.4 (`bunx`), and the yarn docs page for `yarn dlx` as served that
+  day (its version is not shown). `pipx run` was not checked (pipx was not installed), and npm's config flags are
+  listed in part. An option a runner does not list, written without `=`, may take the next word as its value, so the
+  call reports no package rather than a wrong one; an unlisted boolean option therefore hides a call (a miss, not a
+  false report). A package named like another runner (`npm exec -- npx pkg`) is not reported.
 
 ## Known limits (what these checks do not catch)
 
@@ -101,7 +105,7 @@ record. The marker applies to no other check.
   not heredocs. A comment is skipped. `sh -c '...'` and a `wrappers` command (`watch`, `nodemon --exec`,
   `cross-env`, `pnpm exec`, ...) are read for a runner inside; a call behind a variable (`$NPX a`, `$WRAP npx a`)
   or `eval` is not read, and a word holding `$`, `{` or a backtick is not read. Only no version and `@latest` are
-  reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpx` and `bun x` are not in the runner list; a URL, git
+  reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpx` is not in the runner list; a URL, git
   or `github:` spec is not a registry name and is not read. An npm name with no version
   passes when a lockfile or `package.json` holds it (or a package its bin name maps to in the `bins` list), even if
   npx runs before the install; another bin whose name differs from its package is reported. Those files are read
