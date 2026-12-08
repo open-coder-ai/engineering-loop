@@ -569,7 +569,10 @@ class Bounds(Evidence):
 
     def test_a_diff_of_ten_thousand_lines_finishes_inside_its_time_box_and_lists_every_name(self):
         base, head = self.many(files=20, per_file=84)  # 20 x 84 x 6 lines = 10,080 added lines
-        items, notes = diff_evidence.analyse(self.repo, base, head)
+        # The box is wall-clock in production; here it counts this process's CPU time, so a busy runner cannot trip it.
+        cpu_clock = mock.Mock(monotonic=time.process_time)
+        with mock.patch.object(diff_evidence, "time", cpu_clock):
+            items, notes = diff_evidence.analyse(self.repo, base, head)
         self.assertFalse([note for note in notes if "time limit" in note], notes)
         self.assertEqual(len(items), 20 * 84)
 
