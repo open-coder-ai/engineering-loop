@@ -1,6 +1,7 @@
 """Tests for check_fix_round.py: files a fix round changed that no finding names and no plan task declares."""
 import os
 import sys
+import time
 
 from helpers import SCRIPTS, RepoCase, run_script, write
 
@@ -185,6 +186,43 @@ class FixRoundFiles(RepoCase):
         code, out, err = run_script("check_fix_round.py", self.plan, "T01", "--base", self.base, "--repo", self.repo,
                                     "--findings", os.path.join(self.repo, "no-such-findings.md"))
         self.assertEqual(code, 2, out + err)
+
+    def test_an_absolute_path_or_a_backslash_path_in_a_finding_names_the_file_by_its_ending(self):
+        write(self.repo, "src/report.py", "x = 2\n")
+        write(self.repo, "src/util/names.py", "y = 2\n")
+        findings = ("blocking: /srv/ci/work/repo/src/report.py:12 off by one\n"
+                    "blocking: .\\src\\util\\names.py line 4 bare except\n"
+                    "findings: 2 blocking, 0 non-blocking\n")
+        code, out = self.check(findings)
+        self.assertEqual((code, out), (0, ""))
+        write(self.repo, "other/report.py", "o = 1\n")
+        code, out = self.check(findings)
+        self.assertIn("other/report.py", out, out)
+
+    def test_the_time_grows_with_the_number_of_files_and_words_not_with_their_product(self):
+        def cost(files_count):
+            """Return the best of three CPU times to match this many files against ten times as many words."""
+            files = [("M", f"src/p{n % 97}/m{n}.py", f"src/p{n % 97}/m{n}.py") for n in range(files_count)]
+            words = {f"other/d{n % 31}/w{n}.py" for n in range(10 * files_count)}
+            best = None
+            for _ in range(3):
+                started = time.process_time()
+                found = check_fix_round.unexplained(files, check_fix_round.index_words(words), lambda path: False)
+                best = min(best or 1e9, time.process_time() - started)
+            self.assertEqual(len(found), files_count)
+            return best
+        small, large = cost(3000), cost(12000)
+        self.assertLess(large, 9 * max(small, 0.005), f"3000 files {small:.3f} s, 12000 files {large:.3f} s")
+
+    def test_a_long_declared_list_costs_no_more_per_file_than_a_short_one(self):
+        import check_tool_configs
+        entries = [f"decl{n}/x{n}.py" for n in range(5000)] + ["*.cfg", "bare.py"]
+        declares, _ = check_tool_configs.declared_matcher(entries, self.repo)
+        started = time.process_time()
+        hits = [declares(f"src/p{n}/m{n}.py") for n in range(20000)]
+        self.assertFalse(any(hits))
+        self.assertTrue(declares("decl7/x7.py") and declares("deep/er/bare.py") and declares("a.cfg"))
+        self.assertLess(time.process_time() - started, 2.0)
 
     def test_named_paths_drops_markup_and_line_numbers(self):
         words = check_fix_round.named_paths("see `./src/a.py:12`, (src/b.py#L3-L9) and src\\c.py: done.")

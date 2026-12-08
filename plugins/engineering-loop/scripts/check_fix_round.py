@@ -18,17 +18,36 @@ LINE_SUFFIX = re.compile(r"(?::\d+(?:[:-]\d+)*|#L\d+(?:-L?\d+)?)$")
 
 
 def named_paths(text):
-    """Return the path-like words of a text, without backticks, a leading ./, a :line or #Lnn, or end punctuation."""
+    """Return the path-like words of a text, without backticks, a leading ./, a :line or #Lnn, or end punctuation.
+
+    A word written with a leading slash (an absolute path, a Windows one with its drive cut off) keeps that slash.
+    """
     found = set()
     for token in TOKEN.findall(text):
         token = token.replace("\\", "/").rstrip(".,;:-")
         token = LINE_SUFFIX.sub("", token).rstrip(".,;:-")
         while token.startswith("./"):
             token = token[2:]
-        token = token.lstrip("/")
-        if token:
-            found.add(token)
+        if token.strip("/"):
+            found.add(re.sub(r"/+", "/", token))
     return found
+
+
+def suffixes(path):
+    """Return a path and each trailing part of it that starts at a folder boundary: a/b/c.py, b/c.py, c.py."""
+    parts = path.split("/")
+    return ["/".join(parts[index:]) for index in range(len(parts))]
+
+
+def index_words(words):
+    """Return (relative words, trailing parts of absolute words) as two sets to look paths up in."""
+    relative, absolute = set(), set()
+    for word in words:
+        if word.startswith("/"):
+            absolute.update(suffixes(word.lstrip("/")))
+        else:
+            relative.add(word)
+    return relative, absolute
 
 
 def finding_rows(text):
@@ -36,20 +55,22 @@ def finding_rows(text):
     return "\n".join(line for line in text.splitlines() if ROW.match(line))
 
 
-def names(path, words):
-    """Say whether a finding's word names the path: the whole path, or a trailing part of it from a folder boundary."""
-    for word in words:
-        if path == word or path.endswith("/" + word):
-            return True
-    return False
+def names(path, indexed):
+    """Say whether a finding's word names the path.
+
+    A relative word names it when it is the whole path or a trailing part of it from a folder boundary. An absolute
+    word names it when it ends with the whole path, so /ci/repo/src/a.py names src/a.py and never other/a.py.
+    """
+    relative, absolute = indexed
+    return path in absolute or any(part in relative for part in suffixes(path))
 
 
-def unexplained(files, words, declares):
-    """Return the diff entries (status, old path, new path) that no finding word names and no declared entry names."""
+def unexplained(files, indexed, declares):
+    """Return the diff entries (status, old path, new path) that no indexed finding word and no declared entry names."""
     found = []
     for status, old_path, new_path in files:
         paths = {old_path, new_path}
-        if any(names(path, words) or declares(path) for path in paths):
+        if any(names(path, indexed) or declares(path) for path in paths):
             continue
         found.append((status, old_path, new_path))
     return found
@@ -122,7 +143,7 @@ def main(argv=None):
         except CannotCheck:
             pass  # a move stays a delete and an added file: both are listed, which is the safe reading
     declares, _ = declared_matcher(declared, repo)
-    line = report(args.task, unexplained(files, words, declares))
+    line = report(args.task, unexplained(files, index_words(words), declares))
     if line:
         print(line)
     return 0
