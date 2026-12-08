@@ -4,7 +4,7 @@
     {
       "id": "loop-basics",
       "title": "Secrets, supply chain, hidden text and test skips",
-      "purpose": "Reports a change that adds a secret, a secret-named file, an unpinned CI action, an install script, a lockfile edit with no manifest edit, hidden characters or an unconditional test skip; it refuses the merge only when preflight.md says Guard scan: enforce.",
+      "purpose": "Reports a change that adds a secret, a secret-named file, an unpinned CI action, an unpinned run-once package (npx, uvx, pipx run; a warning only), an install script, a lockfile edit with no manifest edit, hidden characters or an unconditional test skip; it refuses the merge only when preflight.md says Guard scan: enforce.",
       "propose_when": [
         "any project",
         "source code",
@@ -23,6 +23,7 @@
         "supply-chain/unpinned-action",
         "supply-chain/install-script",
         "supply-chain/lockfile-without-manifest",
+        "supply-chain/unpinned-run-once",
         "text/invisible-character",
         "tests/unconditional-skip"
       ],

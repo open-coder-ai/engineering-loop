@@ -292,6 +292,48 @@ class FindingCheck(unittest.TestCase):
         code, out = self.script("record", "finding-check", "--task", "T01")
         self.assertNotEqual(code, 0, out)
 
+    def test_a_finding_check_records_its_pack_items_and_an_old_log_without_them_still_loads(self):
+        self.end_review(2)
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "1",
+                                "--security-routed", "0", "--sent-back", "1", "--pack-item", "tests: pin the old path",
+                                "--pack-item", "error handling")
+        self.assertEqual(code, 0, out)
+        check = [event for event in self.events() if event["kind"] == "finding-check"][-1]
+        self.assertEqual(check["pack_item"], ["tests: pin the old path", "error handling"])
+        self.assertTrue(all("pack_item" not in event for event in self.events() if event["kind"] != "finding-check"))
+        code, out = self.script("record", "stage", "--stage", "build")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.script("write")[0], 0)
+
+    def test_the_pack_item_is_optional_and_a_bad_one_or_a_wrong_kind_is_refused(self):
+        self.end_review(1)
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "1",
+                                "--security-routed", "0", "--sent-back", "0")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("pack_item", [event for event in self.events() if event["kind"] == "finding-check"][-1])
+        for bad in ("", "x" * 81, "line\nbreak", "-leading", "a|b"):
+            code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "0",
+                                    "--security-routed", "0", "--sent-back", "0", f"--pack-item={bad}")
+            self.assertEqual(code, 2, (bad, out))
+            self.assertIn("not a check-pack item name", out)
+        code, out = self.script("record", "stage", "--stage", "build", "--pack-item", "tests")
+        self.assertEqual(code, 2, out)
+        self.assertIn("only for finding-check", out)
+        self.assertEqual(len([event for event in self.events() if event["kind"] == "finding-check"]), 1)
+
+    def test_a_recheck_records_the_pack_item_of_what_it_withdrew(self):
+        reply = self.answered("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                              "blocking: src/b.py:9 off by one, breaks plan T01 row 3 || evidence: test_b fails\n"
+                              "findings: 1 blocking, 0 non-blocking\n")
+        code, out = self.script("recheck", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                                "--reply", reply, "--pack-item", "bad|item")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.rechecks(), [])
+        code, out = self.script("recheck", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                                "--reply", reply, "--pack-item", "error handling")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.rechecks()[-1]["pack_item"], ["error handling"])
+
 
 BEHAVIOUR = ("blocking: [behaviour] src/a.py:3 loop never ends on an empty list, breaks plan T01 row 2\n"
              "blocking: [other] src/a.py:1 the module name does not match the plan\n"

@@ -1,7 +1,7 @@
 ---
 name: setup
 description: One-time setup of a repo for the engineering loop. Asks where its specs go (a specs repo outside the production repo), detects the toolchain, writes the settings file there, finds Chock guardrails at the repo level and the agent level, and offers them once only if neither is there. Use when starting a new project or bringing an existing repo into the loop.
-argument-hint: "[--new <repo-name> --template <owner/template>]"
+argument-hint: "[--new repo-name --template owner/template]"
 ---
 
 # Engineering loop: setup

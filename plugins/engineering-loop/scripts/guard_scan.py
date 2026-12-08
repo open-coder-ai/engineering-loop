@@ -1,6 +1,7 @@
 """Scan a git range with the guardrail packs the index lists and print only what the change adds."""
 import argparse
 import collections
+import functools
 import hashlib
 import json
 import os
@@ -8,11 +9,12 @@ import re
 import sys
 import traceback
 
-from guard_checks import report
+from guard_checks import report, sarif, supply_chain
 from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
-from guard_checks.gitchange import changed_files
+from guard_checks.gitchange import changed_files, head_files
 from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
-from guard_checks.supply_chain import install_script, lockfile_without_manifest, unparsable_manifest, unpinned_action
+from guard_checks.supply_chain import (install_script, lockfile_without_manifest, unparsable_manifest, unpinned_action,
+                                       unpinned_run_once)
 from guard_checks.text_checks import invisible_char, unconditional_test_skip
 from loop_md import console_replace, stop
 
@@ -26,9 +28,11 @@ REGISTRY = {
     "supply-chain/unpinned-action": unpinned_action,
     "supply-chain/install-script": install_script,
     "supply-chain/lockfile-without-manifest": lockfile_without_manifest,
+    "supply-chain/unpinned-run-once": unpinned_run_once,
     "text/invisible-character": invisible_char,
     "tests/unconditional-skip": unconditional_test_skip,
 }
+HEAD_FILES = "supply-chain/unpinned-run-once"  # the one check also handed files of the tree at head (installed=)
 
 
 def baseline(change):
@@ -99,12 +103,16 @@ def every_reading(check):
     return bool(data("checks.json").get(check, {}).get("all_readings"))
 
 
-def scan(change, pack):
-    """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned."""
+def scan(change, pack, installed=()):
+    """Return what a pack's checks add under every reading (any one counts), then the files not scanned."""
+    # installed: (path, text) of lockfiles and manifests at head, handed to the run-once check only
     found = {}
     for check in pack["checks"]:
+        run = REGISTRY[check]
+        if check == HEAD_FILES:
+            run = functools.partial(run, installed=installed)
         for view in views(change) if every_reading(check) else [change]:
-            for item in added_findings(REGISTRY[check], view, baseline(view)):
+            for item in added_findings(run, view, baseline(view)):
                 found.setdefault((item.check, item.file, item.line), item)
     refuse = pack["mode"] == "enforce" and pack.get("unscanned", "fail") == "fail"
     skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
@@ -119,12 +127,12 @@ def scan(change, pack):
     return list(found.values()) + skipped
 
 
-def run_pack(change, pack):
+def run_pack(change, pack, installed=()):
     """Return (findings, outcome, error text): pass, fail (a blocker), skipped (no files) or error (a check crashed)."""
     if not change:
         return [], "skipped", None
     try:
-        found = scan(change, pack)
+        found = scan(change, pack, installed)
     except Exception as error:  # a crashing check must end as an error outcome, not a pass
         return [], "error", f"{type(error).__name__}: {error}"
     return found, "fail" if any(item.severity == "blocker" for item in found) else "pass", None
@@ -147,7 +155,8 @@ def command_scan(args):
     if [part is None for part in spans] not in ([False, False, True], [True, True, False]):
         stop("scan takes --base and --head, or --commit alone")
     change, skipped = changed_files(args.repo, *((None, args.commit) if args.commit else (args.base, args.head)))
-    results = [(index[name], *run_pack(change, index[name])) for name in dict.fromkeys(wanted)]
+    installed = installed_files(args.repo, args.commit or args.head, [index[name] for name in wanted], change)
+    results = [(index[name], *run_pack(change, index[name], installed)) for name in dict.fromkeys(wanted)]
     enforced = any(item.severity == "blocker" for pack, items, _, _ in results if pack["mode"] == "enforce"
                    for item in items)
     errors = [(pack["id"], why) for pack, _, outcome, why in results if outcome == "error"]
@@ -156,12 +165,51 @@ def command_scan(args):
     salt = os.environ.get(SALT_ENV) or os.urandom(16).hex()
     if not re.fullmatch(r"[0-9a-f]{8,128}", salt):
         stop(f"{SALT_ENV} is 8 to 128 lowercase hex characters")
+    if args.format == "sarif":
+        return print_sarif(results, errors, code, salt)
     if args.format == "json":
         report.print_json(results, len(change), info, skipped, code, not_scanned, salt)
     elif code == 2:
         print(report.NOT_RUN)
     else:
         report.print_text(results, len(change), info, not args.no_header, skipped, not_scanned)
+    for name, why in errors:
+        print(report.esc(f"error: pack {name} could not run: {why}"), file=sys.stderr)
+    return code
+
+
+def installed_files(repo, head, packs, change):
+    """Return the run-once check's lockfiles and manifests at head when a pack runs it and a changed file is read."""
+    rules = data("run_once.json")
+    if not change or not any(HEAD_FILES in pack["checks"] for pack in packs):
+        return []
+    if not any(file.new is not None and supply_chain.kind_of(file.path, rules, file.new) for file in change):
+        return []
+    names = {name for runner in rules["runners"] for name in runner["installed_by"]}
+    caps = rules["head_files"]
+    try:
+        found, skipped = head_files(repo, head, names, caps["max_bytes"], caps["max_total_bytes"])
+    except (Exception, SystemExit) as error:  # only this check's lockfile pass is lost, never the scan
+        why = str(error) or type(error).__name__
+        print(report.esc(f"note: [{HEAD_FILES}] lockfiles at head not read ({why}); no lockfile pass"), file=sys.stderr)
+        return []
+    for path, why in skipped:
+        print(report.esc(f"note: [{HEAD_FILES}] {path} at head not read ({why}); no lockfile pass from it"),
+              file=sys.stderr)
+    return found
+
+
+def print_sarif(results, errors, code, salt):
+    """Print the scan as one SARIF 2.1.0 log (a scan that did not run: no results, executionSuccessful false)."""
+    try:
+        failure = report.esc("; ".join(f"pack {name} could not run: {why}" for name, why in errors)) if errors else None
+        rows = [] if errors else [(pack, report.result(pack, item, salt)) for pack, found, _, _ in results
+                                  for item in found]
+        text = sarif.render(sarif.wrap(rows, sarif.plugin_version(), failure))
+    except sarif.CannotExport as error:
+        print(f"cannot export: {error}", file=sys.stderr)
+        return 2
+    print(text)
     for name, why in errors:
         print(report.esc(f"error: pack {name} could not run: {why}"), file=sys.stderr)
     return code
@@ -191,7 +239,7 @@ def build_parser():
     scanning.add_argument("--head")
     scanning.add_argument("--commit", help="scan one commit's whole tree, as added files (for a root commit)")
     scanning.add_argument("--packs", required=True, help="comma-separated pack ids from the index")
-    scanning.add_argument("--format", choices=("findings", "json"), default="findings")
+    scanning.add_argument("--format", choices=("findings", "json", "sarif"), default="findings")
     scanning.add_argument("--no-header", action="store_true",
                           help="leave out the index line: the output is then only findings rows")
     listing = commands.add_parser("packs", help="list the pack index")
@@ -203,14 +251,21 @@ def build_parser():
 
 
 def not_run(fmt, why):
-    """Print on stdout that the guardrails did not run (the stderr message came first), as JSON when asked for."""
+    """Print on stdout that the guardrails did not run (the stderr message came first), as JSON or SARIF when asked."""
+    if fmt == "sarif":
+        try:
+            print(sarif.render(sarif.wrap([], sarif.plugin_version(), f"guardrails: not run ({why})")))
+        except sarif.CannotExport as error:
+            print(f"cannot export: {error}", file=sys.stderr)
+        return
     print(json.dumps({"guardrails": "not run", "exit": 2, "error": why}) if fmt == "json" else report.NOT_RUN)
 
 
 def main(argv=None):
     """Run the command and exit 0 (pass or report mode), 1 (an enforce-mode blocker) or 2 (could not run, any error)."""
     console_replace()
-    fmt = "json" if "--format" in (argv or sys.argv) and "json" in (argv or sys.argv) else None
+    given = argv or sys.argv
+    fmt = next((name for name in ("json", "sarif") if "--format" in given and name in given), None)
     try:
         args = build_parser().parse_args(argv)
         code = command_scan(args) if args.command == "scan" else command_packs(args)

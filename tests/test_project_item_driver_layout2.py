@@ -593,7 +593,15 @@ class CloneEnvironment(StepLayout2):
         for call in later:
             self.assertTrue(call["guarded"], call)
             self.assertIsNotNone(call["env"], call)
-            self.assertEqual([name for name in call["env"] if name.upper().startswith("GIT_")], [], call)
+            # W2-44b: every git gets no lazy fetch and no transport but for a verb that reaches a remote on purpose;
+            # no other GIT_* name (the account's, a caller's) is passed on
+            self.assertEqual(sorted(name for name in call["env"] if name.upper().startswith("GIT_")
+                                    and name != "GIT_ALLOW_PROTOCOL"), ["GIT_NO_LAZY_FETCH"], call)
+            self.assertEqual(call["env"]["GIT_NO_LAZY_FETCH"], "1", call)
+            if call["word"] in loop_paths.CONTACTS:
+                self.assertNotIn("GIT_ALLOW_PROTOCOL", call["env"], call)  # harden gives it https and ssh
+            else:
+                self.assertEqual(call["env"]["GIT_ALLOW_PROTOCOL"], "", call)
         self.assertIsNotNone(loop_paths.driver_checkout(folder))
 
     def test_the_clones_environment_keeps_the_accounts_settings_and_drops_the_names_that_place_a_repository(self):

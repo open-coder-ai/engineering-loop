@@ -1,0 +1,1 @@
+<testsuite name="s" tests="1" failures="0" errors="0" skipped="0"><testcase classname="c" name="t"><system-out>&lt;failure&gt; <failure message="text, not an outcome"/></system-out></testcase></testsuite>
