@@ -48,8 +48,25 @@ ORDINARY = ("git status", "git log --oneline", "git diff", "git diff --stat", "g
             "git -c core.autocrlf=true diff", "git -c user.email=a@b.c log", "git -C . status", "git -C src log",
             "git rev-parse --is-bare-repository", "git rev-parse --show-toplevel", "git rev-parse --git-dir",
             "git ls-files", "git remote -v", "git stash list", "git tag --list", "git blame README.md",
+            "git config --file /tmp/other.cfg user.name x", 'git config user.name "$NAME"', "git config --get core.${K}",
+            'git config "$K"', "git config --rename-section user.x user.y", "ls | xargs -n1 git config --get",
+            "ls | xargs -n1 git config --list", "git -c http.proxy=x status",
+            "git config --get-regexp 'core\\..*'", "git config --file /tmp/other.cfg --rename-section a b",
             "GIT_PAGER=cat git log", "ls", "cat README.md", "grep -rn bare README.md", "echo core.bare",
             "echo 'git config core.bare true' > notes.txt", "python3 -m unittest", "sed -n 1,3p README.md")
+# Added in round 2 (the security review's bypasses): each is asked from the repo, its folder below, and from outside it.
+OUTSIDE = ("/", tempfile.gettempdir())
+RENAMES = ("git config core.x.bare true; git config --rename-section core.x core", "git config --rename-section core.x core",
+           "git config rename-section core.x core")
+STDIN = ("echo core.bare true | xargs git config", "printf 'core.bare\\ntrue\\n' | xargs -n2 git config",
+         "echo core.bare true | parallel -N2 git config", "echo core.bare true | xargs git -C . config",
+         "echo core.bare true | xargs -n2 git config --local")
+BUILT = ("git config core.${K:-bare} true", "git config core.${K} true", "git config core.b$A$B true",
+         "git config core.`echo bare` true", "git config $KEY true", "git config set core.${K} true",
+         "git config core.{bare,x} true")
+INCLUDES = ("git -c include.path=/tmp/x.cfg status", "git -c includeIf.gitdir:/a/.path=/x status",
+            "git -c INCLUDE.PATH=/x log", "git -cinclude.path=/x log",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=include.path GIT_CONFIG_VALUE_0=/x git status")
 # Each ordinary command, plain and under the three wrappers the review's rows used.
 FORMS = (lambda command: command, lambda command: f"ls && {command}", lambda command: f"sh -c {shlex.quote(command)}",
          lambda command: f"cd . && {command}")
@@ -99,6 +116,47 @@ class CoreBare(RepoCase):
         config = os.path.join(self.repo, ".git", "config")
         self.refused_in((f"git config --file {config} core.bare true", f"git config -f {config} core.bare true",
                          f"git config --file={config} --unset core.bare"))
+
+    def test_a_file_naming_the_repos_config_is_judged_as_that_repo_from_any_folder(self):
+        config = os.path.join(self.repo, ".git", "config")
+        link = os.path.join(tempfile.mkdtemp(), "g")
+        self.addCleanup(os.rmdir, os.path.dirname(link))
+        os.symlink(os.path.join(self.repo, ".git"), link)
+        self.addCleanup(os.unlink, link)
+        commands = (f"git config --file {config} core.bare true", f"git config -f {config} core.bare true",
+                    f"cd / && git config --file {config} core.bare true",
+                    f"cd {tempfile.gettempdir()} && git config --file {config} core.bare true",
+                    f"git config --file {link}/config core.bare true", f"git config --file {link}/config --unset core.bare",
+                    f"cd / && git config --file {link}/config core.bare true",
+                    f"git config --file {self.repo}/src/../.git/config core.bare true",
+                    f"git config --file {config} core.x.bare true; git config --file {config} --rename-section core.x core")
+        for command in commands:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    reason = self.ask(command, cwd)
+                    self.assertIsNotNone(reason, f"allowed: {command}")
+                    self.assertIn(REFUSAL, reason)
+
+    def test_a_file_of_some_other_repo_or_folder_stays_allowed_from_anywhere(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, other)
+        for command in (f"git config --file {other}/other.cfg core.bare true", "git config --file /tmp/o.cfg core.bare true",
+                        f"cd / && git config --file {other}/o.cfg core.bare true"):
+            for cwd in (self.repo, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertNotIn(REFUSAL, self.ask(command, cwd) or "", command)
+
+    def test_a_section_renamed_into_or_out_of_core_is_refused(self):
+        self.refused_in(RENAMES)
+
+    def test_a_git_config_run_by_xargs_or_parallel_is_refused_as_a_push_is(self):
+        self.refused_in(STDIN, needle="xargs or parallel")
+
+    def test_a_key_built_at_run_time_on_a_git_config_write_is_refused(self):
+        self.refused_in(BUILT)
+
+    def test_a_dash_c_that_includes_a_file_is_refused(self):
+        self.refused_in(INCLUDES)
 
     def test_git_dash_c_core_bare_is_refused(self):
         self.refused_in(OPTIONS)

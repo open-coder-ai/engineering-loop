@@ -92,6 +92,7 @@ ENV_SET = "<git-env>"
 COMMAND_ENV = "<command-env>"  # a variable that names a command git or a program runs (gate_commands)
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
+STDIN_CONFIG = "<stdin-config>"
 POSITIONAL = "<positional>"
 CARRIED = "<carried>"  # a program xargs or parallel runs on words from its input
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
@@ -201,8 +202,14 @@ EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a c
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
 BARE_KEY = re.compile(r"core\.bare\Z", re.IGNORECASE)
+CORE_SECTION = re.compile(r"core\Z", re.IGNORECASE)
+UNREAD_KEY = re.compile(r"[$`{]")  # a config key built at run time: the gate cannot tell which setting it names
 BARE_REFUSAL = ("setting core.bare makes git judge a loop repo's folder as a bare repo, which the gate then treats as "
                 "no repo of the loop: only a person sets it.")
+INCLUDE_REFUSAL = ("git -c include.path (or includeIf) reads settings from a file the gate does not read, which can "
+                   "set core.bare: in a loop repo only a person includes a file.")
+STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
+                        "read them (core.bare is one a loop repo's agent does not set): write the command out.")
 OUTPUT_WORDS = ("diff", "log", "show")
 NETWORK_WORDS = ("fetch", "pull", "push", "ls-remote")
 PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exec runs the program it names."
@@ -1715,6 +1722,8 @@ def programs(command, cwd, variables=None, moves=None):
                     found.append(([CARRIED, *run], folder, text))
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
                     found.append(([STDIN_PUSH], folder, text))
+                if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_config(run):
+                    found.append(([STDIN_CONFIG], folder, text))
                 if run and program_name(tokens[0]) == "xargs" and gate_unread.runs_shell(run, program_name):
                     found.append(([XARGS_SHELL], folder, text))
                 if run:
@@ -2197,17 +2206,44 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
-def sets_bare(args, where):
-    """Say whether a git config command writes core.bare (set, add, replace or unset) into the repo's own config."""
+def bare_target(args, where):
+    """Return the folder a git config command writes core.bare for (a section rename into or out of core, a key built
+    at run time, and --file naming a repo's own .git folder through a link or from another folder count), else None."""
     parsed = gate_config.parse(args)
-    return gate_config.writes(parsed) and bool(BARE_KEY.match(gate_config.key(parsed).strip())) \
-        and not gate_trust.other_file(parsed, where)
+    if not gate_config.writes(parsed):
+        return None
+    names = [name.strip() for name in parsed.names]
+    renames = parsed.action == "rename-section" and any(CORE_SECTION.match(name) for name in names[:2])
+    if not (renames or names and (BARE_KEY.match(names[0]) or UNREAD_KEY.search(names[0]))):
+        return None
+    if not parsed.files:
+        return where
+    path = os.path.realpath(os.path.join(where, gate_trust.home_path(parsed.files[-1])))
+    parts = path.split(os.sep)
+    inside = next((at for at, part in enumerate(parts) if part.lower() == ".git"), None)
+    if inside is not None:
+        return os.sep.join(parts[:inside]) or os.sep
+    return None if gate_trust.other_file(parsed, where) else where
 
 
 def bare_option(options):
-    """Say whether git's own options carry a -c that names core.bare, given in the words or by GIT_CONFIG_*."""
-    return any(flag == "-c" and BARE_KEY.match(setting.partition("=")[0].strip())
-               for flag, setting in option_pairs(options))
+    """Return the refusal for a -c of git's own options (or GIT_CONFIG_*, which become one) that names core.bare or
+    includes a file, which can set it; [] when there is none."""
+    for flag, setting in option_pairs(options):
+        key = setting.partition("=")[0].strip()
+        if flag == "-c" and BARE_KEY.match(key):
+            return [BARE_REFUSAL]
+        if flag == "-c" and INCLUDE_KEY.match(key):
+            return [INCLUDE_REFUSAL]
+    return []
+
+
+def stdin_config(run):
+    """Say whether a command that xargs or parallel runs is a git config that may write, its words from stdin."""
+    if program_name(run[0]) != "git":
+        return False
+    index, word = subcommand(run[1:], GIT_VALUE_FLAGS)
+    return word == "config" and gate_config.parse(run[2 + index:]).action not in ("get", "list")
 
 
 def widens_config(args):
@@ -3052,6 +3088,8 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
+            elif tokens[0] == STDIN_CONFIG:
+                found += [STDIN_CONFIG_REFUSAL] if judges_config(folder) else []
             elif tokens[0] == XARGS_SHELL:
                 found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."] if judges(
                     folder) else []
@@ -3384,7 +3422,7 @@ class Judge:
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
         hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) \
             if judges_config(where, item_branch_known) else []
-        hidden += [BARE_REFUSAL] if bare_option(rest[:index]) and judges_config(where) else []
+        hidden += bare_option(rest[:index]) if judges_config(where) else []
         unread = gate_gitargs.unreadable(word, rest[index + 1:])
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
@@ -3417,7 +3455,8 @@ class Judge:
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
-            if sets_bare(args, target if resolved else folder) and judges_config(target if resolved else folder):
+            named = bare_target(args, target if resolved else folder)
+            if named is not None and judges_config(named):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
             defined = config_alias(args)
             if defined:
