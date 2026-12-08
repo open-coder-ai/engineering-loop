@@ -19,13 +19,16 @@ HELPERS = {
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
+    "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
     "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
     "run_trace.py",  # TEMPORARY: no skill runs it until the retro section of SP4 lands; remove this entry with that section
     "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the skills invoke it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
+    "retro_counts.py",  # TEMPORARY until W3-09 wires it into the retro skill
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run
+    "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
