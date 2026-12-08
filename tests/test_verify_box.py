@@ -250,7 +250,7 @@ class PathFolders(Layout):
         path = os.path.join(full, name)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("#!/bin/sh\necho from-path\n")
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o700)
         return path
 
     def run_on_path(self, folder, boxed=True):
