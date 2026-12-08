@@ -22,8 +22,8 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
 - Reviewer and security reviewer agents only: a `blocking:` row starts with its mark, `[behaviour]` when the code
   does the wrong thing for some input a test can run (the row names that input), or `[other]` for naming, comments,
   documents and anything else no test can show: `blocking: [behaviour] [file]:[line] ...`. A row with no mark is not
-  held to the test rule below, so mark every blocking row. The mark is part of the row, so a sent-back or withdrawn
-  row repeats it. `non-blocking:` rows carry no mark. A `[behaviour]` row stays open until a new test is recorded
+  held to the test rule below, so mark every blocking row, exactly as `[behaviour]` or `[other]`. The mark is part of the row, so a sent-back or withdrawn
+  row repeats it. `non-blocking:` rows carry no mark. A `[behaviour]` row is reported until a new test is recorded
   red after the return that raised it (`run-log.md`, Behaviour findings).
 - If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
   "No findings" alone is not a report.
