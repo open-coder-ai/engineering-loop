@@ -123,7 +123,10 @@ class InheritedGitDir(RepoCase):
             tree = suite_clone.checkout(self.repo, self.outside, self.base)
             suite_clone.cut(tree)
         self.assertGreater(len(seen), 3)
-        self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")], [])
+        # no inherited GIT_* name; only the two stops (W2-44b: no lazy fetch, no transport, but a clone keeps its own)
+        self.assertEqual(sorted({name for call in seen for name in call["env"] if name.upper().startswith("GIT_")}),
+                         ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"])
+        self.assertTrue(all(call["env"]["GIT_NO_LAZY_FETCH"] == "1" for call in seen))
 
     def test_a_normal_prepare_says_only_the_checkout_and_the_commit(self):
         code, out, err = run_script("verify_checkout.py", "prepare", "--repo", self.repo, "--into", self.outside)

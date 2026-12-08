@@ -109,7 +109,10 @@ class Called(GitCase):
         self.assertLessEqual(options["timeout"], project_guard_run.SCAN_SECONDS)
         self.assertEqual((options["cwd"], options["stdin"]), (SCRIPTS, project_guard_run.subprocess.DEVNULL))
         self.assertEqual(options["env"].get("KEEP"), "1")
-        self.assertFalse([name for name in options["env"] if name.startswith(("GIT_", "PYTHON"))])
+        # no caller GIT_* name and no PYTHON*; only the two stops (W2-44b: no lazy fetch, no transport)
+        self.assertEqual(sorted(name for name in options["env"] if name.startswith(("GIT_", "PYTHON"))),
+                         ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"])
+        self.assertEqual((options["env"]["GIT_NO_LAZY_FETCH"], options["env"]["GIT_ALLOW_PROTOCOL"]), ("1", ""))
         with open(project_guard_run.MANIFEST, encoding="utf-8") as handle:
             self.assertEqual(record["plugin_version"], json.load(handle)["version"])
 
