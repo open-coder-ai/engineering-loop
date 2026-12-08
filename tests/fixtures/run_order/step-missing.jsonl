@@ -1,0 +1,28 @@
+{"kind": "guardrails", "policies": "none (instructions only)", "time": "2026-12-08 10:00 UTC"}
+{"agent": "spec-critic-agent", "findings_file": ".run/handoff/findings-spec.md", "kind": "start", "model": "inherit", "stage": "spec", "time": "2026-12-08 10:01 UTC"}
+{"agent": "spec-critic-agent", "blocking": 0, "kind": "agent", "model": "inherit", "non_blocking": 1, "stage": "spec", "time": "2026-12-08 10:03 UTC"}
+{"kind": "question", "time": "2026-12-08 10:04 UTC"}
+{"agent": "explorer-agent", "kind": "start", "model": "inherit", "stage": "plan", "time": "2026-12-08 10:05 UTC"}
+{"agent": "explorer-agent", "kind": "agent", "model": "inherit", "stage": "plan", "time": "2026-12-08 10:06 UTC"}
+{"agent": "planner-agent", "kind": "start", "model": "inherit", "stage": "plan", "time": "2026-12-08 10:07 UTC"}
+{"agent": "planner-agent", "kind": "agent", "model": "inherit", "stage": "plan", "time": "2026-12-08 10:09 UTC"}
+{"agent": "plan-challenger-agent", "findings_file": ".run/handoff/findings-plan.md", "kind": "start", "model": "inherit", "stage": "plan", "time": "2026-12-08 10:10 UTC"}
+{"agent": "plan-challenger-agent", "blocking": 0, "kind": "agent", "model": "inherit", "non_blocking": 0, "stage": "plan", "time": "2026-12-08 10:11 UTC"}
+{"agent": "test-author-agent", "kind": "start", "model": "inherit", "stage": "build", "task": "T01", "time": "2026-12-08 10:12 UTC"}
+{"agent": "test-author-agent", "kind": "agent", "model": "inherit", "stage": "build", "task": "T01", "time": "2026-12-08 10:14 UTC"}
+{"kind": "red", "output": "FAILED tests/test_notes.py::test_limit_t01 - AssertionError: 3 != 2", "task": "T01", "test": "tests/test_notes.py::test_limit_t01", "time": "2026-12-08 10:15 UTC"}
+{"agent": "implementer-agent", "kind": "start", "model": "inherit", "stage": "build", "task": "T01", "time": "2026-12-08 10:16 UTC"}
+{"agent": "implementer-agent", "kind": "agent", "model": "inherit", "stage": "build", "task": "T01", "time": "2026-12-08 10:19 UTC"}
+{"agent": "reviewer-agent", "findings_file": ".run/handoff/T01/findings-review.md", "kind": "start", "model": "inherit", "stage": "build", "task": "T01", "time": "2026-12-08 10:20 UTC"}
+{"agent": "reviewer-agent", "blocking": 0, "kind": "agent", "model": "inherit", "non_blocking": 0, "stage": "build", "task": "T01", "time": "2026-12-08 10:22 UTC"}
+{"actual": 3, "commit": ["abc0def"], "declared": 3, "kind": "task", "path": "full", "task": "T01", "time": "2026-12-08 10:23 UTC"}
+{"agent": "test-author-agent", "kind": "start", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:32 UTC"}
+{"agent": "test-author-agent", "kind": "agent", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:34 UTC"}
+{"agent": "implementer-agent", "kind": "start", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:36 UTC"}
+{"agent": "implementer-agent", "kind": "agent", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:39 UTC"}
+{"agent": "reviewer-agent", "findings_file": ".run/handoff/T02/findings-review.md", "kind": "start", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:40 UTC"}
+{"agent": "reviewer-agent", "blocking": 0, "kind": "agent", "model": "inherit", "non_blocking": 0, "stage": "build", "task": "T02", "time": "2026-12-08 10:42 UTC"}
+{"actual": 3, "commit": ["abc1def"], "declared": 3, "kind": "task", "path": "full", "task": "T02", "time": "2026-12-08 10:43 UTC"}
+{"agent": "verifier-agent", "kind": "start", "model": "inherit", "stage": "verify", "time": "2026-12-08 10:52 UTC"}
+{"agent": "verifier-agent", "kind": "agent", "model": "inherit", "stage": "verify", "time": "2026-12-08 10:55 UTC"}
+{"kind": "stage", "stage": "ship", "time": "2026-12-08 10:56 UTC"}

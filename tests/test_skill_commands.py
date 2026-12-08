@@ -20,6 +20,7 @@ HELPERS = {
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
+    "run_order.py",  # TEMPORARY until EC-11 wires it into the dry run (G19)
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
