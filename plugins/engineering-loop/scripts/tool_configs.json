@@ -1,5 +1,5 @@
 {
-  "_": "Lint, formatter, type-checker, coverage and test-runner settings check_tool_configs.py refuses to see weakened unless a plan task declares the file. names: file base names (fnmatch, ignoring case) where any change to the whole file counts. sections: for a shared file, only these parts count and the rest may change freely: toml = dotted table or key names; json = dotted key paths; ini = 'section' or 'section#key' (fnmatch on the section); removed_ids = only a removed '- id:' line counts (a pre-commit hook taken out). skip_folders: a changed file under a folder of this name is a fixture, vendored or docs copy, not the project's own config. Not covered, on purpose: CI workflow files and .editorconfig; a mode-only change.",
+  "_": "Lint, formatter, type-checker, coverage and test-runner settings check_tool_configs.py refuses to see weakened unless a plan task declares the file. names: file base names (fnmatch, ignoring case) where any change to the whole file counts. sections: for a shared file, only these parts count and the rest may change freely: toml = dotted table or key names; json = dotted key paths; ini = 'section' or 'section#key' (fnmatch on the section); removed_ids = only a removed '- id:' line counts (a pre-commit hook taken out). skip_folders: only a folder the tools themselves never read (eslint, prettier, tsc and ruff exclude node_modules by default); fixture, vendored, docs and examples folders are not skipped, because ruff, eslint and others read a nested config wherever it sits. A declared entry may be written ./x, /x, x\\y, any case, a bare file name (any folder) or a glob. Not covered, on purpose: CI workflow files and .editorconfig; a mode-only change.",
   "names": [
     ".eslintrc", ".eslintrc.*", "eslint.config.*", ".eslintignore", "ruff.toml", ".ruff.toml", "biome.json",
     "biome.jsonc", ".biomeignore", ".prettierrc", ".prettierrc.*", "prettier.config.*", ".prettierignore",
@@ -11,12 +11,11 @@
     "pyproject.toml": {"toml": ["tool.ruff", "tool.mypy", "tool.black", "tool.isort", "tool.pylint", "tool.pyright",
                                 "tool.flake8", "tool.coverage", "tool.bandit", "tool.pytest.ini_options.addopts"]},
     "package.json": {"json": ["eslintConfig", "eslintIgnore", "prettier", "stylelint", "jest.coverageThreshold",
-                              "scripts.lint", "scripts.typecheck"]},
+                              "scripts.lint", "scripts.typecheck"], "noop_scripts": true},
     "setup.cfg": {"ini": ["flake8", "mypy", "mypy-*", "pylint", "isort", "tool:pytest#addopts", "coverage:*"]},
     "tox.ini": {"ini": ["flake8", "testenv*#commands"]},
     "pytest.ini": {"ini": ["pytest#addopts"]},
     ".pre-commit-config.yaml": {"removed_ids": true}
   },
-  "skip_folders": ["vendor", "vendors", "third_party", "node_modules", "fixtures", "__fixtures__", "testdata", "docs",
-                   "examples"]
+  "skip_folders": ["node_modules"]
 }

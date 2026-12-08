@@ -56,7 +56,7 @@ class CheckTask(RepoCase):
         code, out, _ = self.check()
         self.assertEqual(code, 1, out)
         self.assertIn("tool-configs: FAILED (exit 1)", out)
-        self.assertIn("  - ruff.toml: added, and no declared file of T01 names it; add it to a plan task, or leave it", out)
+        self.assertIn("  - ruff.toml: added; the sizing block of T01 does not list it; add it to a plan task, or leave it", out)
         plan = PLAN.replace("files [2: src/reports/export.py, tests/test_export.py]",
                             "files [3: src/reports/export.py, tests/test_export.py, ruff.toml]")
         write(self.spec, "plan.md", plan)

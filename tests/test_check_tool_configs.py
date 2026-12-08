@@ -253,14 +253,79 @@ class ToolConfigs(RepoCase):
         code, out = self.check()
         self.assertEqual(code, 0, out)
 
-    def test_fixture_vendored_and_docs_trees_are_not_the_projects_config(self):
-        for name in ("tests/fixtures/app/.eslintrc.json", "vendor/lib/tsconfig.json", "docs/tsconfig.json",
-                     "node_modules/x/.flake8"):
-            write(self.repo, name, "{}\n")
+    def test_node_modules_is_skipped_and_every_other_folder_counts(self):
+        write(self.repo, "node_modules/x/.flake8", "[flake8]\n")
+        self.assertEqual(self.check()[0], 0)
+        for name, text in (("docs/ruff.toml", 'ignore = ["ALL"]\n'), ("src/docs/ruff.toml", 'ignore = ["ALL"]\n'),
+                           ("examples/app/ruff.toml", "line-length = 1\n"), ("tests/fixtures/ruff.toml", "x = 1\n"),
+                           ("examples/app/pyproject.toml", PYPROJECT), ("vendor/lib/tsconfig.json", "{}\n"),
+                           ("docs/pyproject.toml", PYPROJECT)):
+            with self.subTest(name=name):
+                write(self.repo, name, text)
+                self.assert_refused(("src/app.py",), name)
+                os.remove(os.path.join(self.repo, name))
+
+    def test_a_weakened_nested_pyproject_in_docs_is_refused(self):
+        write(self.repo, "docs/pyproject.toml", PYPROJECT)
+        self.base = self.commit("docs project")
+        write(self.repo, "docs/pyproject.toml", PYPROJECT.replace("100", "9999"))
+        self.assert_refused(("src/app.py",), "docs/pyproject.toml")
+
+    def test_formatting_and_comment_only_edits_of_listed_files_pass(self):
+        write(self.repo, "ruff.toml", "line-length = 100\n[lint]\nselect = ['E']\n")
+        write(self.repo, ".flake8", "[flake8]\nmax-line-length = 100\nignore = E1\n")
+        write(self.repo, "tsconfig.json", '{\n  "compilerOptions": {"strict": true}\n}\n')
+        write(self.repo, ".eslintrc.yaml", "rules:\n  no-undef: error\n")
+        write(self.repo, ".eslintignore", "dist\n")
+        self.base = self.commit("configs")
+        write(self.repo, "ruff.toml", "# why\nline-length   =   100\n\n[lint]\nselect = [ 'E' ]  # comment\n")
+        write(self.repo, ".flake8", "# top\n[flake8]\nmax-line-length=100\n\nignore =   E1\n")
+        write(self.repo, "tsconfig.json", '// c\n{"compilerOptions": {"strict": true /* x */}}')
+        write(self.repo, ".eslintrc.yaml", "# n\nrules:\n  no-undef: error   \n\n")
+        with open(os.path.join(self.repo, ".eslintignore"), "w", encoding="utf-8", newline="") as handle:
+            handle.write("dist\r\n")
         code, out = self.check()
         self.assertEqual(code, 0, out)
-        write(self.repo, "src/tsconfig.json", "{}\n")
-        self.assert_refused(("src/app.py",), "src/tsconfig.json")
+        self.assertEqual(self.check(head=True)[0], 0)
+
+    def test_a_real_value_change_in_the_same_files_is_still_refused(self):
+        write(self.repo, "tsconfig.json", '{"compilerOptions": {"strict": true}}\n')
+        write(self.repo, ".flake8", "[flake8]\nmax-line-length = 100\n")
+        self.base = self.commit("configs")
+        write(self.repo, "tsconfig.json", '{"compilerOptions": {"strict": false}}\n')
+        self.assert_refused(("src/app.py",), "tsconfig.json")
+        write(self.repo, "tsconfig.json", '{"compilerOptions": {"strict": true}}\n')
+        write(self.repo, ".flake8", "[flake8]\nmax-line-length = 300\n")
+        self.assert_refused(("src/app.py",), ".flake8")
+
+    def test_a_declared_file_may_be_written_the_way_a_person_writes_it(self):
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        write(self.repo, "sub/ruff.toml", "line-length = 100\n")
+        for spelling in ("Ruff.toml", "*.toml", "./ruff.toml", "/ruff.toml", "`ruff.toml`", "r*.toml"):
+            with self.subTest(spelling=spelling):
+                os.remove(os.path.join(self.repo, "sub/ruff.toml"))
+                self.assertEqual(self.check(("src/app.py", spelling))[0], 0, spelling)
+                write(self.repo, "sub/ruff.toml", "line-length = 100\n")
+        self.assertEqual(self.check(("src/app.py", "ruff.toml"))[0], 0)  # a bare name names it in any folder
+        write(self.repo, "sub/ruff.toml", "line-length = 1\n")
+        self.assertEqual(self.check(("src/app.py", "sub\\ruff.toml", "ruff.toml"))[0], 0)
+
+    def test_a_declaration_of_another_file_or_another_folder_does_not_declare_it(self):
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        self.assert_refused(("src/app.py", "other.toml"), "ruff.toml")
+        self.assert_refused(("src/app.py", "sub/ruff.toml"), "ruff.toml")
+        self.assertNotIn("no declared file", self.check(("src/app.py", "other.toml"))[1])
+
+    def test_a_script_that_becomes_a_no_op_is_refused_and_an_ordinary_script_edit_passes(self):
+        write(self.repo, "package.json", '{"scripts": {"test": "jest", "lint:ci": "eslint .", "build": "tsc"}}\n')
+        self.base = self.commit("scripts")
+        write(self.repo, "package.json", '{"scripts": {"test": "jest --ci", "lint:ci": "eslint . --fix", '
+              '"build": "tsc -b"}}\n')
+        self.assertEqual(self.check()[0], 0)
+        write(self.repo, "package.json", '{"scripts": {"test": "echo ok", "lint:ci": "eslint .", "build": "tsc"}}\n')
+        self.assert_refused(("src/app.py",), "package.json")
+        write(self.repo, "package.json", '{"scripts": {"test": "jest", "lint:ci": "true", "build": "tsc"}}\n')
+        self.assert_refused(("src/app.py",), "package.json")
 
     def test_a_rename_is_one_change_and_either_path_declares_it(self):
         write(self.repo, "tsconfig.json", "{}\n")
@@ -273,11 +338,14 @@ class ToolConfigs(RepoCase):
         self.assertEqual(self.check(("src/app.py", "tsconfig.base.json"))[0], 0)
         self.assertEqual(self.check(("src/app.py", "tsconfig.json"))[0], 0)
 
-    def test_a_changed_trailing_newline_in_a_listed_file_is_a_change(self):
-        write(self.repo, "ruff.toml", "line-length = 100")
-        self.base = self.commit("ruff")
-        write(self.repo, "ruff.toml", "line-length = 100\n")
-        self.assert_refused(("src/app.py",), "ruff.toml")
+    def test_a_committed_rename_is_one_change_too(self):
+        write(self.repo, "tsconfig.json", "{}\n")
+        self.base = self.commit("tsconfig")
+        os.rename(os.path.join(self.repo, "tsconfig.json"), os.path.join(self.repo, "tsconfig.base.json"))
+        code, out = self.check(head=True)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("\n- "), 1, out)
+        self.assertIn("renamed from tsconfig.json", out)
 
     def test_hostile_file_names_print_on_one_line_each(self):
         write(self.repo, "a\nFAKE ok/ruff.toml", "x = 1\n")

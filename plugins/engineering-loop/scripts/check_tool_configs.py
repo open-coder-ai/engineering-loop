@@ -19,6 +19,11 @@ MAX_FILE_BYTES = 1_000_000
 MAX_SHOWN = 20
 BLOB = re.compile(r"100(?:644|664|755) blob ([0-9a-f]{40,64}) +(\d+)\t")
 HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
+NO_OP = re.compile(r"\s*(?:|:|true|exit\s+0|echo\b.*)\s*", re.DOTALL)  # a script that does nothing and exits 0
+JS_NAMES = {".json", ".jsonc", ".json5", ".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"}
+INI_NAMES = {".ini", ".cfg"}
+INI_FILES = {".flake8", ".pylintrc", "pylintrc", ".coveragerc", ".isort.cfg", ".mypy.ini"}
+WORD = re.compile(r"[A-Za-z0-9_$]")
 
 
 def load_configs(path):
@@ -39,6 +44,99 @@ def listed(path, names, sections, skipped):
     if any(fnmatch.fnmatchcase(segments[-1], pattern) for pattern in names):
         return "name"
     return sections.get(segments[-1])
+
+
+def declared_matcher(entries):
+    """Return a function saying whether a plan's declared file entry names a path.
+
+    An entry is read as a person writes it: backticks, a leading ./ or /, and backslashes are dropped or turned into
+    slashes, and case is ignored. An entry with no slash names a file by its base name in any folder; an entry with a
+    slash names that path; an entry with * or ? is a glob on the whole path (and on the base name when it has no slash).
+    """
+    names = []
+    for entry in entries:
+        text = re.sub(r"/+", "/", entry.strip(" `").replace("\\", "/")).casefold()
+        while text.startswith(("./", "/")):
+            text = text[2:] if text.startswith("./") else text[1:]
+        if text:
+            names.append(text)
+
+    def declares(path):
+        """Say whether any declared entry names this path."""
+        low = path.casefold()
+        base = low.rsplit("/", 1)[-1]
+        for text in names:
+            target = base if "/" not in text else low
+            if fnmatch.fnmatchcase(target, text) if re.search(r"[*?]", text) else target == text:
+                return True
+        return False
+    return declares
+
+
+def strip_js(text):
+    """Return JSON or script text without comments and without whitespace that carries no meaning."""
+    out, index, size = [], 0, len(text)
+    while index < size:
+        char = text[index]
+        if char in "\"'`":
+            end = index + 1
+            while end < size and text[end] != char:
+                end += 2 if text[end] == "\\" else 1
+            out.append(text[index:end + 1])
+            index = end + 1
+        elif text.startswith("//", index):
+            index = text.find("\n", index)
+            index = size if index < 0 else index
+        elif text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            index = size if end < 0 else end + 2
+        elif char.isspace():
+            while index < size and text[index].isspace():
+                index += 1
+            if out and WORD.match(out[-1][-1]) and index < size and WORD.match(text[index]):
+                out.append(" ")
+        else:
+            out.append(char)
+            index += 1
+    return "".join(out)
+
+
+def ini_lines(text):
+    """Return an ini-style text as comparable lines: no comments or blanks, one spacing around the sign."""
+    found = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if raw[:1] in " \t" or line.startswith("["):
+            found.append(" ".join(line.split()))
+            continue
+        parts = re.split(r"\s*[=:]\s*", line, maxsplit=1)
+        found.append(f"{parts[0].casefold()}={' '.join(parts[1].split())}" if len(parts) == 2
+                     else " ".join(line.split()))
+    return tuple(found)
+
+
+def meaning(path, data):
+    """Return what a config file says, apart from its comments and its layout, as a comparable value."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return ("bytes", data)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    name = posixpath.basename(path).casefold()
+    suffix = posixpath.splitext(name)[1]
+    if suffix == ".toml":
+        try:
+            return ("toml", check_dependencies.parse_toml(text))
+        except (CannotCheck, NotChecked):
+            pass
+    if suffix in JS_NAMES or (not suffix and text.lstrip().startswith("{")):
+        return ("js", strip_js(text))
+    if suffix in INI_NAMES or name in INI_FILES:
+        return ("ini", ini_lines(text))
+    return ("lines", tuple(line.rstrip() for line in text.splitlines()
+                           if line.strip() and not line.lstrip().startswith("#")))
 
 
 def changes(repo, base, head):
@@ -173,10 +271,19 @@ def counted_parts(rule, text, path):
         data = check_dependencies.parse_json(text)
         if not isinstance(data, dict):
             raise CannotCheck(f"{path} is not a JSON object")
-        return {name: dotted(data, name) for name in rule["json"]}
+        found = {name: dotted(data, name) for name in rule["json"]}
+        scripts = data.get("scripts")
+        found["scripts.*"] = scripts if isinstance(scripts, dict) and rule.get("noop_scripts") else None
+        return found
     if "ini" in rule:
         return ini_parts(text, rule["ini"])
     return {"hooks": frozenset(HOOK_ID.findall(text))}
+
+
+def no_op_scripts(parts):
+    """Return the names of package.json scripts that do nothing and exit 0, from the parts read of the file."""
+    scripts = parts.get("scripts.*") or {}
+    return {name for name, value in scripts.items() if isinstance(value, str) and NO_OP.fullmatch(value)}
 
 
 def what_changed(rule_old, rule_new, status, old_path, new_path, old, new):
@@ -186,23 +293,28 @@ def what_changed(rule_old, rule_new, status, old_path, new_path, old, new):
     if old == new:
         return ""
     if rule_new == "name" or rule_old == "name":
-        return "added" if old is None else "deleted" if new is None else "changed"
+        if old is None or new is None:
+            return "added" if old is None else "deleted"
+        return "" if meaning(new_path, old) == meaning(new_path, new) else "changed"
     rule = rule_new or rule_old
     before = counted_parts(rule, check_dependencies.text_of(old, old_path) if old is not None else None, old_path)
     after = counted_parts(rule, check_dependencies.text_of(new, new_path) if new is not None else None, new_path)
     if "removed_ids" in rule:
         gone = sorted(before.get("hooks", frozenset()) - after.get("hooks", frozenset()))
         return "removed hook " + ", ".join(gone) if gone else ""
-    names = sorted(key for key in set(before) | set(after) if before.get(key) != after.get(key))
+    names = sorted(key for key in set(before) | set(after) if key != "scripts.*" and before.get(key) != after.get(key))
+    for script in sorted(no_op_scripts(after) - no_op_scripts(before)):
+        names.append(f"scripts.{script} (now does nothing)")
     return "changed " + ", ".join(names) if names else ""
 
 
 def check(repo, base, head, files, declared, names, sections, skipped):
     """Return (refusals, cannot-check reasons, count of listed files read) for the changes."""
     refused, cannot, read_count = [], [], 0
+    declares = declared_matcher(declared)
     for status, old_path, new_path in files:
         rule_old, rule_new = (listed(path, names, sections, skipped) for path in (old_path, new_path))
-        if (rule_old is None and rule_new is None) or {old_path, new_path} & declared:
+        if (rule_old is None and rule_new is None) or declares(old_path) or declares(new_path):
             continue
         if read_count >= MAX_LISTED_FILES:
             cannot.append(f"more than {MAX_LISTED_FILES} listed config files changed: the rest were not read")
@@ -234,20 +346,19 @@ def main(argv=None):
     repo = os.path.abspath(args.repo)
     names, sections, skipped = load_configs(args.configs)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
-    declared = {name.removeprefix("./") for name in block["files"]}
     try:
         files = changes(repo, args.base, args.head)
         if not args.head:
             files = pair_moves(repo, args.base, files, lambda path: listed(path, names, sections, skipped))
     except CannotCheck as error:
         stop(str(error))
-    refused, cannot, read_count = check(repo, args.base, args.head, files, declared, names, sections, skipped)
+    refused, cannot, read_count = check(repo, args.base, args.head, files, block["files"], names, sections, skipped)
     if not refused and not cannot:
         print(f"tool configs {args.task}: ok ({read_count} undeclared listed file(s) in the diff, none altered)")
         return 0
     print(f"tool configs {args.task}: {'REFUSED' if refused else 'COULD NOT CHECK'}")
     for path, what in refused[:MAX_SHOWN]:
-        print(shown(f"- {path}: {what}, and no declared file of {args.task} names it; add it to a plan task, or "
+        print(shown(f"- {path}: {what}; the sizing block of {args.task} does not list it; add it to a plan task, or "
                     "leave it"))
     if len(refused) > MAX_SHOWN:
         print(f"- {len(refused) - MAX_SHOWN} more files not shown ({len(refused)} in all)")
