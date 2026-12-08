@@ -328,6 +328,33 @@ class HardCodedTmp(Layout):
                                                                         shm=False))
         self.assertIn("no private /dev/shm here: the command reads and writes the real, shared one", result.stderr)
 
+    def test_a_temp_folder_under_dev_shm_still_works_and_the_line_names_the_real_dev_shm(self):
+        if not os.path.isdir("/dev/shm") or not os.access("/dev/shm", os.W_OK):
+            self.skipTest("no writable /dev/shm")
+        folder = os.path.join("/dev/shm", self.marker + "-tmp")
+        os.makedirs(folder)
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.env["TMPDIR"] = folder
+        for patch in (None, LANDLOCK_TCP):
+            result = self.run_command(["sh", "-c", 'echo x > "$TMPDIR/f" && echo wrote'], patch=patch)
+            self.assertEqual(result.stdout, "wrote\n", (patch, result.stderr))
+            if patch is None and not verify_box.private_network_works():
+                continue
+            self.assertIn("no private /dev/shm here", result.stderr, patch)
+
+    def test_a_checkout_under_dev_shm_stays_visible(self):
+        if not os.path.isdir("/dev/shm") or not os.access("/dev/shm", os.W_OK):
+            self.skipTest("no writable /dev/shm")
+        under = os.path.realpath(tempfile.mkdtemp(dir="/dev/shm"))
+        self.addCleanup(shutil.rmtree, under, True)
+        with open(os.path.join(under, "f"), "w", encoding="utf-8") as handle:
+            handle.write("seen")
+        for patch in self.forms():
+            result = self.run_command(["sh", "-c", "cat f; echo y > g && echo wrote"], patch=patch, checkout=under,
+                                      cwd=under)
+            self.assertEqual(result.stdout, "seenwrote\n", (patch, result.stderr))
+            self.assertIn("no private /dev/shm here", result.stderr, patch)
+
     def test_a_checkout_under_tmp_is_left_visible_and_the_line_says_tmp_is_not_private(self):
         under = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
         self.addCleanup(shutil.rmtree, under, True)
@@ -494,6 +521,61 @@ class PathFolders(Layout):
             folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "bin"), [], [])
         self.assertEqual(folders, [])
         self.assertIn("more than 3 entries", notes[0])
+
+    def test_a_secret_below_the_scan_depth_or_under_another_kind_of_name_keeps_the_folder_out(self):
+        cases = {"b1": [("a/b/c/d/e/.env", 0o600), ("a/b/c/d/e/f", 0o600)], "b2": [("api_token", 0o755), ("x.pem", 0o700)],
+                 "b3": [("my_secrets/f", 0o600)], "b4": [("aws_creds/f", 0o600)], "b5": [("id_rsa", 0o700)],
+                 "b6": [("server.key", 0o700)], "b7": [("api_token", 0o700)], "b8": [("a/b/c/d/e/plain.txt", 0o600)]}
+        for folder, files in cases.items():
+            for name, mode in files:
+                self.put(os.path.join(folder, name), "data", mode)
+            self.program(folder)
+            result = self.run_on_path(folder)
+            self.assertNotEqual(result.stdout, "from-path\n", folder)
+            self.assertIn(f"PATH folder ~/{folder} is not granted", result.stderr, folder)
+
+    def test_a_program_with_a_secret_like_name_runs_whatever_its_execute_bit_says(self):
+        self.put("bin/api_token", "#!/bin/sh\necho x\n", 0o644)
+        self.put("bin/git-credential-helper", "#!/bin/sh\n", 0o644)
+        self.program("bin")
+        result = self.run_on_path("bin")
+        self.assertEqual((result.returncode, result.stdout), (0, "from-path\n"), result.stderr)
+
+    def test_a_folder_the_policy_already_grants_gets_no_note(self):
+        self.program(".cargo/bin")
+        result = self.run_on_path(".cargo/bin")
+        self.assertEqual((result.returncode, result.stdout), (0, "from-path\n"), result.stderr)
+        self.assertNotIn("not granted", result.stderr)
+
+    def test_the_look_stops_at_the_entry_cap_and_does_not_list_the_rest(self):
+        self.program("bin")
+        for index in range(20):
+            self.put(f"bin/f{index}")
+        listed = []
+        real = os.scandir
+
+        def counting(path):
+            """Wrap the real scandir and note how many entries are taken from it."""
+            handle = real(path)
+
+            class Wrapped:
+                """Give out the entries and count them."""
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *error):
+                    handle.close()
+
+                def __iter__(self):
+                    for item in handle:
+                        listed.append(item)
+                        yield item
+            return Wrapped()
+        with mock.patch.object(verify_box, "SCAN_ENTRIES", 3), mock.patch.object(verify_box.os, "scandir", counting):
+            found = verify_box.holds_secret(os.path.join(self.home, "bin"), [], [])
+        self.assertIn("more than 3 entries", found)
+        self.assertLessEqual(len(listed), 4)
 
     def test_a_path_folder_in_a_folder_that_holds_credentials_is_not_granted(self):
         policy = verify_box.load_policy()

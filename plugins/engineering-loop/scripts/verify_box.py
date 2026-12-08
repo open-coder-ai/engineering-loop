@@ -8,6 +8,12 @@ verify_box.json.
 Limits not on that line: for a caller that is root, capabilities are not dropped and Landlock is the only guard; on
 Landlock ABI below 6 a boxed command can signal the process that removes the temp folder afterwards, so the folder
 may stay; a daemon that outlives the command loses its temp folder (and its /tmp) when the command ends.
+
+A PATH folder below the home folder is read and run from only after a look through it (SCAN_DEPTH levels, SCAN_ENTRIES
+entries): a folder with a secret-like name, or a file with one that does not start like a program, or a key file by
+suffix, or a name in verify_box.json, keeps it out. What that look does not see: a secret under another name, a
+credential that starts like a program (#! or a binary header), and anything below the depth (such a folder is
+refused, not read) or added after the look (the box is set up once, before the command).
 """
 import argparse
 import ctypes
@@ -138,45 +144,71 @@ def check_places(checkout, temp, home, secrets):
 
 
 SCAN_DEPTH, SCAN_ENTRIES = 4, 2000  # how deep and how many entries a PATH folder is looked through for secrets
-DATA_SECRETS = ("cred", "token", "secret", "passw")  # in the name of a file that is not a program: a secret of its own
+SECRET_LIKE = ("cred", "token", "secret", "passw", "apikey", "api_key")  # in a name: a secret, unless it is a program
+KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
+PROGRAM_STARTS = (b"#!", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"MZ")  # script, ELF, Mach-O, PE
+
+
+def is_program(path):
+    """Say whether a file starts like a program (a script or a binary): read 4 bytes, without blocking or following."""
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        return stat.S_ISREG(os.fstat(handle).st_mode) and os.read(handle, 4).startswith(PROGRAM_STARTS)
+    except OSError:
+        return False
+    finally:
+        os.close(handle)
 
 
 def holds_secret(folder, words, names, depth=SCAN_DEPTH):
-    """Return what in folder (to a depth, SCAN_ENTRIES entries at most) looks like a secret, else "": an entry that
-    denied() would refuse, a .env file, a file that is no program with a secret-like word in its name, or too much
-    to look through."""
-    left = [SCAN_ENTRIES]
+    """Return what in folder looks like a secret, else "". Looked through to a depth and SCAN_ENTRIES entries, whatever
+    the execute bits: an entry denied() refuses, a .env file, a key file (by suffix), a folder or a file that is no
+    program (a script or binary) with a secret-like word in its name; or too much to look through (more entries, or a
+    folder deeper than the depth)."""
+    left = SCAN_ENTRIES
     pending = [(folder, depth)]
     while pending:
         here, level = pending.pop()
         try:
-            entries = list(os.scandir(here))
+            with os.scandir(here) as found:
+                entries = []
+                for entry in found:
+                    left -= 1
+                    if left < 0:
+                        return f"more than {SCAN_ENTRIES} entries to look through"
+                    entries.append(entry)
         except OSError as error:
             return f"{here} cannot be read ({error.strerror})"
-        left[0] -= len(entries)
-        if left[0] < 0:
-            return f"more than {SCAN_ENTRIES} entries to look through"
         for entry in entries:
             low = entry.name.lower()
-            if low in names or low.lstrip(".") in words or low == ".env" or low.startswith(".env."):
-                return os.path.join(here, entry.name)
+            path = os.path.join(here, entry.name)
+            if (low in names or low.lstrip(".") in words or low == ".env" or low.startswith(".env.")
+                    or low.endswith(KEY_SUFFIXES)):
+                return path
             isdir = entry.is_dir(follow_symlinks=False)
-            data = not isdir and not entry.stat(follow_symlinks=False).st_mode & 0o111
-            if data and any(word in low for word in DATA_SECRETS):
-                return os.path.join(here, entry.name)
-            if isdir and level > 1:
-                pending.append((entry.path, level - 1))
+            if any(word in low for word in SECRET_LIKE) and (isdir or not is_program(path)):
+                return path
+            if isdir:
+                if level <= 1:
+                    return f"{path} lies deeper than {SCAN_DEPTH} levels"
+                pending.append((path, level - 1))
     return ""
 
 
-def path_folders(home, secrets, path_env, words, names):
+def path_folders(home, secrets, path_env, words, names, granted=()):
     """Return (folders, notes) for PATH (a string): the folders below the home folder that the box may read and run
-    from, and one note for each it will not (a listed secret in it or around it, a secret-like entry in it)."""
+    from, and one note for each it will not (a listed secret in it or around it, a secret-like entry in it). A folder
+    the policy already grants (granted) is left to it."""
     found, notes = [], []
     parents = {os.path.dirname(secret) for secret in secrets if os.path.dirname(secret) != home}
     for entry in path_env.split(os.pathsep):
         folder = os.path.realpath(entry) if os.path.isabs(entry) else ""
         if not (folder and folder != home and inside(folder, home) and os.path.isdir(folder)) or folder in found:
+            continue
+        if any(inside(folder, base) for base in granted):
             continue
         why = ""
         if any(inside(secret, folder) or inside(folder, secret) for secret in secrets):
@@ -570,8 +602,10 @@ def enter(checkout, policy=None, unix=False):
     check_places(real, parent, home, secrets)  # before anything is made in it
     private = os.path.realpath(tempfile.mkdtemp(prefix="verify-box-", dir=parent))
     clean_up_after(private)  # whatever happens next, the folder goes when this process ends
+    policy_grants = [os.path.realpath(os.path.join(home, entry["path"]))
+                     for key in ("home_read", "home_write") for entry in policy[key]]
     on_path, notes = path_folders(home, secrets, os.environ.get("PATH", ""), policy["secret_words"],
-                                  policy["secret_names"])
+                                  policy["secret_names"], policy_grants)
     rules = grants(real, policy, home, version, git, private, on_path)
     reason = refusal(rules, home)
     if reason:
@@ -584,7 +618,7 @@ def enter(checkout, policy=None, unix=False):
     needed = [path for path, _ in rules if path != private] + [os.path.realpath(os.getcwd())]
     # a folder is shown over only if nothing the command needs is under it (it would vanish)
     want_tmp = os.path.isdir(system) and not any(inside(path, system) for path in needed)
-    want_shm = os.path.isdir(shared) and not any(inside(path, shared) for path in needed)
+    want_shm = os.path.isdir(shared) and not any(inside(path, shared) for path in needed + [private])
     mounted = shm = False
     if namespace or ((want_tmp or want_shm) and private_tmp_works(system if want_tmp else shared)):
         try:

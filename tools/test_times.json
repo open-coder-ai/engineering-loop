@@ -4176,6 +4176,12 @@
   "test_verify_box.Cleanup.test_twelve_runs_leave_no_folder_behind": 0.8,
   "test_verify_box.HardCodedTmp.test_dev_shm_is_the_boxs_own_and_the_real_one_is_out_of_reach": 0.1,
   "test_verify_box.HardCodedTmp.test_python_shared_memory_works_in_the_box": 0.3,
-  "test_verify_box.HardCodedTmp.test_where_no_folder_can_be_shown_the_line_names_the_real_dev_shm": 0.0
+  "test_verify_box.HardCodedTmp.test_where_no_folder_can_be_shown_the_line_names_the_real_dev_shm": 0.0,
+  "test_verify_box.PathFolders.test_a_folder_the_policy_already_grants_gets_no_note": 0.1,
+  "test_verify_box.PathFolders.test_a_program_with_a_secret_like_name_runs_whatever_its_execute_bit_says": 0.1,
+  "test_verify_box.PathFolders.test_a_secret_below_the_scan_depth_or_under_another_kind_of_name_keeps_the_folder_out": 0.6,
+  "test_verify_box.PathFolders.test_the_look_stops_at_the_entry_cap_and_does_not_list_the_rest": 0.0,
+  "test_verify_box.HardCodedTmp.test_a_checkout_under_dev_shm_stays_visible": 0.1,
+  "test_verify_box.HardCodedTmp.test_a_temp_folder_under_dev_shm_still_works_and_the_line_names_the_real_dev_shm": 0.1
  }
 }
