@@ -342,7 +342,7 @@ def ledger_lock(path, deadline):
     lock = path + ".lock"
     while True:
         try:
-            descriptor = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o644)
+            descriptor = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
         except OSError as error:
             stop(f"cannot write {clean(path)}: its lock {clean(lock)} cannot be opened ({error.strerror}); "
                  "nothing written")
@@ -385,7 +385,7 @@ def replace_if_unchanged(path, text, seen):
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             out.write(text)
-        os.chmod(temporary, stat.S_IMODE(os.lstat(path).st_mode) if seen else 0o644)
+        os.chmod(temporary, stat.S_IMODE(os.lstat(path).st_mode) if seen else 0o600)  # new: owner only
         if snapshot(path) != seen:
             os.remove(temporary)
             return False
