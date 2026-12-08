@@ -8,7 +8,8 @@ import sys
 import time
 import unicodedata
 
-from loop_md import GIT_SECONDS, MAX_BYTES, READ_SECONDS, console_replace, git, read_bounded, stop
+import loop_paths
+from loop_md import GIT_SECONDS, MAX_BYTES, READ_SECONDS, console_replace, git, read_bounded, read_env, stop
 
 ROW = re.compile(r"(?:#|//|--|<!--|/\*)[ \t]*loop-defer", re.IGNORECASE)
 GRAMMAR = re.compile(r"\s*(?:#|//|--|<!--)\s*loop-defer:\s*limit=([^;]*);\s*trigger=([^;]*)\Z")
@@ -86,9 +87,9 @@ def work_tree(repo):
     (core.worktree) sets that, and could set it to / .
     """
     try:
-        result = subprocess.run(["git", "-C", repo, *SAFE, "rev-parse", "--is-inside-work-tree"],
-                                capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_SECONDS, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+        result = loop_paths.run_in(repo, [*SAFE, "rev-parse", "--is-inside-work-tree"], env=read_env(repo),
+                                   capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired, loop_paths.NotSet):
         result = None
     if result is None or result.returncode != 0 or result.stdout.strip() != b"true":
         stop(f"cannot list: {repo} is not a git work tree")

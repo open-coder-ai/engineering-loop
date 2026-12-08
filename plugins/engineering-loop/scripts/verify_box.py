@@ -274,9 +274,9 @@ def grants(checkout, policy, home, version, git=None, temp=None, path_dirs=()):
 def git_output(checkout, *args):
     """Return the output of a git config call made in the checkout, before the box is on ("" without git)."""
     try:
-        done = subprocess.run(["git", "config", "--global", "--includes", *args], cwd=checkout, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
+        done = loop_paths.run_in(checkout, ["config", "--global", "--includes", *args], capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return ""
     return done.stdout if done.returncode == 0 else ""
 
