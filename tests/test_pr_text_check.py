@@ -164,6 +164,25 @@ class PrTextCheck(unittest.TestCase):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
                 self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
 
+    def test_a_placeholder_home_name_is_not_reported_but_a_real_name_beside_it_is(self):
+        for name in ("nonroot", "build", "distiller", "vsts", "agent", "dev", "guest", "nobody", "x", "u", "First Last"):
+            for path in (f"/home/{name}", f"/home/{name}/.aws", f"/Users/{name}", f"C:/Users/{name}", f"C:\\Users\\{name}"):
+                with self.subTest(path=path):
+                    code, out, _ = self.check(f"Built it.\n{path}\n")
+                    self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+        for name in ("builder2", "devon", "xavier", "ugo", "agents", "guesthouse", "Firstname Lastname"):
+            with self.subTest(name=name):
+                code, out, _ = self.check(f"Built it.\n/home/{name}/x\n")
+                self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
+
+    def test_every_upper_case_method_makes_the_path_after_it_a_route_and_a_lower_case_one_does_not(self):
+        for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"):
+            with self.subTest(method=method):
+                code, out, _ = self.check(f"Called it.\n{method} /home/alice/x\n{method} /Users/alice\n")
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                code, out, _ = self.check(f"Called it.\n{method.lower()} /home/alice/x\n")
+                self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
+
     def test_a_key_name_and_a_long_run_of_spaces_ends_inside_the_time_limit(self):
         names = ("passwd", "password", "passphrase", "api_key", "secret_key", "access_token", "auth_token", "db_passwd")
         text = "".join(f"{name}:" + " " * 8000 + "\n" for name in names)
