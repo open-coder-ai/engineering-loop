@@ -26,7 +26,8 @@ import unicodedata
 
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
-MAX_SECONDS = 5
+MAX_SECONDS = 5  # of CPU time: a busy machine slows a scrub down, it does not make the input harder
+MAX_WALL_SECONDS = 8  # however busy the machine, a scrub ends by then
 CLOCK_STEPS = 1024  # loop steps (or characters) between two clock checks: one check per step costs more than it
 MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
 BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
@@ -213,7 +214,8 @@ def tokenize(text):
     return pieces
 
 
-DEADLINE = [None]
+DEADLINE = [None]  # (CPU time, wall time) by which the scrub refuses, or None for no limit
+cpu_clock, wall_clock = time.process_time, time.monotonic  # module names, so a test can set the time
 READINGS = {}  # block_lines and markdown_reading of the latest text read, by remembered()
 RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a pass can make new code fences
 
@@ -360,8 +362,13 @@ def inside(spans, position):
 
 def check_clock():
     """Refuse when the scrub has run past its time limit; called inside every long loop."""
-    if DEADLINE[0] is not None and time.monotonic() > DEADLINE[0]:
-        raise Refused(f"took over {MAX_SECONDS} seconds")
+    if DEADLINE[0] is None:
+        return
+    cpu_end, wall_end = DEADLINE[0]
+    if cpu_clock() > cpu_end:
+        raise Refused(f"used over {MAX_SECONDS} seconds of CPU time")
+    if wall_clock() > wall_end:
+        raise Refused(f"took over {MAX_WALL_SECONDS} seconds")
 
 
 def clocked(items):
@@ -603,7 +610,7 @@ def drop_markdown(text, found):
 def scrub(text):
     """Return (cleaned text, counts by kind), repeating every step until nothing more changes."""
     found = {}
-    DEADLINE[0], RECEIVED[0] = time.monotonic() + MAX_SECONDS, text
+    DEADLINE[0], RECEIVED[0] = (cpu_clock() + MAX_SECONDS, wall_clock() + MAX_WALL_SECONDS), text
     READINGS.clear()
     for _ in range(MAX_PASSES):
         check_clock()
