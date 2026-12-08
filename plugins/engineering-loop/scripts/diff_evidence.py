@@ -26,6 +26,7 @@ MAX_COPY_LINES = 300
 MAX_USE_FILES = 1500
 MAX_USE_BYTES = 32 * 1024 * 1024
 SECONDS_PER_10K_LINES = 5.0
+CLOCK = time.monotonic  # the time box reads this; a test replaces it with a clock it drives
 GREP_CHUNK = 50
 TIER = "B"
 READ_FLAGS = ("-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "diff.external=", "-c",
@@ -71,17 +72,21 @@ class Change:
 class Budget:
     """The time the run may take: 5 seconds per 10,000 changed lines, at least 5."""
 
-    def __init__(self):
-        """Not started."""
-        self.deadline = None
+    def __init__(self, clock=None):
+        """Not started; `clock` returns seconds, and the default is the module's CLOCK (the monotonic clock)."""
+        self.deadline, self.clock = None, clock
+
+    def now(self):
+        """Read the clock."""
+        return (self.clock or CLOCK)()
 
     def start(self, lines):
         """Set the deadline from the number of changed lines."""
-        self.deadline = time.monotonic() + SECONDS_PER_10K_LINES * max(1.0, lines / 10000)
+        self.deadline = self.now() + SECONDS_PER_10K_LINES * max(1.0, lines / 10000)
 
     def over(self):
         """Say whether the time is up."""
-        return self.deadline is not None and time.monotonic() > self.deadline
+        return self.deadline is not None and self.now() > self.deadline
 
 
 def ask(repo, *args):
