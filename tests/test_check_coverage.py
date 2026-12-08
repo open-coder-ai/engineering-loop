@@ -620,12 +620,22 @@ class ListedFilesExist(unittest.TestCase):
             self.assertEqual(code, 1, f"{heading}: {out}")
 
     def test_cut_character_scans_are_linear_in_the_length_of_the_token(self):
-        for name, line in (("repeated links", "- " + "[a](docs/x.md)" * (2000000 // 14)),
-                           ("a chain of cut characters", "- `tests/x" + ":a/" * 166000 + "`")):
-            start = time.monotonic()
-            code, out, _ = self.run_plan(line)
-            self.assertLess(time.monotonic() - start, 2.0, name)
-            self.assertIn(code, (0, 1), f"{name}: {out[:200]}")
+        # A growth check, not a wall-clock limit, so a slow shared runner (which slows both sizes) cannot fail it:
+        # linear work at 4x the size takes under 4x the time, the quadratic scan took 16x to 35x. Best of 3 each.
+        def best(name, line):
+            """Return the shortest of 3 timed plan-stage runs on a plan with the line."""
+            times = []
+            for _ in range(3):
+                start = time.monotonic()
+                code, out, _ = self.run_plan(line)
+                times.append(time.monotonic() - start)
+                self.assertIn(code, (0, 1), f"{name}: {out[:200]}")
+            return min(times)
+
+        for name, make, count in (("repeated links", lambda n: "- " + "[a](docs/x.md)" * n, 2000000 // 14 // 4),
+                                  ("a chain of cut characters", lambda n: "- `tests/x" + ":a/" * n + "`", 166000)):
+            small, large = best(name, make(count)), best(name, make(4 * count))
+            self.assertLess(large, 8 * small, f"{name}: {large:.2f} s at 4x the size, {small:.2f} s at 1x")
 
     def test_a_long_line_is_read_in_linear_time(self):
         start = time.monotonic()
