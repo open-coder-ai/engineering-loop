@@ -5,7 +5,7 @@ import re
 import subprocess
 
 import loop_git
-from loop_md import git_failed, stop
+from loop_md import filters_off, git_failed, no_programs, stop
 
 from guard_checks.base import ChangedFile, data
 from guard_checks.blobs import Blobs
@@ -18,10 +18,11 @@ RAW = re.compile(r"^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$")
 
 def run_git(repo, *args, check=True):
     """Return a hardened git command's finished process (stdout as bytes) with no caller GIT_* variable, or stop."""
-    env = loop_git.stripped_env(args)
+    env, args = loop_git.stripped_env(args), no_programs(args)
     try:
-        done = subprocess.run([*HARDENED, "-C", repo, *args], stdin=subprocess.DEVNULL, capture_output=True,
-                              check=False, env=env)
+        switches = filters_off(repo, env, args, HARDENED)
+        done = subprocess.run([*HARDENED, *switches, "-C", repo, *args], stdin=subprocess.DEVNULL,
+                              capture_output=True, check=False, env=env)
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:

@@ -151,8 +151,8 @@ class Environment(unittest.TestCase):
         return fake.call_args.kwargs["env"]
 
     def test_every_read_gets_both_stops_and_no_caller_git_name(self):
-        calls = {"loop_git": lambda: loop_git.git("r", "log", "-1"),
-                 "gitchange": lambda: gitchange.run_git("r", "log", "-1", check=False),
+        calls = {"loop_git": lambda: loop_git.git("r", "rev-parse", "HEAD"),
+                 "gitchange": lambda: gitchange.run_git("r", "rev-parse", "HEAD", check=False),
                  "suite_clone": lambda: suite_clone.git("r", "log", "-1"),
                  "verify_checkout": lambda: verify_checkout.git("r", "log", "-1"),
                  "commits_of": lambda: project_guard_run.commits_of("r", "a", "b"),
