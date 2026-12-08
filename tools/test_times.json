@@ -171,6 +171,7 @@
   "test_review_fixes_record": 0.0,
   "test_run_in_checkout": 1.0,
   "test_run_order": 3.0,
+  "test_run_order_git": 8.0,
   "test_run_trace": 12.0,
   "test_scrub_content": 17.4,
   "test_scrub_definitions": 7.6,

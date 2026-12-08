@@ -60,7 +60,9 @@ FIELDS = (
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
     "withdrawn", "stood", "lines", "reply", "read", "code_added", "code_removed", "test_added", "test_removed",
+    "pack_item",
 )
+PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
 
 
 def log_path(spec_dir):
@@ -193,8 +195,21 @@ def unread_starts(events):
             for (stage, agent), runs in sorted(open_runs(events).items()) for task, file in runs if file]
 
 
+def pack_item_refusal(args):
+    """Return why --pack-item is refused: a name that is not plain text, or a use outside a finding record."""
+    items = getattr(args, "pack_item", None) or []
+    if items and getattr(args, "kind", "finding-check") != "finding-check":
+        return "--pack-item is only for finding-check"
+    bad = [item for item in items if not PACK_ITEM.fullmatch(item)]
+    return (f"--pack-item {bad[0][:40]!r} is not a check-pack item name (letters, digits, space and _.:/-, "
+            "at most 80 characters)") if bad else ""
+
+
 def finding_check_refusal(args):
     """Return why a finding-check is refused: a negative count, or counts not adding to the task's blocking findings."""
+    refusal = pack_item_refusal(args)
+    if refusal:
+        return refusal
     counts = {"reproduced": args.reproduced, "security-routed": args.security_routed, "sent-back": args.sent_back}
     if any(value is not None and value < 0 for value in counts.values()):
         return "finding-check counts cannot be negative"
@@ -255,6 +270,8 @@ def task_line_counts(repo, commits):
 
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
+    if args.kind != "finding-check" and getattr(args, "pack_item", None):
+        stop(pack_item_refusal(args))
     if args.kind == "finding-check":
         refusal = finding_check_refusal(args)
         if refusal:
@@ -946,6 +963,10 @@ def recheck(args):
             print(f"recheck: REFUSED, nothing recorded (--{label} {os.path.basename(path)} is not a general reviewer "
                   "findings file, findings-review*.md; only those findings are ever withdrawn)")
             return 1
+    refusal = pack_item_refusal(args)
+    if refusal:
+        print(f"recheck: REFUSED, nothing recorded ({refusal})")
+        return 1
     original = blocking_lines(read_text(args.findings))
     events = load_or_empty(args.spec_dir)
     done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
@@ -980,7 +1001,8 @@ def recheck(args):
         return 1
     add_event(args.spec_dir, "recheck", {
         "task": args.task, "sent_back": len(answered), "withdrawn": len(withdrawn), "stood": len(stood),
-        "reply": reply_rel, "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered]})
+        "reply": reply_rel, "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered],
+        "pack_item": args.pack_item})
     print(f"recheck: recorded {len(withdrawn)} withdrawn, {len(stood)} stood; an unanswered finding stays routed")
     return 0
 
@@ -1224,6 +1246,7 @@ def main(argv=None):
     rec.add_argument("--security-routed", type=int, help="finding-check: security findings routed without reproduction")
     rec.add_argument("--sent-back", type=int, help="finding-check: findings you did not reproduce and sent back")
     rec.add_argument("--count", type=int, help="question: how many were asked in the batch (default 1)")
+    rec.add_argument("--pack-item", action="append", help="finding-check: the check-pack item of a finding; repeat")
     rec.set_defaults(run=record)
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
     wri.add_argument("spec_dir", help="the spec folder in the specs repo")
@@ -1286,6 +1309,7 @@ def main(argv=None):
     rck.add_argument("--task", required=True, help="task ID, for example T01")
     rck.add_argument("--findings", required=True, help="the findings file the sent-back findings came from")
     rck.add_argument("--reply", required=True, help="the findings file the reviewer saved as its reply")
+    rck.add_argument("--pack-item", action="append", help="the check-pack item of a withdrawn finding; repeat")
     rck.set_defaults(run=recheck)
     red = commands.add_parser("red-runs", help="print the red runs recorded for the locked tests")
     red.add_argument("spec_dir", help="the spec folder in the specs repo")
