@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
@@ -15,6 +16,10 @@ import loop_features  # noqa: E402
 import loop_paths  # noqa: E402
 
 NAME = "demo"
+
+
+HOSTILE_FORMS = {"ESC": "\x1b[2J", "BEL": "\x07", "NEL": "\x85", "CSI": "\x9b", "ZWSP": "\u200b", "RLO": "\u202e",
+                 "LRI": "\u2066", "newline": "\nforged-row  release-9  merged  approved  -"}
 
 
 class Features(RepoCase):
@@ -506,6 +511,31 @@ class ListShow(Features):
                                                     ["csv-export", "release-1", "open", "no", "-"],
                                                     ["dark-mode", "release-2", "open", "no", "-"]]))
 
+    def hostile_split(self, form):
+        """Write a split folder whose name holds the form, with one feature in it; return (split name, feature name)."""
+        bad, feature = "s" + HOSTILE_FORMS[form] + "x", "hostile-" + form.lower()
+        folder = os.path.join(self.project, bad)
+        write(folder, "split.md", "kind: project\n")
+        write(folder, f"{feature}/feature.md", f"# Feature: {feature}\n")
+        return bad, feature
+
+    def test_a_hostile_split_name_is_escaped_in_list_and_show(self):
+        """ESC, BEL, NEL, CSI, ZWSP, RLO, LRI and a newline in a split folder's name never reach the table raw."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                bad, feature = self.hostile_split(form)
+                for text in (self.ok("list", "--split", bad), self.ok("show", feature)):
+                    for char in [one for one in hostile if unicodedata.category(one) in ("Cc", "Cf")]:
+                        self.assertNotIn(char, text.replace("\n", ""))
+                    self.assertEqual([line for line in text.splitlines() if line.startswith("forged-row")], [])
+                self.assertEqual(len(self.ok("list", "--split", bad).splitlines()), 2)
+                self.assertEqual(json.loads(self.ok("list", "--split", bad, "--json"))[0]["split"], bad)
+
+    def test_plain_names_print_unchanged(self):
+        """A split and a feature name made of letters, digits and hyphens are printed as they are."""
+        for name in ("release-1", "csv-export", "x" * 70):
+            self.assertEqual(loop_features.shown(name), name)
+
     def test_list_takes_a_split_and_prints_json(self):
         rows = json.loads(self.ok("list", "--split", "release-2", "--json"))
         self.assertEqual(rows, [{"approved": "no", "feature": "dark-mode", "overlaps": [], "split": "release-2",
@@ -654,3 +684,152 @@ class Drop(Features):
 
     def test_an_unknown_feature_is_refused(self):
         self.assertEqual(self.features("drop", "nothing-here")[0], 2)
+
+
+class HostileNames(Features):
+    """Every name `loop_features` prints, to stdout or stderr, is escaped: a hostile split folder cannot forge a line."""
+
+    def setUp(self):
+        """Two plain splits, one feature in the first."""
+        super().setUp()
+        self.ok("split", "add")
+        self.ok("split", "add")
+        self.ok("add", "--name", "csv-export", "--split", "release-1")
+
+    def commit_split(self, form, feature=None, specs=None, status=None):
+        """Commit a split folder named with the form (and a feature in it) in a specs clone; return the split name."""
+        bad, specs = "s" + HOSTILE_FORMS[form] + "x", specs or self.specs
+        folder = os.path.join(specs, NAME, bad)
+        write(folder, "split.md", "kind: project\n")
+        if feature:
+            write(folder, f"{feature}/feature.md", f"# Feature: {feature}\n")
+            write(folder, f"{feature}/claim", "Reserved: production repo x, branch loop/x\nReservation: " + "a" * 32 + "\n")
+        if status is not None:
+            write(folder, "status.json", json.dumps(status))
+        self.git("add", "-A", repo=specs)
+        self.git("commit", "-q", "-m", "hostile split", repo=specs)
+        return bad
+
+    def assert_plain(self, form, *texts):
+        """No text holds a control or format character of the form, and no line starts with the forged row."""
+        for text in texts:
+            for char in [one for one in HOSTILE_FORMS[form] if unicodedata.category(one) in ("Cc", "Cf")]:
+                self.assertNotIn(char, text.replace("\n", ""))
+            self.assertEqual([line for line in text.splitlines() if line.startswith("forged-row")], [])
+
+    def refusal(self, *args):
+        """Run a command that must be refused; return the refusal's text as the command raises it, before main escapes."""
+        with (mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()),
+              self.assertRaises((loop_paths.NotSet, loop_paths.Failed)) as raised):
+            loop_features.run([*args, "--repo", self.repo, "--specs", self.specs])
+        return str(raised.exception)
+
+    def test_drop_prints_the_split_escaped(self):
+        """drop names the split of a dropped feature escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                self.commit_split(form, "dropme-" + form.lower())
+                self.assert_plain(form, self.ok("drop", "dropme-" + form.lower()))
+
+    def test_a_live_run_claim_refusal_names_the_split_escaped(self):
+        """drop refused for a live run claim names the hostile split escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                feature = "running-" + form.lower()
+                self.commit_split(form, feature, status={"runs": {feature: {"pid": os.getpid(), "start": None}}})
+                text = self.refusal("drop", feature)
+                self.assertIn("has a live run claim in s?", text)
+                self.assert_plain(form, text)
+
+    def test_a_taken_name_names_its_split_escaped(self):
+        """add of a name another split holds says taken: <split>/<name> with the split escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                feature = "taken-" + form.lower()
+                self.commit_split(form, feature)
+                text = self.refusal("add", "--name", feature, "--split", "release-1")
+                self.assertIn("taken: s?", text)
+                self.assert_plain(form, text)
+
+    def test_a_name_reserved_upstream_names_its_split_escaped(self):
+        """The refusals for a name held upstream in a hostile split name it escaped (upstream listing faked: git
+        quotes such a path, so the listing never returns it raw)."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                bad = "s" + hostile + "x"
+                with mock.patch.object(loop_features, "upstream_where", return_value=({"far-away": [bad]}, set())):
+                    text = self.refusal("add", "--name", "far-away", "--split", "release-1")
+                    self.assertIn("(reserved upstream)", text)
+                    self.assert_plain(form, text)
+                    with mock.patch.object(loop_features, "upstream_token", return_value="other"):
+                        lost = loop_features.conflict(self.paths(), "release-1", "far-away", "mine")
+                    self.assertIn("was reserved first by another session", lost)
+                    self.assert_plain(form, lost)
+
+    def test_more_than_one_open_split_lists_them_escaped(self):
+        """add with no --split lists the open splits escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                self.commit_split(form)
+                text = self.refusal("add", "--name", "new-" + form.lower())
+                self.assertIn("more than one split is open", text)
+                self.assert_plain(form, text)
+
+    def test_add_prints_the_split_and_folder_escaped(self):
+        """add --split <hostile> prints the split and the feature folder escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                bad = self.commit_split(form)
+                out = self.ok("add", "--name", "made-" + form.lower(), "--split", bad)
+                self.assertIn("split: s", out)
+                self.assertIn("feature folder: ", out)
+                self.assert_plain(form, out)
+
+    def test_move_prints_the_split_and_folder_escaped(self):
+        """move --to <hostile> prints the moved line and the new folder escaped; its commit subject is escaped too."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                bad = self.commit_split(form)
+                feature = "mover-" + form.lower()
+                self.ok("add", "--name", feature, "--split", "release-1")
+                out = self.ok("move", feature, "--to", bad)
+                self.assertIn("moved: " + feature + " from release-1 to s", out)
+                self.assertIn("feature folder: ", out)
+                self.assert_plain(form, out, self.git("log", "-1", "--format=%B", repo=self.specs))
+
+    def test_move_to_the_split_it_is_in_names_it_escaped(self):
+        """move to the split the feature is already in is refused with the split escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                bad = self.commit_split(form, "inside-" + form.lower())
+                text = self.refusal("move", "inside-" + form.lower(), "--to", bad)
+                self.assertIn("already", text)
+                self.assert_plain(form, text)
+
+    def test_an_unknown_split_in_the_arguments_is_echoed_escaped(self):
+        """A --to or --split that names no split is echoed in the refusal, escaped at the site."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                for args in (("move", "csv-export", "--to", "z" + hostile),
+                             ("add", "--name", "other-one", "--split", "z" + hostile)):
+                    text = self.refusal(*args)
+                    self.assertIn("there is no split z", text)
+                    self.assert_plain(form, text)
+
+    def test_a_shipped_split_in_the_arguments_is_echoed_escaped(self):
+        """add --split <shipped hostile split> is refused with the split escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                bad = self.commit_split(form, status={"shipped": {"at": "x"}})
+                text = self.refusal("add", "--name", "late-" + form.lower(), "--split", bad)
+                self.assertIn("is shipped and takes no new feature", text)
+                self.assert_plain(form, text)
+
+    def test_main_escapes_any_refusal_it_prints_once(self):
+        """A refusal that echoes the person's own argument (no site escapes it) is escaped where main prints it."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                code, out, err = self.features("show", "q" + hostile)
+                self.assertEqual(code, 2)
+                self.assertIn("no feature named q", err)
+                self.assert_plain(form, out, err)
