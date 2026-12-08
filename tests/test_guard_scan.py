@@ -245,7 +245,7 @@ class HeadFiles(GitCase):
         script = self.commit({"ci.sh": "npx eslint .\n"})
         plain = self.commit({"a.py": "x = 1\n"})
         calls = []
-        with unittest.mock.patch.object(guard_scan, "head_files", lambda *a: calls.append(a[1]) or []), \
+        with unittest.mock.patch.object(guard_scan, "head_files", lambda *a: calls.append(a[1]) or ([], [])), \
                 unittest.mock.patch("sys.stdout", new_callable=__import__("io").StringIO):
             for start, end in ((base, script), (script, plain)):
                 guard_scan.command_scan(guard_scan.build_parser().parse_args(
