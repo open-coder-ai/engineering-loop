@@ -596,28 +596,92 @@ class FollowUps(Runs):
             write(folder, f"notes/n{number}.txt", "x")
         return folder
 
-    @LINKS
-    def test_a_parent_folder_swapped_for_a_link_after_the_listing_is_refused(self):
-        folder = self.build()
+    def swap_for_a_link(self, folder, hook, after_listing_of):
+        """Run approve with a hook: once `after_listing_of` is listed, notes/ is swapped for a link to a twin outside."""
         put(folder, "notes/a.txt", b"inside")
         outside = os.path.join(os.path.dirname(folder), "outside")
         put(outside, "a.txt", b"outside")
         real, swapped = os.path.join(folder, "notes"), []
+        original = check_backlog.__dict__[hook]
 
-        def swap_then_hash(path, entry=None, budget=None):
-            if not swapped and entry is not None and os.path.dirname(path) == real:
+        def swapping(*args, **kwargs):
+            result = original(*args, **kwargs)
+            if not swapped and (kwargs.get("label") or args[0]) == (folder if after_listing_of == "top" else real):
                 swapped.append(True)
                 os.rename(real, real + "-aside")
                 os.symlink(outside, real)
-            return original(path, entry, budget)
+            return result
 
-        original = check_backlog.sha256
-        with mock.patch.object(check_backlog, "sha256", swap_then_hash):
+        with mock.patch.object(check_backlog, hook, swapping):
             code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
         self.assertTrue(swapped)
+        return code, out
+
+    @LINKS
+    def test_a_subfolder_swapped_for_a_link_before_it_is_listed_is_not_walked(self):
+        folder = self.build()
+        code, out = self.swap_for_a_link(folder, "listed", "top")
         self.assertEqual(code, 2, out)
         self.assertIn("it changed while it was read", out)
         self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    @LINKS
+    def test_a_folder_swapped_for_a_link_while_its_files_are_hashed_records_the_inside_files(self):
+        folder = self.build()
+        code, out = self.swap_for_a_link(folder, "listed", "notes")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
+            recorded = json.load(handle)["files"]["notes/a.txt"]
+        self.assertEqual(recorded, hashlib.sha256(b"inside").hexdigest())
+
+    def test_a_file_saved_by_rename_between_listing_and_hashing_is_not_refused(self):
+        folder = self.build()
+        for number in range(3):
+            put(folder, f"notes/n{number}.txt", b"old")
+        original, saved = check_backlog.sha256, []
+
+        def saving(path, entry=None, budget=None, dir_fd=None):
+            if not saved and path.endswith("n2.txt"):  # n0 and n1 are hashed first; the save lands on n2
+                saved.append(True)
+                put(folder, "notes/n2.tmp", b"new")
+                os.replace(os.path.join(folder, "notes", "n2.tmp"), path)
+            return original(path, entry, budget, dir_fd)
+
+        with mock.patch.object(check_backlog, "sha256", saving):
+            code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
+        self.assertEqual(code, 0, out)
+
+    def test_a_device_number_that_differs_from_the_listed_one_is_refused(self):
+        folder = self.build()
+        path = os.path.join(folder, "brief.md")
+
+        class Elsewhere:
+            def stat(self, follow_symlinks=True):
+                real = os.stat(path)
+                return os.stat_result((0, real.st_ino, real.st_dev + 1, 1, 0, 0, 0, 0, 0, 0))
+
+            def inode(self):
+                return os.stat(path).st_ino
+
+        with self.assertRaises(SystemExit) as stopped:
+            check_backlog.sha256(path, Elsewhere())
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_names_with_bidi_zero_width_and_c1_characters_are_escaped(self):
+        for name in ("\u202eevil\x9bcsi", "a\u2066b\u200bc", "x\x9b31m"):
+            shown = check_backlog.shown(name)
+            self.assertTrue(shown.isascii(), shown)
+        self.assertEqual(check_backlog.shown("\u202e\x9b\u200b"), "\\u202e\\x9b\\u200b")
+        self.assertEqual(check_backlog.shown("plain \u00e9 name.md"), "plain \u00e9 name.md")
+
+    def test_a_name_added_after_approval_with_bidi_and_c1_is_escaped_in_the_finding(self):
+        folder = self.approved(self.build())
+        put(folder, "notes/\u202eevil\x9bcsi", b"x")
+        code, out, _ = self.script("verify-approval", folder)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("\u202e", out)
+        self.assertNotIn("\x9b", out)
+        self.assertIn("notes/\\u202eevil\\x9bcsi was added after approval", out)
 
     def test_a_file_that_vanishes_after_the_listing_stops_instead_of_a_traceback(self):
         folder = self.build()
