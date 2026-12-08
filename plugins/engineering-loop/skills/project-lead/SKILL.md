@@ -31,7 +31,7 @@ feature has no `approval.json`, so the person approves at the app's permission p
 approved `[project]/[split]/[feature]`, and
 `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`; report each FAIL and stop on one. In
 a dry run, which says it is a sandbox and names its preflight (`dry_run.py preflight [project]`), run that preflight in
-place of `preflight.py check`: the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its
+place of `preflight.py check` (layout 1 only: every dry-run case is a layout-1 project until P7 moves them): the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its
 FAILs there say nothing about the split. Tell the person what the idea-to-pr step 10 summary tells them, with one
 change: you lead the features from this session, and each one reaches the project branch only through
 `project_step.py run`. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start`, for a split with
