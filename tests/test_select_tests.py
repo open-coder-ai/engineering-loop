@@ -1,5 +1,6 @@
 """tools/select_tests.py: which tier a run is, which modules a draft runs, and that the committed mapping is sound."""
 import importlib.util
+import ast
 import contextlib
 import io
 import json
@@ -30,8 +31,11 @@ SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 # Modules the review of the first round traced reading skill text without the literal name (glob, walk, helper).
 SKILL_READERS_SEEN = ("test_gate_unread_item", "test_guard_index", "test_loop_md_bounded", "test_review3_driver",
                       "test_state_integrity")
-WALKS = re.compile(r"\b(os\.walk|glob\.i?glob|\.r?glob|os\.scandir|os\.listdir)\(")
-SKILL_HELPERS = re.compile(r"^\s*(import|from)\s+(test_command_census|test_headless_rules)\b", re.M)
+WALKS = ("walk", "glob", "iglob", "rglob", "iterdir", "scandir", "listdir")
+SKILL_HELPERS = ("test_command_census", "test_headless_rules")  # test modules that read every skill file
+SKILL_WORDS = re.compile(r"(?<![\w-])(skills|plugins)(?![\w-])")
+LOADERS = ("import_module", "__import__", "spec_from_file_location", "load_source", "run_path", "run_module")
+ROOT_NAMES = re.compile(r"ROOT|REPO|PLUGIN|SKILL")
 
 
 def skill_files():
@@ -45,19 +49,60 @@ def missing_key(path):
     return f"add a key for {os.path.dirname(path)} ({path}) in tools/test_map.json, with every skill reader"
 
 
-def reads_skills(text):
-    """Say whether a test module's source reads skill files: it names SKILL.md, globs or walks a folder named
-    skills or plugins, or imports the census or headless-rules helpers that read every skill (best-effort)."""
-    walks = WALKS.search(text) and re.search(r"[\"'](skills|plugins)[\"']", text)
-    return bool("SKILL.md" in text or walks or SKILL_HELPERS.search(text))
+def calls_of(tree):
+    """Return (the called name's last part, the call) for every call in a parsed module."""
+    return [(item.func.attr if isinstance(item.func, ast.Attribute) else getattr(item.func, "id", ""), item)
+            for item in ast.walk(tree) if isinstance(item, ast.Call)]
 
 
-def skill_readers():
-    """Return the test modules whose source reads skill files, by reads_skills()."""
+def reads_skills(text, helpers=SKILL_HELPERS):
+    """Say whether a test module's source may read skill files (best-effort; a source it cannot classify counts).
+
+    It does when it names SKILL.md; walks or globs with a string that holds a skills or plugins path
+    part (alone or inside a longer path), or from a ROOT, REPO, PLUGIN or SKILL name that no path part narrows; imports a helper that reads
+    every skill (`import a, helper`, `from tests.helper import x`, `from tests import helper`); loads one by name
+    through importlib or `__import__`; or loads a module by a name it does not spell, or does not parse.
+    """
+    if "SKILL.md" in text:
+        return True
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return True
+    words = [item.value for item in ast.walk(tree) if isinstance(item, ast.Constant) and isinstance(item.value, str)]
+    imported = set()
+    for item in ast.walk(tree):
+        if isinstance(item, ast.Import):
+            imported |= {alias.name.split(".")[-1] for alias in item.names}
+        elif isinstance(item, ast.ImportFrom):
+            imported |= {(item.module or "").split(".")[-1]} | {alias.name for alias in item.names}
+    if imported & set(helpers):
+        return True
+    for name, call in calls_of(tree):
+        if name in LOADERS:
+            named = [value for arg in call.args + [key.value for key in call.keywords]
+                     for value in [item.value for item in ast.walk(arg) if isinstance(item, ast.Constant)]
+                     if isinstance(value, str)]
+            if any(helper in value for value in named for helper in helpers):
+                return True
+            if name in ("import_module", "__import__") and not named:
+                return True
+        if name in WALKS:
+            parts = [item for arg in call.args + [call.func] for item in ast.walk(arg)]
+            named = [item.value for item in parts if isinstance(item, ast.Constant) and isinstance(item.value, str)
+                     and not set(item.value) & set("*?[")]
+            rooted = [item.id for item in parts if isinstance(item, ast.Name) and ROOT_NAMES.search(item.id)]
+            if any(SKILL_WORDS.search(value) for value in words) or (rooted and not named):
+                return True
+    return False
+
+
+def skill_readers(folder=os.path.join(ROOT, "tests")):
+    """Return the test modules of a folder whose source reads skill files, by reads_skills()."""
     found = set()
-    for name in os.listdir(os.path.join(ROOT, "tests")):
+    for name in os.listdir(folder):
         if re.fullmatch(r"test_\w+\.py", name):
-            with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as handle:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
                 if reads_skills(handle.read()):
                     found.add(name[:-3])
     return found
@@ -497,6 +542,51 @@ class CommittedMapping(unittest.TestCase):
                  "name = 'skills'\n": False}
         for text, expected in cases.items():
             self.assertEqual(reads_skills(text), expected, text)
+
+    def test_the_reader_scan_sees_a_walk_a_path_and_an_import_that_the_first_scan_missed(self):
+        cases = ['for path in Path(ROOT, "plugins").rglob("*.md"):\n    self.assertNotIn("ZZQQ", path.read_text())\n',
+                 'for path in (ROOT / "x").glob("*.md"):\n    pass\nbase = "plugins/engineering-loop"\n',
+                 'os.walk(os.path.join(ROOT, "plugins", "engineering-loop"))\n',
+                 'Path(PLUGIN).iterdir()\n', 'os.walk(ROOT)\n', 'Path(ROOT).rglob("*.md")\n',
+                 'for name in os.listdir(SKILLS_DIR):\n    pass\n',
+                 'from tests.test_command_census import census\n',
+                 'from tests import test_headless_rules\n',
+                 'import os, test_command_census\n',
+                 'import importlib\nimportlib.import_module("test_command_census")\n',
+                 'import importlib\nimportlib.import_module("tests.test_headless_rules")\n',
+                 'import importlib\nimportlib.import_module(name)\n',
+                 '__import__(NAME)\n',
+                 'importlib.util.spec_from_file_location("c", os.path.join(TESTS, "test_command_census.py"))\n',
+                 'def broken(:\n']
+        for text in cases:
+            self.assertTrue(reads_skills(text), text)
+
+    def test_the_reader_scan_leaves_alone_a_module_that_reads_no_skill(self):
+        cases = ['os.listdir(os.path.join(ROOT, "tests"))\n', 'name = "skills"\n',
+                 'import os, importlib\nimportlib.import_module("project_run")\n',
+                 'from tests.helpers import load\n', 'Path(ROOT, "tests").rglob("*.md")\n',
+                 'os.walk(folder)\nname = "engineering-loop.md"\n',
+                 'import test_census_not\n']
+        for text in cases:
+            self.assertFalse(reads_skills(text), text)
+
+    def test_a_new_test_that_walks_the_plugin_folder_is_a_reader_and_so_has_to_be_mapped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in {"test_zz_new.py": 'Path(ROOT, "plugins").rglob("*.md")\n',
+                               "test_zz_helper.py": "import os, test_command_census\n",
+                               "test_zz_plain.py": "x = 1\n", "notes.py": "SKILL.md\n"}.items():
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            found = skill_readers(folder)
+        self.assertEqual(found, {"test_zz_new", "test_zz_helper"})
+        mapped = set(MAPPING["paths"][SKILL]) | set(MAPPING["core"])
+        self.assertEqual(sorted(found - mapped), ["test_zz_helper", "test_zz_new"])
+
+    def test_the_two_modules_whose_skill_reads_were_not_mutated_are_readers(self):
+        readers = skill_readers()
+        for name in ("test_project_run", "test_dry_run_agent"):
+            self.assertIn(name, readers)
+            self.assertIn(name, MAPPING["paths"][SKILL])
 
     def test_the_core_set_and_the_docs_set_are_lists_of_unique_modules(self):
         for names in (MAPPING["core"], MAPPING["docs"]["modules"]):
