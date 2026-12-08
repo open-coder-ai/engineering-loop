@@ -577,6 +577,56 @@ class PathFolders(Layout):
         self.assertIn("more than 3 entries", found)
         self.assertLessEqual(len(listed), 4)
 
+    ELF = b"\x7fELF\x02\x01\x01" + bytes(9)
+
+    def test_only_a_real_script_line_or_binary_header_makes_a_file_a_program(self):
+        folder = os.path.join(self.base, "heads")
+        os.makedirs(folder)
+        cases = {b"#!/bin/sh\n": True, b"#! /usr/bin/env python3\n": True, self.ELF: True, bytes.fromhex("cffaedfe") + bytes(12): True,
+                 b"MZk3JhbGciOiJIUzI1NiJ9": False, b"#!AKIAIOSFODNN7EXAMPLE": False, b"#!": False,
+                 b"\x7fELFsecret-key-material": False, b"\x7fELF\x09\x01\x01" + bytes(9): False, b"{}": False, b"": False}
+        for index, (head, expected) in enumerate(cases.items()):
+            path = os.path.join(folder, f"f{index}")
+            with open(path, "wb") as handle:
+                handle.write(head)
+            self.assertEqual(verify_box.is_program(path), expected, head)
+
+    def test_tools_that_are_links_to_binaries_run_whatever_their_names(self):
+        target = os.path.join(self.home, "real", "tool")
+        self.put("real/tool", "", 0o700)
+        with open(target, "wb") as handle:
+            handle.write(self.ELF + b"\x00" * 64)
+        os.makedirs(os.path.join(self.home, "pipx"))
+        names = ("credstash", "git-credential-manager", "jsonwebtoken", "tokenizer", "secretstorage", "passwd", "tokei")
+        for name in names:
+            os.symlink(target, os.path.join(self.home, "pipx", name))
+        self.program("pipx")
+        os.makedirs(os.path.join(self.home, "pipx", "node_modules", "jsonwebtoken"))
+        folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "pipx"), [], [])
+        self.assertEqual((folders, notes), ([os.path.join(self.home, "pipx")], []))
+        result = self.run_on_path("pipx")
+        self.assertEqual((result.returncode, result.stdout), (0, "from-path\n"), result.stderr)
+
+    def test_a_flat_folder_of_links_to_tools_is_granted_whole(self):
+        target = os.path.join(self.home, "real", "tool")
+        self.put("real/tool", "", 0o700)
+        with open(target, "wb") as handle:
+            handle.write(self.ELF + b"\x00" * 64)
+        for name in ("cargo", "cargo-clippy", "rustfmt", "rg", "fd", "go", "gofmt", "brew", "git-lfs", "gh", "jq",
+                     "credential-helper", "token-bucket", "secret-tool"):
+            os.makedirs(os.path.join(self.home, "flat"), exist_ok=True)
+            os.symlink(target, os.path.join(self.home, "flat", name))
+        folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "flat"), [], [])
+        self.assertEqual((len(folders), notes), (1, []))
+
+    def test_a_link_named_like_a_secret_that_points_to_data_keeps_the_folder_out(self):
+        self.put("real/data.txt", "key material", 0o600)
+        os.makedirs(os.path.join(self.home, "links"))
+        os.symlink(os.path.join(self.home, "real", "data.txt"), os.path.join(self.home, "links", "api_token"))
+        folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "links"), [], [])
+        self.assertEqual(folders, [])
+        self.assertIn("api_token", notes[0])
+
     def test_a_path_folder_in_a_folder_that_holds_credentials_is_not_granted(self):
         policy = verify_box.load_policy()
         secrets = [os.path.realpath(os.path.join(self.home, path)) for path in policy["secrets"]]

@@ -12,8 +12,9 @@ may stay; a daemon that outlives the command loses its temp folder (and its /tmp
 A PATH folder below the home folder is read and run from only after a look through it (SCAN_DEPTH levels, SCAN_ENTRIES
 entries): a folder with a secret-like name, or a file with one that does not start like a program, or a key file by
 suffix, or a name in verify_box.json, keeps it out. What that look does not see: a secret under another name, a
-credential that starts like a program (#! or a binary header), and anything below the depth (such a folder is
-refused, not read) or added after the look (the box is set up once, before the command).
+credential that starts like a program (a #! line naming a path, or a valid ELF or Mach-O header), and
+anything below the depth (such a folder is refused, not read) or added after the look (the box is set up once,
+before the command). A link is judged by the file it points to; a folder name only by whole words.
 """
 import argparse
 import ctypes
@@ -21,6 +22,7 @@ import errno
 import json
 import os
 import platform
+import re
 import select
 import signal
 import socket
@@ -144,23 +146,42 @@ def check_places(checkout, temp, home, secrets):
 
 
 SCAN_DEPTH, SCAN_ENTRIES = 4, 2000  # how deep and how many entries a PATH folder is looked through for secrets
-SECRET_LIKE = ("cred", "token", "secret", "passw", "apikey", "api_key")  # in a name: a secret, unless it is a program
+SECRET_LIKE = ("cred", "token", "secret", "passw", "apikey", "api_key")  # in a file name: a secret, unless a program
+SECRET_PARTS = {"secret", "secrets", "cred", "creds", "credential", "credentials", "token", "tokens", "password",
+                "passwords", "passwd", "passphrase", "apikey"}  # a folder name counts only as whole words of these
 KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
-PROGRAM_STARTS = (b"#!", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"MZ")  # script, ELF, Mach-O, PE
+SCRIPT_START = re.compile(rb"#![ \t]*/[\w.+-]")  # a script: the interpreter is a path
+
+
+def starts_like_program(head):
+    """Say whether the first bytes are a script's #! line with an interpreter path or a valid ELF or Mach-O header."""
+    if SCRIPT_START.match(head):
+        return True
+    if head[:4] == b"\x7fELF":
+        return len(head) >= 7 and head[4] in (1, 2) and head[5] in (1, 2) and head[6] == 1  # class, data, version
+    return head[:4] in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf")
 
 
 def is_program(path):
-    """Say whether a file starts like a program (a script or a binary): read 4 bytes, without blocking or following."""
+    """Say whether a file, or the file a link points to, starts like a program: 16 bytes read without blocking."""
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        handle = os.open(os.path.realpath(path), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     except OSError:
         return False
     try:
-        return stat.S_ISREG(os.fstat(handle).st_mode) and os.read(handle, 4).startswith(PROGRAM_STARTS)
+        return stat.S_ISREG(os.fstat(handle).st_mode) and starts_like_program(os.read(handle, 16))
     except OSError:
         return False
     finally:
         os.close(handle)
+
+
+def secret_like(name, isdir):
+    """Say whether a name looks like a secret: a folder by whole words (jsonwebtoken is no hit), a file by any part."""
+    low = name.lower()
+    if isdir:
+        return any(part in SECRET_PARTS for part in re.split(r"[^a-z0-9]+", low))
+    return any(word in low for word in SECRET_LIKE)
 
 
 def holds_secret(folder, words, names, depth=SCAN_DEPTH):
@@ -189,7 +210,7 @@ def holds_secret(folder, words, names, depth=SCAN_DEPTH):
                     or low.endswith(KEY_SUFFIXES)):
                 return path
             isdir = entry.is_dir(follow_symlinks=False)
-            if any(word in low for word in SECRET_LIKE) and (isdir or not is_program(path)):
+            if secret_like(entry.name, isdir) and (isdir or not is_program(path)):
                 return path
             if isdir:
                 if level <= 1:

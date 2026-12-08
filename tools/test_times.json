@@ -4197,6 +4197,10 @@
   "test_verify_box.PathFolders.test_a_secret_below_the_scan_depth_or_under_another_kind_of_name_keeps_the_folder_out": 0.6,
   "test_verify_box.PathFolders.test_the_look_stops_at_the_entry_cap_and_does_not_list_the_rest": 0.0,
   "test_verify_box.HardCodedTmp.test_a_checkout_under_dev_shm_stays_visible": 0.1,
-  "test_verify_box.HardCodedTmp.test_a_temp_folder_under_dev_shm_still_works_and_the_line_names_the_real_dev_shm": 0.1
+  "test_verify_box.HardCodedTmp.test_a_temp_folder_under_dev_shm_still_works_and_the_line_names_the_real_dev_shm": 0.1,
+  "test_verify_box.PathFolders.test_a_flat_folder_of_links_to_tools_is_granted_whole": 0.0,
+  "test_verify_box.PathFolders.test_a_link_named_like_a_secret_that_points_to_data_keeps_the_folder_out": 0.0,
+  "test_verify_box.PathFolders.test_only_a_real_script_line_or_binary_header_makes_a_file_a_program": 0.0,
+  "test_verify_box.PathFolders.test_tools_that_are_links_to_binaries_run_whatever_their_names": 0.1
  }
 }
