@@ -36,6 +36,7 @@ RULES_FILE = os.path.join(HERE, "skill_eval_rules.json")
 HEADLESS = os.path.join(PLUGIN, "scripts", "headless.json")
 MODEL_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
 CREDENTIALS = ".credentials.json"
+CREDENTIALS_CAP = 1 << 20
 NOT_A_TEST = "NOT A TEST: passes without the skill"
 FIXED_DATE = "2026-01-01T00:00:00+0000"
 HOOK = ("#!/bin/sh\n# The fixture's pre-commit hook: records the tree it was asked to commit (tools/skill_eval.py).\n"
@@ -857,10 +858,47 @@ def run_bounded(argv, folder, env, seconds, stdout_path):
         try:
             return process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(OSError, ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL) if os.name != "nt" else process.kill()
-            process.wait()
+            stop_group(process, grace=0)
             return None
+        except BaseException:
+            stop_group(process, grace=2)
+            raise
+
+
+def stop_group(process, grace):
+    """Kill a session's whole process group: SIGTERM, a short wait of `grace` seconds, then SIGKILL; reap the leader."""
+    def send(number):
+        """Signal the group (the process alone on Windows); a group that is gone is not an error."""
+        with contextlib.suppress(OSError, ProcessLookupError):
+            os.killpg(process.pid, number) if os.name != "nt" else process.kill()
+    if grace:
+        send(getattr(signal, "SIGTERM", signal.SIGKILL))
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=grace)
+    send(getattr(signal, "SIGKILL", signal.SIGTERM))
+    process.wait()
+
+
+@contextlib.contextmanager
+def signals_as_exit():
+    """For the duration of a run, turn SIGTERM and SIGHUP into SystemExit(128 + n) so cleanup runs; restore after.
+
+    A SIGKILL cannot be caught: it leaves the credentials copy of the arm it hits (a known limit).
+    """
+    def stop(number, _frame):
+        """Raise SystemExit for the signal."""
+        raise SystemExit(128 + number)
+    before = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            with contextlib.suppress(ValueError):  # not the main thread: no handler, nothing to restore
+                before[number] = signal.signal(number, stop)
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 _SAMPLES = {}
@@ -1332,11 +1370,14 @@ def seed_config(config):
     and neither its content nor its path is printed or written to a result.
     """
     os.makedirs(config)
-    try:
-        with open(os.path.join(caller_config(), CREDENTIALS), "rb") as source:
-            data = source.read(1 << 20)
-    except OSError:
+    source = os.path.join(caller_config(), CREDENTIALS)
+    if not os.path.lexists(source):
         return
+    try:
+        data = read_bounded(source, CREDENTIALS_CAP, "sign-in file")
+    except CannotCheck as error:
+        raise CannotCheck("cannot check: the caller's sign-in file is not a plain file or is over "
+                          f"{CREDENTIALS_CAP} bytes; it is not copied and no session starts") from error
     descriptor = os.open(os.path.join(config, CREDENTIALS), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "wb") as target:
         target.write(data)
@@ -1406,10 +1447,11 @@ def command_run(args):
     if not args.dry and not args.confirm_paid:
         raise CannotCheck("refusing to start a paid model session without --confirm-paid (use --dry to print it)")
     code = 0
-    for arm in RULES["arms"] if args.arm == "both" else [args.arm]:
-        line, status = run_arm(case, arm, args)
-        print(line)
-        code = max(code, status)
+    with signals_as_exit():
+        for arm in RULES["arms"] if args.arm == "both" else [args.arm]:
+            line, status = run_arm(case, arm, args)
+            print(line)
+            code = max(code, status)
     return code
 
 

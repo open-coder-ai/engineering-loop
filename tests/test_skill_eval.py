@@ -1,14 +1,17 @@
 """tools/skill_eval.py: state checks after a run, marker lines, the suites and their samples, dry and fake runs."""
+import _thread
 import ast
 import contextlib
 import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1083,6 +1086,103 @@ print(json.dumps({{'type': 'result', 'result': 'TEST DISPUTE: the plan says a hy
                         for name in names:
                             with open(os.path.join(root, name), encoding="utf-8", errors="replace") as handle:
                                 self.assertNotIn("sign-in-secret", handle.read())
+
+    def hanging_session(self):
+        """A fake agent that starts a child, records its pid and waits."""
+        self.pidfile = os.path.join(self.home.name, "child.pid")
+        self.fake_claude(f"""
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+open({self.pidfile!r}, 'w').write(str(child.pid))
+time.sleep(60)
+""")
+
+    def interrupt_when_started(self, how):
+        """Run `how` once the fake agent's child is up (from a thread; the run is in the main thread)."""
+        def wait_then_fire():
+            for _ in range(400):
+                if os.path.exists(self.pidfile) and os.path.getsize(self.pidfile):
+                    break
+                time.sleep(0.05)
+            how()
+        thread = threading.Thread(target=wait_then_fire, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+
+    def assert_nothing_left(self):
+        """No credentials copy under the scratch root and no live child process."""
+        left = [name for root, _, names in os.walk(self.home.name) for name in names if name == ".credentials.json"
+                and root.startswith(os.path.join(self.home.name, "skill-eval-"))]
+        self.assertEqual(left, [])
+        with open(self.pidfile, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        for _ in range(60):
+            try:
+                with open(f"/proc/{pid}/stat", encoding="utf-8") as stat_file:
+                    state = stat_file.read().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                return
+            if state == "Z":
+                return
+            time.sleep(0.05)
+        self.fail(f"the session's child {pid} is still running")
+
+    def test_sigterm_and_hangup_mid_run_remove_the_credentials_copy_and_the_child_and_restore_handlers(self):
+        self.caller_config()
+        self.hanging_session()
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=number):
+                before = {n: signal.getsignal(n) for n in (signal.SIGTERM, signal.SIGHUP)}
+                if os.path.exists(self.pidfile):
+                    os.remove(self.pidfile)
+                self.interrupt_when_started(lambda number=number: os.kill(os.getpid(), number))
+                with self.assertRaises(SystemExit) as raised:
+                    self.run_it("implementer-test-dispute", "--arm", "with")
+                self.assertEqual(raised.exception.code, 128 + number)
+                self.assert_nothing_left()
+                self.assertEqual({n: signal.getsignal(n) for n in before}, before)
+
+    def test_ctrl_c_mid_run_removes_the_credentials_copy_and_the_child(self):
+        self.caller_config()
+        self.hanging_session()
+        self.interrupt_when_started(_thread.interrupt_main)
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_it("implementer-test-dispute", "--arm", "with")
+        self.assert_nothing_left()
+
+    def test_the_timeout_path_removes_the_credentials_copy_and_the_child(self):
+        self.caller_config()
+        self.hanging_session()
+        with mock.patch.dict(skill_eval.RULES["run"], {"session_seconds": 1.5}):
+            code, _, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.assertEqual(code, 2, err)
+        self.assert_nothing_left()
+
+    def test_an_exception_during_the_run_deletes_the_copy_even_with_keep(self):
+        self.caller_config()
+        self.hanging_session()
+        with mock.patch.object(skill_eval, "run_bounded", side_effect=RuntimeError("boom")), \
+                self.assertRaises(RuntimeError):
+            self.run_it("implementer-test-dispute", "--arm", "with", "--keep")
+        kept = [root for root, _, _ in os.walk(self.home.name) if os.path.basename(root).startswith("skill-eval-")]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(os.listdir(os.path.join(kept[0], "config")), [])
+
+    def test_a_sign_in_file_that_is_not_a_plain_file_or_is_over_the_cap_is_refused_in_one_line(self):
+        self.hanging_session()
+        os.makedirs(self.config)
+        path = os.path.join(self.config, ".credentials.json")
+        os.mkfifo(path)
+        with self.subTest("fifo"), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+            self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), err)
+            self.assertNotIn(self.config, err)
+        os.remove(path)
+        with open(path, "wb") as handle:
+            handle.write(b"x" * (skill_eval.CREDENTIALS_CAP + 1))
+        with self.subTest("over the cap"), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+            self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), err)
+            self.assertIn("over", err)
 
     def test_a_missing_caller_credentials_file_still_runs_on_an_empty_arm_config(self):
         self.sign_in_session()
