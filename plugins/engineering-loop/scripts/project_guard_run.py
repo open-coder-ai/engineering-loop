@@ -41,7 +41,7 @@ def git_environment():
     """Return the environment of this file's own git: the scan's, with no lazy fetch and no transport (it never
     contacts a remote, so an object missing from a partial clone is not fetched, even by a git before 2.45 that
     ignores GIT_NO_LAZY_FETCH). The scan's git gets the same from loop_paths.harden."""
-    return {**environment(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+    return {**environment(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "LC_ALL": "C", "LANGUAGE": "C"}
 
 
 def not_run(why):
