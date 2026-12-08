@@ -44,7 +44,7 @@ file, at the path `loop_paths.py show` printed, from `templates/config.md` in th
 integration, end-to-end, lint and type-check commands, local run command, CI workflows. **Run each command once**
 and record only commands that work.
 - **Production repo:** the "production key" line `loop_paths.py show` printed, exactly. The project folder is
-  claimed by the first repo that reserves a spec in it; another repo with the same name is then refused it.
+  claimed by the first repo that adds a feature in it; another repo with the same name is then refused it.
 - **Merge policy: pr-only.** Always, for a new settings file: the loop stops at an open, verified pull request.
   Do not write auto, and do not offer it: only a person merges into the default branch, whatever the line says.
   An existing settings file keeps what it says.
