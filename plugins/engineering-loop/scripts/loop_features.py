@@ -7,7 +7,7 @@ import sys
 import uuid
 
 import loop_paths
-from loop_md import console_replace, write_atomic
+from loop_md import clean_text as shown, console_replace, write_atomic
 from loop_paths import Failed, NotSet, git, run_git
 
 FINAL = ("merged", "failed", "parked")
@@ -255,7 +255,7 @@ def clear_untracked(paths):
         if names == sorted([loop_paths.RESERVATION, loop_paths.FEATURE_FILE]) and loop_paths.untracked_file(
                 paths["specs"], claim):
             loop_paths.rmtree(folder, ignore_errors=True)
-            notes.append(f"removed {split}/{name}: a crash left it uncommitted")
+            notes.append(f"removed {shown(split)}/{shown(name)}: a crash left it uncommitted")
     return notes
 
 
@@ -301,9 +301,9 @@ def conflict(paths, split, name, token):
     features, splits = upstream_where(paths)
     held = features.get(name)
     if held and any(upstream_token(paths, other, name) != token for other in held):
-        return f"taken: {held[0]}/{name} was reserved first by another session"
+        return f"taken: {shown(held[0])}/{shown(name)} was reserved first by another session"
     if name in splits:
-        return f"taken: {name} is a split upstream; a split and a feature never share a name"
+        return f"taken: {shown(name)} is a split upstream; a split and a feature never share a name"
     return None
 
 
@@ -327,10 +327,10 @@ def recover(paths, strict=True):
                     if why:
                         revert(paths, sha, "the name is taken upstream")
                         sync_down(paths)
-                        notes.append(f"lost {name}: {why}; your commit was reverted")
+                        notes.append(f"lost {shown(name)}: {why}; your commit was reverted")
             undo_losses()
             for _, split, name in reservations(paths):
-                notes.append(f"pushed the reservation of {split}/{name}")
+                notes.append(f"pushed the reservation of {shown(split)}/{shown(name)}")
             if reservations(paths):
                 push(paths, "the reservations", undo_losses)
         finally:
@@ -339,7 +339,7 @@ def recover(paths, strict=True):
     except (NotSet, Failed) as error:
         if strict:
             raise
-        print(f"warning: recover did not finish: {error}", file=sys.stderr)
+        print(f"warning: recover did not finish: {shown(error)}", file=sys.stderr)
         return []
 
 
@@ -363,13 +363,13 @@ def check_name(paths, name):
     held = loop_paths.feature_dir(paths, name)
     if held:
         split = os.path.basename(os.path.dirname(held))
-        raise Failed(f"taken: {split}/{name} ({state_of(paths, split, name, held)})")
+        raise Failed(f"taken: {shown(split)}/{shown(name)} ({state_of(paths, split, name, held)})")
     features, splits = upstream_where(paths)
     if name in splits:
         raise Failed(f"{name} is the name of a split upstream; a feature and a split never share a name")
     elsewhere = features.get(name)
     if elsewhere:
-        raise Failed(f"taken: {elsewhere[0]}/{name} (reserved upstream)")
+        raise Failed(f"taken: {shown(elsewhere[0])}/{shown(name)} (reserved upstream)")
     if pushed_branch(paths, name):
         raise Failed(f"taken: the branch loop/{name} exists on origin from an earlier run")
 
@@ -420,8 +420,8 @@ def split_add(args):
             push(paths, f"split {name}", lost)
     finally:
         os.remove(lock)
-    print(f"split: {name}")
-    print(f"split folder: {folder}")
+    print(f"split: {shown(name)}")
+    print(f"split folder: {shown(folder)}")
     print(f"kind: {kind}")
     return 0
 
@@ -432,14 +432,16 @@ def open_split(paths, wanted):
     open_ones = [name for name, folder in splits.items() if not status_of(folder).get("shipped")]
     if wanted:
         if wanted not in splits:
-            raise Failed(f"there is no split {wanted} in {paths['folder']}; loop_features.py split add --name {wanted}")
+            raise Failed(f"there is no split {shown(wanted)} in {shown(paths['folder'])}; "
+                         f"loop_features.py split add --name {shown(wanted)}")
         if wanted not in open_ones:
-            raise Failed(f"the split {wanted} is shipped and takes no new feature")
+            raise Failed(f"the split {shown(wanted)} is shipped and takes no new feature")
         return wanted, False
     if len(open_ones) == 1:
         return open_ones[0], False
     if open_ones:
-        raise Failed(f"more than one split is open ({', '.join(open_ones)}); name one with --split")
+        names = ", ".join(shown(one) for one in open_ones)
+        raise Failed(f"more than one split is open ({names}); name one with --split")
     return new_release(paths), True
 
 
@@ -453,7 +455,7 @@ def reserve(paths, name, wanted):
         check_name(paths, name)
         if created:
             make_split(paths, split, "project")
-            print(f"no split existed: created {split}")
+            print(f"no split existed: created {shown(split)}")
         folder = os.path.join(paths["folder"], split, name)
         token = uuid.uuid4().hex
         os.mkdir(folder)
@@ -461,7 +463,7 @@ def reserve(paths, name, wanted):
                  os.path.join(folder, loop_paths.FEATURE_FILE)]
         write_atomic(files[1], TEMPLATE.format(name=name))
         try:
-            settle(paths, files, f"{paths['project']} {split}/{name}: reserved")
+            settle(paths, files, f"{paths['project']} {shown(split)}/{shown(name)}: reserved")
         except BaseException:
             loop_paths.rmtree(folder, ignore_errors=True)
             raise
@@ -492,10 +494,10 @@ def add(args):
     for note in recover(paths):
         print(note)
     split, folder = reserve(paths, args.name, args.split)
-    print(f"feature: {args.name}")
-    print(f"split: {split}")
-    print(f"feature folder: {folder}")
-    print(f"branch: loop/{args.name}")
+    print(f"feature: {shown(args.name)}")
+    print(f"split: {shown(split)}")
+    print(f"feature folder: {shown(folder)}")
+    print(f"branch: loop/{shown(args.name)}")
     return 0
 
 
@@ -533,7 +535,7 @@ def list_features(args):
         print("no features")
         return 0
     header = ("feature", "split", "state", "approved", "overlaps")
-    cells = [header] + [(row["feature"], row["split"], row["state"], APPROVAL_LABELS[row["approved"]],
+    cells = [header] + [(shown(row["feature"]), shown(row["split"]), row["state"], APPROVAL_LABELS[row["approved"]],
                          ", ".join(row["overlaps"]) or "-") for row in table]
     widths = [max(len(line[column]) for line in cells) for column in range(len(header))]
     for line in cells:
@@ -550,8 +552,8 @@ def show(args):
     split = os.path.basename(os.path.dirname(folder))
     unpushed = {name for _, _, name in reservations(paths)}
     for label, value in (
-        ("feature", args.name), ("split", split), ("kind", loop_paths.split_kind(os.path.dirname(folder))),
-        ("feature folder", folder), ("branch", f"loop/{args.name}"),
+        ("feature", args.name), ("split", shown(split)), ("kind", loop_paths.split_kind(os.path.dirname(folder))),
+        ("feature folder", shown(folder)), ("branch", f"loop/{args.name}"),
         ("state", state_of(paths, split, args.name, folder, unpushed)),
         ("approval", APPROVAL_LABELS[approval_of(paths, split, folder)]),
     ):
@@ -572,25 +574,25 @@ def move(args):
             raise Failed(f"no feature named {args.name} in {paths['folder']}")
         source, splits = os.path.basename(os.path.dirname(folder)), loop_paths.split_dirs(paths)
         if args.to not in splits:
-            raise Failed(f"there is no split {args.to}; loop_features.py split add --name {args.to}")
+            raise Failed(f"there is no split {shown(args.to)}; loop_features.py split add --name {shown(args.to)}")
         if args.to == source:
-            raise Failed(f"{args.name} is in {source} already")
+            raise Failed(f"{shown(args.name)} is in {shown(source)} already")
         refusal = move_refusal(paths, args.name, source, args.to, splits)
         if refusal:
             raise Failed(f"{args.name} cannot move: {refusal}")
         target = os.path.join(splits[args.to], args.name)
         if in_git(paths):
             loop_paths.must(paths, "move the feature", "mv", folder, target)
-            loop_paths.must(paths, "commit the move", "commit", "-q", "-m",
-                            f"{paths['project']} {args.name}: moved {source} to {args.to}", "--", folder, target)
+            subject = f"{paths['project']} {shown(args.name)}: moved {shown(source)} to {shown(args.to)}"
+            loop_paths.must(paths, "commit the move", "commit", "-q", "-m", subject, "--", folder, target)
             if has_upstream(paths):
                 push(paths, f"the move of {args.name}")
         else:
             os.rename(folder, target)
     finally:
         os.remove(lock)
-    print(f"moved: {args.name} from {source} to {args.to}")
-    print(f"feature folder: {target}")
+    print(f"moved: {shown(args.name)} from {shown(source)} to {shown(args.to)}")
+    print(f"feature folder: {shown(target)}")
     print("its approval no longer matches the new split: a person approves it again")
     return 0
 
@@ -600,14 +602,14 @@ def move_refusal(paths, name, source, dest, splits):
     for split in (source, dest):
         status = status_of(splits[split])
         if live_claim(status, name):
-            return f"it has a live run claim in {split}"
+            return f"it has a live run claim in {shown(split)}"
         state = ((status.get("items") or {}).get(name) or {}).get("state")
         if state in FINAL:
-            return f"it is {state} in {split}'s status.json and has history there"
+            return f"it is {shown(state)} in {shown(split)}'s status.json and has history there"
     if status_of(splits[dest]).get("shipped"):
-        return f"{dest} is shipped"
+        return f"{shown(dest)} is shipped"
     if loop_paths.split_kind(splits[source]) != loop_paths.split_kind(splits[dest]):
-        return f"{source} and {dest} are not the same kind of split"
+        return f"{shown(source)} and {shown(dest)} are not the same kind of split"
     if pushed_branch(paths, name):
         return f"loop/{name} is pushed, so it has begun"
     return None
@@ -627,19 +629,19 @@ def drop(args):
         split = os.path.basename(os.path.dirname(folder))
         status = status_of(os.path.dirname(folder))
         if live_claim(status, args.name):
-            raise Failed(f"{args.name} has a live run claim in {split}; stop the run first")
+            raise Failed(f"{args.name} has a live run claim in {shown(split)}; stop the run first")
         if is_dropped(folder):
-            print(f"{args.name} is dropped already")
+            print(f"{shown(args.name)} is dropped already")
             return 0
         path = os.path.join(folder, loop_paths.FEATURE_FILE)
         text = read_text(path)
         write_atomic(path, text + ("" if not text or text.endswith("\n") else "\n") + "dropped: yes\n")
-        settle(paths, [path], f"{paths['project']} {split}/{args.name}: dropped")
+        settle(paths, [path], f"{paths['project']} {shown(split)}/{shown(args.name)}: dropped")
         if in_git(paths) and has_upstream(paths):
             push(paths, f"the drop of {args.name}")
     finally:
         os.remove(lock)
-    print(f"dropped: {split}/{args.name} (the folder and the name stay reserved)")
+    print(f"dropped: {shown(split)}/{shown(args.name)} (the folder and the name stay reserved)")
     return 0
 
 
@@ -667,6 +669,15 @@ def ship(args):
 def main(argv=None):
     """Run a features command; exit 0 when done, 2 when it was refused or could not be done."""
     console_replace()
+    try:
+        return run(argv)
+    except (NotSet, Failed) as error:
+        print(f"error: {shown(error)}", file=sys.stderr)
+        return 2
+
+
+def run(argv=None):
+    """Run a features command; a refusal is raised (NotSet or Failed), its text not yet escaped."""
     given = sys.argv[1:] if argv is None else list(argv)
     if given[:1] == ["migrate"]:
         import loop_migrate
@@ -708,11 +719,7 @@ def main(argv=None):
     shp.set_defaults(run=ship)
     args = parser.parse_args(argv)
     args.words = list(given)
-    try:
-        return args.run(args)
-    except (NotSet, Failed) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
+    return args.run(args)
 
 
 if __name__ == "__main__":

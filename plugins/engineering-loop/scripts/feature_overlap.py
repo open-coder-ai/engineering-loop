@@ -7,12 +7,11 @@ import signal
 import sys
 import tempfile
 import time
-import unicodedata
 
 import check_tests_locked
 import loop_features
 import loop_paths
-from loop_md import console_replace
+from loop_md import clean_text, console_replace
 
 FETCH = "+refs/heads/loop/*:refs/remotes/origin/loop/*"
 FETCH_PROJECT = "+refs/heads/project/*:refs/remotes/origin/project/*"
@@ -289,12 +288,6 @@ def inline_code(text):
     ticks = "`" * max(longest + 1, 1)
     pad = " " if text.startswith(("`", " ")) or text.endswith(("`", " ")) else ""
     return f"{ticks}{pad}{text}{pad}{ticks}"
-
-
-def clean_text(text):
-    """Return text with control, format, surrogate and private-use characters escaped as ?."""
-    escaped = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
-    return "".join("?" if unicodedata.category(char) in escaped else char for char in str(text))
 
 
 def shown(name):

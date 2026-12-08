@@ -238,6 +238,8 @@ share a number, stop and tell the user: never pick one. In the specs repo:
 - `[project]` is the production repo's name: the last part of its `origin` address, or its folder name when it
   has no remote. `loop_paths.py set --specs [folder] --name [name]` chooses another.
 - `[project]/engineering-loop.md`: the **settings file** for this project (template: `templates/config.md`).
+- `[project]/removed.md`: optional; the paths and approaches the project removed on purpose, with why, the
+  replacement and the condition for return (template: `templates/removed.md`). Nothing writes it but a person.
 - `[project]/[split]/`: a **split**, a second level the person names (a release, an area, a bug batch; `release-1`
   when none is named). Its `split.md` says `kind: project` (run by the project lead, delivered to
   `project/[split]`) or `kind: single` (features run one at a time by the run skill, each with its own pull request).

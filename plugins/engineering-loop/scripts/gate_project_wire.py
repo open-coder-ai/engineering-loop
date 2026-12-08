@@ -25,7 +25,7 @@ EXTERNAL = ("git {word} runs git-{word}, a program outside git (an external subc
 UNREAD = State(None, None, ("a branch the gate cannot list",), None, None, True, ("*",), None, None, None, None, None,
                None)
 REMOTE = "git remote {word} changes where a later push or fetch of this repo goes"
-REMOTE_WORDS = ("set-url", "rename")  # a remote under a new name (remote add) is an ordinary command, and passes
+REMOTE_WORDS = ("set-url", "rename")  # remote add passes this guard only; gate_trust refuses it separately
 # Commands that only read the paths after `--`: a pathspec there names what to show, and writes no file.
 READERS = ("log", "show", "diff", "blame", "grep", "status", "shortlog", "whatchanged", "ls-files", "ls-tree",
            "rev-list", "diff-tree", "diff-index", "diff-files")

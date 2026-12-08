@@ -15,7 +15,7 @@ files, container files, deployment or infrastructure code, environment configura
 - A workflow or build file is checked by its linter where the repo has one.
 
 ## Code
-- Pin what is fetched: actions by commit, images by digest or exact version, tools by exact version.
+- Pin what is fetched: actions by commit, images by sha256 digest (a `docker://` ref in a workflow with only a tag, exact or not, is flagged), tools by exact version.
 - Give a job or a service only the permissions it uses.
 - No secret in a build file, an image layer, a log or a default value.
 - Do not remove or loosen a check so that the change passes.

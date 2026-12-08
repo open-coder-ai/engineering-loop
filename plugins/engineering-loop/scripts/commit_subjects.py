@@ -15,6 +15,7 @@ import threading
 import unicodedata
 
 import loop_md
+import loop_paths
 from loop_md import console_replace
 
 TYPES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "commit_subjects_types.json")
@@ -142,12 +143,27 @@ def scan(repo, argv, each):
     command = f"git {' '.join(argv)}"
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env["GIT_NO_LAZY_FETCH"] = "1"  # a partial clone's promisor remote would run its own upload-pack command
+    argv = loop_md.no_programs(argv)
     late, over = threading.Event(), False
+    made = set(loop_paths.SNAPSHOTS)
+    captured = io.StringIO()
+    stderr, sys.stderr = sys.stderr, captured  # loop_md's stop() prints its refusal; this script reports it as a line
+    try:
+        launch, env = loop_paths.harden([*loop_md.READ, "-C", repo, *argv], None, env, snapshot=True,
+                                        programs=(repo, argv))
+    except loop_paths.NotSet as error:
+        raise ValueError(f"{command}: {error}") from None
+    except SystemExit:
+        said = captured.getvalue().strip().removeprefix("error: ")
+        raise ValueError(said or f"{command}: the read stopped") from None
+    finally:
+        sys.stderr = stderr
+    finish = loop_paths.ender(made)
     with tempfile.TemporaryFile() as errors:
         try:
-            process = subprocess.Popen(["git", "-C", repo, *argv], stdout=subprocess.PIPE, stderr=errors,
-                                       stdin=subprocess.DEVNULL, env=env)
+            process = subprocess.Popen(launch, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL, env=env)
         except OSError as error:
+            finish(False)
             raise ValueError(f"{command}: {error.strerror or error}") from None
 
         def expire():
@@ -175,6 +191,9 @@ def scan(repo, argv, each):
                     each(bytes(held), size)
                     held.clear()
                     size, start = 0, end + 1
+        except BaseException:
+            finish(False)
+            raise
         finally:
             if over or process.poll() is None and sys.exc_info()[0] is not None:
                 process.kill()
@@ -183,6 +202,7 @@ def scan(repo, argv, each):
             process.wait()
         errors.seek(0)
         message = errors.read(ERROR_BYTES).decode("utf-8", errors="replace").strip()
+    finish(not over and not late.is_set() and process.returncode == 0)
     if over:
         raise ValueError(f"{command}: its output is over {loop_md.MAX_GIT_BYTES // 1024 // 1024} MB")
     if late.is_set():
