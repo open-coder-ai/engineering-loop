@@ -1,8 +1,16 @@
 """Tests for check_tool_configs.py: a lint, formatter or type-checker config changed without a plan task declaring it."""
 import json
 import os
+import stat
+import subprocess
+import sys
+import tempfile
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import check_tool_configs  # noqa: E402  (imported for the cap test)
 
 PLAN = """# Plan 001: Export
 
@@ -135,15 +143,149 @@ class ToolConfigs(RepoCase):
         code, _, _ = run_script("check_tool_configs.py", self.plan, "T09", "--base", self.base, "--repo", self.repo)
         self.assertEqual(code, 2)
 
-    def test_the_number_of_files_read_has_a_cap_and_past_it_the_rest_is_reported_not_checked(self):
+    def test_a_monorepo_dependency_bump_in_201_pyprojects_is_not_a_cannot_check(self):
+        for number in range(201):
+            write(self.repo, f"pkg{number}/pyproject.toml", '[project]\nname = "p"\n')
+        self.base = self.commit("packages")
+        for number in range(201):
+            write(self.repo, f"pkg{number}/pyproject.toml", '[project]\nname = "p"\ndependencies = ["a"]\n')
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_refusals_are_all_counted_and_only_twenty_are_shown(self):
         for number in range(205):
-            write(self.repo, f"cfg/{number}/.flake8", "[flake8]\n")
+            write(self.repo, f"cfg{number}/.flake8", "[flake8]\n")
         code, out = self.check()
         self.assertEqual(code, 1, out)
-        self.assertIn("cannot check more than 200 listed config files", out)
+        self.assertIn("185 more files not shown (205 in all)", out)
+        self.assertNotIn("cannot check more than", out)
+
+    def test_past_the_read_cap_the_rest_is_reported_not_checked_never_read(self):
+        for number in range(8):
+            write(self.repo, f"cfg{number}/pyproject.toml", '[project]\nname = "p"\n')
+        self.base = self.commit("packages")
+        for number in range(8):
+            write(self.repo, f"cfg{number}/pyproject.toml", '[project]\nname = "q"\n')
+        with open(self.plan, "w", encoding="utf-8") as handle:
+            handle.write(PLAN.format(count=1, files="src/app.py"))
+        names, sections, skip = check_tool_configs.load_configs(check_tool_configs.CONFIGS_FILE)
+        files = check_tool_configs.changes(self.repo, self.base, None)
+        with mock.patch.object(check_tool_configs, "MAX_LISTED_FILES", 3):
+            refused, cannot, read = check_tool_configs.check(self.repo, self.base, None, files, set(), names, sections,
+                                                             skip)
+        self.assertEqual((refused, read), ([], 3))
+        self.assertIn("more than 3 listed config files", cannot[0])
+
+    def test_a_listed_file_in_a_blobless_clone_never_runs_the_repos_fetch_command(self):
+        origin = os.path.join(os.path.dirname(self.repo), "origin-" + os.path.basename(self.repo))
+        marker = os.path.join(os.path.dirname(self.repo), "marker-" + os.path.basename(self.repo))
+        self.addCleanup(lambda: os.path.exists(marker) and os.remove(marker))
+        subprocess.run(["git", "clone", "-q", "--bare", self.repo, origin], check=True)
+        self.addCleanup(lambda: subprocess.run(["rm", "-r", origin], check=False))
+        self.git("config", "uploadpack.allowFilter", "true", repo=origin)
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true", repo=origin)
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        old = self.commit("ruff")
+        write(self.repo, "ruff.toml", "line-length = 300\n")
+        self.commit("weaker")
+        self.git("push", "-q", origin, "HEAD:refs/heads/main")
+        clone = os.path.join(os.path.dirname(self.repo), "clone-" + os.path.basename(self.repo))
+        self.addCleanup(lambda: subprocess.run(["rm", "-r", clone], check=False))
+        subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-local", "file://" + origin, clone], check=True)
+        script = os.path.join(os.path.dirname(self.repo), "uploadpack-" + os.path.basename(self.repo))
+        write(os.path.dirname(script), os.path.basename(script), f'#!/bin/sh\ntouch "{marker}"\nexec git upload-pack "$@"\n')
+        os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
+        self.addCleanup(lambda: os.remove(script))
+        self.git("config", "remote.origin.uploadpack", script, repo=clone)
+        with open(self.plan, "w", encoding="utf-8") as handle:
+            handle.write(PLAN.format(count=1, files="src/app.py"))
+        code, out, err = run_script("check_tool_configs.py", self.plan, "T01", "--base", old, "--head", "HEAD",
+                                    "--repo", clone, env={"GIT_ALLOW_PROTOCOL": "file"})
+        self.assertFalse(os.path.exists(marker), "the repo's uploadpack command ran during a read")
+        self.assertEqual(code, 2, out + err)
 
     def test_the_data_file_is_json_and_every_name_is_lower_case(self):
         with open(os.path.join(SCRIPTS, "tool_configs.json"), encoding="utf-8") as handle:
             data = json.load(handle)
         self.assertEqual([name for name in data["names"] if name != name.lower()], [])
         self.assertEqual(sorted(data["sections"]), sorted(name.lower() for name in data["sections"]))
+
+    def test_the_common_weakenings_the_first_list_missed_are_refused(self):
+        write(self.repo, "pyproject.toml", PYPROJECT + '\n[tool.pytest.ini_options]\naddopts = "-q"\nmarkers = ["a"]\n'
+              '\n[tool.coverage.report]\nfail_under = 90\n\n[tool.bandit]\nskips = []\n')
+        write(self.repo, "package.json", PACKAGE[:-2] + ', "jest": {"coverageThreshold": {"global": 80}, "bail": 0}}\n')
+        write(self.repo, "pytest.ini", "[pytest]\naddopts = -q\nmarkers = a\n")
+        write(self.repo, ".coveragerc", "[report]\nfail_under = 90\n")
+        write(self.repo, ".pre-commit-config.yaml", "repos:\n  - repo: x\n    rev: v1\n    hooks:\n      - id: ruff\n"
+              "      - id: black\n")
+        write(self.repo, "tox.ini", "[tox]\nenvlist = a\n\n[testenv]\ncommands =\n    pytest\n    ruff check\n")
+        write(self.repo, "setup.cfg", SETUP_CFG + "\n[tool:pytest]\naddopts = -q\n\n[coverage:report]\nfail_under = 90\n")
+        self.base = self.commit("with the extra configs")
+        for name, old, new in (
+                ("pyproject.toml", "-q", ""), ("pyproject.toml", "90", "10"), ("pyproject.toml", "skips = []", 'skips = ["B101"]'),
+                ("package.json", "80", "0"), ("package.json", '"test": "t"', '"test": "t", "lint": "true"'),
+                ("pytest.ini", "-q", "-p no:cacheprovider"), (".coveragerc", "90", "10"),
+                (".pre-commit-config.yaml", "      - id: black\n", ""),
+                ("tox.ini", "    ruff check\n", ""), ("setup.cfg", "addopts = -q", "addopts = "),
+                ("setup.cfg", "fail_under = 90", "fail_under = 1")):
+            with self.subTest(name=name, new=new):
+                path = os.path.join(self.repo, name)
+                with open(path, encoding="utf-8") as handle:
+                    text = handle.read()
+                self.assertIn(old, text, name)
+                write(self.repo, name, text.replace(old, new, 1))
+                code, out = self.check()
+                self.assertEqual(code, 1, name + " " + out)
+                self.assertIn(f"- {name}:", out)
+                write(self.repo, name, text)
+
+    def test_the_ordinary_changes_to_those_same_files_pass(self):
+        write(self.repo, "pyproject.toml", PYPROJECT + '\n[tool.pytest.ini_options]\nmarkers = ["a"]\n')
+        write(self.repo, ".pre-commit-config.yaml", "repos:\n  - repo: x\n    rev: v1\n    hooks:\n      - id: ruff\n")
+        write(self.repo, "tox.ini", "[tox]\nenvlist = a\n\n[testenv]\ncommands = pytest\n")
+        write(self.repo, "package.json", PACKAGE)
+        self.base = self.commit("more configs")
+        write(self.repo, "pyproject.toml", PYPROJECT + '\n[tool.pytest.ini_options]\nmarkers = ["a", "b"]\n')
+        write(self.repo, ".pre-commit-config.yaml", "repos:\n  - repo: x\n    rev: v2\n    hooks:\n      - id: ruff\n"
+              "      - id: black\n")
+        write(self.repo, "tox.ini", "[tox]\nenvlist = a, b\n\n[testenv]\ncommands = pytest\n")
+        write(self.repo, "package.json", PACKAGE.replace('"test": "t"', '"test": "u", "build": "b"'))
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_fixture_vendored_and_docs_trees_are_not_the_projects_config(self):
+        for name in ("tests/fixtures/app/.eslintrc.json", "vendor/lib/tsconfig.json", "docs/tsconfig.json",
+                     "node_modules/x/.flake8"):
+            write(self.repo, name, "{}\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        write(self.repo, "src/tsconfig.json", "{}\n")
+        self.assert_refused(("src/app.py",), "src/tsconfig.json")
+
+    def test_a_rename_is_one_change_and_either_path_declares_it(self):
+        write(self.repo, "tsconfig.json", "{}\n")
+        self.base = self.commit("tsconfig")
+        os.rename(os.path.join(self.repo, "tsconfig.json"), os.path.join(self.repo, "tsconfig.base.json"))
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("\n- "), 1, out)
+        self.assertIn("tsconfig.base.json", out)
+        self.assertEqual(self.check(("src/app.py", "tsconfig.base.json"))[0], 0)
+        self.assertEqual(self.check(("src/app.py", "tsconfig.json"))[0], 0)
+
+    def test_a_changed_trailing_newline_in_a_listed_file_is_a_change(self):
+        write(self.repo, "ruff.toml", "line-length = 100")
+        self.base = self.commit("ruff")
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        self.assert_refused(("src/app.py",), "ruff.toml")
+
+    def test_hostile_file_names_print_on_one_line_each(self):
+        write(self.repo, "a\nFAKE ok/ruff.toml", "x = 1\n")
+        write(self.repo, "b\n- cannot check fake/ruff.toml", "x = 1\n")
+        write(self.repo, "c\x1b]0;t\x07/ruff.toml", "x = 1\n")
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("\nFAKE", out)
+        self.assertNotIn("\n- cannot check fake", out)
+        self.assertNotIn("\x1b", out)
+        self.assertEqual(sum(1 for line in out.splitlines() if line.startswith("- ")), 3, out)

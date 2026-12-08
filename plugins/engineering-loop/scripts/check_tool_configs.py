@@ -1,121 +1,223 @@
-"""Refuse a change to a lint, formatter or type-checker config that the task's plan entry does not declare."""
+"""Refuse a change to a lint, formatter, type-checker or test-runner config the task's plan entry does not declare."""
 import argparse
 import fnmatch
 import json
 import os
 import posixpath
+import re
+import subprocess
 import sys
 
 import check_dependencies
 from check_dependencies import CannotCheck, NotChecked
-from check_sizing import changed_files, parse_block, sizing_line
-from loop_md import console_replace, read_text, stop
+from check_sizing import parse_block, sizing_line
+from loop_md import GIT_SECONDS, console_replace, git, missing_object, read, read_text, shown, stop, untracked
 
 CONFIGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_configs.json")
-MAX_LISTED_FILES = 200  # more listed config files than this changed in one task: say so, never read them all
+MAX_LISTED_FILES = 2000  # listed, undeclared files read in one run; past it the rest is reported, never read
+MAX_FILE_BYTES = 1_000_000
 MAX_SHOWN = 20
+BLOB = re.compile(r"100(?:644|664|755) blob ([0-9a-f]{40,64}) +(\d+)\t")
+HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
 
 
 def load_configs(path):
-    """Return (name patterns, section rules) from the data file, or stop when it cannot be read."""
+    """Return (name patterns, section rules, skipped folder names) from the data file, or stop when it is not usable."""
     try:
         data = json.loads(read_text(path))
-        return tuple(name.casefold() for name in data["names"]), dict(data["sections"])
+        return (tuple(name.casefold() for name in data["names"]), dict(data["sections"]),
+                frozenset(name.casefold() for name in data["skip_folders"]))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         stop(f"{path} is not a usable tool config list: {error}")
 
 
-def listed(path, names, sections):
+def listed(path, names, sections, skipped):
     """Return 'name' when the whole file counts, the section rule when part of it does, or None."""
-    base = posixpath.basename(path).casefold()
-    if any(fnmatch.fnmatchcase(base, pattern) for pattern in names):
+    segments = path.casefold().split("/")
+    if any(folder in skipped for folder in segments[:-1]):
+        return None
+    if any(fnmatch.fnmatchcase(segments[-1], pattern) for pattern in names):
         return "name"
-    return sections.get(base)
+    return sections.get(segments[-1])
 
 
-def toml_part(text, dotted):
-    """Return the TOML table at a dotted name, or None when absent."""
-    node = check_dependencies.parse_toml(text)
-    for key in dotted.split("."):
-        if not isinstance(node, dict) or key not in node:
-            return None
-        node = node[key]
-    return node
-
-
-def ini_parts(text, patterns):
-    """Return {section header: its non-blank, non-comment lines} for the sections that match a pattern."""
-    found, current = {}, None
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.startswith("[") and line.endswith("]"):
-            name = line[1:-1].strip()
-            current = name if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns) else None
-            if current is not None:
-                found[current] = []
-        elif current is not None and line and not line.startswith(("#", ";")):
-            found[current].append(line)
+def changes(repo, base, head):
+    """Return (status, old path, new path) for every file the task changed; a rename is one entry."""
+    revisions = [base, head] if head else [base]
+    tokens = git(repo, "diff", "--name-status", "-M", "-z", "--end-of-options", *revisions)
+    found, index = [], 0
+    while index < len(tokens):
+        status = tokens[index][:1]
+        width = 3 if status in "RC" else 2
+        if index + width > len(tokens):
+            raise CannotCheck("git diff --name-status output is cut short")
+        found.append((status, tokens[index + 1], tokens[index + width - 1]))
+        index += width
+    if not head:
+        found += [("A", path, path) for path in untracked(repo) if path not in {entry[2] for entry in found}]
     return found
 
 
-def parts_of(rule, text, path):
+def pair_moves(repo, base, files, relevant):
+    """In a working-tree compare git shows a move as a delete and an untracked file: join equal ones into a rename."""
+    deleted = [entry for entry in files if entry[0] == "D" and relevant(entry[1])][:MAX_LISTED_FILES]
+    added = [entry for entry in files if entry[0] == "A" and relevant(entry[2])][:MAX_LISTED_FILES]
+    if not deleted or not added:
+        return files
+    contents = {}
+    for entry in added:
+        contents.setdefault(bytes_at_head(repo, None, entry[2]), []).append(entry)
+    joined = []
+    for gone in deleted:
+        match = contents.get(blob_at(repo, base, gone[1]))
+        if match:
+            joined.append((gone, match.pop()))
+    for gone, new in joined:
+        files.remove(gone)
+        files.remove(new)
+        files.append(("R", gone[1], new[2]))
+    return files
+
+
+def blob_at(repo, revision, path):
+    """Return a file's bytes at a revision (None when absent) through the hardened git read, or raise CannotCheck."""
+    try:
+        listing = read(repo, "ls-tree", "--long", "-z", "--end-of-options", revision, "--", path)
+    except subprocess.TimeoutExpired as error:
+        raise CannotCheck(f"git took over {GIT_SECONDS} s reading {path}") from error
+    if listing.returncode != 0:
+        raise CannotCheck(f"git cannot read {path} at {revision}: {git_message(listing)}")
+    for entry in listing.stdout.decode("utf-8", "surrogateescape").split("\0"):
+        name = entry.partition("\t")[2]
+        if name != path:
+            continue
+        found = BLOB.match(entry)
+        if not found:
+            raise CannotCheck(f"{path} at {revision} is not a regular file")
+        if int(found.group(2)) > MAX_FILE_BYTES:
+            raise CannotCheck(f"{path} is over {MAX_FILE_BYTES} bytes")
+        try:
+            blob = read(repo, "cat-file", "blob", found.group(1))
+        except subprocess.TimeoutExpired as error:
+            raise CannotCheck(f"git took over {GIT_SECONDS} s reading {path}") from error
+        if blob.returncode != 0:
+            raise CannotCheck(f"git cannot read {path} at {revision}: {git_message(blob)}")
+        return blob.stdout
+    return None
+
+
+def git_message(result):
+    """Return git's error as one line; a missing object says the loop's reads never fetch one."""
+    text = " ".join(result.stderr.decode("utf-8", "replace").split())
+    if missing_object(text):
+        return "the repository lacks the object and the loop's git reads never fetch one (fetch the history yourself)"
+    return text[:200] or "git failed"
+
+
+def bytes_at_head(repo, head, path):
+    """Return a file's bytes at the head commit or in the working tree; None when absent."""
+    if head:
+        return blob_at(repo, head, path)
+    try:
+        return check_dependencies.bytes_in_worktree(repo, path)
+    except NotChecked as error:
+        raise CannotCheck(f"{path}: {error}") from error
+
+
+def dotted(data, name):
+    """Return the value at a dotted key path of parsed TOML or JSON, or None when absent."""
+    for key in name.split("."):
+        if not isinstance(data, dict) or key not in data:
+            return None
+        data = data[key]
+    return data
+
+
+def ini_parts(text, patterns):
+    """Return {section: its lines} for the sections a 'section' or 'section#key' pattern names (a key's value lines)."""
+    rules, found, current, kept = [], {}, None, False
+    for pattern in patterns:
+        section, _, key = pattern.partition("#")
+        rules.append((section, key.casefold()))
+    for raw in text.splitlines():
+        line = raw.strip()
+        if raw[:1] == "[" and line.endswith("]"):
+            current = line[1:-1].strip()
+            keys = [key for section, key in rules if fnmatch.fnmatchcase(current, section)]
+            if not keys:
+                current = None
+                continue
+            found[current] = []
+            current_keys = None if "" in keys else set(keys)
+            kept = False
+        elif current is not None and line and not line.startswith(("#", ";")):
+            if raw[:1] in " \t":
+                if kept:
+                    found[current].append(line)
+                continue
+            name = re.split(r"[=:]", line, maxsplit=1)[0].strip().casefold()
+            kept = current_keys is None or name in current_keys
+            if kept:
+                found[current].append(line)
+    return found
+
+
+def counted_parts(rule, text, path):
     """Return the counted parts of a shared file as comparable values."""
     if text is None:
         return {}
     if "toml" in rule:
-        return {name: toml_part(text, name) for name in rule["toml"]}
+        data = check_dependencies.parse_toml(text)
+        return {name: dotted(data, name) for name in rule["toml"]}
     if "json" in rule:
         data = check_dependencies.parse_json(text)
         if not isinstance(data, dict):
             raise CannotCheck(f"{path} is not a JSON object")
-        return {key: data.get(key) for key in rule["json"]}
-    return ini_parts(text, rule["ini"])
+        return {name: dotted(data, name) for name in rule["json"]}
+    if "ini" in rule:
+        return ini_parts(text, rule["ini"])
+    return {"hooks": frozenset(HOOK_ID.findall(text))}
 
 
-def read_pair(repo, base, head, path):
-    """Return the file's bytes at the base and at the head (or the working tree); None for a missing side."""
-    old = check_dependencies.bytes_at_revision(repo, base, path)
-    try:
-        new = check_dependencies.bytes_at_revision(repo, head, path) if head else \
-            check_dependencies.bytes_in_worktree(repo, path)
-    except NotChecked as error:
-        raise CannotCheck(f"{path}: {error}") from error
-    return old, new
-
-
-def changed_what(rule, repo, base, head, path):
+def what_changed(rule_old, rule_new, status, old_path, new_path, old, new):
     """Return a short phrase for what changed in a listed file, or '' when nothing that counts did."""
-    old, new = read_pair(repo, base, head, path)
+    if status in "RC":
+        return f"{'renamed' if status == 'R' else 'copied'} from {old_path}"
     if old == new:
         return ""
-    if rule == "name":
+    if rule_new == "name" or rule_old == "name":
         return "added" if old is None else "deleted" if new is None else "changed"
-    old_text = None if old is None else check_dependencies.text_of(old, path)
-    new_text = None if new is None else check_dependencies.text_of(new, path)
-    before, after = parts_of(rule, old_text, path), parts_of(rule, new_text, path)
+    rule = rule_new or rule_old
+    before = counted_parts(rule, check_dependencies.text_of(old, old_path) if old is not None else None, old_path)
+    after = counted_parts(rule, check_dependencies.text_of(new, new_path) if new is not None else None, new_path)
+    if "removed_ids" in rule:
+        gone = sorted(before.get("hooks", frozenset()) - after.get("hooks", frozenset()))
+        return "removed hook " + ", ".join(gone) if gone else ""
     names = sorted(key for key in set(before) | set(after) if before.get(key) != after.get(key))
     return "changed " + ", ".join(names) if names else ""
 
 
-def check(repo, base, head, files, declared, names, sections):
-    """Return (refusals, cannot-check reasons, count of listed files read) for the changed files."""
-    refused, cannot, read = [], [], 0
-    for path in files:
-        rule = listed(path, names, sections)
-        if rule is None or path in declared:
+def check(repo, base, head, files, declared, names, sections, skipped):
+    """Return (refusals, cannot-check reasons, count of listed files read) for the changes."""
+    refused, cannot, read_count = [], [], 0
+    for status, old_path, new_path in files:
+        rule_old, rule_new = (listed(path, names, sections, skipped) for path in (old_path, new_path))
+        if (rule_old is None and rule_new is None) or {old_path, new_path} & declared:
             continue
-        if read >= MAX_LISTED_FILES:
-            cannot.append(f"more than {MAX_LISTED_FILES} listed config files changed; read the diff yourself")
+        if read_count >= MAX_LISTED_FILES:
+            cannot.append(f"more than {MAX_LISTED_FILES} listed config files changed: the rest were not read")
             break
-        read += 1
+        read_count += 1
         try:
-            what = changed_what(rule, repo, base, head, path)
+            old = None if status == "A" else blob_at(repo, base, old_path)
+            new = None if status == "D" else bytes_at_head(repo, head, new_path)
+            what = what_changed(rule_old, rule_new, status, old_path, new_path, old, new)
         except (CannotCheck, NotChecked) as error:
-            cannot.append(f"{path}: {error}")
+            cannot.append(f"{new_path}: {error}")
             continue
         if what:
-            refused.append((path, what))
-    return refused, cannot, read
+            refused.append((new_path, what))
+    return refused, cannot, read_count
 
 
 def main(argv=None):
@@ -130,21 +232,29 @@ def main(argv=None):
     parser.add_argument("--configs", default=CONFIGS_FILE, help="JSON file naming the config files and sections")
     args = parser.parse_args(argv)
     repo = os.path.abspath(args.repo)
-    names, sections = load_configs(args.configs)
+    names, sections, skipped = load_configs(args.configs)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
     declared = {name.removeprefix("./") for name in block["files"]}
-    refused, cannot, read = check(repo, args.base, args.head, changed_files(repo, args.base, args.head), declared,
-                                  names, sections)
+    try:
+        files = changes(repo, args.base, args.head)
+        if not args.head:
+            files = pair_moves(repo, args.base, files, lambda path: listed(path, names, sections, skipped))
+    except CannotCheck as error:
+        stop(str(error))
+    refused, cannot, read_count = check(repo, args.base, args.head, files, declared, names, sections, skipped)
     if not refused and not cannot:
-        print(f"tool configs {args.task}: ok ({read} undeclared listed file(s) in the diff, none altered)")
+        print(f"tool configs {args.task}: ok ({read_count} undeclared listed file(s) in the diff, none altered)")
         return 0
     print(f"tool configs {args.task}: {'REFUSED' if refused else 'COULD NOT CHECK'}")
     for path, what in refused[:MAX_SHOWN]:
-        print(f"- {path}: {what}, and no declared file of {args.task} names it; add it to a plan task, or leave it")
+        print(shown(f"- {path}: {what}, and no declared file of {args.task} names it; add it to a plan task, or "
+                    "leave it"))
     if len(refused) > MAX_SHOWN:
         print(f"- {len(refused) - MAX_SHOWN} more files not shown ({len(refused)} in all)")
     for reason in cannot[:MAX_SHOWN]:
-        print(f"- cannot check {reason}")
+        print(shown(f"- cannot check {reason}"))
+    if len(cannot) > MAX_SHOWN:
+        print(f"- {len(cannot) - MAX_SHOWN} more files not shown ({len(cannot)} in all)")
     return 1 if refused else 2
 
 
