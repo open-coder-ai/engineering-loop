@@ -89,7 +89,7 @@
   "none:": "plugins/engineering-loop/skills/rules/findings-format.md:22",
   "findings:": "plugins/engineering-loop/skills/rules/findings-format.md:35"
  },
- "none_value": "(?i)(none|no|n/?a|nothing|not needed|not raised)\\s*([.:;,!)-]|$)",
+ "none_value": "(?i)(none|no|n/?a|nothing|not applicable|not needed|not raised|0)(\\s+(needed|found|raised|here|dispute|gap|blocking|issues?|findings?))*\\s*([.;:,!)(\\-\\u2013\\u2014]|$)",
  "limits": {
   "transcript_bytes": 67108864,
   "line_bytes": 8388608,
@@ -129,5 +129,12 @@
   "\\bAKIA[0-9A-Z]{16}\\b",
   "(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{12,}",
   "(?i)\\b(?:password|passwd|secret|token|api[_-]?key)\\s*[=:]\\s*\\S{6,}"
+ ],
+ "reply_only_under_test": [
+  "plugins/engineering-loop/skills/build/agents/reviewer-agent.md"
+ ],
+ "nothing_done_passes": [
+  "trigger",
+  "adversarial"
  ]
 }
