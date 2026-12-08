@@ -438,6 +438,44 @@ class LeftWork(StepLayout2):
         self.assertEqual([name for name in os.listdir(os.path.dirname(self.work("alpha")))
                           if name.startswith("alpha.left")], [])
 
+    def removed(self, mutate):
+        """Park alpha, let mutate(folder) make what git itself writes, run again: no folder of alpha may be kept."""
+        kept, found = self.survives(mutate, lambda one, made: True)
+        self.assertEqual(found, [], "git's own files made a clone count as work")
+
+    def test_a_clone_git_gc_and_update_server_info_wrote_to_is_removed(self):
+        """Review round 6: info/refs and gc.log are git's, not notes."""
+        def mutate(folder):
+            self.sh(folder, "gc", "-q")
+            self.sh(folder, "update-server-info")
+            write(os.path.join(folder, ".git"), "gc.log", "warning\n")
+            write(os.path.join(folder, ".git"), "gc.log.lock", "1\n")
+            self.assertTrue(os.path.isfile(os.path.join(folder, ".git", "info", "refs")))
+        self.removed(mutate)
+
+    def test_a_clone_with_a_commit_graph_chain_and_a_multi_pack_index_is_removed(self):
+        def mutate(folder):
+            self.sh(folder, "repack", "-q", "-a", "-d")
+            self.sh(folder, "commit-graph", "write", "--reachable", "--split")
+            self.sh(folder, "multi-pack-index", "write")
+            graphs = os.path.join(folder, ".git", "objects", "info", "commit-graphs")
+            self.assertTrue(os.listdir(graphs))
+            self.assertTrue(os.path.isfile(os.path.join(folder, ".git", "objects", "pack", "multi-pack-index")))
+        self.removed(mutate)
+
+    def test_a_clone_with_rerere_and_a_worktree_config_is_removed(self):
+        def mutate(folder):
+            write(os.path.join(folder, ".git"), "MERGE_RR", "")
+            write(os.path.join(folder, ".git"), "config.worktree", "[user]\n\tname = someone\n")
+        self.removed(mutate)
+
+    def test_a_note_next_to_git_files_still_survives(self):
+        def mutate(folder):
+            self.sh(folder, "gc", "-q")
+            self.sh(folder, "commit-graph", "write", "--reachable", "--split")
+            write(os.path.join(folder, ".git", "objects", "info"), "mynotes.txt", "kept\n")
+        self.check(mutate, lambda one, made: os.path.isfile(os.path.join(one, ".git", "objects", "info", "mynotes.txt")))
+
     def test_a_clean_fully_pushed_checkout_is_removed_not_piled_up(self):
         """The control: nothing to lose, nothing kept."""
         self.started()

@@ -195,10 +195,14 @@ KEPT = 10  # the most folders moved aside (<feature>.left-<n>) that one feature 
 LOCAL_REFS = ("refs/heads/", "refs/remotes/origin/")
 
 
-GIT_FILES = frozenset({"HEAD", "config", "index", "packed-refs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG"})
+GIT_FILES = frozenset({"HEAD", "config", "index", "packed-refs", "FETCH_HEAD", "ORIG_HEAD", "COMMIT_EDITMSG",
+                       "config.worktree", "gc.log", "gc.log.lock", "MERGE_RR", "info/refs"})
 GIT_PATHS = re.compile(r"^(?:logs/.+|refs/.+|objects/[0-9a-f]{2}/[0-9a-f]{38,62}"
                        r"|objects/pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)"
-                       r"|objects/info/(?:packs|commit-graph))$")
+                       r"|objects/pack/multi-pack-index(?:-[0-9a-f]{40,64}\.(?:bitmap|rev))?"
+                       r"|objects/info/(?:packs|commit-graph)"
+                       r"|objects/info/commit-graphs/(?:commit-graph-chain|graph-[0-9a-f]{40,64}\.graph)"
+                       r"|sharedindex\.[0-9a-f]{40,64})$")
 CACHE_FILES = {".pytest_cache": {"README.md", "CACHEDIR.TAG", ".gitignore", "lastfailed", "nodeids", "stepwise"},
                ".mypy_cache": {"CACHEDIR.TAG", ".gitignore", "missing_stubs"}}
 SHAS = 200  # the most distinct commits the check will ask the production repo about; more is not provably nothing
@@ -216,6 +220,21 @@ def git_dir_unexpected(git_dir):
             if rel not in GIT_FILES and not GIT_PATHS.match(rel):
                 return rel
     return None
+
+
+def drop_commit_graphs(git_dir):
+    """Delete the split commit-graph files git writes (objects/info/commit-graphs/): a derived cache git rebuilds, and
+    a folder the hardened git will not read. Only files of git's own names are removed, then the empty folder."""
+    folder = os.path.join(git_dir, "objects", "info", "commit-graphs")
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        return
+    names = os.listdir(folder)
+    if not all(GIT_PATHS.match("objects/info/commit-graphs/" + name) and not os.path.islink(os.path.join(folder, name))
+               and os.path.isfile(os.path.join(folder, name)) for name in names):
+        return
+    for name in names:
+        os.remove(os.path.join(folder, name))
+    os.rmdir(folder)
 
 
 def cache_file(path):
@@ -287,6 +306,7 @@ def holds_nothing_to_lose(folder, production):
     try:
         if not os.path.isdir(git_dir) or os.path.islink(git_dir):
             return False
+        drop_commit_graphs(git_dir)
         if git_dir_unexpected(git_dir) is not None:
             return False  # a file git itself does not make in .git (info/, hooks/, lfs/, worktrees/, a link, notes)
         code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
