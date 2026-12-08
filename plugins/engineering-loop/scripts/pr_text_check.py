@@ -15,9 +15,19 @@ MAX_SECONDS = 10
 OVERLAP = 256  # a long line is read in windows of the guard's max_line that overlap by this much, as secret_lines does
 SECRET_RULE = "secrets/credential-pattern"  # the guard's check id for the same patterns
 ATTRIBUTION_RULE = "text/agent-attribution"  # a co-author trailer naming a model, or a link to an agent session
-CO_AUTHOR = (r"^[\s>*_-]*co-authored-by\s*:(?P<who>.*)$")
-MODEL_WORD = (r"claude|anthropic|openai|chatgpt|\bgpt|gemini|copilot|codex|sonnet|\bopus\b|haiku|fable")
-SESSION_LINK = (r"https?://(?:[\w-]+\.)*claude\.ai/(?:code/)?(?:session|chat)[_/]")
+CO_AUTHOR = r"^[\s>*_-]*co-authored-by\s*:(?P<who>.*)$"
+VENDOR_NOREPLY = {"noreply@anthropic.com", "noreply@openai.com"}  # exact addresses, compared whole and in lower case
+FAMILY = r"(?:claude|chatgpt|gpt|gemini|copilot|codex|anthropic|openai)"
+TIER = r"(?:\d+(?:\.\d+)*|opus|sonnet|haiku|fable|pro|ultra|flash|nano|mini|turbo|code|codex|latest|preview|max|plus)"
+NOTE = r"(?:\s*[(\[].*)?"  # a trailing note such as a context size
+MODEL_NAME = (rf"^{FAMILY}(?:[\s._-]+{TIER})*{NOTE}$",  # a bare product name, or one with a tier or a version
+              rf"^(?:opus|sonnet|haiku|fable)[\s._-]+\d+(?:\.\d+)*{NOTE}$")  # a tier then a version
+AGENT_HOST = r"(?<![\w.@-])(?:https?://)?(?:www\.)?"  # a link may lack its scheme or carry www; not a longer host
+SESSION_LINKS = (
+    AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)|(?:session|chat|share)[_/])[\w-]",
+    AGENT_HOST + r"claude\.(?:ai|com)/code/[\w-]{16,}",  # a session id without its prefix
+    AGENT_HOST + r"(?:chatgpt\.com|chat\.openai\.com)/(?:share|c)/[\w-]",
+)
 HOME_FILE = "home_folder.json"  # in the guardrails data folder: the rule, the pattern and the generic names
 
 
@@ -34,12 +44,20 @@ def home_hit(line, pattern, generic, route):
                for found in pattern.finditer(line))
 
 
+def named_as_a_model(who):
+    """Say whether a trailer's value is a vendor no-reply address, or a name that is a product or a model."""
+    email = re.search(r"<([^<>]*)>\s*$", who)
+    name = (who[:email.start()] if email else who).strip().strip("\"'`").strip()
+    return bool(email and email.group(1).strip().lower() in VENDOR_NOREPLY) \
+        or any(re.match(pattern, name, re.IGNORECASE) for pattern in MODEL_NAME)
+
+
 def attribution_hit(line):
-    """Say whether a line is a co-author trailer that names a model, or holds a link to an agent session."""
+    """Say whether a line is a co-author trailer for a model, or holds a link to an agent session."""
     line = visible(line)
     trailer = re.match(CO_AUTHOR, line, re.IGNORECASE)
-    return bool(trailer and re.search(MODEL_WORD, trailer.group("who"), re.IGNORECASE)) \
-        or bool(re.search(SESSION_LINK, line, re.IGNORECASE))
+    return bool(trailer and named_as_a_model(trailer.group("who").strip())) \
+        or any(re.search(pattern, line, re.IGNORECASE) for pattern in SESSION_LINKS)
 
 
 def pieces(lines, size_cap):
@@ -102,7 +120,7 @@ def main(argv=None):
     found = hits(text, time.monotonic() + MAX_SECONDS)
     for number, rule in found:
         print(f"line {number}: {rule}")
-    print(f"{len(found)} hit(s)" if found else "no secret-shaped value or home-folder path found")
+    print(f"{len(found)} hit(s)" if found else "no secret-shaped value, home-folder path or agent attribution found")
     return 1 if found else 0
 
 

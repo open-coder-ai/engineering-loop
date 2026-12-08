@@ -41,6 +41,32 @@ def session_link():
     return "https://" + "claude" + ".ai/code/" + "session_" + "0" * 24
 
 
+TRAILER = "Co-Authored" + "-By"
+CLEAN = "no secret-shaped value, home-folder path or agent attribution found"
+WORDS = ["Claude", "Gemini", "Opus", "Haiku", "Sonnet", "Copilot", "Codex", "GPT"]
+SURNAMES = ["Monet", "Smith", "Jones", "Tanaka", "Okafor", "Lindqvist", "Reyes", "Park"]
+PEOPLE = ["Claude Monet", "Gemini Smith", "Opus Jones", "Haiku Tanaka", "Ada Lovelace", "Sonnet Park", "Fable Reyes"]
+CAUGHT = [
+    TRAILER + ": Clau" + "de Son" + "net 5.5 <noreply@" + "anthropic.com>",
+    TRAILER + ": Pat Doe <noreply@" + "ANTHROPIC.COM>",
+    TRAILER + ": Pat Doe <noreply@" + "openai.com>",
+    TRAILER + ": Clau" + "de",
+    TRAILER + ": Clau" + "de Op" + "us 4.5 (1M context) <x@example.org>",
+    TRAILER + ": GP" + "T-5 <x@example.org>",
+    TRAILER + ": Gemi" + "ni Pro <x@example.org>",
+    TRAILER + ": Cop" + "ilot",
+    TRAILER + ": Son" + "net 5 <x@example.org>",
+    "claude" + ".ai/code/" + "session_" + "0" * 24,
+    "www." + "claude" + ".com/code/" + "cse_" + "0" * 24,
+    "https://" + "claude" + ".ai/code/" + "0" * 24,
+    "https://" + "claude" + ".ai/share/" + "0" * 24,
+    "https://" + "claude" + ".ai/chat/" + "0" * 24,
+    "chatgpt" + ".com/share/" + "0" * 24,
+    "https://" + "chatgpt" + ".com/c/" + "0" * 24,
+    "https://chat." + "openai" + ".com/share/" + "0" * 24,
+]
+
+
 class PrTextCheck(unittest.TestCase):
     """The script against body files in a temporary folder."""
 
@@ -63,7 +89,7 @@ class PrTextCheck(unittest.TestCase):
 
     def test_a_value_too_short_for_the_shape_passes(self):
         code, out, _ = self.check(f"## Summary\n\nThe token is {token()[:20]} for now.\n")
-        self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+        self.assertEqual((code, out.strip()), (0, "no secret-shaped value, home-folder path or agent attribution found"))
 
     def test_a_home_folder_path_is_named_and_its_user_name_never_printed(self):
         for path in ("/home/alice/work/app/main.py", "/Users/alice/work/app", "C:\\Users\\alice\\work",
@@ -83,7 +109,7 @@ class PrTextCheck(unittest.TestCase):
                      "/home/", "/var/home2/alice"):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Ran the tests.\nThe log is at `{path}`.\n")
-                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value, home-folder path or agent attribution found"))
 
     def test_every_hit_is_listed_in_line_order_with_both_rules_on_one_line(self):
         lines = ["intro"] * 600
@@ -173,7 +199,7 @@ class PrTextCheck(unittest.TestCase):
                      "/home/www-data/x", "/Users/new/x", "logs live in /home/user."):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
-                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value, home-folder path or agent attribution found"))
 
     def test_a_placeholder_home_name_is_not_reported_but_a_real_name_beside_it_is(self):
         names = ("nonroot", "build", "distiller", "vsts", "agent", "dev", "guest", "nobody", "x", "u")
@@ -183,7 +209,7 @@ class PrTextCheck(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
-                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value, home-folder path or agent attribution found"))
         for name in ("builder2", "devon", "xavier", "ugo", "agents", "guesthouse", "Firstname Lastname"):
             with self.subTest(name=name):
                 code, out, _ = self.check(f"Built it.\n/home/{name}/x\n")
@@ -202,13 +228,13 @@ class PrTextCheck(unittest.TestCase):
                      "/home/runner works", "see /Users/runner for logs", "C:\\Users\\Public is shared"):
             with self.subTest(text=text):
                 code, out, _ = self.check(f"Built it.\n{text}\n")
-                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value, home-folder path or agent attribution found"))
 
     def test_every_upper_case_method_makes_the_path_after_it_a_route_and_a_lower_case_one_does_not(self):
         for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"):
             with self.subTest(method=method):
                 code, out, _ = self.check(f"Called it.\n{method} /home/alice/x\n{method} /Users/alice\n")
-                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value, home-folder path or agent attribution found"))
                 code, out, _ = self.check(f"Called it.\n{method.lower()} /home/alice/x\n")
                 self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
 
@@ -260,16 +286,31 @@ class PrTextCheck(unittest.TestCase):
                 self.assertNotIn("0" * 8, out)
                 self.assertNotIn("Clau", out)
 
+    def test_each_form_of_model_trailer_and_agent_link_is_refused(self):
+        for line in CAUGHT:
+            with self.subTest(line=line):
+                self.assertEqual(pr_text_check.hits(f"intro\n{line}\n", 0, clock=lambda: 0), [(2, ATTRIBUTION)])
+
     def test_a_near_identical_text_that_names_no_model_and_no_session_passes(self):
-        for name, line in (("human co-author", "Co-Authored" + "-By: Ada Lovelace <ada@example.org>"),
+        for name, line in (("human co-author", TRAILER + ": Ada Lovelace <ada@example.org>"),
                            ("home page", "See https://" + "claude" + ".ai/ for the product."),
                            ("docs link", "Docs: https://" + "docs.claude" + ".com/en/home"),
+                           ("code page without an id", "Open https://" + "claude" + ".ai/code to start."),
+                           ("a longer host", "See https://" + "evilclaude" + ".ai/chat/abc"),
                            ("the word model in prose", "The model of the order is a state machine; no co-author here."),
                            ("trailer word in prose", "We no longer add a Co-Authored" + "-By line for tools."),
                            ("session word in prose", "The login session expires after an hour.")):
             with self.subTest(case=name):
                 code, out, _ = self.check(f"## Summary\n\n{line}\n")
-                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+                self.assertEqual((code, out.strip()), (0, CLEAN))
+
+    def test_a_human_co_author_whose_name_or_address_holds_a_model_word_passes(self):
+        lines = [f"{TRAILER}: {name} <{mail}>" for name in PEOPLE for mail in ("pat@example.org", "pat@" + "claude" + "-fans.org")]
+        lines += [f"{TRAILER}: {first} {last} <{first.lower()}@example.org>" for first in WORDS for last in SURNAMES]
+        lines += ["Reviewed " + "by Claude Monet", "Thanks to Gemini Smith for the review."]
+        self.assertGreaterEqual(len(lines), 70)
+        refused = [line for line in lines if pr_text_check.attribution_hit(line)]
+        self.assertEqual(refused, [])
 
     def test_an_attribution_hit_and_a_secret_on_one_line_are_both_listed(self):
         code, out, _ = self.check(f"intro\n{session_link()} {token()}\n")

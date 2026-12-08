@@ -2620,6 +2620,8 @@
   "test_pr_text_check.PrTextCheck.test_a_model_trailer_or_an_agent_session_link_is_named_by_line_and_rule_never_by_its_text": 0.5,
   "test_pr_text_check.PrTextCheck.test_a_near_identical_text_that_names_no_model_and_no_session_passes": 0.8,
   "test_pr_text_check.PrTextCheck.test_an_attribution_hit_and_a_secret_on_one_line_are_both_listed": 0.2,
+  "test_pr_text_check.PrTextCheck.test_each_form_of_model_trailer_and_agent_link_is_refused": 0.0,
+  "test_pr_text_check.PrTextCheck.test_a_human_co_author_whose_name_or_address_holds_a_model_word_passes": 0.0,
   "test_preflight.Agent.test_fails_when_no_command_is_allowed_without_a_prompt": 0.3,
   "test_preflight.Agent.test_fails_when_the_allowed_commands_lack_what_an_item_session_runs": 0.3,
   "test_preflight.Agent.test_fails_when_the_session_does_not_start": 0.3,
