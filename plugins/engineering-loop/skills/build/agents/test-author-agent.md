@@ -36,6 +36,11 @@ On a redirect: the diagnosis file.
 3. Run them. A pin test (a requirement marked unchanged behaviour) is written against the original code and must
    pass. Every other test must fail because the behaviour is missing, not because of setup or compile errors.
 
+## On a fix round for a behaviour finding
+You may be given a `[behaviour]` finding and the input it names. Write one new test for that input, in the task's
+Test files, named for the bug, and change nothing else: never an existing locked test. It must fail on the unfixed
+code for the reason the finding gives; the orchestrator agent runs it and records the red run.
+
 ## Return
 The test files, and `[spec-folder]/.run/handoff/T[nn]/test-notes.md`: one line per test (name, kind, requirement,
 what it proves),

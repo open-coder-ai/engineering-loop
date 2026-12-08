@@ -53,6 +53,8 @@ the findings on stdin (a here-document with a quoted marker), the file
 `[spec-folder]/.run/handoff/T[nn]/findings-review.md` (or `[spec-folder]/.run/handoff/branch/findings-review.md`).
 It checks the count and writes nothing on a refusal: correct the line it names and run it again. Your reply is only
 the one line it prints; for the branch review it is the verdict lines instead (`findings-format.md`, Branch review).
+Start each blocking row with its mark, `[behaviour]` or `[other]` (`findings-format.md`); a `[behaviour]` row names the
+input that goes wrong, so a test can be written from it.
 Each finding carries the file and line, what is wrong, and the plan section, coverage row or task it breaks (branch
 review: which task it belongs to). A finding that breaks none is a defect in the written code only; behaviour the plan
 lacks is reported as "plan gap", never as a fix request. With no findings, list what the diff demonstrably gets right against the task and

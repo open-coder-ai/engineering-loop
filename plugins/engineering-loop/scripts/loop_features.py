@@ -62,7 +62,7 @@ def read_json(path):
             data = json.load(handle)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise NotSet(f"cannot read {path}: {error}") from error
     if not isinstance(data, dict):
         raise NotSet(f"{path} holds no object")

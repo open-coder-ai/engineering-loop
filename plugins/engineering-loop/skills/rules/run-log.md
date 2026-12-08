@@ -59,6 +59,17 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   (from the send-back records, so a send-back with no reply shows as sent back above withdrawn plus stood),
   withdrawn and stood. This is a procedural check at the same trust level as findings files today (T20): it ties a
   withdrawal to a logged reviewer run, it is not a cryptographic proof that the reviewer wrote the reply.
+- **Behaviour findings.** A `blocking: [behaviour]` row of a reviewer or security reviewer return
+  (`findings-format.md`) is open until a `red` record of the same task follows the return that first carried it; `end`
+  keeps the row's text and hash. `record ... task` and `write` print one line for each open one and exit 0: the rule
+  reports, it does not refuse yet. It is closed by a withdrawal (`recheck`), an overrule, a later clean return of the
+  same reviewer from a saved file, or because its return was amended as a wrong report. `[other]` and unmarked rows are
+  never held to it. If a general reviewer's `[behaviour]` finding needs no test, overrule it with a reason, per row:
+  `collect_run_summary.py overrule [spec-folder] --task T[nn] --findings [findings-review*.md in that task's handoff
+  folder] --row [n] --why [reason]`; a row a security reviewer's return carried is refused, wherever the file is.
+  Known limit: a `red` record is a line in the log. It does not show the test is new or uses the input the finding
+  names (the reviewer's re-review checks that), and `end --blocking N` or a return with no findings file carries no
+  marks at all.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.

@@ -44,6 +44,8 @@ orchestrator agent gave you (any other file is refused; it records nothing, the 
 the findings on stdin (a here-document with a quoted marker), the file
 `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. It checks the count and writes nothing on a refusal: correct
 the line it names and run it again. Your reply is only the one line it prints.
+Start each blocking row with its mark, `[behaviour]` or `[other]` (`findings-format.md`); a `[behaviour]` row names the
+input that goes wrong, so a test can be written from it. The orchestrator agent never overrules one of yours.
 Each finding carries the file and line, what an attacker can do and with what input, the evidence (output quoted, or
 "inferred from" and what), and the pack line or spec requirement it breaks. A fault that lets someone read, change or
 run what they must not is blocking. With no findings, list each outside value, restricted action and secret you traced
