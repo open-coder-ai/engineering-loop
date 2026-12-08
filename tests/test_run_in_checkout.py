@@ -18,6 +18,7 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+import project_trust  # noqa: E402
 import run_in_checkout  # noqa: E402
 import verify_box
 
@@ -221,6 +222,25 @@ class Helper(RepoCase):
                 time.sleep(0.02)
             self.assertFalse(self.alive(child), signum)
 
+    @unittest.skipIf(os.name == "nt", "the orphan sweep is Linux only")
+    def test_a_sweep_that_cannot_settle_after_the_command_ended_stops_with_cannot_check(self):
+        """Review of #235 round 3: dropping the sweep in the finally block passed, as end_group already sweeps."""
+        words = [sys.executable, "-c", "raise SystemExit(0)"]
+        stub = {"unsettled": "processes were still starting under the driver after 5 seconds"}
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(run_in_checkout, "boxed",
+                                                                      return_value=list(words)), \
+                mock.patch.object(project_trust, "adopt_orphans", return_value=True), \
+                mock.patch.object(project_trust, "release_orphans") as release, \
+                mock.patch.dict(project_trust.ADOPTED, stub), \
+                mock.patch.object(project_trust, "sweep_orphans", return_value=False) as sweep, \
+                contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stopped:
+            run_in_checkout.run_bounded(words, self.checkout, 30)
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("cannot check", err.getvalue())
+        self.assertIn(stub["unsettled"], err.getvalue())
+        release.assert_called_once()
+        self.assertGreaterEqual(sweep.call_count, 2)  # end_group's own sweep, then the finally block's
+
     def test_a_command_inside_the_deadline_keeps_its_exit_code(self):
         code, err, _ = self.bounded("raise SystemExit(3)", seconds=30)
         self.assertEqual((code, err), (3, ""))
@@ -336,6 +356,22 @@ class Boxed(Helper):
         for words in (("nm",), ("./rel",)):
             code, out, err = run_script("run_in_checkout.py", self.checkout, *words, env={**self.env, "PATH": path})
             self.assertEqual((code, out), (0, "ok\n"), (words, err))
+
+    def test_a_relative_path_folder_is_taken_from_the_checkout_when_the_helper_runs_elsewhere(self):
+        """Review of #235 round 3: joining the checkout to a relative PATH folder was never needed by a test, as the
+        helper ran in the checkout's own folder."""
+        os.mkdir(os.path.join(self.checkout, "fx"))
+        with open(os.path.join(self.checkout, "fx", "nm"), "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\necho ok\n")
+        os.chmod(os.path.join(self.checkout, "fx", "nm"), 0o700)
+        self.env[run_in_checkout.ALLOWED] = json.dumps(["nm"])
+        self.assertNotEqual(os.path.realpath(self.outside), os.path.realpath(self.checkout))
+        for folder in ("fx", "./fx"):
+            code, out, err = run_script("run_in_checkout.py", self.checkout, "nm", cwd=self.outside,
+                                        env={**self.env, "PATH": folder + os.pathsep + os.environ["PATH"]})
+            self.assertEqual((code, out), (0, "ok\n"), (folder, err))
+        self.assertEqual(run_in_checkout.resolve("nm", self.checkout, {"PATH": "fx"}),
+                         os.path.join(self.checkout, "fx", "nm"))
 
     def test_nothing_the_command_started_outlives_the_box(self):
         """Review of #235 round 2: a boxed build tool's daemon (it leaves its group) stayed alive after the run."""
