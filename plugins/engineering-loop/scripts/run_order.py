@@ -1,7 +1,16 @@
 """Grade the order of recorded events in one run log against a small spec of ordered steps; no model judges.
 
-Usage: run_order.py LOG [--spec FILE] | run_order.py --print-spec
+Usage: run_order.py LOG [--spec FILE] [--repo REPO [--rev REV] [--spec-folder DIR]] | run_order.py --print-spec
 LOG is a run-log.jsonl, or a spec folder holding .run/run-log.jsonl. The built-in spec is run_order.json.
+With --repo (the production repo) four more steps are read from where they already are, none from a new log event:
+the tests commit (the '[nnn] T[nn] tests:' commit in the history of REV, default HEAD; small path), the tests lock (the
+first commit of the specs repo that holds the task in tests-lock.json), the commit verify ran on (the 'Commit verified:'
+line of verify.md: it holds every task commit and is in the history of REV) and the pull request (the number in the
+Result line of run-summary.md, which must come after the first commit of verify.md). The spec folder is the one that
+holds the log's .run, or --spec-folder. The log's time is to the minute: a record is ordered against an event by
+whole minutes, and the same minute is taken as in order (best-effort); author and committer time that disagree are
+UNREADABLE. Without --repo those four steps are UNREADABLE as before.
+See run_order_git.py.
 
 Output, one line each, every value taken from the log escaped (one event, one line):
   run order: <E> event(s) read, <U> line(s) unread, from <path>
@@ -19,9 +28,9 @@ OUTCOME is one of five tokens, none a part of another:
               start) after the task's last red and no new red came before it (<p> no-red counts these rows)
 A value from the log that is not short and plain prints as %<percent-encoded start>~<8 hex of its sha256>.
 Limits, by the log: a task with no red at all is UNREADABLE, never BROKEN, because a task of pin tests records no red
-and the log has no pin field (plan.md and test-notes.md hold it; W3-14 adds it to the log). No gap or resume asks for
+and the log has no pin field (plan.md and test-notes.md hold it). No gap or resume asks for
 a new red; but tests rewritten (a test-author start) after the last red leave the next implementer start UNREADABLE,
-never FOLLOWED or BROKEN, because the log cannot show which tests it met (W3-14). On the small path a builder
+never FOLLOWED or BROKEN, because the log cannot show which tests it met. On the small path a builder
 run before the first red is UNREADABLE, never BROKEN, because the builder writes and may repair its tests then and
 the skill is silent on it.
 Exit 0: no BROKEN, no GATED, no unread line, and at least one event; 1: otherwise; 2: the log or spec cannot be read.
@@ -35,13 +44,14 @@ import sys
 import urllib.parse
 
 import collect_run_summary
+import run_order_git
 from loop_md import console_replace, read_text, stop
 
 SPEC_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_order.json")
 PER = ("task",)
 MATCH_KEYS = ("kind",) + collect_run_summary.FIELDS
 MATCHERS = ("first", "then", "applies", "since", "first_after", "then_after", "closed", "renew")
-STEP_KEYS = {"id", "per", "after", "unread", "why", "none", "late", "stale"} | set(MATCHERS)
+STEP_KEYS = {"id", "per", "after", "unread", "why", "none", "late", "stale", "record"} | set(MATCHERS)
 LATE = ("BROKEN", "UNREADABLE")
 OUTCOMES = ("FOLLOWED", "BROKEN", "GATED", "UNREACHED", "UNREADABLE")
 SAFE = re.compile(r"[A-Za-z0-9_.:/@+-]{1,80}")
@@ -66,8 +76,13 @@ def spec_problem(spec):
                for key in ("why", "none", "unread", "stale")):
             return f"step {name}: 'why', 'none' and 'unread' are one line of text"
         if "unread" in step:
-            if set(step) - {"id", "why", "unread"}:
-                return f"step {name}: 'unread' is a reason, with no events, 'per' or 'after'"
+            if set(step) - {"id", "why", "unread", "record", "after"} or ("after" in step and "record" not in step):
+                return f"step {name}: 'unread' is a reason, with no events or 'per'; 'after' only with 'record'"
+            if "record" in step and step["record"] not in run_order_git.RECORDS:
+                return f"step {name}: 'record' is one of {', '.join(run_order_git.RECORDS)}"
+            if any(not isinstance(gate, str) or gate not in seen or "unread" in seen[gate]
+                   for gate in (step.get("after") if isinstance(step.get("after", []), list) else [None])):
+                return f"step {name}: 'after' lists earlier steps that are not 'unread'"
             seen[name] = step
             continue
         for key in MATCHERS:
@@ -255,22 +270,29 @@ def by_task(events):
     return groups, loose
 
 
-def grade(spec, events):
-    """Return rows (step id, task or None, outcome, proof); a step in order whose gate step is BROKEN is GATED."""
+def grade(spec, events, records=None):
+    """Return rows (step id, task or None, outcome, proof); a step in order whose gate step is BROKEN is GATED.
+
+    A step with a 'record' is read from git and the spec folder through records (run_order_git.Records); with none it
+    is UNREADABLE for the reason the step gives.
+    """
     rows, broken = [], set()
     groups, loose = by_task(events)
     if loose:
         rows.append(("events-without-task", None, "UNREADABLE",
                      f"{len(loose)} build agent event(s) name no task, first {shown(*loose[0])}"))
     for step in spec["steps"]:
-        if "unread" in step:
+        if "unread" in step and not ("record" in step and records):
             rows.append((step["id"], None, "UNREADABLE", step["unread"]))
             continue
-        per_task = step.get("per") == "task"
-        for task, group in (groups.items() if per_task else [(None, events)]):
-            if "applies" in step and not any(matches(event, step["applies"]) for _, event in group):
-                continue
-            outcome, proof = grade_one(step, group)
+        if "record" in step:
+            results = records.grade(step["record"], events, groups)
+        else:
+            per_task = step.get("per") == "task"
+            results = [(task, *grade_one(step, group)) for task, group in (groups.items() if per_task
+                                                                         else [(None, events)])
+                       if "applies" not in step or any(matches(event, step["applies"]) for _, event in group)]
+        for task, outcome, proof in results:
             gates = [gate for gate in step.get("after", []) if (gate, None) in broken or (gate, task) in broken
                      or (task is None and any(name == gate for name, _ in broken))]
             if outcome == "FOLLOWED" and gates:
@@ -305,6 +327,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("log", nargs="?", help="a run-log.jsonl, or a spec folder holding .run/run-log.jsonl")
     parser.add_argument("--spec", help="a JSON spec of ordered steps (default: run_order.json, see --print-spec)")
+    parser.add_argument("--repo", help="the production repo: reads the tests commit, lock, verify stamp, pull request")
+    parser.add_argument("--rev", help="with --repo: the branch or commit whose history is read (default HEAD)")
+    parser.add_argument("--spec-folder", help="with --repo: the spec folder (default: the one holding the log's .run)")
     parser.add_argument("--print-spec", action="store_true", help="print the spec and grade nothing")
     args = parser.parse_args(argv)
     spec = load_spec(args.spec)
@@ -317,7 +342,14 @@ def main(argv=None):
     if not os.path.exists(path):
         stop(f"cannot read {esc_path(path)}: no such file")
     events, unread = read_events(path)
-    rows = grade(spec, events)
+    records = None
+    if args.repo:
+        if not os.path.isdir(args.repo):
+            stop(f"cannot read {esc_path(args.repo)}: no such folder")
+        folder = args.spec_folder or (os.path.dirname(os.path.dirname(os.path.abspath(path)))
+                                      if os.path.basename(os.path.dirname(os.path.abspath(path))) == ".run" else None)
+        records = run_order_git.Records(args.repo, args.rev, folder, esc, shown)
+    rows = grade(spec, events, records)
     print(f"run order: {len(events)} event(s) read, {len(unread)} line(s) unread, from {esc_path(path)}")
     for line in unread:
         print(f"- unread: {line}")

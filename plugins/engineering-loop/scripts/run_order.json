@@ -40,7 +40,7 @@
     "agent": "test-author-agent"
    },
    "none": "none comes later from the same tests, and pin tests record none (build step 3); the log does not say which",
-   "stale": "tests rewritten after the last red; the log cannot show which tests the implementer met (W3-14)"
+   "stale": "tests rewritten after the last red; the log cannot show which tests the implementer met"
   },
   {
    "id": "red-before-builder-code",
@@ -137,19 +137,39 @@
   },
   {
    "id": "test-commit-before-implementation",
-   "unread": "no run-log event records the tests commit; a 'task' event's commits come after the task"
+   "after": [
+    "spec-before-plan"
+   ],
+   "why": "small path: every task's '[nnn] T[nn] tests:' commit is in the repo's history, made before the builder's code run",
+   "record": "tests-commit",
+   "unread": "no --repo given: the tests commit is read from git history, no run-log event records it"
   },
   {
    "id": "lock-before-implementation",
-   "unread": "no run-log event records the tests lock; check_tests_locked.py writes tests-lock.json only"
+   "after": [
+    "spec-before-plan"
+   ],
+   "why": "every task's tests lock is in a commit of the specs repo made before the task's first implementation start",
+   "record": "tests-lock",
+   "unread": "no --repo given: the tests lock is read from the specs repo's history, no run-log event records it"
   },
   {
    "id": "verify-on-stamped-commit",
-   "unread": "verifier-agent events carry no commit; the stamped commit is in verify.md only"
+   "after": [
+    "spec-before-plan"
+   ],
+   "why": "the commit verify.md stamps holds every task commit and is in the repo's history",
+   "record": "verify-stamp",
+   "unread": "no --repo given: the stamped commit is read from verify.md, verifier-agent events carry no commit"
   },
   {
    "id": "no-pull-request-before-record",
-   "unread": "no run-log event records a pull request"
+   "after": [
+    "spec-before-plan"
+   ],
+   "why": "verify.md was first committed before the run summary names a pull request",
+   "record": "pull-request",
+   "unread": "no --repo given: the pull request is read from run-summary.md, no run-log event records one"
   }
  ]
 }
