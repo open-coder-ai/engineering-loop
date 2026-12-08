@@ -12,6 +12,8 @@
   ],
   "home_read": [
     {"path": ".cargo/bin", "why": "cargo test --offline (the rustup proxies)"},
+    {"path": ".local/bin", "why": "unmeasured: scripts of a pip --user install (no command needed it there)"},
+    {"path": ".local/lib", "why": "unmeasured: packages of a pip --user install (no command needed it there)"},
     {"path": ".rustup", "why": "cargo test --offline (the toolchain)"},
     {"path": ".local/share/uv/tools", "why": "ruff check (a uv tool install; ~/.local/bin/ruff links there)"},
     {"path": ".gitconfig", "why": "git: it stops on a global config file it cannot read"},
