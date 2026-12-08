@@ -6,23 +6,59 @@ import subprocess
 import sys
 
 import loop_paths
-from loop_md import cannot_check_missing, console_replace, stop
+from loop_md import (
+    cannot_check_missing,
+    console_replace,
+    git_failed,
+    missing_object,
+    no_programs,
+    stop,
+)
 
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
-SAFE = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager", "--no-optional-locks"]
+SAFE = ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "diff.external=", "--no-pager",
+        "--no-optional-locks"]
 DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color")
 
 
+TRANSPORT_VERBS = ("clone", "fetch", "pull", "push")  # what keeps its transport: they exist to reach a remote
+
+
+def stripped_env(args=(), env=None):
+    """Return env (default os.environ) with no GIT_* name, lazy fetch off, and transports off but for transport verbs.
+
+    In a partial clone a missing object makes git fetch it from the promisor remote, and the repo's own config names
+    the command that fetch runs (remote.<name>.uploadpack, an ext:: URL, core.sshCommand), so a read would run it. The
+    names are added after the stripping, or a caller's GIT_* strip would drop them. GIT_NO_LAZY_FETCH=1 stops the fetch
+    on a git that knows it (upstream 2.45.0 on); an empty GIT_ALLOW_PROTOCOL allows no transport, which older gits
+    honour too. A verb that talks to a remote on purpose (the first word of args that is not a leading `-c key=value`
+    pair is in TRANSPORT_VERBS) keeps its transport; any other leading option, as `-C` or `--git-dir`, does not.
+    """
+    env = {name: value for name, value in (os.environ if env is None else env).items() if not name.startswith("GIT_")}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    place = 0
+    while place + 1 < len(args) and args[place] == "-c":
+        place += 2
+    if place >= len(args) or args[place] not in TRANSPORT_VERBS:
+        env["GIT_ALLOW_PROTOCOL"] = ""
+    return env
+
+
 def git(repo, *args):
-    """Run git in a folder with no GIT_* variable and a fixed argv; return the finished process or stop without git."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    try:  # in a specs repo: no hook, no program, the config checked first (loop_paths.harden); elsewhere as it was
+    """Run git in a folder with no caller GIT_* variable and a fixed argv; return the finished process or stop.
+
+    Hardened as loop_paths.harden says (in a specs repo, hooks, programs and config kept out and the config checked;
+    git pinned to the repo itself), and run without any program the repository's config names (loop_md.filters_off).
+    """
+    env, args = stripped_env(args), no_programs(args)
+    try:
         made = set(loop_paths.SNAPSHOTS)
-        argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env, snapshot="lenient")
+        argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env, snapshot="lenient", programs=(repo, args))
         end = loop_paths.ender(made)
         try:
-            done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  check=False, env=env, timeout=loop_paths.GIT_LIMIT)
+            done = subprocess.run(argv, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", check=False, env=env,
+                                  timeout=loop_paths.GIT_LIMIT)
         except BaseException:
             end(False)
             raise
@@ -77,6 +113,8 @@ def main():
         argv = [*DIFF, *stat, commit(repo, args.base), commit(repo, args.head), "--"]
     result = git(repo, *argv)
     if result.returncode != 0:
+        if missing_object(result.stderr):
+            git_failed(f"git {' '.join(argv[:1])}", result.stderr)  # cannot check, exit 2: one line naming the way out
         cannot_check_missing(repo, argv[:1], result.stderr)
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)

@@ -26,7 +26,7 @@ def git(folder, *args):
     finished process, or stop when git is missing."""
     try:  # loop_paths.run_in: in a specs repo no hook, no program, and the config is checked first
         return loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 check=False, timeout=600, env=suite_clone.git_environment())
+                                 check=False, timeout=600, env=suite_clone.git_environment(args))
     except loop_paths.NotSet as error:
         stop(str(error))
     except subprocess.TimeoutExpired:

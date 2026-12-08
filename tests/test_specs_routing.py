@@ -93,7 +93,7 @@ class UnroutedGit(RepoCase):
         self.refused(lambda: check_sizing.changed_files(self.specs, "HEAD", "HEAD"))
 
     def test_select_checks_changed_lines_runs_no_program(self):
-        self.refused(lambda: select_checks.changed_lines(self.specs, "HEAD", None, ["t.md"]))
+        self.refused(lambda: select_checks.diff_text(self.specs, "HEAD", None, ["t.md"]))
 
     def test_dry_run_git_probe_and_the_sandbox_preflight_run_no_program(self):
         self.refused(lambda: dry_run.git(self.specs, "status", "-s"))

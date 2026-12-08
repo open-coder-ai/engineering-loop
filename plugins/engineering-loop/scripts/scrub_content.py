@@ -23,6 +23,7 @@ import re
 import sys
 import time
 import unicodedata
+from collections import Counter
 
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
@@ -30,8 +31,11 @@ MAX_SECONDS = 5  # of CPU time: a busy machine slows a scrub down, it does not m
 MAX_WALL_SECONDS = 8  # however busy the machine, a scrub ends by then
 CLOCK_STEPS = 1024  # loop steps (or characters) between two clock checks: one check per step costs more than it
 MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
-BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
-ZERO_WIDTH = frozenset("­͏ᅟᅠ᠎​‌‍⁠⁡⁢⁣⁤ㅤ﻿ﾠ")
+BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+ZERO_WIDTH = frozenset(
+    "\u00ad\u034f\u115f\u1160\u180e\u200b\u200c\u200d"
+    "\u2060\u2061\u2062\u2063\u2064\u3164\ufeff\uffa0"
+)
 KEPT_CONTROLS = frozenset("\t\n\r")
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 RAW_HIDDEN = frozenset(("script", "style", "template", "noscript"))
@@ -108,16 +112,13 @@ def char_kind(char):
 
 def drop_characters(text, found):
     """Remove every hidden character from the text, counting each by kind."""
-    kept = []
-    for start in range(0, len(text), CLOCK_STEPS):
-        check_clock()
-        for char in text[start:start + CLOCK_STEPS]:
-            kind = char_kind(char)
-            if kind:
-                found[kind] = found.get(kind, 0) + 1
-            else:
-                kept.append(char)
-    return "".join(kept)
+    hidden = {}
+    for char, count in clocked(Counter(text).items()):
+        kind = char_kind(char)
+        if kind:
+            found[kind] = found.get(kind, 0) + count
+            hidden[ord(char)] = None
+    return text.translate(hidden) if hidden else text
 
 
 def drop_entities(text, found):
@@ -164,6 +165,9 @@ def drop_comments(text, found):
         position = end + len(close)
 
 
+TAG_BODY = re.compile(r"""(?:[^"'<>]+|"[^"]*(?:"|\Z)|'[^']*(?:'|\Z))*""")
+
+
 def tokenize(text):
     """Return the text as ('text', s) and ('tag', closing, name, attributes, selfclosing, raw) pieces."""
     pieces, position, length, mark = [], 0, len(text), 0
@@ -179,19 +183,10 @@ def tokenize(text):
             break
         if start > position:
             pieces.append(("text", text[position:start]))
-        index, quote = start + 1, ""
-        while index < length:
-            if index >= mark:
-                check_clock()
-                mark = index + CLOCK_STEPS
-            char = text[index]
-            if quote:
-                quote = "" if char == quote else quote
-            elif char in "\"'":
-                quote = char
-            elif char in "<>":
-                break
-            index += 1
+        index = TAG_BODY.match(text, start + 1).end()  # to the first < or > outside a quoted value
+        if index >= mark:  # one match is a linear scan in C; the check comes once per tag, not once per match step
+            check_clock()
+            mark = index + CLOCK_STEPS
         if index >= length or text[index] == "<":
             if index >= length:
                 pieces.append(("unterminated", text[start:]))
@@ -256,8 +251,8 @@ def read_block_lines(text):
                 fence = None if not close.group(2).strip() else fence
         elif not bare.strip():
             kind = "blank"
-        elif FENCE.match(bare) and not (FENCE.match(bare).group(1)[0] == "`" and "`" in FENCE.match(bare).group(2)):
-            kind, fence = "code", FENCE.match(bare).group(1)
+        elif (opening := FENCE.match(bare)) and not (opening.group(1)[0] == "`" and "`" in opening.group(2)):
+            kind, fence = "code", opening.group(1)
         elif (bare.startswith(("    ", "\t")) and previous in ("blank", "code") and not listed
               and not bare.lstrip().startswith(">")):
             kind = "code"
@@ -523,6 +518,8 @@ def drop_image_alt(text, labels=frozenset()):
     """Return (text with the alt text of each ![alt](url), ![alt][ref] or defined ![ref] image removed, count).
 
     The alt text ends at the bracket that balances its own, so nested [x] and escaped \\] stay inside it."""
+    if "![" not in text:
+        return text, 0
     out, position, alts, pairs = [], 0, 0, bracket_pairs(text)
     for found in clocked(re.finditer(r"!\[", text)):
         start = found.start()
@@ -578,6 +575,8 @@ def drop_definitions(text, found_lines):
     """Return (text without the link reference definitions no link or image uses, count): Markdown shows none.
 
     A label written inside code is not a use."""
+    if not found_lines:
+        return text, 0
     pieces, last = [], 0
     for start, end, _ in clocked(found_lines):
         pieces.append(text[last:start])
@@ -598,8 +597,10 @@ def drop_definitions(text, found_lines):
 def drop_markdown(text, found):
     """Remove markdown comments ([//]: # (x)), unused link definitions and the alt text of images."""
     text, hits = COMMENT_LINE.subn("", text)
-    text, alts = drop_image_alt(text, {name for _, _, name in clocked(definitions(text))})
-    text, unused = drop_definitions(text, definitions(text))
+    found_lines = definitions(text)
+    text, alts = drop_image_alt(text, {name for _, _, name in clocked(found_lines)})
+    found_lines = definitions(text) if alts else found_lines
+    text, unused = drop_definitions(text, found_lines)
     hits += unused
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
         if count:
