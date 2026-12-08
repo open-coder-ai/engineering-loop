@@ -127,6 +127,7 @@ For a single feature, with no intake, in any project:
 | `.claude-plugin/`, `.cursor-plugin/`, `.factory-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
 | `docs/assets/` | the four pictures: the overview and the guardrails above, and the project flow and one run of the loop in `docs/architecture.md`: their text (`overview.json`, `guardrails.json`, `project-loop.json`, `engineering-loop.json`), the script that draws them all (`engineering-loop.mjs`) and the images (`.png`) |
 | `tools/build_packaging.py` | generates the other agents' manifests from the Claude Code one (`--check` in CI), and builds the folder for Antigravity or Goose (`--build`, never with `--check`). A rebuild removes only the folders it copies, under the absolute path made from `--out`, clearing read-only bits as it goes |
+| `tools/skill_eval.py` | tests what an agent does with a skill, run once without the skill and once with it, graded on the state the run leaves; `check` and `run --dry` start no model; the paid arms (`run --confirm-paid`) are the owner's command, so no result is claimed here. See [`docs/SKILL_EVALS.md`](docs/SKILL_EVALS.md) |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
 | `docs/chock-integration.md` | how the loop and Chock fit together |
