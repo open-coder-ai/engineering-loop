@@ -26,7 +26,8 @@ PATCHED = ("import sys; sys.path.insert(0, {scripts!r}); import verify_box; {pat
            "sys.exit(verify_box.main(sys.argv[1:]))")
 LANDLOCK_TCP = "verify_box.private_network_works = lambda: False"
 UNAVAILABLE = "verify_box.available = lambda: (False, 'stubbed: no Landlock')"
-HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".config/gh", ".kube", ".cache/git")
+HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".config/gh", ".kube", ".cache/git", ".config/gcloud",
+                ".config/github-copilot")
 
 
 def results(text):
@@ -140,7 +141,7 @@ class Stops(Layout):
             handle.write("c")
         actions = [f"read:{os.path.join(self.home, path)}" for path in policy["secrets"]]
         met = self.probe(*actions, f"read:{cache}", f"read:{self.home}")
-        self.assertEqual(len(actions), 14)
+        self.assertEqual(len(actions), 17)
         for action in actions + [f"read:{self.home}"]:
             self.assertIn("PermissionError", met[action], action)
         self.assertEqual(met[f"read:{cache}"], "done")  # a listed cache stays readable
@@ -230,7 +231,8 @@ class Network(Layout):
 
 @unittest.skipUnless(READY, NOT_HERE)
 class ThirtyTwoBit(Layout):
-    """A 32-bit program runs in the box with the same socket refusals (socketcall's socket(): every family)."""
+    """A 32-bit program runs in the box with the same socket refusals (socketcall's socket(): every family; its
+    socketpair(): every type unless --allow-unix-sockets)."""
 
     def test_a_32_bit_program_runs_and_its_sockets_are_filtered(self):
         built = os.path.join(self.checkout, "sock32")
@@ -243,10 +245,10 @@ class ThirtyTwoBit(Layout):
             self.skipTest("no 32-bit assembler and linker here")
         if unboxed.stdout != "hello32\n":
             self.skipTest("this kernel does not run 32-bit programs")
-        self.assertEqual(unboxed.returncode, 7)  # all three sockets made without the box
-        expected = {LANDLOCK_TCP: (0, 4)}
+        self.assertEqual(unboxed.returncode, 15)  # all four made without the box
+        expected = {LANDLOCK_TCP: (0, 12)}  # with the flag: unix socket() and any socketpair
         if verify_box.private_network_works():
-            expected[None] = (1, 5)  # inet is allowed in the private network; socketcall stays refused
+            expected[None] = (1, 13)  # inet is allowed in the private network; socketcall socket() stays refused
         for patch, (plain, opted) in expected.items():
             for options, code in (((), plain), (("--allow-unix-sockets",), opted)):
                 result = self.run_command([built], patch=patch, options=options)
@@ -316,9 +318,9 @@ class GitConfig(Layout):
 
     def test_git_gives_the_same_results_in_and_out_whether_git_config_global_is_unset_or_set(self):
         with open(os.path.join(self.home, ".gitconfig"), "a", encoding="utf-8") as handle:
-            handle.write(f"[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = {self.home}/.gitignore_global\n"
+            handle.write(f"[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = {self.home}/ignored\n"
                          "[alias]\n\tst = status --porcelain\n")
-        with open(os.path.join(self.home, ".gitignore_global"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(self.home, "ignored"), "w", encoding="utf-8") as handle:
             handle.write("*.log\n")
         script = ("git init -q repo && cd repo && touch a.log b.txt && git status --porcelain && git st && "
                   "git symbolic-ref HEAD && git add b.txt && git -c commit.gpgsign=false commit -qm one && "
@@ -360,6 +362,76 @@ class GitConfig(Layout):
         self.assertEqual(outside.returncode, 0, outside.stderr)
         for name in ("~/.gitconfig", "~/.gitconfig.local", "~/work/.gitconfig-work", "~/.githooks"):
             self.assertIn(name, inside.stderr.splitlines()[0])
+
+    LAYOUTS = (  # (where ~/.gitconfig points, the files it needs): ordinary layouts that must work in the box
+        ("[core]\n\texcludesFile = ~/.config/ignore\n", {".config/ignore": "*.log\n"}),
+        ("[core]\n\texcludesFile = ~/.globalignore\n", {".globalignore": "*.log\n"}),
+        ("[core]\n\texcludesFile = ~/dotfiles/ignore\n", {"dotfiles/ignore": "*.log\n"}),
+        ("[core]\n\texcludesFile = ~/.gitignore_global\n",
+         {"dotfiles/gi": "*.log\n", ".gitignore_global": "->dotfiles/gi"}),
+        ("[core]\n\tattributesFile = ~/.attributes\n", {".attributes": "*.bin binary\n"}),
+        ("[include]\n\tpath = ~/.config/myconf/work.inc\n", {".config/myconf/work.inc": "[user]\n\tname = W\n"}),
+        ("[include]\n\tpath = ~/.work.inc\n", {".work.inc": "[user]\n\tname = W\n"}),
+        ("[include]\n\tpath = ~/.config/work.conf\n", {".config/work.conf": "[user]\n\tname = W\n"}),
+        ("[include]\n\tpath = work.inc\n", {"work.inc": "[user]\n\tname = W\n"}),
+        ("[include]\n\tpath = ~/a.inc\n",
+         {"a.inc": "[include]\n\tpath = ~/b.inc\n", "b.inc": "[user]\n\tname = B\n"}),
+        ('[includeIf "gitdir:/nowhere/"]\n\tpath = ~/.config/work-identity\n', {".config/work-identity": "[user]\n"}),
+        ('[includeIf "onbranch:main"]\n\tpath = ~/.config/branch.inc\n',
+         {".config/branch.inc": "[user]\n\tname = M\n"}),
+        ("[core]\n\thooksPath = ~/.hooks\n", {".hooks/README": "x\n"}),
+        ("[core]\n\thooksPath = ~/.config/hooks\n", {".config/hooks/README": "x\n"}),
+        ("[core]\n\thooksPath = ~/.hooks\n", {".hooks/pre-commit": "#!/bin/sh\nexit 0\n"}),
+        ("[alias]\n\tst = status --porcelain\n", {}),
+        ("[init]\n\tdefaultBranch = trunk\n", {}),
+        ("", {"xdg/git/config": "[user]\n\tname = X\n", "xdg/git/ignore": "*.log\n"}),
+        ("", {"conf.ini": "[user]\n\tname = G\n"}),
+    )
+
+    def test_ordinary_git_layouts_give_the_same_results_in_and_out(self):
+        script = ("rm -rf r && git init -q r && cd r && touch a.log b.txt && git status --porcelain && "
+                  "git -c commit.gpgsign=false commit -q --allow-empty -m one && git log --format=%an%n%s && "
+                  "git config --get user.name; true")
+        for index, (config, files) in enumerate(self.LAYOUTS):
+            base = os.path.join(self.base, f"layout{index}")
+            self.home = os.path.join(base, "home")
+            os.makedirs(self.home)
+            self.write(".gitconfig", "[user]\n\tname = T\n\temail = t@example.invalid\n" + config)
+            for path, text in files.items():
+                if text.startswith("->"):
+                    os.symlink(os.path.join(self.home, text[2:]), os.path.join(self.home, path))
+                else:
+                    self.write(path, text)
+                    os.chmod(os.path.join(self.home, path), 0o755)
+            self.env["HOME"] = self.home
+            self.env.pop("XDG_CONFIG_HOME", None)
+            self.env.pop("GIT_CONFIG_GLOBAL", None)
+            if path_named := ("xdg/git/config" in files and "xdg") or ("conf.ini" in files and "conf.ini"):
+                key = "XDG_CONFIG_HOME" if path_named == "xdg" else "GIT_CONFIG_GLOBAL"
+                self.env[key] = os.path.join(self.home, path_named)
+            outside = self.run_command(["sh", "-c", script], boxed=False)
+            inside = self.run_command(["sh", "-c", script])
+            self.assertEqual(outside.returncode, 0, (index, outside.stderr))
+            self.assertEqual((inside.returncode, inside.stdout), (outside.returncode, outside.stdout),
+                             (index, config, inside.stderr))
+
+    def test_a_home_whose_name_holds_git_gets_no_secret_through_git(self):
+        self.home = os.path.join(self.base, "gitpod")
+        os.makedirs(self.home)
+        self.env["HOME"] = self.home
+        self.write(".gitconfig", f"[core]\n\texcludesFile = {self.home}/.pypirc\n[include]\n"
+                                 f"\tpath = {self.home}/.config/gcloud/x\n\tpath = {self.home}/.config/git/token\n"
+                                 f"\tpath = {self.home}/.gitlab_token\n")
+        for path in (".pypirc", ".config/gcloud/x", ".config/git/token", ".gitlab_token"):
+            self.write(path, "[user]\n")
+        paths = [os.path.join(self.home, path) for path in (".pypirc", ".config/gcloud/x", ".config/git/token",
+                                                            ".gitlab_token")]
+        result = self.run_command([sys.executable, "probe.py", *[f"read:{path}" for path in paths]])
+        met = json.loads(result.stdout)
+        self.assertEqual({value.split(":")[0] for value in met.values()}, {"PermissionError"}, met)
+        named = result.stderr.split("left unreadable as secrets: ", 1)[1].split(")", 1)[0]
+        self.assertEqual(sorted(named.split(", ")), ["~/.config/gcloud/x", "~/.config/git/token", "~/.gitlab_token",
+                                                     "~/.pypirc"])
 
     def test_a_git_setting_does_not_open_a_credential_file(self):
         for target in (".pypirc", ".git-credentials"):
@@ -575,7 +647,7 @@ class Policy(unittest.TestCase):
 
     def test_no_grant_holds_a_secret_and_every_grant_says_why(self):
         policy = verify_box.load_policy()
-        self.assertEqual(len(policy["secrets"]), 14)
+        self.assertEqual(len(policy["secrets"]), 17)
         for entry in policy["home_read"] + policy["home_write"]:
             self.assertTrue(entry["why"], entry)
             for secret in policy["secrets"]:

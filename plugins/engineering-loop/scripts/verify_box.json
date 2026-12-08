@@ -44,6 +44,7 @@
   "secrets": [
     ".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".config/gh", ".npmrc", ".docker/config.json",
     ".kube", ".cargo/credentials.toml", ".m2/settings.xml", ".gradle/gradle.properties",
-    ".config/git/credentials", ".cache/git"
-  ]
+    ".config/git/credentials", ".cache/git", ".config/gcloud", ".pypirc", ".config/github-copilot"
+  ],
+  "secret_words": ["token", "credential", "secret"]
 }

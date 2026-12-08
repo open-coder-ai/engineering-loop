@@ -131,7 +131,9 @@ def grants(checkout, policy, home, version, git=None):
             path = os.path.realpath(os.path.join(home, entry["path"]))
             if not any(inside(secret, path) or inside(path, secret) for secret in secrets):
                 found.append((path, rights))
-    found += git_files(checkout, home, secrets) if git is None else git
+    if git is None:
+        git = git_files(checkout, home, secrets, policy["secret_words"])[0]
+    found += [(path, READ) for path in git]
     temp = os.path.realpath(tempfile.gettempdir())
     if inside(temp, home) and temp != home and os.path.relpath(temp, home).startswith("."):
         raise Unsafe(f"the temp folder {temp} lies in a hidden folder of the home folder, where tools keep credentials")
@@ -154,19 +156,22 @@ def git_output(checkout, *args):
     return done.stdout if done.returncode == 0 else ""
 
 
-def gitlike(path):
-    """Say whether a path looks like git's own: a part of it names git, and its name does not say credential."""
-    parts = [part.lower() for part in path.split(os.sep)]
-    return any("git" in part for part in parts) and "credential" not in parts[-1]
+def denied(path, home, secrets, words):
+    """Say whether a resolved path is, holds or lies in a listed secret, or a part of it names one (token,
+    credential, secret), judged below the home folder only: the home folder's own name never counts."""
+    if any(inside(path, secret) or inside(secret, path) for secret in secrets):
+        return True
+    below = os.path.relpath(path, home) if inside(path, home) and path != home else path
+    return any(word in part.lower() for part in below.split(os.sep) for word in words)
 
 
-def git_files(checkout, home, secrets):
-    """Return [(path, rights)] for the files git reads at its global level, found before the box is on.
+def git_files(checkout, home, secrets, words):
+    """Return (granted, denied): the paths git reads at its global level, found before the box is on.
 
-    The global config files (an include and the XDG folder too), the files an include or includeIf names (whether its
-    condition holds here or not), the global ignore and attributes files and the hooks folder. Read-only; a path that
-    is, holds or lies in a listed secret, or does not look like git's own (a git setting must not open ~/.pypirc), is
-    left out and git then stops on it as it would on any unreadable file.
+    The global config files (an include, XDG_CONFIG_HOME and a preset GIT_CONFIG_GLOBAL too), the files an include
+    or includeIf names (whether its condition holds here or not), the global ignore and attributes files (named or at
+    their default place) and the hooks folder, each resolved. Granted read-only; one denied() refuses stays unreadable
+    and git stops on it as on any unreadable file.
     """
     named = [item[5:] for item in git_output(checkout, "--show-origin", "-z", "--list").split("\0")
              if item.startswith("file:")]
@@ -177,12 +182,13 @@ def git_files(checkout, home, secrets):
         value = git_output(checkout, "--path", "--get", key).strip()
         if value and os.path.isabs(value):
             named.append(value)
-    found = []
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    named += [os.path.join(config, "git", name) for name in ("config", "ignore", "attributes")]
+    granted, refused = [], []
     for path in dict.fromkeys(os.path.realpath(path) for path in named if path):
-        if os.path.exists(path) and gitlike(path) and not any(
-                inside(path, secret) or inside(secret, path) for secret in secrets):
-            found.append((path, READ))
-    return found
+        if os.path.exists(path):
+            (refused if denied(path, home, secrets, words) else granted).append(path)
+    return granted, refused
 
 
 def close_inherited_sockets():
@@ -343,11 +349,13 @@ def shown(path, home):
     return "~/" + os.path.relpath(path, home) if inside(path, home) and path != home else path
 
 
-def not_stopped(namespace, version, filtered, unix=False, git=("~/.gitconfig",)):
+def not_stopped(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refused=()):
     """Return what the box does not stop, for its network form, Landlock ABI, whether the socket filter is on,
     whether unix sockets were allowed (--allow-unix-sockets) and the git files it lets the command read."""
     open_unix = unix or not filtered
-    found = [f"reading git's config files, read-only: {', '.join(git) or 'none here'} (credential stores stay hidden)",
+    kept = f"; left unreadable as secrets: {', '.join(refused)}" if refused else ""
+    found = [f"reading git's config files, read-only: {', '.join(git) or 'none here'} (credential stores stay "
+             f"hidden{kept})",
              "reading /proc/<pid>/cmdline and status of the user's other processes"]
     if open_unix:
         found.insert(0, "unix sockets: connecting to socket files outside the box (pathname sockets), and any socket "
@@ -362,7 +370,7 @@ def not_stopped(namespace, version, filtered, unix=False, git=("~/.gitconfig",))
     return found
 
 
-def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",)):
+def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refused=()):
     """Return the one line the box prints when it is on."""
     if namespace:
         form = "private network, loopback works"
@@ -372,7 +380,7 @@ def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",)):
         form = "Landlock's TCP rule, loopback (127.0.0.1) TCP included"
     sockets = ("; new unix sockets and datagram socketpairs refused, --allow-unix-sockets allows them"
                if filtered and not unix else "")
-    missing = "; ".join(not_stopped(namespace, version, filtered, unix, git))
+    missing = "; ".join(not_stopped(namespace, version, filtered, unix, git, refused))
     return f"{PREFIX}on ({form}{sockets}; Landlock ABI {version}); not stopped: {missing}"
 
 
@@ -391,7 +399,7 @@ def enter(checkout, policy=None, unix=False):
     home, version = os.path.realpath(os.path.expanduser("~")), abi()
     policy = load_policy() if policy is None else policy
     secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
-    git = git_files(os.path.realpath(checkout), home, secrets)
+    git, refused = git_files(os.path.realpath(checkout), home, secrets, policy["secret_words"])
     rules = grants(os.path.realpath(checkout), policy, home, version, git)
     reason = refusal(rules, home)
     if reason:
@@ -406,9 +414,8 @@ def enter(checkout, policy=None, unix=False):
         filtered = True
     except OSError:
         filtered = False
-    readable = [path for path, _ in rules if gitlike(path) and os.path.isfile(path) and inside(path, home)]
-    readable += [path for path, _ in git if path not in readable]
-    return [line(namespace, version, filtered, unix, [shown(path, home) for path in readable])]
+    return [line(namespace, version, filtered, unix, [shown(path, home) for path in git],
+                 [shown(path, home) for path in refused])]
 
 
 def main(argv=None):

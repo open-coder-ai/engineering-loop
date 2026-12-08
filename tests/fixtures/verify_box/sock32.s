@@ -4,6 +4,8 @@
         .section .data
 message: .ascii "hello32\n"
 arguments: .long 2, 2, 0
+pair: .long 0, 0
+pairarguments: .long 1, 1, 0, pair
         .section .text
         .globl _start
 _start:
@@ -36,6 +38,13 @@ _start:
         testl %eax, %eax
         js 3f
         orl $4, %esi
-3:      movl $1, %eax
+3:      movl $102, %eax
+        movl $8, %ebx
+        movl $pairarguments, %ecx
+        int $0x80
+        testl %eax, %eax
+        js 4f
+        orl $8, %esi
+4:      movl $1, %eax
         movl %esi, %ebx
         int $0x80
