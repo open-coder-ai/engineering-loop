@@ -1,4 +1,5 @@
 """Tests for preflight.py: each of the thirteen checks has a failing and a passing case, and no key value is printed."""
+import io
 import json
 import os
 import shutil
@@ -997,7 +998,26 @@ class NoGh(Case):
         lines = {line.split()[1]: line for line in out.splitlines()[:-1]}
         self.assertTrue(lines["2"].startswith("SKIP") and "not run: no remote" in lines["2"], out)
         self.assertTrue(lines["3"].startswith("SKIP") and "not run: no remote" in lines["3"], out)
-        self.assertTrue(lines["6"].startswith("PASS") and "not run: no remote" in lines["6"], out)
+        passed = [line for line in out.splitlines() if line.startswith("PASS  6")]
+        self.assertTrue(len(passed) == 1 and "not run" not in passed[0], out)
+        skips = [line for line in out.splitlines() if line.startswith("SKIP  6") and "not run: no remote" in line]
+        self.assertEqual(len(skips), 1, out)
+
+    def test_check_2_names_the_missing_origin_when_only_another_remote_exists(self):
+        self.git("remote", "rename", "origin", "upstream")
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no origin remote"), message)
+
+    def test_check_6_origin_compare_is_its_own_skip_line_with_an_upstream_only_repo(self):
+        self.git("remote", "rename", "origin", "upstream")
+        out = io.StringIO()
+        ctx = dict(self.ctx(gh=["gh"]), repo_only=True)
+        preflight.run_checks(ctx, out)
+        six = [line for line in out.getvalue().splitlines() if line.startswith(("PASS  6", "SKIP  6", "FAIL  6"))]
+        self.assertEqual(len(six), 2, out.getvalue())
+        self.assertTrue(six[1].startswith("SKIP") and "not run: no origin remote" in six[1], six)
+        self.assertNotIn("not run", six[0])
 
     def test_with_gh_present_or_named_by_the_person_no_refusal_is_relaxed(self):
         status, message = self.status(preflight.check_repo, gh=["no-such-gh-program"])
