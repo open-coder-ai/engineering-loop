@@ -12,7 +12,7 @@ import unicodedata
 
 import check_sizing
 import loop_paths
-from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
+from loop_md import console_replace, read, read_text, section, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -57,6 +57,7 @@ EVIDENCE_MARK = " || evidence: "
 REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
 SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
 # a blocking row's mark, [behaviour] or [other] (US spelling too), straight after its label
+PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MARK = re.compile(r"^(?:[-*]\s+)?\**blocking\**\s*:\**\s*\**\[\s*(behaviou?r|other)\s*\]\**\s*\S", re.IGNORECASE)
 # False: the rule only reports (prints the open findings, exits 0). True: record task and write refuse. Switch it on
 # once nothing can skip a return's marks (W3-13: end with no --findings-file); the hashes and red matching are kept.
@@ -545,7 +546,27 @@ def feature_name(spec_dir):
     return os.path.basename(spec) if inside else None
 
 
-def summary(spec_dir, events, result, ci, left_open):
+def tool_line(plugin_dir):
+    """Return the Tool line: the plugin.json version and the git commit of the plugin folder, else 'unmeasured'."""
+    version, commit = "unmeasured", "unmeasured"
+    manifest = os.path.join(plugin_dir, ".claude-plugin", "plugin.json")
+    try:
+        found = json.loads(read_text(manifest)).get("version") if os.path.isfile(manifest) else None
+        if isinstance(found, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", found):
+            version = found
+    except (SystemExit, ValueError, AttributeError):
+        pass
+    try:
+        head = read(plugin_dir, "rev-parse", "HEAD") if os.path.isdir(plugin_dir) else None
+    except SystemExit:
+        head = None
+    text = head.stdout.decode("ascii", "replace").strip() if head else ""
+    if head and head.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", text):
+        commit = text
+    return f"- Tool: engineering-loop version {version} · commit {commit}"
+
+
+def summary(spec_dir, events, result, ci, left_open, plugin_dir=PLUGIN_DIR):
     """Return the text of run-summary.md."""
     heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
     count, low = decisions(spec_dir)
@@ -556,6 +577,7 @@ def summary(spec_dir, events, result, ci, left_open):
         f"# Run summary {heading.group(1) if heading else feature_name(spec_dir) or '[feature]: [title]'}",
         "",
         f"- Result: {result} · Started {events[0]['time']} · Finished {events[-1]['time']}",
+        tool_line(plugin_dir),
         f"- Questions asked of the user: {questions} · Decisions made: {count}{low_text}",
         "",
         "| Stage | Agents run | Agents skipped (why) | Findings per agent (blocking / non-blocking) "
@@ -653,7 +675,8 @@ def write(args):
     if notes and BEHAVIOUR_REFUSES and not ABORTED.match(args.result):
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
-    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open))
+    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open,
+                                           args.plugin_dir))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
@@ -1621,6 +1644,7 @@ def main(argv=None):
     wri.add_argument("--result", default="[merged #PR | PR open #PR | stopped: reason]")
     wri.add_argument("--ci", default="[runs, failures fixed]")
     wri.add_argument("--left-open", default="[list]")
+    wri.add_argument("--plugin-dir", default=PLUGIN_DIR, help="the plugin folder the Tool line reads")
     wri.set_defaults(run=write)
     bud = commands.add_parser("budget", help="compare the run so far with its budget; exit 1 when a limit is reached")
     bud.add_argument("spec_dir", help="the spec folder in the specs repo")

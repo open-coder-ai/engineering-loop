@@ -1835,3 +1835,63 @@ class CutRecords(unittest.TestCase):
         code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
                                 "--findings-file", self.file("findings-review-round3.md"))
         self.assertEqual(code, 0, out)
+
+
+class ToolLine(unittest.TestCase):
+    """The summary names the tool that ran: plugin.json version and the plugin folder's commit, else 'unmeasured'."""
+
+    setUp = CollectRunSummary.setUp
+    record = CollectRunSummary.record
+    summary = CollectRunSummary.summary
+
+    def plugin(self, manifest=True, in_git=False):
+        """Return a plugin folder, with a plugin.json when asked and as a one-commit git repository when asked."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = os.path.join(folder.name, "plugin")
+        if manifest:
+            write(os.path.join(root, ".claude-plugin"), "plugin.json", '{"name": "x", "version": "7.8.9"}\n')
+        else:
+            os.makedirs(root)
+        write(root, "file.txt", "x\n")
+        if in_git:
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+            ident = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+            for args in (["init", "-q"], ["add", "."], [*ident, "commit", "-q", "-m", "one"]):
+                subprocess.run(["git", "-C", root, *args], check=True, env=env, capture_output=True)
+            self.head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], check=True, env=env,
+                                       capture_output=True, text=True).stdout.strip()
+        return root
+
+    def tool(self, root):
+        """Record one event, write the summary for that plugin folder and return its Tool line."""
+        self.record("stage", "--stage", "build")
+        text = self.summary("--plugin-dir", root)
+        lines = [line for line in text.splitlines() if line.startswith("- Tool:")]
+        self.assertEqual(len(lines), 1, text)
+        return lines[0]
+
+    def test_a_git_plugin_folder_gives_its_version_and_commit(self):
+        root = self.plugin(in_git=True)
+        self.assertEqual(self.tool(root), f"- Tool: engineering-loop version 7.8.9 · commit {self.head}")
+
+    def test_a_plugin_folder_outside_git_gives_the_version_and_unmeasured_commit(self):
+        self.assertEqual(self.tool(self.plugin()), "- Tool: engineering-loop version 7.8.9 · commit unmeasured")
+
+    def test_a_missing_plugin_json_gives_unmeasured_version_and_keeps_the_commit(self):
+        root = self.plugin(manifest=False, in_git=True)
+        self.assertEqual(self.tool(root), f"- Tool: engineering-loop version unmeasured · commit {self.head}")
+
+    def test_nothing_readable_gives_unmeasured_twice_never_blank(self):
+        root = self.plugin(manifest=False)
+        self.assertEqual(self.tool(root), "- Tool: engineering-loop version unmeasured · commit unmeasured")
+
+    def test_an_unreadable_plugin_json_gives_unmeasured_version(self):
+        root = self.plugin()
+        write(os.path.join(root, ".claude-plugin"), "plugin.json", "{not json")
+        self.assertEqual(self.tool(root), "- Tool: engineering-loop version unmeasured · commit unmeasured")
+
+    def test_the_default_is_the_plugin_that_runs_the_script(self):
+        self.record("stage", "--stage", "build")
+        line = next(line for line in self.summary().splitlines() if line.startswith("- Tool:"))
+        self.assertRegex(line, r"^- Tool: engineering-loop version \d+\.\d+\.\d+\S* · commit ([0-9a-f]{40}|unmeasured)$")
