@@ -6,7 +6,7 @@ import subprocess
 
 import loop_git
 import loop_paths
-from loop_md import stop
+from loop_md import git_failed, no_programs, stop
 
 from guard_checks.base import ChangedFile, data
 from guard_checks.blobs import Blobs
@@ -18,15 +18,20 @@ RAW = re.compile(r"^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$")
 
 
 def run_git(repo, *args, check=True):
-    """Return a hardened git command's finished process (stdout as bytes) with no GIT_* variable, or stop on failure."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    try:  # in a specs repo: the config checked, git pinned to the repo itself (loop_paths.harden); elsewhere as it was
+    """Return a hardened git command's finished process (stdout as bytes) with no caller GIT_* variable, or stop.
+
+    Hardened as loop_paths.harden says (in a specs repo, hooks, programs and config kept out and the config checked;
+    git pinned to the repo itself), and run without any program the repository's config names (loop_md.filters_off).
+    """
+    env, args = loop_git.stripped_env(args), no_programs(args)
+    try:
         made = set(loop_paths.SNAPSHOTS)
-        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env, snapshot="lenient")
+        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env, snapshot="lenient",
+                                       programs=(repo, args))
         end = loop_paths.ender(made)
         try:
-            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=env,
-                                  timeout=loop_paths.GIT_LIMIT)
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL,
+                                  capture_output=True, check=False, env=env, timeout=loop_paths.GIT_LIMIT)
         except BaseException:
             end(False)
             raise
@@ -38,7 +43,7 @@ def run_git(repo, *args, check=True):
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:
-        stop(f"git {' '.join(args)}: {done.stderr.decode('utf-8', 'replace').strip()}")
+        git_failed(f"git {' '.join(args)}", done.stderr.decode("utf-8", "replace"))
     return done
 
 
@@ -85,8 +90,7 @@ def changed_files(repo, base, head):
     base = empty_tree(repo) if base is None else resolve(repo, base)
     limits = data("limits.json")
     counts, change, assets = collections.Counter(), [], set(limits["binary_extensions"])
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    blobs = Blobs(HARDENED, repo, env)
+    blobs = Blobs(HARDENED, repo, loop_git.stripped_env(("cat-file",)))
     try:
         return read_change(repo, base, head, blobs, limits, counts, change, assets)
     finally:
@@ -135,3 +139,35 @@ def _strict(raw):
     except UnicodeDecodeError:
         return False
     return True
+
+
+def head_files(repo, head, names, limit, total):
+    """Return ((path, text) read, (path, why) not read) for the files at head named in names; no object is fetched."""
+    done = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head), check=False)
+    if done.returncode != 0:
+        raise OSError(f"git ls-tree: {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
+    env = loop_git.stripped_env(("cat-file",))  # a blob a partial clone lacks stays absent
+    found, skipped, held, blobs = [], [], 0, None
+    try:
+        for row in done.stdout.split(b"\0"):
+            info, _, path = row.partition(b"\t")
+            words = info.split()
+            name = path.decode("utf-8", "surrogateescape")
+            if len(words) != 3 or words[1] != b"blob" or os.path.basename(name) not in names:
+                continue
+            blobs = blobs or Blobs(HARDENED, repo, env)
+            raw, why = blobs.get(words[2].decode("ascii", "replace"), limit)
+            if why == "unreadable":
+                blobs.close()
+                blobs = None  # a missing object can end the batch process: start a new one for the next file
+            if raw is not None and held + len(raw) > total:
+                raw, why = None, "past-the-total"
+            if raw is None:
+                skipped.append((name, why))
+                continue
+            held += len(raw)
+            found.append((name, raw.decode("utf-8", errors="replace")))
+    finally:
+        if blobs:
+            blobs.close()
+    return found, skipped

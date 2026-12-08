@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 
+import loop_git
 from guard_checks import report
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,8 +34,12 @@ def clean(text, limit=TEXT_LIMIT):
 
 
 def environment():
-    """Return the environment of the scan: the driver's own, without git variables that redirect it or Python's."""
-    return {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "PYTHON"))}
+    """Return the environment of the scan: the driver's own, without git variables that redirect it or Python's.
+
+    Lazy fetch and transports are off (loop_git.stripped_env): no call here reaches a remote.
+    """
+    return loop_git.stripped_env((), {name: value for name, value in os.environ.items()
+                                      if not name.startswith("PYTHON")})
 
 
 def git_environment():

@@ -692,6 +692,23 @@ class Unit(unittest.TestCase):
         self.assertEqual(status["items"]["W001"]["state"], "failed")
 
 
+class WriteAtomic(unittest.TestCase):
+    """project_run.write_atomic is the shared helper: a failed write leaves the old file and no temporary file."""
+
+    def test_a_failed_write_leaves_the_old_file_and_no_temporary_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(folder, "status.json", "old\n")
+            with mock.patch("os.replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
+                project_run.write_atomic(path, "new\n")
+            self.assertEqual(sorted(os.listdir(folder)), ["status.json"])
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "old\n")
+            project_run.write_atomic(path, "new\n")
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "new\n")
+            self.assertEqual(sorted(os.listdir(folder)), ["status.json"])
+
+
 class EachStepOnce(unittest.TestCase):
     """A suite or approval check is skipped only where the driver itself just ran the identical check."""
 

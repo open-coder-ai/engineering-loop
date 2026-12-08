@@ -1,8 +1,14 @@
 """Tests for the guard scan's records: escaping, the run-summary block, the Guard scan section and what must equal it."""
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
+
+try:
+    import resource
+except ImportError:
+    resource = None
 
 from helpers import SCRIPTS
 
@@ -120,6 +126,46 @@ class RunSummary(unittest.TestCase):
             self.assertEqual(len(blocks), 1)
             self.assertFalse(project_guard.forged(outside))
         self.assertIn("- keep", result)
+
+    def run_write(self, folder, limit=None):
+        """Run write_summary in a child process, optionally with a file-size limit; return (exit code, output)."""
+        def cap():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+        code = "import sys, test_project_guard_records as t; t.project_guard.write_summary(sys.argv[1], t.RECORD)"
+        done = subprocess.run([sys.executable, "-c", code, folder], capture_output=True, text=True, check=False,
+                              cwd=os.path.dirname(os.path.abspath(__file__)), preexec_fn=cap if limit else None)
+        return done.returncode, done.stdout + done.stderr
+
+    @unittest.skipUnless(resource is not None, "needs POSIX file-size limits")
+    def test_a_write_cut_half_way_leaves_the_old_summary_whole(self):
+        folder, path = self.write("# Run summary\n- Result: merged\n")
+        self.assertEqual(self.run_write(folder)[0], 0)
+        with open(path, "rb") as handle:
+            whole = handle.read()
+        old = b"# Run summary\n- Result: merged\n" + b"- note: old\n" * 3
+        with open(path, "wb") as handle:
+            handle.write(old)
+        code, _ = self.run_write(folder, limit=len(whole) // 2)
+        self.assertNotEqual(code, 0)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), old)
+
+    def test_a_summary_that_cannot_be_read_is_left_byte_equal_with_the_same_warning(self):
+        folder, path = self.write("# Run summary\n")
+        old = b"# Run summary\n\xff\xfe not utf-8\n"
+        with open(path, "wb") as handle:
+            handle.write(old)
+        code, out = self.run_write(folder)
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "warning: the item's run-summary.md cannot be read; its guard scan result is in "
+                              "status.json only\n")
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), old)
+
+    def test_a_good_write_leaves_no_temporary_file_beside_the_summary(self):
+        folder, _ = self.write("# Run summary\n")
+        project_guard.write_summary(folder, RECORD)
+        self.assertEqual([n for n in os.listdir(folder) if n.endswith(".tmp")], [])
 
     def test_a_missing_run_summary_is_made_by_the_driver(self):
         folder = tempfile.mkdtemp()

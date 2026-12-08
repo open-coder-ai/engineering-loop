@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 
+import loop_git
 import loop_paths
 
 NO_REMOTE = os.path.join(os.path.abspath(__file__), "no-remote")  # a folder under a file: it can never exist
@@ -29,19 +30,21 @@ class Failed(Exception):
     """The clone could not be made, checked out at the commit, or cut off."""
 
 
-def git_environment():
+def git_environment(args=()):
     """Return the environment every git call of preparation and cut runs with: the driver's, less every GIT_* name.
 
-    An inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would otherwise point git at another repository.
+    An inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would otherwise point git at another repository. Lazy fetch
+    and, but for the verb args[0] when it reaches a remote on purpose (clone, fetch), transports are off (loop_git).
     """
-    return {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
+    return loop_git.stripped_env(args, env)
 
 
 def git(folder, *args):
     """Run git in a folder with git_environment() and return (exit code, output)."""
     try:
         done = loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8",
-                                 errors="replace", check=False, timeout=600, env=git_environment())
+                                 errors="replace", check=False, timeout=600, env=git_environment(args))
     except (OSError, subprocess.TimeoutExpired, loop_paths.NotSet) as error:
         return 1, str(error)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()

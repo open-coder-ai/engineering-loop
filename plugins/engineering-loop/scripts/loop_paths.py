@@ -20,6 +20,7 @@ import time
 import unicodedata
 import uuid
 
+import loop_md
 from loop_md import console_replace, stop, write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -145,6 +146,8 @@ def is_home_or_records(path):
 
 
 RAW_RUN = subprocess.run  # the process runner as imported: the gate swaps subprocess.run for its bounded one
+REMOTE_VERBS = ("push", "fetch", "pull")  # what asked_git runs with its transport: they exist to reach the remote
+HOOK_VERBS = ("commit", "merge")  # these keep the transport too: the specs repo's own hooks run beneath them
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
 
 
@@ -894,7 +897,7 @@ def reads_no_work_tree(argv, word):
     return len(revisions) == 2 and all(HEX_ID.match(item) for item in revisions)
 
 
-def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
+def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
     process's) filtered, then `extra`, which the caller sets on purpose. Every git, in a specs repo or not, runs with
@@ -902,7 +905,21 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
     that is a local path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from
     a partial clone is never fetched through the remote its config names (the read fails instead); a git command that
     does not contact a remote gets no transport at all (git_transports). Anything else comes back as it was given.
+    With programs=(repo, args), the git argv also runs none of the programs the repository's config names: the `-c`
+    pairs of loop_md.filters_off, read through the hardened prefix and environment (so from the private copy of the
+    config when there is one), go before its `-C repo`; `args` are the git arguments after it, already through
+    loop_md.no_programs.
     Raises NotSet when the specs repo's config or hooks are refused."""
+    argv, full = hardened(argv, cwd, env, extra, snapshot)
+    if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
+        repo, args = programs
+        place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
+        argv = [*argv[:place], *loop_md.filters_off(repo, full, args, argv[:place]), *argv[place:]]
+    return argv, full
+
+
+def hardened(argv, cwd=None, env=None, extra=None, snapshot=False):
+    """Return (argv, env) as harden describes, without the programs switches."""
     argv = list(argv)
     named = os.path.basename(str(argv[0])).lower() if argv else ""
     if named in ("git", "git.exe"):
@@ -1816,14 +1833,18 @@ def config_signature(top):
     return found
 
 
-def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
+def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
     """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
     folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;
-    `extra` is added to it after the cleaning. A refusal raises NotSet."""
+    `extra` is added to it after the cleaning. With `programs` the call also runs none of the programs the repository's
+    config names (harden's `programs`), and `args` get --no-ext-diff and --no-textconv after a diff-like verb
+    (loop_md.no_programs). A refusal raises NotSet."""
+    args = loop_md.no_programs(args) if programs else list(args)
     watched = driver_checkout(repo) is not None or specs_top(repo) is not None
     if not watched:
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+                            programs=(repo, args) if programs else None)
         return subprocess.run(argv, env=full, **options)
     started = time.monotonic()
     limit = options.pop("timeout", None) or GIT_LIMIT  # the whole call: snapshot, git and sync-back
@@ -1831,7 +1852,8 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
     DEADLINE.append(until)
     try:
         made = set(SNAPSHOTS)
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+                            programs=(repo, args) if programs else None)
         end = ender(made)
         try:
             check_deadline()
@@ -1962,11 +1984,14 @@ def folder_claim(folder):
     """Return the production key the project folder was claimed for on first use, or None when it is unclaimed."""
     try:
         with open(os.path.join(folder, CLAIM), encoding="utf-8") as handle:
-            return handle.read().strip() or None
+            text = handle.read()
     except FileNotFoundError:
         return None
     except OSError as error:
         raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {error.strerror}") from error
+    if text and not text.endswith("\n"):
+        raise NotSet(f"{os.path.join(folder, CLAIM)} is cut short, so its owner is unknown; delete it and run again")
+    return text.strip() or None
 
 
 def claim_folder(paths):
@@ -1975,8 +2000,7 @@ def claim_folder(paths):
         return None
     os.makedirs(paths["folder"], exist_ok=True)
     path = os.path.join(paths["folder"], CLAIM)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(paths["key"] + "\n")
+    write_atomic(path, paths["key"] + "\n")
     return path
 
 

@@ -1,14 +1,22 @@
 """Pick the check packs for a task from what its plan says it touches, and from what its diff really touches."""
 import argparse
+import io
 import json
 import os
 import re
+import select
+import stat
+import subprocess
 import sys
+import tempfile
+import threading
+import time
 
-import loop_paths
+import check_dependencies
 import check_sizing
+import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
-from loop_md import console_replace, read_text, stop
+from loop_md import console_replace, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AREAS_FILE = os.path.join(HERE, "check_areas.json")
@@ -18,13 +26,112 @@ SENSITIVE = re.compile(r"^\s*-\s*Sensitive paths:\s*(.*)$", re.MULTILINE)
 SENSITIVE_AREA = "security"
 HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
 SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
+ASSUMED = ("data", "security", "ai")
 SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
+MAX_BYTES = 2 * 1024 * 1024
+READ_SECONDS = 5
+MAX_FINDINGS_SHOWN = 50
+
+
+class NotRead(Exception):
+    """A file that is a link, not a regular file or unreadable; the text says why."""
+
+
+ROOTS = []
+
+
+def inside(path, roots):
+    """Say whether a resolved path lies in or under one of the folders."""
+    return any(os.path.commonpath([path, root]) == root for root in roots)
+
+
+def read_stream(descriptor):
+    """Return up to 2 MB + 1 byte from a non-blocking descriptor; raise NotRead when no data comes within 5 s."""
+    chunks, total, deadline = [], 0, time.monotonic() + READ_SECONDS
+    while total <= MAX_BYTES:
+        try:
+            chunk = os.read(descriptor, min(1 << 20, MAX_BYTES + 1 - total))
+        except BlockingIOError:
+            wait = deadline - time.monotonic()
+            if wait <= 0:
+                raise NotRead(f"no data within {READ_SECONDS} s") from None
+            select.select([descriptor], [], [], wait)
+            continue
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
+def read_capped(path, anywhere=False):
+    """Return (bytes, beyond_cap) for a regular file, reading at most 2 MB; raise NotRead when it is not one.
+
+    A symbolic link is followed only when its resolved target lies under the link's own folder or a registered root,
+    and the target is then opened with the same checks; the descriptor, not the path, says whether it is regular.
+    Only the last name is refused as a link by the open itself, and nothing re-checks containment after the open.
+
+    A file the user named on the command line (`anywhere`) is opened as given, through any link: a folder is
+    refused, and any other kind (a pipe from process substitution, /dev/stdin, /dev/null) is read through a
+    non-blocking loop of at most 2 MB + 1 byte and 5 s. A pipe with no writer reads empty; one whose writer
+    sends nothing gives NotRead after 5 s.
+    """
+    if os.path.islink(path) and not anywhere:
+        target = os.path.realpath(path)
+        roots = [os.path.realpath(os.path.dirname(os.path.abspath(path))), *ROOTS]
+        if not inside(target, roots):
+            raise NotRead("a symbolic link to a file outside the checkout")
+        path = target
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    flags |= 0 if anywhere else getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        raise NotRead(error.strerror or "cannot be opened") from error
+    try:
+        mode = os.fstat(descriptor).st_mode
+        if stat.S_ISDIR(mode) or not (anywhere or stat.S_ISREG(mode)):
+            raise NotRead("a folder" if stat.S_ISDIR(mode) else "not a regular file")
+        if stat.S_ISREG(mode) or not hasattr(select, "poll"):
+            with os.fdopen(descriptor, "rb", closefd=False) as handle:
+                data = handle.read(MAX_BYTES + 1)
+        else:
+            data = read_stream(descriptor)
+    except OSError as error:
+        raise NotRead(error.strerror or "cannot be read") from error
+    finally:
+        os.close(descriptor)
+    return data[:MAX_BYTES], len(data) > MAX_BYTES
+
+
+def read_text(path, explicit=False):
+    """Return a file's text; stop (cannot check) naming it when it is not a regular file, or over 2 MB, or not UTF-8.
+
+    A file the user named on the command line (`explicit`) may be a link to a regular file anywhere.
+
+    CRLF and CR read as LF, as a text-mode open does.
+    """
+    try:
+        data, beyond = read_capped(path, explicit)
+    except NotRead as error:
+        stop(f"cannot check {path}: {error}")
+    if beyond:
+        stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
+    return decode(path, data).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def decode(path, data):
+    """Return bytes as UTF-8 text, stopping with the file's name when they are not."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        stop(f"cannot read {path}: {error.reason}")
 
 
 def load_areas(path, packs=None):
     """Return the areas file, plus the project's own check packs when a folder of them is given."""
     try:
-        areas = json.loads(read_text(path))
+        areas = json.loads(read_text(path, explicit=True))
     except ValueError as error:
         stop(f"{path} is not valid JSON: {error}")
     return {**areas, **load_packs(packs, areas)} if packs else areas
@@ -131,6 +238,7 @@ def areas_of_files(areas, files):
 
 def sensitive_paths(repo, settings):
     """Return the owner's sensitive path patterns from the settings file; none when there is no file or no line."""
+    named = settings is not None
     if settings is None:
         try:
             settings = loop_paths.resolve(repo)["settings"]
@@ -138,7 +246,7 @@ def sensitive_paths(repo, settings):
             return []
     if not os.path.exists(settings):
         return []
-    found = SENSITIVE.search(read_text(settings))
+    found = SENSITIVE.search(read_text(settings, explicit=named))
     if not found:
         return []
     value = re.sub(r"<!--.*?-->", "", found.group(1)).strip().strip("[]")
@@ -205,19 +313,104 @@ def header_path(text, prefix):
     return name[len(prefix):] if name.startswith(prefix) else None
 
 
-def changed_lines(repo, base, head, files):
-    """Return (path, 'adds' or 'removes', line) for every line the diff changes, reading new untracked files whole."""
+MAX_DIFF_BYTES = 32 * 1024 * 1024
+DIFF_SECONDS = 60
+
+
+def bounded_git(argv, env=None):
+    """Return (stdout as text, why it is cut or None): up to 32 MiB within 60 s; stop only when git itself fails.
+
+    `argv` and `env` are what loop_paths.harden gave the caller (diff_text). The caller makes git treat a file over 4 MB
+    as binary, so one huge file is never diffed in memory. At the cap or the deadline the read stops, git is killed and
+    the text ends at its last whole line.
+    """
+    late = threading.Event()
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors, env=env)
+
+        def expire():
+            late.set()
+            process.kill()
+
+        timer = threading.Timer(DIFF_SECONDS, expire)
+        timer.start()
+        try:
+            data = process.stdout.read(MAX_DIFF_BYTES + 1)
+            if len(data) > MAX_DIFF_BYTES:
+                process.kill()
+        finally:
+            timer.cancel()
+            process.stdout.close()
+            process.wait()
+        errors.seek(0)
+        message = errors.read().decode("utf-8", errors="replace").strip()
+    cut = None
+    if len(data) > MAX_DIFF_BYTES:
+        cut, data = f"beyond {MAX_DIFF_BYTES // 1024 // 1024} MB", data[:MAX_DIFF_BYTES]
+    elif late.is_set():
+        cut = f"over {DIFF_SECONDS} s"
+    if cut:
+        data = data[:data.rfind(b"\n") + 1]
+    elif process.returncode != 0:
+        stop(f"git diff: {message}")
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n"), cut
+
+
+def unseen_lines(repo, name, unread):
+    """Return the added lines of a file the diff has no text for; one it cannot read is noted, not an error.
+
+    A text file cut at the cap adds its name to `unread`: what it holds is unknown.
+    """
+    full = os.path.join(repo, name)
+    if not os.path.lexists(full):
+        return []
+    try:
+        data, beyond = read_capped(full)
+    except NotRead as error:
+        print(f"not read: {name}: {error}", file=sys.stderr)
+        return []
+    if beyond and b"\0" in data:
+        print(f"not read: {name}: binary, beyond 2 MB", file=sys.stderr)
+        return []
+    if beyond:
+        reason = f"{name}: beyond 2 MB"
+        print(f"not read: {reason}; content signals assumed", file=sys.stderr)
+        unread.append((name, reason))
+    text = data.decode("utf-8", errors="replace")
+    return [(name, "adds", row.rstrip("\n")) for row in io.StringIO(text, newline=None)]
+
+
+def diff_text(repo, base, head, unread):
+    """Return git's -U0 diff as text, cut at 32 MiB or 60 s; a cut adds a reason to `unread` and prints one note."""
     revisions = [base, head] if head else [base]
-    result = loop_paths.run_in(
-        repo, ["diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", *revisions],
-        flags=["-c", "core.quotepath=off"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
-        stop(f"git diff: {result.stderr.strip()}")
-    lines, old, new, seen, header = [], None, None, set(), False
-    for line in result.stdout.split("\n"):
-        line = line.removesuffix("\r")
+    try:
+        made = set(loop_paths.SNAPSHOTS)
+        argv, env = loop_paths.harden(
+            ["git", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, "diff", "--no-ext-diff",
+             "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", "--end-of-options", *revisions],
+            None, None, snapshot=True)
+        end = loop_paths.ender(made)
+        try:
+            output, cut = bounded_git(argv, env)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
+    except loop_paths.NotSet as error:
+        stop(str(error))
+    if cut:
+        reason = f"git diff: {cut}"
+        print(f"not read: {reason}; content signals assumed", file=sys.stderr)
+        unread.append((None, reason))
+    return output
+
+
+def changed_lines(output, repo, files, unread):
+    """Yield (path, 'adds' or 'removes', line) for every line the diff changes, then the work-tree lines of a file
+    it shows no text for (an untracked file, or a binary one)."""
+    old, new, seen, header = None, None, set(), False
+    for line in io.StringIO(output, newline="\n"):
+        line = line.removesuffix("\n").removesuffix("\r")
         if line.startswith("diff --git "):
             old, new, header = None, None, True
         elif header and line.startswith("--- "):
@@ -228,32 +421,38 @@ def changed_lines(repo, base, head, files):
         elif header and line.startswith("@@"):
             header = False
         elif not header and line.startswith("+") and new:
-            lines.append((new, "adds", line[1:]))
+            yield new, "adds", line[1:]
         elif not header and line.startswith("-") and old:
-            lines.append((old, "removes", line[1:]))
+            yield old, "removes", line[1:]
     for name in files:
         if name not in seen:
-            try:
-                with open(os.path.join(repo, name), encoding="utf-8", errors="replace") as handle:
-                    lines += [(name, "adds", text.rstrip("\n")) for text in handle]
-            except OSError:
-                continue
-    return lines
+            yield from unseen_lines(repo, name, unread)
 
 
 def areas_of_diff(areas, repo, base, head, sensitive=()):
-    """Return {area: why} for the real diff: changed paths, signals in lines it adds or removes, sensitive paths."""
+    """Return {area: why} for the real diff: changed paths, signals in lines it adds or removes, sensitive paths.
+
+    Lines are scanned as they stream, never held. Where content was left unread (a text file beyond 2 MB, a cut git
+    diff) its signals are unknown, so the data, security and ai areas are selected as if they had matched.
+    """
     files = changed_files(repo, base, head)
     found = {name: f"changed file {path}" for name, path in areas_of_files(areas, files).items()}
     docs = areas.get("docs", {}).get("paths", [])
-    lines = [item for item in changed_lines(repo, base, head, files) if not matches(item[0], docs)]
-    for name, area in areas.items():
-        if name in found or not area["signals"]:
+    unread = []
+    output = diff_text(repo, base, head, unread)
+    assume = bool(unread)
+    patterns = {name: re.compile("|".join(area["signals"]), re.IGNORECASE) for name, area in areas.items()
+                if name not in found and area["signals"] and not (assume and name in ASSUMED)}
+    for path, kind, text in changed_lines(output, repo, files, unread):
+        if not patterns or matches(path, docs):
             continue
-        pattern = re.compile("|".join(area["signals"]), re.IGNORECASE)
-        hit = next((item for item in lines if pattern.search(item[2])), None)
-        if hit:
-            found[name] = f"{hit[0]} {hit[1]}: {hit[2].strip()[:80]}"
+        for name in [name for name, pattern in patterns.items() if pattern.search(text)]:
+            found[name] = f"{path} {kind}: {text.strip()[:80]}"
+            del patterns[name]
+    unknown = next((why for path, why in unread if path is None or not matches(path, docs)), None)
+    for name, area in areas.items():
+        if unknown and name in ASSUMED and name not in found and area["signals"]:
+            found[name] = f"{unknown}: not read, so its content signals are assumed"
     mark_sensitive(found, files, sensitive)
     return found
 
@@ -295,7 +494,7 @@ def report(title, found, areas, sections=None, only=None):
 def plan(args):
     """Print the areas each task (or one task) declares."""
     packs = project_checks(args.repo, args.project_checks, args.split, args.feature)
-    areas, text = load_areas(args.areas, packs), read_text(args.plan)
+    areas, text = load_areas(args.areas, packs), read_text(args.plan, explicit=True)
     only(args, areas)
     sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else list(dict.fromkeys(filter(None, map(task_id, text.splitlines()))))
@@ -337,12 +536,31 @@ def diff(args):
     report("checks (diff)", found, areas, args.section, chosen)
     if not (args.plan and args.task):
         return 0
-    declared = areas_of_plan(areas, read_text(args.plan), args.task, sensitive)
+    plan_text = read_text(args.plan, explicit=True)
+    declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
+    files = changed_files(args.repo, args.base, args.head)
+    packages, cannot, checked, notes = check_dependencies.check_manifests(
+        args.repo, args.base, args.head, files, plan_text, args.task)
+    for note in notes[:MAX_FINDINGS_SHOWN]:
+        print(f"not checked: {note}")
+    if len(notes) > MAX_FINDINGS_SHOWN:
+        print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
+    if checked and not packages and not cannot:
+        print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
+    for path, name in packages[:MAX_FINDINGS_SHOWN]:
+        print(f"UNDECLARED dependency in {path}: {name[:200]} is not named in the plan for {args.task}; "
+              f"write `{name[:200]}` exactly in the task line or its approach")
+    if len(packages) > MAX_FINDINGS_SHOWN:
+        print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
+              f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
+    for path, reason in cannot:
+        print(f"dependency check CANNOT CHECK {path}: {reason}")
     if undeclared:
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
-        return 1
-    return 0
+    if cannot:
+        return 2
+    return 1 if undeclared or packages else 0
 
 
 def main(argv=None):
@@ -377,7 +595,12 @@ def main(argv=None):
         sub.add_argument("--split", help="layout 2: the split whose checks/ holds the packs (default: the only one)")
         sub.add_argument("--feature", help="layout 2: the feature whose split's checks/ holds the packs")
     args = parser.parse_args(argv)
-    return args.run(args)
+    ROOTS.append(os.path.realpath(args.repo))
+    try:
+        return args.run(args)
+    except Exception as error:  # noqa: BLE001 - exit 1 is UNDECLARED, so a checker bug must exit 2
+        print(f"CANNOT CHECK: unexpected {type(error).__name__}: {error}")
+        return 2
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 """Print what a backlog item is handed from design.md: its screens, their Components rows, the Visual language."""
+import json
 import os
 import re
+import stat
 
 import loop_paths
 from loop_md import section, stop, table_rows
@@ -47,6 +49,46 @@ def item_screens(backlog, folder, item):
     return [] if backlog.is_empty(value) else list(dict.fromkeys(backlog.words(value)))
 
 
+# a word of the Visual language that could be a dotted token name: letters, digits, _ - $ and . only, so any other
+# character (a slash, a dash of any kind, a quote, a plus, a zero-width space) ends a word
+NAME_RUN = re.compile(r"[\w$.-]+")
+VALUE_SHOWN = 200  # characters of a token's value printed
+
+
+def token_lines(backlog, folder, visual):
+    """Return the '## Tokens' lines for a design.tokens.json beside design.md, or [] when there is none to hand over.
+
+    The path always; then each token whose dotted name the Visual language text writes, with its type and value. One
+    pass over the text: each word is looked up in the set of names, so the time grows with the file and the text, not
+    with their product. A name with any character but letters, digits, _ - $ in it (a space, a slash, a plus) is never
+    found that way (it is still in the file). A file that does not parse lists the path alone: `check` refuses it.
+    """
+    path = os.path.join(folder, backlog.TOKENS)
+    try:
+        regular = stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return []
+    if not regular:
+        return []
+    lines = ["## Tokens", f"{path} (shape checked by check_backlog.py, not read for use in a screen)"]
+    try:
+        root = json.loads(backlog.read_bytes(path, backlog.TOKEN_CAP, "a token file").decode("utf-8-sig"),
+                          parse_constant=backlog.not_json_constant, object_pairs_hook=backlog.no_repeated_key)
+        tokens, _, _ = backlog.token_walk(root)
+    except (ValueError, RecursionError, AttributeError):
+        return lines + [""]
+    by_name = {}
+    for key, value in tokens.items():
+        by_name.setdefault(".".join(key), value)
+    wanted = {word.rstrip(".") for word in NAME_RUN.findall(visual)} & by_name.keys()
+    for name in sorted(wanted):
+        node, kind = by_name[name]
+        text = json.dumps(node["$value"], ensure_ascii=False, separators=(",", ":"))
+        lines.append(f"- {backlog.shown(name)}: {kind or 'no type'} {backlog.shown(text[:VALUE_SHOWN])}"
+                     + ("..." if len(text) > VALUE_SHOWN else ""))
+    return lines + [""]
+
+
 def feature_screens(backlog, folder, feature):
     """Return the screen IDs a feature names in its feature.md, or stop when the split has no such feature."""
     if not loop_paths.FEATURE_NAME.match(feature):
@@ -80,7 +122,11 @@ def show(backlog, path, item, feature=None):
         return 0
     print(f"design: {item} is handed {', '.join(screens)} from {DESIGN}\n")
     print("## Visual language")
-    print("\n".join(section(text, "Visual language")).strip() + "\n")
+    visual = "\n".join(section(text, "Visual language")).strip()
+    print(visual + "\n")
+    tokens = token_lines(backlog, folder, visual)
+    if tokens:
+        print("\n".join(tokens))
     print("## Components used")
     print("\n".join(component_lines(section(text, "Components"), screens)) or "none names these screens")
     print()

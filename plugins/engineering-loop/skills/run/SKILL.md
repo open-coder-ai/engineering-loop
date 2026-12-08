@@ -1,7 +1,7 @@
 ---
 name: run
 description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request for a person to merge. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
-argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--feature [feature] --base [project branch] | --item W00N --base [project branch] (layout 1)] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
+argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-specs-repo] [--no-questions] [--feature [feature] --base [project branch] | --item W[nnn] --base [project branch] (layout 1)] [--pr-only] [--model-explore model] [--model-write model] [--model-review model] [--model-agents model]"
 ---
 
 # Engineering loop: run everything

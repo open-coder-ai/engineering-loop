@@ -1,4 +1,6 @@
 """Checks for secrets: a secret-shaped value on an added line, a fixture marker used, and a secret-named file."""
+import base64
+import binascii
 import fnmatch
 import os
 import re
@@ -45,15 +47,77 @@ def marked_lines(file):
     return set(used), used
 
 
+# The characters outside ASCII that (?i) matches to an ASCII letter, which lower() does not fold to it
+FOLD = str.maketrans({"\u0130": "i", "\u0131": "i", "\u017f": "s", "\u212a": "k"})
+
+
+def folded(text):
+    """Return a text in lower case with the letters (?i) reads as ASCII folded to them, for the word test."""
+    odd = not text.isascii() and any(map(text.__contains__, ("\u0130", "\u0131", "\u017f", "\u212a")))
+    return (text.translate(FOLD) if odd else text).lower()
+
+
+def shaped(text, limit, needs, copied, own):
+    """Say whether a text holds a secret shape: the copied pattern, or the loop's own where a word it needs is there.
+
+    A text over `limit` characters is read in overlapping windows. The loop's own pattern searches each window in
+    place (pos and endpos), so its `^` holds only at the real start of the line and a lookbehind sees the characters
+    before the window; the copied pattern reads each window as a slice, as it always has. The word test is made on
+    each window.
+    """
+    if len(text) <= limit:
+        return bool(copied.search(text) or needs and any(map(folded(text).__contains__, needs)) and own.search(text))
+    for start in range(0, len(text), limit - 256):
+        window = text[start:start + limit]
+        if copied.search(window) or needs and any(map(folded(window).__contains__, needs)) and (
+                own.search(text, start, start + limit)):
+            return True
+    return False
+
+
+def decoded_runs(line, extra, budget):
+    """Return the UTF-8 lines that base64 runs of bounded length on a line decode to (secret_patterns_extra.json).
+
+    `budget` is a one-item list: the run characters the file may still decode; a run over it is not decoded.
+    """
+    texts = []
+    for count, run in enumerate(base64_runs(extra).finditer(line)):
+        text = run.group().rstrip("=")
+        if count >= extra["base64_runs"] or len(text) > budget[0]:
+            break
+        if len(text) > extra["base64_max"] or len(text) % 4 == 1:
+            continue
+        budget[0] -= len(text)
+        try:
+            raw = base64.b64decode(text.replace("-", "+").replace("_", "/") + "=" * (-len(text) % 4), validate=True)
+            texts += raw.decode("utf-8").splitlines()
+        except (binascii.Error, UnicodeDecodeError):
+            continue
+    return texts
+
+
+def base64_runs(extra):
+    """Return the pattern of a run of base64 text of at least base64_min characters."""
+    return re.compile(rf"[A-Za-z0-9+/_-]{{{extra['base64_min']},}}={{0,2}}")
+
+
 def secret_lines(file):
-    """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not."""
-    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
-    limit, quick, memo, found = rules["max_line"], re.compile(rules["prefilter"]), {}, []
+    """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not.
+
+    The copied patterns and the loop's own (secret_patterns_extra.json) are run on the line and on the UTF-8 text its
+    base64 runs decode to, up to the file's decoding budget.
+    """
+    rules, extra = data("secret_patterns.json"), data("secret_patterns_extra.json")
+    limit, copied, own = rules["max_line"], compiled("secret_patterns.json"), compiled("secret_patterns_extra.json")
+    quick, runs, memo, found = re.compile(rules["prefilter"]), base64_runs(extra), {}, []
+    whole, budget = folded(file.new or ""), [extra["base64_file_budget"]]
+    needs = [word for word in extra["needs"] if word in whole]
     for number, line in lines_of(file.new) if file.new is not None else []:
         if not quick.search(line):
             continue
         if line not in memo:
-            memo[line] = any(pattern.search(line[start:start + limit]) for start in range(0, len(line), limit - 256))
+            memo[line] = shaped(line, limit, needs, copied, own) or bool(budget[0] and runs.search(line)) and any(
+                shaped(text, limit, extra["needs"], copied, own) for text in decoded_runs(line, extra, budget))
         if memo[line]:
             found.append((number, line))
     return found
