@@ -108,11 +108,16 @@ def stored_bytes(repo, names):
     return found
 
 
-def digests(repo, names):
-    """Return {name: sha256 of the bytes git would commit for it, or None when absent or not a regular file}."""
+def digests(repo, names, raw=False):
+    """Return {name: sha256 of the bytes git would commit for it, or None when absent or not a regular file}.
+
+    With raw (folder mode, no git) the hash is of the bytes on disk, and a regular file that cannot be read is None.
+    """
     names = list(dict.fromkeys(names))
     found = {name: None for name in names}
     regular = [name for name in names if regular_in_tree(repo, name)]
+    if raw:
+        return {**found, **{name: raw_digest(repo, name) for name in regular}}
     stored = stored_bytes(repo, regular)
     for name in regular:
         found[name] = hashlib.sha256(stored[name]).hexdigest() if name in stored else raw_digest(repo, name)
@@ -151,14 +156,19 @@ def refuse_build_output(names, where, repo=None):
 
 def record(args):
     """Write the manifest of the handed-over test files and their hashes."""
-    refused = refuse_build_output(args.files, "the command", args.repo)
+    raw = bool(args.folder)
+    if raw:
+        folder_setup(args)
+    if raw and not args.files:
+        raise loop_paths.CannotCheck("name the test files: folder mode has no HEAD to say which changed")
+    refused = refuse_build_output(args.files, "the command", None if raw else args.repo)
     if refused:
         return refused
     skipped = 0
     files = args.files
     if not files:
         files, skipped = handed_over(args.repo)
-    hashes = digests(args.repo, files)
+    hashes = digests(args.repo, files, raw)
     absent = [name for name, value in hashes.items() if value is None]
     if absent:
         stop(f"cannot read: {', '.join(absent)}")
@@ -171,10 +181,10 @@ def record(args):
     return 0
 
 
-def changed_since_manifest(repo, manifest):
+def changed_since_manifest(repo, manifest, raw=False):
     """Return (locked file count, files whose content differs from the manifest)."""
     hashes = load_manifest(manifest)
-    now = digests(repo, hashes)
+    now = digests(repo, hashes, raw)
     return len(hashes), sorted(name for name, value in hashes.items() if now[name] != value)
 
 
@@ -192,8 +202,12 @@ def changed_since_commit(repo, commit, head):
 
 def check(args):
     """Compare the locked files with now; exit 1 when any changed."""
+    if args.folder:
+        folder_setup(args)
+    if args.folder and not args.manifest:
+        raise loop_paths.CannotCheck("--commit reads a git history and this folder has no git: use --manifest")
     if args.manifest:
-        count, changed = changed_since_manifest(args.repo, args.manifest)
+        count, changed = changed_since_manifest(args.repo, args.manifest, bool(args.folder))
         since = f"hand-over ({args.manifest})"
     else:
         count, changed = changed_since_commit(args.repo, args.commit, args.head)
@@ -359,13 +373,18 @@ def digest_at(repo, revision, name):
     return hashlib.sha256(result.stdout).hexdigest() if result.returncode == 0 else None
 
 
-def lock_problems(repo, spec_dir, head=None):
-    """Return (locked file count, {file: why} for locked files that differ or are no longer regular files)."""
+def lock_problems(repo, spec_dir, head=None, raw=False):
+    """Return (locked file count, {file: why} for locked files that differ or are no longer regular files).
+
+    With raw (folder mode) a locked regular file that cannot be read is a refusal to check (CannotCheck), never clean.
+    """
     files = locked_files(load_lock(spec_dir))
     found = {}
-    current = {} if head else digests(repo, files)
+    current = {} if head else digests(repo, files, raw)
     for name, value in files.items():
         now = digest_at(repo, head, name) if head else current[name]
+        if raw and now is None and regular_in_tree(repo, name):
+            raise loop_paths.CannotCheck(f"{name} is a regular file that cannot be read, so it was not checked")
         if now is None:
             found[name] = NOT_REGULAR
         elif now != value:
@@ -630,8 +649,11 @@ def approved_drops(data, tracked=()):
     }
 
 
-def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
-    """Return what the lock no longer holds that a committed version of it did, bar recorded and qualifying drops."""
+def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None, kept="committed in the specs repo"):
+    """Return what the lock no longer holds that a committed version of it did, bar recorded and qualifying drops.
+
+    `kept` says where the earlier versions were kept, for the message when the lock file is gone.
+    """
     history = history_for(spec_dir, history)
     resolved = os.path.realpath(spec_dir)
     locks = [] if history is None else history.locks_of(resolved)
@@ -640,7 +662,7 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
     if not was:
         return cannot
     if not os.path.exists(lock_path(spec_dir)):
-        return cannot + [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
+        return cannot + [f"{lock_path(spec_dir)} was {kept} and is gone"]
     data = load_lock(spec_dir)
     allowed = approved_drops(data, tracked_at(repo) if repo else ())
     gone = [
@@ -654,7 +676,8 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
 def files_to_lock(args):
     """Return ({file: sha256}, build-output files skipped) for what lock names, or (None, exit code) to refuse."""
     files, loose, absent, skipped = {}, [], [], 0
-    held = tracked_at(args.repo)
+    raw, where = bool(args.folder), None if args.folder else args.repo
+    held = () if raw else tracked_at(args.repo)
     if args.commit:
         touched = git(args.repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
                       "--end-of-options", args.commit)
@@ -668,16 +691,16 @@ def files_to_lock(args):
             stop(f"commit {args.commit} holds no files to lock")
     if args.manifest:
         listed = load_manifest(args.manifest)
-        refused = refuse_build_output(listed, args.manifest, args.repo)
+        refused = refuse_build_output(listed, args.manifest, where)
         if refused:
             return None, refused
         files.update(listed)
-        now = digests(args.repo, listed)
+        now = digests(args.repo, listed, raw)
         loose += [name for name in listed if now[name] is None and present(args.repo, name)]
-    refused = refuse_build_output(args.also, "--also", args.repo)
+    refused = refuse_build_output(args.also, "--also", where)
     if refused:
         return None, refused
-    extra = digests(args.repo, args.also)
+    extra = digests(args.repo, args.also, raw)
     absent += [name for name in extra if not present(args.repo, name)]
     loose += [name for name, value in extra.items() if value is None and present(args.repo, name)]
     if absent:
@@ -702,7 +725,7 @@ def drop_entries(data, args):
         print(f"tests locked: REFUSED ({args.approved_by} cannot approve a drop: name reviewer-agent, "
               "security-reviewer-agent, verifier-agent or person:[name])")
         return 1
-    held, real = data["tasks"].get(args.task, {}).get("files", {}), tracked_at(args.repo)
+    held, real = data["tasks"].get(args.task, {}).get("files", {}), () if args.folder else tracked_at(args.repo)
     problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
     problems += [f"{name} is not build output: only build output can be dropped, and a wrongly locked real file "
                  "needs a person" for name in args.drop if name in held and not is_build_output(name, tracked=real)]
@@ -726,6 +749,10 @@ def lock(args):
     """Add a task's test files to the kept lock; a changed locked file needs a reason and an independent approver."""
     import check_backlog
 
+    if args.folder:
+        folder_setup(args)
+        folder_lock_path(args)
+        folder_no_project(args)
     signal = check_backlog.agent_signal()
     if signal and names_a_person(args.approved_by):
         print(f"tests locked: REFUSED ({args.approved_by} cannot approve from this shell: it names a person, and "
@@ -733,8 +760,11 @@ def lock(args):
               "reviewing agent)")
         return 1
     data = load_lock(args.spec_dir)
-    if args.drop and unborn_index(args.repo) == set():
+    if args.drop and not args.folder and unborn_index(args.repo) == set():
         stop("--drop has nothing to check against: the repo has no commit and nothing staged")
+    if args.folder and args.commit:
+        raise loop_paths.CannotCheck("--commit reads a git history and this folder has no git: use --manifest "
+                                     "or --also")
     files, skipped = files_to_lock(args)
     if files is None:
         return skipped
@@ -781,7 +811,11 @@ def lock(args):
 
 def verify_spec_lock(args):
     """Compare every file the spec folder's lock holds with the working tree or a commit; exit 1 when any differs."""
-    dropped = dropped_from_lock(args.spec_dir, repo=args.repo)
+    if args.folder:
+        dropped = dropped_from_lock(args.spec_dir, history=folder_history(args), repo=None,
+                                    kept="in an earlier snapshot")
+    else:
+        dropped = dropped_from_lock(args.spec_dir, repo=args.repo)
     if dropped:
         print(f"tests locked: THE LOCK WAS CHANGED BY HAND ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
         for entry in dropped:
@@ -789,8 +823,8 @@ def verify_spec_lock(args):
         return 1
     if not os.path.exists(lock_path(args.spec_dir)):
         stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
-    count, changed = lock_problems(args.repo, args.spec_dir, args.head)
-    where = args.head or "the working tree"
+    count, changed = lock_problems(args.repo, args.spec_dir, args.head, bool(args.folder))
+    where = args.head or ("the folder" if args.folder else "the working tree")
     if changed:
         print(f"tests locked: CHANGED ({len(changed)} of {count} locked file(s) differ in {where})")
         for name, why in sorted(changed.items()):
@@ -1041,6 +1075,13 @@ def project_lock_problems(repo, project_dir, head=None, before=None):
 
 def verify_lock(args):
     """Verify the spec folder's lock and, for an item of a project, the project lock; exit 1 when any differs."""
+    if args.folder:
+        folder_setup(args)
+        folder_no_project(args)
+        if args.head:
+            raise loop_paths.CannotCheck("--head names a git commit and this folder has no git: the folder is "
+                                         "checked as it is now")
+        return verify_spec_lock(args)
     code = verify_spec_lock(args)
     if item_of(args.spec_dir) is None:
         return code
@@ -1191,6 +1232,71 @@ def project_sync(args):
     return 0
 
 
+def folder_setup(args):
+    """Folder mode: point the run at the plain folder chosen with 'loop_paths.py set --folder'; CannotCheck if not."""
+    folder, args.state = loop_paths.folder_state(args.folder)
+    args.repo = args.folder = folder
+    return folder
+
+
+def folder_no_project(args):
+    """Refuse a spec folder that is an item of a project: folder mode carries single runs only."""
+    if item_of(args.spec_dir) is not None:
+        raise loop_paths.CannotCheck(f"{args.spec_dir} is an item of a project, and folder mode has no project mode")
+
+
+def folder_lock_path(args):
+    """Return the lock's path inside the folder; CannotCheck when outside, as no snapshot would hold its history."""
+    path = os.path.realpath(lock_path(args.spec_dir))
+    if not loop_paths.inside(path, args.folder) or path == args.folder:
+        raise loop_paths.CannotCheck(f"the tests lock {path} is not inside the folder {args.folder}, so no snapshot "
+                                     "would hold its history: put the spec folder inside the folder")
+    return os.path.relpath(path, args.folder).replace(os.sep, "/")
+
+
+class FolderHistory:
+    """The lock as every snapshot of the chained log held it, newest first (what History is for a git specs repo)."""
+
+    def __init__(self, state, rel):
+        """Read the lock at `rel` from every snapshot; a version that cannot be read or was unreadable is noted."""
+        import folder_backend
+
+        self.locks, self.unreadable = [], False
+        try:
+            for _, entry in reversed(folder_backend.chain(state)):
+                if rel in folder_backend.unreadable_of(entry):
+                    self.unreadable = True
+                    continue
+                info = folder_backend.manifest_of(state, entry).get(rel)
+                if info is None:
+                    continue
+                try:
+                    content = folder_backend.blob_bytes(state, rel, info, entry["n"])
+                    self.locks.append({"tasks": parse_lock(content)["tasks"]})
+                except InvalidLock:
+                    self.unreadable = True
+        except folder_backend.Stop as error:
+            raise loop_paths.CannotCheck(str(error)) from error
+
+    def locks_of(self, folder):
+        """Return every snapshot's version of the lock (the folder is the one the history was read for)."""
+        return self.locks
+
+    def unreadable_in(self, folder):
+        """Say whether any snapshot's version of the lock could not be read."""
+        return self.unreadable
+
+
+def folder_history(args):
+    """Verify the snapshot store against the anchor the person kept, then return the lock's FolderHistory."""
+    rel = folder_lock_path(args)
+    if not args.anchor:
+        raise loop_paths.CannotCheck("no anchor given: pass --anchor <hash> from `folder_backend.py head`; without "
+                                     "it a rewritten snapshot log cannot be told from the real one")
+    loop_paths.check_folder(argparse.Namespace(folder=args.folder, anchor=args.anchor))
+    return FolderHistory(args.state, rel)
+
+
 def main(argv=None):
     """Run one of the commands; exit 0 when unchanged, 1 when changed, 2 when it could not check."""
     console_replace()
@@ -1231,7 +1337,12 @@ def main(argv=None):
     syn.set_defaults(run=project_sync)
     for sub in (rec, chk, lck, ver):
         sub.add_argument("--repo", default=".", help="the repository (default: current directory)")
+        sub.add_argument("--folder", help="folder mode, no git: the plain folder chosen with loop_paths.py set "
+                                          "--folder; best-effort, hashes of the bytes on disk (replaces --repo)")
+    ver.add_argument("--anchor", help="with --folder: the head hash you kept (folder_backend.py head); required")
     args = parser.parse_args(argv)
+    if getattr(args, "folder", None):
+        return loop_paths.run_folder(args.run, args)
     return args.run(args)
 
 
