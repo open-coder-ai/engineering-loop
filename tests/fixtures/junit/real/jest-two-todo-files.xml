@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="1" failures="0" errors="0" time="0.444">
+  <testsuite name="undefined" errors="0" failures="0" skipped="0" timestamp="2026-12-08T00:40:49" time="0.173" tests="0">
+    <testcase classname=" one" name=" one" time="0">
+    </testcase>
+  </testsuite>
+  <testsuite name="undefined" errors="0" failures="0" skipped="1" timestamp="2026-12-08T00:40:49" time="0.196" tests="1">
+    <testcase classname=" s" name=" s" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+  <testsuite name="undefined" errors="0" failures="0" skipped="0" timestamp="2026-12-08T00:40:49" time="0.21" tests="0">
+    <testcase classname=" two" name=" two" time="0">
+    </testcase>
+  </testsuite>
+</testsuites>
