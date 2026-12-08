@@ -1,5 +1,8 @@
 """W2-01: check_backlog.py lists and reads the project folder bounded: tracked files, the mock folder, design/."""
+import contextlib
 import hashlib
+import io
+import json
 import os
 import random
 import stat
@@ -16,7 +19,8 @@ from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder, edit
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 
-CAP = 800  # check_backlog.PACK_CAP: every listing of the project folder stops past it
+CAP = 10_000  # check_backlog.WALK_CAP: a walk of the project folder stops past it
+SMALL = 50  # the cap patched in for tests that build a real folder one over it
 MANY = 1_000_000  # the fake listing's length
 DEADLINE = 20  # seconds a command may take before the test fails it as a hang
 QUICK = 5  # seconds a stop must come within
@@ -134,8 +138,8 @@ class Listing:
         return Device(entry) if entry.name == "dev0" else entry
 
 
-class Bounds(Folder):
-    """Each place stops or skips quickly: never hangs on a pipe, never follows a link, never lists past the cap."""
+class Runs(Folder):
+    """Helpers: a designed folder, the script with a deadline, main in this process with a small cap."""
 
     def designed(self):
         """Build a folder with a design and its mock; return the project folder."""
@@ -157,6 +161,26 @@ class Bounds(Folder):
         self.assertEqual(code, 0, out)
         return folder
 
+    def in_process(self, *words, cap=SMALL):
+        """Run check_backlog.main in this process with WALK_CAP patched; return (exit code, stdout + stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(check_backlog, "WALK_CAP", cap), mock.patch.dict(os.environ, PERSON), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = check_backlog.main(list(words))
+            except SystemExit as stopped:
+                code = stopped.code
+        return code, out.getvalue() + err.getvalue()
+
+    def approves_and_verifies(self, folder):
+        """Approve, verify, and compare the hashes with main's whole-file read."""
+        code, out, seconds = self.script("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.script("verify-approval", folder)[0], 0)
+        with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["files"], old_tracked_files(folder)[0])
+        return seconds
+
     def child(self, place, folder, count=MANY):
         """Run one place against a lazy fake listing in a fresh process; return (code, seconds, peak MB, taken)."""
         done = subprocess.run([sys.executable, "-c", CHILD, SCRIPTS, folder, place, str(count)],
@@ -165,6 +189,11 @@ class Bounds(Folder):
         print(f"{place}: {count} fake entries, exit {done.returncode}, {seconds} s, peak {peak} MB, "
               f"{taken} consumed", file=sys.stderr)
         return done.returncode, float(seconds), int(peak), int(taken)
+
+
+
+class Bounds(Runs):
+    """Each place stops or skips quickly: never hangs on a pipe, never follows a link, never lists past the cap."""
 
     # checks/: approve and verify-approval hash it
     @FIFO
@@ -219,12 +248,11 @@ class Bounds(Folder):
 
     def test_one_over_the_cap_in_a_subfolder_stops_approve(self):
         folder = self.build()
-        for number in range(CAP + 1):
+        for number in range(SMALL + 1):
             write(folder, f"notes/n{number}.txt", "x")
-        code, out, seconds = self.script("approve", folder, "--by", "Ann")
+        code, out = self.in_process("approve", folder, "--by", "Ann")
         self.assertEqual(code, 2, out)
-        self.assertIn(f"more than {CAP} entries", out)
-        self.assertLess(seconds, QUICK)
+        self.assertIn(f"cannot check {folder}: more than {SMALL} entries in it and its folders", out)
 
     def test_a_million_fake_entries_stop_the_tracked_walk_past_the_cap(self):
         code, seconds, _, taken = self.child("tracked", os.path.join(self.build(), "checks"))
@@ -274,12 +302,12 @@ class Bounds(Folder):
 
     def test_one_over_the_cap_in_design_stops_check(self):
         folder = self.designed()
-        for number in range(CAP + 1):
+        for number in range(SMALL + 1):
             write(folder, f"design/deep/d{number}.txt", "x")
-        code, out, seconds = self.script("check", folder)
+        code, out = self.in_process("check", folder)
         self.assertEqual(code, 2, out)
-        self.assertIn(f"more than {CAP} entries", out)
-        self.assertLess(seconds, QUICK)
+        inner = os.path.join(folder, "design")
+        self.assertIn(f"cannot check {inner}: more than {SMALL} entries in it and its folders", out)
 
     def test_a_million_fake_entries_stop_the_design_walk_past_the_cap(self):
         code, seconds, _, taken = self.child("design", os.path.join(self.designed(), "design"))
@@ -324,13 +352,13 @@ class Bounds(Folder):
             check_backlog.read_bytes("/dev/null")
         self.assertEqual(stopped.exception.code, 2)
 
-    def test_a_mock_over_two_mb_stops_check(self):
+    def test_a_mock_over_the_mock_cap_stops_check(self):
         folder = self.designed()
-        big = MOCK.replace("<h1>Keys</h1>", "<p>" + "a" * (2 * 1024 * 1024) + "</p><h1>Keys</h1>")
+        big = MOCK.replace("<h1>Keys</h1>", "<p>" + "a" * (8 * 1024 * 1024) + "</p><h1>Keys</h1>")
         write(folder, "design/S1-keys.html", big)
         code, out, seconds = self.script("check", folder)
         self.assertEqual(code, 2, out)
-        self.assertIn("design/S1-keys.html: it is over 2 MB", out)
+        self.assertIn("design/S1-keys.html: a mock is parsed whole, and this one is over 8 MB", out)
         self.assertLess(seconds, QUICK)
 
     def test_a_million_fake_entries_stop_the_mock_listing_past_the_cap(self):
@@ -359,6 +387,202 @@ def ordinary(root, number, rng):
         with open(path, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
     return folder
+
+
+def binary(size):
+    """Return size bytes that do not compress or fold: random, with no CR."""
+    return os.urandom(size).replace(b"\r", b"r")
+
+
+def put(folder, name, data):
+    """Write bytes under the folder, creating its folders."""
+    path = os.path.join(folder, *name.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as handle:
+        handle.write(data)
+
+
+MB = 2 ** 20
+BIG_FILES = {  # review-217 H1: single files over 2 MB that main approved and verified
+    "a 5 MB PNG": {"notes/mock.png": 5 * MB},
+    "2 MB and 1 byte": {"notes/x.bin": 2 * MB + 1},
+    "a 3 MB PDF": {"notes/spec.pdf": 3 * MB},
+    "a 10 MB Figma export": {"notes/export.fig": 10 * MB},
+    "a 20 MB video": {"notes/demo.mp4": 20 * MB},
+    "a 4 MB zip": {"notes/archive.zip": 4 * MB},
+    "a 2.5 MB JPEG": {"notes/shot.jpg": 5 * MB // 2},
+    "a 2.1 MB PNG at the top": {"big.png": 21 * MB // 10},
+}
+MANY_FILES = {  # review-217 H1: over 800 entries across the walk (folders, files each)
+    "1,000 files in 20 folders": (20, 50),
+    "2,000 files in 40 folders": (40, 50),
+    "400 and 400 in two folders": (2, 400),
+    "801 files in one folder": (1, 801),
+    "792 files in one folder": (1, 792),
+    "791 files in one folder": (1, 791),
+    "801 empty folders": (801, 0),
+}
+
+
+class Ordinary(Runs):
+    """Review-217's 21 shapes that main approved and verified still approve and verify, with main's hashes."""
+
+    def test_single_files_over_two_mb_are_hashed(self):
+        for shape, files in BIG_FILES.items():
+            with self.subTest(shape):
+                folder = self.build()
+                for name, size in files.items():
+                    put(folder, name, binary(size))
+                self.approves_and_verifies(folder)
+
+    def test_text_files_over_two_mb_are_hashed_with_their_line_endings_folded(self):
+        for shape, data in (("a 3 MB CSV", b"a,b,c\n" * (MB // 2)),
+                            ("2 MB and 2 bytes of CRLF", b"x\r\n" * (2 * MB // 3 + 1))):
+            with self.subTest(shape):
+                folder = self.build()
+                put(folder, "notes/data.txt", data)
+                self.approves_and_verifies(folder)
+
+    def test_a_sparse_three_mb_file_is_hashed(self):
+        folder = self.build()
+        put(folder, "notes/sparse.bin", b"")
+        os.truncate(os.path.join(folder, "notes", "sparse.bin"), 3 * MB)
+        self.approves_and_verifies(folder)
+
+    def test_nine_hundred_files_and_a_lockfile_over_two_mb_are_hashed(self):
+        folder = self.build()
+        for number in range(900):
+            put(folder, f"notes/f{number % 30}/n{number}.txt", b"x")
+        put(folder, "notes/package-lock.json", b'{"a": 1}\n' * (22 * MB // 90))
+        self.approves_and_verifies(folder)
+
+    def test_many_entries_across_the_walk_are_hashed(self):
+        for shape, (folders, each) in MANY_FILES.items():
+            with self.subTest(shape):
+                folder = self.build()
+                for index in range(folders):
+                    os.makedirs(os.path.join(folder, "notes", f"s{index:03}"))
+                    for number in range(each):
+                        put(folder, f"notes/s{index:03}/n{number}.txt", b"x")
+                self.approves_and_verifies(folder)
+
+    def test_mocks_over_two_mb_pass_check(self):
+        image = "data:image/png;base64," + "A" * (3 * MB)
+        for shape, mock_text in (("a mock of 2 MB and 100 bytes", MOCK.replace("<h1>Keys</h1>", "<p>" + "a" * (
+                2 * MB + 100) + "</p><h1>Keys</h1>")), ("a mock with a 3 MB inline image", MOCK.replace(
+                    "<h1>Keys</h1>", f'<img src="{image}" alt="keys"><h1>Keys</h1>'))):
+            with self.subTest(shape):
+                folder = self.designed()
+                write(folder, "design/S1-keys.html", mock_text)
+                code, out, _ = self.script("check", folder)
+                self.assertEqual(code, 0, out)
+
+
+class Edges(Runs):
+    """The run's own files never push a folder approve accepted over the cap; messages name the root, escaped."""
+
+    def at_the_cap(self):
+        """Build a folder whose walk holds exactly SMALL entries; return it."""
+        folder = self.build()
+        counted = sum(len(dirs) + len(names) for _, dirs, names in os.walk(folder))
+        for number in range(SMALL - counted - 1):
+            write(folder, f"notes/n{number}.txt", "x")
+        return folder
+
+    def test_a_folder_at_the_cap_approves_and_verifies(self):
+        folder = self.at_the_cap()
+        self.assertEqual(self.in_process("approve", folder, "--by", "Ann")[0], 0)
+        code, out = self.in_process("verify-approval", folder)
+        self.assertEqual(code, 0, out)
+
+    def test_the_run_files_do_not_push_an_approved_folder_over_the_cap(self):
+        folder = self.at_the_cap()
+        self.assertEqual(self.in_process("approve", folder, "--by", "Ann")[0], 0)
+        for name in ("status.json", "status.md", "tests-lock.json"):
+            write(folder, name, "{}\n")
+        code, out = self.in_process("verify-approval", folder)
+        self.assertEqual(code, 0, out)
+
+    def test_one_entry_over_the_cap_stops_approve_naming_the_root(self):
+        folder = self.at_the_cap()
+        write(folder, "notes/one-more.txt", "x")
+        code, out = self.in_process("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"cannot check {folder}: more than {SMALL} entries in it and its folders", out)
+        self.assertNotIn(os.path.join(folder, "notes") + ":", out)
+
+    @FIFO
+    def test_a_name_with_control_characters_cannot_forge_a_line(self):
+        folder = self.build()
+        name = "\x1b[2J\x1b[31mX\nerror: fake\r.txt"
+        os.mkfifo(os.path.join(folder, "checks", name))
+        code, out, _ = self.script("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("\x1b", out)
+        self.assertFalse([line for line in out.splitlines() if line.startswith("error: fake")], out)
+        self.assertIn("\\x1b[2J\\x1b[31mX\\nerror: fake\\r.txt", out)
+
+    @LINKS
+    def test_a_link_name_with_control_characters_is_escaped(self):
+        folder = self.build()
+        os.symlink("x", os.path.join(folder, "checks", "\x1b]0;title\x07link"))
+        code, out, _ = self.script("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\x07", out)
+        self.assertIn("not read: checks/\\x1b]0;title\\x07link: a symbolic link", out)
+
+    def test_a_file_that_is_not_the_one_listed_is_not_hashed(self):
+        folder = self.build()
+        path = os.path.join(folder, "brief.md")
+
+        class Swapped:
+            def stat(self, follow_symlinks=True):
+                return os.stat_result((0, os.stat(path).st_ino + 1, 0, 1, 0, 0, 0, 0, 0, 0))
+
+            def inode(self):
+                return os.stat(path).st_ino + 1
+
+        with self.assertRaises(SystemExit) as stopped:
+            check_backlog.sha256(path, Swapped())
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_files_past_the_hash_cap_stop_the_walk_without_reading(self):
+        folder = self.build()
+        put(folder, "notes/huge.bin", b"")
+        os.truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
+        start = time.monotonic()
+        code, out = self.in_process("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
+        self.assertLess(time.monotonic() - start, QUICK)
+
+    def test_a_real_folder_at_the_real_cap_approves_and_verifies(self):
+        folder = self.build()
+        counted = sum(len(dirs) + len(names) for _, dirs, names in os.walk(folder))
+        for number in range(CAP - counted - 11):
+            put(folder, f"notes/s{number % 10}/n{number}.txt", b"x")
+        self.assertEqual(sum(len(dirs) + len(names) for _, dirs, names in os.walk(folder)), CAP)
+        self.approves_and_verifies(folder)
+        for name in ("status.json", "status.md", "tests-lock.json"):
+            write(folder, name, "{}\n")
+        self.assertEqual(self.script("verify-approval", folder)[0], 0)
+
+    def test_approve_never_writes_a_record_verify_cannot_read(self):
+        folder = self.build()
+        for number in range(CAP - 20):
+            put(folder, f"notes/{'n' * 200}{number}.txt", b"x")
+        code, out, _ = self.script("approve", folder, "--by", "Ann")
+        self.assertEqual(code, 2, out)
+        self.assertIn("the approval record would be over 2 MB", out)
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_a_crlf_split_between_two_pieces_hashes_as_one_read(self):
+        folder = self.build()
+        for data in (b"a" * (MB - 1) + b"\r\nb", b"\r" * (MB + 3) + b"\n", b"a" * MB + b"\r", b"\r\n" * MB):
+            put(folder, "notes/edge.txt", data)
+            path = os.path.join(folder, "notes", "edge.txt")
+            self.assertEqual(check_backlog.sha256(path), hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest())
 
 
 class SameAsBefore(unittest.TestCase):

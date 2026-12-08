@@ -15,8 +15,7 @@ import backlog_design
 import backlog_runs_on
 import loop_paths
 import person_step
-from loop_md import (MAX_BYTES, READ_SECONDS, console_replace, read_bounded, read_text, section, stop, table_rows,
-                     write_atomic)
+from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_rows, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
@@ -29,7 +28,11 @@ TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "webs
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
-PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100; caps every listing here
+PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100
+WALK_CAP = 10_000  # entries in one walk, run files not counted; 2,000 seen in review, and the record stays readable
+HASH_CAP = 2 ** 30  # bytes hashed in one walk: 1 GiB, read in pieces (a 20 MB video seen in review)
+MOCK_CAP = 8 * 2 ** 20  # a mock is parsed whole: 8 MB of tags parse in about 3 s (a 3 MB mock seen in review)
+UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
 PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 SECTIONS = {
     "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),
@@ -68,34 +71,75 @@ WRAPPERS = ("command", "xargs", "nice", "sudo", "doas", "su", "timeout", "exec",
             "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script")
 
 
-def read_bytes(path):
-    """Return a regular file's bytes; stop (cannot check) naming it when it is not one, over 2 MB or slow past 5 s.
+def shown(text):
+    """Return text with each control character written as an escape, so a file name cannot forge an output line."""
+    return UNSAFE.sub(lambda found: found.group().encode("unicode_escape").decode("ascii"), str(text))
 
-    The open never follows a link and never blocks: a pipe or a device put in its place is refused, not waited on.
+
+def opened(path, entry=None):
+    """Return (descriptor, fstat) of a regular file, opened without following a link or blocking; else stop.
+
+    entry, the listing's DirEntry, must name the file that was opened: a folder above it swapped for a link is refused.
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)
+        info = os.fstat(descriptor)
     except OSError as error:
-        stop(f"cannot read {path}: {error.strerror}")
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    if not stat.S_ISREG(info.st_mode):
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: not a regular file")
+    listed_inode = (entry.stat(follow_symlinks=False).st_ino or entry.inode()) if entry is not None else 0
+    if listed_inode and info.st_ino and listed_inode != info.st_ino:  # lstat's number: overlayfs keeps it with fstat's
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: it changed while it was read")
+    return descriptor, info
+
+
+def sha256(path, entry=None, budget=None):
+    """Return the sha256 of a regular file, with line endings read as LF so a checkout on Windows hashes the same.
+
+    The file is read as a stream of 1 MB pieces, so its size costs no memory. budget, {"left": bytes, "root": folder},
+    holds the bytes one walk may still hash; past it the walk stops (cannot check), before reading a file whose size
+    alone passes it (a sparse file of a terabyte is never read).
+    """
+    descriptor, info = opened(path, entry)
+    digest, carry = hashlib.sha256(), b""
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            stop(f"cannot check {path}: not a regular file")
-        data = read_bounded(descriptor)
+        if budget is not None and info.st_size > budget["left"]:
+            stop(f"cannot check {shown(budget['root'])}: its files pass {HASH_CAP // 2 ** 30} GiB")
+        while chunk := os.read(descriptor, 1 << 20):
+            if budget is not None:
+                budget["left"] -= len(chunk)
+                if budget["left"] < 0:
+                    stop(f"cannot check {shown(budget['root'])}: its files pass {HASH_CAP // 2 ** 30} GiB")
+            chunk = carry + chunk
+            carry = b"\r" if chunk.endswith(b"\r") else b""
+            digest.update(chunk[:len(chunk) - len(carry)].replace(b"\r\n", b"\n"))
     except OSError as error:
-        stop(f"cannot read {path}: {error.strerror}")
+        stop(f"cannot read {shown(path)}: {error.strerror}")
     finally:
         os.close(descriptor)
-    if data is None:
-        stop(f"cannot check {path}: no data within {READ_SECONDS} s")
-    if len(data) > MAX_BYTES:
-        stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
-    return data
+    digest.update(carry)
+    return digest.hexdigest()
 
 
-def sha256(path):
-    """Return the sha256 of a file, with line endings read as LF so a checkout on Windows hashes the same."""
-    return hashlib.sha256(read_bytes(path).replace(b"\r\n", b"\n")).hexdigest()
+def read_bytes(path):
+    """Return a mock's bytes; stop (cannot check) when it is not a regular file or is over MOCK_CAP (it is parsed)."""
+    descriptor, _ = opened(path)
+    chunks, size = [], 0
+    try:
+        while size <= MOCK_CAP and (chunk := os.read(descriptor, min(1 << 20, MOCK_CAP + 1 - size))):
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError as error:
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    finally:
+        os.close(descriptor)
+    if size > MOCK_CAP:
+        stop(f"cannot check {shown(path)}: a mock is parsed whole, and this one is over {MOCK_CAP // 2 ** 20} MB")
+    return b"".join(chunks)
 
 
 def folder_of(path):
@@ -111,23 +155,23 @@ def tracked_files(folder):
 
     A link is listed, never followed or read (a 'not read:' line); a pipe, socket or device stops (cannot check).
     """
-    found, links = {}, []
-    for root, dirs, names in walked(folder):
+    found, links, budget = {}, [], {"left": HASH_CAP, "root": folder}
+    for root, dirs, names in walked(folder, skip=RUN_FILES):
         for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
             rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
             if entry.is_symlink():
-                print(f"not read: {rel}: a symbolic link", file=sys.stderr)
+                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
                 links.append(rel)
             elif other and not entry.is_file(follow_symlinks=False):
-                stop(f"cannot check {entry.path}: not a regular file (a pipe, a socket or a device)")
+                stop(f"cannot check {shown(entry.path)}: not a regular file (a pipe, a socket or a device)")
             elif other and rel not in RUN_FILES:
-                found[rel] = sha256(entry.path)
+                found[rel] = sha256(entry.path, entry, budget)
     return dict(sorted(found.items())), sorted(links)
 
 
 def link_findings(links):
     """Return one finding per symbolic link found in the project folder."""
-    return [f"{name}: symbolic links are not allowed in the project folder" for name in links]
+    return [f"{shown(name)}: symbolic links are not allowed in the project folder" for name in links]
 
 
 def preflight_field(text, name):
@@ -360,32 +404,39 @@ def pack_entries(pack_dir):
     return sorted((entry for entry in listed(pack_dir) if entry.name.endswith(".md")), key=lambda entry: entry.name)
 
 
-def listed(directory, count=None):
-    """Return a folder's entries in listing order; stop (cannot check) past PACK_CAP entries or when it cannot be read.
+def listed(directory, count=None, root=None, skip=()):
+    """Return a folder's entries in listing order; stop (cannot check) past the cap or when it cannot be read.
 
-    count, a one-item list, carries the number seen across the listings of one walk, so the cap holds for the tree.
+    Alone it lists one folder against PACK_CAP. In a walk, count (a one-item list) carries the entries seen under root
+    against WALK_CAP; the names in skip (the run's own files) are not counted, so the run never pushes an approved
+    folder over the cap.
     """
-    count = [0] if count is None else count
+    count, cap = ([0], PACK_CAP) if count is None else (count, WALK_CAP)
     kept = []
     try:
         with os.scandir(directory) as entries:
             for entry in entries:
-                count[0] += 1
-                if count[0] > PACK_CAP:
-                    stop(f"cannot check {directory}: more than {PACK_CAP} entries")
+                count[0] += entry.name not in skip
+                if count[0] > cap:
+                    where = f"{shown(root)}: more than {cap} entries in it and its folders" if root else \
+                        f"{shown(directory)}: more than {cap} entries"
+                    stop(f"cannot check {where}")
                 kept.append(entry)
     except OSError as error:
-        stop(f"cannot check {directory}: {error.strerror}")
+        stop(f"cannot check {shown(directory)}: {error.strerror}")
     return kept
 
 
-def walked(top):
-    """Yield (folder, folder entries, other entries) top-down as os.walk does, never into a link, capped by listed."""
+def walked(top, skip=()):
+    """Yield (folder, folder entries, other entries) top-down as os.walk does, never into a link, capped by listed.
+
+    skip names entries of top that are not counted against the cap.
+    """
     count, pending = [0], [top]
     while pending:
         folder = pending.pop()
         dirs, names = [], []
-        for entry in listed(folder, count):
+        for entry in listed(folder, count, top, skip if folder == top else ()):
             try:
                 is_dir = entry.is_dir()
             except OSError:
@@ -665,7 +716,7 @@ def mock_findings(folder, screen, mock):
     if through_link(folder, path) or not os.path.isfile(full):
         return [f"{DESIGN}: {screen} Mock '{mock}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
     inner = os.path.join(folder, DESIGN_DIR)
-    siblings = {entry.name for entry in listed(inner)
+    siblings = {entry.name for entry in listed(inner, [0], inner)
                 if MOCK_NAME.fullmatch(entry.name) and os.path.isfile(entry.path)}
     text = read_bytes(full).decode("utf-8", errors="replace")
     return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
@@ -765,13 +816,13 @@ def design_findings(folder, goals, items):
         for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
             rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
             if entry.is_symlink():
-                print(f"not read: {rel}: a symbolic link", file=sys.stderr)
-                found.append(f"{rel}: symbolic links are not allowed in the project folder")
+                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
+                found.append(f"{shown(rel)}: symbolic links are not allowed in the project folder")
             elif other and not entry.is_file(follow_symlinks=False):
-                print(f"not read: {rel}: not a regular file", file=sys.stderr)
-                found.append(f"{rel}: is not a regular file (a pipe, a socket or a device), so it was not read")
+                print(f"not read: {shown(rel)}: not a regular file", file=sys.stderr)
+                found.append(f"{shown(rel)}: is not a regular file (a pipe, a socket or a device), so it was not read")
             elif other and rel not in named:
-                found.append(f"{rel}: named by the Mock of no screen")
+                found.append(f"{shown(rel)}: named by the Mock of no screen")
     return found + flow_findings(text, goals, known) + item_screen_findings(items, known)
 
 
@@ -869,9 +920,6 @@ def agent_signal():
     return None
 
 
-UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
-
-
 GUARD_LABEL = re.compile(  # the whole line: a list marker, the label, a separator or none, one value word, nothing else
     r"^[ \t]*[-*+>#]*[ \t]*guard[\s_-]*scan(?:[\s_-]*required)?[ \t]*[:=]?[ \t]*"
     r"(?:[\[`]*(?:report|enforce|off|yes|no)[\]`]*|\[(?:report \| enforce \| off|yes \| no)\])[ \t]*$", re.IGNORECASE)
@@ -961,10 +1009,13 @@ def approve(path, who, words=None):
     record = {"approved_by": who.strip(), "approved_at": datetime.datetime.now().astimezone().isoformat(
         timespec="seconds"), "phase": phase.group(1).strip().strip('"') if phase else "single",
         "files": files}
-    target = os.path.join(folder, APPROVAL)
+    target, content = os.path.join(folder, APPROVAL), json.dumps(record, indent=2) + "\n"
+    if len(content.encode("utf-8")) > MAX_BYTES:  # verify-approval reads the record whole: never write one it refuses
+        stop(f"cannot approve {shown(folder)}: the approval record would be over {MAX_BYTES // 2 ** 20} MB "
+             f"({len(files)} files), more than verify-approval reads")
     if not os.path.exists(target):
         open(target, "a", encoding="utf-8").close()
-    write_atomic(target, json.dumps(record, indent=2) + "\n")
+    write_atomic(target, content)
     print(f"approved: {APPROVAL} written in {folder} ({len(record['files'])} file(s) hashed)")
     write_atomic(settings, text)
     print(f"settings: {len(lines)} line(s) written in {settings}, nothing committed")
