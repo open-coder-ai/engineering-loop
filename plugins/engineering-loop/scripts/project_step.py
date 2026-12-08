@@ -217,24 +217,27 @@ def git_dir_unexpected(git_dir):
                 return os.path.join(root, name)
         for name in names:
             rel = os.path.relpath(os.path.join(root, name), git_dir).replace(os.sep, "/")
-            if rel not in GIT_FILES and not GIT_PATHS.match(rel):
+            if rel not in GIT_FILES and not GIT_PATHS.fullmatch(rel):
                 return rel
     return None
 
 
-def drop_commit_graphs(git_dir):
-    """Delete the split commit-graph files git writes (objects/info/commit-graphs/): a derived cache git rebuilds, and
-    a folder the hardened git will not read. Only files of git's own names are removed, then the empty folder."""
+def hide_commit_graphs(git_dir):
+    """Move the split commit-graph folder git writes (objects/info/commit-graphs/) out of the way of the hardened git,
+    which will not read a folder there; return where it went, or None. Call it after git_dir_unexpected found no link
+    on the way and only names of git's own in the folder; nothing is deleted, restore_commit_graphs puts it back."""
     folder = os.path.join(git_dir, "objects", "info", "commit-graphs")
-    if os.path.islink(folder) or not os.path.isdir(folder):
-        return
-    names = os.listdir(folder)
-    if not all(GIT_PATHS.match("objects/info/commit-graphs/" + name) and not os.path.islink(os.path.join(folder, name))
-               and os.path.isfile(os.path.join(folder, name)) for name in names):
-        return
-    for name in names:
-        os.remove(os.path.join(folder, name))
-    os.rmdir(folder)
+    if not os.path.isdir(folder):
+        return None
+    held = os.path.join(git_dir, "loop-held-commit-graphs")
+    os.rename(folder, held)
+    return held
+
+
+def restore_commit_graphs(git_dir, held):
+    """Put a folder hide_commit_graphs moved back where git keeps it."""
+    if held is not None and os.path.isdir(held):
+        os.rename(held, os.path.join(git_dir, "objects", "info", "commit-graphs"))
 
 
 def cache_file(path):
@@ -303,12 +306,13 @@ def holds_nothing_to_lose(folder, production):
     was = real in loop_paths.TRUSTED_CHECKOUTS
     loop_paths.trust_checkout(folder)
     git_dir = os.path.join(folder, ".git")
+    held, nothing = None, False
     try:
         if not os.path.isdir(git_dir) or os.path.islink(git_dir):
             return False
-        drop_commit_graphs(git_dir)
         if git_dir_unexpected(git_dir) is not None:
             return False  # a file git itself does not make in .git (info/, hooks/, lfs/, worktrees/, a link, notes)
+        held = hide_commit_graphs(git_dir)
         code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
         if code != 0 or any(not line.startswith("!! ") or not regenerable(folder, line[3:])
                             for line in changed.splitlines()):
@@ -333,8 +337,11 @@ def holds_nothing_to_lose(folder, production):
         tips |= logged
         if len(tips) > SHAS or run.run_git(production, "fetch", "--quiet", "origin")[0] != 0:
             return False
-        return all(held_by_origin(production, tip) for tip in sorted(tips))
+        nothing = all(held_by_origin(production, tip) for tip in sorted(tips))
+        return nothing
     finally:
+        if not nothing:
+            restore_commit_graphs(git_dir, held)  # a folder that stays is left as it was
         if not was:
             loop_paths.TRUSTED_CHECKOUTS.discard(real)  # the clone that follows is made before it is registered again
 

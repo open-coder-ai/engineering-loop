@@ -469,6 +469,46 @@ class LeftWork(StepLayout2):
             write(os.path.join(folder, ".git"), "config.worktree", "[user]\n\tname = someone\n")
         self.removed(mutate)
 
+    def test_a_name_with_a_trailing_newline_is_not_a_git_file(self):
+        """Review round 7, 1: $ matched before a final newline, so these counted as git's own."""
+        import project_step
+        sha = "a" * 40
+        for rel in (f"objects/info/commit-graphs/graph-{sha}.graph\n", f"sharedindex.{sha}\n"):
+            with self.subTest(rel=rel):
+                git_dir = os.path.join(self.tmp, "gd-" + str(abs(hash(rel))))
+                write(git_dir, rel, "mine\n")
+                self.assertEqual(project_step.git_dir_unexpected(git_dir), rel)
+
+    def test_a_sharedindex_name_with_a_newline_holding_work_is_kept(self):
+        def mutate(folder):
+            write(os.path.join(folder, ".git"), "sharedindex." + "b" * 40 + "\n", "work\n")
+        self.check(mutate, lambda one, made: os.path.isfile(
+            os.path.join(one, ".git", "sharedindex." + "b" * 40 + "\n")))
+
+    def test_a_linked_objects_info_is_not_followed_and_nothing_in_its_target_is_deleted(self):
+        """Review round 7, 2: the graph files in the link's target were deleted before the link was refused."""
+        target = os.path.join(self.tmp, "elsewhere")
+        graph = os.path.join(target, "commit-graphs", "graph-" + "c" * 40 + ".graph")
+        write(target, os.path.join("commit-graphs", "graph-" + "c" * 40 + ".graph"), "theirs\n")
+
+        def mutate(folder):
+            info = os.path.join(folder, ".git", "objects", "info")
+            for name in os.listdir(info):
+                os.remove(os.path.join(info, name))
+            os.rmdir(info)
+            os.symlink(target, info)
+        self.check(mutate, lambda one, made: os.path.islink(os.path.join(one, ".git", "objects", "info")))
+        self.assertTrue(os.path.isfile(graph))
+
+    def test_a_kept_checkout_keeps_its_commit_graph_files(self):
+        """Review round 7, 3: files were deleted from a checkout that was then kept, not removed."""
+        def mutate(folder):
+            self.sh(folder, "commit-graph", "write", "--reachable", "--split")
+            write(folder, "mine.txt", "work\n")
+            return len(os.listdir(os.path.join(folder, ".git", "objects", "info", "commit-graphs")))
+        self.check(mutate, lambda one, made: made and os.path.isfile(os.path.join(one, "mine.txt")) and len(
+            os.listdir(os.path.join(one, ".git", "objects", "info", "commit-graphs"))) == made)
+
     def test_a_note_next_to_git_files_still_survives(self):
         def mutate(folder):
             self.sh(folder, "gc", "-q")
