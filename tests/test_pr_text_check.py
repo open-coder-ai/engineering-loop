@@ -177,6 +177,14 @@ class PrTextCheck(unittest.TestCase):
                 code, out, _ = self.check(f"Built it.\n/home/{name}/x\n")
                 self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
 
+    def test_a_spaced_name_whose_first_word_is_a_placeholder_is_a_person_and_is_reported(self):
+        for path in ("C:\\Users\\Dev Patel", "C:/Users/Dev Patel", "C:\\Users\\First Smith", "C:\\Users\\Agent Smith",
+                     "C:\\Users\\Guest Account", "C:\\Users\\Build Admin", "C:\\Users\\Nobody Special",
+                     "C:\\Users\\X Ae", "/home/dev patel", "/home/dev patel/x"):
+            with self.subTest(path=path):
+                code, out, _ = self.check(f"Built it.\n{path}\n")
+                self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
+
     def test_every_upper_case_method_makes_the_path_after_it_a_route_and_a_lower_case_one_does_not(self):
         for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"):
             with self.subTest(method=method):
