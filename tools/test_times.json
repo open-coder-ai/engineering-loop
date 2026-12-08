@@ -4438,6 +4438,12 @@
   "test_collect_run_summary.DuplicatesAndRepairs.test_two_agents_findings_on_one_line_are_one_row_with_both_sources": 0.3,
   "test_collect_run_summary.DuplicatesAndRepairs.test_a_repair_is_shown_in_the_summary_with_its_line_and_bytes": 0.3,
   "test_collect_run_summary.DuplicatesAndRepairs.test_a_summary_without_a_repair_says_none_recorded": 0.2,
-  "test_collect_run_summary.DuplicatesAndRepairs.test_a_repair_event_with_the_right_types_is_accepted": 0.1
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_repair_event_with_the_right_types_is_accepted": 0.1,
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_findings_file_outside_the_handoff_folder_is_never_read": 0.2,
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_findings_file_that_was_never_saved_does_not_stop_the_summary": 0.2,
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_control_character_in_an_agent_name_cannot_forge_a_summary_line": 0.1,
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_huge_line_number_in_a_finding_is_skipped_not_a_crash": 0.1,
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_findings_path_that_is_a_directory_does_not_stop_the_summary": 0.1,
+  "test_collect_run_summary.DuplicatesAndRepairs.test_a_symlink_in_the_handoff_folder_to_a_file_outside_is_never_read": 0.1
  }
 }

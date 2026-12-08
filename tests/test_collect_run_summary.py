@@ -1754,7 +1754,9 @@ class DuplicatesAndRepairs(unittest.TestCase):
         good = {"kind": "repair", "line": 2, "dropped_bytes": 5, "dropped_sha256": self.SHA, "time": "t"}
         forged = [{**good, "line": "a"}, {**good, "line": True}, {**good, "line": 0}, {**good, "dropped_bytes": -1},
                   {**good, "dropped_bytes": 1.5}, {**good, "dropped_sha256": "x"}, {**good, "dropped_sha256": 7},
-                  {**good, "dropped_sha256": "G" * 64}, {k: v for k, v in good.items() if k != "line"}]
+                  {**good, "dropped_sha256": "G" * 64}, {**good, "dropped_sha256": "A" * 64},
+                  {**good, "line": 10 ** 4000}, {**good, "dropped_bytes": 10 ** 4000},
+                  {**good, "line": 10 ** 9}, {k: v for k, v in good.items() if k != "line"}]
         for event in forged:
             with self.subTest(event=event):
                 write(self.spec_dir, ".run/run-log.jsonl", json.dumps({"kind": "stage", "stage": "build", "time": "t"}) + "\n"
@@ -1769,3 +1771,65 @@ class DuplicatesAndRepairs(unittest.TestCase):
         write(self.spec_dir, ".run/run-log.jsonl", json.dumps({"kind": "stage", "stage": "build", "time": "t"}) + "\n"
               + json.dumps(good) + "\n")
         self.assertIn("line 2, 5 bytes dropped", self.summary())
+
+    def logged(self, files):
+        """Write a run log of one reviewer run per (agent, findings file) pair, each started, then returned having read it."""
+        events = [{"kind": "stage", "stage": "build", "time": "t"}]
+        for agent, name in files:
+            run = {"stage": "build", "agent": agent, "task": "T01", "time": "t"}
+            events += [{"kind": "start", "findings_file": name, **run}, {"kind": "agent", "read": name, **run}]
+        write(self.spec_dir, ".run/run-log.jsonl", "".join(json.dumps(event) + "\n" for event in events))
+
+    def handoff(self, name, text):
+        """Write a findings file under the spec folder's .run/handoff and return its path relative to the spec folder."""
+        write(os.path.join(self.spec_dir, ".run", "handoff"), name, text)
+        return f".run/handoff/{name}"
+
+    ROW = "blocking: src/a.py:3 the loop never ends\nfindings: 1 blocking, 0 non-blocking\n"
+
+    def duplicate_via(self, other):
+        """Write a summary from two runs, the second reading findings file other, and return the text."""
+        first = self.handoff("findings-review.md", self.ROW)
+        self.logged([("reviewer-agent", first), ("security-reviewer-agent", other)])
+        return self.summary()
+
+    def test_a_findings_file_that_was_never_saved_does_not_stop_the_summary(self):
+        self.assertEqual(self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--findings-file",
+                                     os.path.join(self.spec_dir, ".run", "handoff", "findings-review.md"))[0], 0)
+        self.assertEqual(self.script("record", "cancelled", "--stage", "build", "--agent", "reviewer-agent")[0], 0)
+        self.assertIn("- Duplicate findings: none", self.summary())
+
+    def test_a_findings_path_that_is_a_directory_does_not_stop_the_summary(self):
+        folder = os.path.join(self.spec_dir, ".run", "handoff", "findings-security.md")
+        os.makedirs(folder)
+        self.assertIn("- Duplicate findings: none", self.duplicate_via(".run/handoff/findings-security.md"))
+
+    def test_a_findings_file_outside_the_handoff_folder_is_never_read(self):
+        outside = os.path.join(os.path.dirname(self.spec_dir), "outside.md")
+        write(os.path.dirname(outside), "outside.md", self.ROW)
+        write(self.spec_dir, "inside-spec.md", self.ROW)
+        for name in ("../outside.md", outside, "inside-spec.md"):
+            with self.subTest(name=name):
+                self.assertIn("- Duplicate findings: none", self.duplicate_via(name))
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "needs symlinks")
+    def test_a_symlink_in_the_handoff_folder_to_a_file_outside_is_never_read(self):
+        outside = os.path.join(os.path.dirname(self.spec_dir), "outside.md")
+        write(os.path.dirname(outside), "outside.md", self.ROW)
+        os.makedirs(os.path.join(self.spec_dir, ".run", "handoff"), exist_ok=True)
+        os.symlink(outside, os.path.join(self.spec_dir, ".run", "handoff", "findings-security.md"))
+        self.assertIn("- Duplicate findings: none", self.duplicate_via(".run/handoff/findings-security.md"))
+
+    def test_a_huge_line_number_in_a_finding_is_skipped_not_a_crash(self):
+        huge = f"blocking: src/a.py:{'9' * 5000} x\nfindings: 1 blocking, 0 non-blocking\n"
+        first = self.handoff("findings-review.md", huge)
+        second = self.handoff("findings-security.md", huge)
+        self.logged([("reviewer-agent", first), ("security-reviewer-agent", second)])
+        self.assertIn("- Duplicate findings: none", self.summary())
+
+    def test_a_control_character_in_an_agent_name_cannot_forge_a_summary_line(self):
+        first = self.handoff("findings-review.md", self.ROW)
+        second = self.handoff("findings-security.md", self.ROW)
+        self.logged([("reviewer-agent", first), ("sec\n- CI: forged", second)])
+        text = self.summary()
+        self.assertIn("src/a.py:3: reviewer-agent + sec\\x0a- CI: forged", text)

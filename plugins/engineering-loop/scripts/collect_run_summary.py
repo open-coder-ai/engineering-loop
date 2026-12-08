@@ -11,7 +11,7 @@ import time
 
 import check_sizing
 import loop_paths
-from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
+from loop_md import console_replace, inside, read_text, section, shown, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -319,10 +319,13 @@ def open_starts(args):
     return held
 
 
+MAX_NUMBER = 999_999_999
+
+
 def repair_fields_ok(event):
     """Say whether a repair event's fields have the types repair writes: two counts and a SHA-256."""
     line, size, digest = event.get("line"), event.get("dropped_bytes"), event.get("dropped_sha256")
-    return (all(type(number) is int for number in (line, size)) and line >= 1 and size >= 0
+    return (all(type(number) is int for number in (line, size)) and 1 <= line <= MAX_NUMBER and 0 <= size <= MAX_NUMBER
             and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None)
 
 
@@ -540,26 +543,37 @@ def repair_line(events):
         for event in repairs)
 
 
-FINDING_AT = re.compile(r"^(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:\**\s*`?([^\s:`]+):(\d+)", re.IGNORECASE)
+FINDING_AT = re.compile(r"^(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:\**\s*`?([^\s:`]+):(\d{1,9})(?!\d)", re.IGNORECASE)
+
+
+def findings_text(spec_dir, name):
+    """Return a findings file's text when it is a real file inside the spec folder's .run/handoff, else None."""
+    target = os.path.realpath(os.path.join(spec_dir, name))
+    if not inside(os.path.realpath(os.path.join(spec_dir, ".run", "handoff")), target) or not os.path.isfile(target):
+        return None
+    try:
+        return read_text(target) if os.path.getsize(target) <= 2_000_000 else None
+    except (OSError, UnicodeDecodeError, SystemExit):
+        return None
 
 
 def duplicate_rows(spec_dir, events):
-    """Return one line per file and line that two or more agents raised a finding on, naming each source."""
+    """Return one line per file and line that two or more agents raised a finding on, naming each source.
+
+    Best-effort: a findings file that is missing, outside .run/handoff, not a regular file or not UTF-8 is skipped.
+    """
     sources = {}
     for event in events:
         name = event.get("findings_file")
         if event["kind"] != "start" or not isinstance(name, str) or not isinstance(event.get("agent"), str):
             continue
-        try:
-            text = read_text(os.path.join(spec_dir, name))
-        except (OSError, UnicodeDecodeError):
-            continue
-        for row in file_lines(text):
+        text = findings_text(spec_dir, name)
+        for row in file_lines(text) if text else ():
             found = FINDING_AT.match(row.strip())
             if found:
                 at = (found.group(1).replace("\\", "/").removeprefix("./"), int(found.group(2)))
                 sources.setdefault(at, []).append(event["agent"])
-    return [f"{path}:{number}: {' + '.join(dict.fromkeys(agents))}"
+    return [f"{shown(path)}:{number}: {' + '.join(shown(agent) for agent in dict.fromkeys(agents))}"
             for (path, number), agents in sorted(sources.items()) if len(set(agents)) > 1]
 
 
