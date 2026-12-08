@@ -1,6 +1,7 @@
 """Tests for the loop's own secret shapes (secret_patterns_extra.json) and the base64 decoding of the secret check."""
 import base64
 import hashlib
+import os
 import re
 import sys
 import time
@@ -38,18 +39,22 @@ def shapes():
                          f"mongosh -u admin -p {v('l', 12)} db", f"mongodump --host h -p '{v('m')}'",
                          f"rabbitmqadmin -u guest -p {v('n', 10)} list queues", f"sqlcmd -S srv -U sa -P {v('o')}",
                          f"zip -P {v('p', 10)} out.zip a.txt", f"unzip -P {v('q', 10)} out.zip",
-                         f"mosquitto_pub -h h -u u -P {v('r', 10)} -t t -m m"],
+                         f"mosquitto_pub -h h -u u -P {v('r', 10)} -t t -m m", f'CMD ["tool", "--{pw}", "{v("N1")}"]',
+                         f"args: [--{pw}, {v('N2', 12)}]", f"--db-{pw} {v('N3', 10)}", f"--admin-{pw} {v('N4', 10)}",
+                         f"mongosh -p{v('N5', 10)} db", f"zip -P{v('N6', 10)} a.zip f",
+                         f'cli --{pw} "blue {v("N7", 6)} words"'],
         "quote inside": [f'{pw} = "ab{q}{v("s", 11)}"', f'"{pw}": "it{q}s-{v("t", 10)}!"',
                          f"{pw}: '{v('u', 6)}\"{v('w', 6)}'", f'DB_{pw.upper()}="{v("x", 6)}{e}{v("y", 6)}"',
                          f"db_passwd = '{v('z', 4)}\"{v('A', 9)}'", f'{pw}="{q}{v("B", 13)}"'],
         "escaped json": [f'body = "{{{e}{pw}{e}: {e}{v("C", 16)}{e}}}"',
                          f'"{{{e}user{e}:{e}a{e},{e}{pw}{e}:{e}{v("D")}{e}}}"',
                          f'{e}db_{pw}{e}: {e}{v("E", 12)}{e}', f'{e}passwd{e}:{e}{v("F", 20)}{e}',
-                         f'log("{{{e}{pw}{e}: {e}{v("G", 8)}\\n{v("H", 8)}{e}}}")'],
+                         f'log("{{{e}{pw}{e}: {e}{v("G", 8)}\\n{v("H", 8)}{e}}}")',
+                         '"{\\\\' + e + pw + '\\\\' + e + ': \\\\' + e + v("G1", 14) + '\\\\' + e + '}"'],
         "base64": [f"  value: {b64(pw + ' = ' + repr(v('I', 16)))}",
                    f"data = '{b64('AK' + 'IA' + v('J', 16).upper())}'",
-                   f"blob={b64('token: gh' + 'p_' + v('K', 36))}", f"x = {b64(f'--{pw} {v(chr(76), 12)}', True)}",
-                   f"cfg: {b64('-----BEGIN RSA PRIVATE ' + 'KEY-----')}", f"{b64('line one' + chr(10) + sk + v('M'))}"],
+                   f"blob={b64('token: gh' + 'p_' + v('K', 36))}", f"x = {b64(f'api_key = {v(chr(76), 20)!r}', True)}",
+                   f"cfg: {b64('-----BEGIN RSA PRIVATE ' + 'KEY-----')}", f"{b64('line one' + chr(10) + 'sk' + '_live_' + v('M'))}"],
     }
 
 
@@ -68,7 +73,10 @@ def ordinary():
               "mkdir -p /tmp/x", "zip -r out.zip dir", 'unzip -P "$ZIPPW" f.zip', "sqlcmd -P $SA_PASSWORD -Q x",
               "rabbitmqadmin -p <password> list", "mosquitto_sub -P ${MQ_PW} -t t", "bcp t out f -P ***",
               'cmds = ["mongosh -p $PW db", "mongosh -u u -p", "docker run -p 8080:80 img"]',
-              "args = ['zip -r a.zip d', 'ssh -P 2222 host']"]
+              "args = ['zip -r a.zip d', 'ssh -P 2222 host']", f'CMD ["tool", "--{pw}", "$PW"]',
+              f'args: [--{pw}, "${{PW}}"]', f'["--{pw}-file", "/run/x"]', f"--db-{pw}-file x", f"--no-{pw} prompt",
+              f"--admin-{pw} ADMIN_PW", "mongosh -p$PW db", "zip -P$ZIP_PW a.zip f", f'--{pw} "<your {pw} here>"',
+              f'--{pw} "${{PW}} 1"']
     stripe = [f"{sk}...", f"{sk}" + "x" * 24, f"{sk}YOUR_KEY", f"{sk}<key>", f"{sk}" + "0" * 24,
               f"{sk}abcdefghijklmnopqrstuvwx", f"{sk}${{STRIPE}}", f"{sk}123456789012345678901234",
               f"{sk}your_secret_key_here", f"{sk}" + "X" * 30, f"{sk}{{{{ key }}}}", f"{sk}abcdef1234567890ABCDEF"]
@@ -90,6 +98,13 @@ def ordinary():
     return lines
 
 
+def reviewed():
+    """Return the reviewer's ordinary lines from round 1 (tests/fixtures/secret_shapes_ordinary.txt): none is reported."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "secret_shapes_ordinary.txt")
+    with open(path, encoding="utf-8") as handle:
+        return handle.read().splitlines()
+
+
 def reported(line, path="src/app.py"):
     """Say whether the secret check reports a line of an added file."""
     return bool(hits(CHECK, added(path, line + "\n")))
@@ -109,9 +124,10 @@ class Shapes(unittest.TestCase):
             for line in lines:
                 self.assertTrue(reported(line), (shape, line[:12]))
                 self.assertFalse(copied_only(line), (shape, line[:12]))
-        lines = ordinary()
+        lines, theirs = ordinary(), reviewed()
         self.assertGreaterEqual(len(lines), 200)
-        self.assertEqual([line for line in lines if reported(line)], [])
+        self.assertEqual(len(theirs), 110)
+        self.assertEqual([line for line in lines + theirs if reported(line)], [])
 
     def test_each_new_alternative_passes_the_prefilter_and_the_extra_file_keeps_the_copied_rule(self):
         rules, extra = guard_scan.data("secret_patterns.json"), guard_scan.data("secret_patterns_extra.json")
@@ -131,8 +147,27 @@ class Shapes(unittest.TestCase):
         self.assertFalse(reported(" ".join(["A" * 16] * 64 + [hidden])))
         self.assertTrue(reported(" ".join(["A" * 16] * 63 + [hidden])))
         self.assertFalse(reported("A" * 4096 + hidden))
-        self.assertEqual(secrets.decoded_runs("x " + b64("plain text here, nothing more"), extra),
+        self.assertEqual(secrets.decoded_runs("x " + b64("plain text here, nothing more"), extra, [100]),
                          ["plain text here, nothing more"])
+
+    def test_a_file_decodes_at_most_its_budget_and_a_decoding_is_read_with_the_copied_pattern_only(self):
+        extra = guard_scan.data("secret_patterns_extra.json")
+        self.assertEqual(extra["base64_file_budget"], 2 ** 20)
+        hidden, filler = b64("pass" + "word = " + repr(value("P", 16))), b64("ordinary text " * 220)[:4092]
+        for count, found in ((255, True), (256, False)):
+            text = "\n".join([filler + f"{n:04d}" for n in range(count)] + [hidden]) + "\n"
+            self.assertEqual(bool(secrets.secret_lines(guard_scan.ChangedFile("a.txt", None, text))), found, count)
+        self.assertTrue(reported("sk" + "_test_" + value("Q")))
+        self.assertFalse(reported(b64("key = " + "sk" + "_test_" + value("Q"))))
+
+    def test_the_word_test_folds_every_letter_that_the_pattern_reads_as_one_of_its_words(self):
+        for line in (f"cli --pa\u017fsword {value('R', 10)}", f"\u017fqlcmd -P {value('S', 10)}",
+                     f"Z\u0130P -P {value('T', 10)} a.zip f", f"--PA\u017f\u017fWORD {value('U', 10)}"):
+            self.assertTrue(reported(line), line[:8])
+        letters = set("".join(guard_scan.data("secret_patterns_extra.json")["needs"])) - set("_")
+        missed = [hex(point) for point in range(0x80, 0x10000) for letter in letters
+                  if re.fullmatch("(?i)" + letter, chr(point)) and secrets.folded(chr(point)) != letter]
+        self.assertEqual(missed, [])
 
 
 class Speed(unittest.TestCase):
