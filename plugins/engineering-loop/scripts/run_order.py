@@ -8,7 +8,8 @@ first commit of the specs repo that holds the task in tests-lock.json), the comm
 line of verify.md: it holds every task commit and is in the history of REV) and the pull request (the number in the
 Result line of run-summary.md, which must come after the first commit of verify.md). The spec folder is the one that
 holds the log's .run, or --spec-folder. The log's time is to the minute: a record is ordered against an event by
-whole minutes, and the same minute is UNREADABLE. Without --repo those four steps are UNREADABLE as before.
+whole minutes, and the same minute is taken as in order (best-effort); author and committer time that disagree are
+UNREADABLE. Without --repo those four steps are UNREADABLE as before.
 See run_order_git.py.
 
 Output, one line each, every value taken from the log escaped (one event, one line):

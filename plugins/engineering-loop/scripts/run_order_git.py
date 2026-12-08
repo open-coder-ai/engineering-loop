@@ -4,20 +4,23 @@ Used by run_order.py when it is given the production repo. The tests commit is t
 repo's history; the tests lock is the first commit of the specs repo that holds the task in tests-lock.json; the
 commit verify ran on is the 'Commit verified:' line of verify.md; the pull request is the number in the Result line of
 run-summary.md. The log's own events carry a time to the minute only, so a record is ordered against an event by whole
-minutes: a git time (the author time, which a rebase or an amend keeps) before the minute is in order, one after
-it is out of order, and one inside it is taken as in order, because the log keeps no seconds and the build skill commits
-the tests and starts the next agent within one minute (best-effort: a commit made later in that same minute reads as in
-order). Nothing here runs a model, writes a file or changes the repo. Every git call is a read with a time limit, run
-through loop_md's READ and read_env (no lazy fetch, no fsmonitor) with --no-show-signature on each log, so a repo's own
-gpg.program is never run, and --end-of-options before a revision. A history longer than MAX_COMMITS, a blob over
-MAX_BLOB, or blobs over MAX_TOTAL in all, are UNREADABLE, never cut short. A commit that a rebase or an amend left
-out of the history is UNREADABLE (history rewritten), never BROKEN.
+minutes. Each git time (author and committer) is judged alone: before the minute is in order, after it is out of
+order, inside it is taken as in order (the log keeps no seconds and the build skill commits the tests and starts the
+next agent within one minute; best-effort: a commit made later in that same minute reads as in order). When the two
+times give different orders (an amend or a rebase moved one) or a time is not a plausible date, the step is UNREADABLE,
+never FOLLOWED. Nothing here runs a model, writes a file or changes the repo. Every git call is a read with a time
+limit and an output cap, run through loop_md's READ and read_env (no lazy fetch, no fsmonitor), with
+--no-show-signature on each log, so a repo's own gpg.program is never run, and --end-of-options before a revision. A
+history longer than MAX_COMMITS, a blob over MAX_BLOB, blobs over MAX_TOTAL in all, or a listing over MAX_LOG are
+UNREADABLE, never cut short. A commit that a rebase or an amend left out of the history is UNREADABLE (history
+rewritten), never BROKEN.
 """
 import datetime
 import json
 import os
 import re
 import subprocess
+import threading
 
 import verify_record
 from loop_md import READ, read_env, read_text
@@ -27,27 +30,69 @@ MAX_COMMITS = 2000  # commits of one subject or one file read; a longer history 
 MAX_TASK_COMMITS = 500
 MAX_BLOB = 1024 * 1024  # bytes of one version of a spec folder file; a larger one is UNREADABLE
 MAX_TOTAL = 64 * 1024 * 1024  # bytes of all the versions of one file read together
+MAX_OUT = MAX_TOTAL + MAX_BLOB  # bytes any one git command may print to this process
+MAX_LOG = 4 * 1024 * 1024  # bytes of the subject listing of the tests commits
+SUBJECT_CHARS = 200  # characters of a commit subject read: '[nnn] Tnn tests:' is at the start
+LATEST = 4102444800  # a git time after the year 2100 (or before 1970) is not a time to order by
 GIT_SECONDS = 30
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
 PULL_REQUEST = re.compile(r"^- Result:(.*?)(?: · Started|$)", re.MULTILINE)
 PR_NUMBER = re.compile(r"#(\d+)\b")
 
 
-def ask_bytes(repo, *args, data=None):
-    """Return (exit code, stdout bytes) of one read-only git command in a folder, or (None, why) when it cannot run."""
+def ask_bytes(repo, *args, data=None, limit=MAX_OUT):
+    """Return (exit code, stdout bytes) of one read-only git command, or (None, why) when it cannot run, takes over
+    GIT_SECONDS or prints over limit bytes (it is stopped there: no more than limit + 1 bytes are ever held)."""
     try:
-        done = subprocess.run([*READ, "-C", repo, *args], capture_output=True, input=data, check=False,
-                              timeout=GIT_SECONDS, env=read_env(repo))
-    except subprocess.TimeoutExpired:
-        return None, f"git took over {GIT_SECONDS} s".encode()
-    except OSError as error:
+        process = subprocess.Popen([*READ, "-C", repo, *args], stdin=subprocess.DEVNULL if data is None
+                                   else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   env=read_env(repo))
+    except (OSError, subprocess.SubprocessError) as error:
         return None, f"git cannot run: {type(error).__name__}".encode()
-    return done.returncode, done.stdout
+    late = threading.Event()
+
+    def expire():
+        """Stop git when it has taken too long."""
+        late.set()
+        process.kill()
+
+    def feed():
+        """Write the input on its own thread, so a full output pipe never blocks it."""
+        try:
+            process.stdin.write(data)
+            process.stdin.close()
+        except OSError:
+            pass
+
+    timer = threading.Timer(GIT_SECONDS, expire)
+    timer.start()
+    if data is not None:
+        threading.Thread(target=feed, daemon=True).start()
+    try:
+        chunks, held = [], 0
+        while held <= limit:  # in chunks: a read of limit + 1 bytes would reserve them all at once
+            chunk = process.stdout.read(min(65536, limit + 1 - held))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            held += len(chunk)
+        out = b"".join(chunks)
+        if len(out) > limit:
+            process.kill()
+    finally:
+        timer.cancel()
+        process.stdout.close()
+        process.wait()
+    if late.is_set():
+        return None, f"git took over {GIT_SECONDS} s".encode()
+    if len(out) > limit:
+        return None, f"git printed more than {limit} bytes".encode()
+    return process.returncode, out
 
 
-def ask(repo, *args, data=None):
+def ask(repo, *args, data=None, limit=MAX_OUT):
     """Return (exit code, stdout text) of one read-only git command, as ask_bytes."""
-    code, out = ask_bytes(repo, *args, data=data)
+    code, out = ask_bytes(repo, *args, data=data, limit=limit)
     return code, out.decode("utf-8", errors="replace")
 
 
@@ -61,8 +106,20 @@ def minute_of(event):
 
 
 def when(seconds):
-    """Return a time in seconds as 'YYYY-MM-DD HH:MM UTC'."""
-    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    """Return a time in seconds as 'YYYY-MM-DD HH:MM UTC', or 'an unreadable time'."""
+    try:
+        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (ValueError, OverflowError, OSError, TypeError):
+        return "an unreadable time"
+
+
+def git_time(text):
+    """Return a git time printed by %at or %ct as whole seconds, or None when it is not a plausible time."""
+    try:
+        seconds = int(text)
+    except ValueError:
+        return None
+    return seconds if 0 <= seconds <= LATEST and text.isascii() else None
 
 
 def first_implementation(events):
@@ -115,16 +172,26 @@ class Records:
         times = [minute_of(event) for _, event in events]
         return min((moment for moment in times if moment is not None), default=None)
 
-    def order(self, moment, start, what):
-        """Return (outcome, proof) for a record made at a time against an implementation start (line, event)."""
+    def order(self, moments, start, what):
+        """Return (outcome, proof) for a record made at (author time, committer time) against a start (line, event).
+
+        Each time is judged alone; when the two give different verdicts (an amend keeps the author time and moves the
+        committer time, a rebase does the same) the order is UNREADABLE, never FOLLOWED.
+        """
         began = minute_of(start[1])
         if began is None:
             return "UNREADABLE", f"{self.shown(*start)} has no readable time"
-        text = f"{what} at {when(moment)}; {self.shown(*start)} recorded in the minute from {when(began)}"
-        if moment < began:
-            return "FOLLOWED", text
-        if moment >= began + 60:
+        if None in moments:
+            return "UNREADABLE", f"{what} has a git time that is not a plausible date"
+        verdicts = ["FOLLOWED" if moment < began + 60 else "BROKEN" for moment in moments]
+        text = (f"{what} at {when(moments[0])}; {self.shown(*start)} recorded in the minute from {when(began)}")
+        if verdicts[0] != verdicts[1]:
+            return "UNREADABLE", (f"the author time ({when(moments[0])}) and the committer time ({when(moments[1])}) "
+                                  f"give different orders, so an amend or a rebase may have moved it: {text}")
+        if verdicts[0] == "BROKEN":
             return "BROKEN", f"out of order: {text}"
+        if max(moments) < began:
+            return "FOLLOWED", text
         return "FOLLOWED", f"in the start's minute, taken as before it (the log keeps no seconds): {text}"
 
     def tests_commit(self, task, start, began):
@@ -134,18 +201,22 @@ class Records:
         run's, so it neither satisfies the step nor hides a later commit.
         """
         number = re.match(r"(\d+)-", os.path.basename(os.path.abspath(self.spec_dir))) if self.spec_dir else None
-        code, out = ask(self.repo, "log", "--no-show-signature", "-z", "--format=%H%x1f%at%x1f%s", "--fixed-strings",
-                        "--grep= tests:", f"-n{MAX_COMMITS + 1}", "--end-of-options", self.rev, "--")
+        shown = f"%<({SUBJECT_CHARS},trunc)%s"
+        code, out = ask(self.repo, "log", "--no-show-signature", "-z", f"--format=%H%x1f%at%x1f%ct%x1f{shown}",
+                        "--fixed-strings", "--grep= tests:", f"-n{MAX_COMMITS + 1}", "--end-of-options", self.rev,
+                        "--", limit=MAX_LOG)
         if code != 0:
             return "UNREADABLE", f"git cannot read the history of {self.plain(self.rev)}: {self.plain(out[:60])}"
         found, lines = [], [line for line in out.split("\0") if line]
         for line in lines[:MAX_COMMITS]:
-            parts = line.split("\x1f", 2)
-            match = re.match(r"\[(\d+)\] " + re.escape(task) + r" tests:", parts[2]) if len(parts) == 3 else None
-            if match and parts[1].isdigit() and (number is None or match.group(1) == number.group(1)):
-                found.append((int(parts[1]), parts[0], match.group(1)))
+            parts = line.split("\x1f", 3)
+            match = re.match(r"\[(\d+)\] " + re.escape(task) + r" tests:", parts[3]) if len(parts) == 4 else None
+            if match and (number is None or match.group(1) == number.group(1)):
+                found.append((git_time(parts[1]), git_time(parts[2]), parts[0], match.group(1)))
         if len(lines) > MAX_COMMITS:
             return "UNREADABLE", f"more than {MAX_COMMITS} commits mention 'tests:'; the history is too long to read"
+        if any(None in item[:2] for item in found):
+            return "UNREADABLE", "a commit of this task's tests has a git time that is not a plausible date"
         earlier = [item for item in found if began is not None and item[0] < began]
         found = [item for item in found if item not in earlier]
         if not found and earlier:
@@ -157,10 +228,10 @@ class Records:
                 return "UNREADABLE", "the repo is a shallow clone; the tests commit may be in the part not here"
             return "BROKEN", (f"missing: no commit '[nnn] {self.plain(task)} tests:' in the history of "
                               f"{self.plain(self.rev)}")
-        if number is None and len({item[2] for item in found}) > 1:
+        if number is None and len({item[3] for item in found}) > 1:
             return "UNREADABLE", "commits of several specs name this task and the spec folder has no number"
-        moment, sha, _ = min(found)
-        return self.order(moment, start, f"tests commit {sha[:12]}")
+        first, committed, sha, _ = min(found)
+        return self.order((first, committed), start, f"tests commit {sha[:12]}")
 
     def spec_repo(self):
         """Return (root of the repo holding the spec folder, the folder's path in it), or (None, why)."""
@@ -182,7 +253,8 @@ class Records:
             self.cache[key] = (None, rel)
             return self.cache[key]
         path = name if rel == "." else f"{rel}/{name}"
-        code, out = ask(root, "log", "--no-show-signature", "--reverse", "--format=%H%x1f%at", f"-n{MAX_COMMITS + 1}",
+        code, out = ask(root, "log", "--no-show-signature", "--reverse", "--format=%H%x1f%at%x1f%ct",
+                        f"-n{MAX_COMMITS + 1}",
                         "--end-of-options", "HEAD", "--", path)
         lines = [line for line in out.splitlines() if line] if code == 0 else []
         if code != 0 or len(lines) > MAX_COMMITS:
@@ -191,8 +263,8 @@ class Records:
             return self.cache[key]
         names = [f"{line.split(chr(31))[0]}:{path}" for line in lines]
         texts = self.blob_texts(root, names)
-        self.cache[key] = ([(line.split("\x1f")[0], int(line.split("\x1f")[1]), text)
-                            for line, text in zip(lines, texts)], "")
+        rows = [line.split("\x1f") for line in lines]
+        self.cache[key] = ([(row[0], (git_time(row[1]), git_time(row[2])), text) for row, text in zip(rows, texts)], "")
         return self.cache[key]
 
     @staticmethod
@@ -230,15 +302,15 @@ class Records:
         return texts
 
     def first_holding(self, name, holds):
-        """Return ((commit, seconds), '') of the first commit whose file satisfies holds(text), else (None, why)."""
+        """Return ((commit, (author, committer time)), '') of the first commit whose file holds(text), or why not."""
         commits, why = self.history(name)
         if commits is None:
             return None, why
-        for commit, seconds, text in commits:
+        for commit, moments, text in commits:
             if text is None:
                 return None, f"a version of {name} is over {MAX_BLOB // 1024} KiB, or the versions are too many bytes"
             if text and holds(text):
-                return (commit, seconds), ""
+                return (commit, moments), ""
         return None, ""
 
     def working(self, name):

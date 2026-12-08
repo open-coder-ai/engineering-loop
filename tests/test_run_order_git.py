@@ -389,15 +389,54 @@ class GitSteps(Scene):
         self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "FOLLOWED")
         self.assertEqual(self.outcome(rows, STEPS[1], "T01"), "FOLLOWED")
 
-    def test_the_author_time_is_used_so_a_rebased_tests_commit_stays_in_order(self):
+    def dated(self, repo, author, committed, message):
+        """Commit everything in a repo with an author and a committer time (minutes after BASE) and return the hash."""
+        with mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": f"@{BASE + author * 60} +0000",
+                                          "GIT_COMMITTER_DATE": f"@{BASE + committed * 60} +0000"}):
+            self.git("add", "-A", repo=repo)
+            self.git("commit", "-q", "-m", message, repo=repo)
+        return self.git("rev-parse", "HEAD", repo=repo)
+
+    def test_an_author_and_a_committer_time_that_disagree_are_unreadable_never_followed_or_broken(self):
         self.build(tests_at=None)
-        write(self.repo, "t.txt", "x")
-        author = f"@{BASE + 250 * 60} +0000"  # made in order, then committed again (a rebase) after the run
-        committed = f"@{BASE + (EVENTS + 90) * 60} +0000"
-        with mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": author, "GIT_COMMITTER_DATE": committed}):
-            self.git("add", "-A")
-            self.git("commit", "-q", "-m", "[001] T01 tests: rebased")
+        write(self.repo, "t.txt", "x")  # made in order, committed again (a rebase) after the code run
+        self.dated(self.repo, 250, EVENTS + 90, "[001] T01 tests: rebased")
+        rows = self.grade()[1]
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE")
+        self.assertIn("author time", rows[(STEPS[0], "T01")][1])
+
+    def test_a_placeholder_tests_commit_amended_after_the_code_is_unreadable_not_followed(self):
+        self.build(tests_at=None)
+        write(self.repo, "t.txt", "placeholder")
+        self.dated(self.repo, 250, 250, "[001] T01 tests: placeholder")
         self.assertEqual(self.outcome(self.grade()[1], STEPS[0], "T01"), "FOLLOWED")
+        write(self.repo, "t.txt", "the real tests, after the code")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"@{BASE + (EVENTS + 40) * 60} +0000"}):
+            self.git("add", "-A")
+            self.git("commit", "-q", "--amend", "--no-edit", "--date", f"@{BASE + 250 * 60} +0000")
+        rows = self.grade()[1]
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE", rows[(STEPS[0], "T01")])
+
+    def test_a_lock_committed_with_disagreeing_times_is_unreadable_too(self):
+        self.build(lock_at=None)
+        write(self.folder, "tests-lock.json", json.dumps({"tasks": {"T01": {"files": {}}, "T02": {"files": {}}},
+                                                          "changes": []}))
+        self.dated(self.specs, 252, EVENTS + 90, "a lock amended late")
+        self.assertEqual(self.outcome(self.grade()[1], STEPS[1], "T01"), "UNREADABLE")
+
+    def test_a_date_out_of_range_is_unreadable_not_a_traceback(self):
+        self.build(tests_at=None, lock_at=None)
+        write(self.repo, "t.txt", "x")
+        body = self.git("write-tree")
+        text = (f"tree {body}\nparent {self.git('rev-parse', 'HEAD')}\nauthor T <t@example.com> 99999999999999 +0000\n"
+                f"committer T <t@example.com> 99999999999999 +0000\n\n[001] T01 tests: far future\n")
+        sha = self.git("hash-object", "-t", "commit", "-w", "--literally", "--stdin", input_text=text)
+        self.git("update-ref", "refs/heads/main", sha)
+        _, out, err = run_script("run_order.py", self.folder, "--repo", self.repo)
+        self.assertNotIn("Traceback", err)
+        rows = {(name, task or None): (outcome, proof) for name, task, outcome, proof in ROW.findall(out)}
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE", out)
+        self.assertIn("not a plausible date", rows[(STEPS[0], "T01")][1])
 
     def test_an_amended_task_commit_is_history_rewritten_never_broken(self):
         self.build()
@@ -431,6 +470,69 @@ class GitSteps(Scene):
         rows = self.grade("--rev=--all")[1]  # as an option, --all would read every ref and succeed
         self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE")
         self.assertEqual(self.outcome(rows, STEPS[2]), "UNREADABLE")
+
+    def test_a_long_subject_is_cut_and_the_listing_has_a_cap_so_memory_stays_bounded(self):
+        import tracemalloc
+        self.build(tests_at=None)
+        for number in range(25):
+            write(self.repo, f"big{number}.txt", "x")
+            message = write(os.path.dirname(self.repo), f"msg-{number}-{os.path.basename(self.repo)}",
+                            f"[001] T01 tests: {'x' * 200_000}\n")
+            self.git("add", "-A")
+            self.at(self.repo, 251, "commit", "-q", "-F", message)
+        tracemalloc.start()
+        try:
+            rows = self.grade_in_process()
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "FOLLOWED")
+        self.assertLess(peak, 3 * 1024 * 1024, f"peak {peak} bytes while reading 5 MB of subjects")
+        with mock.patch.object(run_order_git, "MAX_LOG", 300):
+            rows = self.grade_in_process()
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE")
+        self.assertIn("more%20than%20300%20bytes", rows[(STEPS[0], "T01")][1])  # esc() percent-encodes it
+
+    def grade_in_process(self):
+        """Grade the spec folder in this process and return {(step, task): (outcome, proof)}."""
+        import contextlib
+        import io
+
+        from run_order import main
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main([self.folder, "--repo", self.repo])
+        return {(name, task or None): (outcome, proof) for name, task, outcome, proof in ROW.findall(out.getvalue())}
+
+    def test_the_total_cap_over_all_versions_of_a_file_makes_the_step_unreadable(self):
+        self.build(lock_at=None)
+        for number in range(4):  # versions that hold neither task, about 100 bytes each
+            write(self.folder, "tests-lock.json", json.dumps({"tasks": {f"X{number}": {"files": {}}}, "changes": []}))
+            self.commit_at(self.specs, 240 + number, f"filler {number}")
+        self.lock(252)
+        self.assertEqual(self.outcome(self.grade_in_process(), STEPS[1], "T01"), "FOLLOWED")
+        with mock.patch.object(run_order_git, "MAX_TOTAL", 150):
+            rows = self.grade_in_process()
+        self.assertEqual(self.outcome(rows, STEPS[1], "T01"), "UNREADABLE")
+
+    def test_every_log_revision_parse_and_merge_base_puts_the_revisions_after_end_of_options(self):
+        self.build()
+        calls, real = [], run_order_git.ask
+
+        def recording(repo, *args, **kwargs):
+            """Record the arguments of each git command graded."""
+            calls.append(args)
+            return real(repo, *args, **kwargs)
+
+        with mock.patch.object(run_order_git, "ask", recording):
+            self.grade_in_process()
+        for name in ("log", "merge-base", "rev-parse"):
+            kinds = [args for args in calls if args[0] == name and "--show-toplevel" not in args
+                     and "--is-shallow-repository" not in args]
+            self.assertTrue(kinds, name)
+            for args in kinds:
+                self.assertIn("--end-of-options", args, args)
+        self.assertTrue(any(args[0] == "merge-base" for args in calls))
 
     def test_the_cost_of_grading_grows_with_the_history_not_with_the_square_of_it(self):
         self.build()
