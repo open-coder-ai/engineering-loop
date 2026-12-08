@@ -57,14 +57,23 @@ def lose_tree(root, work):
     delete_object(work, run(work, "rev-parse", "HEAD~1^{tree}"))
 
 
+def lose_lock_blob(root, work):
+    """Commit a/tests-lock.json on top of HEAD, then remove its blob: HEAD and its trees stay readable."""
+    with open(os.path.join(work, "a", "tests-lock.json"), "w", encoding="utf-8") as handle:
+        handle.write('{"tasks": {}}\n')
+    run(work, "add", "a/tests-lock.json")
+    run(work, "commit", "-q", "-m", "lock")
+    delete_object(work, run(work, "rev-parse", "HEAD:a/tests-lock.json"))
+
+
 def add_reflog(root, work):
-    """Give a branch a reflog whose only entry creates it at the missing commit."""
+    """Give a project branch (the name branch_moves lists) a reflog whose only entry creates it at the missing commit."""
     missing = run(work, "rev-parse", "HEAD~1")
     for place in ("refs", "logs/refs"):
-        os.makedirs(os.path.join(work, ".git", place, "heads"), exist_ok=True)
-    with open(os.path.join(work, ".git", "refs", "heads", "gone"), "w", encoding="utf-8") as handle:
+        os.makedirs(os.path.join(work, ".git", place, "heads", "project"), exist_ok=True)
+    with open(os.path.join(work, ".git", "refs", "heads", "project", "x"), "w", encoding="utf-8") as handle:
         handle.write(missing + "\n")
-    with open(os.path.join(work, ".git", "logs", "refs", "heads", "gone"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(work, ".git", "logs", "refs", "heads", "project", "x"), "w", encoding="utf-8") as handle:
         handle.write(f"{'0' * 40} {missing} A <a@b.c> 1 +0000\tbranch: Created\n")
 
 
@@ -150,7 +159,9 @@ SITES = [
     ("check_tests_locked.History.run", check_tests_locked, {"run"}, lose_tree, drive_history, True),
     ("check_tests_locked.history_of", check_tests_locked, {"history_of"}, keep_missing_commit, drive_history_of,
      False),
-    ("check_tests_locked.read_committed_lock", check_tests_locked, {"read_committed_lock"}, lose_head,
+    ("check_tests_locked.read_committed_lock ls-tree", check_tests_locked, {"read_committed_lock:ls-tree"}, lose_head,
+     drive_read_committed_lock, True),
+    ("check_tests_locked.read_committed_lock show", check_tests_locked, {"read_committed_lock:show"}, lose_lock_blob,
      drive_read_committed_lock, True),
     ("check_tests_locked.reached", check_tests_locked, {"reached"}, keep_missing_commit,
      lambda r, w, m: check_tests_locked.reached(w, m, {"a/f0.txt": "0" * 64}), True),
@@ -160,7 +171,7 @@ SITES = [
     ("dry_run.is_ancestor", dry_run, {"is_ancestor"}, keep_missing_commit,
      lambda r, w, m: dry_run.is_ancestor(w, m, "HEAD"), True),
     ("dry_run_agent.reflog", dry_run_agent, {"reflog"}, add_reflog,
-     lambda r, w, m: dry_run_agent.reflog(w, "gone"), True),
+     lambda r, w, m: dry_run_agent.reflog(w, "project/x"), True),
     ("dry_run_agent.branch_moves", dry_run_agent, {"branch_moves"}, add_reflog, drive_branch_moves, False),
     ("project_guard.committed_outside", project_guard, {"committed_outside"}, lose_blob,
      lambda r, w, m: project_guard.committed_outside(w, os.path.join(w, "a", "f2.txt")), True),
@@ -195,13 +206,15 @@ class Unhardened:
 
 @contextlib.contextmanager
 def bypassed(module, names):
-    """Bypass loop_paths.harden at the named functions of one module and nowhere else."""
+    """Bypass loop_paths.harden at the named functions of one module and nowhere else (check_tests_locked: "name:verb"
+    names one git call of a function)."""
     if module is check_tests_locked:
         real = check_tests_locked.git_run
 
         def git_run(repo, args, flags=(), **options):
             """check_tests_locked.git_run, unhardened when a bypassed function asks."""
-            if sys._getframe(1).f_code.co_name not in names:
+            caller = sys._getframe(1).f_code.co_name
+            if caller not in names and f"{caller}:{args[0]}" not in names:  # a name, or name:verb for one call
                 return real(repo, args, flags, **options)
             options.setdefault("timeout", check_tests_locked.GIT_TIMEOUT)
             extra = options.pop("extra", None) or {}
