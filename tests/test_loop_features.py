@@ -825,6 +825,55 @@ class HostileNames(Features):
                 self.assertIn("is shipped and takes no new feature", text)
                 self.assert_plain(form, text)
 
+    def test_a_duplicate_feature_error_names_the_folders_escaped(self):
+        """loop_paths.Ambiguous prints the folders of a duplicated feature, one of them in a hostile split, escaped."""
+        for form in HOSTILE_FORMS:
+            with self.subTest(form=form):
+                self.commit_split(form, "csv-export")
+                text = self.refusal("show", "csv-export")
+                self.assertIn("duplicate feature name csv-export", text)
+                self.assert_plain(form, text)
+                code, out, err = self.features("show", "csv-export")
+                self.assertEqual(code, 2)
+                self.assert_plain(form, out, err)
+
+    def test_one_escape_helper_serves_every_module(self):
+        """loop_features and feature_overlap print through the one helper in loop_md."""
+        import feature_overlap
+        import loop_md
+        self.assertIs(loop_features.shown, loop_md.clean_text)
+        self.assertIs(feature_overlap.clean_text, loop_md.clean_text)
+
+    def test_a_split_upstream_names_the_feature_escaped(self):
+        """conflict() says a feature name is a split upstream with the name escaped."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                name = "f" + hostile + "x"
+                with mock.patch.object(loop_features, "upstream_where", return_value=({}, {name})):
+                    why = loop_features.conflict(self.paths(), "release-1", name, "mine")
+                self.assertIn("is a split upstream", why)
+                self.assert_plain(form, why)
+
+    def test_the_recover_note_names_a_lost_feature_escaped(self):
+        """The recover note "lost <name>: ..." prints the name escaped (a name comes from an unvalidated git path)."""
+        for form, hostile in HOSTILE_FORMS.items():
+            with self.subTest(form=form):
+                name = "f" + hostile + "x"
+                real = loop_features.reservations
+                with (mock.patch.dict(os.environ, self.env),
+                      mock.patch.object(loop_features, "reservations",
+                                        lambda paths: [(sha, split, name) for sha, split, _ in real(paths)] or
+                                        [("0" * 40, "release-1", name)]),
+                      mock.patch.object(loop_features, "conflict", return_value="taken: elsewhere"),
+                      mock.patch.object(loop_features, "revert"), mock.patch.object(loop_features, "sync_down"),
+                      mock.patch.object(loop_features, "push"), mock.patch.object(loop_features, "fetch"),
+                      mock.patch.object(loop_features, "upstream_where", return_value=({}, set())),
+                      mock.patch.object(loop_features, "clear_untracked", return_value=[])):
+                    notes = loop_features.recover(self.paths())
+                lost = [note for note in notes if note.startswith("lost ")]
+                self.assertEqual(len(lost), 1, notes)
+                self.assert_plain(form, *notes)
+
     def test_main_escapes_any_refusal_it_prints_once(self):
         """A refusal that echoes the person's own argument (no site escapes it) is escaped where main prints it."""
         for form, hostile in HOSTILE_FORMS.items():

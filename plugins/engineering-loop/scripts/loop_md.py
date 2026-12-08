@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 
 WINDOWS = os.name == "nt"
 REQUIREMENT_ID = re.compile(r"^R\d+$")
@@ -538,3 +539,9 @@ def malformed_ids(text, heading):
         for cells in table_rows(section(text, heading))
         if ID_LIKE.match(cells[0]) and not REQUIREMENT_ID.match(cells[0])
     ]
+
+
+def clean_text(text):
+    """Return text with control, format, surrogate, private-use and line-break characters escaped as ?."""
+    escaped = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
+    return "".join("?" if unicodedata.category(char) in escaped else char for char in str(text))

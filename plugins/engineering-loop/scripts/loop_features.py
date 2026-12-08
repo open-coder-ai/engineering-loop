@@ -4,11 +4,10 @@ import json
 import os
 import re
 import sys
-import unicodedata
 import uuid
 
 import loop_paths
-from loop_md import console_replace, write_atomic
+from loop_md import clean_text as shown, console_replace, write_atomic
 from loop_paths import Failed, NotSet, git, run_git
 
 FINAL = ("merged", "failed", "parked")
@@ -29,12 +28,6 @@ TEMPLATE = """# Feature: {name}
 - Human checks: none
 - Size: about [n] tasks
 """
-
-
-def shown(name):
-    """Return a split or feature name as printable text: control, format and line-break characters become ?."""
-    escaped = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
-    return "".join("?" if unicodedata.category(char) in escaped else char for char in str(name))
 
 
 def suggestion(name):
@@ -310,7 +303,7 @@ def conflict(paths, split, name, token):
     if held and any(upstream_token(paths, other, name) != token for other in held):
         return f"taken: {shown(held[0])}/{shown(name)} was reserved first by another session"
     if name in splits:
-        return f"taken: {name} is a split upstream; a split and a feature never share a name"
+        return f"taken: {shown(name)} is a split upstream; a split and a feature never share a name"
     return None
 
 
@@ -334,7 +327,7 @@ def recover(paths, strict=True):
                     if why:
                         revert(paths, sha, "the name is taken upstream")
                         sync_down(paths)
-                        notes.append(f"lost {name}: {why}; your commit was reverted")
+                        notes.append(f"lost {shown(name)}: {why}; your commit was reverted")
             undo_losses()
             for _, split, name in reservations(paths):
                 notes.append(f"pushed the reservation of {shown(split)}/{shown(name)}")

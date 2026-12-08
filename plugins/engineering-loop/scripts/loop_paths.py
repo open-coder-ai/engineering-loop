@@ -2226,7 +2226,8 @@ def feature_dir(paths, name):
     """Return the one folder of the feature with this name, None when there is none; two of them raise Ambiguous."""
     found = [path for found_name, _, path in feature_dirs(paths) if found_name == name]
     if len(found) > 1:
-        raise Ambiguous(f"duplicate feature name {name}: {', '.join(found)}; keep one of them")
+        where = ", ".join(loop_md.clean_text(one) for one in found)
+        raise Ambiguous(f"duplicate feature name {loop_md.clean_text(name)}: {where}; keep one of them")
     return found[0] if found else None
 
 
