@@ -124,6 +124,15 @@ def read_text(path):
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def read_env():
+    """Return the environment for a git read: os.environ with GIT_NO_LAZY_FETCH=1.
+
+    In a partial clone a missing object makes git fetch it from the promisor remote, and the repo's own config names
+    the command that fetch runs (remote.<name>.uploadpack, an ext:: URL), so a read would run it. A read never fetches.
+    """
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+
+
 def git(repo, *args):
     """Return the NUL-separated names a git command prints as a list, or stop when git fails.
 
@@ -132,7 +141,7 @@ def git(repo, *args):
     """
     late = threading.Event()
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors)
+        process = subprocess.Popen(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors, env=read_env())
 
         def expire():
             late.set()
@@ -268,7 +277,7 @@ def is_build_output(path, patterns=None, tracked=()):
 def tracked_at(repo, revision="HEAD"):
     """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
     result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", revision],
-                            capture_output=True, check=False, timeout=120)
+                            capture_output=True, check=False, timeout=120, env=read_env())
     if result.returncode != 0:
         return set()
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
