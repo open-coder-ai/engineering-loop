@@ -36,6 +36,12 @@ WORKTREE = "\n[extensions]\n\tworktreeConfig = true\n"
 class Special(Base):
     """Helpers: a hostile config, a pipe a background writer feeds it through, the refusal asserts."""
 
+    @staticmethod
+    def copy_git(source, target):
+        """Copy a git folder or a checkout, leaving out objects/maintenance.lock: git's own background maintenance
+        creates and removes it, so it can vanish between the listing and the copy."""
+        shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns("maintenance.lock"))
+
     def hostile(self, config):
         """Return the text of a config file with the planted filter added."""
         with open(config, encoding="utf-8") as handle:
@@ -248,7 +254,7 @@ class Forms(Special):
         base = git if kind == "commondir" else folder
         hostile = os.path.join(base, seen_by_git)
         benign = os.path.join(base, lenient)
-        shutil.copytree(git, hostile, symlinks=True)
+        self.copy_git(git, hostile)
         with open(os.path.join(hostile, "config"), "a", encoding="utf-8") as handle:
             handle.write(WORKTREE + FILTER.format(program=self.program))
         if kind == "gitfile":
@@ -256,7 +262,7 @@ class Forms(Special):
             write(folder, ".git", content)
         else:
             if not os.path.exists(benign):
-                shutil.copytree(git, benign, symlinks=True)
+                self.copy_git(git, benign)
             write(git, "commondir", content)
         return os.path.join(git, "commondir") if kind == "commondir" else git
 
@@ -791,7 +797,8 @@ class Resources(Special):
 class Regressions(Special):
     """What the snapshot must not change against the real git folder (found by a second review)."""
 
-    GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false"]
+    GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false", "-c",
+           "maintenance.auto=false", "-c", "gc.auto=0"]
 
     def plain(self, folder, *args, check=True):
         """Run an unhardened git in a folder (test setup)."""
@@ -1571,7 +1578,7 @@ class Race(Special):
             write(git, "config.clean", handle.read())
         write(git, "filter.part", WORKTREE + FILTER.format(program=self.program))
         hostile = os.path.join(git, "hostile-common")
-        shutil.copytree(git, hostile, symlinks=True)
+        self.copy_git(git, hostile)
         script = write(folder, "swap.py", WRITER)
         process = subprocess.Popen([sys.executable, script, git, "hostile-common", only], start_new_session=True,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1633,7 +1640,7 @@ class Race(Special):
         checkout = self.prepare()
         git = os.path.join(checkout, ".git")
         scratch = os.path.join(self.scratch, "indexmaker")
-        shutil.copytree(checkout, scratch, symlinks=True)
+        self.copy_git(checkout, scratch)
         maker = os.path.join(self.scratch, "make-index.sh")
         write(self.scratch, "make-index.sh", "#!/bin/sh\ncat >/dev/null\nprintf '\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0'\n")
         os.chmod(maker, 0o755)
