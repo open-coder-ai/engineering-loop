@@ -20,6 +20,7 @@ HELPERS = {
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py",
+    "feature_overlap.py",  # TEMPORARY: removed by L2 P6 once a skill invokes it (specs-layout-2 P4 added the script)
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
