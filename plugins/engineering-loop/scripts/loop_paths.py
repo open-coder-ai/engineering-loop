@@ -20,6 +20,7 @@ import time
 import unicodedata
 import uuid
 
+import loop_md
 from loop_md import console_replace, stop, write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
@@ -145,6 +146,8 @@ def is_home_or_records(path):
 
 
 RAW_RUN = subprocess.run  # the process runner as imported: the gate swaps subprocess.run for its bounded one
+REMOTE_VERBS = ("push", "fetch", "pull")  # what asked_git runs with its transport: they exist to reach the remote
+HOOK_VERBS = ("commit", "merge")  # these keep the transport too: the specs repo's own hooks run beneath them
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
 
 
@@ -261,9 +264,11 @@ def plain_path(data, prefix, path, top):
     return named
 
 
-def git_dirs(top):
+def git_dirs(top, contained=True):
     """Return the real git folders of a specs repo: its .git (a folder, or a `gitdir:` file followed to its target) and
-    that folder's `commondir`; NotSet when one of them is outside the specs repo, or is not what git needs: a .git that
+    that folder's `commondir`; NotSet when one of them is outside the specs repo (unless `contained` is off: a user's
+    own linked worktree or `--separate-git-dir` checkout keeps its git folder elsewhere), or is not what git needs: a
+    .git that
     is a link, a pipe or another special file, a gitfile or commondir that is not a regular file, a target that is not
     a folder."""
     dot, found = os.path.join(top, ".git"), []
@@ -286,7 +291,7 @@ def git_dirs(top):
     except OSError as error:
         raise NotSet(OUTSIDE.format(top=top, where=f"unreadable ({error})")) from error
     for place in found:
-        if place != top and not place.startswith(top + os.sep):
+        if contained and place != top and not place.startswith(top + os.sep):
             raise NotSet(OUTSIDE.format(top=top, where=place))
     if info is not None and not stat.S_ISDIR(info.st_mode) and not stat.S_ISREG(info.st_mode):
         raise NotSet(SPECIAL.format(path=dot, top=top, what=_kind(info.st_mode)))
@@ -865,25 +870,34 @@ def work_top(folder):
 
 NEUTRAL_DIFF_OPTIONS = ("--no-ext-diff", "--no-textconv", "--no-color")  # the loop's own, ahead of any other option
 HEX_ID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+# Every option a diff may carry for the exemption below, none of which takes its value as the next argument: any other
+# option (`--src-prefix <id>`, `-U <id>`) could swallow a full id, which is then no revision.
+KNOWN_DIFF_OPTIONS = frozenset({"--stat", "--name-only", "--name-status", "--numstat", "--shortstat", "--summary",
+                                "--raw", "-p", "-u", "--patch", "--no-patch", "--quiet", "--exit-code", "--check",
+                                "--binary", "--full-index", "--no-abbrev", "--no-renames", "-M", "-C", "-z", "--cached",
+                                "--staged"})
+KNOWN_DIFF_JOINED = re.compile(r"^(?:--(?:src-prefix|dst-prefix|diff-filter|abbrev|line-prefix|unified)=.*|-U\d+)$")
 
 
 def reads_no_work_tree(argv, word):
     """Return whether a `git diff` provably never looks into a work tree, so a gitlink in the index cannot make it run
-    `git status` in a nested repository: `--cached` or `--staged`, or exactly two full commit ids (whatever options or
-    a `--` pathspec follow). `--raw` is no proof: `diff --raw` and `diff --raw HEAD` compare against the work tree."""
+    `git status` in a nested repository: `--cached` or `--staged`, or exactly two full commit ids, in an argv whose
+    every option is a known one that takes no separate value (a `--` pathspec may follow). `--raw` is no proof:
+    `diff --raw` and `diff --raw HEAD` compare against the work tree."""
     if word != "diff" or word not in argv:
         return False
     rest = [str(item) for item in argv[argv.index(word) + 1:] if str(item) not in NEUTRAL_DIFF_OPTIONS]
-    if "--no-index" in rest:
-        return False
     before = rest[:rest.index("--")] if "--" in rest else rest  # what follows `--` is a pathspec, never an option
-    if any(item in ("--cached", "--staged") for item in before):
+    options = [item for item in before if item.startswith("-")]
+    if any(item not in KNOWN_DIFF_OPTIONS and not KNOWN_DIFF_JOINED.match(item) for item in options):
+        return False
+    if any(item in ("--cached", "--staged") for item in options):
         return True
     revisions = [item for item in before if not item.startswith("-")]
     return len(revisions) == 2 and all(HEX_ID.match(item) for item in revisions)
 
 
-def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
+def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
     process's) filtered, then `extra`, which the caller sets on purpose. Every git, in a specs repo or not, runs with
@@ -891,7 +905,21 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
     that is a local path, whose hooks would run here, is refused, and with GIT_NO_LAZY_FETCH, so an object missing from
     a partial clone is never fetched through the remote its config names (the read fails instead); a git command that
     does not contact a remote gets no transport at all (git_transports). Anything else comes back as it was given.
+    With programs=(repo, args), the git argv also runs none of the programs the repository's config names: the `-c`
+    pairs of loop_md.filters_off, read through the hardened prefix and environment (so from the private copy of the
+    config when there is one), go before its `-C repo`; `args` are the git arguments after it, already through
+    loop_md.no_programs.
     Raises NotSet when the specs repo's config or hooks are refused."""
+    argv, full = hardened(argv, cwd, env, extra, snapshot)
+    if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
+        repo, args = programs
+        place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
+        argv = [*argv[:place], *loop_md.filters_off(repo, full, args, argv[:place]), *argv[place:]]
+    return argv, full
+
+
+def hardened(argv, cwd=None, env=None, extra=None, snapshot=False):
+    """Return (argv, env) as harden describes, without the programs switches."""
     argv = list(argv)
     named = os.path.basename(str(argv[0])).lower() if argv else ""
     if named in ("git", "git.exe"):
@@ -906,7 +934,8 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             top = work_top(folder)  # a work checkout a session can write, read for a question: config not trusted
             if top is not None:
                 snap = Snapshot(top, word, strict=False, raw=reads_no_work_tree(argv, word),
-                                read_only=is_read_form(word, argv))
+                                read_only=is_read_form(word, argv),
+                                writes=writes_index(word, argv))
                 SNAPSHOTS[snap.folder] = snap
                 lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={os.devnull}"]
                 return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": os.devnull,
@@ -921,7 +950,8 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             if word in UNSUPPORTED:
                 raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
                              "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
-            snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word), read_only=is_read_form(word, argv))
+            snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word), read_only=is_read_form(word, argv),
+                            writes=writes_index(word, argv))
             SNAPSHOTS[snap.folder] = snap
         pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": os.devnull,
@@ -1010,9 +1040,16 @@ def time_left(default):
     return default if not DEADLINE else max(DEADLINE[-1] - time.monotonic(), 0.001)
 
 
+ON_EXPIRY = []  # callables told the deadline that ran out, before the TimeoutExpired is raised (the gate's clock)
+
+
 def check_deadline():
-    """Raise subprocess.TimeoutExpired when the call being run has used all its time (snapshot, git and sync-back)."""
-    if DEADLINE and time.monotonic() > DEADLINE[-1]:
+    """Raise subprocess.TimeoutExpired when the call being run has used all its time (snapshot, git and sync-back); the
+    earliest of the nested deadlines counts, and whoever set it is told first (a caller that swallows the exception
+    still knows its own time is spent)."""
+    if DEADLINE and time.monotonic() > min(DEADLINE):
+        for hook in list(ON_EXPIRY):
+            hook(min(DEADLINE))
         raise subprocess.TimeoutExpired("git", 0)
 
 
@@ -1126,23 +1163,47 @@ READERS = frozenset({"status", "diff", "log", "show", "rev-parse", "rev-list", "
 
 
 INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "merge", "pull",
-                           "rebase", "cherry-pick", "revert", "stash", "apply", "am", "clean", "read-tree",
-                           "update-index"})
+                           "rebase", "cherry-pick", "revert", "stash", "apply", "am", "read-tree", "update-index"})
 MOVERS = frozenset({"checkout", "switch", "restore", "reset", "merge", "pull", "rebase", "cherry-pick", "revert", "am"})
 SYMBOLIC_READ_OPTIONS = ("-q", "--quiet", "--short", "--recurse", "--no-recurse")
 WAIT_NOTICE, WAIT_AGAIN = 2.0, 30.0  # seconds of waiting for the lock before one line says so, then how often
 
 
+RESET_MODES = ("--soft", "--mixed", "--hard", "--merge", "--keep")
+
+
+def writes_index(word, argv):
+    """Return whether a command may take git's `index.lock`: the index-changing ones, less `reset --soft`, which never
+    writes the index. The mode is the one git takes: the last of --soft, --mixed, --hard, --merge, --keep before a `--`
+    (nothing after it is an option; `--so` is `--soft`). A `merge` that turns out to change nothing is not told apart
+    from one that writes, so a real lock refuses it as well (the limit is in the rules)."""
+    if word not in INDEX_WRITERS:
+        return False
+    if word != "reset" or word not in argv:
+        return True
+    rest = [str(item) for item in argv[argv.index(word) + 1:]]
+    options = rest[:rest.index("--")] if "--" in rest else rest
+    mode = None
+    for item in options:
+        for name in RESET_MODES:
+            if item == name or (len(item) >= 4 and name.startswith(item) and item.startswith("--")):
+                mode = name
+    return mode != "--soft"
+
+
 def is_read_form(word, argv):
-    """Return whether this command is one that cannot write: a reader, or the read form of `symbolic-ref` (one name and
-    no -d or -m: `symbolic-ref HEAD`, `-q`, `--short`)."""
+    """Return whether this command cannot write: a reader, or the read form of `symbolic-ref` (one name and no -d or
+    -m: `symbolic-ref HEAD`, `-q`, `--short`; whatever follows a `--` is a name, never an option)."""
     if word in READERS:
         return True
     if word != "symbolic-ref" or word not in argv:
         return False
     rest = [str(item) for item in argv[argv.index(word) + 1:]]
-    names = [item for item in rest if item not in SYMBOLIC_READ_OPTIONS]
-    return len(names) == 1 and not names[0].startswith("-")
+    options, names = (rest[:rest.index("--")], rest[rest.index("--") + 1:]) if "--" in rest else (rest, [])
+    if any(item not in SYMBOLIC_READ_OPTIONS for item in options if item.startswith("-")):
+        return False
+    names = [item for item in options if not item.startswith("-")] + names
+    return len(names) == 1
 
 
 def take_lock(real, word, read_only=False):
@@ -1223,10 +1284,15 @@ class Snapshot:
     With `strict` False (a work checkout read only for a question) a setting outside the allow-list is dropped, not
     refused."""
 
-    def __init__(self, top, word, strict=True, raw=False, read_only=False):
+    def __init__(self, top, word, strict=True, raw=False, read_only=False, writes=True):
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
-        folders = git_dirs(top)
+        folders = git_dirs(top, contained=strict)  # a user's own checkout (not strict) may keep its git dir elsewhere
         self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
+        if not strict:  # the user's own checkout may keep its git folder elsewhere, but never in a protected repository
+            for place in folders:
+                if specs_top(place) is not None or driver_checkout(place) is not None:
+                    raise NotSet(OUTSIDE.format(top=top, where=place))
+        self.writes = writes and word in INDEX_WRITERS  # whether a real index.lock refuses this command
         self.strict, self.raw = strict, raw  # raw: a diff that never looks into a work tree (see reads_no_work_tree)
         self.config = regular_bytes(os.path.join(self.common, "config"), top) or b""
         pairs = parsed_config(self.config)
@@ -1259,7 +1325,7 @@ class Snapshot:
         """Refuse a command that changes the index while a real `index.lock` is there, as git itself does (the private
         copy has none, so git would not see it)."""
         lock = os.path.join(self.real, "index.lock")
-        if self.word in INDEX_WRITERS and os.path.lexists(lock):
+        if self.writes and os.path.lexists(lock):
             raise NotSet(f"fatal: Unable to create '{lock}': File exists.\n\nAnother git process seems to be "
                          "running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all "
                          "processes\nare terminated then try again. If it still fails, a git process\nmay have crashed "
@@ -1564,6 +1630,7 @@ class Snapshot:
         env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
         RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, word,
                  "--abort"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+        self.restore_modes()
 
     def private_config(self):
         """Return what the command wrote into the private config (only the settings it changed), or None."""
@@ -1640,6 +1707,7 @@ class Snapshot:
         env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env(), **LOCAL_ONLY}
         RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, "reset",
                  "--merge", "-q"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+        self.restore_modes()
 
     def finish(self):
         """Apply what the command changed (a config only if its settings pass the allow-list), then delete the folder.
@@ -1765,25 +1833,31 @@ def config_signature(top):
     return found
 
 
-def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
+def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
     """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
     folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;
-    `extra` is added to it after the cleaning. A refusal raises NotSet."""
+    `extra` is added to it after the cleaning. With `programs` the call also runs none of the programs the repository's
+    config names (harden's `programs`), and `args` get --no-ext-diff and --no-textconv after a diff-like verb
+    (loop_md.no_programs). A refusal raises NotSet."""
+    args = loop_md.no_programs(args) if programs else list(args)
     watched = driver_checkout(repo) is not None or specs_top(repo) is not None
     if not watched:
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+                            programs=(repo, args) if programs else None)
         return subprocess.run(argv, env=full, **options)
     started = time.monotonic()
     limit = options.pop("timeout", None) or GIT_LIMIT  # the whole call: snapshot, git and sync-back
-    DEADLINE.append(started + limit)
+    until = min([started + limit, *DEADLINE])  # the caller's own deadline (the gate's clock) counts too
+    DEADLINE.append(until)
     try:
         made = set(SNAPSHOTS)
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+                            programs=(repo, args) if programs else None)
         end = ender(made)
         try:
             check_deadline()
-            done = subprocess.run(argv, env=full, timeout=max(started + limit - time.monotonic(), 0.001), **options)
+            done = subprocess.run(argv, env=full, timeout=max(until - time.monotonic(), 0.001), **options)
         except BaseException:
             end(False)
             raise
@@ -1910,11 +1984,14 @@ def folder_claim(folder):
     """Return the production key the project folder was claimed for on first use, or None when it is unclaimed."""
     try:
         with open(os.path.join(folder, CLAIM), encoding="utf-8") as handle:
-            return handle.read().strip() or None
+            text = handle.read()
     except FileNotFoundError:
         return None
     except OSError as error:
         raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {error.strerror}") from error
+    if text and not text.endswith("\n"):
+        raise NotSet(f"{os.path.join(folder, CLAIM)} is cut short, so its owner is unknown; delete it and run again")
+    return text.strip() or None
 
 
 def claim_folder(paths):
@@ -1923,8 +2000,7 @@ def claim_folder(paths):
         return None
     os.makedirs(paths["folder"], exist_ok=True)
     path = os.path.join(paths["folder"], CLAIM)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(paths["key"] + "\n")
+    write_atomic(path, paths["key"] + "\n")
     return path
 
 

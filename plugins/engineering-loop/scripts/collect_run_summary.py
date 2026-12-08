@@ -10,6 +10,7 @@ import sys
 import time
 import unicodedata
 
+import check_sizing
 import loop_paths
 from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
 
@@ -41,6 +42,7 @@ REQUIRED = {
     "plan-gap": ("task", "why"),
     "spec-gap": ("task", "why"),
     "overrule": ("task", "why", "lines"),
+    "repair": ("line", "dropped_bytes", "dropped_sha256"),
 }
 PLAN_GAP_LIMIT = 3
 LINE_END = re.compile(r"\r\n|\r|\n")
@@ -67,7 +69,10 @@ FIELDS = (
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
     "withdrawn", "stood", "lines", "reply", "behaviour", "behaviour_lines", "behaviour_text", "withdrawn_lines",
+    "read", "code_added", "code_removed", "test_added", "test_removed", "pack_item", "line", "dropped_bytes",
+    "dropped_sha256",
 )
+PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
 
 
 def log_path(spec_dir):
@@ -160,8 +165,63 @@ def begin_files(events):
     return paired
 
 
+def open_runs(events):
+    """Return {(stage, agent): [(task, findings file or None), ...]} for the starts no return or cancel has closed.
+
+    Keyed on stage and agent, as `write` balances them. A return that read a file closes the start that named it; any
+    other return closes a start that named none; a cancel closes any start. Each prefers its own task, then the oldest.
+    """
+    held = {}
+    for event in events:
+        if event["kind"] not in ("start", "agent", "cancelled"):
+            continue
+        runs = held.setdefault((str(event.get("stage")), str(event.get("agent"))), [])
+        task = event.get("task")
+        if event["kind"] == "start":
+            runs.append((task, event.get("findings_file")))
+            continue
+        fits = runs
+        if event["kind"] == "agent":
+            read = event.get("read")
+            fits = [run for run in runs if run[1] == read] or [
+                run for run in runs if run[1] and read and round_family(run[1]) == round_family(read)]
+        closed = ([run for run in fits if run[0] == task] or fits)[:1]
+        if closed:
+            runs.remove(closed[0])
+    return held
+
+
+def unread_file_refusal(args, command):
+    """Return why a return that read no findings file is refused, or '': an open start it would close named one."""
+    runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
+    named = [file for task, file in runs if file and (task == args.task or not any(not f for _, f in runs))]
+    if not named or any(task == args.task and not file for task, file in runs):
+        return ""
+    return (f"{command}: REFUSED, nothing recorded for {where(args)}; its begin named {named[0]}, so its return is "
+            f"recorded only by end --findings-file with that file: the counts come from the file, never from flags")
+
+
+def unread_starts(events):
+    """Return a line for each open start that named a findings file no return has read."""
+    return [f"stage {stage}, {agent}{' ' + task if task else ''}: begin named {file}, and no return read it"
+            for (stage, agent), runs in sorted(open_runs(events).items()) for task, file in runs if file]
+
+
+def pack_item_refusal(args):
+    """Return why --pack-item is refused: a name that is not plain text, or a use outside a finding record."""
+    items = getattr(args, "pack_item", None) or []
+    if items and getattr(args, "kind", "finding-check") != "finding-check":
+        return "--pack-item is only for finding-check"
+    bad = [item for item in items if not PACK_ITEM.fullmatch(item)]
+    return (f"--pack-item {bad[0][:40]!r} is not a check-pack item name (letters, digits, space and _.:/-, "
+            "at most 80 characters)") if bad else ""
+
+
 def finding_check_refusal(args):
     """Return why a finding-check is refused: a negative count, or counts not adding to the task's blocking findings."""
+    refusal = pack_item_refusal(args)
+    if refusal:
+        return refusal
     counts = {"reproduced": args.reproduced, "security-routed": args.security_routed, "sent-back": args.sent_back}
     if any(value is not None and value < 0 for value in counts.values()):
         return "finding-check counts cannot be negative"
@@ -184,8 +244,46 @@ def finding_check_refusal(args):
     return ""
 
 
+COMMIT_HASH = re.compile(r"[0-9a-fA-F]{4,64}\Z")
+
+
+def commit_line_counts(repo, commit):
+    """Return code and test lines added and removed in one commit from git diff --numstat, or None."""
+    if not COMMIT_HASH.fullmatch(commit or ""):
+        return None
+    code, out, _ = loop_paths.run_git(
+        repo, "diff", "--no-ext-diff", "--numstat", "-z", "--no-renames", f"{commit}^", commit)
+    if code != 0:
+        return None
+    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+    for record_line in out.split("\0"):
+        parts = record_line.split("\t", 2)
+        if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        prefix = "test" if check_sizing.is_test(parts[2]) else "code"
+        counts[prefix + "_added"] += int(parts[0])
+        counts[prefix + "_removed"] += int(parts[1])
+    return counts
+
+
+def task_line_counts(repo, commits):
+    """Return the summed line counts of a task's commits, or None when any one cannot be diffed."""
+    if not commits:
+        return None
+    totals = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+    for commit in commits:
+        counts = commit_line_counts(repo, commit)
+        if counts is None:
+            return None
+        for name, value in counts.items():
+            totals[name] += value
+    return totals
+
+
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
+    if args.kind != "finding-check" and getattr(args, "pack_item", None):
+        stop(pack_item_refusal(args))
     if args.kind == "finding-check":
         refusal = finding_check_refusal(args)
         if refusal:
@@ -200,10 +298,18 @@ def record(args):
             stop(f"task: {behaviour_refusal(events, args.task)}")
         for note in behaviour_notes(events, args.task):
             print(f"task: {note}")
+    if args.kind == "agent":
+        refusal = unread_file_refusal(args, "record agent")
+        if refusal:
+            print(refusal)
+            return 1
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
-    add_event(args.spec_dir, args.kind, given(args))
+    values = given(args)
+    if args.kind == "task":
+        values.update(task_line_counts(args.repo, args.commit) or {})
+    add_event(args.spec_dir, args.kind, values)
     print(f"recorded: {args.kind}")
     if args.kind == "plan-gap":
         count = sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "plan-gap"
@@ -228,19 +334,75 @@ def open_starts(args):
     return held
 
 
+def parse_event(line):
+    """Return the event a run-log line holds, or None when the line is not one."""
+    try:
+        event = json.loads(line)
+        event["kind"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return event
+
+
 def load(spec_dir):
     """Return the events in the run log, or stop when a line is not an event."""
+    try:
+        lines = read_text(log_path(spec_dir)).splitlines()
+    except UnicodeDecodeError:
+        stop(f"{log_path(spec_dir)} is not valid UTF-8; a cut last line is dropped by 'repair'")
     events = []
-    for number, line in enumerate(read_text(log_path(spec_dir)).splitlines(), 1):
+    last = max((number for number, line in enumerate(lines, 1) if line.strip()), default=0)
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        try:
-            event = json.loads(line)
-            event["kind"]
-        except (ValueError, KeyError, TypeError):
-            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'")
+        event = parse_event(line)
+        if event is None:
+            hint = "; a cut last line is dropped by 'repair'" if number == last else ""
+            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
         events.append(event)
     return events
+
+
+def repair(args):
+    """Drop a cut last line of the run log and say so; any other bad line is left for a person."""
+    path = log_path(args.spec_dir)
+    if not os.path.exists(path):
+        print(f"repair: no run log at {path}; nothing to repair")
+        return 0
+    with open(path, "rb") as handle:
+        data = handle.read()
+    raw = data.split(b"\n")
+    if raw and raw[-1] == b"":
+        raw.pop()
+
+    def event_of(line):
+        try:
+            return parse_event(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            return None
+
+    full = [(number, line) for number, line in enumerate(raw, 1) if line.strip()]
+    bad = [number for number, line in full if event_of(line) is None]
+    last = full[-1][0] if full else 0
+    if bad and bad != [last]:
+        print(f"repair: REFUSED, line {bad[0]} of {path} is not an event and is not the last line; only a cut last "
+              "line is dropped. Nothing changed; a person edits the file")
+        return 1
+    kept = [line.rstrip(b"\r") for number, line in full if number not in bad]
+    text = b"".join(line + b"\n" for line in kept)
+    if not bad and data == text:
+        print("repair: the run log is whole; nothing to repair")
+        return 0
+    write_atomic(path, text.decode("utf-8"))
+    if not bad:
+        print(f"repair: the last line of {path} had no line end; added it; kept {len(kept)} event(s)")
+        return 0
+    dropped = raw[bad[0] - 1]
+    add_event(args.spec_dir, "repair", {"line": bad[0], "dropped_bytes": len(dropped),
+                                        "dropped_sha256": hashlib.sha256(dropped).hexdigest()})
+    print(f"repair: dropped line {bad[0]} of {path} ({len(dropped)} bytes, not an event: a write cut short); "
+          f"kept {len(kept)} event(s) and recorded the drop in the log")
+    return 0
 
 
 def tally(names):
@@ -296,6 +458,12 @@ def models_line(events):
     return "- Models: " + " · ".join(parts)
 
 
+def line_cell(event, prefix):
+    """Return added / removed for one kind of file, or unmeasured when the diff could not be read."""
+    added, removed = event.get(prefix + "_added"), event.get(prefix + "_removed")
+    return f"{added} / {removed}" if added is not None and removed is not None else "unmeasured"
+
+
 def task_rows(events):
     """Return the task table rows: the last 'task' event per task, with its fix rounds."""
     tasks = {}
@@ -307,7 +475,10 @@ def task_rows(events):
         event = tasks[name]
         rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
         commits = ", ".join(event.get("commit", []))
-        rows.append(f"| {name} | {event['path']} | {event['declared']} / {event['actual']} | {rounds} | {commits} |")
+        rows.append(
+            f"| {name} | {event['path']} | {event['declared']} / {event['actual']} | {line_cell(event, 'code')} | "
+            f"{line_cell(event, 'test')} | {rounds} | {commits} |"
+        )
     return rows
 
 
@@ -394,8 +565,9 @@ def summary(spec_dir, events, result, ci, left_open):
         "",
         models_line(events),
         "",
-        "| Task | Path (small / full / escalated: why) | Files declared / actual | Rounds | Commit(s) |",
-        "| --- | --- | --- | --- | --- |",
+        ("| Task | Path (small / full / escalated: why) | Files declared / actual | Code lines added / removed "
+         "| Test lines added / removed | Rounds | Commit(s) |"),
+        "| --- | --- | --- | --- | --- | --- | --- |",
         *task_rows(events),
         "",
         f"- Guardrails: {policies[-1] if policies else 'not recorded'}",
@@ -457,6 +629,13 @@ def write(args):
         print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
         print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
         return 1
+    unread = unread_starts(events)
+    if unread:
+        print(f"run summary: REFUSED ({len(unread)} findings file(s) named at begin and never read at end)")
+        for line in unread:
+            print(f"- {line}")
+        print("End each such run with end --findings-file and the file its begin named, or record it 'cancelled'.")
+        return 1
     bare = no_agent_rows(args.spec_dir, events)
     if bare:
         print(f"run summary: REFUSED ({len(bare)} stage(s) ran an agent that has no row)")
@@ -474,8 +653,7 @@ def write(args):
     if notes and BEHAVIOUR_REFUSES and not ABORTED.match(args.result):
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(summary(args.spec_dir, events, args.result, args.ci, args.left_open))
+    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
@@ -677,15 +855,24 @@ def begin_locked(args):
             stop(f"begin: {args.findings_file} exists; an earlier round's file is never overwritten "
                  "(name this one -round2, -round3)")
         values["findings_file"] = findings_rel(args.spec_dir, target)
+        for (stage, agent), runs in open_runs(load_or_empty(args.spec_dir)).items():
+            for task, file in runs:
+                if file == values["findings_file"]:
+                    given_as = f"{args.findings_file} (recorded as {file})" if args.findings_file != file else file
+                    cancel = f"collect_run_summary.py record {args.spec_dir} cancelled --stage {stage} --agent {agent}"
+                    stop(f"begin: {given_as} is already named by an open start of {stage} {agent}"
+                         f"{' ' + task if task else ''}; if that agent never returned, run: "
+                         f"{cancel}{' --task ' + task if task else ''}")
     add_event(args.spec_dir, "start", values)
     print(f"begin: {where(args)} recorded; budget ok ({shown})")
     return 0
 
 
-def finish(args, counts, file=None):
-    """Record the return of one agent run, with its findings counts when it has them; return the line to print."""
+def finish(args, counts, file=None, read=None):
+    """Record the return of one agent run, with its findings counts and the file read when it has them; return the
+    line to print."""
     values = given(args)
-    values["findings_file"] = None
+    values["findings_file"], values["read"] = None, read
     if counts:
         values["blocking"], values["non_blocking"] = counts
     marked = behaviour_rows(read_text(file)) if counts and file and args.agent in REVIEWERS else []
@@ -716,37 +903,38 @@ def amend(args):
     return 0
 
 
-def named_at_begin(args):
-    """Return the findings file the latest open start of this stage, agent and task named, or None."""
-    named = None
-    for event in load_or_empty(args.spec_dir):
-        if all(event.get(name) == getattr(args, name) for name in ("stage", "agent", "task")):
-            if event["kind"] == "start":
-                named = event.get("findings_file")
-            elif event["kind"] in ("agent", "cancelled"):
-                named = None
-    return named
-
-
 def end(args):
     """Record the return of one agent run; with its findings file, check the count first and refuse a mismatch."""
     if args.amend:
         if not args.wrong_report:
             stop("--amend needs --wrong-report")
         return amend(args)
-    counts = None
+    counts, given_file = None, None
+    if not args.findings_file:
+        refusal = unread_file_refusal(args, "end")
+        if refusal:
+            print(refusal)
+            return 1
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
-        if given_file != named_at_begin(args):
+        runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
+        named = [file for task, file in runs if task == args.task]
+        if given_file not in named and not recovers(args.spec_dir, given_file, named, "end"):
             stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         counts, message = check_findings(read_text(args.findings_file), args.findings_file)
         if counts is None:
             print(message)
-            print(f"end: REFUSED, nothing recorded for {where(args)}; save the reply again, in full, then end again")
+            again = "save the reply again, in full"
+            follows = recovery(args.spec_dir, given_file)
+            if follows and follows[0] == "save":
+                again = f"save the reply in full as {follows[1]}, which end takes"
+            elif follows:
+                again = f"end takes {follows[1]}, the round saved whole after it"
+            print(f"end: REFUSED, nothing recorded for {where(args)}; {again}, then end again")
             return 1
-    print(f"end: {finish(args, counts, args.findings_file)}")
+    print(f"end: {finish(args, counts, args.findings_file, given_file)}")
     return 0
 
 
@@ -765,6 +953,63 @@ def findings_rel(spec_dir, target):
     return os.path.relpath(target, os.path.realpath(spec_dir)).replace(os.sep, "/")
 
 
+def round_family(rel):
+    """Return a findings file's path without its -roundN suffix: the name every round of one file shares."""
+    return re.sub(r"-round\d+(?=\.md$)", "", rel)
+
+
+def round_number(rel):
+    """Return the round a findings file's name stands for: 1 without a -roundN suffix."""
+    found = re.search(r"-round([1-9]\d*)\.md$", rel)
+    return int(found.group(1)) if found else 1
+
+
+def round_name(rel, number):
+    """Return the name of round number of the findings file rel is a round of."""
+    family = round_family(rel)
+    return family if number == 1 else f"{family[:-len('.md')]}-round{number}.md"
+
+
+def cut_file(spec_dir, rel):
+    """Say whether the findings file exists and fails its own check: a reply whose save was cut short."""
+    path = os.path.join(spec_dir, rel)
+    if not os.path.isfile(path):
+        return False
+    try:
+        return check_findings(read_text(path), path)[0] is None
+    except UnicodeDecodeError:
+        return True
+
+
+def rounds_from(spec_dir, named):
+    """Return the findings file named and the rounds that follow it one by one, as far as each exists."""
+    if not os.path.isfile(os.path.join(spec_dir, named)):
+        return []
+    chain, number = [named], round_number(named) + 1
+    while os.path.isfile(os.path.join(spec_dir, round_name(named, number))):
+        chain.append(round_name(named, number))
+        number += 1
+    return chain
+
+
+def recovery(spec_dir, named):
+    """Return what follows a begin-named findings file whose save was cut short: ('end', the one file end takes) once
+    a later round saved whole, ('save', the one name save-findings takes) while every round so far is cut, else None.
+    The file end takes is the first round that passes its check, and no other."""
+    chain = rounds_from(spec_dir, named)
+    if not chain or chain[0] != named or not cut_file(spec_dir, named):
+        return None
+    for rel in chain:
+        if not cut_file(spec_dir, rel):
+            return ("end", rel)
+    return ("save", round_name(named, round_number(chain[-1]) + 1))
+
+
+def recovers(spec_dir, rel, named, what):
+    """Say whether rel is the file a cut begin-named file leaves for what ('end' or 'save') among the named ones."""
+    return any(recovery(spec_dir, name) == (what, rel) for name in named)
+
+
 def given_paths(spec_dir):
     """Return the findings files the orchestrator named in `begin --findings-file`, relative to the spec folder."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
@@ -775,7 +1020,8 @@ def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
     text = stdin_text().rstrip() + "\n"
-    if findings_rel(args.spec_dir, target) not in given_paths(args.spec_dir):
+    rel, named = findings_rel(args.spec_dir, target), given_paths(args.spec_dir)
+    if rel not in named and not recovers(args.spec_dir, rel, named, "save"):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
               "(begin --findings-file); write only the exact file you were given")
         return 1
@@ -789,6 +1035,15 @@ def save_findings(args):
         with open(target, "x", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except FileExistsError:
+        follows = recovery(args.spec_dir, rel)
+        if follows and follows[0] == "save":
+            print(f"save-findings: REFUSED ({args.file} exists and is cut short; it is never overwritten. Save the "
+                  f"reply as {follows[1]} in the same folder: save-findings and end take it)")
+            return 1
+        if follows:
+            print(f"save-findings: REFUSED ({args.file} exists and is cut short; {follows[1]} was saved whole after "
+                  "it, and end takes that file)")
+            return 1
         print(f"save-findings: REFUSED ({args.file} exists; an earlier round's file is never overwritten, "
               "name this one -round2, -round3)")
         return 1
@@ -945,6 +1200,10 @@ def recheck(args):
             print(f"recheck: REFUSED, nothing recorded (--{label} {os.path.basename(path)} is not a general reviewer "
                   "findings file, findings-review*.md; only those findings are ever withdrawn)")
             return 1
+    refusal = pack_item_refusal(args)
+    if refusal:
+        print(f"recheck: REFUSED, nothing recorded ({refusal})")
+        return 1
     original = blocking_lines(read_text(args.findings))
     events = load_or_empty(args.spec_dir)
     done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
@@ -980,7 +1239,7 @@ def recheck(args):
     add_event(args.spec_dir, "recheck", {
         "task": args.task, "sent_back": len(answered), "withdrawn": len(withdrawn), "stood": len(stood),
         "reply": reply_rel, "lines": [digest(line) for line in answered],
-        "withdrawn_lines": [digest(line) for line in withdrawn]})
+        "withdrawn_lines": [digest(line) for line in withdrawn], "pack_item": args.pack_item})
     print(f"recheck: recorded {len(withdrawn)} withdrawn, {len(stood)} stood; an unanswered finding stays routed")
     return 0
 
@@ -1311,7 +1570,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    special = {"fingerprint", "triage", "recheck", "send-back", "overrule"}
+    special = {"fingerprint", "triage", "recheck", "send-back", "overrule", "repair"}
     rec.add_argument("kind", choices=sorted(set(REQUIRED) - special),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
@@ -1331,6 +1590,7 @@ def main(argv=None):
     rec.add_argument("--declared", type=int, help="task: files in the sizing block")
     rec.add_argument("--actual", type=int, help="task: files the diff changed")
     rec.add_argument("--commit", action="append", help="task: a commit hash; repeat for more")
+    rec.add_argument("--repo", default=".", help="task: the production repo (default: current directory)")
     rec.add_argument("--policies", help="guardrails: the armed policies, or 'none (instructions only)'")
     rec.add_argument("--test", help="red: the locked test, file and name")
     rec.add_argument("--output", help="red: the runner's own failing line for that test, observed in step 3")
@@ -1338,6 +1598,7 @@ def main(argv=None):
     rec.add_argument("--security-routed", type=int, help="finding-check: security findings routed without reproduction")
     rec.add_argument("--sent-back", type=int, help="finding-check: findings you did not reproduce and sent back")
     rec.add_argument("--count", type=int, help="question: how many were asked in the batch (default 1)")
+    rec.add_argument("--pack-item", action="append", help="finding-check: the check-pack item of a finding; repeat")
     rec.set_defaults(run=record)
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
     wri.add_argument("spec_dir", help="the spec folder in the specs repo")
@@ -1369,6 +1630,9 @@ def main(argv=None):
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
+    rpr = commands.add_parser("repair", help="drop a cut last line of the run log; say which")
+    rpr.add_argument("spec_dir", help="the spec folder in the specs repo")
+    rpr.set_defaults(run=repair)
     bgn.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
     bgn.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
     bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
@@ -1400,6 +1664,7 @@ def main(argv=None):
     rck.add_argument("--task", required=True, help="task ID, for example T01")
     rck.add_argument("--findings", required=True, help="the findings file the sent-back findings came from")
     rck.add_argument("--reply", required=True, help="the findings file the reviewer saved as its reply")
+    rck.add_argument("--pack-item", action="append", help="the check-pack item of a withdrawn finding; repeat")
     rck.set_defaults(run=recheck)
     ovr = commands.add_parser("overrule", help="record that a behaviour finding needs no new test, with the reason")
     ovr.add_argument("spec_dir", help="the spec folder in the specs repo")

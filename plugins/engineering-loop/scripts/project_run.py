@@ -49,7 +49,7 @@ import project_verify
 import run_in_checkout
 import suite_clone
 import verify_sweep
-from loop_md import console_replace, shell_command, split_command
+from loop_md import console_replace, shell_command, split_command, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -91,6 +91,10 @@ PROBE_USD = "ENGINEERING_LOOP_PROBE_USD"  # what is left of the project's dollar
 PROBE_GLOB = "preflight-probe-*.out"  # a probe's record, written before it runs; counted once, then renamed
 MIN_USD = 0.01  # a session is never started with less than this left of the project dollars
 NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight must start no session
+
+
+MOVED = "project branch moved"  # the park reason deliver gives; the driver's own field `moved` marks it, never the text
+FEATURE_ENV = "ENGINEERING_LOOP_FEATURE"  # layout 2: the feature a session is run for (best-effort for the gate)
 
 
 class Refused(Exception):
@@ -135,14 +139,6 @@ def read_json(path):
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
-
-
-def write_atomic(path, text):
-    """Write a file through a temporary file in its own folder, so no reader sees half of it."""
-    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
-    with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
-        out.write(text)
-    os.replace(temporary, path)
 
 
 def sha256(path):
@@ -1815,6 +1811,19 @@ def new_item():
             "attempts": 0, "elapsed": 0.0, "floor": None, "base": None}
 
 
+def session_folder(ctx):
+    """Return the folder an item session starts in: its own work checkout (layout 2), else the production clone."""
+    return ctx.get("work") or ctx["production"]
+
+
+def session_names(ctx, feature):
+    """Return the variables that name a feature's session: its feature, and the app's project folder, which is its
+    work checkout (the gate judges every call by it). Nothing in layout 1, or with no work checkout."""
+    if not (layout2(ctx) and ctx.get("work")):
+        return {}
+    return {FEATURE_ENV: feature or "", "CLAUDE_PROJECT_DIR": os.path.realpath(ctx["work"])}
+
+
 def run_session(ctx, status, prompt, entry=None):
     """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
@@ -1846,10 +1855,11 @@ def run_session(ctx, status, prompt, entry=None):
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
-                process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out,
+                process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
                                            stderr=err, env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
                                                             run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
-                                                            gate_unread.ITEM_SESSION: "1"}, **flags)
+                                                            gate_unread.ITEM_SESSION: "1",
+                                                            **session_names(ctx, held)}, **flags)
         except BaseException as error:
             release_signals(noted, act=False)
             if not isinstance(error, OSError):
@@ -2100,6 +2110,8 @@ def prepare_gate(ctx, tree, branch, tip):
     if code != 0:
         raise Refused("loop_gate.py check merge needs the production repo to have an origin")
     loop_paths.trust_local(repo)  # the production repo itself, the driver's own path
+    if layout2(ctx) and not (loop_paths.SCHEME.match(url) or loop_paths.SCP.match(url) or os.path.isabs(url)):
+        url = os.path.normpath(os.path.join(repo, url))  # a relative origin is read from the production repo's folder
     for command in (("remote", "set-url", "origin", url),
                     ("fetch", "--quiet", repo, f"+{tip}:refs/remotes/origin/{branch}")):
         code, output = run_git(tree, *command)
@@ -2303,6 +2315,11 @@ def deliver(ctx, status, item, result, spec):
     if not ctx["cfg"]["suite"] and not ctx["cfg"].get("later"):
         raise Refused("preflight.md names no test command, so an item cannot be delivered without running a suite")
     tip = project_tip(ctx, status)
+    if layout2(ctx):  # the session pushed from its own checkout: this clone has not seen the branch
+        code, output = run_git(repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin",
+                               f"+refs/heads/loop/{name}:refs/remotes/origin/loop/{name}")
+        if code != 0:
+            return "failed", f"the item branch loop/{name} is not pushed"
     code, pushed = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/loop/{name}")
     if code != 0:
         return "failed", f"the item branch loop/{name} is not pushed"
@@ -2403,6 +2420,9 @@ def deliver_item(ctx, status, item, entry, result, spec):
     if outcome:
         entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
             if outcome[0] == "failed" else outcome[1]
+        if layout2(ctx) and outcome == ("parked", MOVED):
+            entry["moved"] = True  # the driver found the project branch ahead: the next run is a catch-up
+            entry["attempts"] = max(entry["attempts"] - 1, 0)  # that session had a result: no ending without one
     else:
         entry["state"] = "merged"
 
@@ -2465,6 +2485,8 @@ def record_end(ctx, status, item, state):
     if not layout2(ctx):
         status["streak"] = 0 if state == "merged" else status["streak"] + 1
         return
+    if (status["items"].get(item) or {}).get("moved"):
+        return  # a branch that moved is ordinary work, not a failure: it counts in no streak (and ends nothing)
     status.setdefault("ended", []).append({"feature": item, "state": state, "ended_at": ended_now()})
     status["ended"].sort(key=project_trust.ended_key)  # the list is kept in the order the endings happened
     status["streak"] = project_trust.derived_streak(status["ended"])
@@ -2507,7 +2529,7 @@ def own_result(ctx, entry, spec, item):
 
     A result.json already in a feature folder before the driver's first session was not made by that session.
     """
-    if layout2(ctx) and not entry.get("attempts"):
+    if layout2(ctx) and not (entry.get("attempts") or entry.get("session_ids")):  # no session has run for it yet
         return None
     return result_of(spec, item, layout2(ctx))
 
@@ -2527,9 +2549,10 @@ def drive_item(ctx, status, item, prompt):
             entry.update(state="failed", reason=why)
             break
         check_item(ctx, status, item, entry)  # the agent does not check at step 0
+        catching = layout2(ctx) and entry.pop("catch_up", None)  # marks the prompt only; the count is below
         entry["attempts"] += 1
         save(ctx, status)
-        print(f"{item}: starting a session (attempt {entry['attempts']})")
+        print(f"{item}: starting a " + ("catch-up " if catching else "") + f"session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
         record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
@@ -2605,6 +2628,7 @@ def check_item(ctx, status, item, entry):
 def judge_result(ctx, status, item, entry, spec):
     """Set the item's state from its result.json; a merged claim is checked and delivered (deliver_item)."""
     result = result_of(spec, item, layout2(ctx))
+    entry.pop("moved", None)  # set only by the driver's own delivery below, never from the session's text
     entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
     if any(key in result for key in OLD_KEYS):
         entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
@@ -2939,7 +2963,8 @@ def item_prompt(status, item):
     if repair.get("item") == item:
         return repair["prompt"]
     if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
-        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions"
+        catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
+        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
     return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
 
 

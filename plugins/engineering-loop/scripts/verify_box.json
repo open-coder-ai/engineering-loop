@@ -1,0 +1,54 @@
+{
+  "about": "The verify box's policy (verify_box.py). Each grant says which command needed it in the W2-02 measurement (Linux 6.18, Landlock ABI 7), or that its tool was absent there (unmeasured). The checkout, the temp folder and /dev are granted read, write and rename by the code; nothing else is writable, and nothing outside these grants is readable.",
+  "system_read": [
+    {"path": "/usr", "why": "every command: interpreters, tools, shared libraries"},
+    {"path": "/bin", "why": "a link into /usr there; needed where /bin is a folder of its own (unmeasured)"},
+    {"path": "/lib", "why": "a link into /usr there; needed where /lib is a folder of its own (unmeasured)"},
+    {"path": "/lib32", "why": "absent there (unmeasured): 32-bit libraries"},
+    {"path": "/lib64", "why": "a link into /usr there; the dynamic loader where it is a folder of its own (unmeasured)"},
+    {"path": "/etc", "why": "npm test, gradle test --offline, git, eslint (passwd, ld.so.cache, certificates)"},
+    {"path": "/opt", "why": "npm test, gradle test --offline, eslint (toolchains installed under /opt)"},
+    {"path": "/proc", "why": "this repo's own suite: project_run.py lists /proc for live processes (10 tests failed without it)"}
+  ],
+  "home_read": [
+    {"path": ".cargo/bin", "why": "cargo test --offline (the rustup proxies)"},
+    {"path": ".local/bin", "why": "unmeasured: scripts of a pip --user install (no command needed it there)"},
+    {"path": ".local/lib", "why": "unmeasured: packages of a pip --user install (no command needed it there)"},
+    {"path": ".rustup", "why": "cargo test --offline (the toolchain)"},
+    {"path": ".gitconfig", "why": "git: it stops on a global config file it cannot read (owner decision 19: read-only)"},
+    {"path": ".config/git/config", "why": "absent there (unmeasured): the same file at the XDG location"},
+    {"path": ".config/git/ignore", "why": "git: its global ignore file at the default place (round 3 review)"},
+    {"path": ".config/git/attributes", "why": "git: its global attributes file at the default place (round 3 review)"},
+    {"path": ".local/share/uv/tools", "why": "ruff check (a uv tool install; ~/.local/bin/ruff links there)"},
+    {"path": ".gradle/wrapper", "why": "absent there (unmeasured): gradle through its wrapper"},
+    {"path": ".sdkman/candidates", "why": "absent there (unmeasured): toolchains installed with sdkman"},
+    {"path": ".nvm/versions", "why": "absent there (unmeasured): node installed with nvm"},
+    {"path": ".pyenv/versions", "why": "absent there (unmeasured): python installed with pyenv"},
+    {"path": ".local/share/uv/python", "why": "absent there (unmeasured): python installed with uv"}
+  ],
+  "home_write": [
+    {"path": ".cache/go-build", "why": "go test ./... (the build cache)"},
+    {"path": ".gradle/caches", "why": "gradle test --offline (the dependency and build caches, with lock files)"},
+    {"path": ".gradle/.tmp", "why": "gradle test --offline (its temp folder in the Gradle home)"},
+    {"path": ".gradle/daemon", "why": "gradle test --offline (the daemon registry and log)"},
+    {"path": ".gradle/native", "why": "gradle test --offline (native libraries it unpacks)"},
+    {"path": ".gradle/notifications", "why": "gradle test --offline on a first run (not needed once the folder exists)"},
+    {"path": "go/pkg/mod", "why": "absent there (unmeasured): go test ./... with the module cache"},
+    {"path": ".cargo/registry", "why": "absent there (unmeasured): cargo test --offline with crate dependencies"},
+    {"path": ".cargo/git", "why": "absent there (unmeasured): cargo test --offline with git dependencies"},
+    {"path": ".m2/repository", "why": "unmeasured: mvn -o test (its plugins were not cached there)"},
+    {"path": ".npm/_cacache", "why": "absent there (unmeasured): npm with its local cache"},
+    {"path": ".cache/pip", "why": "absent there (unmeasured): pip's cache"},
+    {"path": ".cache/ruff", "why": "absent there (unmeasured): ruff check with its cache"}
+  ],
+  "secrets": [
+    ".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".config/gh", ".npmrc", ".docker/config.json",
+    ".kube", ".cargo/credentials.toml", ".m2/settings.xml", ".gradle/gradle.properties",
+    ".config/git/credentials", ".cache/git", ".config/gcloud", ".pypirc", ".config/github-copilot",
+    ".config/hub", ".local/share/keyrings", ".password-store", ".azure", ".config/glab-cli"
+  ],
+  "secret_words": ["token", "tokens", "credential", "credentials", "secret", "secrets"],
+  "secret_names": [".gitlab_token", ".github_token", ".gh_token", ".npm_token", "access_token", ".access_token",
+                   "credentials.json", "credentials.toml", "credentials.yml", "credentials.yaml", "credentials.db",
+                   ".env", ".envrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "secrets.json", "secrets.toml", "secrets.yml", "secrets.yaml", "token.json", "tokens.json"]
+}

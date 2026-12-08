@@ -9,7 +9,8 @@ import sys
 import select_checks
 import verify_record
 from check_sizing import parse_block, task_id
-from loop_md import console_replace, malformed_ids, read_text, requirement_rows, section, stop, table_rows
+from loop_md import (console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section, stop,
+                     table_rows)
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
@@ -53,6 +54,157 @@ def size_warnings(spec_dir):
     plan = read_text(os.path.join(spec_dir, "plan.md"))
     return [f"warning: spec.md Size names {path}, which plan.md does not mention (update the Size line if the plan "
             "chose other files)" for path in dict.fromkeys(FILE_PATH.findall(size)) if path not in plan]
+
+
+HOW_TODAY = "how it works today"
+MAX_LISTED = 2000  # more distinct paths than this under HOW_TODAY cannot be checked here
+ABSENT = frozenset({"no", "not", "missing", "absent", "deleted", "removed", "generated", "ignored"})
+HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)$")
+GLOB = re.compile(r"[*?\[\]{}<>$|;&()=\\]")  # a pattern or a placeholder, not one file
+CUT = re.compile("[:#@'\u2019\u2014\u2026(]")  # characters after which a path may end (see cut_at)
+LINK = re.compile(r"\]\(<?([^()\s>]+)")
+
+
+def heading_of(line):
+    """Return (level, text without numbering, bold, trailing colon and hashes, lower case) for a heading, else None."""
+    found = HEADING.match(line)
+    if not found:
+        return None
+    text = found.group(2).strip().strip("*_ \t").rstrip("#").rstrip().rstrip(":").strip("*_ \t")
+    return len(found.group(1)), text.lstrip("0123456789.) \t").lower()
+
+
+def how_today_lines(plan_text):
+    """Return [(line number, line)] under the 'How it works today' heading, at any level, fences skipped.
+
+    The section runs to the next heading of the same or a higher level. Line numbers are carried, never searched for.
+    An unclosed code fence is "cannot check": the rest of the plan would be hidden from this reader.
+    """
+    lines, level, fence = [], None, None
+    for number, line in enumerate(plan_text.splitlines(), 1):
+        marker = fence_marker(line, fence) if "`" in line or "~" in line else None
+        if marker:
+            fence = None if fence else marker
+            continue
+        if fence:
+            continue
+        head = heading_of(line) if "#" in line and not line.startswith(("\t", "    ")) else None
+        if head:
+            if level is not None and head[0] <= level:
+                level = None
+            if level is None and head[1].startswith(HOW_TODAY):
+                level = head[0]
+            continue
+        if level is not None:
+            lines.append((number, line))
+    if fence:
+        stop("plan.md has a code fence that is never closed, so the files it lists cannot be read")
+    return lines
+
+
+def cut_at(part):
+    """Return part cut at the first CUT character after which a path cannot go on.
+
+    Scanning left to right, cut where the text before the character already ends in an extension (a.py:12,
+    a.md#/x) or no '/' follows it (a.py@v1, dir:12). Otherwise it is part of a folder name (tests/@x/gone.py).
+    Limit: tests/fixtures:gone.py (an existing folder, a cut character, a missing file, no '/' after) is cut to the
+    folder and passes; a file whose real name holds a cut character is checked on its prefix.
+    """
+    last, start, seen = part.rfind("/"), 0, 0
+    for found in CUT.finditer(part):
+        at = found.start()
+        if last < at:
+            return part[:at]
+        slash = part.rfind("/", seen, at)  # each stretch of the token is searched once, so this is linear
+        start, seen, back = (slash + 1 if slash >= 0 else start), at, at
+        while back > start and part[back - 1].isascii() and part[back - 1].isalnum():
+            back -= 1
+        if back < at and back > start and part[back - 1] == ".":
+            return part[:at]
+    return part
+
+
+def candidate(token, tops):
+    """Return the paths a token names: a comma separates tokens; each is a path with a '/' and a top-level first folder.
+
+    A URL or a brace pattern ({a,b}) is not split and names no path.
+    """
+    if "://" in token or "{" in token:
+        return []
+    paths = []
+    for part in token.strip().split(","):
+        part = cut_at(part.strip().rstrip(";:.)]>\"'*|"))
+        part = part[2:] if part.startswith("./") else part
+        if "/" in part and part.split("/", 1)[0] in tops and not GLOB.search(part) and "\0" not in part:
+            paths.append(part)
+    return paths
+
+
+def line_paths(line, tops):
+    """Return [(path, is a link target)] the line names: links, backticked single tokens, bare tokens with an extension.
+
+    Link syntax inside a code span is not a link. Linear time.
+    """
+    if "/" not in line:
+        return []
+    spans = re.findall(r"`([^`\n]+)`", line)
+    plain = re.sub(r"`[^`\n]*`", " ", line)
+    found = [(path, True) for target in LINK.findall(plain) for path in candidate(target, tops)]
+    bare = [word.lstrip("([<\"'*|").rstrip(",;:.)]>\"'*|") for word in plain.split()]
+    found += [(path, False) for span in spans if len(span.split()) == 1 for path in candidate(span, tops)]
+    found += [(path, False) for word in bare if "." in word.rsplit("/", 1)[-1].strip(".")
+              for path in candidate(word, tops)]
+    return found
+
+
+def says_absent(line):
+    """Say whether the line has a whole word that says something is absent (a known limit: any such word counts)."""
+    words = (word.strip(",;:.()[]\"'").lower() for word in re.sub(r"`[^`\n]*`", " ", line).split())
+    return any(word in ABSENT for word in words)
+
+
+def problem(base, path):
+    """Return None when path is a file or folder inside base, else 'link' (resolves outside) or 'missing'."""
+    full = os.path.join(base, os.path.normpath(path))
+    try:
+        os.lstat(full)
+        if os.path.commonpath([os.path.realpath(base), os.path.realpath(full)]) != os.path.realpath(base):
+            return "link"
+        os.stat(full)
+    except (OSError, ValueError):
+        return "missing"
+    return None
+
+
+def missing_files(plan_text, repo, plan_dir=None):
+    """Return (findings, not-checked lines): each file '## How it works today' lists that is not in the checkout.
+
+    Only lstat and stat are used, so a FIFO or a device is never opened. A link whose target is outside the checkout
+    or cannot be resolved is a finding too. A line that says something is absent exempts the paths on it, printed.
+    A markdown link target also passes when it exists beside the plan file (inside that folder).
+    """
+    if not os.path.isdir(repo):
+        stop(f"--repo {repo} is not a folder, so the files the plan lists cannot be checked")
+    tops = set(os.listdir(repo))
+    listed, findings, skipped = {}, [], []
+    for number, line in how_today_lines(plan_text):
+        paths = line_paths(line, tops)
+        if paths and says_absent(line):
+            skipped += [f"not checked: {path} (the line says it is absent)" for path, _ in paths]
+            continue
+        for path, is_link in paths:
+            listed.setdefault(path, (number, is_link))
+        if len(listed) > MAX_LISTED:
+            stop(f"plan.md lists more than {MAX_LISTED} distinct files under 'How it works today'; cannot check them")
+    for path, (number, is_link) in listed.items():
+        why = problem(repo, path)
+        if why and is_link and plan_dir and problem(plan_dir, path) is None:
+            why = None
+        if why == "link":
+            findings.append(f"plan.md line {number}: {path} is a link out of the checkout (not read)")
+        elif why:
+            findings.append(f"plan.md line {number}: {path} is listed as existing but is not in the checkout")
+    return findings, list(dict.fromkeys(skipped))
 
 
 def entry_field(text, name):
@@ -359,11 +511,13 @@ def main(argv=None):
     packs = []
     plan_path = os.path.join(args.spec_dir, "plan.md")
     if args.stage == "plan" and os.path.exists(plan_path):
+        plan_text = read_text(plan_path)
         notes = []
-        more, packs = task_findings(read_text(plan_path), args.repo, notes)
-        findings += more
-        for note in notes:
-            print(note)
+        more, packs = task_findings(plan_text, args.repo, notes)
+        absent, not_checked = missing_files(plan_text, args.repo, args.spec_dir)
+        findings += more + absent
+        for line in [*notes, *not_checked]:
+            print(line)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
     for warning in size_warnings(args.spec_dir) if args.stage == "plan" else []:
         print(warning)

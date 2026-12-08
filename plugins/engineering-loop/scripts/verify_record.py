@@ -43,7 +43,9 @@ NOT_PASSED = {  # a count outside every recognised summary, by the unittest outc
                              re.compile(r"\bunexpected successes\s*[:=]\s*([0-9]+)\b")),
 }
 OUTCOME = r"[0-9]+\s+(?:tests?\s+)?[a-z]+(?:\s+[a-z]+)?"
-PASS_CLAUSE = re.compile(rf"(?:{OUTCOME}\s*,\s*)*[0-9]+\s+(?:tests?\s+)?(?:passed|passing|pass)\b(?:\s*,\s*{OUTCOME})*")
+PASS_UNIT = re.compile(rf"{OUTCOME}\s*,\s*")  # one outcome and its comma: a link of the chain before a pass count
+PASS_CORE = re.compile(r"[0-9]+\s+(?:tests?\s+)?(?:passed|passing|pass)\b")
+PASS_NEXT = re.compile(rf"\s*,\s*{OUTCOME}")  # a comma and one outcome after a pass count
 SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
 CASE_START = re.compile(r"(?<!\S)(?=(\S+)(\s+)passed\b)")  # at a word start only, so linear
 GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
@@ -369,6 +371,43 @@ def unittest_passes(text):
     return "".join(parts) + text[last:], passes, None
 
 
+def pass_clause_cores(text, start, known):
+    """Return the deepest pass-count position reachable from start along the comma chain, or None; memoised in known."""
+    chain, found = [], None
+    while start is not None and start not in known:
+        chain.append(start)
+        link = PASS_UNIT.match(text, start)
+        start = link.end() if link else None
+    if start is not None:
+        found = known[start]
+    for node in reversed(chain):
+        if found is None and PASS_CORE.match(text, node):
+            found = node
+        known[node] = found
+    return found
+
+
+def strip_pass_clauses(text):
+    """Replace each 'outcomes, N passed, outcomes' clause with a space; linear, equal to the old one-regex sub."""
+    parts, last, known = [], 0, {}
+    for run in re.finditer(r"[0-9]+", text):
+        start = run.start()
+        if start < last:
+            continue
+        core = pass_clause_cores(text, start, known)
+        if core is None:
+            continue
+        end = PASS_CORE.match(text, core).end()
+        while True:
+            more = PASS_NEXT.match(text, end)
+            if not more:
+                break
+            end = more.end()
+        parts.append(text[last:start] + " ")
+        last = end
+    return "".join(parts) + text[last:]
+
+
 def unittest_total(text, units):
     """Return (the unittest summaries' ordinary passes, why not), each summary read on its own.
 
@@ -378,7 +417,7 @@ def unittest_total(text, units):
     """
     if not units:
         return 0, None
-    outside, stated = PASS_CLAUSE.sub(" ", text), set().union(*(kinds for _, kinds in units))
+    outside, stated = strip_pass_clauses(text), set().union(*(kinds for _, kinds in units))
     off = sum(int(found) for kind, patterns in NOT_PASSED.items() if kind not in stated
               for pattern in patterns for found in pattern.findall(outside))
     total = sum(passes for passes, _ in units) - off
@@ -407,46 +446,74 @@ def ran_verdict(cell):
     """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
     text = " ".join(cell.strip().lower().split())
     text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
-    cargo, why = cargo_total(text)
-    maven, why = maven_total(text) if not why else (0, why)
+    cargo, why = cargo_total(text) if "test result:" in text else (0, None)
+    maven, why = maven_total(text) if not why and "tests run:" in text else (0, why)
     if why:
         return why
-    text = CARGO.sub(" ", text)
+    if cargo:
+        text = CARGO.sub(" ", text)
     text = MAVEN.sub(" ", text) if maven else text
-    text, units, why = unittest_passes(text)
+    if "ran" in text and "test" in text:
+        text, units, why = unittest_passes(text)
+    else:
+        units = []
     unit_passes, why = unittest_total(text, units) if not why else (0, why)
     if why:
         return why
-    if NEGATED.search(text):
+    negated = ("not" in text or "nothing" in text or "none" in text or
+               ("no" in text and ("test" in text or "passes" in text)) or
+               ("0" in text and "pass" in text))
+    if negated and NEGATED.search(text):
         return "it says nothing passed or that the run did not pass"
-    exits = [int(code) for code in EXIT.findall(text)]
+    exits = [int(code) for code in EXIT.findall(text)] if any(
+        mark in text for mark in ("exit", "return", "rc", "status")) else []
     if any(code != 0 for code in exits):
         return "it names a nonzero exit status"
-    cases, without = case_passes(text)
-    goes = len(GO_OK.findall(text))
-    text = GO_OK.sub(" ", without)
-    text = " ".join(word for word in text.split()
-                    if FAILURE_TOKEN.search(word) or not re.search(r"[/\\]|\w\.\w|::", word))
-    if FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text)):
+    cases, without = case_passes(text) if "passed" in text and "::" in text else (0, text)
+    goes = len(GO_OK.findall(text)) if "ok" in text else 0
+    go_replaced = "ok" in without and GO_OK.search(without) is not None
+    text = GO_OK.sub(" ", without) if go_replaced else without
+    filtered = not (cargo or maven or units or cases or go_replaced)
+    if "/" in text or "\\" in text or "::" in text or "." in text or not filtered:
+        text = " ".join(word for word in text.split()
+                        if FAILURE_TOKEN.search(word) or not re.search(r"[/\\]|\w\.\w|::", word))
+    failure_marks = ("time", "crash", "panic", "killed", "aborted", "segmentation fault", "segfault",
+                     "core dumped", "interrupted", "cancel")
+    if any(mark in text for mark in failure_marks) and FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text)):
         return "it names a timeout, crash, abort or interruption"
-    for suite in SUITES.findall(text):
+    suites = SUITES.findall(text) if "test suite" in text or "test file" in text else []
+    for suite in suites:
         if any(int(count.replace("no", "0")) for count in COUNT_BEFORE.findall(suite)) or any(
                 int(count) for count in COUNT_AFTER.findall(suite)):
             return "it reports a failed or errored test suite"
-    text = UNEXPECTED.sub(" ", SUITES.sub(" ", text))
-    skipped = numbers(SKIPPED_COUNT, text)
-    text = re.sub(r"\bexpected failures\s*=\s*\d+", " ", text)
-    bad = [int(found.group(1).replace("no", "0")) for found in COUNT_BEFORE.finditer(text)]
-    bad += [int(found) for found in COUNT_AFTER.findall(text)]
-    bad += [int(found) for found in re.findall(r"\b(?:failures|errors)\s*=\s*(\d+)", text)]
+    if suites:
+        text = SUITES.sub(" ", text)
+    if "unexpected successes" in text:
+        text = UNEXPECTED.sub(" ", text)
+    skipped = numbers(SKIPPED_COUNT, text) if any(
+        mark in text for mark in ("skip", "pending", "ignored", "xfail", "todo", "expected failures")) else []
+    if "expected failures" in text:
+        text = re.sub(r"\bexpected failures\s*=\s*\d+", " ", text)
+    if "fail" in text or "error" in text:
+        bad = [int(found.group(1).replace("no", "0")) for found in COUNT_BEFORE.finditer(text)]
+        bad += [int(found) for found in COUNT_AFTER.findall(text)]
+        bad += [int(found) for found in re.findall(r"\b(?:failures|errors)\s*=\s*(\d+)", text)]
+    else:
+        bad = []
     if any(bad):
         return "it reports a failure or error count"
-    rest = COUNT_AFTER.sub(" ", COUNT_BEFORE.sub(" ", text))
-    rest = re.sub(r"\b(?:failures|errors)\s*=\s*\d+", " ", rest)
+    if "fail" in text or "error" in text:
+        rest = COUNT_AFTER.sub(" ", COUNT_BEFORE.sub(" ", text))
+        rest = re.sub(r"\b(?:failures|errors)\s*=\s*\d+", " ", rest)
+    else:
+        rest = text
     if WRONG.search(rest):
         return "it names a failure without a count"
-    passed = numbers(PASSED_COUNT, text)
-    ran, unit = numbers(RUN_COUNT, text), numbers((RAN_COUNT,), text)
+    has_digit = re.search(r"\d", text) is not None
+    passed = numbers(PASSED_COUNT, text) if "pass" in text and has_digit else []
+    ran = numbers(RUN_COUNT, text) if has_digit and any(
+        mark in text for mark in ("test", "example", "total")) else []
+    unit = numbers((RAN_COUNT,), text) if has_digit and "ran" in text else []
     if unit and not OK_WORD.search(text):
         return "it gives a run count without the runner's OK"
     ran += unit

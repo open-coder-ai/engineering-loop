@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="3" assertions="0" failures="0" skipped="1" time="0.002531603">
+  <testsuite name="g.test.ts" file="g.test.ts" tests="3" assertions="0" failures="0" skipped="1" time="0.000630559" hostname="vm">
+    <testcase name="a" classname="" time="0.000018" file="g.test.ts" line="2" assertions="0" />
+    <testcase name="b" classname="" time="0.000002" file="g.test.ts" line="2" assertions="0" />
+    <testcase name="d" classname="" time="0" file="g.test.ts" line="2" assertions="0">
+      <skipped />
+    </testcase>
+  </testsuite>
+</testsuites>

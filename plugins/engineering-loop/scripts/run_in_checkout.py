@@ -1,12 +1,15 @@
 """Run one command the project's preflight allows in a recorded verify checkout, with a clean environment."""
 import argparse
+import errno
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 
 import suite_clone
+import verify_box
 import verify_checkout
 from loop_md import console_replace, stop
 
@@ -47,14 +50,130 @@ def clean_env(checkout):
     return suite_clone.environment(own, checkout)
 
 
+def start_error(found, checkout):
+    """Return the errno the kernel would give when it runs the file at found, or 0 where it would start (best effort).
+
+    Unboxed, such a failure stops this helper with exit 2; the launcher would exit 127 instead, so the cases the kernel
+    refuses are named here first: a missing file or folder (ENOENT), a file that is not executable, a folder (EACCES),
+    a script whose interpreter is missing (ENOENT) or not executable (EACCES), and a text file with no `#!` line
+    (ENOEXEC). A relative interpreter is looked for from the checkout, where the command runs. Anything it cannot
+    decide is left to the launcher, which never refuses what the kernel would run: a binary format other than ELF, a
+    CRLF `#!` line, a file with a NUL byte (these exit 127 boxed where unboxed gives 2).
+    """
+    if not os.path.isfile(found):
+        return errno.ENOENT if not os.path.exists(found) else errno.EACCES
+    if not os.access(found, os.X_OK):
+        return errno.EACCES
+    try:
+        with open(found, "rb") as handle:
+            head = handle.read(256)
+    except OSError:
+        return 0
+    if head.startswith(b"#!"):
+        parts = head[2:].split(b"\n", 1)[0].split()
+        interpreter = os.path.join(checkout, os.fsdecode(parts[0])) if parts else ""
+        if not parts:
+            return 0
+        if not os.path.exists(interpreter):
+            return errno.ENOENT
+        return 0 if os.access(interpreter, os.X_OK) and os.path.isfile(interpreter) else errno.EACCES
+    return errno.ENOEXEC if b"\0" not in head and not head.startswith(b"\x7fELF") else 0
+
+
+def resolve(program, checkout, env):
+    """Return the file execvp would run for program, started in the checkout: a name with a slash is taken from the
+    checkout, a bare name is looked for in each PATH folder (a relative one, or an empty one, from the checkout too).
+    Return "" for none, or the first file that exists but cannot be run."""
+    if os.sep in program or (os.altsep and os.altsep in program):
+        return os.path.join(checkout, program)
+    refused = ""
+    for folder in (env.get("PATH") or os.defpath).split(os.pathsep):
+        candidate = os.path.join(checkout, folder or ".", program)
+        if os.path.isfile(candidate):
+            if os.access(candidate, os.X_OK):
+                return candidate
+            refused = refused or candidate
+    return refused
+
+
+def boxed(words, checkout, env):
+    """Return the argument list that runs words in the verify box (verify_box.py replaces itself with the command, so
+    the process and its group are the command's). Where the box is not available, print its one line and return words.
+
+    A command that cannot start stops here, as it does unboxed (see start_error). New unix sockets stay refused: the
+    launcher's --allow-unix-sockets is not offered until a preflight line a person approved can carry it.
+    """
+    ready, reason = verify_box.available()
+    if not ready:
+        print(f"{verify_box.PREFIX}not available ({reason}); the command ran without it", file=sys.stderr, flush=True)
+        return words
+    program = words[0]
+    found = resolve(program, checkout, env)
+    code = start_error(found, checkout) if found else errno.ENOENT
+    if code:
+        stop(f"{program} could not start: {os.strerror(code)}")
+    return [sys.executable, verify_box.__file__, "--checkout", checkout, "--", *words]
+
+
+def wait_for(process, command, seconds):
+    """Wait for the command's leader for at most seconds, then sweep its group; return its exit code."""
+    import project_run
+    project_run.join_job(process)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))  # so the cleanup below runs
+    try:
+        project_run.wait_leader(process, seconds)
+    except subprocess.TimeoutExpired:
+        project_run.end_group(process)
+        stop(f"cannot check {' '.join(command)!r}: it did not finish in {seconds} s")
+    except BaseException:  # an interrupt or a terminate of this helper ends the command too, as subprocess.run did
+        project_run.end_group(process)
+        raise
+    project_run.end_group(process, grace=False)
+    return process.returncode
+
+
+def run_bounded(words, checkout, seconds):
+    """Run the command in its own process group, for at most seconds; return its exit code.
+
+    The command runs in the verify box where Linux has Landlock (see boxed). The output and the error stream are the
+    caller's own. A run past the limit has its whole group ended and stops (cannot check). After a normal exit the
+    group is swept too: a child that outlived the command held the caller's pipe open, and the caller waits for it to
+    close. In the box this helper is also the child subreaper, and every process the command left behind, in its group
+    or out of it (a build tool's daemon), is ended before this returns: nothing a verify run starts outlives it.
+    """
+    import project_trust
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    env = clean_env(checkout)
+    command, words = words, boxed(words, checkout, env)
+    adopted = words is not command and project_trust.adopt_orphans()
+    try:
+        process = subprocess.Popen(words, cwd=checkout, env=env, stdin=subprocess.DEVNULL, **flags)
+    except OSError as error:
+        project_trust.release_orphans()
+        stop(f"{words[0]} could not start: {error.strerror}")
+    try:
+        return wait_for(process, command, seconds)
+    finally:
+        if adopted:
+            settled = project_trust.sweep_orphans()
+            project_trust.release_orphans()
+            if not settled:
+                stop(f"cannot check {' '.join(command)!r}: {project_trust.ADOPTED['unsettled']}")
+
+
 def main(argv=None):
     """Check the folder and the command, then run it there; exit with its exit code."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-unix-sockets", action="store_true",
+                        help="refused for now: it needs a preflight line a person approved, which does not exist yet")
     parser.add_argument("folder", help="a checkout verify_checkout.py prepare made and recorded")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
     checkout, words = args.folder, args.command
+    if args.allow_unix_sockets:
+        stop("--allow-unix-sockets is refused here: it needs a preflight line a person approved, and none exists yet")
     if not words:
         parser.error("name the command to run")
     recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
@@ -68,11 +187,8 @@ def main(argv=None):
         stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")
     if VENV.match(words[0]):
         words = [os.path.join(os.path.abspath(checkout), words[0]), *words[1:]]  # the checkout's own, on any system
-    try:
-        return subprocess.run(words, cwd=checkout, env=clean_env(checkout), stdin=subprocess.DEVNULL,
-                              check=False).returncode
-    except OSError as error:
-        stop(f"{words[0]} could not start: {error.strerror}")
+    import project_run
+    return run_bounded(words, checkout, project_run.COMMAND_SECONDS)
 
 
 if __name__ == "__main__":

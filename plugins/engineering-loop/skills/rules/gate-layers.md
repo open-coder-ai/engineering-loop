@@ -261,12 +261,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
     writers wait; readers take none (`symbolic-ref` is a reader in its read form, one name and no `-d`/`-m`, and takes the lock when it writes HEAD). The wait counts against the
     caller's own time limit (a call with no timeout at all waits at most 900 s, and a line on stderr names the lock file
     after 2 s of waiting and every 30 s after) (the gate's clock, a preflight call's `timeout`, a git call's limit) and ends in a timeout, not
-    a hang. Caveats: with a relative `ENGINEERING_LOOP_HOME` there is one lock folder per working directory, so two
+    a hang; the earliest of the nested deadlines counts, and when the one that ran out is the gate's own, the hook
+    refuses the command (a question that swallows the timeout as "no answer" never reads as an allow). Caveats: with a relative `ENGINEERING_LOOP_HOME` there is one lock folder per working directory, so two
     sessions in different directories do not exclude each other; on Windows no lock is taken; lock files are never
     removed; a lock file that cannot be opened is a refusal naming it; `SQUASH_MSG` is not carried back from the private
     folder; a specs write by an agent session that does not go through the loop's own git (native git in a script)
     takes no lock. A real `index.lock` in the git folder refuses a command that changes the index, with
-    git's own message. A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
+    git's own message; a `reset` whose mode (the last of `--soft`, `--mixed`, `--hard`, `--merge`, `--keep` before a `--`)
+    is `--soft` is not refused, `clean` never is (git's own `clean` takes no index lock), and a `merge` that turns out to
+    change nothing is (the limit: the loop cannot tell it from one that writes without running it). The read form of
+    `symbolic-ref` is one name (what follows a `--` is a name, never an option); any other form takes the lock. A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
     rolled back. Ref names are carried exactly as git's own ref-name rules accept them (`fix#123`, `a=b`, non-ASCII), never
     a name with `..`, a leading dot, `.lock`, a control character or a space; a name the loop cannot carry refuses before
     git runs. The repository format (version, `extensions.*`) is the one thing the private `config` file carries
@@ -301,15 +305,22 @@ Each class of evasion found in the review rounds that is still open, once, with 
     `loop-git-*`) ran hooks in 325 of 6,000 calls while the hooks path was a checked empty folder there; the hooks path is
     now the null device and nothing in the loop home is read by git. A writer active against the private folder leaves it
     behind in most calls unless the loop removes it again: removal retries up to five passes within 2 s and names the
-    folder on stderr if it is still there. A
+    folder on stderr if it is still there. Measured with a hostile same-user writer filling every new private folder
+    (reviewer, e583eb5): 5,223 of 6,000 calls left a private folder behind, none with no writer, and no traceback. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
     its planted filter in 100 of 100 before the gitlink check and 0 of 100, three repeats each, since: status, diff (but
     except a diff that provably cannot look into a work tree: `--cached`, `--staged`, or exactly two full commit
-    ids, whatever options or `--` pathspec follow; `diff --raw` and `diff --raw HEAD` read the work tree and are
-    refused), add, commit, stash, reset, checkout, switch, restore, rm, mv, merge
+    ids, in an argv whose every option is a known one that takes no separate value (`--src-prefix <id>`, `-U <id>` are
+    not known: a full id after them is an option's value, not a revision), whatever `--` pathspec follows; `diff --raw` and
+    `diff --raw HEAD` read the work tree and are refused), add, commit, stash, reset, checkout, switch, restore, rm, mv, merge
     and pull are refused while the index holds a gitlink in the untrusted checkouts (the specs repo and the verify checkouts; a
     session's own work checkout, read through the loop's git helpers, has no such refusal: a changed submodule is
-    reported by git there), an uninitialised one (a submodule never cloned) as well as one
+    reported by git there; ACCEPTED EXPOSURE, not closed (owner decision): a filter planted in a nested repository's
+    config inside a session's own work checkout runs through the loop's `status` and `diff` there, as it runs for the
+    session's own commands; the refusal is for the specs repo and verify checkouts, where the loop does not trust the
+    checkout; the user's own linked worktree and `--separate-git-dir` checkout run like any other work checkout, unless their git
+    folder is, or is inside, a specs repo or a recorded verify checkout: then the loop refuses it, as it refuses a work
+    tree whose `.git` names one of those), an uninitialised one (a submodule never cloned) as well as one
     with a repository in it, because telling them apart means reading the work tree, which a writer can change, so a changed submodule is never
     reported clean (a refusal, not a wrong answer: a repository with a registered submodule gets no `status` from the
     loop's readers). A writer on the
@@ -372,6 +383,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
+- Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every refusal there names the unreadable repo, the reason and that a person repairs it (so writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project). A repo git can open, a bare one included, is not stuck. `check commit` run by hand still says ok there.
 - Unread constructs (`gate_unread.py`, `gate_reads.py`). In a known production repo or a dry-run sandbox, on every
   branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
   substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double

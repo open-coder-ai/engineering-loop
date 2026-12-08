@@ -11,6 +11,7 @@ from loop_md import console_replace, write_atomic
 from loop_paths import Failed, NotSet, git, run_git
 
 FINAL = ("merged", "failed", "parked")
+LEGACY = re.compile(r"^[ \t]*-[ \t]*Legacy:[ \t]*(W\d+)[ \t]*$", re.MULTILINE | re.IGNORECASE)
 DROPPED = re.compile(r"^[ \t]*dropped:[ \t]*yes[ \t]*$", re.MULTILINE | re.IGNORECASE)
 RELEASE = re.compile(r"^release-(\d+)$")
 APPROVAL_LABELS = {"yes": "approved", "stale": "stale", "no": "no", "n/a": "-"}
@@ -205,7 +206,10 @@ def state_of(paths, split, name, folder, unpushed=None):
     """Return the feature's state: dropped, shipped, the driver's state, unpushed or open."""
     unpushed = {found for _, _, found in reservations(paths)} if unpushed is None else unpushed
     status = status_of(split_dirs_of(paths)[split])
-    item = (status.get("items") or {}).get(name)
+    items = status.get("items") or {}
+    found = LEGACY.search(read_text(os.path.join(folder, loop_paths.FEATURE_FILE)))  # a migrated layout-1 item: W00N
+    key = found.group(1).upper() if found and name not in items else name
+    item = items.get(key)
     item = item if isinstance(item, dict) else {}
     if is_dropped(folder):
         return "dropped"
@@ -213,7 +217,7 @@ def state_of(paths, split, name, folder, unpushed=None):
         return "shipped"
     if item.get("state") in FINAL:
         return item["state"]
-    if live_claim(status, name):
+    if live_claim(status, key):
         return "running"
     if name in unpushed:
         return "unpushed"
@@ -647,6 +651,19 @@ def recover_command(args):
     return 0
 
 
+def ship(args):
+    """Record, as a person, that a split's final pull request merged (the person's Allow and the lock: project_step)."""
+    import argparse as _argparse
+    import project_step
+    named = _argparse.Namespace(repo=args.repo, specs=args.specs, split=args.split, agent="claude", gh="gh",
+                                agent_command=None, backlog_check=None, preflight=None, gate_check=None,
+                                words=list(args.words))
+    try:
+        return project_step.ship(named)
+    except project_step.run.Refused as error:
+        raise Failed(str(error))
+
+
 def main(argv=None):
     """Run a features command; exit 0 when done, 2 when it was refused or could not be done."""
     console_replace()
@@ -686,7 +703,11 @@ def main(argv=None):
     drp.set_defaults(run=drop)
     rec = commands.add_parser("recover", parents=[common], help="finish or undo reservations a crash left")
     rec.set_defaults(run=recover_command)
+    shp = commands.add_parser("ship", parents=[common], help="a person's step: the split's final pull request merged")
+    shp.add_argument("split")
+    shp.set_defaults(run=ship)
     args = parser.parse_args(argv)
+    args.words = list(given)
     try:
         return args.run(args)
     except (NotSet, Failed) as error:
