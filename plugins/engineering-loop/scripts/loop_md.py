@@ -68,8 +68,7 @@ def _say_git_missing(kind, value, trace, _previous=sys.excepthook):
     os._exit(2)
 
 
-if sys.excepthook is sys.__excepthook__:
-    sys.excepthook = _say_git_missing
+sys.excepthook = _say_git_missing  # chains to the hook already set (a distro's crash reporter, say)
 
 
 def console_replace():
