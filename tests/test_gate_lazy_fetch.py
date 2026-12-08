@@ -53,6 +53,18 @@ def reason(answer):
     return inner.get("permissionDecisionReason", "") if inner.get("permissionDecision") == "deny" else ""
 
 
+def attempted(answer, honours=True):
+    """Say whether the refusal shows the gate tried the read that needs the missing object and was stopped at the
+    first stop: git said lazy fetching is off (or the object is not there) and named no transport. A git that ignores
+    the variable (honours False) is stopped by the empty transport list instead, and says so."""
+    text = reason(answer)
+    if "could not check" not in text and "could not be read" not in text:
+        return False
+    if not honours:
+        return True
+    return ("lazy fetching disabled" in text or "not a tree object" in text) and "transport" not in text
+
+
 @POSIX
 class GateLazyFetch(StateGateBase):
     """A work checkout on a loop branch, linked to a specs repo, made a partial clone by each variant."""
@@ -126,6 +138,8 @@ class GateLazyFetch(StateGateBase):
                 answer, code, err = hooked(command, self.repo, self.env)
                 self.assertEqual(self.marked(), [], (command, answer, err))
                 self.assertEqual(code, 0, err)
+                if command != READING[0]:
+                    self.assertTrue(attempted(answer), (command, answer, err))
 
     def work_partial(self, variant):
         """Run each command through the hook with the work checkout a partial clone by the variant."""
@@ -134,6 +148,8 @@ class GateLazyFetch(StateGateBase):
             with self.subTest(variant=variant, command=command):
                 answer, code, err = hooked(command, self.repo, self.env)
                 self.assertEqual(self.marked(), [], (answer, err))
+                if command != READING[0]:  # a commit reads HEAD only: no marker is all it can show
+                    self.assertTrue(attempted(answer), (answer, err))
 
     def test_the_hook_in_a_work_checkout_holding_the_U_fixture(self):
         self.work_partial("U")
@@ -150,7 +166,7 @@ class GateLazyFetch(StateGateBase):
             with self.subTest(command=command):
                 answer, code, err = hooked(command, self.repo, self.env)
                 self.assertEqual(self.marked(), [])
-                self.assertIn("could not check", reason(answer), err)  # refused, never allowed silently
+                self.assertTrue(attempted(answer), (answer, err))  # refused, never allowed silently
 
     def specs_partial(self, variant):
         """Run each command through the hook with the specs repo a partial clone by the variant."""
@@ -159,6 +175,10 @@ class GateLazyFetch(StateGateBase):
             with self.subTest(variant=variant, command=command):
                 answer, code, err = hooked(command, self.repo, self.env)
                 self.assertEqual(self.marked(), [], (command, answer, err))
+                if command != READING[0]:  # P: the gate read the specs history and could not; S: the config check
+                    # refuses core.sshCommand first, so no stop is tested there, only that nothing ran
+                    self.assertIn("could not be read" if variant == "P" else "core.sshcommand", reason(answer),
+                                  (answer, err))
 
     def test_the_hook_when_the_specs_repo_holds_the_P_fixture(self):
         self.specs_partial("P")
@@ -171,8 +191,10 @@ class GateLazyFetch(StateGateBase):
         self.partial(self.repo, "P")
         for command in READING:
             with self.subTest(command=command):
-                hooked(command, self.repo, env)
+                answer, _, err = hooked(command, self.repo, env)
                 self.assertEqual(self.marked(), [])
+                if command != READING[0]:  # this git tried the fetch; the empty transport list stopped it
+                    self.assertTrue(attempted(answer, honours=False), (answer, err))
 
 
 if __name__ == "__main__":

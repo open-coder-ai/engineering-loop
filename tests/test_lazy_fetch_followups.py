@@ -72,6 +72,19 @@ class Undo(unittest.TestCase):
                 self.assertEqual((env["GIT_NO_LAZY_FETCH"], env["GIT_ALLOW_PROTOCOL"]), ("1", ""))
 
 
+class English(unittest.TestCase):
+    """git's messages are English in every git the loop starts, so a text it reads is not a translation."""
+
+    def test_the_loops_git_environments_set_the_c_locale(self):
+        import project_guard_run
+        for argv in (["git", "log"], ["git", "fetch"], ["git", "archive", "--remote=x"]):
+            env = loop_paths.harden(argv, os.getcwd(), {"LC_ALL": "de_DE.UTF-8", "LANGUAGE": "de"})[1]
+            self.assertEqual((env["LC_ALL"], env["LANGUAGE"]), ("C", "C"), argv)
+        guard = project_guard_run.git_environment()
+        self.assertEqual((guard["LC_ALL"], guard["LANGUAGE"]), ("C", "C"))
+        self.assertEqual(loop_paths.LOCAL_ONLY["LC_ALL"], "C")
+
+
 @POSIX
 class CannotCheck(unittest.TestCase):
     """A partial clone that lacks the tree a read needs: one line, exit 2; a repo with no commit yet is still empty."""
@@ -134,6 +147,33 @@ class CannotCheck(unittest.TestCase):
         subprocess.run(["git", "init", "-q", empty], check=True, capture_output=True)
         self.assertEqual(self.child(empty, "tracked_at", "HEAD")[:2], (0, "[]\n"))
         self.assertEqual(self.child(self.repo, "tracked_at", "no-such-ref")[:2], (0, "[]\n"))
+
+    def test_a_translated_message_is_not_taken_for_an_answer(self):
+        """A git whose messages are German (a shim, whatever the loop sets): the read still stops with exit 2."""
+        shim = os.path.join(self.scratch, "bin")
+        os.makedirs(shim)
+        with open(os.path.join(shim, "git"), "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\nimport subprocess, sys\n"
+                         f"done = subprocess.run([{shutil.which('git')!r}, *sys.argv[1:]], capture_output=True)\n"
+                         "sys.stdout.buffer.write(done.stdout)\n"
+                         "sys.stderr.buffer.write(done.stderr.replace(b'not a tree object', b'kein Baum-Objekt')"
+                         ".replace(b'lazy fetching disabled', b'Lazy-Abruf aus'))\nsys.exit(done.returncode)\n")
+        os.chmod(os.path.join(shim, "git"), 0o755)
+        env = {**os.environ, "ENGINEERING_LOOP_HOME": self.scratch, "PATH": shim + os.pathsep + os.environ["PATH"]}
+        for how in ("tracked_at", "git"):
+            done = subprocess.run([sys.executable, "-c", CHILD, SCRIPTS, self.repo, how, "HEAD~1"], env=env,
+                                  capture_output=True, text=True, check=False, timeout=120)
+            self.assertEqual((done.returncode, done.stdout), (2, ""), (how, done.stderr))
+            self.assertIn("kein Baum-Objekt", done.stderr)
+
+    def test_a_corrupt_repo_without_a_promisor_cannot_check_either(self):
+        repo = self.make("plain", 3)
+        gone = self.rev(repo, "HEAD~1^{tree}")
+        os.unlink(os.path.join(repo, ".git", "objects", gone[:2], gone[2:]))
+        code, out, err = self.child(repo, "tracked_at", "HEAD~1")
+        self.assertEqual((code, out), (2, ""), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("cannot check", err)
 
     def test_the_other_failures_of_git_keep_their_own_text(self):
         code, _, err = self.child(self.repo, "git", "no-such-ref")

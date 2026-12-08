@@ -210,13 +210,17 @@ def is_build_output(path, patterns=None, tracked=()):
 
 
 def tracked_at(repo, revision="HEAD"):
-    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet); stop
-    when the commit's tree is one a partial clone lacks."""
-    result = run_git(repo, ["ls-tree", "-r", "--name-only", "-z", revision], capture_output=True, check=False,
-                     timeout=120)
-    if result.returncode != 0:
-        cannot_check_missing(repo, ["ls-tree", revision], result.stderr.decode("utf-8", "replace"))
+    """Return the set of paths a commit has, empty only when git says the revision does not exist (a repo with no
+    commit yet); any other failure, such as a tree a partial clone lacks or a corrupt repo, stops with exit 2."""
+    known = run_git(repo, ["rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"], capture_output=True,
+                    check=False, timeout=120)
+    if known.returncode == 1:  # --quiet: exit 1 and no text is the unknown revision
         return set()
+    result = known if known.returncode != 0 else run_git(
+        repo, ["ls-tree", "-r", "--name-only", "-z", revision], capture_output=True, check=False, timeout=120)
+    if result.returncode != 0:
+        line = (result.stderr.decode("utf-8", "replace").strip().splitlines() or ["no message"])[-1]
+        stop(f"cannot check: git ls-tree {revision} in {repo} failed (exit {result.returncode}): {line}")
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 
 

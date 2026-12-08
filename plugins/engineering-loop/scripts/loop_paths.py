@@ -707,7 +707,9 @@ def git_target(argv, cwd):
 
 LOCAL_REMOTES = "local-remotes.json"  # in the loop's home: the local paths git may use as a remote (driver-written)
 TRANSPORTS = "https:ssh"  # GIT_ALLOW_PROTOCOL of the loop's git: no local or file:// remote (its hooks run here)
-NO_LAZY_FETCH = {"GIT_NO_LAZY_FETCH": "1"}  # a missing object is never fetched from the remote the repo's config names
+# a missing object is never fetched from the remote the repo's config names; git's messages are English, so a caller
+# that reads them (loop_md.cannot_check_missing) is not fooled by a translation
+NO_LAZY_FETCH = {"GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C", "LANGUAGE": "C"}
 # archive contacts a remote only with --remote (git_transports)
 CONTACTS = ("clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule", "archive", "fetch-pack", "send-pack")
 LOCAL_ONLY = {**NO_LAZY_FETCH, "GIT_ALLOW_PROTOCOL": ""}  # and no transport at all: git before 2.45 ignores the first
