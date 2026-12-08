@@ -194,7 +194,10 @@ class RunOnce(unittest.TestCase):
         for build in (lambda n: [added("ci.sh", "';a='" * n + "\n")],
                       lambda n: [added("ci.sh", "npx eslint .\n"),
                                  added("package.json", '{"devDependencies": {"eslint": "1"' + " " * (n * 3) + "x\n")],
-                      lambda n: [added("ci.sh", ";npx a" * n + "\n")]):
+                      lambda n: [added("ci.sh", ";npx a" * n + "\n")],
+                      lambda n: [added("package.json", '{"scripts": {' + ",".join(f'"n\\u00e9{i}": "echo"' for i in range(n // 8))
+                                       + "}}\n")],
+                      lambda n: [added("Dockerfile", "FROM n\nRUN " + "--a " * n + "npx b\n")]):
             small, large = seconds(build(8000)), seconds(build(32000))
             self.assertLess(large, 8 * small + 0.05, "4x the input must not take 16x the time")
             self.assertLess(large, 5, "the nested repeat took 25 s at a quarter of this size")
@@ -228,6 +231,35 @@ class RunOnce(unittest.TestCase):
         self.assertEqual(self.lines("# npx a\necho ok # npx b\necho a#b; npx c\n# x; npx d\necho ok # then; npx e\n",
                                     "x.sh"), [3])
         self.assertEqual(self.lines("steps:\n  - run: |\n      # a && npx a\n      npx b  # c; npx c\n"), [4])
+
+    def test_a_here_string_or_a_shift_does_not_hide_the_lines_after_it(self):
+        self.assertEqual(self.lines('steps:\n  - run: |\n      read -r a <<< "$x"\n  - run: npx a\n  - run: uvx b\n'), [4, 5])
+        self.assertEqual(self.lines('grep a <<< "$x"; npx a\nn=$((1<<3))\nnpx b\n(( n << 2 )) && npx c\n', "a.sh"), [1, 3, 4])
+        self.assertEqual(self.lines('t:\n\tgrep a <<< "$$x"\n\tnpx a\n', "Makefile"), [3])
+        self.assertEqual(self.lines('FROM n\nRUN grep a <<< "$x"\nRUN npx a\n', "Dockerfile"), [3])
+
+    def test_a_heredoc_body_is_read_for_a_shell_and_skipped_for_data_and_an_unended_one_is_read(self):
+        self.assertEqual(self.lines("bash <<EOF\nnpx a\nEOF\nssh h <<'EOF'\nnpx b\nEOF\n", "a.sh"), [2, 5])
+        self.assertEqual(self.lines("cat <<EOF | npx a\nnpx b\nEOF\nnpx c\n", "a.sh"), [1, 4])
+        self.assertEqual(self.lines("FROM n\nRUN <<EOF\nnpx a\nEOF\nRUN cat <<EOF > /x\nnpx b\nEOF\nRUN npx c\n",
+                                    "Dockerfile"), [3, 8])
+        self.assertEqual(self.lines("cat <<EOF\nnpx a\n", "a.sh"), [2])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      cat <<EOF\n      x\n  - run: npx a\n"), [5])
+
+    def test_a_call_inside_a_shell_string_or_behind_a_wrapper_is_found(self):
+        for command in ("bash -c 'npx a'", 'sh -ec "npx a"', "cross-env A=1 npx a", "watch 'npx a'", "nodemon --exec npx a",
+                        "pnpm exec npx a", 'concurrently "npx a" "tsc -w"', "xvfb-run -a npx a", "dotenv -- npx a"):
+            self.assertEqual(self.lines(json.dumps({"scripts": {"x": command}}) + "\n", "package.json"), [1], command)
+        for command in ("bash script.sh", "watch -n 5 make", "pnpm add npx", "concurrently 'tsc -w' 'vite'"):
+            self.assertEqual(self.lines(json.dumps({"scripts": {"x": command}}) + "\n", "package.json"), [], command)
+
+    def test_a_make_rule_recipe_an_indented_item_and_a_repeated_scripts_key_are_read(self):
+        self.assertEqual(self.lines("t: ; npx a\nX := b; npx c\n", "Makefile"), [1])
+        self.assertEqual(self.lines("steps:\n  -   run: uvx a\n  -\trun: uvx b\n"), [2, 3])
+        self.assertEqual(self.lines('{\n  "scripts": {\n    "x": "npx a"\n  },\n  "scripts": {\n    "y": "npx b"\n  }\n}\n',
+                                    "package.json"), [3, 6])
+        self.assertEqual(self.lines('{"scripts": {"\\u00e9": "echo", "x": "npx a"},\n "lint-staged": {"*": "npx b"}}\n',
+                                    "package.json"), [1, 2])
 
     def test_a_bin_whose_name_differs_from_its_package_passes_in_every_lockfile(self):
         for name, text in (("package-lock.json", '{"packages": {"node_modules/@biomejs/biome": {}}}\n'),

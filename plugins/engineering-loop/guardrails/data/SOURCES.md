@@ -44,21 +44,26 @@ record. The marker applies to no other check.
   JS, Java and C# conditionals are not analysed; Go is not covered.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
 - Run-once packages (`supply-chain/unpinned-run-once`, a warning only, never a refusal): a word scan, not a shell
-  or YAML parse. Only command text is read: a `run:` or `script:` value in a workflow, a shell script, an indented
-  recipe line of a Makefile or justfile, a Dockerfile `RUN`, `CMD` or `ENTRYPOINT`, and the `scripts` and
-  `lint-staged` values of a `package.json`. So a runner in a flow mapping (`[{run: npx a}]`), a make variable
-  (`X := npx a`), an action input such as `setup-command:`, a `.pre-commit-config.yaml`, `.mcp.json`, Python,
-  PowerShell or another CI system's file is not read. A heredoc body and a comment are skipped; a call behind a
-  variable (`$NPX a`, `$WRAP npx a`), `eval` or `bash -c "npx a"` is not read, and a word holding `$`, `{` or a
-  backtick is not read. Only no version and `@latest` are reported: a range (`@5.x`, `>=1`) or another tag passes.
-  `pnpm dlx`, `yarn dlx`, `bunx` and `npm exec` are not in the runner list; a URL, git or `github:` spec is not a
-  registry name and is not read. An npm name with no version passes when a lockfile or `package.json` holds it (or
-  a package its bin name maps to in the `bins` list), even if npx runs before the install; another bin whose name
-  differs from its package is reported. Those files are read from the change and, for this check only, from the
-  tree at head, capped by `head_files`. A file over a cap, or a blob a partial clone lacks, is not read: git is told
-  not to fetch it (`GIT_NO_LAZY_FETCH`, which git before 2.44 ignores), and a `note:` line on stderr names the file.
-  If the tree at head cannot be listed, a `note:` line says so and the check runs with no lockfile pass; every other
-  check runs as before. uvx and pipx run an isolated copy, so no lockfile passes them.
+  or YAML parse. Only command text is read: a `run:` or `script:` value in a workflow, a shell script, a Makefile or
+  justfile recipe (an indented line, or after `target: ;`), a Dockerfile `RUN`, `CMD` or `ENTRYPOINT` with its
+  heredoc body, and the `scripts` and `lint-staged` values of a `package.json` (a repeated key is read each time).
+  So a runner in a flow mapping (`[{run: npx a}]`), a make variable (`X := npx a`), an `env:` value or an action
+  input (`CMD: npx a`, `setup-command:`), a `.pre-commit-config.yaml`, `tox.ini`, `.mcp.json`, Python, PowerShell or
+  another CI system's file is not read. A heredoc body is read as commands when the command is a shell (`bash`,
+  `sh`, `ssh`, ... in `shell_words`) or a Dockerfile `RUN <<EOF`, and skipped otherwise; a heredoc whose end word
+  never comes is read as commands, so it cannot hide the lines after it. `<<<` (a here-string) and `$((...))` are
+  not heredocs. A comment is skipped. `sh -c '...'` and a `wrappers` command (`watch`, `nodemon --exec`,
+  `cross-env`, `pnpm exec`, ...) are read for a runner inside; a call behind a variable (`$NPX a`, `$WRAP npx a`)
+  or `eval` is not read, and a word holding `$`, `{` or a backtick is not read. Only no version and `@latest` are
+  reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpm dlx`, `yarn dlx`, `bunx` and `npm exec` are not in
+  the runner list; a URL, git or `github:` spec is not a registry name and is not read. An npm name with no version
+  passes when a lockfile or `package.json` holds it (or a package its bin name maps to in the `bins` list), even if
+  npx runs before the install; another bin whose name differs from its package is reported. Those files are read
+  from the change and, for this check only, from the tree at head, capped by `head_files`. A file over a cap, or a
+  blob a partial clone lacks, is not read: git is told not to fetch it (`GIT_NO_LAZY_FETCH`, which git before 2.44
+  ignores), and a `note:` line on stderr names the file. If the tree at head cannot be listed, a `note:` line says
+  so and the check runs with no lockfile pass; every other check runs as before. uvx and pipx run an isolated copy,
+  so no lockfile passes them.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not

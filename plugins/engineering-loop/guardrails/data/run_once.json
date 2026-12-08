@@ -372,5 +372,32 @@
     "bun.lock": [
       "\"([^\"\\\\]+)\": "
     ]
-  }
+  },
+  "heredoc_word": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+  "shell_words": [
+    "bash",
+    "sh",
+    "zsh",
+    "dash",
+    "ksh",
+    "ssh"
+  ],
+  "wrappers": [
+    "watch",
+    "nodemon",
+    "concurrently",
+    "xvfb-run",
+    "dotenv",
+    "cross-env",
+    "env-cmd",
+    "retry",
+    "wait-on",
+    "pnpm exec",
+    "yarn exec",
+    "lerna exec",
+    "nx exec",
+    "run-p",
+    "run-s",
+    "npm-run-all"
+  ]
 }

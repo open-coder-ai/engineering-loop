@@ -161,27 +161,49 @@ def shell_lines(lines, rules):
 
 
 def make_lines(lines, rules):
-    """Yield (number, text) of each recipe line (indented) of a Makefile or justfile, its leading marks dropped."""
+    """Yield (number, text) of each recipe of a Makefile or justfile (an indented line, or after `target: ;`)."""
     for number, line in enumerate(lines, 1):
         if line[:1] in ("\t", " ") and line.strip():
             yield number, line.strip().lstrip(rules["make_recipe_marks"])
+            if not line.rstrip().endswith("\\"):
+                yield number, None  # each recipe line is its own shell
+        elif ";" in line and ":" in line.partition(";")[0] and "=" not in line.partition(";")[0].replace("==", ""):
+            yield number, line.partition(";")[2].strip().lstrip(rules["make_recipe_marks"])
+            yield number, None
 
 
 def docker_lines(lines, rules):
-    """Yield (number, text) of the shell text of each RUN, CMD or ENTRYPOINT instruction and its continued lines."""
-    going = False
+    """Yield (number, text) of each RUN, CMD or ENTRYPOINT instruction: its text, continued lines and heredoc body."""
+    going, ending = False, None
     for number, line in enumerate(lines, 1):
+        if ending is not None:
+            yield number, line
+            if line.strip() == ending:
+                ending = None
+                yield number, None
+            continue
         if going:
             yield number, line
         else:
             words = line.split()
             if not words or words[0].upper() not in rules["docker_instructions"]:
                 continue
-            words = words[1:]
-            while words and words[0].startswith("--"):
-                words.pop(0)  # RUN --mount=... and the other flags
-            yield number, exec_form(" ".join(words))
+            first = next((at for at, word in enumerate(words[1:], 1) if not word.startswith("--")), len(words))
+            line = exec_form(" ".join(words[first:]))  # RUN --mount=... and the other flags are passed over
+            yield number, line
+        ending = heredoc_word(line, line.find("<<"), rules)
         going = line.rstrip().endswith("\\")
+        if not going and ending is None:
+            yield number, None
+
+
+def heredoc_word(text, index, rules):
+    """Return the end word of a heredoc that starts at index (<<WORD, <<-WORD, << 'WORD'), else None."""
+    if index < 0 or not text.startswith("<<", index) or text.startswith("<<<", index):
+        return None
+    rest = text[index + 2:index + 202].lstrip("-").split()
+    word = rest[0].strip("'\"\\") if rest else ""
+    return word if re.match(rules["heredoc_word"], word) else None
 
 
 def exec_form(text):
@@ -202,20 +224,26 @@ def yaml_lines(lines, rules):
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
-        item = stripped[:2] == "- "
+        item = stripped[:1] == "-" and stripped[1:2] in (" ", "\t")
+        body = stripped[1:].lstrip(" \t") if item else stripped
         if depth is not None and (not stripped.strip() or indent > depth or listed and indent == depth and item):
-            yield number, unquote(stripped[2:].strip()) if listed and item else line
+            yield number, unquote(body.strip()) if listed and item else line
+            if listed and item:
+                yield number, None  # each list item is its own command text
             continue
-        depth = None
-        body = stripped[2:] if item else stripped
+        if depth is not None:
+            depth = None
+            yield number, None
         key, colon, value = body.partition(":")
         if not colon or key.strip("\"'") not in rules["yaml_command_keys"] or value[:1] not in ("", " ", "\t"):
             continue
         value = value.strip()
         if not value or value[0] in "|>":
-            depth, listed = indent + (2 if item else 0), not value
+            depth, listed = indent + len(stripped) - len(body), not value
         elif not value.startswith(rules["comment"]):
             yield number, unquote(value)
+            yield number, None
+    yield len(lines), None
 
 
 def unquote(value):
@@ -230,47 +258,84 @@ def unquote(value):
     return value
 
 
+class Pairs(list):
+    """A JSON object kept as its (key, value) pairs, so a repeated key is not lost."""
+
+
 def json_commands(text, rules):
     """Yield (line number, words) of each command in the json_command_keys values of a package.json."""
     try:
-        manifest = json.loads(text.lstrip("﻿"))
+        top = json.loads(text.lstrip("﻿"), object_pairs_hook=Pairs)
     except ValueError:
         return
-    if not isinstance(manifest, dict):
+    if not isinstance(top, Pairs):
         return
-    for key in rules["json_command_keys"]:
-        table = manifest.get(key)
-        if not isinstance(table, dict):
+    place(top, iter(key_offsets(text)))
+    breaks = [at for at, char in enumerate(text) if char == "\n"]
+    for (name, table), _ in zip(top, top.offsets):
+        if name not in rules["json_command_keys"] or not isinstance(table, Pairs):
             continue
-        at = max(text.find(json.dumps(key)), 0)
-        number = text.count("\n", 0, at) + 1
-        for name, value in table.items():
-            spot = text.find(json.dumps(name, ensure_ascii=False), at)  # names come in file order: search on
-            if spot >= 0:
-                number, at = number + text.count("\n", at, spot), spot
-            for command in value if isinstance(value, list) else [value]:
-                if isinstance(command, str):
-                    for _, words in shell_commands([(number, command)], rules):
+        for (_, command), spot in zip(table, table.offsets):
+            number = bisect.bisect_left(breaks, spot) + 1 if spot is not None else 1
+            for each in command if isinstance(command, list) else [command]:
+                if isinstance(each, str):
+                    for _, words in shell_commands([(number, each)], rules):
                         yield number, words
 
 
+def key_offsets(text):
+    """Yield the offset of every object key of a JSON text, in file order (one pass)."""
+    string, index = re.compile(r'"(?:[^"\\]|\\.)*"'), text.find('"')
+    while index >= 0:
+        found = string.match(text, index)
+        if not found:
+            return
+        after = found.end()
+        while after < len(text) and text[after] in " \t\r\n":
+            after += 1
+        if text[after:after + 1] == ":":
+            yield index
+        index = text.find('"', found.end())
+
+
+def place(node, offsets):
+    """Give every object its keys' offsets (.offsets), walking in file order: a key, then its value."""
+    if isinstance(node, Pairs):
+        node.offsets = []
+        for _, value in node:
+            node.offsets.append(next(offsets, None))
+            place(value, offsets)
+    elif isinstance(node, list):
+        for value in node:
+            place(value, offsets)
+
+
 def shell_commands(lines, rules):
-    """Yield (line number, words) of each command in numbered shell lines: continued lines joined, heredocs skipped."""
-    pending, start, ending = "", 0, None
-    for number, line in lines:
-        if ending is not None:
-            ending = None if line.strip() == ending else ending
+    """Yield (line number, words) of each command in numbered lines; a line of None ends a command text."""
+    pending, start, ending, held = "", 0, None, []
+    for number, line in [*lines, (0, None)]:
+        if ending is not None and line is not None and line.strip() != ending:
+            held.append((number, line))
             continue
-        if not pending:
-            start = number
-        if line.rstrip().endswith("\\") and (len(line.rstrip()) - len(line.rstrip().rstrip("\\"))) % 2:
-            pending += line.rstrip()[:-1] + "\n"
-            continue
-        text, pending = pending + line, ""
+        if line is None and ending is not None:
+            yield from shell_commands(held, rules)  # a heredoc with no end word: its lines were commands after all
+        if line is None or ending is not None:
+            text, ending, held = pending, None, []
+            pending = ""
+            if line is not None or not text:
+                continue  # the end word of a heredoc, or nothing pending
+        else:
+            if not pending:
+                start = number
+            if line.rstrip().endswith("\\") and (len(line.rstrip()) - len(line.rstrip().rstrip("\\"))) % 2:
+                pending += line.rstrip()[:-1] + "\n"
+                continue
+            text, pending = pending + line, ""
         found, ending = split_commands(text, rules)
         breaks = [at for at, char in enumerate(text) if char == "\n"] if "\n" in text else []
         for offset, words in found:
             yield start + bisect.bisect_left(breaks, offset), words
+        ending = None if line is None else ending
 
 
 def split_commands(text, rules):
@@ -306,6 +371,13 @@ def split_commands(text, rules):
             word.append(text[index:end])  # a single-quoted run has no substitution: take it whole
             index, quote = end + 1, None
             continue
+        elif quote is None and (text.startswith("$((", index) or text.startswith("((", index) and not (words or word)):
+            end = text.find("))", index)
+            end = len(text) if end < 0 else end + 2
+            begin()
+            word.append("$((...))")  # arithmetic: its << and >> are shifts, not redirections
+            started, index = True, end
+            continue
         elif closes:
             cut(index)
             _, quote, word, started, words, at = frames.pop()
@@ -327,10 +399,18 @@ def split_commands(text, rules):
             end = text.find("\n", index)
             index = len(text) if end < 0 else end
             continue
-        elif text.startswith(rules["heredoc_start"], index) and not text.startswith("<<<", index):
-            rest = text[index + 2:index + 202].lstrip("-").split()
-            ending = rest[0].strip("'\"") if rest else None
-            break
+        elif text.startswith("<<<", index):
+            cut(index + 3)  # a here-string: one word of input, not a heredoc
+            index += 3
+            continue
+        elif char == "<" and heredoc_word(text, index, rules) is not None:
+            end_word = heredoc_word(text, index, rules)
+            close()
+            first = words[0].rpartition("/")[2] if words else ""
+            ending = None if not first or first in rules["shell_words"] else end_word  # a shell's body is commands
+            index = text.find(end_word, index) + len(end_word)
+            index += 1 if text[index:index + 1] in "'\"" else 0
+            continue
         else:
             op = char in starts and next((op for op in ops if text.startswith(op, index)), None)
             if op:
@@ -347,7 +427,7 @@ def split_commands(text, rules):
     return found, ending
 
 
-def calls(words, rules):
+def calls(words, rules, depth=0):
     """Yield (runner, words after it) when a command's words, past assignments and prefix words, start a runner."""
     assignment, prefixes, index = re.compile(rules["assignment"]), rules["prefix_words"], 0
     while index < len(words):
@@ -368,6 +448,24 @@ def calls(words, rules):
         parts = runner["command"].split()
         if here[:1] and here[0].rpartition("/")[2] == parts[0] and here[1:len(parts)] == parts[1:]:
             yield runner, here[len(parts):]
+            return
+    if not here or depth >= 3:
+        return
+    name = here[0].rpartition("/")[2]
+    if name in rules["shell_words"]:
+        script = next((here[at + 1] for at in range(1, len(here) - 1)
+                       if here[at].startswith("-") and not here[at].startswith("--") and "c" in here[at]), None)
+        for _, inner in split_commands(script, rules)[0] if script else ():
+            yield from calls(inner, rules, depth + 1)
+        return
+    wrapper = next((len(each.split()) for each in rules["wrappers"] if here[:len(each.split())] == each.split()), 0)
+    for at in range(wrapper, len(here) if wrapper else 0):
+        if any(here[at].rpartition("/")[2] == runner["command"].split()[0] for runner in rules["runners"]):
+            yield from calls(here[at:], rules, depth + 1)
+            return
+        if " " in here[at]:
+            for _, inner in split_commands(here[at], rules)[0]:
+                yield from calls(inner, rules, depth + 1)
 
 
 def packages(runner, tokens):
