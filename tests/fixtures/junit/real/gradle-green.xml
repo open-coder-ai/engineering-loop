@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="ex.GTest" tests="3" skipped="1" failures="0" errors="0" timestamp="2026-12-07T23:42:21.533Z" hostname="vm" time="0.015">
+  <properties/>
+  <testcase name="a()" classname="ex.GTest" time="0.012"/>
+  <testcase name="b()" classname="ex.GTest" time="0.0"/>
+  <testcase name="d()" classname="ex.GTest" time="0.0">
+    <skipped/>
+  </testcase>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

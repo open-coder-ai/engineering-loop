@@ -1,0 +1,4 @@
+{
+  "about": "The Conventional Commits 1.0.0 types commit_subjects.py accepts in a subject header; a report only.",
+  "types": ["feat", "fix", "build", "chore", "ci", "docs", "style", "refactor", "perf", "test", "revert"]
+}
