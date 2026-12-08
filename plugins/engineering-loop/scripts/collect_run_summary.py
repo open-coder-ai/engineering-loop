@@ -11,7 +11,7 @@ import time
 
 import check_sizing
 import loop_paths
-from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
+from loop_md import console_replace, inside, read_text, section, shown, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -319,14 +319,24 @@ def open_starts(args):
     return held
 
 
+MAX_NUMBER = 999_999_999
+
+
+def repair_fields_ok(event):
+    """Say whether a repair event's fields have the types repair writes: two counts and a SHA-256."""
+    line, size, digest = event.get("line"), event.get("dropped_bytes"), event.get("dropped_sha256")
+    return (all(type(number) is int for number in (line, size)) and 1 <= line <= MAX_NUMBER and 0 <= size <= MAX_NUMBER
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None)
+
+
 def parse_event(line):
-    """Return the event a run-log line holds, or None when the line is not one."""
+    """Return the event a run-log line holds, or None when the line is not one or a repair with wrong field types."""
     try:
         event = json.loads(line)
         event["kind"]
     except (ValueError, KeyError, TypeError):
         return None
-    return event
+    return None if event["kind"] == "repair" and not repair_fields_ok(event) else event
 
 
 def load(spec_dir):
@@ -523,6 +533,59 @@ def blocking_check_line(events):
             f"{sum(event['stood'] for event in rechecks)} stood with evidence")
 
 
+def repair_line(events):
+    """Return the repairs line: each cut last line 'repair' dropped, by line number and bytes."""
+    repairs = [event for event in events if event["kind"] == "repair"]
+    if not repairs:
+        return "Run log repairs: none recorded"
+    return "Run log repairs: " + "; ".join(
+        f"line {event['line']}, {event['dropped_bytes']} bytes dropped (sha256 {event['dropped_sha256'][:12]})"
+        for event in repairs)
+
+
+FINDING_AT = re.compile(r"^(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:\**\s*`?([^\s:`]+):(\d{1,9})(?!\d)", re.IGNORECASE)
+
+
+def findings_text(spec_dir, name):
+    """Return a findings file's text when it is a real file inside the spec folder's .run/handoff, else None."""
+    target = os.path.realpath(os.path.join(spec_dir, name))
+    if not inside(os.path.realpath(os.path.join(spec_dir, ".run", "handoff")), target) or not os.path.isfile(target):
+        return None
+    try:
+        return read_text(target) if os.path.getsize(target) <= 2_000_000 else None
+    except (OSError, UnicodeDecodeError, SystemExit):
+        return None
+
+
+def duplicate_rows(spec_dir, events):
+    """Return one line per file and line that two or more agents raised a finding on, naming each source.
+
+    Best-effort: a findings file that is missing, outside .run/handoff, not a regular file or not UTF-8 is skipped.
+    """
+    sources = {}
+    for event in events:
+        name = event.get("findings_file")
+        if event["kind"] != "start" or not isinstance(name, str) or not isinstance(event.get("agent"), str):
+            continue
+        text = findings_text(spec_dir, name)
+        for row in file_lines(text) if text else ():
+            found = FINDING_AT.match(row.strip())
+            if found:
+                at = (found.group(1).replace("\\", "/").removeprefix("./"), int(found.group(2)))
+                sources.setdefault(at, []).append(event["agent"])
+    return [f"{shown(path)}:{number}: {' + '.join(shown(agent) for agent in dict.fromkeys(agents))}"
+            for (path, number), agents in sorted(sources.items()) if len(set(agents)) > 1]
+
+
+def duplicate_lines(spec_dir, events):
+    """Return the summary lines for duplicate findings; the per-agent counts in the stage table are not changed."""
+    rows = duplicate_rows(spec_dir, events)
+    if not rows:
+        return ["- Duplicate findings: none"]
+    return ["- Duplicate findings (one row per file and line; the counts above stay per agent):",
+            *(f"  - {row}" for row in rows)]
+
+
 def summary(spec_dir, events, result, ci, left_open):
     """Return the text of run-summary.md."""
     heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
@@ -557,6 +620,8 @@ def summary(spec_dir, events, result, ci, left_open):
         f"- {non_blocking_line(events)}",
         f"- {blocking_check_line(events)}",
         f"- {plan_gap_line(events)}",
+        f"- {repair_line(events)}",
+        *duplicate_lines(spec_dir, events),
         f"- CI: {ci} · Left open (non-blocking): {left_open}",
     ]
     return "\n".join(lines) + "\n"
