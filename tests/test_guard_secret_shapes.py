@@ -42,10 +42,14 @@ def shapes():
                          f"mosquitto_pub -h h -u u -P {v('r', 10)} -t t -m m", f'CMD ["tool", "--{pw}", "{v("N1")}"]',
                          f"args: [--{pw}, {v('N2', 12)}]", f"--db-{pw} {v('N3', 10)}", f"--admin-{pw} {v('N4', 10)}",
                          f"mongosh -p{v('N5', 10)} db", f"zip -P{v('N6', 10)} a.zip f",
-                         f'cli --{pw} "blue {v("N7", 6)} words"'],
+                         f'cli --{pw} "blue {v("N7", 6)} words"', f"docker exec -it db mongosh -u a -p {v('N8')}",
+                         f"/opt/mssql-tools/bin/sqlcmd -S s -U sa -P {v('N9')}", f"sudo -u mongod mongosh -p {v('O1')}",
+                         f"tool --{pw} {v('O2', 14)}==", f"tool --{pw} {v('O3', 7)}.{v('O4', 7)}",
+                         f"tool --{pw} !{v('O5', 12)}", f"kubectl exec db -- mongosh -u a -p {v('O6')}"],
         "quote inside": [f'{pw} = "ab{q}{v("s", 11)}"', f'"{pw}": "it{q}s-{v("t", 10)}!"',
                          f"{pw}: '{v('u', 6)}\"{v('w', 6)}'", f'DB_{pw.upper()}="{v("x", 6)}{e}{v("y", 6)}"',
-                         f"db_passwd = '{v('z', 4)}\"{v('A', 9)}'", f'{pw}="{q}{v("B", 13)}"'],
+                         f"db_passwd = '{v('z', 4)}\"{v('A', 9)}'", f'{pw}="{q}{v("B", 13)}"',
+                         f'DB_{pw.upper()}="abcdef{e}{v("B1", 10)}"'],
         "escaped json": [f'body = "{{{e}{pw}{e}: {e}{v("C", 16)}{e}}}"',
                          f'"{{{e}user{e}:{e}a{e},{e}{pw}{e}:{e}{v("D")}{e}}}"',
                          f'{e}db_{pw}{e}: {e}{v("E", 12)}{e}', f'{e}passwd{e}:{e}{v("F", 20)}{e}',
@@ -53,8 +57,8 @@ def shapes():
                          '"{\\\\' + e + pw + '\\\\' + e + ': \\\\' + e + v("G1", 14) + '\\\\' + e + '}"'],
         "base64": [f"  value: {b64(pw + ' = ' + repr(v('I', 16)))}",
                    f"data = '{b64('AK' + 'IA' + v('J', 16).upper())}'",
-                   f"blob={b64('token: gh' + 'p_' + v('K', 36))}", f"x = {b64(f'api_key = {v(chr(76), 20)!r}', True)}",
-                   f"cfg: {b64('-----BEGIN RSA PRIVATE ' + 'KEY-----')}", f"{b64('line one' + chr(10) + 'sk' + '_live_' + v('M'))}"],
+                   f"blob={b64('token: gh' + 'p_' + v('K', 36))}", f"x = {b64(f'--{pw} {v(chr(76), 12)}', True)}",
+                   f"cfg: {b64('-----BEGIN RSA PRIVATE ' + 'KEY-----')}", f"{b64('line one' + chr(10) + sk + v('M'))}"],
     }
 
 
@@ -79,7 +83,15 @@ def ordinary():
               f'--{pw} "${{PW}} 1"']
     stripe = [f"{sk}...", f"{sk}" + "x" * 24, f"{sk}YOUR_KEY", f"{sk}<key>", f"{sk}" + "0" * 24,
               f"{sk}abcdefghijklmnopqrstuvwx", f"{sk}${{STRIPE}}", f"{sk}123456789012345678901234",
-              f"{sk}your_secret_key_here", f"{sk}" + "X" * 30, f"{sk}{{{{ key }}}}", f"{sk}abcdef1234567890ABCDEF"]
+              f"{sk}your_secret_key_here", f"{sk}" + "X" * 30, f"{sk}{{{{ key }}}}", f"{sk}abcdef1234567890ABCDEF",
+              sk + "YourStripe" + "SecretKeyHere", sk + "51H" + "x" * 23, sk + "1234567890" + "abcdefghij",
+              sk + "your_key_" + "1234567890", sk + "REPLACE_ME", sk + "0" * 23 + "1", sk + "<your_test_key>",
+              sk + "${STRIPE_TEST_KEY}", sk + "*" * 24, sk + "XXXX" * 6, "mock_" + sk + "fixture_loader",
+              sk + "key_goes_here_" + "123", "def risk" + "_test_portfolio2024allocations(): pass",
+              "task" + "_test_runner_config_v2_0123456789abcdef", "disk" + "_test_" + value("dk", 24),
+              "pk" + "_test_" + value("pk1", 24), "ask" + "_test_" + value("ak", 24),
+              "brk" + "_test_" + value("bk", 24),
+              sk + "\u2026", sk + "{{ stripe_key }}", "STRIPE_KEY=" + sk + "abcdefghij" + "klmnopqrstuvwxyz"]
     lines += [f"{prefix}{key}" for prefix in ("STRIPE_KEY=", "key: ", "Stripe('") for key in stripe]
     schema = [f'"{pw}": {{"type": "string"}}', f'"{pw}": {{"type": "string", "minLength": 12}}',
               f'\\"{pw}\\": {{\\"type\\": \\"string\\"}}', f'\\"{pw}\\": \\"\\"', f'\\"{pw}\\": \\"${{PW}}\\"',
@@ -105,6 +117,13 @@ def reviewed():
         return handle.read().splitlines()
 
 
+def reviewed_2():
+    """Return the reviewer's ordinary lines of round 2 that main does not report (secret_shapes_ordinary_2.txt)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "secret_shapes_ordinary_2.txt")
+    with open(path, encoding="utf-8") as handle:
+        return handle.read().splitlines()
+
+
 def reported(line, path="src/app.py"):
     """Say whether the secret check reports a line of an added file."""
     return bool(hits(CHECK, added(path, line + "\n")))
@@ -124,10 +143,11 @@ class Shapes(unittest.TestCase):
             for line in lines:
                 self.assertTrue(reported(line), (shape, line[:12]))
                 self.assertFalse(copied_only(line), (shape, line[:12]))
-        lines, theirs = ordinary(), reviewed()
+        lines, theirs, second = ordinary(), reviewed(), reviewed_2()
         self.assertGreaterEqual(len(lines), 200)
         self.assertEqual(len(theirs), 110)
-        self.assertEqual([line for line in lines + theirs if reported(line)], [])
+        self.assertEqual(len(second), 453)
+        self.assertEqual([line for line in lines + theirs + second if reported(line)], [])
 
     def test_each_new_alternative_passes_the_prefilter_and_the_extra_file_keeps_the_copied_rule(self):
         rules, extra = guard_scan.data("secret_patterns.json"), guard_scan.data("secret_patterns_extra.json")
@@ -150,7 +170,7 @@ class Shapes(unittest.TestCase):
         self.assertEqual(secrets.decoded_runs("x " + b64("plain text here, nothing more"), extra, [100]),
                          ["plain text here, nothing more"])
 
-    def test_a_file_decodes_at_most_its_budget_and_a_decoding_is_read_with_the_copied_pattern_only(self):
+    def test_a_file_decodes_at_most_its_budget_and_a_decoding_is_read_with_both_patterns(self):
         extra = guard_scan.data("secret_patterns_extra.json")
         self.assertEqual(extra["base64_file_budget"], 2 ** 20)
         hidden, filler = b64("pass" + "word = " + repr(value("P", 16))), b64("ordinary text " * 220)[:4092]
@@ -158,7 +178,7 @@ class Shapes(unittest.TestCase):
             text = "\n".join([filler + f"{n:04d}" for n in range(count)] + [hidden]) + "\n"
             self.assertEqual(bool(secrets.secret_lines(guard_scan.ChangedFile("a.txt", None, text))), found, count)
         self.assertTrue(reported("sk" + "_test_" + value("Q")))
-        self.assertFalse(reported(b64("key = " + "sk" + "_test_" + value("Q"))))
+        self.assertTrue(reported(b64("key = " + "sk" + "_test_" + value("Q"))))
 
     def test_the_word_test_folds_every_letter_that_the_pattern_reads_as_one_of_its_words(self):
         for line in (f"cli --pa\u017fsword {value('R', 10)}", f"\u017fqlcmd -P {value('S', 10)}",
@@ -168,6 +188,22 @@ class Shapes(unittest.TestCase):
         missed = [hex(point) for point in range(0x80, 0x10000) for letter in letters
                   if re.fullmatch("(?i)" + letter, chr(point)) and secrets.folded(chr(point)) != letter]
         self.assertEqual(missed, [])
+
+
+class Windows(unittest.TestCase):
+    """A line over 8192 characters is read in windows: a long value across a window end is found, a window start is
+    not a line start."""
+
+    def test_a_quoted_or_escaped_value_of_300_characters_is_found_wherever_it_sits(self):
+        pw, e, long = "pass" + "word", "\\" + '"', (value("W1", 60) * 5)[:299] + "7"
+        for sample in (f'{pw} = "ab\'{long}"', f"{e}{pw}{e}: {e}{long}{e}"):
+            for offset in range(7700, 8300, 37):
+                self.assertTrue(reported("a " * (offset // 2) + sample), (sample[:6], offset))
+
+    def test_a_window_start_inside_a_word_is_not_read_as_the_start_of_the_line(self):
+        flag = "--" + "pass" + "word " + value("W2", 12)
+        self.assertTrue(reported("a" * 7935 + " " + flag))
+        self.assertFalse(reported("a" * 7935 + "x" + flag))
 
 
 class Speed(unittest.TestCase):

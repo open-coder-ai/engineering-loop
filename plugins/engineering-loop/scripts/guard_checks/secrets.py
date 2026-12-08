@@ -60,18 +60,19 @@ def folded(text):
 def shaped(text, limit, needs, copied, own):
     """Say whether a text holds a secret shape: the copied pattern, or the loop's own where a word it needs is there.
 
-    A text over `limit` characters is read in overlapping windows, and the word test is made on each window.
+    A text over `limit` characters is read in overlapping windows. The loop's own pattern searches each window in
+    place (pos and endpos), so its `^` holds only at the real start of the line and a lookbehind sees the characters
+    before the window; the copied pattern reads each window as a slice, as it always has. The word test is made on
+    each window.
     """
-    for window in (text,) if len(text) <= limit else (text[start:start + limit]
-                                                       for start in range(0, len(text), limit - 256)):
-        if copied.search(window) or needs and any(map(folded(window).__contains__, needs)) and own.search(window):
+    if len(text) <= limit:
+        return bool(copied.search(text) or needs and any(map(folded(text).__contains__, needs)) and own.search(text))
+    for start in range(0, len(text), limit - 256):
+        window = text[start:start + limit]
+        if copied.search(window) or needs and any(map(folded(window).__contains__, needs)) and (
+                own.search(text, start, start + limit)):
             return True
     return False
-
-
-def searched(pattern, text, limit):
-    """Say whether a pattern matches a text read in overlapping windows of `limit` characters."""
-    return any(pattern.search(text[start:start + limit]) for start in range(0, len(text), limit - 256))
 
 
 def decoded_runs(line, extra, budget):
@@ -103,8 +104,8 @@ def base64_runs(extra):
 def secret_lines(file):
     """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not.
 
-    The copied patterns and the loop's own (secret_patterns_extra.json) are run on the line; the copied pattern alone
-    is run on the UTF-8 text its base64 runs decode to, up to the file's decoding budget.
+    The copied patterns and the loop's own (secret_patterns_extra.json) are run on the line and on the UTF-8 text its
+    base64 runs decode to, up to the file's decoding budget.
     """
     rules, extra = data("secret_patterns.json"), data("secret_patterns_extra.json")
     limit, copied, own = rules["max_line"], compiled("secret_patterns.json"), compiled("secret_patterns_extra.json")
@@ -116,7 +117,7 @@ def secret_lines(file):
             continue
         if line not in memo:
             memo[line] = shaped(line, limit, needs, copied, own) or bool(budget[0] and runs.search(line)) and any(
-                searched(copied, text, limit) for text in decoded_runs(line, extra, budget))
+                shaped(text, limit, extra["needs"], copied, own) for text in decoded_runs(line, extra, budget))
         if memo[line]:
             found.append((number, line))
     return found
