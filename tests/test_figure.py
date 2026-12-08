@@ -49,6 +49,7 @@ LIBRARIES = (
     "run_order_git.py",  # imported by run_order.py; it decides nothing, so not drawn
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
     "diff_evidence.py",  # TEMPORARY (W2-16): lists evidence for a reviewer, decides nothing, not wired; not drawn
+    "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone folder backend, wired by SC-3b to SC-3g; not drawn
 )
 
