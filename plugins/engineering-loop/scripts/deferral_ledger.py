@@ -199,7 +199,6 @@ def ledger(repo):
     """Print one row per marker in the repo's tracked files and the summary line; return 0."""
     if not can_open_below():
         stop("cannot list: this platform cannot open a file without following links (no dir_fd), so nothing is read")
-    os.environ["GIT_NO_LAZY_FETCH"] = "1"
     top = work_tree(repo)
     base = os.fsencode(repo)
     counts, unread, parents = dict.fromkeys(STATUSES, 0), 0, {}

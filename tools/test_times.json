@@ -1034,6 +1034,7 @@
   "test_deferral_ledger.Ledger.test_a_folder_in_no_work_tree_and_a_usage_error_exit_2": 0.1,
   "test_deferral_ledger.Ledger.test_a_large_binary_or_non_utf8_file_is_not_read_and_the_run_goes_on": 0.1,
   "test_deferral_ledger.Ledger.test_a_marker_after_code_a_block_comment_and_the_token_without_fields_are_malformed": 0.1,
+  "test_deferral_ledger.Ledger.test_a_run_leaves_the_environment_of_the_process_as_it_was": 0.02,
   "test_deferral_ledger.Ledger.test_a_tracked_symlink_is_not_followed": 0.1,
   "test_deferral_ledger.Ledger.test_an_empty_trigger_is_no_trigger_and_an_empty_limit_is_no_limit": 0.0,
   "test_deferral_ledger.Ledger.test_an_untracked_or_ignored_file_with_a_marker_is_not_listed": 0.0,

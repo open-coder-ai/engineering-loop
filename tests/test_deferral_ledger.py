@@ -374,6 +374,14 @@ class Ledger(unittest.TestCase):
         self.assertEqual(sorted(row.split("\t")[1] for row in rows), ["ok", "ok"])
         self.assertTrue(summary.startswith("markers: 2 (ok 2,"), summary)
 
+    def test_a_run_leaves_the_environment_of_the_process_as_it_was(self):
+        """Lazy fetch is switched off for each git start (loop_md.read_env), never by setting it for the process."""
+        self.track({"a.py": marker("#")})
+        before = dict(os.environ)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            deferral_ledger.ledger(self.repo)
+        self.assertEqual(dict(os.environ), before)
+
     def test_the_run_deadline_stops_a_file_between_rows(self):
         self.track({"a.py": marker("#") * 5, "b.py": marker("#")})
         ticks = iter(range(100))
