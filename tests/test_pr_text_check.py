@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -63,8 +64,30 @@ CAUGHT = [
     "https://" + "claude" + ".ai/chat/" + "0" * 24,
     "chatgpt" + ".com/share/" + "0" * 24,
     "https://" + "chatgpt" + ".com/c/" + "0" * 24,
+    TRAILER + ": GP" + "T-4o <x@example.org>",
+    TRAILER + ": gp" + "t-4o-mini",
+    TRAILER + ": Git" + "Hub Cop" + "ilot <x@example.org>",
+    TRAILER + ": GITHUB COP" + "ILOT",
     "https://chat." + "openai" + ".com/share/" + "0" * 24,
 ]
+
+
+TRAPS = [f"{TRAILER}: {first} {last}" for first in WORDS for last in ("Monet", "Smith", "3rd", "Team", "Weber", "Park")] + [
+    TRAILER + ": Claude 2 Smith", TRAILER + ": Claude Max Weber", TRAILER + ": GitHub", TRAILER + ": GitHub Smith",
+    TRAILER + ": Opus 5 Jones", TRAILER + ": Sonnet", TRAILER + ": Ada Lovelace <ada@" + "claude" + ".example.org>"]
+HOSTILE = {  # name: line of 100 KB meant to make a pattern or the name parser slow
+    "versions after a family word": TRAILER + ": Gemi" + "ni" + " 1.1.1." * 14300,
+    "tier words after a family word": TRAILER + ": Gemi" + "ni" + " Pro" * 25000,
+    "a long name": TRAILER + ": " + "x" * 100000,
+    "an open angle bracket": TRAILER + ": " + "<" * 100000,
+    "a long run of spaces then an address": TRAILER + ":" + " " * 100000 + "<>",
+    "markers before the trailer word": ">" * 100000 + TRAILER,
+    "a long id": "claude" + ".ai/code/" + "a" * 100000,
+    "repeated scheme and host starts": "https://" * 12500 + "claude" + ".ai",
+    "repeated www": "www." * 25000,
+    "a long share id": "chatgpt" + ".com/share/" + "a" * 100000,
+}
+PROBE = "import sys, pr_text_check; pr_text_check.attribution_hit(sys.stdin.read())"
 
 
 class PrTextCheck(unittest.TestCase):
@@ -311,6 +334,22 @@ class PrTextCheck(unittest.TestCase):
         self.assertGreaterEqual(len(lines), 70)
         refused = [line for line in lines if pr_text_check.attribution_hit(line)]
         self.assertEqual(refused, [])
+
+    def test_a_name_that_is_no_model_passes_whatever_words_it_holds(self):
+        refused = [line for line in TRAPS if pr_text_check.attribution_hit(line)]
+        self.assertGreaterEqual(len(TRAPS), 51)
+        self.assertEqual(refused, [])
+
+    def test_a_hostile_line_of_100_kb_is_read_in_under_a_second_by_every_pattern_and_the_name_parser(self):
+        for name, line in HOSTILE.items():
+            with self.subTest(case=name):
+                started = time.monotonic()
+                try:
+                    subprocess.run([sys.executable, "-c", PROBE], input=line, text=True, cwd=SCRIPTS, timeout=10,
+                                   capture_output=True, check=True)
+                except subprocess.TimeoutExpired:
+                    self.fail(f"{name}: still running after 10 s")
+                self.assertLess(time.monotonic() - started, 1.0)
 
     def test_an_attribution_hit_and_a_secret_on_one_line_are_both_listed(self):
         code, out, _ = self.check(f"intro\n{session_link()} {token()}\n")

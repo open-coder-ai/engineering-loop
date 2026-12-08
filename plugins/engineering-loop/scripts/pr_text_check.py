@@ -17,11 +17,10 @@ SECRET_RULE = "secrets/credential-pattern"  # the guard's check id for the same 
 ATTRIBUTION_RULE = "text/agent-attribution"  # a co-author trailer naming a model, or a link to an agent session
 CO_AUTHOR = r"^[\s>*_-]*co-authored-by\s*:(?P<who>.*)$"
 VENDOR_NOREPLY = {"noreply@anthropic.com", "noreply@openai.com"}  # exact addresses, compared whole and in lower case
-FAMILY = r"(?:claude|chatgpt|gpt|gemini|copilot|codex|anthropic|openai)"
-TIER = r"(?:\d+(?:\.\d+)*|opus|sonnet|haiku|fable|pro|ultra|flash|nano|mini|turbo|code|codex|latest|preview|max|plus)"
-NOTE = r"(?:\s*[(\[].*)?"  # a trailing note such as a context size
-MODEL_NAME = (rf"^{FAMILY}(?:[\s._-]+{TIER})*{NOTE}$",  # a bare product name, or one with a tier or a version
-              rf"^(?:opus|sonnet|haiku|fable)[\s._-]+\d+(?:\.\d+)*{NOTE}$")  # a tier then a version
+FAMILIES = {"claude", "chatgpt", "gpt", "gemini", "copilot", "codex", "anthropic", "openai"}
+TIER_FIRST = {"opus", "sonnet", "haiku", "fable"}
+TIERS = TIER_FIRST | {"pro", "ultra", "flash", "nano", "mini", "turbo", "code", "codex", "latest", "preview", "max",
+                      "plus"}
 AGENT_HOST = r"(?<![\w.@-])(?:https?://)?(?:www\.)?"  # a link may lack its scheme or carry www; not a longer host
 SESSION_LINKS = (
     AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)|(?:session|chat|share)[_/])[\w-]",
@@ -44,12 +43,35 @@ def home_hit(line, pattern, generic, route):
                for found in pattern.finditer(line))
 
 
+def version_token(token):
+    """Say whether a token is digits with at most one trailing letter, such as 5 or 4o."""
+    digits = token[:-1] if token[-1:].isalpha() and len(token) > 1 else token
+    return digits.isascii() and digits.isdigit()
+
+
+def model_name(name):
+    """Say whether a name is a product or model name: tokens only, no pattern, so the time is linear in its length."""
+    for mark in "([":
+        name = name.split(mark, 1)[0]
+    tokens = name.lower().replace(".", " ").replace("_", " ").replace("-", " ").split()
+    if tokens[:1] == ["github"]:
+        tokens = tokens[1:]
+    if not tokens:
+        return False
+    if tokens[0] in FAMILIES:
+        return all(token in TIERS or version_token(token) for token in tokens[1:])
+    return tokens[0] in TIER_FIRST and len(tokens) > 1 and all(version_token(token) for token in tokens[1:])
+
+
 def named_as_a_model(who):
     """Say whether a trailer's value is a vendor no-reply address, or a name that is a product or a model."""
-    email = re.search(r"<([^<>]*)>\s*$", who)
-    name = (who[:email.start()] if email else who).strip().strip("\"'`").strip()
-    return bool(email and email.group(1).strip().lower() in VENDOR_NOREPLY) \
-        or any(re.match(pattern, name, re.IGNORECASE) for pattern in MODEL_NAME)
+    who = who.strip()
+    start = who.rfind("<")
+    if start >= 0 and who.endswith(">"):
+        who, address = who[:start], who[start + 1:-1]
+        if address.strip().lower() in VENDOR_NOREPLY:
+            return True
+    return model_name(who.strip().strip("\"'`").strip())
 
 
 def attribution_hit(line):

@@ -2622,6 +2622,8 @@
   "test_pr_text_check.PrTextCheck.test_an_attribution_hit_and_a_secret_on_one_line_are_both_listed": 0.2,
   "test_pr_text_check.PrTextCheck.test_each_form_of_model_trailer_and_agent_link_is_refused": 0.0,
   "test_pr_text_check.PrTextCheck.test_a_human_co_author_whose_name_or_address_holds_a_model_word_passes": 0.0,
+  "test_pr_text_check.PrTextCheck.test_a_name_that_is_no_model_passes_whatever_words_it_holds": 0.0,
+  "test_pr_text_check.PrTextCheck.test_a_hostile_line_of_100_kb_is_read_in_under_a_second_by_every_pattern_and_the_name_parser": 1.4,
   "test_preflight.Agent.test_fails_when_no_command_is_allowed_without_a_prompt": 0.3,
   "test_preflight.Agent.test_fails_when_the_allowed_commands_lack_what_an_item_session_runs": 0.3,
   "test_preflight.Agent.test_fails_when_the_session_does_not_start": 0.3,
