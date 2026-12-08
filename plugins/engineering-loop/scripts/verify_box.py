@@ -148,7 +148,7 @@ def git_global_files(secrets):
     for key in ("core.excludesFile", "core.attributesFile"):
         try:
             done = subprocess.run(["git", "config", "--global", "--path", "--get", key], capture_output=True,
-                                  text=True, timeout=30, check=False)
+                                  text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
         except (OSError, subprocess.SubprocessError):
             return found
         path = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
