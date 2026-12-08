@@ -19,6 +19,21 @@ ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
 MAX_BYTES = 2 * 1024 * 1024
 MAX_GIT_BYTES = 256 * 1024 * 1024
 GIT_SECONDS = 120
+READ = ["git", "-c", "core.fsmonitor=false"]  # a repo's core.fsmonitor names a command git would run on a read
+# what git prints when an object a read needs is missing (the first when GIT_NO_LAZY_FETCH stops a fetch; the others
+# are what gits that do not say so print)
+MISSING_SIGNS = ("lazy fetching disabled", "bad object", "not a tree object", "unable to read tree", "could not read",
+                 "unable to parse commit", "could not fetch", "missing blob", "missing tree", "is a promisor object",
+                 "bad tree object", "unable to read", "transport '")  # the last: a git that ignores GIT_NO_LAZY_FETCH
+# where the repo is: kept from the caller, unless GIT_DIR names another repo than the folder's own
+KEPT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
+                 "GIT_DISCOVERY_ACROSS_FILESYSTEM")
+# how git is configured and reads paths (GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n too); git -c and the variables
+# read_env sets override what these configure
+KEPT_SETTINGS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+                 "GIT_CONFIG_PARAMETERS", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS",
+                 "GIT_ICASE_PATHSPECS", "GIT_TEST_ASSUME_DIFFERENT_OWNER")
 READ_SECONDS = 5
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
@@ -124,6 +139,63 @@ def read_text(path):
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def read_env(repo):
+    """Return the environment for a git read in a folder: the caller's own environment, lazy fetch and transports off.
+
+    In a partial clone a missing object makes git fetch it from the promisor remote, and the repo's own config names
+    the command that fetch runs (remote.<name>.uploadpack, an ext:: URL), so a read would run it. GIT_NO_LAZY_FETCH=1
+    stops the fetch on a git that knows it (upstream 2.45.0 on); an empty GIT_ALLOW_PROTOCOL allows no transport, which
+    older gits honour too. Of the caller's GIT_* only where the repo is (KEPT_LOCATION) and how git is configured or
+    reads paths (KEPT_SETTINGS) are kept, never one that names a program; a GIT_DIR that names another repo than the
+    one the folder holds is dropped with the other location variables.
+    """
+    own = {name: value for name, value in os.environ.items()
+           if not name.startswith("GIT_") or name in KEPT_LOCATION or kept_setting(name)}
+    safe = {**own, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+    if "GIT_DIR" not in own:
+        return safe
+    bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
+    found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+                           timeout=GIT_SECONDS, env=bare)
+    named = os.path.realpath(os.path.join(repo, own["GIT_DIR"]))
+    held = os.path.realpath(found.stdout.decode("utf-8", "surrogateescape").strip()) if found.returncode == 0 else None
+    return bare if held and os.path.normcase(held) != os.path.normcase(named) else safe
+
+
+def kept_setting(name):
+    """Say whether a caller's GIT_* variable only configures git or how it reads paths (kept), naming no program."""
+    return name in KEPT_SETTINGS or name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+
+
+def read(repo, *args):
+    """Run one git read in a folder with READ and read_env(); return the finished process (bytes)."""
+    return subprocess.run([*READ, "-C", repo, *args], capture_output=True, check=False, timeout=GIT_SECONDS,
+                          env=read_env(repo))
+
+
+def shown(text):
+    """Return text with every control character written as an escape, so a name or a message prints on one line."""
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" if ord(c) < 256 else f"\\u{ord(c):04x}" for c in text)
+
+
+def missing_object(message):
+    """Say whether git's error says an object it needed is missing (or that it may not fetch one)."""
+    lowered = message.lower()
+    return any(sign in lowered for sign in MISSING_SIGNS)
+
+
+def git_failed(command, message):
+    """Stop (cannot check) for a failed git read: git's own cause, and the way out when an object is missing."""
+    lines = [line for line in message.splitlines() if line.strip()]
+    if missing_object(message):
+        failing = [line for line in lines if line.startswith(("fatal:", "error:"))] or lines or [""]
+        cause = next((line for line in failing if missing_object(line)), failing[0])
+        stop(f"cannot check {shown(command)}: the repository lacks an object it needs ({shown(cause)}), and the "
+             "loop's git reads never fetch one (a repo's config can make that fetch run a command); fetch the history "
+             "yourself, in a partial clone git fetch --refetch --no-filter <remote>, then run it again")
+    stop(f"{shown(command)}: {'; '.join(shown(line) for line in lines)}")
+
+
 def git(repo, *args):
     """Return the NUL-separated names a git command prints as a list, or stop when git fails.
 
@@ -132,7 +204,8 @@ def git(repo, *args):
     """
     late = threading.Event()
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors)
+        process = subprocess.Popen([*READ, "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors,
+                                   env=read_env(repo))
 
         def expire():
             late.set()
@@ -150,13 +223,13 @@ def git(repo, *args):
             process.wait()
         errors.seek(0)
         message = errors.read().decode("utf-8", errors="replace").strip()
-    command = f"git {' '.join(args)}"
+    command = shown(f"git {' '.join(args)}")
     if len(data) > MAX_GIT_BYTES:
         stop(f"cannot check {command}: its output is over {MAX_GIT_BYTES // 1024 // 1024} MB")
     if late.is_set():
         stop(f"cannot check {command}: it took over {GIT_SECONDS} s")
     if process.returncode != 0:
-        stop(f"{command}: {message}")
+        git_failed(command, message)
     text = data.decode("utf-8", errors="replace")
     del data
     return [item for item in text.split("\0") if item]
@@ -266,12 +339,33 @@ def is_build_output(path, patterns=None, tracked=()):
 
 
 def tracked_at(repo, revision="HEAD"):
-    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
-    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", revision],
-                            capture_output=True, check=False, timeout=120)
-    if result.returncode != 0:
-        return set()
-    return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
+    """Return the set of paths a commit has; for HEAD on a branch with no commit yet, the paths the index holds.
+
+    Any other failure stops (cannot check), never an empty set: callers read the set as the paths the repo has, and an
+    empty one would let a tracked path under build/ or dist/ pass as build output (a broken config, a folder that is
+    no repository, a missing object). A new project's staged files count as tracked, as they will be at the commit.
+    """
+    result = read(repo, "ls-tree", "-r", "--name-only", "-z", revision)
+    if result.returncode == 0:
+        return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
+    staged = unborn_index(repo) if revision == "HEAD" else None
+    if staged is not None:
+        return staged
+    git_failed(f"git ls-tree {revision}", result.stderr.decode("utf-8", errors="replace"))
+
+
+def unborn_index(repo):
+    """Return the paths in the index when git works in the folder and HEAD is a branch with no commit, else None."""
+    head = read(repo, "symbolic-ref", "--quiet", "HEAD")
+    if head.returncode != 0 or not head.stdout.strip():
+        return None
+    branch = head.stdout.decode("utf-8", "replace").strip()
+    if read(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", branch).returncode == 0:  # it has a commit
+        return None
+    staged = read(repo, "ls-files", "-z")
+    if staged.returncode != 0:
+        return None
+    return {name for name in staged.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 
 
 def untracked(repo, build_output=False):
