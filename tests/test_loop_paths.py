@@ -3,8 +3,12 @@ import os
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
 
 
 class LoopPaths(RepoCase):
@@ -412,6 +416,41 @@ class LoopPaths(RepoCase):
         self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], ["001-first"])
         write(self.project, "engineering-loop.md", f"- Production repo: github.com/bob/{name}\n")
         self.assertEqual(run_script("loop_paths.py", "show", "--specs", self.specs, "--repo", other, env=self.env)[0], 2)
+
+    def test_a_claim_cut_before_the_rename_leaves_no_key_and_the_rightful_repo_is_not_refused(self):
+        paths = {"folder": self.project, "key": "github.com/example-owner/example-production"}
+        with mock.patch("os.replace", side_effect=SystemExit("killed between write and rename")):
+            with self.assertRaises(SystemExit):
+                loop_paths.claim_folder(paths)
+        self.assertFalse(os.path.exists(os.path.join(self.project, ".production-key")))
+        self.assertIsNone(loop_paths.folder_claim(self.project))
+        self.assertEqual(self.paths("set", "--specs", self.specs)[0], 0)
+        self.assertEqual(self.paths("show")[0], 0)
+
+    def test_a_claim_is_written_whole_by_one_rename(self):
+        paths = {"folder": self.project, "key": "github.com/example-owner/example-production"}
+        self.assertEqual(loop_paths.claim_folder(paths), os.path.join(self.project, ".production-key"))
+        self.assertEqual(loop_paths.folder_claim(self.project), paths["key"])
+        self.assertEqual(sorted(entry for entry in os.listdir(self.project) if entry.endswith(".tmp")), [])
+
+    def test_a_truncated_key_is_refused_in_one_line_and_never_taken_as_an_owner(self):
+        whole = "github.com/example-owner/example-production\n"
+        for cut in (7, 36, len(whole) - 1):
+            with self.subTest(cut=cut):
+                os.makedirs(self.project, exist_ok=True)
+                with open(os.path.join(self.project, ".production-key"), "w", encoding="utf-8", newline="") as handle:
+                    handle.write(whole[:cut])
+                self.paths("set", "--specs", self.specs)
+                with self.assertRaises(loop_paths.NotSet):
+                    loop_paths.folder_claim(self.project)
+                code, out, err = self.paths("show")
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(len(err.strip().splitlines()), 1)
+                self.assertIn("cut short", err)
+
+    def test_an_empty_key_file_still_reads_as_unclaimed(self):
+        write(self.project, ".production-key", "")
+        self.assertIsNone(loop_paths.folder_claim(self.project))
 
     def test_set_claims_a_folder_that_already_exists_and_a_remote_added_later_keeps_it(self):
         write(self.project, "001-export/spec.md", "x\n")

@@ -241,11 +241,14 @@ def folder_claim(folder):
     """Return the production key the project folder was claimed for on first use, or None when it is unclaimed."""
     try:
         with open(os.path.join(folder, CLAIM), encoding="utf-8") as handle:
-            return handle.read().strip() or None
+            text = handle.read()
     except FileNotFoundError:
         return None
     except OSError as error:
         raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {error.strerror}") from error
+    if text and not text.endswith("\n"):
+        raise NotSet(f"{os.path.join(folder, CLAIM)} is cut short, so its owner is unknown; delete it and run again")
+    return text.strip() or None
 
 
 def claim_folder(paths):
@@ -254,8 +257,7 @@ def claim_folder(paths):
         return None
     os.makedirs(paths["folder"], exist_ok=True)
     path = os.path.join(paths["folder"], CLAIM)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(paths["key"] + "\n")
+    write_atomic(path, paths["key"] + "\n")
     return path
 
 
