@@ -223,6 +223,39 @@ class RemovedGuard(Evidence):
         self.assertEqual([item for item in items if item[2] == "removed-guard"], [])
         self.assertTrue(any("deleted together with the function" in note for note in notes), notes)
 
+    def test_a_guard_that_is_still_there_widened_reworded_or_moved_is_not_listed(self):
+        """Review of this PR: six guards on ordinary merged work were listed though the guard remained."""
+        cases = {
+            "widened except": ("def f(x):\n    try:\n        g(x)\n    except ValueError:\n        return 0\n",
+                               "def f(x):\n    try:\n        g(x)\n    except (ValueError, OSError):\n        return 0\n"),
+            "widened except tuple": (
+                "def f(x):\n    try:\n        g(x)\n    except (ValueError, KeyError):\n        return 0\n",
+                "def f(x):\n    try:\n        g(x)\n    except (ValueError, KeyError, OSError):\n        return 0\n"),
+            "equality became membership": ("def f(x):\n    if x == 'a':\n        return None\n    return x\n",
+                                           "def f(x):\n    if x in ('a', 'b'):\n        return None\n    return x\n"),
+            "condition moved to a variable": (
+                "def f(x):\n    if x > 3:\n        raise ValueError('big')\n    return x\n",
+                "def f(x):\n    big = x > 3\n    if big:\n        raise ValueError('big')\n    return x\n"),
+            "message made conditional": (
+                "def f(x):\n    if x:\n        raise ValueError('a')\n    return x\n",
+                "def f(x, k):\n    if x:\n        raise ValueError('a' if k else 'b')\n    return x\n"),
+            "raise kept, moved inside the function": (
+                "def f(x):\n    if x:\n        raise ValueError('a')\n    return x\n",
+                "def f(x):\n    if not x:\n        return x\n    else:\n        raise ValueError('a')\n"),
+            "two handlers merged": (
+                ("def f():\n    try:\n        g()\n    except OSError:\n        pass\n    except ValueError:\n"
+                 "        pass\n"),
+                "def f():\n    try:\n        g()\n    except (OSError, ValueError):\n        pass\n"),
+        }
+        for number, (name, (before, after)) in enumerate(cases.items()):
+            self.assertEqual(self.listed({"lib.py": before}, {"lib.py": after}, "removed-guard", f"f{number}"), [],
+                             name)
+
+    def test_one_of_two_guards_with_the_same_exception_deleted_is_listed(self):
+        before = "def f(x, y):\n    if x:\n        raise ValueError('x')\n    if y:\n        raise ValueError('y')\n"
+        after = "def f(x, y):\n    if x:\n        raise ValueError('x')\n"
+        self.assert_hits({"lib.py": before}, {"lib.py": after}, "removed-guard")
+
     def test_a_guard_deleted_in_another_file_is_listed_even_when_this_file_has_one_like_it(self):
         before = {"a.py": self.BASE, "b.py": self.BASE}
         found = self.listed(before, {"a.py": self.BASE.replace("    assert x > 0, 'positive'\n", "")},
@@ -379,6 +412,95 @@ class Hostile(Evidence):
         self.assertEqual([item[2] for item in items], ["dead-on-arrival"])
 
 
+class Hardening(Evidence):
+    """Every git call carries the safe settings, so a caller of analyse() is as safe as the command line is."""
+
+    def pair_of_commits(self):
+        """Return (base, head) of a change that lists one item."""
+        write(self.repo, "lib.py", "x = 1\n")
+        base = self.commit("one")
+        write(self.repo, "lib.py", "x = 1\n\n\ndef spare():\n    return 2\n")
+        return base, self.commit("two")
+
+    def test_every_git_call_gets_the_read_flags_and_no_fetch_no_transport_and_the_environment_is_put_back(self):
+        base, head = self.pair_of_commits()
+        seen = []
+        real = diff_evidence.loop_paths.asked_git
+
+        def spy(repo, *args):
+            """Record the arguments and the settings in force, then run the call."""
+            seen.append((args, os.environ.get("GIT_NO_LAZY_FETCH"), os.environ.get("GIT_ALLOW_PROTOCOL")))
+            return real(repo, *args)
+
+        with mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(diff_evidence.loop_paths, "asked_git", spy):
+            os.environ.pop("GIT_ALLOW_PROTOCOL", None)
+            os.environ.pop("GIT_NO_LAZY_FETCH", None)
+            diff_evidence.analyse(self.repo, base, head)
+            self.assertNotIn("GIT_ALLOW_PROTOCOL", os.environ)
+            self.assertNotIn("GIT_NO_LAZY_FETCH", os.environ)
+        self.assertGreater(len(seen), 5)
+        for args, lazy, protocols in seen:
+            self.assertEqual(args[:len(diff_evidence.READ_FLAGS)], diff_evidence.READ_FLAGS)
+            self.assertEqual((lazy, protocols), ("1", ""), args)
+        for setting in ("core.fsmonitor=false", "diff.external=", "protocol.allow=never"):
+            self.assertIn(setting, diff_evidence.READ_FLAGS)
+
+    def test_a_partial_clone_with_a_hostile_promisor_config_runs_nothing_when_analyse_is_called_directly(self):
+        source = os.path.join(self.repo, "source")
+        os.makedirs(source)
+        self.git("init", "-q", "-b", "main", repo=source)
+        self.git("config", "uploadpack.allowFilter", "true", repo=source)
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true", repo=source)
+        write(source, "m.py", "def f(x):\n    return x\n")
+        self.commit_in(source, "one")
+        write(source, "m.py", "def f(x, k=1):\n    return x\n")
+        self.commit_in(source, "two")
+        clone = os.path.join(self.repo, "clone")
+        self.git("clone", "-q", "--no-checkout", "--filter=blob:none", "file://" + source, clone)
+        marker = os.path.join(self.repo, "ran-uploadpack")
+        self.git("config", "remote.origin.uploadpack", f"touch {marker}; git-upload-pack", repo=clone)
+        blob = self.git("rev-parse", "HEAD:m.py", repo=clone)
+        self.git("cat-file", "blob", blob, repo=clone)  # an ordinary read fetches, and the config runs a program
+        self.assertTrue(os.path.exists(marker), "the hostile config does not fire here, so the test proves nothing")
+        os.remove(marker)
+        diff_evidence.analyse(clone, "HEAD~1", "HEAD")
+        self.assertFalse(os.path.exists(marker), "analyse() ran a program named in the repository's config")
+
+    def commit_in(self, folder, message):
+        """Commit everything in another repository."""
+        self.git("add", "-A", repo=folder)
+        self.git("commit", "-q", "-m", message, repo=folder)
+
+    def test_the_report_file_is_opened_without_following_a_link_and_private(self):
+        flags = []
+        real = os.open
+
+        def spy(path, mode, *rest):
+            """Record the flags and permission bits, then open."""
+            flags.append((mode, rest))
+            return real(path, mode, *rest)
+
+        target = os.path.join(self.repo, "report.md")
+        with mock.patch.object(diff_evidence.os, "open", spy):
+            diff_evidence.write_report("text\n", target)
+        self.assertEqual(len(flags), 1)
+        if hasattr(os, "O_NOFOLLOW"):
+            self.assertTrue(flags[0][0] & os.O_NOFOLLOW)
+        self.assertEqual(flags[0][1], (0o600,))
+
+    def test_a_new_file_lists_no_option_or_environment_read_even_at_module_level(self):
+        script = "import argparse\nimport os\n\nparser = argparse.ArgumentParser()\nparser.add_argument('--new')\n" \
+                 "mode = os.getenv('MODE')\n"
+        self.assert_no_hits({"keep.py": "x = 1\n"}, {"script.py": script}, "new-knob")
+
+    def test_the_report_header_escapes_a_revision_name_and_names_what_is_not_read(self):
+        text = diff_evidence.render("a\x1b[31mb", "HEAD", [], ["x.py: unparseable"])
+        self.assertNotIn("\x1b", text)
+        self.assertIn("does not parse", text)
+        self.assertIn("`continue` and `sys.exit()`", text)
+
+
 class Bounds(Evidence):
     """The size cap and the time box."""
 
@@ -424,6 +546,46 @@ class Bounds(Evidence):
         small = self.measure(5)
         large = self.measure(20)
         self.assertLess(large, 8 * max(small, 0.05), (small, large))
+
+    def test_deeply_nested_functions_with_a_changed_test_grow_linearly(self):
+        """The shape that was 4.8x for 4x: 60 nested defs, a long innermost body, one changed test file."""
+        def build(statements):
+            """Return (base, head) of the nested module and a test that gains `assert f0(1) == f0(1)`."""
+            heads = [" " * depth + f"def f{depth}(a):" for depth in range(60)] + [" " * 60 + "x = 1"] * statements
+            write(self.repo, "m.py", "\n".join(heads) + "\n")
+            write(self.repo, "test_m.py", "def test_a():\n    assert 1 == 1\n")
+            first = self.commit("before")
+            write(self.repo, "m.py", "\n".join(heads) + "\n" + " " * 60 + "y = 2\n")
+            write(self.repo, "test_m.py", "def test_a():\n    assert 1 == 1\n    assert f0(1) == f0(1)\n")
+            return first, self.commit("after")
+
+        def cpu(statements):
+            """Return the least CPU seconds of three runs, and the number of items listed."""
+            first, last = build(statements)
+            best = 1e9
+            for _ in range(3):
+                start = time.process_time()
+                items, _ = diff_evidence.analyse(self.repo, first, last)
+                best = min(best, time.process_time() - start)
+            return best, items
+
+        small, items = cpu(1000)
+        large, _ = cpu(4000)
+        self.assertEqual([item[2] for item in items], ["test-recomputes-expected"])
+        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+
+    def test_the_parsed_trees_kept_stay_under_the_source_cap(self):
+        names = {}
+        for number in range(12):
+            names[f"m{number}.py"] = "x = 1\n" + "#" + "y" * 600_000 + "\n"
+        for name, text in names.items():
+            write(self.repo, name, text)
+        head = self.commit("many")
+        run = diff_evidence.Run(self.repo, head, head)
+        for name in names:
+            self.assertIsNotNone(run.parsed("head", name))
+        self.assertLessEqual(run.cached_bytes, diff_evidence.MAX_CACHED_BYTES)
+        self.assertLess(len(run.cache), len(names))
 
     def measure(self, files):
         """Return the least CPU seconds of three analyses of a diff of `files` modules, 84 functions each."""

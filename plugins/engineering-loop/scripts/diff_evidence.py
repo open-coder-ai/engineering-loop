@@ -3,7 +3,6 @@ import argparse
 import ast
 import bisect
 import collections
-import copy
 import os
 import re
 import stat
@@ -17,13 +16,19 @@ from check_sizing import is_test
 from loop_md import console_replace
 
 MAX_FILE_BYTES = 1024 * 1024
-MAX_DIFF_CHARS = 64 * 1024 * 1024
+MAX_DIFF_CHARS = 16 * 1024 * 1024
+MAX_CHANGED_LINES = 200_000
+MAX_CACHED_BYTES = 4 * 1024 * 1024
+MAX_COPY_LINES = 300
 MAX_USE_FILES = 1500
 MAX_USE_BYTES = 32 * 1024 * 1024
 SECONDS_PER_10K_LINES = 5.0
 GREP_CHUNK = 50
 TIER = "B"
-READ_FLAGS = ("-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "diff.external=")
+READ_FLAGS = ("-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "diff.external=", "-c",
+              "protocol.allow=never")
+# a partial clone fetches a missing object through the repo's own config: no lazy fetch, no transport, for every call
+SAFE_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
 REGULAR = ("100644", "100755")
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 TREE_ENTRY = re.compile(r"(\d{6}) (\w+) ([0-9a-f]{40,64}) +(\d+|-)\t(.*)", re.DOTALL)
@@ -34,10 +39,15 @@ ASSERT_EQUAL = frozenset({"assertEqual", "assertEquals", "assertListEqual", "ass
 STEADY_NAMES = ("deterministic", "stable", "same")
 NOT_CHECKED_ALWAYS = (
     "Python only; the other languages are not read",
-    "dead-on-arrival: methods, names bound inside a function or a branch, and decorated definitions are not read",
-    "test-recomputes-expected: a call reached only through an alias, a loop or a second assignment is not resolved",
+    "a file that does not parse is named above and gets no hits, so a guard deleted in it is not listed",
+    "new-knob: dataclass fields, click options and defaults read from a config object are not read",
+    ("dead-on-arrival: methods, names bound inside a function or a branch, and decorated definitions are not read; "
+     "a variable of the same name in another file counts as a use"),
+    "pass-through-wrapper: a call that forwards its parameters as keywords (`real(a=a)`) is not read",
+    "removed-guard: `continue` and `sys.exit()` guards are not read",
+    ("test-recomputes-expected: a call reached only through an alias, a loop or a second assignment, and a helper "
+     "that calls the function under test, are not resolved"),
 )
-
 
 class Change:
     """The lines a diff added and removed in one file."""
@@ -72,11 +82,19 @@ class Budget:
 
 
 def ask(repo, *args):
-    """Run one read-only git command and return the finished process, or None when git cannot run or is too slow."""
+    """Run one read-only git command with fetching and transports off; return the process, or None on failure."""
+    kept = {name: os.environ.get(name) for name in SAFE_ENV}
+    os.environ.update(SAFE_ENV)
     try:
         return loop_paths.asked_git(repo, *READ_FLAGS, *args)
     except Exception:  # noqa: BLE001 - a missing git or a timeout is "cannot check", never a verdict
         return None
+    finally:
+        for name, value in kept.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def resolve(repo, revision):
@@ -109,13 +127,16 @@ def header_name(text, prefix):
     return text.removeprefix(prefix), False
 
 
-def parse_diff(text, notes):
+def parse_diff(text, notes, budget):
     """Return {path: Change} from a zero-context diff; hunks are read by their counts, never by their first column."""
     changes, lines, index = {}, text.split("\n"), 0
     old = new = current = None
     while index < len(lines):
         line = lines[index]
         index += 1
+        if index % 20000 == 0 and budget.over():
+            notes.append("time limit: the diff was not read to its end")
+            break
         if line.startswith("diff --git "):
             old = new = current = None
         elif line.startswith("--- ") and current is None:
@@ -182,14 +203,23 @@ def span(node):
 
 
 def owner_map(tree):
-    """Return {line: (first line, qualified name)} of the innermost function holding each line."""
-    owner = {}
-    for name, function in functions(tree).items():
-        first, last = span(function)
-        for line in range(first, last + 1):
-            if line not in owner or owner[line][0] < first:
-                owner[line] = (first, name)
+    """Return a list indexed by line number: the qualified name of the innermost function holding that line."""
+    spans = sorted((span(function)[0], -span(function)[1], name) for name, function in functions(tree).items())
+    total = max([-negative for _, negative, _ in spans], default=0) + 2
+    owner, stack, index = [""] * total, [], 0
+    for line in range(1, total):
+        while stack and stack[-1][0] < line:
+            stack.pop()
+        while index < len(spans) and spans[index][0] == line:
+            stack.append((-spans[index][1], spans[index][2]))
+            index += 1
+        owner[line] = stack[-1][1] if stack else ""
     return owner
+
+
+def owner_of(owner, line):
+    """Return the function holding a line, or "" outside every function."""
+    return owner[line] if 0 <= line < len(owner) else ""
 
 
 def plain(node):
@@ -211,8 +241,10 @@ class Run:
     def __init__(self, repo, base, head):
         """Keep the repository and the two commit ids."""
         self.repo, self.base, self.head = repo, base, head
-        self.trees, self.cache, self.notes, self.items = {}, {}, [], []
-        self.budget, self.changes, self.unreadable = Budget(), {}, set()
+        self.trees, self.notes, self.items = {}, [], []
+        self.cache, self.cached_bytes = collections.OrderedDict(), 0
+        self.uses, self.names = {}, {}
+        self.budget, self.changes = Budget(), {}
 
     def note(self, text):
         """Record one thing that was not checked."""
@@ -247,19 +279,40 @@ class Run:
         return done.stdout.encode("utf-8", errors="surrogateescape"), None
 
     def parsed(self, side, path):
-        """Return the syntax tree of a file at one side, or None after noting why not."""
+        """Return the syntax tree of a file at one side, or None after noting why not.
+
+        Trees are kept only while the source of the trees held stays under 4 MiB; the least recently used goes first.
+        """
         key = (side, path)
-        if key not in self.cache:
+        if key in self.cache:
+            self.cache.move_to_end(key)
+        else:
             data, reason = self.data(side, path)
-            tree = None
+            tree, size = None, 0
             if data is not None:
+                size = len(data)
                 tree, reason = parse_source(data)
-            self.cache[key] = (tree, reason)
-        tree, reason = self.cache[key]
+            self.cache[key] = (tree, reason, size)
+            self.cached_bytes += size
+            while self.cached_bytes > MAX_CACHED_BYTES and len(self.cache) > 1:
+                self.cached_bytes -= self.cache.popitem(last=False)[1][2]
+        tree, reason, _ = self.cache[key]
         if tree is None and reason != "absent":
             self.note(f"{loop_md.shown(path)}: {reason}" + (" at the base commit" if side == "base" else ""))
-            self.unreadable.add(key)
         return tree
+
+    def names_of(self, path):
+        """Return the set of names a head file reads, without keeping its tree; None after noting why not."""
+        if path not in self.names:
+            data, reason = self.data("head", path)
+            found = None
+            if data is not None:
+                tree, reason = parse_source(data)
+                found = frozenset(name for name, _ in used_names(tree)) if tree is not None else None
+            if found is None:
+                self.note(f"{loop_md.shown(path)}: {reason}")
+            self.names[path] = found
+        return self.names[path]
 
     def sources(self, tests):
         """Yield (path, change) for the changed Python files that are tests or are not, skipping deleted files."""
@@ -323,7 +376,7 @@ def new_knobs(run):
         before, owner = functions(base), owner_map(head)
         for node in ast.walk(head):
             line = getattr(node, "lineno", 0)
-            if line not in change.added or (line in owner and owner[line][1] not in before):
+            if line not in change.added or (owner_of(owner, line) and owner_of(owner, line) not in before):
                 continue
             if isinstance(node, ast.Call) and dotted(node) == "add_argument":
                 flag = next((a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)),
@@ -371,25 +424,33 @@ def definitions(tree, change, old_names):
                 yield name, node.lineno, node.end_lineno or node.lineno
 
 
+def used_names(tree):
+    """Yield (name, line) for every name a tree reads: names, attributes and imported names."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Store):
+            yield node.id, node.lineno
+        elif isinstance(node, ast.Attribute):
+            yield node.attr, node.lineno
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                for part in alias.name.split("."):
+                    yield part, node.lineno
+
+
+def collect_uses(tree):
+    """Return {name: [lines]} of every name a tree reads."""
+    index = collections.defaultdict(list)
+    for name, line in used_names(tree):
+        index[name].append(line)
+    return index
+
+
 def use_index(run, path):
-    """Return {name: [lines]} of every name a head file reads, or None when the file cannot be read."""
-    key = ("uses", path)
-    if key not in run.cache:
+    """Return {name: [lines]} of every name a changed head file reads, or None when the file cannot be read."""
+    if path not in run.uses:
         tree = run.parsed("head", path)
-        index = None
-        if tree is not None:
-            index = collections.defaultdict(list)
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Store):
-                    index[node.id].append(node.lineno)
-                elif isinstance(node, ast.Attribute):
-                    index[node.attr].append(node.lineno)
-                elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                    for alias in node.names:
-                        for part in alias.name.split("."):
-                            index[part].append(node.lineno)
-        run.cache[key] = index
-    return run.cache[key]
+        run.uses[path] = collect_uses(tree) if tree is not None else None
+    return run.uses[path]
 
 
 def packaging_text(run):
@@ -455,7 +516,14 @@ def dead_on_arrival(run):
         if len(seen_files) > MAX_USE_FILES or seen_bytes > MAX_USE_BYTES:
             run.note("dead-on-arrival: too many files mention the added names, the rest were not checked")
             return
-        indexes = {name: use_index(run, name) for name in files}
+        indexes = {}
+        for name in files:
+            if run.budget.over():
+                break
+            indexes[name] = run.names_of(name)
+        if run.budget.over():
+            run.note("time limit: dead-on-arrival did not read the rest of the files that mention added names")
+            return
         if any(index is None for index in indexes.values()):
             run.note("dead-on-arrival: a file that mentions an added name cannot be read, so those names were not "
                      "checked")
@@ -517,36 +585,60 @@ def pass_through_wrappers(run):
                         f"`{name}` only returns `{callee}(...)` with its own parameters unchanged")
 
 
-def guard_key(node):
-    """Return a comparable key for a guard statement, or None when the node is not one."""
+def exception_name(node):
+    """Return the name of an exception expression, "" for none."""
+    if node is None:
+        return ""
+    return dotted(node) or plain(node)
+
+
+def guard_actions(node):
+    """Return what a guard statement does as [(kind, target)], or None when the node is not a guard.
+
+    The target is the exception raised or caught, or the value returned: a guard whose condition is reworded, widened
+    or moved to a variable still does the same thing, and that is what is compared.
+    """
     if isinstance(node, ast.Raise):
-        return ("raise", plain(node.exc) if node.exc else "")
+        return [("raise", exception_name(node.exc))]
     if isinstance(node, ast.Assert):
-        return ("assert", plain(node.test))
+        return [("assert", "")]
     if isinstance(node, ast.ExceptHandler):
-        return ("except", plain(node.type) if node.type else "")
-    if isinstance(node, ast.If) and not node.orelse and len(node.body) == 1 \
-            and isinstance(node.body[0], (ast.Raise, ast.Return)):
-        return ("if", plain(node.test), type(node.body[0]).__name__, plain(node.body[0]))
+        kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
+        return [("except", exception_name(kind)) for kind in kinds]
+    if isinstance(node, ast.If) and not node.orelse and len(node.body) == 1:
+        inner = node.body[0]
+        if isinstance(inner, ast.Raise):
+            return guard_actions(inner)
+        if isinstance(inner, ast.Return):
+            return [("return", plain(inner.value) if inner.value else "")]
     return None
 
 
 def guards(tree):
-    """Return ({first line: (key, innermost function, line of the guard if holding it)}, Counter of keys)."""
+    """Return ({line: (actions, function, line of the if holding it)}, Counter per (function, action), per action)."""
     owner = owner_map(tree)
-    by_line, counts, holder = {}, collections.Counter(), {}
+    by_line, in_function, in_file, holder = {}, collections.Counter(), collections.Counter(), {}
     for node in ast.walk(tree):
-        key = guard_key(node)
-        if key is not None:
-            counts[key] += 1
-            by_line.setdefault(node.lineno, (key, owner.get(node.lineno, (0, ""))[1], holder.get(id(node))))
-            if isinstance(node, ast.If):
-                holder[id(node.body[0])] = node.lineno
-    return by_line, counts
+        actions = guard_actions(node)
+        if actions is None:
+            continue
+        where = owner_of(owner, node.lineno)
+        by_line.setdefault(node.lineno, (actions, where, holder.get(id(node))))
+        if isinstance(node, ast.If):
+            holder[id(node.body[0])] = node.lineno
+        if id(node) not in holder:
+            for action in actions:
+                in_function[(where, action)] += 1
+                in_file[action] += 1
+    return by_line, in_function, in_file
 
 
 def removed_guards(run):
-    """Detector 4: a deleted raise, assert, except or if-raise/return line that is not added back in the same file."""
+    """Detector 4: a deleted raise, assert, except or if-raise/return line with no equivalent left in its function.
+
+    Equivalent means the same exception raised or caught, or the same value returned, as many times in the same
+    function (and in the file): a reworded, widened or merged condition, or a guard moved, is not listed.
+    """
     inside_removed = 0
     for path, change in run.sources(False):
         if change.created or not change.removed:
@@ -554,8 +646,8 @@ def removed_guards(run):
         base, head = run.parsed("base", path), run.parsed("head", path)
         if base is None or head is None:
             continue
-        old_lines, old_counts = guards(base)
-        _, new_counts = guards(head)
+        old_lines, old_function, old_file = guards(base)
+        _, new_function, new_file = guards(head)
         still_there = set(functions(head))
         listed = collections.Counter()
         gone = {number for number, _ in change.removed}
@@ -563,33 +655,41 @@ def removed_guards(run):
             found = old_lines.get(number)
             if found is None or found[2] in gone:
                 continue  # a comment, a string, not a guard, or the body of an if-guard that is listed whole
-            key, owner, _ = found
+            actions, owner, _ = found
             if owner and owner not in still_there:
                 inside_removed += 1
                 continue
-            if new_counts[key] >= old_counts[key] or listed[key] >= old_counts[key] - new_counts[key]:
-                continue  # the same guard is in the head file: a move
-            listed[key] += 1
-            run.add(path, number, "removed-guard",
-                    f"a `{key[0]}` guard was deleted at line {number} of the base file and is not added back in "
-                    "this file")
+            for action in actions:
+                lost_here = old_function[(owner, action)] - new_function[(owner, action)]
+                lost_file = old_file[action] - new_file[action]
+                if lost_here > 0 and lost_file > 0 and listed[(owner, action)] < lost_here:
+                    listed[(owner, action)] += 1
+                    target = f" {action[1]}" if action[1] and action[0] != "return" else ""
+                    run.add(path, number, "removed-guard",
+                            f"a `{action[0]}{target}` guard was deleted at line {number} of the base file; no "
+                            f"equivalent is left in {'`' + owner + '`' if owner else 'the module'} or elsewhere in "
+                            "this file")
+                    break
     if inside_removed:
         run.note(f"removed-guard: {inside_removed} guard line(s) deleted together with the function that held them "
                  "are not listed")
 
 
 def normal_body(function):
-    """Return a function's body as a dump with parameters renamed in order and the docstring dropped."""
-    clone = copy.deepcopy(function)
-    names = {arg.arg: f"_p{number}" for number, arg in enumerate(clone.args.posonlyargs + clone.args.args)}
-    for node in ast.walk(clone):
-        if isinstance(node, ast.Name) and node.id in names:
-            node.id = names[node.id]
-    body = clone.body
+    """Return a function's body as a dump with its positional parameters renamed in order and the docstring dropped."""
+    names = {arg.arg: f"_p{number}" for number, arg in enumerate(function.args.posonlyargs + function.args.args)}
+    body = function.body
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
             and isinstance(body[0].value.value, str):
         body = body[1:]
-    return "|".join(ast.dump(statement) for statement in body)
+    text = "|".join(ast.dump(statement) for statement in body)
+    return re.sub(r"Name\(id='([^']*)'", lambda found: f"Name(id='{names.get(found.group(1), found.group(1))}'", text)
+
+
+def copyable(function):
+    """Say whether a function is short enough to compare as a copy."""
+    first, last = span(function)
+    return last - first < MAX_COPY_LINES
 
 
 def comparisons(statement):
@@ -612,15 +712,23 @@ def statement_lists(function):
                 yield block
 
 
-def production_bodies(run):
-    """Return {function name: set of normalised bodies} for the functions the diff changed outside the tests."""
-    found = collections.defaultdict(set)
-    for path, change in run.sources(False):
-        head = run.parsed("head", path)
-        for function in functions(head).values() if head is not None else ():
-            if change.touches(*span(function)):
-                found[function.name].add(normal_body(function))
-    return found
+class Bodies:
+    """The normalised bodies of the functions the diff changed outside the tests, built only when a test asks."""
+
+    def __init__(self, run):
+        """Index the changed functions by name; nothing is dumped yet."""
+        self.found, self.done = collections.defaultdict(list), {}
+        for path, change in run.sources(False):
+            head = run.parsed("head", path)
+            for function in functions(head).values() if head is not None else ():
+                if change.touches(*span(function)):
+                    self.found[function.name].append(function)
+
+    def get(self, name, default=()):
+        """Return the set of normalised bodies of the changed functions with this name."""
+        if name not in self.done:
+            self.done[name] = frozenset(normal_body(f) for f in self.found.get(name, ()) if copyable(f))
+        return self.done[name] or default
 
 
 def recomputes(function, helpers, bodies):
@@ -655,7 +763,7 @@ def recomputed_in(statement, recent, helpers, bodies):
             continue
         for helper, other in ((left, right), (right, left)):
             copied = helpers.get(dotted(helper))
-            if copied is not None and normal_body(copied) in bodies.get(dotted(other), ()) \
+            if copied is not None and copyable(copied) and normal_body(copied) in bodies.get(dotted(other)) \
                     and [ast.dump(a) for a in helper.args] == [ast.dump(a) for a in other.args]:
                 yield node.lineno, (f"compares `{ast.unparse(other)}` with `{ast.unparse(helper)}`, whose body in "
                                     f"this test file copies `{dotted(other)}`")
@@ -670,10 +778,13 @@ def recomputed_expectations(run):
         if head is None:
             continue
         if bodies is None:
-            bodies = production_bodies(run)
-        helpers = {function.name: function for function in functions(head).values()}
-        for function in functions(head).values():
+            bodies = Bodies(run)
+        every = functions(head)
+        helpers = {function.name: function for function in every.values()}
+        for name, function in every.items():
             lowered = function.name.lower()
+            if "." in name and name.rsplit(".", 1)[0] in every:
+                continue  # a function inside a function is not a test of its own
             if not lowered.startswith("test") or any(word in lowered for word in STEADY_NAMES):
                 continue
             if not change.touches(*span(function)) or any("given" in ast.dump(d) for d in function.decorator_list):
@@ -691,12 +802,19 @@ def analyse(repo, base, head):
     for name, commit in (("base", run.base), ("head", run.head)):
         if commit is None:
             return [], [f"nothing: the {name} revision names no commit in the repository"]
+    stat = ask(repo, "diff", "--shortstat", "--no-renames", "--end-of-options", run.base, run.head, "--", "*.py")
+    if stat is None or stat.returncode != 0:
+        return [], ["nothing: git could not size the diff"]
+    changed = sum(int(count) for count in re.findall(r"(\d+) (?:insertion|deletion)", stat.stdout))
+    if changed > MAX_CHANGED_LINES:
+        return [], [f"nothing: not checked, {changed} changed Python lines is over the limit of {MAX_CHANGED_LINES}"]
+    run.budget.start(changed)
     done = ask(repo, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--end-of-options",
                run.base, run.head, "--", "*.py")
     if done is None or done.returncode != 0 or len(done.stdout) > MAX_DIFF_CHARS:
-        return [], ["nothing: git could not give the diff (it failed, timed out or is over 64 MiB)"]
-    run.changes = parse_diff(done.stdout, run.notes)
-    run.budget.start(sum(len(c.added) + len(c.removed) for c in run.changes.values()))
+        return [], ["nothing: git could not give the diff (it failed, timed out or is over 16 MiB)"]
+    run.changes = parse_diff(done.stdout, run.notes, run.budget)
+    done = None
     names = ask(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", run.base, run.head)
     others = [n for n in names.stdout.split("\0") if n and not n.endswith(".py")] if names else []
     if others:
@@ -717,7 +835,7 @@ def analyse(repo, base, head):
 
 def render(base, head, items, notes):
     """Return the report text: a numbered list of hits, then what was not checked."""
-    out = [f"# Diff evidence: {base}..{head}", "",
+    out = [f"# Diff evidence: {loop_md.shown(base)}..{loop_md.shown(head)}", "",
            "Tier B evidence: a reviewer answers each item with `fix` or `keep: <reason>`. This list decides nothing.",
            ""]
     if items:
@@ -757,18 +875,10 @@ def main(argv=None):
     parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
     parser.add_argument("--out", help="write the report to this file, or to yagni-evidence.md in this folder")
     args = parser.parse_args(argv)
-    kept = {name: os.environ.get(name) for name in ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL")}
-    os.environ["GIT_NO_LAZY_FETCH"], os.environ["GIT_ALLOW_PROTOCOL"] = "1", ""
     try:
         items, notes = analyse(args.repo, args.base, args.head)
     except Exception as error:  # noqa: BLE001 - this script lists evidence; a bug in it must never read as a verdict
         items, notes = [], [f"nothing: unexpected {type(error).__name__}"]
-    finally:
-        for name, value in kept.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
     write_report(render(args.base, args.head, items, notes), args.out)
     return 0
 
