@@ -893,6 +893,16 @@ def alias_names(value):
     return names
 
 
+def no_repeated_key(pairs):
+    """Build an object from its (key, value) pairs; a key written twice is refused, not silently last-wins."""
+    found = {}
+    for key, value in pairs:
+        if key in found:
+            raise ValueError(f"the name '{shown(key)}' is written twice in one object")
+        found[key] = value
+    return found
+
+
 def token_file_problems(data):
     """Return the shape problems of a token file's bytes (JSON, an object, string $type, resolvable aliases).
 
@@ -900,7 +910,7 @@ def token_file_problems(data):
     looked up by its path only, and not at all when the file has a group with $extends (the target may come from there).
     """
     try:
-        root = json.loads(data.decode("utf-8-sig"), parse_constant=not_json_constant)
+        root = json.loads(data.decode("utf-8-sig"), parse_constant=not_json_constant, object_pairs_hook=no_repeated_key)
     except UnicodeDecodeError:
         return ["is not UTF-8 text"]
     except RecursionError:
@@ -911,6 +921,11 @@ def token_file_problems(data):
         return ["is not a JSON object at the top level"]
     tokens, extends, found = token_walk(root)
     problems = [f"token {shown('.'.join(path)) or '(top level)'} {why}" for path, why in found]
+    named = {}
+    for path in tokens:
+        named.setdefault(".".join(path), []).append(path)
+    problems += [f"tokens {shown(name)} are written two ways (a name holds a '.'), so an alias cannot tell them apart"
+                 for name, paths in sorted(named.items()) if len(paths) > 1]
     if not extends:
         problems += [f"token {shown('.'.join(path))} names the alias {{{shown(name)}}}, which is no token"
                      for path, (node, _) in sorted(tokens.items()) for name in alias_names(node["$value"])

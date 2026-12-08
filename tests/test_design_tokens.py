@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -361,6 +362,87 @@ class Handed(Base):
         with mock.patch.object(check_backlog.backlog_design, "token_lines", return_value=[]):
             self.assertEqual(self.in_process(["design", folder, "--item", "W002"])[1], out)
 
+    def names_in(self, visual_line, tokens):
+        """Return the token names `design` prints under '## Tokens' for a Colour line and a token file's text."""
+        text = edit(DESIGN, "- Colour: ink #111111, paper #ffffff", "- Colour: " + visual_line)
+        out = self.design_output(self.design(tokens, design_md=text))[1]
+        block = out.split("## Tokens\n")[1].split("\n\n")[0].splitlines()[1:]
+        return [line.split(":")[0][2:] for line in block]
+
+    def test_a_name_is_found_as_a_whole_word_only(self):
+        tokens = json.dumps({"color": {"ink": {"$value": 1, "$type": "number"}, "inkwell": {"$value": 2, "$type": "number"},
+                                       "sub": {"ink": {"$value": 3, "$type": "number"}}}})
+        for line, want in (("color.ink", ["color.ink"]), ("color.ink.", ["color.ink"]), ("(color.ink)", ["color.ink"]),
+                           ("color.ink, color.sub.ink", ["color.ink", "color.sub.ink"]), ("color.inkwell", ["color.inkwell"]),
+                           ("color.ink-x", []), ("color.ink.x", []), ("color.inks", []), ("x.color.ink", []),
+                           ("-color.ink", []), ("_color.ink", []), ("color.sub", [])):
+            self.assertEqual(self.names_in(line, tokens), want, line)
+
+    def test_a_name_with_a_control_or_bidi_character_is_written_as_an_escape(self):
+        name = "k\u202ee\x1by"
+        out = self.design_output(self.design(json.dumps({name: {"$value": 1, "$type": "number"}}),
+                                             design_md=edit(DESIGN, "- Radius: 4 px", "- Radius: " + name)))[1]
+        block = out.split("## Tokens\n")[1].split("\n\n")[0]
+        self.assertNotIn("\u202e", block)
+        self.assertNotIn("\x1b", block)
+        self.assertIn("- k\\u202ee\\x1by: number 1", block)
+
+    def test_a_value_with_a_control_or_bidi_character_is_written_as_an_escape(self):
+        value = {"t": {"$type": "fontFamily", "$value": "a\u202eb\u200bc"}}
+        out = self.design_output(self.design(json.dumps(value, ensure_ascii=False),
+                                             design_md=edit(DESIGN, "- Radius: 4 px", "- Radius: t")))[1]
+        block = out.split("## Tokens\n")[1].split("\n\n")[0]
+        self.assertNotIn("\u202e", block)
+        self.assertNotIn("\u200b", block)
+        self.assertIn('- t: fontFamily "a\\u202eb\\u200bc"', block)
+
+    def test_a_value_is_cut_at_exactly_200_characters(self):
+        for size, cut in ((198, False), (199, True)):  # json adds two quotes: the printed value is size + 2
+            value = {"t": {"$type": "fontFamily", "$value": "y" * size}}
+            out = self.design_output(self.design(json.dumps(value), design_md=edit(DESIGN, "- Radius: 4 px", "- Radius: t")))[1]
+            line = next(each for each in out.splitlines() if each.startswith("- t:"))
+            self.assertEqual(line.endswith("..."), cut, size)
+            self.assertEqual(len(line) - len("- t: fontFamily "), 203 if cut else size + 2, size)
+
+    def test_two_tokens_with_one_dotted_name_are_refused_by_check_and_do_not_crash_design(self):
+        tokens = json.dumps({"a.b": {"$value": 1, "$type": "number"}, "a": {"b": {"$value": 2, "$type": "number"}}})
+        folder = self.design(tokens, design_md=edit(DESIGN, "- Radius: 4 px", "- Radius: a.b"))
+        code, out = self.check(folder)
+        self.assertEqual(code, 1, out)
+        self.assertIn("design.tokens.json: tokens a.b are written two ways", out)
+        code, out, err = self.design_output(folder)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("## Tokens", out)
+
+    def test_a_name_written_twice_in_one_object_is_refused_not_last_wins(self):
+        for text in ('{"a": {"$value": 1, "$type": "number"}, "a": {"$value": 2, "$type": "number"}}',
+                     '{"a": {"$value": 1, "$value": 2, "$type": "number"}}'):
+            problems = check_backlog.token_file_problems(text.encode())
+            self.assertTrue(any("is not valid JSON (the name '" in each and "is written twice" in each for each in problems),
+                            problems)
+
+    def cpu(self, count, size):
+        """Return the best of three CPU times of token_lines for a file of `count` tokens and a text of `size` bytes."""
+        names = [f"group{number % 50}.token{number}" for number in range(count)]
+        tokens = {}
+        for name in names:
+            group, leaf = name.split(".")
+            tokens.setdefault(group, {})[leaf] = {"$type": "number", "$value": 1}
+        visual = " ".join(names[number % count] for number in range(size // 16))
+        folder = self.design(json.dumps(tokens))
+        best = None
+        for _ in range(3):
+            start = time.process_time()
+            lines = check_backlog.backlog_design.token_lines(check_backlog, folder, visual)
+            best = min(best or 1e9, time.process_time() - start)
+        self.assertGreater(len(lines), min(count, size // 16) // 2)  # the names were found, so the work was done
+        return best
+
+    def test_the_time_to_hand_over_tokens_grows_with_the_input_not_with_its_square(self):
+        """A growth bound, never a wall-clock limit: 4x the tokens and 4x the text takes under 8x the CPU time."""
+        small, large = self.cpu(1500, 60_000), self.cpu(6000, 240_000)
+        self.assertLess(large, 8 * max(small, 0.005), (small, large))
+
     @LINKS
     def test_a_link_in_place_of_the_file_hands_over_nothing(self):
         folder = self.design()
@@ -370,8 +452,60 @@ class Handed(Base):
         os.symlink(outside, os.path.join(folder, "design.tokens.json"))
         self.assertNotIn("Tokens", self.design_output(folder)[1])
 
+VARIANTS = {  # name: (changes to the valid folder, files written after); the pinned outputs are keyed by name
+    "no_design": ({}, {}),
+    "valid_design": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
+    "section_missing": ({"design_md": edit(DESIGN, "## Flows", "## Other"), "backlog_md": UI_BACKLOG},
+                        {"design/S1-keys.html": MOCK}),
+    "placeholder": ({"design_md": edit(DESIGN, "- Colour: ink #111111, paper #ffffff", "- Colour: [token name and value]"),
+                     "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
+    "bad_screen_id": ({"design_md": edit(DESIGN, "| S2 |", "| S-3 |"), "backlog_md": UI_BACKLOG},
+                      {"design/S1-keys.html": MOCK}),
+    "no_mock": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {}),
+    "extra_design_file": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
+                          {"design/S1-keys.html": MOCK, "design/extra.txt": "x"}),
+    "bad_after": ({"design_md": DESIGN, "backlog_md": edit(UI_BACKLOG, "- After: W001\n", "- After: W009\n")},
+                  {"design/S1-keys.html": MOCK}),
+    "extra_pack": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
+                   {"design/S1-keys.html": MOCK, "checks/extra.md": "# extra\n"}),
+    "no_design_extra_pack": ({}, {"checks/extra.md": "# extra\n"}),
+}
+PINNED = os.path.join(FIXTURES, "main_outputs.json")  # what main's scripts print for each variant, recorded once
+
+
+def commands(target):
+    """Return the five commands (as argument lists) whose output is compared."""
+    return [["check", target], ["design", target, "--item", "W001"], ["design", target, "--item", "W002"],
+            ["approve", target, "--by", "Dev"], ["verify-approval", target]]
+
+
 class Differential(Base):
-    """With no token file nothing changes: check, design --item, approve, verify-approval, hashes, over many folders."""
+    """With no token file nothing changes: first against main's recorded output, then against the feature off."""
+
+    def test_no_token_file_prints_what_main_printed(self):
+        """Each variant, run through the real commands, equals the output main's scripts gave (pinned in a fixture)."""
+        with open(PINNED, encoding="utf-8") as handle:
+            pinned = json.load(handle)
+        self.assertEqual(sorted(pinned), sorted(VARIANTS))
+        for name, (changes, files) in VARIANTS.items():
+            folder = self.build(**changes)
+            for rel, text in files.items():
+                write(folder, rel, text)
+            copy = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+            target = os.path.join(copy, "project")
+            shutil.copytree(folder, target)
+            got = []
+            for argv in commands(target):
+                code, out, err = run_script("check_backlog.py", *argv, env=PERSON)
+                got.append([argv[0], code, out.replace(copy, "<c>"), err.replace(copy, "<c>")])
+            record = os.path.join(target, "approval.json")
+            hashes = None
+            if os.path.isfile(record):
+                with open(record, encoding="utf-8") as handle:
+                    hashes = json.load(handle)["files"]
+            got.append(["hashes", hashes])
+            self.assertEqual(got, pinned[name], name)
 
     FOLDERS = 220  # generated project folders, besides the repo's own fixtures
 
@@ -424,7 +558,7 @@ class Differential(Base):
                 result.append(("hashes", json.load(handle)["files"]))
         return result
 
-    def test_no_token_file_changes_nothing_over_the_fixtures_and_generated_folders(self):
+    def test_no_token_file_equals_the_feature_switched_off_over_generated_folders(self):
         rng, differences, count = random.Random(2033), [], 0
         folders = [self.build(), self.build(design_md=DESIGN, backlog_md=UI_BACKLOG)]
         write(folders[1], "design/S1-keys.html", MOCK)

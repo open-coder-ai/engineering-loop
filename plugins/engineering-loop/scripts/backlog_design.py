@@ -48,11 +48,18 @@ def item_screens(backlog, folder, item):
     return [] if backlog.is_empty(value) else list(dict.fromkeys(backlog.words(value)))
 
 
+# a word of the Visual language that could be a dotted token name
+NAME_RUN = re.compile(r"[^\s,;:()\[\]{}'\"`<>|*!?=#&]+")
+VALUE_SHOWN = 200  # characters of a token's value printed
+
+
 def token_lines(backlog, folder, visual):
     """Return the '## Tokens' lines for a design.tokens.json beside design.md, or [] when there is none to hand over.
 
-    The path always; then each token whose dotted name the Visual language text writes, with its type and value.
-    A file that does not parse lists the path alone: `check` is what refuses it.
+    The path always; then each token whose dotted name the Visual language text writes, with its type and value. One
+    pass over the text: each word is looked up in the set of names, so the time grows with the file and the text, not
+    with their product. A name with a space, or with one of , ; : ( ) [ ] { } quotes * ! ? = # & in it is never found
+    that way (it is still in the file). A file that does not parse lists the path alone: `check` is what refuses it.
     """
     path = os.path.join(folder, backlog.TOKENS)
     try:
@@ -64,15 +71,19 @@ def token_lines(backlog, folder, visual):
     lines = ["## Tokens", f"{path} (shape checked by check_backlog.py, not read for use in a screen)"]
     try:
         root = json.loads(backlog.read_bytes(path, backlog.TOKEN_CAP, "a token file").decode("utf-8-sig"),
-                          parse_constant=backlog.not_json_constant)
+                          parse_constant=backlog.not_json_constant, object_pairs_hook=backlog.no_repeated_key)
         tokens, _, _ = backlog.token_walk(root)
     except (ValueError, RecursionError, AttributeError):
         return lines + [""]
-    for name, (node, kind) in sorted((".".join(key), value) for key, value in tokens.items()):
-        if re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-]|\.\w)", visual):
-            shown = json.dumps(node["$value"], ensure_ascii=False, separators=(",", ":"))
-            lines.append(f"- {backlog.shown(name)}: {kind or 'no type'} {backlog.shown(shown[:200])}"
-                         + ("..." if len(shown) > 200 else ""))
+    by_name = {}
+    for key, value in tokens.items():
+        by_name.setdefault(".".join(key), value)
+    wanted = {word.rstrip(".") for word in NAME_RUN.findall(visual)} & by_name.keys()
+    for name in sorted(wanted):
+        node, kind = by_name[name]
+        text = json.dumps(node["$value"], ensure_ascii=False, separators=(",", ":"))
+        lines.append(f"- {backlog.shown(name)}: {kind or 'no type'} {backlog.shown(text[:VALUE_SHOWN])}"
+                     + ("..." if len(text) > VALUE_SHOWN else ""))
     return lines + [""]
 
 
