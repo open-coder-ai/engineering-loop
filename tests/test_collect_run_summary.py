@@ -1002,7 +1002,7 @@ class Progress(RepoCase):
         self.git("checkout", "-q", "-b", "loop/007-other")
         self.assertIn("branch: progress.md says loop/007-export, the repo has loop/007-other", self.progress("--compare")[1])
 
-    def fail(self, text, task="T01"):
+    def bad_run(self, text, task="T01"):
         """Record a failing check's fingerprint for a task, as the build skill does before a fix round."""
         return run_script("collect_run_summary.py", "fingerprint", self.spec_dir, "--task", task, stdin=text)[0]
 
@@ -1010,11 +1010,16 @@ class Progress(RepoCase):
         """Return the lines of the Ruled out: block in the rendered file."""
         return self.text().split("\nRuled out:\n", 1)[1].splitlines()
 
+    def round_(self, task="T01"):
+        """Record one fix round of a task."""
+        self.record("fix-round", "--stage", "build", "--task", task)
+
     def test_an_ordinary_run_renders_an_empty_ruled_out_block_and_resume_prints_nothing_more(self):
         self.progress("--stage", "build")
         self.assertEqual(self.ruled_out(), ["none"])
-        self.fail("FAIL test_a\nAssertionError: 1 != 2\n")
-        self.fail("FAIL test_a\nAssertionError: 3 != 4\n")
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.round_()
+        self.bad_run("FAIL test_a\nAssertionError: 3 != 4\n")
         self.progress("--task", "T01", "--state", "in-progress")
         self.assertEqual(self.ruled_out(), ["none"])
         code, out = self.progress("--compare")
@@ -1037,24 +1042,81 @@ class Progress(RepoCase):
         self.assertEqual(self.ruled_out(), ["- T01 | none | widen the lock"])
 
     def test_the_same_failing_output_in_two_fix_rounds_running_adds_one_line(self):
-        self.fail("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
         self.progress("--stage", "build")
         self.assertEqual(self.ruled_out(), ["none"])
-        self.fail("FAIL test_a (3.2s)\nAssertionError: 1 != 2\n")
-        self.fail("FAIL test_a (1.1s)\nAssertionError: 1 != 2\n")
+        self.round_()
+        self.bad_run("FAIL test_a (3.2s)\nAssertionError: 1 != 2\n")
+        self.round_()
+        self.bad_run("FAIL test_a (1.1s)\nAssertionError: 1 != 2\n")
         self.progress("--stage", "build")
         self.progress("--stage", "build")
         lines = self.ruled_out()
         self.assertEqual(len(lines), 1, lines)
-        self.assertRegex(lines[0], r"^- T01 \| [0-9a-f]{16} \| same failing output in two fix rounds running$")
+        self.assertRegex(lines[0], r"^- T01 \| [0-9a-f]{16} \| same failing output after a fix round$")
 
     def test_a_failure_that_changed_or_came_on_another_task_is_not_ruled_out(self):
-        self.fail("FAIL test_a\nAssertionError: 1 != 2\n")
-        self.fail("FAIL test_b\nAssertionError: 1 != 2\n", task="T02")
-        self.fail("FAIL test_c\nAssertionError: 5 != 6\n")
-        self.fail("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.bad_run("FAIL test_b\nAssertionError: 1 != 2\n", task="T02")
+        self.round_()
+        self.bad_run("FAIL test_c\nAssertionError: 5 != 6\n")
+        self.round_()
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.round_("T02")
+        self.bad_run("FAIL test_d\nAssertionError: 7 != 8\n", task="T02")
         self.progress("--stage", "build")
         self.assertEqual(self.ruled_out(), ["none"])
+
+    def test_the_same_output_twice_in_one_round_is_not_a_repeat(self):
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.progress("--stage", "build")
+        self.assertEqual(self.ruled_out(), ["none"])
+        self.round_()
+        self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
+        self.progress("--stage", "build")
+        self.assertEqual(len(self.ruled_out()), 1)
+
+    def test_control_and_bidi_characters_are_shown_as_escapes_in_the_file_and_the_resume_output(self):
+        self.progress("--stage", "build")
+        self.progress("--task", "T01", "--ruled-out", "x\x1b[31mRED \u202eevil\u200b\x85end")
+        line = self.ruled_out()[0]
+        self.assertEqual(line, "- T01 | none | x\\u001b[31mRED \\u202eevil\\u200b end")
+        out = self.progress("--compare")[1]
+        for bad in ("\x1b", "\u202e", "\u200b", "\x85"):
+            self.assertNotIn(bad, self.text() + out)
+
+    def test_a_hand_edited_line_that_does_not_parse_stays_through_a_rewrite_escaped(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "keep me")
+        path = os.path.join(self.spec_dir, ".run", "progress.md")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("- T02 | ABCDEF0123456789 | upper hex\n- T03 |  | \n- note\x1b[0m by hand\n")
+        self.progress("--task", "T01", "--state", "failed")
+        self.assertEqual(self.ruled_out(), ["- T01 | none | keep me", "- T02 | ABCDEF0123456789 | upper hex",
+                                            "- T03 |  | ", "- note\\u001b[0m by hand"])
+
+    def test_parallel_dead_ends_all_land(self):
+        self.progress("--stage", "build")
+        procs = [subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "collect_run_summary.py"), "progress",
+                                   self.spec_dir, "--repo", self.repo, "--task", "T01", "--ruled-out", f"approach {n}"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) for n in range(16)]
+        self.assertEqual([proc.wait() for proc in procs], [0] * 16)
+        for proc in procs:
+            proc.stdout.close()
+            proc.stderr.close()
+        self.assertEqual(sorted(self.ruled_out()), sorted(f"- T01 | none | approach {n}" for n in range(16)))
+
+    def test_resume_prints_only_the_last_lines_of_a_long_block(self):
+        self.progress("--stage", "build")
+        path = os.path.join(self.spec_dir, ".run", "progress.md")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("".join(f"- T01 | none | approach {n}\n" for n in range(120)))
+        code, out = self.progress("--compare")
+        self.assertEqual(code, 0, out)
+        self.assertIn("70 earlier lines in", out)
+        self.assertIn("approach 119", out)
+        self.assertNotIn("approach 69\n", out)
+        self.assertLess(len(out.splitlines()), 60)
 
     def test_resume_prints_the_block_and_keeps_its_exit_code(self):
         self.progress("--stage", "build", "--task", "T02", "--ruled-out", "inline the helper")

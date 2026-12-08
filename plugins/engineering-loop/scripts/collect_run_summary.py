@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 
 import loop_paths
 from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
@@ -628,9 +629,9 @@ def where(args):
 
 
 @contextlib.contextmanager
-def budget_lock(spec_dir):
-    """Hold the run's budget lock, so two parallel begin calls cannot both take the last slot."""
-    path = os.path.join(os.path.dirname(log_path(spec_dir)), "budget.lock")
+def budget_lock(spec_dir, name="budget.lock"):
+    """Hold a lock of the run, so two parallel callers cannot both take the last slot or lose each other's write."""
+    path = os.path.join(os.path.dirname(log_path(spec_dir)), name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     last = None
     for _ in range(1200):
@@ -1085,9 +1086,9 @@ HEAD_FIELDS = ("Production repo", "Branch", "Head commit", "Pushed", "Stage", "S
                "Verification", "Pull request", "Merge policy")
 TASK_HEADING = re.compile(r"^### (T\d+)\b.*$", re.MULTILINE)
 RULED_OUT = "Ruled out:"
-RULED_LINE = re.compile(r"^- (T\d+) \| (?:[0-9a-f]{16}|none) \| \S.*$")
-RULED_SAME = "same failing output in two fix rounds running"
+RULED_SAME = "same failing output after a fix round"
 RULED_LIMIT = 300
+RULED_SHOWN = 50
 
 
 def progress_path(spec_dir):
@@ -1115,32 +1116,42 @@ def read_progress(spec_dir):
     return fields, busy, tasks
 
 
+def escaped(text):
+    """Return the text with each control, format (bidi, zero-width) and line-break character as a visible escape."""
+    return "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") else c
+                   for c in text)
+
+
 def read_ruled_out(spec_dir):
-    """Return the lines of the Ruled out: block of the progress.md already there; none when it has no block."""
+    """Return the escaped lines of the Ruled out: block of the progress.md already there, unparseable ones too."""
     found, inside = [], False
     for line in read_or_empty(progress_path(spec_dir)).splitlines():
         if line == RULED_OUT:
             inside = True
-        elif inside and RULED_LINE.match(line):
-            found.append(line)
+        elif inside and line.strip() and line != "none":
+            found.append(escaped(line))
     return found
 
 
 def ruled_out_line(task, value, text):
     """Return one block line: the task, the failing output's fingerprint or none, and the reason on one line."""
-    return f"- {task} | {value or 'none'} | {' '.join(text.split())[:RULED_LIMIT]}"
+    return f"- {task} | {value or 'none'} | {escaped(' '.join(text.split()))[:RULED_LIMIT]}"
 
 
 def repeated_fingerprints(events):
-    """Return (task, fingerprint) for each failing output a task met in two fix rounds running, in log order."""
-    last, found = {}, []
+    """Return (task, fingerprint) for each failing output a task met again after a fix round, in log order."""
+    seen, rounds, found = {}, {}, []
     for event in events:
-        if event["kind"] != "fingerprint":
-            continue
-        task, value = event.get("task"), event.get("fingerprint")
-        if last.get(task) == value and (task, value) not in found:
-            found.append((task, value))
-        last[task] = value
+        task = event.get("task")
+        if event["kind"] == "fix-round":
+            for key in ([task] if task else list(seen)):
+                rounds[key] = rounds.get(key, 0) + 1
+        elif event["kind"] == "fingerprint":
+            value = event.get("fingerprint")
+            if task in seen and seen[task][0] == value and rounds.get(task, 0) > seen[task][1]:
+                if (task, value) not in found:
+                    found.append((task, value))
+            seen[task] = (value, rounds.get(task, 0))
     return found
 
 
@@ -1225,7 +1236,9 @@ def compare_progress(args):
               f"pull request {fields.get('Pull request', 'none')}")
     if ruled:
         print(f"{RULED_OUT} ({len(ruled)}); hand the task's lines to the implementer that resumes it")
-        print("\n".join(ruled))
+        if len(ruled) > RULED_SHOWN:
+            print(f"{len(ruled) - RULED_SHOWN} earlier lines in {progress_path(args.spec_dir)}")
+        print("\n".join(ruled[-RULED_SHOWN:]))
     return 1 if differ else 0
 
 
@@ -1241,6 +1254,12 @@ def progress(args):
         stop("--ruled-out needs --task T[nn] and the approach with its reason")
     if args.fingerprint and not (args.ruled_out and re.match(r"^[0-9a-f]{16}$", args.fingerprint)):
         stop("--fingerprint is the 16 hex characters 'fingerprint' printed, and goes with --ruled-out")
+    with budget_lock(args.spec_dir, "progress.lock"):
+        return write_progress(args)
+
+
+def write_progress(args):
+    """Read the last file, the run log and git, and write the new progress.md; the caller holds the lock."""
     old, busy, previous = read_progress(args.spec_dir)
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     live = live_facts(args.repo)
