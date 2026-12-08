@@ -270,7 +270,10 @@ class Ledger(unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.track({"a.py": marker("#", limit="main")})
         self.git(*commit, "main")
-        subprocess.run(["git", "-C", self.repo, "merge", "-q", "side"], capture_output=True, check=False)
+        subprocess.run(["git", "-C", self.repo, *commit[:2], *commit[2:4], "merge", "-q", "side"], capture_output=True,
+                       check=False)
+        stages = subprocess.run(["git", "-C", self.repo, "ls-files", "-u"], capture_output=True, check=True, text=True)
+        self.assertEqual(len(stages.stdout.splitlines()), 3, stages.stdout)
         code, rows, summary, _ = self.listing()
         self.assertEqual(code, 0)
         self.assertEqual(len(rows), 2, rows)
