@@ -123,6 +123,70 @@ class Uses(unittest.TestCase):
         self.assertEqual(self.lines(f"steps:\n  - uses: Docker://alpine@sha256:{'ab' * 32}\n"), [])
 
 
+class RunOnce(unittest.TestCase):
+    """A run-once package (npx, uvx, pipx run) with no version or @latest is a warning; pinned and installed ones pass."""
+
+    LOCK = '{"packages": {"node_modules/eslint": {"version": "9.0.0"}}}\n'
+
+    def found(self, *files):
+        """Return (file, line, severity) of what the run-once check adds to the files."""
+        from guard_checks.supply_chain import unpinned_run_once
+        from guard_scan import added_findings
+        change = list(files)
+        return [(item.file, item.line, item.severity)
+                for item in added_findings(unpinned_run_once, change, baseline(change))]
+
+    def lines(self, text, path=WORKFLOW):
+        """Return the line numbers reported in one added file."""
+        return [line for _, line, _ in self.found(added(path, text))]
+
+    def test_the_pairs_fire_on_latest_and_no_version_and_pass_on_a_pinned_version(self):
+        for bad, good in (("npx foo@latest", "npx foo@1.2.3"), ("npx foo", "npx foo@1.2.3"),
+                          ("npx -y @scope/foo", "npx -y @scope/foo@2.0.0"), ("uvx ruff check", "uvx ruff@0.3.0 check"),
+                          ("uvx ruff@latest", "uvx --from 'ruff==0.3.0' ruff"), ("pipx run black", "pipx run black==24.1.0"),
+                          ("pipx run --spec black black", "pipx run --spec black==24.1.0 black"),
+                          ("uv tool run --with x ruff==1", "uv tool run --with x==2 ruff==1"),
+                          ("npx --package=foo@latest bar", "npx --package=foo@1.0.0 bar")):
+            self.assertEqual(self.lines(f"steps:\n  - run: {bad}\n"), [2], bad)
+            self.assertEqual(self.lines(f"steps:\n  - run: {good}\n"), [], good)
+
+    def test_a_name_the_lockfile_or_manifest_holds_passes_with_no_version_but_not_with_latest(self):
+        script = added("ci.sh", "npx eslint .\n")
+        self.assertEqual(self.found(script), [("ci.sh", 1, "warning")])
+        self.assertEqual(self.found(script, added("package-lock.json", self.LOCK)), [])
+        self.assertEqual(self.found(script, added("yarn.lock", "eslint@^9.0.0:\n  version \"9.0.0\"\n")), [])
+        self.assertEqual(self.found(script, added("pnpm-lock.yaml", "packages:\n  /eslint@9.0.0:\n")), [])
+        self.assertEqual(self.found(added("ci.sh", "npx eslint@latest .\n"), added("package-lock.json", self.LOCK)),
+                         [("ci.sh", 1, "warning")])
+        self.assertEqual(self.found(added("ci.sh", "npx tsc -p .\n"), added("package.json", '{\n  "devDependencies": {\n'
+                                                                             '    "typescript": "^5.0.0"\n  }\n}\n')), [])
+        self.assertEqual(self.found(added("ci.sh", "uvx ruff\n"), added("uv.lock", 'name = "ruff"\n')),
+                         [("ci.sh", 1, "warning")], "uvx runs an isolated copy: a lockfile does not pin it")
+
+    def test_a_package_json_script_is_read_as_its_decoded_value(self):
+        text = '{\n  "scripts": {\n    "a": "npx only-allow pnpm",\n    "b": "npx @11ty/eleventy",\n' \
+               '    "c": "npx -p typescript@5.3 -y -- tsc"\n  },\n  "devDependencies": {"x": "1"}\n}\n'
+        self.assertEqual(self.lines(text, "package.json"), [3, 4])
+        installed = text.replace('{"x": "1"}', '{\n    "@11ty/eleventy": "^3.0.0"\n  }')
+        self.assertEqual(self.lines(installed, "docs/package.json"), [3])
+
+    def test_prose_comments_local_runs_variables_and_other_files_stay_silent(self):
+        text = ('steps:\n  - name: "Test uvx shell completions"\n  - run: for binary in uv uvx uvw; do echo; done\n'
+                "  # - run: npx foo\n  - run: npx --no-install foo\n  - run: npx $TOOL\n  - run: npx ./bin/x.js\n"
+                "  - run: uvx --help\n  - run: cp target/release/uvx dist/uvx\n  - run: npx ${{ inputs.tool }}\n"
+                "  - run: echo pnpx foo\n")
+        self.assertEqual(self.lines(text), [])
+        self.assertEqual(self.lines("npx foo@latest\n", "docs/how.md"), [])
+        self.assertEqual(self.lines("RUN npx foo@latest\n", "Dockerfile"), [1])
+        self.assertEqual(self.lines("build:\n\t@npx foo\n", "Makefile"), [2])
+        self.assertEqual(self.lines("set -e\nCI=1 npx foo && echo done\n", "tools/x.sh"), [2])
+
+    def test_only_an_added_call_is_reported(self):
+        old = "steps:\n  - run: npx foo\n"
+        self.assertEqual(self.found(edited(WORKFLOW, old, old + "  - run: make\n")), [])
+        self.assertEqual(self.found(edited(WORKFLOW, old, old + "  - run: uvx ruff\n")), [(WORKFLOW, 3, "warning")])
+
+
 class SkipScan(unittest.TestCase):
     """conditional_lines makes one pass with a stack, so a big file is cheap."""
 

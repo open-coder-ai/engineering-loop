@@ -8,8 +8,8 @@ catalog's `LICENSE` and the copied files stay under it). Only data is borrowed; 
 | `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines |
 | `invisible_chars.json` | `base/block-invisible-unicode/manifest.yaml`, `hook.gate.params.content_pattern` (block-invisible-unicode 0.1.2) | the pattern text |
 
-Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `test_skips.json`,
-`fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
+Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `run_once.json`,
+`test_skips.json`, `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
@@ -31,6 +31,10 @@ record. The marker applies to no other check.
 
 - `install_scripts.json`: npm docs, using-npm/scripts (npm ci and npm install run preinstall, install, postinstall,
   prepublish, preprepare, prepare, postprepare), read 2026-11-27.
+- `run_once.json`: npm docs, commands/npx (npx runs a local bin when the project has the package, else fetches
+  the named or latest version; `-p`/`--package`, `--no`), uv docs, guides/tools (uvx is `uv tool run`, runs the
+  tool in an isolated environment, `pkg@version`, `--from 'pkg==version'`, `--with`), pipx docs, `pipx run`
+  (`--spec`, `pkg==version`), read 2026-12-08. The runner list, the options and what counts as pinned are data.
 
 ## Known limits (what these checks do not catch)
 
@@ -39,6 +43,14 @@ record. The marker applies to no other check.
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
+- Run-once packages (`supply-chain/unpinned-run-once`, a warning only, never a refusal): a line scan, not a shell
+  parse. A call is read only where a command starts (`command_start`), so `$WRAP npx foo`, a call continued from the
+  line before and a runner named under an alias are not read; a word holding `$` or `{` is not read. Only no version
+  and `@latest` are reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpm dlx`, `yarn dlx`, `bunx` and
+  `npm exec` are not in the runner list. An npm name with no version passes when a lockfile or `package.json` of the
+  change holds it (or the package its bin name maps to in the short `bins` list), even if npx runs before the install;
+  another bin whose name differs from its package is reported. uvx and pipx run an isolated copy, so no lockfile
+  passes them.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not

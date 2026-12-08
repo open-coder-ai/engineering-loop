@@ -1,4 +1,4 @@
-"""Checks for the supply chain: unpinned actions, install scripts and a lockfile changed without its manifest."""
+"""Supply-chain checks: unpinned actions and run-once packages, install scripts, a lockfile without its manifest."""
 import fnmatch
 import json
 import os
@@ -108,3 +108,117 @@ def lockfile_without_manifest(change):
             found.append(finding("supply-chain/lockfile-without-manifest", file, 0,
                                  f"the lockfile changed and none of {', '.join(manifests)} did", file.path))
     return found
+
+
+STOP = set(";&|()`<>")
+
+
+def words(rest):
+    """Return the words of a command's rest of line, quotes removed, up to a shell operator outside quotes."""
+    found, word, quote, started = [], "", None, False
+    for char in rest:
+        if quote:
+            if char == quote:
+                quote = None
+            else:
+                word += char
+        elif char in "'\"":
+            quote, started = char, True
+        elif char.isspace() or char in STOP:
+            if started or word:
+                found.append(word)
+            word, started = "", False
+            if char in STOP:
+                break
+        else:
+            word += char
+    return found + [word] if word or started else found
+
+
+def packages(runner, rest):
+    """Return the package specs a runner's call names, or [] when it runs only what is installed."""
+    specs, extra, tokens, index = [], [], words(rest), 0
+    while index < len(tokens):
+        token = tokens[index]
+        name, equals, value = token.partition("=")
+        if token == "--":
+            specs = specs or tokens[index + 1:index + 2]
+            break
+        if not token.startswith("-") or token == "-":
+            specs = specs or [token]
+            break
+        if name in runner["local_options"]:
+            return []
+        if name in runner["package_options"] + runner["extra_options"] + runner["value_options"] and not equals:
+            index += 1
+            value = tokens[index] if index < len(tokens) else ""
+        if name in runner["package_options"]:
+            specs.append(value)
+        elif name in runner["extra_options"]:
+            extra.append(value)
+        index += 1
+    return specs + extra
+
+
+def split_spec(spec, ecosystem):
+    """Return (name, version) of a package spec; the version is '' when the spec names none."""
+    if ecosystem == "npm":
+        at = spec.find("@", 1)
+        return (spec, "") if at < 0 else (spec[:at], spec[at + 1:])
+    found = re.search(data("run_once.json")["versions"][ecosystem]["separator"], spec)
+    return (spec, "") if not found else (spec[:found.start()], spec[found.start():].lstrip("=<>~!@ "))
+
+
+def installed(name, files, rules):
+    """Say whether a lockfile or manifest text of the change holds the package name or the package of its bin name."""
+    names = {name, rules["bins"].get(name, name)}
+    return any(re.search(pattern.replace("{name}", re.escape(each)), text) for base, text in files
+               for pattern in rules["installed_patterns"].get(base, []) for each in names)
+
+
+def unpinned_run_once(change):
+    """Report a line of a workflow or script that runs a package once by npx, uvx or pipx run with no version or
+    @latest; an npm name with no version passes when a lockfile or manifest in the change holds it."""
+    rules, found = data("run_once.json"), []
+    calls = [(runner, re.compile(rules["command_start"] + r"\s+".join(map(re.escape, runner["command"].split()))
+                                 + r"(?=\s)(.*)$")) for runner in rules["runners"]]
+    unpinned = re.compile(rules["unpinned_version"], re.IGNORECASE)
+    texts = [(os.path.basename(file.path), file.new) for file in change if file.new is not None]
+    for file in change:
+        if file.new is None or not any(fnmatch.fnmatchcase(file.path, glob) for glob in rules["paths"]):
+            continue
+        json_file = any(fnmatch.fnmatchcase(file.path, glob) for glob in rules["json_paths"])
+        for number, line in enumerate(split_lines(file.new).split("\n"), 1):
+            bad, command = [], json_value(line) if json_file else line
+            for runner, call in calls:
+                for match in call.finditer(command):
+                    if not json_file and commented(command[:match.start()]):
+                        continue
+                    bad += [why for why in (reason(runner, spec, texts, unpinned, rules)
+                                            for spec in packages(runner, match.group(1))) if why]
+            if bad:
+                found.append(finding("supply-chain/unpinned-run-once", file, number, "; ".join(bad), line,
+                                     rules["level"]))
+    return found
+
+
+def json_value(line):
+    """Return the decoded value of a line that is one JSON "key": "value" pair, else the line as it is."""
+    pair = re.match(r'^\s*"(?:[^"\\]|\\.)*"\s*:\s*("(?:[^"\\]|\\.)*")\s*,?\s*$', line)
+    try:
+        return json.loads(pair.group(1)) if pair else line
+    except ValueError:
+        return line
+
+
+def reason(runner, spec, texts, unpinned, rules):
+    """Return why a spec is unpinned, or '' when it is pinned, locked or not a registry name this check reads."""
+    if not spec or "$" in spec or "{" in spec:
+        return ""
+    ecosystem = runner["ecosystem"]
+    name, version = split_spec(spec, ecosystem)
+    if not re.match(rules["versions"][ecosystem]["name"], name, re.IGNORECASE) or not unpinned.match(version):
+        return ""
+    if not version and installed(name, [(base, text) for base, text in texts if base in runner["installed_by"]], rules):
+        return ""
+    return f"{runner['command']} runs {name} " + ("with @latest" if version else "with no version")
