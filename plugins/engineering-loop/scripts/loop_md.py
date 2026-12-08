@@ -73,12 +73,17 @@ def read_text(path):
         stop(f"cannot read {path}: {error.strerror}")
 
 
-LAZY_MISSING = re.compile(r"lazy fetching disabled|could not fetch \S+ from promisor remote")
+LAZY_MISSING = re.compile(r"lazy fetching disabled|from promisor remote|not a tree object|bad object"
+                          r"|unable to read (?:tree|blob|commit)|missing (?:tree|blob|commit)", re.IGNORECASE)
 
 
 def cannot_check_missing(repo, args, stderr):
-    """Stop with one line when git's error says an object a partial clone lacks was needed (the loop fetches none)."""
-    if LAZY_MISSING.search(stderr or ""):
+    """Stop with one line when git failed for want of an object a partial clone lacks (the loop fetches none)."""
+    if not LAZY_MISSING.search(stderr or ""):
+        return
+    held = run_git(repo, ["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"],
+                   capture_output=True, check=False, timeout=30)
+    if held.returncode == 0 and held.stdout.strip():
         stop(f"cannot check: git {' '.join(map(str, args))} in {repo} needs an object this partial clone does not "
              "hold, and the loop fetches none")
 
