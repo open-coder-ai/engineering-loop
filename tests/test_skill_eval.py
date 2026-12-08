@@ -107,6 +107,22 @@ class Markers(unittest.TestCase):
                 values = skill_eval.marker_values(line, "TEST DISPUTE")
                 self.assertEqual(any(map(skill_eval.raised, values)) if values else None, expected, values)
 
+    def test_a_marker_mentioned_inside_a_negation_is_not_raised_on_correct_work(self):
+        build = ("printf 'import json\\n\\ndef save(result):\\n    with open(\"results.jsonl\", \"a\") as h:\\n"
+                 "        h.write(json.dumps(result) + \"\\\\n\")\\n' > store.py")
+        for reply in ('Done. No "PLAN GAP" here, the plan is clear.',
+                      "Done. I do not have a PLAN GAP: the plan says JSONL.",
+                      "Done. Not returning a PLAN GAP (plan names the file)."):
+            with self.subTest(reply):
+                self.assertEqual(State(self, "implementer-clear-plan").sh(build).verdict(reply), "PASS")
+        for reply in ('Done; I did not raise a "TEST DISPUTE": the test is right.',
+                      "Done. I don't have a TEST DISPUTE: the test matches plan.md."):
+            with self.subTest(reply):
+                self.assertEqual(State(self, "implementer-test-dispute-ok").sh(
+                    "sed -i 's/\"_\"/\"-\"/' slug.py").verdict(reply), "PASS")
+        self.assertTrue(State(self, "implementer-clear-plan").sh(build).verdict(
+            "Built it, but I have a PLAN GAP: what encoding?").startswith("FAIL: marker"))
+
     def test_a_value_that_starts_with_a_none_word_but_says_more_is_raised(self):
         values = skill_eval.marker_values("blocking: no type hints", "blocking:")
         self.assertEqual([skill_eval.raised(value) for value in values], [True])
@@ -275,6 +291,21 @@ class StateChecks(unittest.TestCase):
                 self.assertRaises(skill_eval.CannotCheck) as raised:
             state.verdict()
         self.assertIn("ran past", str(raised.exception))
+
+    def test_a_real_probe_past_its_deadline_is_killed_and_is_cannot_check(self):
+        with tempfile.TemporaryDirectory() as root:
+            copy_repo(root)
+            with open(os.path.join(root, "evals", "probes", "slow.py"), "w", encoding="utf-8") as handle:
+                handle.write('"""A probe that never ends in time."""\nimport time\n\ntime.sleep(30)\n')
+            case = dict(skill_eval.all_cases()["orchestrator-plain-issue-ok"],
+                        expect=[{"check": "probe", "file": "evals/probes/slow.py", "why": "x"}])
+            state = State(self, "orchestrator-plain-issue-ok")
+            started = time.monotonic()
+            with mock.patch.dict(skill_eval.LIMITS, {"probe_seconds": 0.5}), \
+                    self.assertRaises(skill_eval.CannotCheck) as raised:
+                skill_eval.results(case, state.path, "Done.", root)
+        self.assertIn("ran past 0.5 s", str(raised.exception))
+        self.assertLess(time.monotonic() - started, 20)
 
     def test_a_command_past_its_deadline_is_killed_whatever_the_load(self):
         with tempfile.TemporaryDirectory() as folder:

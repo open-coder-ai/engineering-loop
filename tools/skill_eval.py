@@ -233,10 +233,15 @@ def plain(line):
     return re.sub(r"^(?:[-*+>#|]+\s*|\d+[.)]\s+)+", "", text).strip()
 
 
+NEGATION = re.compile(r"(?i)\b(?:no|not|never|without|nor|none)\b|n't\b")
+
+
 def raise_at(text, name):
     """Return where a marker is raised in a plain line, or None: at its start (quotes, brackets and one label such as
-    `Result:` allowed before it), in quotes or brackets anywhere, or after return or raise ("return "TEST DISPUTE"",
-    the skill's own words). A bare mention in a sentence (`no TEST DISPUTE needed`) is not a raise."""
+    `Result:` allowed before it), in quotes or brackets anywhere, or after return, raise or have ("return "TEST
+    DISPUTE"", the skill's own words). A bare mention in a sentence (`no TEST DISPUTE needed`) is not a raise, and
+    neither is a form inside a sentence whose clause before it holds a negation (`No "PLAN GAP" here`, `I do not
+    have a PLAN GAP`, `Not returning a PLAN GAP`)."""
     mark, close = r"[\s_-]+".join(re.escape(word) for word in name.split()), r"[\"'\])_]*"
     tail = "" if name[-1] == ":" else r"(?![A-Za-z0-9])"
     forms = [rf"^[\"'\[(_]*{mark}{tail}{close}"]
@@ -244,7 +249,13 @@ def raise_at(text, name):
         forms += [rf"^[A-Za-z]+:\s*[\"'\[(]*{mark}{tail}{close}", rf"[\"'\[(]{mark}[\"'\])]",
                   rf"\b(?:return(?:s|ed|ing)?|rais(?:e|es|ed|ing)|ha(?:ve|s|d))\s+(?:an?\s+|the\s+)?[\"'\[(]*{mark}"
                   rf"{tail}{close}"]
-    ends = [match.end() for form in forms for match in [re.search("(?i)" + form, text)] if match]
+    ends = []
+    for form in forms:
+        for match in re.finditer("(?i)" + form, text):
+            clause = re.split(r"[.;!?]", text[:match.start()])[-1]
+            if not NEGATION.search(clause):
+                ends.append(match.end())
+                break
     return min(ends) if ends else None
 
 
