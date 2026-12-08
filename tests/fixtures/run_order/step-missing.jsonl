@@ -18,8 +18,8 @@
 {"actual": 3, "commit": ["abc0def"], "declared": 3, "kind": "task", "path": "full", "task": "T01", "time": "2026-12-08 10:23 UTC"}
 {"agent": "test-author-agent", "kind": "start", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:32 UTC"}
 {"agent": "test-author-agent", "kind": "agent", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:34 UTC"}
+{"kind": "red", "output": "FAILED tests/test_notes.py::test_limit_t02 - AssertionError: 3 != 2", "task": "T02", "test": "tests/test_notes.py::test_limit_t02", "time": "2026-12-08 10:35 UTC"}
 {"agent": "implementer-agent", "kind": "start", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:36 UTC"}
-{"agent": "implementer-agent", "kind": "agent", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:39 UTC"}
 {"agent": "reviewer-agent", "findings_file": ".run/handoff/T02/findings-review.md", "kind": "start", "model": "inherit", "stage": "build", "task": "T02", "time": "2026-12-08 10:40 UTC"}
 {"agent": "reviewer-agent", "blocking": 0, "kind": "agent", "model": "inherit", "non_blocking": 0, "stage": "build", "task": "T02", "time": "2026-12-08 10:42 UTC"}
 {"actual": 3, "commit": ["abc1def"], "declared": 3, "kind": "task", "path": "full", "task": "T02", "time": "2026-12-08 10:43 UTC"}
