@@ -2325,8 +2325,109 @@ def identity(args):
     return 0
 
 
+FOLDER_MODE = "folder-mode.json"
+FOLDER_NOTICE = (
+    "folder mode (best-effort): this folder is not under git. It does NOT refuse a change when it is written: a change "
+    "is found only when a snapshot is compared at a stage end, and a change made and put back in between is not seen. "
+    "The snapshot store is files the writer of this folder may be able to write too, so it proves nothing until you "
+    "keep the anchor.\n"
+    "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "
+    "prints somewhere the writer of this folder cannot write (a note on paper, another machine), and pass it to "
+    "`loop_paths.py folder-check --folder {folder} --anchor <hash>`. With no anchor, or a wrong one, "
+    "folder-check refuses: it exits 2.")
+
+
+class CannotCheck(Exception):
+    """Folder mode could not check: one line, exit 2."""
+
+
+def folder_records():
+    """Return the saved folder-mode records: {real folder path: {"state": real state path}}."""
+    path = os.path.join(home(), FOLDER_MODE)
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise CannotCheck(f"cannot read the folder-mode record {path}: {error}") from error
+    if not isinstance(saved, dict) or not all(isinstance(v, dict) and isinstance(v.get("state"), str)
+                                              for v in saved.values()):
+        raise CannotCheck(f"the folder-mode record {path} is not the shape loop_paths.py writes")
+    return saved
+
+
+def folder_state(folder):
+    """Return the state folder recorded for a folder, or refuse when folder mode was not chosen for it."""
+    real = os.path.realpath(os.path.expanduser(folder))
+    entry = folder_records().get(real)
+    if entry is None:
+        raise CannotCheck(f"folder mode is not set for {real}: run loop_paths.py set --folder {real}")
+    return real, entry["state"]
+
+
+def inside(path, top):
+    """Say whether a real path is top or below it."""
+    path, top = os.path.normcase(path), os.path.normcase(top)
+    return path == top or path.startswith(top + os.sep)
+
+
+def save_folder(args):
+    """Choose folder mode for a plain folder: record it and its state folder, and print the best-effort notice."""
+    folder = os.path.realpath(os.path.expanduser(args.folder))
+    if not os.path.isdir(folder):
+        raise CannotCheck(f"{folder} is not a folder")
+    default = os.path.join(home(), "folders", hashlib.sha256(os.path.normcase(folder).encode("utf-8")).hexdigest()[:16])
+    state = os.path.realpath(os.path.expanduser(args.state or default))
+    if inside(state, folder) or inside(folder, state):
+        raise CannotCheck("the state folder and the project folder must not contain each other")
+    saved = folder_records()
+    saved[folder] = {"state": state}
+    os.makedirs(home(), exist_ok=True)
+    write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
+    print(f"saved: folder mode for {folder}, snapshots kept in {state}")
+    print(FOLDER_NOTICE.format(state=state, folder=folder))
+    return 0
+
+
+def check_folder(args):
+    """Verify the folder's snapshot store against the anchor the person kept; a missing or wrong anchor refuses."""
+    state = folder_state(args.folder)[1]
+    if not args.anchor:
+        raise CannotCheck("no anchor given: pass --anchor <hash> from `folder_backend.py head`; "
+                          "without it a rewritten snapshot log cannot be told from the real one")
+    import folder_backend
+    try:
+        folder_backend.do_verify(argparse.Namespace(state=state, anchor=args.anchor))
+    except folder_backend.Stop as error:
+        raise CannotCheck(str(error)) from error
+    return 0
+
+
+def run_folder(run, args):
+    """Run a folder-mode command; a refusal is one line and exit 2."""
+    try:
+        return run(args)
+    except (CannotCheck, OSError) as error:
+        message = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+        first = (message or "unknown").splitlines()[0]
+        print(f"error: {first if first.startswith('cannot') else 'cannot check: ' + first}", file=sys.stderr)
+        return 2
+
+
 def save(args):
     """Save the specs repo for this production repo in the person's own settings."""
+    if args.folder:
+        if args.specs:
+            print("error: set takes --specs or --folder, not both", file=sys.stderr)
+            return 2
+        return run_folder(save_folder, args)
+    if args.state:
+        print("error: --state goes with --folder", file=sys.stderr)
+        return 2
+    if not args.specs:
+        print("error: set needs --specs (a git specs repo) or --folder (a plain folder, no git)", file=sys.stderr)
+        return 2
     root = production_root(args.repo)
     if root is None:
         print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
@@ -2676,11 +2777,17 @@ def main(argv=None):
     ide.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
     ide.set_defaults(run=identity)
     sav = commands.add_parser("set", help="save which specs repo this production repo uses")
-    sav.add_argument("--specs", required=True, help="folder of the specs repo: a clone, outside the production repo")
+    sav.add_argument("--specs", help="folder of the specs repo: a clone, outside the production repo")
+    sav.add_argument("--folder", help="folder mode, no git: a plain folder; best-effort, see the notice it prints")
+    sav.add_argument("--state", help="with --folder: where snapshots are kept (default: under the loop's own folder)")
     sav.add_argument("--name", help="folder name for this project in the specs repo (default: the repo's name)")
     sav.add_argument("--default", action="store_true", help="also use this specs repo for repos with none saved")
     sav.add_argument("--init", action="store_true", help="create the folder as a new local git repository if needed")
     sav.set_defaults(run=save)
+    chk = commands.add_parser("folder-check", help="folder mode: check the snapshot store against the kept anchor")
+    chk.add_argument("--folder", default=".", help="the plain folder (default: current directory)")
+    chk.add_argument("--anchor", help="the head hash you kept, as `folder_backend.py head` printed it")
+    chk.set_defaults(run=lambda args: run_folder(check_folder, args))
     res = commands.add_parser("reserve", help="take the next spec number for a run: create, commit and push its folder")
     res.add_argument("--slug", required=True, help="short name of the work: lowercase letters, digits and hyphens")
     res.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
