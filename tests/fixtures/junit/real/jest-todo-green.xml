@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="3" failures="0" errors="0" time="0.192">
+  <testsuite name="undefined" errors="0" failures="0" skipped="1" timestamp="2026-12-08T00:13:55" time="0.117" tests="3">
+    <testcase classname=" a" name=" a" time="0.001">
+    </testcase>
+    <testcase classname=" b" name=" b" time="0">
+    </testcase>
+    <testcase classname=" s" name=" s" time="0">
+      <skipped/>
+    </testcase>
+    <testcase classname=" later" name=" later" time="0">
+    </testcase>
+  </testsuite>
+</testsuites>

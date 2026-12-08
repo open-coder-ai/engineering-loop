@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="0.014" timestamp="2026-12-08T00:13:30.016802+00:00" hostname="vm"><testcase classname="test_s.T" name="test_sub" time="0.008"><failure message="AssertionError: False is not true">self = &lt;test_s.T testMethod=test_sub&gt;
+
+    def test_sub(self):
+        for i in range(3):
+            with self.subTest(i=i):
+&gt;               self.assertTrue(i != 1)
+E               AssertionError: False is not true
+
+test_s.py:6: AssertionError</failure></testcase><testcase classname="test_s" name="test_plain" time="0.000" /></testsuite></testsuites>
