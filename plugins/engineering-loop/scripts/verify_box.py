@@ -1,15 +1,19 @@
 """Run one command in the verify box, then become it: Linux with Landlock only; elsewhere the command runs unboxed.
 
-The box stops network to anything outside the machine, writes outside the checkout, the temp folder and /dev, and
-reads of the home folder except the tool caches verify_box.json lists. The policy is in verify_box.json.
+The box stops network to anything outside the machine, writes outside the checkout, the temp folder and /dev, reads
+of the home folder except the tool caches verify_box.json lists, and signals to processes outside it (Landlock ABI 6
+and later). One line on stderr names what it does not stop, for the form and ABI in use. The policy is in
+verify_box.json.
 """
 import argparse
 import ctypes
 import errno
 import json
 import os
+import platform
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -24,12 +28,19 @@ REFER, TRUNCATE, IOCTL_DEV = 1 << 13, 1 << 14, 1 << 15
 READ = EXECUTE | READ_FILE | READ_DIR
 FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV  # the rights a rule on a file (not a folder) holds
 BIND_TCP, CONNECT_TCP = 1, 2
-SCOPE_ABSTRACT_UNIX = 1
+SCOPE_ABSTRACT_UNIX, SCOPE_SIGNAL = 1, 2
 CLONE_NEWUSER, CLONE_NEWNET = 0x10000000, 0x40000000
-PR_SET_NO_NEW_PRIVS = 38
+PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 38, 22, 2
 SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 1
-LOOPBACK_STOPPED = ("verify box: the network is stopped by Landlock's TCP rule, so TCP to loopback (127.0.0.1) is "
-                    "stopped too, and UDP is not stopped")
+ARCHES = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}  # seccomp's arch value, socket()'s number
+IO_URING_SETUP, X32_BIT = 425, 0x40000000  # io_uring can open sockets past seccomp; x32 calls carry this bit
+AF_UNIX, AF_INET, AF_NETLINK, AF_INET6 = 1, 2, 16, 10
+FAMILIES = {True: (AF_UNIX, AF_NETLINK, AF_INET, AF_INET6), False: (AF_UNIX, AF_NETLINK)}  # by namespace or not
+PREFIX = "verify box: "
+
+
+class Unsafe(Exception):
+    """The box would grant a listed secret folder: it does not start (cannot check)."""
 
 
 class PathBeneath(ctypes.Structure):
@@ -112,7 +123,12 @@ def grants(checkout, policy, home, version):
             path = os.path.realpath(os.path.join(home, entry["path"]))
             if not any(inside(secret, path) or inside(path, secret) for secret in secrets):
                 found.append((path, rights))
-    found += [(folder, everything) for folder in (checkout, tempfile.gettempdir(), "/dev")]
+    for folder in (os.path.realpath(checkout), os.path.realpath(tempfile.gettempdir())):
+        for secret in secrets if not inside(home, folder) else ():  # a home inside it: refusal() says not available
+            if inside(secret, folder) or inside(folder, secret):
+                raise Unsafe(f"{folder} holds or lies in the secret {secret}, and the box would grant it")
+        found.append((folder, everything))
+    found.append(("/dev", everything))
     return [(os.path.realpath(path), rights) for path, rights in found if os.path.exists(path)]
 
 
@@ -159,7 +175,7 @@ def private_network_works():
 def restrict(rules, version, stop_tcp):
     """Apply Landlock with those rules to this process: file rights always, TCP when stop_tcp; raise OSError."""
     net = BIND_TCP | CONNECT_TCP if stop_tcp else 0
-    scoped = SCOPE_ABSTRACT_UNIX if version >= 6 else 0
+    scoped = SCOPE_ABSTRACT_UNIX | SCOPE_SIGNAL if version >= 6 else 0
     fields = struct.pack("QQQ", handled(version), net, scoped)[:24 if version >= 6 else 16]
     attr = ctypes.create_string_buffer(fields, len(fields))
     ruleset = call(CREATE_RULESET, attr, ctypes.c_size_t(len(fields)), ctypes.c_uint32(0))
@@ -181,25 +197,123 @@ def restrict(rules, version, stop_tcp):
         os.close(ruleset)
 
 
-def enter(checkout, policy=None):
-    """Put this process in the box; return the lines to print (empty when all went as designed).
+class SockFilter(ctypes.Structure):
+    """struct sock_filter: one BPF instruction."""
+    _fields_ = [("code", ctypes.c_uint16), ("jt", ctypes.c_uint8), ("jf", ctypes.c_uint8), ("k", ctypes.c_uint32)]
 
-    Network: a private namespace whose loopback is up; where that is refused, Landlock's TCP rule (which stops
-    loopback too, and says so). Files: Landlock. When the box is not available nothing changes and one line says so.
+
+class SockFprog(ctypes.Structure):
+    """struct sock_fprog: a BPF program."""
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(SockFilter))]
+
+
+def seccomp_program(arch, socket_number, families):
+    """Return the BPF program as (code, jt, jf, k) tuples.
+
+    Another architecture's calls (a 32-bit program), x32 calls and io_uring_setup fail with ENOSYS; socket() of a
+    family not in families fails with EACCES; everything else, socketpair() included, is allowed.
+    """
+    load, equal, at_least, give = 0x20, 0x15, 0x35, 0x06
+    count = len(families)
+    refuse_socket, refuse_call, allow = 8 + count, 9 + count, 10 + count
+    program = [(load, 0, 0, 4), (equal, 0, refuse_call - 2, arch), (load, 0, 0, 0),
+               (at_least, refuse_call - 4, 0, X32_BIT), (equal, refuse_call - 5, 0, IO_URING_SETUP),
+               (equal, 1, 0, socket_number), (give, 0, 0, 0x7FFF0000), (load, 0, 0, 16)]
+    program += [(equal, allow - (8 + index + 1), 0, family) for index, family in enumerate(families)]
+    program += [(give, 0, 0, 0x00050000 | errno.EACCES), (give, 0, 0, 0x00050000 | errno.ENOSYS),
+                (give, 0, 0, 0x7FFF0000)]
+    return program
+
+
+def filter_sockets(families):
+    """Install the seccomp filter (no_new_privs is already set); raise OSError where it cannot be."""
+    found = ARCHES.get(platform.machine())
+    if found is None:
+        raise OSError(errno.EOPNOTSUPP, f"no seccomp filter written for {platform.machine()}")
+    program = seccomp_program(*found, families)
+    instructions = (SockFilter * len(program))(*[SockFilter(*item) for item in program])
+    if libc().prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(SockFprog(len(program), instructions)), 0,
+                    0) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def git_identity():
+    """Point git's global config at a file in the temp folder holding only the user's name and email.
+
+    ~/.gitconfig stays unreadable (it can hold a token in a url or a credential helper). A GIT_CONFIG_GLOBAL the
+    caller set is kept. Without git nothing is done.
+    """
+    if os.environ.get("GIT_CONFIG_GLOBAL"):
+        return
+    values = {}
+    try:
+        for key in ("user.name", "user.email"):
+            done = subprocess.run(["git", "config", "--global", "--get", key], capture_output=True, text=True,
+                                  timeout=30, check=False)
+            if done.returncode == 0 and done.stdout.strip():
+                values[key] = done.stdout.strip()
+        handle, path = tempfile.mkstemp(prefix="verify-box-git-", suffix=".config")
+        os.close(handle)
+        for key, value in values.items():
+            subprocess.run(["git", "config", "--file", path, key, value], capture_output=True, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return
+    os.environ["GIT_CONFIG_GLOBAL"] = path
+
+
+def not_stopped(namespace, version, filtered):
+    """Return what the box does not stop, for its network form, Landlock ABI and whether the socket filter is on."""
+    found = ["connecting to unix socket files outside the box (pathname sockets)",
+             "reading /proc/<pid>/cmdline and status of the user's other processes"]
+    if version < 6:
+        found.append("signals to the user's other processes")
+        if not namespace:
+            found.append("abstract unix sockets outside the box")
+    if not filtered:
+        found.append("vsock and other non-IP sockets (unmeasured)" if namespace else
+                     "network sockets other than TCP: UDP, MPTCP, ICMP, vsock")
+    return found
+
+
+def line(namespace, version, filtered):
+    """Return the one line the box prints when it is on."""
+    if namespace:
+        form = "private network, loopback works"
+    elif filtered:
+        form = "every IP socket refused, loopback (127.0.0.1) included"
+    else:
+        form = "Landlock's TCP rule, loopback (127.0.0.1) TCP included"
+    missing = "; ".join(not_stopped(namespace, version, filtered))
+    return f"{PREFIX}on ({form}; Landlock ABI {version}); not stopped: {missing}"
+
+
+def enter(checkout, policy=None):
+    """Put this process in the box; return the lines to print.
+
+    Network: a private namespace whose loopback is up; where that is refused, every IP socket is refused (seccomp)
+    and Landlock's TCP rule holds too. Files and signals: Landlock. When the box is not available nothing changes and
+    one line says so. Raises Unsafe when the checkout or the temp folder overlaps a listed secret.
     """
     _, reason = available()
     if reason:
-        return [f"verify box: not available ({reason}); the command ran without it"]
+        return [f"{PREFIX}not available ({reason}); the command ran without it"]
     home, version = os.path.realpath(os.path.expanduser("~")), abi()
     rules = grants(os.path.realpath(checkout), load_policy() if policy is None else policy, home, version)
     reason = refusal(rules, home)
     if reason:
-        return [f"verify box: not available ({reason}); the command ran without it"]
+        return [f"{PREFIX}not available ({reason}); the command ran without it"]
+    git_identity()
     namespace = private_network_works()
     if namespace:
         enter_private_network()
     restrict(rules, version, stop_tcp=not namespace)
-    return [] if namespace else [LOOPBACK_STOPPED]
+    try:
+        filter_sockets(FAMILIES[namespace])
+        filtered = True
+    except OSError:
+        filtered = False
+    return [line(namespace, version, filtered)]
 
 
 def main(argv=None):
@@ -216,6 +330,9 @@ def main(argv=None):
         parser.error(f"{args.checkout} is not a folder")
     try:
         lines = enter(args.checkout)
+    except Unsafe as error:
+        print(f"error: cannot check: the verify box will not start: {error}", file=sys.stderr)
+        return 2
     except OSError as error:
         print(f"error: cannot check: the verify box could not be set up: {error}", file=sys.stderr)
         return 2

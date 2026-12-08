@@ -30,8 +30,20 @@ HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".config/gh", ".kube")
 
 
 def results(text):
-    """Return a command's error stream without run times and without the box's one line about loopback."""
-    return re.sub(r" in \d+\.\d+s", "", text.replace(verify_box.LOOPBACK_STOPPED + "\n", ""))
+    """Return a command's error stream without run times and without the box's one line."""
+    text = "".join(line for line in text.splitlines(True) if not line.startswith(verify_box.PREFIX + "on ("))
+    return re.sub(r" in \d+\.\d+s", "", text)
+
+
+def mptcp_listener():
+    """Start an MPTCP server on 127.0.0.1; return it, or None where the kernel has no MPTCP."""
+    try:
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 262)
+    except OSError:
+        return None
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    return server
 
 
 def listener():
@@ -62,15 +74,16 @@ class Layout(unittest.TestCase):
         self.checkout, self.home = os.path.join(self.base, "checkout"), os.path.join(self.base, "home")
         shutil.copy(os.path.join(FIXTURES, "probe.py"), self.checkout)
         self.env = {**os.environ, "HOME": self.home, "TMPDIR": os.path.join(self.base, "tmp")}
-        self.env.pop("PYTHONPATH", None)
+        for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL"):
+            self.env.pop(name, None)
 
-    def run_command(self, words, boxed=True, patch=None, cwd=None):
+    def run_command(self, words, boxed=True, patch=None, cwd=None, checkout=None):
         """Run words in the checkout, in the box (through a patch when given) or not; return the result."""
         prefix = []
         if boxed:
             prefix = [sys.executable, BOX] if patch is None else [
                 sys.executable, "-c", PATCHED.format(scripts=SCRIPTS, patch=patch)]
-            prefix += ["--checkout", self.checkout, "--"]
+            prefix += ["--checkout", checkout or self.checkout, "--"]
         return subprocess.run(prefix + words, cwd=cwd or self.checkout, env=self.env, capture_output=True, text=True,
                               timeout=120, check=False)
 
@@ -147,21 +160,80 @@ class Network(Layout):
             self.skipTest("a private network namespace is refused here; the Landlock form is tested below")
         result = self.run_command([sys.executable, "probe.py", "own_server:"])
         self.assertEqual(json.loads(result.stdout), {"own_server:": "done"})
-        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True) + "\n")
 
-    def test_landlocks_tcp_rule_stops_loopback_too_and_says_so(self):
+    def test_without_it_every_ip_socket_is_refused_loopback_too_and_the_line_says_so(self):
         result = self.run_command([sys.executable, "probe.py", "own_server:"], patch=LANDLOCK_TCP)
         self.assertIn("PermissionError", json.loads(result.stdout)["own_server:"])
-        self.assertEqual(result.stderr.splitlines(), [verify_box.LOOPBACK_STOPPED])
+        self.assertEqual(result.stderr, verify_box.line(False, verify_box.abi(), True) + "\n")
 
-    def test_a_private_network_stops_udp_to_a_listener_outside(self):
-        if not verify_box.private_network_works():
-            self.skipTest("a private network namespace is refused here")
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
-            server.bind(("127.0.0.1", 0))
-            server.settimeout(10)
-            met = self.probe(f"udp:{server.getsockname()[1]}")
-        self.assertNotEqual(list(met.values()), ["done"])
+    def test_udp_and_mptcp_to_a_listener_outside_are_stopped_in_both_forms(self):
+        server = mptcp_listener()
+        if server is None:
+            self.skipTest("this kernel has no MPTCP")
+        self.addCleanup(server.close)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as datagrams:
+            datagrams.bind(("127.0.0.1", 0))
+            actions = (f"udp:{datagrams.getsockname()[1]}", f"mptcp:{server.getsockname()[1]}")
+            unboxed = self.run_command([sys.executable, "probe.py", actions[1]], boxed=False)
+            self.assertEqual(json.loads(unboxed.stdout), {actions[1]: "done"})  # reachable without the box
+            forms = [LANDLOCK_TCP] + ([None] if verify_box.private_network_works() else [])
+            for patch in forms:
+                for action, met in self.probe(*actions, patch=patch).items():
+                    self.assertNotEqual(met, "done", (patch, action))
+
+    def test_io_uring_is_refused_and_socketpair_still_works(self):
+        for patch in (LANDLOCK_TCP, None):
+            met = self.probe("io_uring:", "unix_pair:", patch=patch)
+            self.assertNotEqual(met["io_uring:"], "done", patch)
+            self.assertEqual(met["unix_pair:"], "done", patch)
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class Signals(Layout):
+    """A boxed process cannot signal a process outside the box; its own children it still can."""
+
+    def test_a_process_outside_cannot_be_signalled_where_the_abi_scopes_signals(self):
+        met = self.probe(f"signal:{os.getpid()}", "own_child:", patch=LANDLOCK_TCP)
+        self.assertEqual(met["own_child:"], "done")
+        if verify_box.abi() >= 6:
+            self.assertIn("PermissionError", met[f"signal:{os.getpid()}"])
+        else:
+            self.assertEqual(met[f"signal:{os.getpid()}"], "done")
+            self.assertIn("signals to the user's other processes", verify_box.line(False, verify_box.abi(), True))
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class Refusals(Layout):
+    """A checkout or temp folder that is, holds or lies in a listed secret: the box does not start (exit 2)."""
+
+    def test_a_temp_folder_inside_a_secret_folder(self):
+        os.makedirs(os.path.join(self.home, ".ssh"))
+        self.env["TMPDIR"] = os.path.join(self.home, ".ssh")
+        result = self.run_command([sys.executable, "-c", "print('ran')"])
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("error: cannot check: the verify box will not start", result.stderr)
+        self.assertIn(".ssh", result.stderr)
+
+    def test_a_checkout_inside_a_secret_folder(self):
+        inner = os.path.join(self.home, ".aws", "project")
+        os.makedirs(inner)
+        result = self.run_command([sys.executable, "-c", "print('ran')"], checkout=inner)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(".aws", result.stderr)
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class GitIdentity(Layout):
+    """git keeps the user's name and email in the box, while ~/.gitconfig itself stays unreadable."""
+
+    def test_the_identity_comes_through_and_the_rest_of_the_file_does_not(self):
+        with open(os.path.join(self.home, ".gitconfig"), "w", encoding="utf-8") as handle:
+            handle.write("[user]\n\tname = Box Tester\n\temail = box@example.invalid\n[credential]\n\thelper = store\n")
+        result = self.run_command(["sh", "-c", "git config --global user.name; git config --global user.email; "
+                                   "git config --global credential.helper; cat \"$HOME/.gitconfig\""])
+        self.assertEqual(result.stdout, "Box Tester\nbox@example.invalid\n", result.stderr)
+        self.assertIn("Permission denied", result.stderr)
 
 
 @unittest.skipUnless(READY, NOT_HERE)
@@ -261,6 +333,27 @@ class NotAvailable(Layout):
         reason = WHY or (f"the home folder {self.env['HOME']} is inside {self.checkout}, which the box grants, so the "
                          "box cannot keep it out")
         self.assertEqual(result.stderr, f"verify box: not available ({reason}); the command ran without it\n")
+
+
+class Line(unittest.TestCase):
+    """The one line names, for the form and the ABI, what the box does not stop."""
+
+    def test_abi_4_without_a_namespace_names_signals_and_abstract_sockets(self):
+        missing = verify_box.not_stopped(False, 4, True)
+        self.assertIn("signals to the user's other processes", missing)
+        self.assertIn("abstract unix sockets outside the box", missing)
+        self.assertNotIn("abstract unix sockets outside the box", verify_box.not_stopped(True, 4, True))
+
+    def test_abi_6_names_neither_and_every_form_names_pathname_sockets_and_proc(self):
+        for namespace in (True, False):
+            missing = verify_box.not_stopped(namespace, 6, True)
+            self.assertEqual(len(missing), 2, missing)
+            self.assertIn("pathname sockets", missing[0])
+            self.assertIn("/proc", missing[1])
+
+    def test_without_the_socket_filter_the_line_names_udp_and_mptcp(self):
+        self.assertIn("UDP, MPTCP", verify_box.line(False, 7, False))
+        self.assertIn("Landlock's TCP rule", verify_box.line(False, 7, False))
 
 
 class Policy(unittest.TestCase):

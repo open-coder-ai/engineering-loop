@@ -46,7 +46,48 @@ def udp(port):
         sock.recvfrom(16)
 
 
-ACTIONS = {"connect": connect, "read": read, "write": write, "own_server": own_server, "udp": udp}
+def mptcp(port):
+    """Open an MPTCP connection to 127.0.0.1 at port (Landlock's TCP rule does not cover MPTCP)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM, 262) as sock:
+        sock.settimeout(5)
+        sock.connect(("127.0.0.1", int(port)))
+
+
+def signal(pid):
+    """Send signal 0 (the check that a process may be signalled) to a process."""
+    os.kill(int(pid), 0)
+
+
+def own_child(_):
+    """Start a child and kill it: a test's own processes stay its to end."""
+    child = os.fork()
+    if child == 0:
+        os.pause()
+        os._exit(0)
+    os.kill(child, 9)
+    os.waitpid(child, 0)
+
+
+def io_uring(_):
+    """Ask for an io_uring (it can open sockets without the socket() call)."""
+    import ctypes
+    params = ctypes.create_string_buffer(120)
+    result = ctypes.CDLL(None, use_errno=True).syscall(425, 8, params)
+    if result < 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    os.close(result)
+
+
+def unix_pair(_):
+    """Make a connected pair of unix sockets, as asyncio and multiprocessing do."""
+    first, second = socket.socketpair()
+    first.close()
+    second.close()
+
+
+ACTIONS = {"connect": connect, "read": read, "write": write, "own_server": own_server, "udp": udp, "mptcp": mptcp,
+           "signal": signal, "own_child": own_child, "io_uring": io_uring, "unix_pair": unix_pair}
 
 
 def main():

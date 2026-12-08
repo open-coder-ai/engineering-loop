@@ -16,8 +16,6 @@
     {"path": ".local/lib", "why": "unmeasured: packages of a pip --user install (no command needed it there)"},
     {"path": ".rustup", "why": "cargo test --offline (the toolchain)"},
     {"path": ".local/share/uv/tools", "why": "ruff check (a uv tool install; ~/.local/bin/ruff links there)"},
-    {"path": ".gitconfig", "why": "git: it stops on a global config file it cannot read"},
-    {"path": ".config/git/config", "why": "absent there (unmeasured): the same file at the XDG location"},
     {"path": ".gradle/wrapper", "why": "absent there (unmeasured): gradle through its wrapper"},
     {"path": ".sdkman/candidates", "why": "absent there (unmeasured): toolchains installed with sdkman"},
     {"path": ".nvm/versions", "why": "absent there (unmeasured): node installed with nvm"},
