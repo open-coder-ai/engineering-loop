@@ -12,10 +12,11 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 from test_run_order import Log
 
 sys.path.insert(0, SCRIPTS)
-import run_order_git  # noqa: E402
+import run_order_git
 
 BASE = int(datetime.datetime(2026, 1, 1, 10, 0, tzinfo=datetime.timezone.utc).timestamp())
-EVENTS = 300  # the minute every run-log event is recorded in; commits are placed before, in and after it
+BEGAN = 200  # the minute the run's first event is recorded in
+EVENTS = 300  # the minute every other run-log event is recorded in; commits are placed before, in and after it
 ROW = re.compile(r"^- (\S+?)(?: (\S+))?: ([A-Z]+) \((.*)\)$", re.MULTILINE)
 STEPS = ("test-commit-before-implementation", "lock-before-implementation", "verify-on-stamped-commit",
          "no-pull-request-before-record")
@@ -62,7 +63,7 @@ class Scene(RepoCase):
                                         f"Tests lock: sha256 {'c' * 64}\n")
         return self.commit_at(self.specs, minute, "verify")
 
-    def build(self, tests_at=10, lock_at=12, verify_at=200, pr_at=210, small=("T01",), full=("T02",), stamp="last",
+    def build(self, tests_at=250, lock_at=252, verify_at=200, pr_at=210, small=("T01",), full=("T02",), stamp="last",
             repo_commits=True):
         """Write a correct run of small and full tasks, commits at the minutes given; return the task commits."""
         log, commits = Log(self.folder), {}
@@ -97,13 +98,15 @@ class Scene(RepoCase):
         return commits
 
     def retime(self, minute=EVENTS):
-        """Set every event of the run log to one minute."""
+        """Set the first event of the run log to BEGAN and every other event to one minute."""
         path = os.path.join(self.folder, ".run", "run-log.jsonl")
         with open(path, encoding="utf-8") as handle:
             events = [json.loads(line) for line in handle]
         stamp = datetime.datetime.fromtimestamp(BASE + minute * 60, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         for event in events:
             event["time"] = stamp
+        events[0]["time"] = datetime.datetime.fromtimestamp(BASE + BEGAN * 60, datetime.timezone.utc).strftime(
+            "%Y-%m-%d %H:%M UTC")
         write(self.folder, ".run/run-log.jsonl", "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
 
     def grade(self, *extra, folder=None):
@@ -148,14 +151,19 @@ class GitSteps(Scene):
         self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "BROKEN")
         self.assertIn("no commit '[nnn] T01 tests:'", rows[(STEPS[0], "T01")][1])
         write(self.repo, "other.txt", "x")
-        self.commit_at(self.repo, 5, "[002] T01 tests: the tests of another spec")
+        self.commit_at(self.repo, 210, "[002] T01 tests: the tests of another spec")
         self.assertEqual(self.outcome(self.grade()[1], STEPS[0], "T01"), "BROKEN")
         write(self.repo, "same.txt", "x")
-        self.commit_at(self.repo, 6, "[001] T01 tests: the right one")
+        self.commit_at(self.repo, 6, "[001] T01 tests: an earlier attempt")  # before the run's first event
+        rows = self.grade()[1]
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "BROKEN")
+        self.assertIn("before this run began", rows[(STEPS[0], "T01")][1])
+        write(self.repo, "same2.txt", "x")
+        self.commit_at(self.repo, 211, "[001] T01 tests: the right one")
         self.assertEqual(self.outcome(self.grade()[1], STEPS[0], "T01"), "FOLLOWED")
 
-    def test_a_tests_commit_after_the_code_run_is_broken_and_in_the_same_minute_unreadable(self):
-        for minute, expected in ((EVENTS + 5, "BROKEN"), (EVENTS, "UNREADABLE"), (EVENTS - 1, "FOLLOWED")):
+    def test_a_tests_commit_after_the_code_run_is_broken_and_in_the_same_minute_is_in_order(self):
+        for minute, expected in ((EVENTS + 5, "BROKEN"), (EVENTS, "FOLLOWED"), (EVENTS - 1, "FOLLOWED")):
             with self.subTest(minute=minute):
                 scene = type(self)("test_a_correct_run_has_all_four_steps_followed_and_no_row_for_a_step_that_does_not_apply")
                 scene.setUp()
@@ -163,8 +171,8 @@ class GitSteps(Scene):
                     scene.build(tests_at=minute)
                     rows = scene.grade()[1]
                     self.assertEqual(scene.outcome(rows, STEPS[0], "T01"), expected, rows[(STEPS[0], "T01")])
-                    if expected == "UNREADABLE":
-                        self.assertIn("same minute", rows[(STEPS[0], "T01")][1])
+                    if minute == EVENTS:
+                        self.assertIn("in the start's minute, taken as before it", rows[(STEPS[0], "T01")][1])
                     self.assertEqual(scene.outcome(rows, STEPS[1], "T01"), "FOLLOWED")
                 finally:
                     scene.doCleanups()
@@ -200,15 +208,15 @@ class GitSteps(Scene):
         self.verify(220, self.git("rev-parse", "HEAD"))
         self.assertEqual(self.outcome(self.grade()[1], STEPS[2]), "FOLLOWED")
 
-    def test_a_stamped_commit_the_repo_does_not_know_a_commit_off_the_branch_and_no_record_are_told_apart(self):
+    def test_a_stamped_commit_the_repo_does_not_know_one_off_the_branch_and_no_record_are_unreadable(self):
         self.build()
         self.verify(220, "d" * 40)
         self.assertEqual(self.outcome(self.grade()[1], STEPS[2]), "UNREADABLE")
         off = self.git("commit-tree", "-m", "side", "HEAD^{tree}", "-p", self.git("rev-parse", "HEAD~1"))
         self.verify(221, off)
         rows = self.grade()[1]
-        self.assertEqual(self.outcome(rows, STEPS[2]), "BROKEN")
-        self.assertIn("not in the history of", rows[(STEPS[2], None)][1])
+        self.assertEqual(self.outcome(rows, STEPS[2]), "UNREADABLE")
+        self.assertIn("history rewritten", rows[(STEPS[2], None)][1])
         self.verify(222, "not-a-hash")
         self.assertEqual(self.outcome(self.grade()[1], STEPS[2]), "UNREADABLE")
         os.remove(os.path.join(self.folder, "verify.md"))
@@ -285,9 +293,9 @@ class GitSteps(Scene):
     def test_a_subject_with_control_characters_or_a_hostile_hash_prints_one_plain_line(self):
         self.build(tests_at=None)
         write(self.repo, "x.txt", "x")
-        self.commit_at(self.repo, 10, "[001] T01 tests: x\x1b[31mred\nfake: FOLLOWED (ok)")
+        self.commit_at(self.repo, 210, "[001] T01 tests: x\x1b[31mred\nfake: FOLLOWED (ok)")
         self.verify(220, "e" * 39 + "\x1b")
-        code, rows, out = self.grade()
+        _, rows, out = self.grade()
         self.assertNotIn("\x1b", out)
         self.assertEqual(len([line for line in out.splitlines() if line.startswith("- ")]), len(rows) + 0)
 
@@ -298,25 +306,35 @@ class GitSteps(Scene):
                 "files": {"a.py": "a" * 64}}, f"X{number}": {"files": {"a.py": "a" * 64}}}, "changes": []}))
             self.commit_at(self.specs, 230 + number, f"lock {number}")
         with mock.patch.object(run_order_git, "MAX_COMMITS", 5):
-            from run_order import main
             import contextlib
             import io
+
+            from run_order import main
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 main([self.folder, "--repo", self.repo])
         self.assertIn("more than 5 commits changed tests-lock.json", out.getvalue())
         self.assertNotIn("Traceback", out.getvalue())
 
-    def test_a_commit_made_in_the_first_second_of_the_events_minute_is_the_same_minute(self):
-        self.seconds = 0
-        self.build(tests_at=EVENTS, lock_at=EVENTS)
-        rows = self.grade()[1]
-        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE")
-        self.assertEqual(self.outcome(rows, STEPS[1], "T01"), "UNREADABLE")
-        self.seconds = 59
-        write(self.repo, "late.txt", "x")
-        self.commit_at(self.repo, EVENTS - 1, "[001] T01 tests: again")
-        self.assertEqual(self.outcome(self.grade()[1], STEPS[0], "T01"), "FOLLOWED")  # the earliest one counts
+    def test_the_ordinary_sequence_inside_one_minute_is_followed_and_the_proof_says_how(self):
+        for seconds in (0, 59):  # the tests, their lock and the next agent's start all in the events' minute
+            with self.subTest(seconds=seconds):
+                scene = type(self)("test_without_repo_the_four_steps_are_unreadable_as_before")
+                scene.setUp()
+                try:
+                    scene.seconds = seconds
+                    scene.build(tests_at=EVENTS, lock_at=EVENTS)
+                    code, rows, out = scene.grade()
+                    self.assertEqual(code, 0, out)
+                    for step in STEPS[:2]:
+                        self.assertEqual(scene.outcome(rows, step, "T01"), "FOLLOWED")
+                        self.assertIn("taken as before it", rows[(step, "T01")][1])
+                finally:
+                    scene.doCleanups()
+        self.build()
+        write(self.repo, "late.txt", "x")  # a second commit with the subject: the earliest one counts
+        self.commit_at(self.repo, EVENTS + 9, "[001] T01 tests: again")
+        self.assertEqual(self.outcome(self.grade()[1], STEPS[0], "T01"), "FOLLOWED")
 
     def test_a_verification_record_and_a_pull_request_first_named_in_one_commit_are_unreadable(self):
         self.build(verify_at=None, pr_at=None)
@@ -334,11 +352,85 @@ class GitSteps(Scene):
         with mock.patch.object(run_order_git, "MAX_COMMITS", 5):
             import contextlib
             import io
+
             from run_order import main
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 main([self.folder, "--repo", self.repo])
         self.assertIn("more than 5 commits mention 'tests:'", out.getvalue())
+
+    def signed_head(self, repo):
+        """Replace a repo's HEAD commit by one that carries a gpgsig header, which a log with signatures on verifies."""
+        body = self.git("cat-file", "commit", "HEAD", repo=repo)
+        head, _, message = body.partition("\n\n")
+        signed = head + "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n" + message + "\n"
+        sha = self.git("hash-object", "-t", "commit", "-w", "--stdin", repo=repo, input_text=signed)
+        self.git("update-ref", "refs/heads/main", sha, repo=repo)
+
+    @unittest.skipIf(os.name == "nt", "the marker program is a shell script")
+    def test_a_repo_that_names_a_gpg_program_never_has_it_run_by_a_log(self):
+        self.build(tests_at=None, lock_at=None)
+        marker = os.path.join(os.path.dirname(self.repo), "marker-" + os.path.basename(self.repo))
+        program = write(os.path.dirname(self.repo), "gpg-" + os.path.basename(self.repo), f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        os.chmod(program, 0o755)
+        for repo in (self.repo, self.specs):
+            self.git("config", "log.showSignature", "true", repo=repo)
+            self.git("config", "gpg.program", program, repo=repo)
+        write(self.repo, "t.txt", "x")
+        self.commit_at(self.repo, 250, "[001] T01 tests: signed")
+        self.signed_head(self.repo)
+        self.lock(252)
+        self.signed_head(self.specs)
+        self.git("log", "--show-signature", "-1", repo=self.repo)  # the control: a plain log runs the program
+        self.assertTrue(os.path.exists(marker))
+        os.remove(marker)
+        rows = self.grade()[1]
+        self.assertFalse(os.path.exists(marker), "run_order_git ran the repo's gpg.program")
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "FOLLOWED")
+        self.assertEqual(self.outcome(rows, STEPS[1], "T01"), "FOLLOWED")
+
+    def test_the_author_time_is_used_so_a_rebased_tests_commit_stays_in_order(self):
+        self.build(tests_at=None)
+        write(self.repo, "t.txt", "x")
+        author = f"@{BASE + 250 * 60} +0000"  # made in order, then committed again (a rebase) after the run
+        committed = f"@{BASE + (EVENTS + 90) * 60} +0000"
+        with mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": author, "GIT_COMMITTER_DATE": committed}):
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "[001] T01 tests: rebased")
+        self.assertEqual(self.outcome(self.grade()[1], STEPS[0], "T01"), "FOLLOWED")
+
+    def test_an_amended_task_commit_is_history_rewritten_never_broken(self):
+        self.build()
+        write(self.repo, "src_t02.py", "# code of T02, amended\n")
+        self.at(self.repo, 101, "add", "-A")
+        self.at(self.repo, 101, "commit", "-q", "--amend", "-m", "[001] T02 code, amended")
+        self.verify(220, self.git("rev-parse", "HEAD"))
+        rows = self.grade()[1]
+        self.assertEqual(self.outcome(rows, STEPS[2]), "UNREADABLE", rows[(STEPS[2], None)])
+        self.assertIn("history rewritten", rows[(STEPS[2], None)][1])
+
+    def test_a_version_of_a_file_over_the_cap_is_unreadable_and_is_not_read(self):
+        self.build(lock_at=None)
+        write(self.folder, "tests-lock.json", json.dumps({"tasks": {"T01": {"files": {"a.py": "a" * 64}}, "T02": {
+            "files": {"a.py": "a" * 64}}}, "changes": [], "pad": "x" * 400}))
+        self.commit_at(self.specs, 251, "a big lock")
+        self.lock(252)
+        self.assertEqual(self.outcome(self.grade()[1], STEPS[1], "T01"), "FOLLOWED")  # the real cap is far above it
+        with mock.patch.object(run_order_git, "MAX_BLOB", 300):
+            import contextlib
+            import io
+
+            from run_order import main
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main([self.folder, "--repo", self.repo])
+        self.assertIn("a version of tests-lock.json is over", out.getvalue())
+
+    def test_a_revision_that_looks_like_an_option_is_a_revision_not_an_option(self):
+        self.build()
+        rows = self.grade("--rev=--all")[1]  # as an option, --all would read every ref and succeed
+        self.assertEqual(self.outcome(rows, STEPS[0], "T01"), "UNREADABLE")
+        self.assertEqual(self.outcome(rows, STEPS[2]), "UNREADABLE")
 
     def test_the_cost_of_grading_grows_with_the_history_not_with_the_square_of_it(self):
         self.build()
@@ -352,9 +444,10 @@ class GitSteps(Scene):
 
         with mock.patch.object(run_order_git, "ask", counting):
             self.grade()  # in a child process: not counted; run in this one below
-            from run_order import main
             import contextlib
             import io
+
+            from run_order import main
             with contextlib.redirect_stdout(io.StringIO()):
                 main([self.folder, "--repo", self.repo])
         small = len(calls)
@@ -363,9 +456,8 @@ class GitSteps(Scene):
                 "files": {"a.py": "a" * 64}}, f"X{number}": {"files": {"a.py": "a" * 64}}}, "changes": []}))
             self.commit_at(self.specs, 230 + number, f"lock {number}")
         calls.clear()
-        with mock.patch.object(run_order_git, "ask", counting):
-            with contextlib.redirect_stdout(io.StringIO()):
-                main([self.folder, "--repo", self.repo])
+        with mock.patch.object(run_order_git, "ask", counting), contextlib.redirect_stdout(io.StringIO()):
+            main([self.folder, "--repo", self.repo])
         self.assertGreater(small, 3)
         self.assertEqual(len(calls), small)  # the number of git commands does not grow with the lock's history
 
@@ -382,7 +474,7 @@ class OrdinaryRuns(Scene):
                 tasks = [f"T{n:02d}" for n in range(1, rng.randint(2, 4) + 1)]
                 small = tuple(task for task in tasks if rng.random() < 0.5)
                 scene.build(small=small, full=tuple(task for task in tasks if task not in small),
-                          tests_at=rng.randint(1, 50), lock_at=rng.randint(1, 50), verify_at=rng.randint(100, 150),
+                          tests_at=rng.randint(201, 290), lock_at=rng.randint(1, 290), verify_at=rng.randint(100, 150),
                           pr_at=rng.randint(151, 190))
                 code, rows, out = scene.grade()
                 total += len(rows)

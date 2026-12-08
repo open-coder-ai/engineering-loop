@@ -4,9 +4,14 @@ Used by run_order.py when it is given the production repo. The tests commit is t
 repo's history; the tests lock is the first commit of the specs repo that holds the task in tests-lock.json; the
 commit verify ran on is the 'Commit verified:' line of verify.md; the pull request is the number in the Result line of
 run-summary.md. The log's own events carry a time to the minute only, so a record is ordered against an event by whole
-minutes: earlier minute, later minute, or the same minute (UNREADABLE, never a guess). Nothing here runs a model,
-writes a file or changes the repo; every git call is a read with a time limit, and a history longer than MAX_COMMITS
-is UNREADABLE.
+minutes: a git time (the author time, which a rebase or an amend keeps) before the minute is in order, one after
+it is out of order, and one inside it is taken as in order, because the log keeps no seconds and the build skill commits
+the tests and starts the next agent within one minute (best-effort: a commit made later in that same minute reads as in
+order). Nothing here runs a model, writes a file or changes the repo. Every git call is a read with a time limit, run
+through loop_md's READ and read_env (no lazy fetch, no fsmonitor) with --no-show-signature on each log, so a repo's own
+gpg.program is never run, and --end-of-options before a revision. A history longer than MAX_COMMITS, a blob over
+MAX_BLOB, or blobs over MAX_TOTAL in all, are UNREADABLE, never cut short. A commit that a rebase or an amend left
+out of the history is UNREADABLE (history rewritten), never BROKEN.
 """
 import datetime
 import json
@@ -20,31 +25,39 @@ from loop_md import READ, read_env, read_text
 RECORDS = ("tests-commit", "tests-lock", "verify-stamp", "pull-request")
 MAX_COMMITS = 2000  # commits of one subject or one file read; a longer history is UNREADABLE, never cut short
 MAX_TASK_COMMITS = 500
+MAX_BLOB = 1024 * 1024  # bytes of one version of a spec folder file; a larger one is UNREADABLE
+MAX_TOTAL = 64 * 1024 * 1024  # bytes of all the versions of one file read together
 GIT_SECONDS = 30
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
 PULL_REQUEST = re.compile(r"^- Result:(.*?)(?: · Started|$)", re.MULTILINE)
 PR_NUMBER = re.compile(r"#(\d+)\b")
 
 
-def ask(repo, *args, data=None):
-    """Return (exit code, stdout) of one read-only git command in a folder, or (None, why) when it cannot run."""
+def ask_bytes(repo, *args, data=None):
+    """Return (exit code, stdout bytes) of one read-only git command in a folder, or (None, why) when it cannot run."""
     try:
         done = subprocess.run([*READ, "-C", repo, *args], capture_output=True, input=data, check=False,
                               timeout=GIT_SECONDS, env=read_env(repo))
     except subprocess.TimeoutExpired:
-        return None, f"git took over {GIT_SECONDS} s"
+        return None, f"git took over {GIT_SECONDS} s".encode()
     except OSError as error:
-        return None, f"git cannot run: {type(error).__name__}"
-    return done.returncode, done.stdout.decode("utf-8", errors="replace")
+        return None, f"git cannot run: {type(error).__name__}".encode()
+    return done.returncode, done.stdout
+
+
+def ask(repo, *args, data=None):
+    """Return (exit code, stdout text) of one read-only git command, as ask_bytes."""
+    code, out = ask_bytes(repo, *args, data=data)
+    return code, out.decode("utf-8", errors="replace")
 
 
 def minute_of(event):
     """Return the start, in seconds, of the minute an event was recorded in, or None when it has no readable time."""
     try:
-        moved = datetime.datetime.strptime(event["time"], "%Y-%m-%d %H:%M UTC")
-    except (KeyError, TypeError, ValueError):
+        moved = datetime.datetime.strptime(event["time"].removesuffix(" UTC") + " +0000", "%Y-%m-%d %H:%M %z")
+    except (KeyError, TypeError, AttributeError, ValueError):
         return None
-    return int(moved.replace(tzinfo=datetime.timezone.utc).timestamp())
+    return int(moved.timestamp())
 
 
 def when(seconds):
@@ -89,11 +102,18 @@ class Records:
                 start = first_implementation(group)
                 if start is None or kind == "tests-commit" and not small_path(group):
                     continue
-                outcome, proof = (self.tests_commit if kind == "tests-commit" else self.tests_lock)(task, start)
+                outcome, proof = (self.tests_commit(task, start, self.began(events)) if kind == "tests-commit"
+                                  else self.tests_lock(task, start))
                 rows.append((task, outcome, proof))
             return rows
         outcome, proof = (self.verify_stamp if kind == "verify-stamp" else self.pull_request)(events)
         return [(None, outcome, proof)]
+
+    @staticmethod
+    def began(events):
+        """Return the start, in seconds, of the minute of the run's first event, or None when none has a time."""
+        times = [minute_of(event) for _, event in events]
+        return min((moment for moment in times if moment is not None), default=None)
 
     def order(self, moment, start, what):
         """Return (outcome, proof) for a record made at a time against an implementation start (line, event)."""
@@ -105,13 +125,17 @@ class Records:
             return "FOLLOWED", text
         if moment >= began + 60:
             return "BROKEN", f"out of order: {text}"
-        return "UNREADABLE", f"the same minute, so the order cannot be told: {text}"
+        return "FOLLOWED", f"in the start's minute, taken as before it (the log keeps no seconds): {text}"
 
-    def tests_commit(self, task, start):
-        """Return (outcome, proof) for a small-path task: its tests commit comes before the code run."""
+    def tests_commit(self, task, start, began):
+        """Return (outcome, proof) for a small-path task: its tests commit, made in this run, comes before the code run.
+
+        An earlier attempt's commit with the same subject is older than the run's first event (began) and is not this
+        run's, so it neither satisfies the step nor hides a later commit.
+        """
         number = re.match(r"(\d+)-", os.path.basename(os.path.abspath(self.spec_dir))) if self.spec_dir else None
-        code, out = ask(self.repo, "log", self.rev, "-z", "--format=%H%x1f%ct%x1f%s", "--fixed-strings",
-                        "--grep= tests:", f"-n{MAX_COMMITS + 1}")
+        code, out = ask(self.repo, "log", "--no-show-signature", "-z", "--format=%H%x1f%at%x1f%s", "--fixed-strings",
+                        "--grep= tests:", f"-n{MAX_COMMITS + 1}", "--end-of-options", self.rev, "--")
         if code != 0:
             return "UNREADABLE", f"git cannot read the history of {self.plain(self.rev)}: {self.plain(out[:60])}"
         found, lines = [], [line for line in out.split("\0") if line]
@@ -122,6 +146,11 @@ class Records:
                 found.append((int(parts[1]), parts[0], match.group(1)))
         if len(lines) > MAX_COMMITS:
             return "UNREADABLE", f"more than {MAX_COMMITS} commits mention 'tests:'; the history is too long to read"
+        earlier = [item for item in found if began is not None and item[0] < began]
+        found = [item for item in found if item not in earlier]
+        if not found and earlier:
+            return "BROKEN", (f"missing: the only '[nnn] {self.plain(task)} tests:' commit(s) in the history of "
+                              f"{self.plain(self.rev)} are from before this run began ({when(began)})")
         if not found:
             shallow = ask(self.repo, "rev-parse", "--is-shallow-repository")[1].strip() == "true"
             if shallow:
@@ -153,7 +182,8 @@ class Records:
             self.cache[key] = (None, rel)
             return self.cache[key]
         path = name if rel == "." else f"{rel}/{name}"
-        code, out = ask(root, "log", "--reverse", "--format=%H%x1f%ct", f"-n{MAX_COMMITS + 1}", "--", path)
+        code, out = ask(root, "log", "--no-show-signature", "--reverse", "--format=%H%x1f%at", f"-n{MAX_COMMITS + 1}",
+                        "--end-of-options", "HEAD", "--", path)
         lines = [line for line in out.splitlines() if line] if code == 0 else []
         if code != 0 or len(lines) > MAX_COMMITS:
             self.cache[key] = (None, f"git cannot read the history of {name}" if code != 0
@@ -167,25 +197,36 @@ class Records:
 
     @staticmethod
     def blob_texts(root, names):
-        """Return the text of each 'commit:path' (empty when the path is not in it), through one git process."""
+        """Return the text of each 'commit:path': '' when the path is not in the commit, None when its blob is over
+        MAX_BLOB (or the blobs so far are over MAX_TOTAL), which is never read."""
         if not names:
             return []
-        try:
-            done = subprocess.run([*READ, "-C", root, "cat-file", "--batch"], capture_output=True, check=False,
-                                  input=("\n".join(names) + "\n").encode(), timeout=GIT_SECONDS, env=read_env(root))
-        except (subprocess.TimeoutExpired, OSError):
-            return [""] * len(names)
-        data, texts, at = done.stdout, [], 0
-        for _ in names:
-            end = data.find(b"\n", at)
+        code, sizes = ask(root, "cat-file", "--batch-check", data=("\n".join(names) + "\n").encode())
+        heads = sizes.splitlines()
+        if code != 0 or len(heads) != len(names):
+            return [None] * len(names)
+        texts, wanted, total = [""] * len(names), [], 0
+        for index, head in enumerate(heads):
+            parts = head.split()
+            if len(parts) == 3 and parts[1] == "blob" and parts[2].isdigit():
+                total += int(parts[2])
+                if int(parts[2]) > MAX_BLOB or total > MAX_TOTAL:
+                    texts[index] = None
+                else:
+                    wanted.append(index)
+        if not wanted:
+            return texts
+        code, data = ask_bytes(root, "cat-file", "--batch", data=("\n".join(names[i] for i in wanted) + "\n").encode())
+        at = 0
+        for index in wanted:
+            end = data.find(b"\n", at) if code == 0 else -1
             head = data[at:end].split() if end >= 0 else []
             if len(head) == 3 and head[1] == b"blob" and head[2].isdigit():
                 size = int(head[2])
-                texts.append(data[end + 1:end + 1 + size].decode("utf-8", errors="replace"))
+                texts[index] = data[end + 1:end + 1 + size].decode("utf-8", errors="replace")
                 at = end + 1 + size + 1
             else:
-                texts.append("")
-                at = end + 1 if end >= 0 else len(data)
+                texts[index] = None
         return texts
 
     def first_holding(self, name, holds):
@@ -194,6 +235,8 @@ class Records:
         if commits is None:
             return None, why
         for commit, seconds, text in commits:
+            if text is None:
+                return None, f"a version of {name} is over {MAX_BLOB // 1024} KiB, or the versions are too many bytes"
             if text and holds(text):
                 return (commit, seconds), ""
         return None, ""
@@ -227,7 +270,7 @@ class Records:
 
     def contains(self, repo, older, newer):
         """Return True, False, or None (git could not tell) for 'older is an ancestor of, or is, newer'."""
-        code, _ = ask(repo, "merge-base", "--is-ancestor", older, newer)
+        code, _ = ask(repo, "merge-base", "--is-ancestor", "--end-of-options", older, newer)
         return True if code == 0 else False if code == 1 else None
 
     def verify_stamp(self, events):
@@ -250,16 +293,20 @@ class Records:
         if inside is None:
             return "UNREADABLE", f"git cannot place the stamped commit {stamped[:12]} in this repo"
         if not inside:
-            return "BROKEN", f"the stamped commit {stamped[:12]} is not in the history of {self.plain(self.rev)}"
+            return "UNREADABLE", (f"history rewritten: the stamped commit {stamped[:12]} is not in the history of "
+                                  f"{self.plain(self.rev)}")
         for item in tasks:
-            code, full = ask(self.repo, "rev-parse", "--verify", "--quiet", f"{item}^{{commit}}")
+            code, full = ask(self.repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{item}^{{commit}}")
             held = self.contains(self.repo, full.strip(), stamped) if code == 0 and item[:1] != "-" else None
             if held is None:
                 return "UNREADABLE", f"git cannot place the task commit {self.plain(item)} in this repo"
+            if not held and not self.contains(self.repo, full.strip(), self.rev):
+                return "UNREADABLE", (f"history rewritten: the task commit {self.plain(item)} is not in the history of "
+                                      f"{self.plain(self.rev)}")
             if not held:
                 return "BROKEN", f"verify ran on {stamped[:12]}, which does not hold the task commit {self.plain(item)}"
-        return "FOLLOWED", f"verify.md stamps {stamped[:12]}, in the history of {self.plain(self.rev)}, holding " \
-                           f"{len(tasks)} task commit(s)"
+        return "FOLLOWED", (f"verify.md stamps {stamped[:12]}, in the history of {self.plain(self.rev)}, holding "
+                            f"{len(tasks)} task commit(s)")
 
     def pull_request(self, events):
         """Return (outcome, proof): the run summary names a pull request only after verify.md was first committed."""
