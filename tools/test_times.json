@@ -4090,7 +4090,6 @@
   "test_guard_checks_more.RunOnce.test_an_extensionless_shebang_script_and_a_husky_hook_are_read_as_shell": 0.0,
   "test_guard_checks_more.RunOnce.test_npm_exec_pnpm_dlx_yarn_dlx_bunx_and_uv_with_a_global_option_are_runners": 0.0,
   "test_guard_checks_more.RunOnce.test_a_global_option_before_the_subcommand_and_bun_x_are_read_and_an_extra_in_the_name_is_unpinned": 0.0,
-  "test_guard_checks_more.RunOnce.test_a_text_nested_past_the_stack_makes_that_file_unread_and_the_rest_still_scanned": 0.1,
   "test_guard_checks_more.RunOnce.test_a_words_list_with_many_heredoc_openers_on_one_line_is_read_in_linear_time": 0.9,
   "test_guard_checks_more.RunOnce.test_the_argument_of_an_option_is_never_read_as_the_package": 0.0,
   "test_design_tokens.Check.test_a_file_at_the_cap_is_read": 0.067,
@@ -4152,6 +4151,7 @@
   "test_loop_md_no_lazy_fetch.LocationVariables.test_a_ceiling_above_the_repo_changes_nothing_and_a_non_repo_still_stops": 0.1,
   "test_loop_md_no_lazy_fetch.LocationVariables.test_a_ceiling_at_the_repo_does_not_stop_a_folder_inside_it": 0.1,
   "test_loop_md_no_lazy_fetch.LocationVariables.test_an_index_kept_in_the_repo_s_own_git_folder_is_read": 0.1,
-  "test_loop_md_no_lazy_fetch.LocationVariables.test_another_repo_s_index_cannot_change_what_the_reads_list": 0.2
+  "test_loop_md_no_lazy_fetch.LocationVariables.test_another_repo_s_index_cannot_change_what_the_reads_list": 0.2,
+  "test_guard_checks_more.RunOnce.test_a_text_nested_past_the_stack_is_reported_as_not_read_and_the_rest_still_scanned": 0.1
  }
 }

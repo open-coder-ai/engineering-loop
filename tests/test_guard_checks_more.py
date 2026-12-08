@@ -362,12 +362,19 @@ class RunOnce(unittest.TestCase):
 
         self.assertLess(seconds(48000), 8 * max(seconds(12000), 0.02), "4x the openers must not take 8x the time")
 
-    def test_a_text_nested_past_the_stack_makes_that_file_unread_and_the_rest_still_scanned(self):
+    def test_a_text_nested_past_the_stack_is_reported_as_not_read_and_the_rest_still_scanned(self):
         for depth in (10000, 100000):
             nested = '{"scripts": {"x": "npx a"}, "n": ' + "[" * depth + "]" * depth + "}\n"
-            for path, text in (("package.json", nested), ("Dockerfile", "FROM n\nRUN " + "[" * depth + "\n"),
-                               (".devcontainer.json", nested.replace('"scripts"', '"postCreateCommand"'))):
-                self.assertEqual(self.found(added(path, text), added("ci.sh", "npx b\n")), [("ci.sh", 1, "warning")], path)
+            devcontainer = nested.replace('"scripts"', '"postCreateCommand"')
+            for path, text in (("package.json", nested), (".devcontainer/devcontainer.json", devcontainer),
+                               (".devcontainer.json", devcontainer)):
+                found = self.found(added(path, text), added("ci.sh", "npx b\n"))
+                self.assertEqual(sorted(found), sorted([(path, 1, "warning"), ("ci.sh", 1, "warning")]), path)
+                from guard_checks.supply_chain import unpinned_run_once
+                self.assertIn("were not checked", unpinned_run_once([added(path, text)])[0].message, path)
+            # a Dockerfile exec-form list nested past the stack only loses that one command: the file is still read
+            self.assertEqual(self.found(added("Dockerfile", "FROM n\nRUN " + "[" * depth + "\n"), added("ci.sh", "npx b\n")),
+                             [("ci.sh", 1, "warning")])
             from guard_checks.supply_chain import install_script, unparsable_manifest
             self.assertTrue(unparsable_manifest(added("package.json", nested)))
             self.assertEqual([item.message[:35] for item in install_script([added("package.json", nested)])],

@@ -122,15 +122,21 @@ def unpinned_run_once(change, installed=()):
         if file.new is None:
             continue
         rows = {}
-        for number, words in commands(file.path, split_lines(file.new), rules):
-            for runner, args in calls(words, rules):
-                for spec in packages(runner, args):
-                    if (runner["command"], spec) not in verdicts:
-                        verdicts[runner["command"], spec] = reason(runner, spec, texts, unpinned, rules)
-                why = [verdicts[runner["command"], spec] for spec in packages(runner, args)
-                       if verdicts[runner["command"], spec]]
-                if why:
-                    rows.setdefault(number, []).extend(why)
+        try:
+            for number, words in commands(file.path, split_lines(file.new), rules):
+                for runner, args in calls(words, rules):
+                    for spec in packages(runner, args):
+                        if (runner["command"], spec) not in verdicts:
+                            verdicts[runner["command"], spec] = reason(runner, spec, texts, unpinned, rules)
+                    why = [verdicts[runner["command"], spec] for spec in packages(runner, args)
+                           if verdicts[runner["command"], spec]]
+                    if why:
+                        rows.setdefault(number, []).extend(why)
+        except NotRead:  # never silence: a file that could not be read is said so
+            found.append(Finding("supply-chain/unpinned-run-once", file.path, 1,
+                                 "the file is nested too deep to read, so its run-once commands were not checked",
+                                 rules["level"], "not read"))
+            continue
         lines = file.new and split_lines(file.new).split("\n")
         found += [finding("supply-chain/unpinned-run-once", file, number, "; ".join(why), lines[number - 1],
                           rules["level"]) for number, why in sorted(rows.items())]
@@ -310,6 +316,10 @@ def unquote(value):
     return value
 
 
+class NotRead(Exception):
+    """A file's text is nested past the interpreter's limit, so its commands could not be read."""
+
+
 class Pairs(list):
     """A JSON object kept as its (key, value) pairs, so a repeated key is not lost."""
 
@@ -318,7 +328,9 @@ def json_commands(text, rules):
     """Yield (line number, words) of each command in the json_command_keys values of a package.json."""
     try:
         top = json.loads(text.lstrip("﻿"), object_pairs_hook=Pairs)
-    except (ValueError, RecursionError):  # a text nested past the interpreter's limit is not read
+    except RecursionError:  # a text nested past the interpreter's limit is not read, and the caller says so
+        raise NotRead from None
+    except ValueError:
         return
     if not isinstance(top, Pairs):
         return
@@ -368,7 +380,9 @@ def devcontainer_commands(text, rules):
     try:
         text = jsonc(text.lstrip("\ufeff"))
         top = json.loads(text, object_pairs_hook=Pairs)
-    except (ValueError, RecursionError):
+    except RecursionError:
+        raise NotRead from None
+    except ValueError:
         return
     if not isinstance(top, Pairs):
         return
