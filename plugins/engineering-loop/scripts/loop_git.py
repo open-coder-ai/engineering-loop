@@ -5,7 +5,14 @@ import re
 import subprocess
 import sys
 
-from loop_md import console_replace, filters_off, git_failed, missing_object, stop
+from loop_md import (
+    console_replace,
+    filters_off,
+    git_failed,
+    missing_object,
+    no_programs,
+    stop,
+)
 
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
 SAFE = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager", "--no-optional-locks"]
@@ -37,7 +44,7 @@ def stripped_env(args=(), env=None):
 
 def git(repo, *args):
     """Run git in a folder with no caller GIT_* variable and a fixed argv; return the finished process or stop."""
-    env = stripped_env(args)
+    env, args = stripped_env(args), no_programs(args)
     try:
         switches = filters_off(repo, env, args, SAFE)
         return subprocess.run([*SAFE, *switches, "-C", repo, *args], capture_output=True, text=True,

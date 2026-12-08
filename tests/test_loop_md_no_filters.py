@@ -178,9 +178,9 @@ class Hostile(unittest.TestCase):
     def test_a_filter_name_with_an_equals_sign_stops_and_runs_nothing(self):
         run(self.repo, "config", "filter.k=v.clean", f"touch '{marker(self.root, 'f', 'clean')}'; cat")
         err = io.StringIO()
-        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(err):
-            with self.assertRaises(SystemExit) as stopped:
-                loop_md.git(self.repo, "diff", "--name-only", "-z", "HEAD")
+        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as stopped:
+            loop_md.git(self.repo, "diff", "--name-only", "-z", "HEAD")
         self.assertEqual(stopped.exception.code, 2)
         self.assertIn("k=v", err.getvalue())
         self.assertEqual(self.marks(), [])
@@ -195,11 +195,109 @@ class Hostile(unittest.TestCase):
     def test_a_config_read_that_fails_stops_and_runs_nothing(self):
         with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
             handle.write("[broken\n")
-        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit) as stopped:
-                loop_md.git(self.repo, "diff", "--name-only", "-z", "HEAD")
+        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as stopped:
+            loop_md.git(self.repo, "diff", "--name-only", "-z", "HEAD")
         self.assertEqual(stopped.exception.code, 2)
         self.assertEqual(self.marks(), [])
+
+
+class Programs(unittest.TestCase):
+    """No read runs the textconv or external-diff program a repo's config names, nor a filter on a blob it prints."""
+
+    PRINTS = (
+        ("cat-file --textconv", ("cat-file", "--textconv", "HEAD:a/f0.txt")),
+        ("cat-file --filters", ("cat-file", "--filters", "HEAD:a/f0.txt")),
+        ("log -p", ("log", "-p", "HEAD")),
+        ("show", ("show", "HEAD")),
+        ("diff -p two commits", ("diff", "-p", "HEAD~1", "HEAD")),
+        ("diff -p work tree", ("diff", "-p", "HEAD")),
+        ("diff-tree -p --textconv", ("diff-tree", "-p", "--textconv", "HEAD")),
+        ("grep --textconv", ("grep", "--textconv", "edit")),
+        ("log --ext-diff", ("log", "-p", "--ext-diff", "HEAD")),
+        ("an option first", ("-c", "core.abbrev=7", "diff", "-p", "HEAD")),
+    )
+
+    def setUp(self):
+        """Build the repo with a marker-writing textconv and external diff on every .txt file."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = os.path.realpath(folder.name)
+        self.repo = repository(self.root)
+        with open(os.path.join(self.repo, ".gitattributes"), "a", encoding="utf-8") as handle:
+            handle.write("*.txt diff=d\n")
+        run(self.repo, "config", "diff.d.textconv", f"touch '{self.mark('textconv')}'; cat")
+        run(self.repo, "config", "diff.d.command", f"touch '{self.mark('command')}'; true")
+        run(self.repo, "config", "diff.external", f"touch '{self.mark('external')}'; true")
+
+    def mark(self, kind):
+        """Return the path a program's command touches."""
+        return marker(self.root, "prog", kind)
+
+    def marks(self):
+        """Return the program markers that exist, and the filter ones."""
+        return [kind for kind in ("textconv", "command", "external") if os.path.exists(self.mark(kind))] + [
+            kind for name, kind in ((n, k) for n in ("f",) for k in ("clean", "process"))
+            if os.path.exists(marker(self.root, name, kind))]
+
+    def clear(self):
+        """Remove every marker."""
+        for path in [self.mark(kind) for kind in ("textconv", "command", "external")] + [
+                marker(self.root, "f", kind) for kind in ("clean", "process")]:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+
+    def calls(self, args):
+        """Return the helpers that can take these git arguments, as callables."""
+        return [lambda: loop_md.git(self.repo, *args), lambda: loop_md.read(self.repo, *args),
+                lambda: loop_git.git(self.repo, *args), lambda: gitchange.run_git(self.repo, *args, check=False)]
+
+    def test_each_print_runs_a_program_on_a_plain_git_read(self):
+        for label, args in self.PRINTS:
+            self.clear()
+            subprocess.run(["git", "-C", self.repo, *args], capture_output=True, check=False, env=plain_env())
+            self.assertTrue(self.marks(), f"the fixture must show {label} runs a program on a plain read")
+
+    def test_no_read_runs_one_in_any_helper(self):
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            for label, args in self.PRINTS:
+                for call in self.calls(args):
+                    self.clear()
+                    with contextlib.suppress(SystemExit):
+                        call()
+                    self.assertEqual(self.marks(), [], label)
+
+    def test_an_ordinary_patch_read_still_answers(self):
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            for helper in (loop_md.read, loop_git.git):
+                for args in (("diff", "-p", "HEAD~1", "HEAD"), ("log", "-p", "HEAD"), ("show", "HEAD")):
+                    done = helper(self.repo, *args)
+                    self.assertEqual(done.returncode, 0, (helper.__name__, args, done.stderr))
+                    self.assertIn("+2", done.stdout if isinstance(done.stdout, str) else done.stdout.decode())
+        self.assertEqual(self.marks(), [])
+
+    def test_a_driver_name_with_an_equals_sign_stops_and_runs_nothing(self):
+        run(self.repo, "config", "diff.k=v.textconv", f"touch '{self.mark('textconv')}'; cat")
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, plain_env(), clear=True), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as stopped:
+            loop_md.git(self.repo, "log", "-p", "HEAD")
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("k=v", err.getvalue())
+        self.assertEqual(self.marks(), [])
+
+    def test_a_name_listing_read_takes_no_extra_config_read(self):
+        with mock.patch.object(loop_md.subprocess, "run", wraps=loop_md.subprocess.run) as spy, \
+                mock.patch.dict(os.environ, plain_env(), clear=True):
+            loop_md.read(self.repo, "ls-tree", "-r", "--name-only", "-z", "HEAD")
+        self.assertEqual(len(spy.call_args_list), 1)
+        with mock.patch.object(loop_md.subprocess, "run", wraps=loop_md.subprocess.run) as spy, \
+                mock.patch.dict(os.environ, plain_env(), clear=True):
+            loop_md.read(self.repo, "log", "-p", "HEAD")
+        self.assertEqual(len(spy.call_args_list), 2)
+        for call in spy.call_args_list:  # the config read gets the same stops as the read it guards
+            self.assertEqual(call.kwargs["env"]["GIT_NO_LAZY_FETCH"], "1")
+            self.assertEqual(call.kwargs["env"]["GIT_ALLOW_PROTOCOL"], "")
 
 
 class Ordinary(unittest.TestCase):

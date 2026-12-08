@@ -185,25 +185,24 @@ def kept_setting(name):
     return name in KEPT_SETTINGS or name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
 
 
-# git verbs that read objects only: they never run a clean or smudge filter, so they need no filter switches
-TREE_ONLY = ("ls-tree", "diff-tree", "log", "rev-parse", "symbolic-ref", "cat-file", "rev-list", "show-ref",
-             "for-each-ref", "merge-base", "config")
-FILTER_KEY = re.compile(r"^filter\.(.+)\.(?:clean|smudge|process|required)$", re.IGNORECASE | re.DOTALL)
+# git verbs that print refs, names or a tree listing and never read a blob's content: they need no switches
+NO_CONTENT = ("ls-tree", "rev-parse", "symbolic-ref", "rev-list", "show-ref", "for-each-ref", "merge-base", "config")
+PROGRAM_KEY = re.compile(r"^(?:(filter)\.(.+)\.(?:clean|smudge|process|required)|(diff)\.(.+)\.(?:textconv|command))$",
+                         re.IGNORECASE | re.DOTALL)
 
 
 def filters_off(repo, env, args, prefix=READ):
-    """Return the `-c` pairs that switch off every filter the repo's config names, for one git call.
+    """Return the `-c` pairs that stop every program the repo's config names from running on a blob, for one git call.
 
-    `filter.<name>.clean` and `.process` name a program git runs on a work-tree file it compares (diff, status, add),
-    so a read that compares the work tree would run what a hostile repo's config says. Each name found by a config
-    read gets clean, smudge and process emptied and required off for the call; a verb that reads objects only
-    (TREE_ONLY) gets none. `prefix` is the git command and options the call itself uses. A name holding `=` cannot
-    be given to `-c`, so it stops (cannot check). Failing to read the config stops too, never a read with the filters
-    on.
+    `filter.<name>.clean`, `.smudge` and `.process` run on a file git compares or prints (diff, status, add,
+    cat-file --filters), and `diff.<name>.textconv` and `.command` on a diff or a log -p, show, grep --textconv, so a
+    read would run what a hostile repo's config says. Each name a config read finds gets its filter emptied (and
+    required off) and its textconv and command emptied; diff.external is emptied too. Only a call whose first word is
+    a verb of NO_CONTENT gets none; any other first word, an option as well, takes the config read. `prefix` is the git
+    command and options the call itself uses. A name holding `=` cannot be given to `-c`, so it stops (cannot check).
+    Failing to read the config stops too, never a read with the programs on.
     """
-    verb = next((word for index, word in enumerate(args) if not word.startswith("-")
-                 and (index == 0 or args[index - 1] != "-c")), "")
-    if verb in TREE_ONLY:
+    if args and args[0] in NO_CONTENT:
         return []
     try:
         done = subprocess.run([*prefix, "-C", repo, "config", "-z", "--name-only", "--list"], capture_output=True,
@@ -212,23 +211,44 @@ def filters_off(repo, env, args, prefix=READ):
         stop(f"cannot check {shown('git ' + ' '.join(args))}: it took over {GIT_SECONDS} s")
     if done.returncode != 0:
         git_failed("git config --list", done.stderr.decode("utf-8", errors="replace"))
-    names = []
+    pairs = ["diff.external="]
     for key in done.stdout.decode("utf-8", "surrogateescape").split("\0"):
-        found = FILTER_KEY.match(key)
-        if found and found.group(1) not in names:
-            names.append(found.group(1))
-    for name in names:
+        found = PROGRAM_KEY.match(key)
+        if not found:
+            continue
+        section, name = (found.group(1), found.group(2)) if found.group(1) else (found.group(3), found.group(4))
         if "=" in name:
-            stop(f"cannot check git {shown(' '.join(args))}: the repository names a filter with `=` in its name "
+            stop(f"cannot check git {shown(' '.join(args))}: the repository names a {section} with `=` in its name "
                  f"({shown(name)}), which cannot be switched off for a read")
-    return [word for name in names for pair in ((f"filter.{name}.clean=", f"filter.{name}.smudge=",
-                                                 f"filter.{name}.process=", f"filter.{name}.required=false"))
-            for word in ("-c", pair)]
+        if section.lower() == "filter":
+            pairs += [f"filter.{name}.clean=", f"filter.{name}.smudge=", f"filter.{name}.process=",
+                      f"filter.{name}.required=false"]
+        else:
+            pairs += [f"diff.{name}.textconv=", f"diff.{name}.command="]
+    return [word for pair in dict.fromkeys(pairs) for word in ("-c", pair)]
+
+
+PATCH_VERBS = ("diff", "log", "show", "diff-tree", "diff-index", "diff-files")
+
+
+def no_programs(args):
+    """Return the git arguments with --no-ext-diff and --no-textconv after the verb of a diff-like command.
+
+    An empty `diff.<name>.command` or `.textconv` cannot switch a program off (git then tries to run ``), so a read
+    that prints a patch says not to use them. The verb is the first word after any leading `-c key=value` pairs.
+    """
+    args = list(args)
+    place = 0
+    while place + 1 < len(args) and args[place] == "-c":
+        place += 2
+    if place < len(args) and args[place] in PATCH_VERBS:
+        args[place + 1:place + 1] = [flag for flag in ("--no-ext-diff", "--no-textconv") if flag not in args]
+    return args
 
 
 def read(repo, *args):
     """Run one git read in a folder with READ and read_env(); return the finished process (bytes)."""
-    env = read_env(repo)
+    env, args = read_env(repo), no_programs(args)
     return subprocess.run([*READ, *filters_off(repo, env, args), "-C", repo, *args], capture_output=True, check=False,
                           timeout=GIT_SECONDS, env=env)
 
@@ -263,7 +283,7 @@ def git(repo, *args):
     never a shorter list. The caps are named in the message.
     """
     late = threading.Event()
-    env = read_env(repo)
+    env, args = read_env(repo), no_programs(args)
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen([*READ, *filters_off(repo, env, args), "-C", repo, *args], stdout=subprocess.PIPE,
                                    stderr=errors, env=env)
