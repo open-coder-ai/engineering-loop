@@ -136,7 +136,10 @@ class RepoCase(unittest.TestCase):
 
     def git(self, *args, repo=None, input_text=None):
         """Run git in the repository (or another one), optionally feeding it text, and return its output."""
-        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+        # No automatic background maintenance: its lock and pack files appear and vanish under a test that copies
+        # or lists the git folder. Passed per command, so nothing is written to the repo's own config.
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+                    "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
         result = subprocess.run(
             ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True,
             encoding="utf-8", errors="replace", check=True, input=input_text,

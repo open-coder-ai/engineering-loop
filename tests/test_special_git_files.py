@@ -169,8 +169,8 @@ class SpecsRepo(Special):
         write(self.specs, "status.json", "{}\n")
         env = {**os.environ}
         subprocess.run(["git", "-C", self.specs, "add", "status.json"], check=True, env=env)
-        subprocess.run(["git", "-C", self.specs, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "s"], check=True,
-                       env=env)
+        subprocess.run(["git", "-C", self.specs, "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c",
+                        "gc.auto=0", "commit", "-q", "-m", "s"], check=True, env=env)
         self.git = os.path.join(self.specs, ".git")
 
     def assertRefused(self, done, path):
