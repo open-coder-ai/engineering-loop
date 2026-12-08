@@ -40,6 +40,7 @@ REQUIRED = {
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
     "plan-gap": ("task", "why"),
     "spec-gap": ("task", "why"),
+    "repair": ("line", "dropped_bytes", "dropped_sha256"),
 }
 PLAN_GAP_LIMIT = 3
 LINE_END = re.compile(r"\r\n|\r|\n")
@@ -60,7 +61,7 @@ FIELDS = (
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
     "withdrawn", "stood", "lines", "reply", "read", "code_added", "code_removed", "test_added", "test_removed",
-    "pack_item",
+    "pack_item", "line", "dropped_bytes", "dropped_sha256",
 )
 PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
 
@@ -172,7 +173,9 @@ def open_runs(events):
             continue
         fits = runs
         if event["kind"] == "agent":
-            fits = [run for run in runs if run[1] == event.get("read")]
+            read = event.get("read")
+            fits = [run for run in runs if run[1] == read] or [
+                run for run in runs if run[1] and read and round_family(run[1]) == round_family(read)]
         closed = ([run for run in fits if run[0] == task] or fits)[:1]
         if closed:
             runs.remove(closed[0])
@@ -316,19 +319,75 @@ def open_starts(args):
     return held
 
 
+def parse_event(line):
+    """Return the event a run-log line holds, or None when the line is not one."""
+    try:
+        event = json.loads(line)
+        event["kind"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return event
+
+
 def load(spec_dir):
     """Return the events in the run log, or stop when a line is not an event."""
+    try:
+        lines = read_text(log_path(spec_dir)).splitlines()
+    except UnicodeDecodeError:
+        stop(f"{log_path(spec_dir)} is not valid UTF-8; a cut last line is dropped by 'repair'")
     events = []
-    for number, line in enumerate(read_text(log_path(spec_dir)).splitlines(), 1):
+    last = max((number for number, line in enumerate(lines, 1) if line.strip()), default=0)
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
-        try:
-            event = json.loads(line)
-            event["kind"]
-        except (ValueError, KeyError, TypeError):
-            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'")
+        event = parse_event(line)
+        if event is None:
+            hint = "; a cut last line is dropped by 'repair'" if number == last else ""
+            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
         events.append(event)
     return events
+
+
+def repair(args):
+    """Drop a cut last line of the run log and say so; any other bad line is left for a person."""
+    path = log_path(args.spec_dir)
+    if not os.path.exists(path):
+        print(f"repair: no run log at {path}; nothing to repair")
+        return 0
+    with open(path, "rb") as handle:
+        data = handle.read()
+    raw = data.split(b"\n")
+    if raw and raw[-1] == b"":
+        raw.pop()
+
+    def event_of(line):
+        try:
+            return parse_event(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            return None
+
+    full = [(number, line) for number, line in enumerate(raw, 1) if line.strip()]
+    bad = [number for number, line in full if event_of(line) is None]
+    last = full[-1][0] if full else 0
+    if bad and bad != [last]:
+        print(f"repair: REFUSED, line {bad[0]} of {path} is not an event and is not the last line; only a cut last "
+              "line is dropped. Nothing changed; a person edits the file")
+        return 1
+    kept = [line.rstrip(b"\r") for number, line in full if number not in bad]
+    text = b"".join(line + b"\n" for line in kept)
+    if not bad and data == text:
+        print("repair: the run log is whole; nothing to repair")
+        return 0
+    write_atomic(path, text.decode("utf-8"))
+    if not bad:
+        print(f"repair: the last line of {path} had no line end; added it; kept {len(kept)} event(s)")
+        return 0
+    dropped = raw[bad[0] - 1]
+    add_event(args.spec_dir, "repair", {"line": bad[0], "dropped_bytes": len(dropped),
+                                        "dropped_sha256": hashlib.sha256(dropped).hexdigest()})
+    print(f"repair: dropped line {bad[0]} of {path} ({len(dropped)} bytes, not an event: a write cut short); "
+          f"kept {len(kept)} event(s) and recorded the drop in the log")
+    return 0
 
 
 def tally(names):
@@ -822,14 +881,21 @@ def end(args):
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
-        if given_file not in [file for task, file in runs if task == args.task]:
+        named = [file for task, file in runs if task == args.task]
+        if given_file not in named and not recovers(args.spec_dir, given_file, named, "end"):
             stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         counts, message = check_findings(read_text(args.findings_file), args.findings_file)
         if counts is None:
             print(message)
-            print(f"end: REFUSED, nothing recorded for {where(args)}; save the reply again, in full, then end again")
+            again = "save the reply again, in full"
+            follows = recovery(args.spec_dir, given_file)
+            if follows and follows[0] == "save":
+                again = f"save the reply in full as {follows[1]}, which end takes"
+            elif follows:
+                again = f"end takes {follows[1]}, the round saved whole after it"
+            print(f"end: REFUSED, nothing recorded for {where(args)}; {again}, then end again")
             return 1
     print(f"end: {finish(args, counts, args.findings_file, given_file)}")
     return 0
@@ -850,6 +916,63 @@ def findings_rel(spec_dir, target):
     return os.path.relpath(target, os.path.realpath(spec_dir)).replace(os.sep, "/")
 
 
+def round_family(rel):
+    """Return a findings file's path without its -roundN suffix: the name every round of one file shares."""
+    return re.sub(r"-round\d+(?=\.md$)", "", rel)
+
+
+def round_number(rel):
+    """Return the round a findings file's name stands for: 1 without a -roundN suffix."""
+    found = re.search(r"-round([1-9]\d*)\.md$", rel)
+    return int(found.group(1)) if found else 1
+
+
+def round_name(rel, number):
+    """Return the name of round number of the findings file rel is a round of."""
+    family = round_family(rel)
+    return family if number == 1 else f"{family[:-len('.md')]}-round{number}.md"
+
+
+def cut_file(spec_dir, rel):
+    """Say whether the findings file exists and fails its own check: a reply whose save was cut short."""
+    path = os.path.join(spec_dir, rel)
+    if not os.path.isfile(path):
+        return False
+    try:
+        return check_findings(read_text(path), path)[0] is None
+    except UnicodeDecodeError:
+        return True
+
+
+def rounds_from(spec_dir, named):
+    """Return the findings file named and the rounds that follow it one by one, as far as each exists."""
+    if not os.path.isfile(os.path.join(spec_dir, named)):
+        return []
+    chain, number = [named], round_number(named) + 1
+    while os.path.isfile(os.path.join(spec_dir, round_name(named, number))):
+        chain.append(round_name(named, number))
+        number += 1
+    return chain
+
+
+def recovery(spec_dir, named):
+    """Return what follows a begin-named findings file whose save was cut short: ('end', the one file end takes) once
+    a later round saved whole, ('save', the one name save-findings takes) while every round so far is cut, else None.
+    The file end takes is the first round that passes its check, and no other."""
+    chain = rounds_from(spec_dir, named)
+    if not chain or chain[0] != named or not cut_file(spec_dir, named):
+        return None
+    for rel in chain:
+        if not cut_file(spec_dir, rel):
+            return ("end", rel)
+    return ("save", round_name(named, round_number(chain[-1]) + 1))
+
+
+def recovers(spec_dir, rel, named, what):
+    """Say whether rel is the file a cut begin-named file leaves for what ('end' or 'save') among the named ones."""
+    return any(recovery(spec_dir, name) == (what, rel) for name in named)
+
+
 def given_paths(spec_dir):
     """Return the findings files the orchestrator named in `begin --findings-file`, relative to the spec folder."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
@@ -860,7 +983,8 @@ def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
     text = stdin_text().rstrip() + "\n"
-    if findings_rel(args.spec_dir, target) not in given_paths(args.spec_dir):
+    rel, named = findings_rel(args.spec_dir, target), given_paths(args.spec_dir)
+    if rel not in named and not recovers(args.spec_dir, rel, named, "save"):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
               "(begin --findings-file); write only the exact file you were given")
         return 1
@@ -874,6 +998,15 @@ def save_findings(args):
         with open(target, "x", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     except FileExistsError:
+        follows = recovery(args.spec_dir, rel)
+        if follows and follows[0] == "save":
+            print(f"save-findings: REFUSED ({args.file} exists and is cut short; it is never overwritten. Save the "
+                  f"reply as {follows[1]} in the same folder: save-findings and end take it)")
+            return 1
+        if follows:
+            print(f"save-findings: REFUSED ({args.file} exists and is cut short; {follows[1]} was saved whole after "
+                  "it, and end takes that file)")
+            return 1
         print(f"save-findings: REFUSED ({args.file} exists; an earlier round's file is never overwritten, "
               "name this one -round2, -round3)")
         return 1
@@ -1226,7 +1359,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage", "recheck", "send-back"}),
+    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage", "recheck", "send-back",
+                                                             "repair"}),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
@@ -1285,6 +1419,9 @@ def main(argv=None):
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
+    rpr = commands.add_parser("repair", help="drop a cut last line of the run log; say which")
+    rpr.add_argument("spec_dir", help="the spec folder in the specs repo")
+    rpr.set_defaults(run=repair)
     bgn.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
     bgn.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
     bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")

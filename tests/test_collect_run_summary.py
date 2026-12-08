@@ -1,4 +1,5 @@
 """Tests for collect_run_summary.py."""
+import hashlib
 import json
 import os
 import pathlib
@@ -1465,3 +1466,217 @@ class RedAndTriage(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("does not carry the roll-up line", out)
         self.assertIn("none recorded", self.summary())
+
+
+class CutRecords(unittest.TestCase):
+    """A run log or findings file cut short is repaired by a command, not by editing .run/ by hand."""
+
+    REPLY, CLEAN = BeginEndAndSaveFindings.REPLY, BeginEndAndSaveFindings.CLEAN
+    setUp, script, events, file, given = (BeginEndAndSaveFindings.setUp, BeginEndAndSaveFindings.script,
+                                          BeginEndAndSaveFindings.events, BeginEndAndSaveFindings.file,
+                                          BeginEndAndSaveFindings.given)
+    CUT = '{"agent": "reviewer-agent", "kind": "sta'
+
+    def log(self):
+        """Return the run log's path."""
+        return os.path.join(self.spec_dir, ".run", "run-log.jsonl")
+
+    def read(self, path):
+        """Return a file's text."""
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    def logged(self, tail=""):
+        """Begin one agent run, then add text to the end of the run log; return the log's text before it."""
+        self.assertEqual(self.script("begin", "--stage", "build", "--agent", "builder-agent")[0], 0)
+        before = self.read(self.log())
+        with open(self.log(), "a", encoding="utf-8") as handle:
+            handle.write(tail)
+        return before
+
+    def test_a_cut_last_line_is_dropped_by_repair_and_the_run_goes_on(self):
+        before = self.logged(self.CUT)
+        self.assertEqual(self.script("end", "--stage", "build", "--agent", "builder-agent")[0], 2)
+        code, out = self.script("repair")
+        self.assertEqual(code, 0, out)
+        self.assertIn("dropped line 2", out)
+        self.assertIn(f"{len(self.CUT)} bytes", out)
+        self.assertIn("kept 1 event", out)
+        self.assertEqual(self.read(self.log()), before + self.read(self.log())[len(before):])
+        events = self.events()
+        self.assertEqual([event["kind"] for event in events], ["start", "repair"])
+        self.assertEqual((events[1]["line"], events[1]["dropped_bytes"]), (2, len(self.CUT)))
+        self.assertEqual(events[1]["dropped_sha256"], hashlib.sha256(self.CUT.encode()).hexdigest())
+        self.assertTrue(self.read(self.log()).startswith(before))
+        self.assertEqual(self.script("end", "--stage", "build", "--agent", "builder-agent")[0], 0)
+
+    def test_a_last_line_cut_inside_a_multibyte_character_is_dropped_too(self):
+        before = self.logged()
+        with open(self.log(), "ab") as handle:
+            handle.write('{"agent": "caf\u00e9'.encode("utf-8")[:-1])
+        code, out = self.script("end", "--stage", "build", "--agent", "builder-agent")
+        self.assertEqual(code, 2)
+        self.assertIn("'repair'", out)
+        self.assertNotIn("Traceback", out)
+        code, out = self.script("repair")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Traceback", out)
+        self.assertTrue(self.read(self.log()).startswith(before))
+        self.assertEqual([event["kind"] for event in self.events()], ["start", "repair"])
+
+    def test_the_repair_event_cannot_be_written_by_record(self):
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "repair", "--stage", "build")
+        self.assertEqual(code, 2)
+        self.assertIn("invalid choice", err)
+
+    def test_a_cut_log_error_names_repair_only_for_the_last_line(self):
+        self.logged(self.CUT)
+        code, out = self.script("end", "--stage", "build", "--agent", "builder-agent")
+        self.assertEqual(code, 2)
+        self.assertIn("line 2 is not an event", out)
+        self.assertIn("'repair'", out)
+        with open(self.log(), "a", encoding="utf-8") as handle:
+            handle.write("\n" + json.dumps({"kind": "stage", "stage": "build"}) + "\n")
+        out = self.script("end", "--stage", "build", "--agent", "builder-agent")[1]
+        self.assertIn("line 2 is not an event", out)
+        self.assertNotIn("'repair'", out)
+
+    @unittest.skipUnless(resource is not None, "needs POSIX file-size limits")
+    def test_a_record_cut_by_a_size_limit_leaves_a_log_repair_makes_whole(self):
+        before = self.logged()
+        uncut = subprocess.run([sys.executable, os.path.join(SCRIPTS, "collect_run_summary.py"), "record",
+                                self.spec_dir, "stage", "--stage", "build"], capture_output=True, check=False)
+        self.assertEqual(uncut.returncode, 0)
+        added = len(self.read(self.log())) - len(before)
+        with open(self.log(), "w", encoding="utf-8") as handle:
+            handle.write(before)
+
+        def cap():
+            limit = len(before) + added // 2
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+        cut = subprocess.run([sys.executable, os.path.join(SCRIPTS, "collect_run_summary.py"), "record",
+                              self.spec_dir, "stage", "--stage", "build"], capture_output=True, check=False,
+                             preexec_fn=cap)
+        self.assertNotEqual(cut.returncode, 0)
+        self.assertNotEqual(self.read(self.log()), before)
+        self.assertEqual(self.script("repair")[0], 0)
+        self.assertTrue(self.read(self.log()).startswith(before))
+        self.assertEqual(self.script("record", "stage", "--stage", "build")[0], 0)
+
+    def test_repair_changes_nothing_in_a_whole_log(self):
+        before = self.logged()
+        code, out = self.script("repair")
+        self.assertEqual((code, self.read(self.log())), (0, before))
+        self.assertIn("whole; nothing to repair", out)
+        self.assertEqual(self.script("repair")[0], 0)
+
+    def test_repair_drops_nothing_when_the_bad_line_is_not_the_last(self):
+        self.logged("not json\n" + json.dumps({"kind": "stage", "stage": "build"}) + "\n")
+        before = self.read(self.log())
+        code, out = self.script("repair")
+        self.assertEqual((code, self.read(self.log())), (1, before))
+        self.assertIn("REFUSED", out)
+        self.assertIn("line 2", out)
+
+    def test_repair_adds_the_line_end_a_whole_last_event_lacks(self):
+        before = self.logged(json.dumps({"kind": "stage", "stage": "build"}))
+        self.assertFalse(self.read(self.log()).endswith("\n"))
+        code, out = self.script("repair")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.read(self.log()), before + json.dumps({"kind": "stage", "stage": "build"}) + "\n")
+        self.assertIn("had no line end", out)
+
+    def test_repair_without_a_log_says_so(self):
+        code, out = self.script("repair")
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to repair", out)
+        self.assertFalse(os.path.exists(self.log()))
+
+    def cut_findings(self, name="findings-review.md"):
+        """Begin a run that named a findings file, and leave that file cut short."""
+        self.given(name)
+        write(self.handoff, name, "blocking: src/a.py:3 the loop never ends\nnon-blocking: src/a.py:9 a na")
+
+    def test_end_takes_the_round2_file_save_findings_names_after_a_cut_one(self):
+        self.cut_findings()
+        code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                "--findings-file", self.file("findings-review.md"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("findings-review-round2.md", out)
+        code, out = self.script("save-findings", self.file("findings-review.md"), stdin=self.REPLY)
+        self.assertEqual(code, 1)
+        self.assertIn("cut short", out)
+        self.assertIn("findings-review-round2.md", out)
+        code, out = self.script("save-findings", self.file("findings-review-round2.md"), stdin=self.REPLY)
+        self.assertEqual(code, 0, out)
+        code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                "--findings-file", self.file("findings-review-round2.md"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("findings: 1 blocking, 1 non-blocking", out)
+        self.assertEqual([event["kind"] for event in self.events()], ["start", "agent"])
+        self.assertEqual(self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                     "--findings-file", self.file("findings-review-round2.md"))[0], 2)
+
+    def test_a_round2_file_is_refused_when_the_named_file_is_whole(self):
+        self.given("findings-review.md")
+        self.assertEqual(self.script("save-findings", self.file("findings-review.md"), stdin=self.REPLY)[0], 0)
+        write(self.handoff, "findings-review-round2.md", self.REPLY)
+        code, out = self.script("save-findings", self.file("findings-review-round2.md"), stdin=self.CLEAN)
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a path the orchestrator gave", out)
+        code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                "--findings-file", self.file("findings-review-round2.md"))
+        self.assertEqual(code, 2, out)
+        self.assertIn("not the file begin named", out)
+
+    def test_a_round2_file_of_another_name_is_refused_after_a_cut_one(self):
+        self.cut_findings()
+        for name in ("findings-security-round2.md", "findings-review-round3x.md"):
+            write(self.handoff, name, self.REPLY)
+            code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                    "--findings-file", self.file(name))
+            self.assertEqual(code, 2, out)
+            self.assertEqual(self.script("save-findings", self.file(name), stdin=self.CLEAN)[0], 1)
+
+    def test_a_later_round_cannot_hide_the_blocker_of_an_earlier_one(self):
+        self.cut_findings()
+        end = ("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--findings-file")
+        self.assertEqual(self.script("save-findings", self.file("findings-review-round2.md"), stdin=self.REPLY)[0], 0)
+        code, out = self.script("save-findings", self.file("findings-review-round3.md"), stdin=self.CLEAN)
+        self.assertEqual(code, 1, out)
+        self.assertFalse(os.path.exists(self.file("findings-review-round3.md")))
+        write(self.handoff, "findings-review-round3.md", self.CLEAN)  # written by hand, not saved by the command
+        code, out = self.script(*end, self.file("findings-review-round3.md"))
+        self.assertEqual(code, 2, out)
+        self.assertIn("not the file begin named", out)
+        code, out = self.script(*end, self.file("findings-review.md"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("end takes ", out)
+        self.assertIn("findings-review-round2.md, the round saved whole after it", out)
+        code, out = self.script(*end, self.file("findings-review-round2.md"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("findings: 1 blocking, 1 non-blocking", out)
+
+    def test_only_the_next_round_is_taken(self):
+        self.cut_findings()
+        for number in ("99", "3", "02"):
+            name = f"findings-review-round{number}.md"
+            code, out = self.script("save-findings", self.file(name), stdin=self.REPLY)
+            self.assertEqual(code, 1, out)
+            self.assertFalse(os.path.exists(self.file(name)))
+            write(self.handoff, name, self.REPLY)
+            code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                    "--findings-file", self.file(name))
+            self.assertEqual(code, 2, out)
+        self.assertEqual(self.events()[-1]["kind"], "start")
+
+    def test_each_cut_round_leads_to_the_next_one(self):
+        self.cut_findings()
+        write(self.handoff, "findings-review-round2.md", "blocking: src/a.py:3 cut")
+        code, out = self.script("save-findings", self.file("findings-review.md"), stdin=self.REPLY)
+        self.assertEqual(code, 1)
+        self.assertIn("findings-review-round3.md", out)
+        self.assertEqual(self.script("save-findings", self.file("findings-review-round3.md"), stdin=self.REPLY)[0], 0)
+        code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                                "--findings-file", self.file("findings-review-round3.md"))
+        self.assertEqual(code, 0, out)
