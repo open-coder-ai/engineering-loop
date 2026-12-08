@@ -71,9 +71,11 @@ HTML_ENDS = ((re.compile(r"<(?:script|pre|style|textarea)(?=[\s>]|$)", re.I),
              (re.compile(r"<!--"), re.compile(r"-->")), (re.compile(r"<\?"), re.compile(r"\?>")),
              (re.compile(r"<!\[CDATA\["), re.compile(r"\]\]>")), (re.compile(r"<![A-Za-z]"), re.compile(r">")))
 BACKTICKS = re.compile(r"`+")
+BRACKET_RUN = re.compile(r"\[(?:[^\[\]\\]|\\.)*")  # a [ and the text a link label may hold after it
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
                              r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
+HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
 COMMENT_LINE = re.compile(LINE_START + r"[ \t]{0,3}\[[^\]\r\n]*\]:[ \t]*(?:#|<>)"
                           r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=[\r\n]|\Z)",
@@ -212,11 +214,29 @@ def tokenize(text):
 
 
 DEADLINE = [None]
+READINGS = {}  # block_lines and markdown_reading of the latest text read, by remembered()
 RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a pass can make new code fences
+
+
+def remembered(text, key, read):
+    """Return read() for this text, read once: a pass reads the same text up to six times. Only the latest text's
+    readings are kept, and a reading the callers share is never changed by them."""
+    check_clock()
+    if READINGS.get("text") != text:
+        READINGS.clear()
+        READINGS["text"] = text
+    if key not in READINGS:
+        READINGS[key] = read()
+    return READINGS[key]
 
 
 def block_lines(text):
     """Return (offset, line, kind) for each line: kind is html, code, quote, blank or text, as Markdown reads it."""
+    return remembered(text, "lines", lambda: read_block_lines(text))
+
+
+def read_block_lines(text):
+    """Return block_lines(text), read afresh."""
     found, offset, html_end, fence, previous, listed = [], 0, None, None, "blank", False
     for line in clocked(text.splitlines(keepends=True)):
         bare = line.rstrip("\r\n")
@@ -258,10 +278,15 @@ def block_lines(text):
 
 def code_spans(chunk, base, spans, escaped):
     """Add the code spans of a paragraph's text to spans, and the offset of each backslash-escaped < to escaped."""
-    runs = {}
-    for run in clocked(re.finditer(r"`+", chunk)):
+    if "`" not in chunk and "\\" not in chunk:
+        return  # only a backtick opens a code span and only a backslash escapes a <
+    runs, mark = {}, CLOCK_STEPS  # a shorter chunk is part of one step of the caller's clock checks
+    for run in re.finditer(r"`+", chunk):
+        if run.start() >= mark:
+            check_clock()
+            mark = run.start() + CLOCK_STEPS
         runs.setdefault(len(run.group(0)), []).append(run.start())
-    index, length, mark = 0, len(chunk), 0
+    index, length, mark = 0, len(chunk), CLOCK_STEPS
     while index < length:
         if index >= mark:  # the position only moves forward
             check_clock()
@@ -295,8 +320,16 @@ def markdown_reading(text, by_line=False):
 
     A code span is looked for within a paragraph, ended at any line that starts another block; by_line looks within
     each line only, a second reading a start tag must also be code in before it is taken as text."""
-    literal, html_spans, escaped, chunk, start = [], [], [], [], 0
-    for offset, line, kind in clocked(block_lines(text) + [(len(text), "", "blank")]):
+    return remembered(text, ("markdown", by_line), lambda: read_markdown(text, by_line))
+
+
+def read_markdown(text, by_line):
+    """Return markdown_reading(text, by_line), read afresh."""
+    literal, html_spans, escaped, chunk, start, mark = [], [], [], [], 0, 0
+    for offset, line, kind in block_lines(text) + [(len(text), "", "blank")]:
+        if offset >= mark:  # by position, so the paragraphs code_spans reads between two checks stay short
+            check_clock()
+            mark = offset + CLOCK_STEPS
         if kind == "text":
             if chunk and (by_line or LIST_ITEM.match(line) or PARAGRAPH_BREAK.match(line)):
                 code_spans("".join(chunk), start, literal, escaped)
@@ -304,7 +337,7 @@ def markdown_reading(text, by_line=False):
             if not chunk:
                 start = offset
             chunk.append(line)
-            if re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", line):
+            if HEADING.match(line):
                 code_spans("".join(chunk), start, literal, escaped)
                 chunk = []
             continue
@@ -373,7 +406,9 @@ def is_hidden(name, attributes):
     if name in RAW_HIDDEN:
         return "hidden_block"
     unopened = name == "details"
-    for attr, value in ATTRIBUTE.findall(attributes):
+    for count, (attr, value) in enumerate(ATTRIBUTE.findall(attributes), 1):
+        if not count % CLOCK_STEPS:  # one tag can hold the whole input
+            check_clock()
         attr = attr.lower()
         text = html.unescape(value.strip("\"'")).lower()
         if attr == "hidden" or attr == "type" and text == "hidden" and name == "input":
@@ -394,7 +429,9 @@ def clean_tag(piece, found):
     if closing:
         return f"</{name}>"
     kept = []
-    for attr, value in ATTRIBUTE.findall(attributes):
+    for count, (attr, value) in enumerate(ATTRIBUTE.findall(attributes), 1):
+        if not count % CLOCK_STEPS:  # one tag can hold the whole input
+            check_clock()
         if attr.lower() in KEPT_ATTRIBUTES:
             kept.append(f" {attr}={value}" if value else f" {attr}")
         else:
@@ -502,13 +539,32 @@ def definitions(text):
             continue
         match = DEFINITION.match(text, offset) if kind in ("text", "quote") else None
         opens = (previous is None or previous[1] in ("blank", "html", "code") or defined or LIST_ITEM.match(line)
-                 or re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", previous[0]) or kind == "quote" != previous[1])
+                 or HEADING.match(previous[0]) or kind == "quote" != previous[1])
         defined = bool(match and opens)
         if defined:
             taken = max(match.end(), offset + len(line))
             found.append((offset, taken, label(match.group(1))))
         previous = (line, kind)
     return found
+
+
+def bracketed(text):
+    """Yield (start, inner text) of each [label] that BRACKET_RUN followed by a ] matches, left to right, as
+    re.finditer of the joined pattern does, in linear time where that regex is quadratic on a run of backslash-[.
+
+    The run after a [ is the same whichever [ inside it a try starts from, so a run that ends at no ] fails every [
+    inside it and the next try starts at the run's end."""
+    position, mark = text.find("["), 0
+    while position != -1:
+        if position >= mark:  # the position only moves forward
+            check_clock()
+            mark = position + CLOCK_STEPS
+        end = BRACKET_RUN.match(text, position).end()
+        if text.startswith("]", end):
+            yield position, text[position + 1:end]
+            position = text.find("[", end + 1)
+        else:
+            position = text.find("[", end)
 
 
 def drop_definitions(text, found_lines):
@@ -521,8 +577,7 @@ def drop_definitions(text, found_lines):
         last = end
     rest = "".join(pieces) + text[last:]
     literal = markdown_reading(rest)[0]
-    used = {label(each.group(1)) for each in clocked(re.finditer(r"\[((?:[^\[\]\\]|\\.)*)\]", rest))
-            if not inside(literal, each.start())}
+    used = {label(name) for start, name in bracketed(rest) if not inside(literal, start)}
     parts, last, count = [], 0, 0
     for start, end, name in clocked(found_lines):
         if name not in used:
@@ -536,7 +591,7 @@ def drop_definitions(text, found_lines):
 def drop_markdown(text, found):
     """Remove markdown comments ([//]: # (x)), unused link definitions and the alt text of images."""
     text, hits = COMMENT_LINE.subn("", text)
-    text, alts = drop_image_alt(text, {name for _, _, name in definitions(text)})
+    text, alts = drop_image_alt(text, {name for _, _, name in clocked(definitions(text))})
     text, unused = drop_definitions(text, definitions(text))
     hits += unused
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
@@ -549,6 +604,7 @@ def scrub(text):
     """Return (cleaned text, counts by kind), repeating every step until nothing more changes."""
     found = {}
     DEADLINE[0], RECEIVED[0] = time.monotonic() + MAX_SECONDS, text
+    READINGS.clear()
     for _ in range(MAX_PASSES):
         check_clock()
         before = text
