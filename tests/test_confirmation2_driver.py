@@ -117,7 +117,8 @@ class InheritedGitDir(RepoCase):
         seen = []
         real = subprocess.run
         with mock.patch.dict(os.environ, {"GIT_DIR": "x", "git_index_file": "y"}), \
-                mock.patch.object(suite_clone.subprocess, "run", side_effect=lambda *a, **k: seen.append(k) or real(
+                mock.patch.object(suite_clone.subprocess, "run", side_effect=lambda *a, **k: seen.append(
+                    {**k, "argv": a[0]}) or real(
                     *a, **k)):
             tree = suite_clone.checkout(self.repo, self.outside, self.base)
             suite_clone.cut(tree)
@@ -126,13 +127,19 @@ class InheritedGitDir(RepoCase):
         # git is hardened like the specs repo's, so GIT_CONFIG_GLOBAL (the null device) and GIT_CONFIG_NOSYSTEM are set too
         # P5c round 4: git runs on a private copy of the git folder, so the loop sets GIT_DIR, GIT_WORK_TREE,
         # GIT_OBJECT_DIRECTORY and GIT_OPTIONAL_LOCKS itself; nothing inherited ("x", "y") reaches git
+        # W2-44e: GIT_NO_LAZY_FETCH on every git; no transport at all for a command that contacts no remote
         loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_WORK_TREE",
-                     "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT")
+                     "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                     "GIT_CONFIG_COUNT", "GIT_NO_LAZY_FETCH")
         self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
                           and name not in loops_own and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))],
                          [])
         self.assertNotIn("x", [call["env"].get("GIT_DIR") for call in seen])
-        self.assertTrue(all(call["env"]["GIT_ALLOW_PROTOCOL"].startswith("https:ssh") for call in seen))
+        self.assertTrue(all(call["env"]["GIT_NO_LAZY_FETCH"] == "1" for call in seen))
+        paths = suite_clone.loop_paths
+        self.assertTrue(all(call["env"]["GIT_ALLOW_PROTOCOL"].startswith("https:ssh")
+                            if paths.git_target(call["argv"], call.get("cwd"))[1] in paths.CONTACTS
+                            else call["env"]["GIT_ALLOW_PROTOCOL"] == "" for call in seen))
 
     def test_a_normal_prepare_says_only_the_checkout_and_the_commit(self):
         code, out, err = run_script("verify_checkout.py", "prepare", "--repo", self.repo, "--into", self.outside)
