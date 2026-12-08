@@ -151,6 +151,18 @@ class Hostile(unittest.TestCase):
             head, branches, why = preflight.remote_heads(work, "main")
         self.assertEqual((head, sorted(branches), why), ("main", ["main"], ""))
 
+    def test_the_specs_repo_s_push_fetch_and_pull_still_reach_their_remote(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = os.path.realpath(folder.name)
+        work = os.path.join(root, "work")
+        run(root, "clone", "-q", "--no-local", upstream(root), work)
+        run(work, "config", "receive.denyCurrentBranch", "ignore")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            for verb in (("fetch", "-q"), ("pull", "-q", "--no-rebase", "--no-edit"), ("push", "-q")):
+                with self.subTest(verb=verb[0]):
+                    self.assertEqual(loop_paths.run_git(work, *verb)[0], 0, verb)
+
 
 class Ordinary(unittest.TestCase):
     """Ordinary reads answer the same with and without the variable, in each kind of clone."""
