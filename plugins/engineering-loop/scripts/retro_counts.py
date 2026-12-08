@@ -238,6 +238,8 @@ def main(argv=None):
         logs, failed, unread, rows = count(args.folder, args.threshold, args.seconds)
     except OutOfTime:
         stop(f"cannot check {args.folder}: over the time limit of {args.seconds:g} s; nothing counted or written")
+    if not logs:
+        stop(f"cannot check {args.folder}: no {LOG_NAME} under it, so there is nothing to count")
     print(f"retro counts: {len(logs) - len(failed)} run log(s) read under {args.folder}, "
           f"{len(unread)} unread line(s), a row needs {args.threshold} run(s) or more")
     for run, why in failed:

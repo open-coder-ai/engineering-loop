@@ -2885,6 +2885,7 @@
   "test_retro_counts.Threshold.test_three_runs_print_one_row_with_the_three_run_ids": 0.0,
   "test_retro_counts.Threshold.test_three_withdrawals_by_one_reviewer_make_one_row": 0.1,
   "test_retro_counts.Threshold.test_two_runs_print_no_row_and_say_so": 0.0,
+  "test_retro_counts.Unread.test_a_folder_with_no_run_log_cannot_be_checked_and_says_so": 0.0,
   "test_retro_counts.Unread.test_a_log_over_the_cap_or_not_a_regular_file_cannot_be_checked_and_nothing_is_written": 0.1,
   "test_retro_counts.Unread.test_a_malformed_line_is_printed_as_unread_and_the_rest_still_count": 0.0,
   "test_retro_counts.Unread.test_over_the_time_limit_nothing_is_counted_or_written": 0.0,

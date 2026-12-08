@@ -205,6 +205,16 @@ class Unread(RetroCase):
         self.assertIn(code, (0, 2), err)
         self.assertIn("unread line(s)", out + err)
 
+    def test_a_folder_with_no_run_log_cannot_be_checked_and_says_so(self):
+        os.makedirs(os.path.join(self.folder, "001-a"))
+        with open(os.path.join(self.folder, "001-a", "run-summary.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Run summary 001\n")
+        code, out, err = self.retro("--ledger", self.ledger)
+        self.assertEqual(code, 2)
+        self.assertIn("no run-log.jsonl under it", err)
+        self.assertNotIn("no row", out)
+        self.assertFalse(os.path.exists(self.ledger))
+
     def test_over_the_time_limit_nothing_is_counted_or_written(self):
         for run in ("001-a", "002-b", "003-c"):
             self.run_log(run, [FINGERPRINT] * 20)
