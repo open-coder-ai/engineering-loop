@@ -399,6 +399,13 @@ class NothingStale(unittest.TestCase):
         stale = [f"{path}: {line.strip()}" for path, line in self.lines() if re.search(r"specs/(\[nnn\]|<|\*/)", line)]
         self.assertEqual(stale, [])
 
+    def test_templates_name_the_feature_not_a_number(self):
+        stale = [f"{path}: {line.strip()}" for path, line in self.lines()
+                 if "/templates/" in path and re.search(r"\[nnn\]|loop/\[nnn\]-\[slug\]", line)]
+        self.assertEqual(stale, [])
+        for name in ("spec.md", "progress.md"):
+            self.assertIn("Branch: loop/[feature]", read(os.path.join(SKILLS, "rules", "templates", name)))
+
     def test_no_settings_file_in_the_production_repo(self):
         stale = [f"{path}: {line.strip()}" for path, line in self.lines()
                  if ".engineering-loop.md" in line and "refus" not in line.lower()]
