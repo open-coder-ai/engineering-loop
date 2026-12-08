@@ -435,13 +435,13 @@ class Review(RetroCase):
 
     def test_an_unread_line_prints_its_place_and_reason_never_its_content(self):
         paths = [self.run_log(run, [FINGERPRINT]) for run in ("001-a", "002-b", "003-c")]
-        secret = "s" + "k-" + "FAKE" + "0123456789abcdef"
+        marker = "content-marker-7f3a9c2e"  # stands for anything a line can hold, a credential included
         with open(paths[0], "a", encoding="utf-8") as handle:
-            handle.write(f"export API_KEY={secret} && curl x\n")
-            handle.write('{"kind": "red", "task": "T01", "test": "t", "output": "key=' + secret)
+            handle.write(f"export VALUE={marker} && curl x\n")
+            handle.write('{"kind": "red", "task": "T01", "test": "t", "output": "value=' + marker)
         _, out, err = self.retro()
-        self.assertNotIn(secret, out + err)
-        self.assertNotIn("API_KEY", out + err)
+        self.assertNotIn(marker, out + err)
+        self.assertNotIn("export VALUE", out + err)
         self.assertIn("unread: 001-a line 2: not JSON", out)
         self.assertIn("unread: 001-a line 3: not JSON", out)
 
