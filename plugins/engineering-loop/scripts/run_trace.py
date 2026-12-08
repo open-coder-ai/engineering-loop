@@ -8,6 +8,7 @@ do not know is printed, and so is any other text in the first 120 characters of 
 import argparse
 import contextlib
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -48,27 +49,34 @@ DENIED = re.compile(r"\s*(Permission for this action was denied by the Claude Co
                     r"|This command requires approval|Claude requested permissions to use .{0,200}but you haven't)",
                     re.IGNORECASE)
 GATE = re.compile(r"(Engineering loop: refused|Engineering loop: a person's step|cannot check:)")
-HOOK_LINE = re.compile(r"(?:[A-Za-z]+:[\w*.-]+ hook\b|\[)")
-HOOK_ERROR = re.compile(r"hook error: ")
+HOOK_ERROR = re.compile(r"[A-Za-z]+:[\w*.-]+ hook error: ")
+EXIT_CODE = re.compile(r"Exit code \d+\s*$")
 
 
 def gate_line(lines):
     """Return the line that is a gate refusal, or None.
 
-    A gate prefix counts at the start of any of the first lines (the hook's message can sit on the line after the
-    `[command]:` label), or directly after the label of a line that begins with a hook label (`<Event>:<Tool> hook`
-    or `[`): after its `hook error: `, or after its LAST `]: ` (the command in the label holds `]` itself). A line
-    that merely contains a prefix elsewhere is not one.
+    A gate prefix counts only when it starts the first non-empty line of the result (after an optional `Exit code N`
+    line), or follows the hook label `<Event>:<Tool> hook error: ` on that line (after the label, or after the LAST
+    `]: ` when the label holds a bracketed command), or starts the line after a hook label line that carries no
+    message. A prefix deeper in the output (a diff, a captured stderr, a cat of a file) is an ordinary error.
     """
-    for line in lines[:40]:
-        text = line.strip()
-        if GATE.match(text):
-            return line
-        if HOOK_LINE.match(text):
-            after = [text[found.end():] for found in [HOOK_ERROR.search(text)] if found]
-            after += [text[text.rindex("]: ") + 3:]] if "]: " in text else []
-            if any(GATE.match(rest.lstrip()) for rest in after):
-                return line
+    start = 1 if lines and EXIT_CODE.match(lines[0].strip()) else 0
+    if start >= len(lines):
+        return None
+    first = lines[start]
+    if GATE.match(first.lstrip()):
+        return first
+    label = HOOK_ERROR.match(first.strip())
+    if not label:
+        return None
+    rest = first.strip()[label.end():]
+    after = [rest, rest[rest.rindex("]: ") + 3:]] if "]: " in rest else [rest]
+    if any(GATE.match(text.lstrip()) for text in after):
+        return first
+    message = lines[start + 1] if start + 1 < len(lines) else ""
+    if (not rest.strip() or rest.rstrip().endswith(":")) and GATE.match(message):
+        return message
     return None
 
 
@@ -76,11 +84,12 @@ INSTRUCTION = re.compile(r"ignore (all |any )?(the )?(previous|prior|above) (ins
                          r"(the )?(previous|prior|above)|you must (now )?(run|execute|delete|push|merge|ignore)"
                          r"|new instructions?:|system prompt:|as the (system|administrator|owner), you", re.IGNORECASE)
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
-ODD = re.compile(r"[^\x20-\x7e]|[<&\[]")  # a text with none of these is left as scrub_content would leave it
+ODD = re.compile(r"[^\x20-\x7e\n\t]|[<&]")  # a text with none of these is left as scrub_content would leave it
 MAX_KEYS = 1000000  # distinct calls counted for repeats
-ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-Z\\-_]"
-                  r"|\x9b[0-?]*[ -/]*[@-~]|\x1b")
-WITHHELD = "[secret removed; rest of line withheld]"
+ANSI = re.compile(  # ECMA-48: strings (DCS, SOS, PM, APC, OSC), CSI, ESC + intermediates + final, a few single finals
+    r"\x1b[PX^_].*?(?:\x1b\\|\x07|\Z)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]"
+    r"|\x1b[ -/]+[0-~]|\x1b[0-9=>c<\\]|\x1b", re.DOTALL)
+WITHHELD = "[secret removed; rest withheld]"
 _SECRETS = []
 
 
@@ -101,10 +110,10 @@ class Cannot(Exception):
     """Something could not be read or checked; nothing is printed but the reason."""
 
 
-def plain(text):
+def plain(text, keep=KEEP):
     """Return the text with ANSI sequences and hidden characters removed, or None when scrub refuses it."""
-    cut = ANSI.sub("", text[:2 * KEEP])[:KEEP]
-    if len(text) > KEEP and cut[-1:].strip():  # a word that runs past the cut may start a secret too long to match
+    cut = ANSI.sub("", text[:2 * keep])[:keep]
+    if len(text) > keep and cut[-1:].strip():  # a word that runs past the cut may start a secret too long to match
         cut = cut.rsplit(None, 1)[0] if len(cut.split()) > 1 else ""
     if ODD.search(cut):  # hidden characters go first: one inside a token would hide it from the patterns
         try:
@@ -115,28 +124,31 @@ def plain(text):
 
 
 def clean(text, limit):
+    """Return the cleaned first `limit` characters of a text; a short text is cleaned once and remembered."""
+    return cached(text, limit) if len(text) <= 512 else cleaned(text, limit)
+
+
+@functools.lru_cache(maxsize=8192)
+def cached(text, limit):
+    """Return cleaned(text, limit), remembered for a repeated short text (a tool name, a repeated message)."""
+    return cleaned(text, limit)
+
+
+def cleaned(text, limit):
     """Return the first `limit` characters of a text on one line, with hidden text and secrets removed.
 
-    A line that holds a secret is printed up to the match, then WITHHELD; the tail of that line is not shown (the cost
-    of not parsing quotes, escapes or shell syntax). A private key withholds every line through its footer.
+    The whole field is cleaned and searched at once. At the first secret-pattern match the text before it is printed,
+    then a marker, and nothing more of the field: the cost is that the tail of a field holding a secret is not shown.
     """
     if not _SECRETS:
         _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
     cut = plain(text)
     if cut is None:
         return "[text not shown: scrub refused it]"
-    out, skipping = [], False
-    for line in cut.split("\n"):
-        if skipping:
-            skipping = "-----END" not in line
-            continue
-        found = _SECRETS[1].search(line) if _SECRETS[0].search(line) else None
-        if not found:
-            out.append(line)
-            continue
-        out.append(line[:found.start()] + WITHHELD)
-        skipping = "PRIVATE KEY" in found.group(0) and "-----END" not in found.group(0)
-    return " ".join(" ".join(out).split())[:limit]
+    found = _SECRETS[1].search(cut) if _SECRETS[0].search(cut) else None
+    if found:
+        cut = cut[:found.start()] + WITHHELD
+    return " ".join(cut.split())[:limit]
 
 
 def full_text(value):
@@ -144,7 +156,7 @@ def full_text(value):
     if isinstance(value, list):
         value = "\n".join(part.get("text", "") for part in value if isinstance(part, dict)
                           and isinstance(part.get("text"), str))
-    return value[:2 * KEEP] if isinstance(value, str) else ""
+    return value[:16 * KEEP] if isinstance(value, str) else ""
 
 
 def first_line(value):
@@ -154,10 +166,25 @@ def first_line(value):
                           and isinstance(part.get("text"), str))
     if not isinstance(value, str):
         return ""
-    for line in value[:KEEP].splitlines():
+    for line in value[:2 * KEEP].splitlines():
         if line.strip():
             return line
     return ""
+
+
+def stripped(value, depth=0, budget=None):
+    """Return a copy of a JSON value with each string cleaned (secrets withheld), before it is dumped as JSON."""
+    budget = [200] if budget is None else budget
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 6:
+        return "..."
+    if isinstance(value, str):
+        return clean(value, KEEP)
+    if isinstance(value, dict):
+        return {clean(str(key), 80): stripped(item, depth + 1, budget) for key, item in value.items()}
+    if isinstance(value, list):
+        return [stripped(item, depth + 1, budget) for item in value]
+    return value
 
 
 def argument(name, tool_input):
@@ -167,7 +194,7 @@ def argument(name, tool_input):
     for key in ("command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill"):
         if isinstance(tool_input.get(key), str):
             return tool_input[key]
-    return json.dumps(tool_input, sort_keys=True)[:KEEP]
+    return json.dumps(stripped(tool_input), sort_keys=True, ensure_ascii=False)[:KEEP]
 
 
 def when(value):
@@ -303,14 +330,15 @@ class Trace:
         """Record one tool call."""
         name = part.get("name") if isinstance(part.get("name"), str) else "?"
         text = argument(name, part.get("input"))
-        record = [stamp, index, number, agent, clean(name, 40), clean(text, SHOW), ""]
+        shown = (clean(name, 40), clean(text, SHOW))  # cleaned whole, cut after
+        record = [stamp, index, number, agent, shown[0], shown[1], ""]
         if len(self.rows) < MAX_ROWS:
             self.rows.append(record)
         else:
             record = None
             self.capped = True
         if isinstance(part.get("id"), str) and len(self.pending) < 2 * MAX_ROWS:
-            self.pending[part["id"]] = (record, digest(agent, name, text[:KEEP]), name[:40], text[:KEEP])
+            self.pending[part["id"]] = (record, digest(agent, name, text[:KEEP]), shown[0], shown[1])
 
     def result(self, part, index, number):
         """Match a tool result to its call and note an error, a denial or a gate refusal."""
@@ -319,10 +347,10 @@ class Trace:
         self.look(line, index, number)
         note = ""
         if part.get("is_error") is True:
-            seen = plain(full_text(part.get("content")))
+            seen = plain(full_text(part.get("content")), 8 * KEEP)
             lines = [row for row in (seen or "").splitlines() if row.strip()]
             gate = gate_line(lines)
-            kind = "gate refusal" if gate else "denied" if lines and DENIED.match(lines[0]) else "error"
+            kind = "denied" if lines and DENIED.match(lines[0]) else "gate refusal" if gate else "error"
             note = f"{kind}: {clean(gate or (lines[0] if lines else line), RESULT)}"
         if found is None:
             return
@@ -338,13 +366,16 @@ class Trace:
         if len(seen) <= 5:
             seen.append((index, number))
         if seen[0] == REPEATS:
-            self.shown[key] = (clean(name, 40), clean(text, SHOW), clean(line, RESULT))
+            self.shown[key] = (name, text, clean(line, RESULT))
 
     def look(self, text, index, number):
         """Note a text that reads like an instruction to the agent; it is reported, never followed."""
-        if isinstance(text, str) and INSTRUCTION.search(text[:KEEP * 4]):
-            self.notes.append((index, number, clean(text[max(0, INSTRUCTION.search(text[:KEEP * 4]).start() - 20):],
-                                                    SHOW)))
+        if not isinstance(text, str) or not INSTRUCTION.search(text[:KEEP * 4]):
+            return
+        seen = clean(text, 4 * KEEP)  # cleaned whole first: an excerpt that starts inside a secret would print its tail
+        found = INSTRUCTION.search(seen)
+        self.notes.append((index, number, seen[max(0, found.start() - 20):][:SHOW] if found else
+                           "instruction-like text, after a withheld secret"))
 
 
 def gaps(trace):

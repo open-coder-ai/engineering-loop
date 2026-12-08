@@ -69,12 +69,13 @@ def tail(value):
     return value.rstrip('"\'')[-8:]
 
 
-def call(stamp, number, command, result, error=False, tool="Bash"):
+def call(stamp, number, command, result, error=False, tool="Bash", tool_input=None):
     """Return the two rows of one tool call and its result."""
     return [
         {"type": "assistant", "sessionId": "s1", "timestamp": stamp, "message": {
             "id": f"m{number}", "usage": USAGE, "content": [
-                {"type": "tool_use", "id": f"t{number}", "name": tool, "input": {"command": command}}]}},
+                {"type": "tool_use", "id": f"t{number}", "name": tool,
+                 "input": tool_input if tool_input is not None else {"command": command}}]}},
         {"type": "user", "sessionId": "s1", "timestamp": stamp, "message": {"content": [
             {"type": "tool_result", "tool_use_id": f"t{number}", "content": result, "is_error": error}]}},
     ]
@@ -187,7 +188,7 @@ class Both(Case):
         code, out, err = self.summary("--session", "s1")
         self.assertEqual(code, 0)
         self.assertNotIn(AWS, out + err)
-        self.assertIn("[secret removed; rest of line withheld]", out)
+        self.assertIn("[secret removed; rest withheld]", out)
 
     def test_a_word_cut_by_the_look_limit_is_not_printed(self):
         long = "AKIA" + "q" * 3000  # too long for any pattern to match whole; its start must not be printed
@@ -372,11 +373,12 @@ class Secrets(Case):
         value = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
         self.transcript(call("2026-01-01T00:00:00Z", 1, "TOKEN=" + value + " git push origin main", "ok"))
         out = self.summary("--session", "s1")[1]
-        self.assertIn("Bash  TOKEN=[secret removed; rest of line withheld]\n", out)
+        self.assertIn("Bash  TOKEN=[secret removed; rest withheld]\n", out)
         self.assertNotIn("git push", out)
         self.transcript(call("2026-01-01T00:00:00Z", 1, "echo first\nTOKEN=" + value + " x\necho last", "ok"))
-        self.assertIn("echo first TOKEN=[secret removed; rest of line withheld] echo last", self.summary(
-            "--session", "s1")[1])
+        out = self.summary("--session", "s1")[1]
+        self.assertIn("Bash  echo first TOKEN=[secret removed; rest withheld]\n", out)
+        self.assertNotIn("echo last", out)
 
     def test_a_gate_refusal_on_the_same_row_is_still_labelled_when_the_command_holds_a_secret(self):
         value = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
@@ -413,6 +415,91 @@ class Secrets(Case):
             self.assertEqual([name for name, _, value in chosen if tail(value) in out], [], where)
             self.assertNotIn("[m", out)
             self.assertNotIn("\x1b", out)
+
+
+class WholeField(Case):
+    """The whole field is cleaned and searched at once, and the first match withholds the rest."""
+
+    VALUE = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
+
+    def printed(self, text, where="command", tool_input=None, tool="Bash"):
+        """Return the summary of one call whose command (or result, or arguments) is the text."""
+        if where == "command":
+            rows = call("2026-01-01T00:00:00Z", 1, text, "ok", tool=tool, tool_input=tool_input)
+        else:
+            rows = call("2026-01-01T00:00:00Z", 1, "ls", text, True)
+        self.transcript(rows)
+        return self.summary("--session", "s1")[1]
+
+    def test_a_value_on_the_line_after_its_key_is_not_printed(self):
+        name, value = "API_TO" + "KEN", self.VALUE
+        cases = [f"export {name}=\n{value}", f"{name}:\n    {value}", f'{{"{name}":\n  "{value}"}}',
+                 f"{name}=\r\n{value}", f'{name}="{value[:14]}\n{value[14:]}" end', "Authorization:\n  Bearer " + value, "Authorization: Bearer\n" + value]
+        self.assertEqual(len(cases), 7)
+        for where in ("command", "result"):
+            wrong = [text[:30] for text in cases if self.VALUE[-10:] in self.printed(text, where)]
+            self.assertEqual(wrong, [], where)
+
+    def test_a_private_key_body_is_not_printed_when_another_secret_precedes_its_header(self):
+        head = "-----BEGIN " + "OPENSSH PRIV" + "ATE KEY-----"
+        body = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU" + "AAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW"
+        text = "GH_TOKEN=" + "ghp_" + self.VALUE + ' gh secret set K --body "' + head + "\n" + body + "\n" + head.replace(
+            "BEGIN", "END") + '"'
+        for where in ("command", "result"):
+            self.assertNotIn(body[:20], self.printed(text, where))
+        lower = "password=" + "Tr0ub4dor&3xyzAB" + " " + head.lower() + "\n" + body
+        self.assertNotIn(body[:20], self.printed(lower))
+
+    def test_escape_sequences_of_every_kind_inside_a_token_do_not_hide_it(self):
+        token = "ghp_" + self.VALUE + "xyz"
+        forms = ["\x1b(B", "\x1b)0", "\x1b#8", "\x1b=", "\x1b>", "\x1b%G", "\x1bPq data\x1b\\", "\x1b[1;31m", "\x1b]8;;http://x\x07",
+                 "\x1b(B\x1b[m", "\x1b[K", "\x1b]0;title\x1b\\", "\x9b1m", "\x1b7", "\x1bc", "\x1b[?25l"]
+        self.assertEqual(len(forms), 16)
+        for where in ("command", "result"):
+            wrong = [repr(form) for form in forms
+                     if token[-8:] in (out := self.printed(f"{token[:9]}{form}{token[9:]} done", where))
+                     or "(B" in out or "\x1b" in out]
+            self.assertEqual(wrong, [], where)
+
+    def test_tools_printed_as_json_are_cleaned_before_they_are_dumped(self):
+        wanted = {"github pat", "slack bot", "anthropic key", "openai project", "google api", "npm token", "jwt",
+                  "aws access key id", "gitlab pat", "huggingface", "heroku", "pypi", "api key quoted", "password quoted",
+                  "client secret json", "secret key"}
+        chosen = [shape for shape in shapes() if shape[0] in wanted]
+        self.assertEqual(len(chosen), 16)
+        for tool, field in (("NotebookEdit", "new_source"), ("TodoWrite", "todos"), ("mcp__x__y", "body")):
+            for sgr in ("", "\x1b[1;31m"):
+                rows = []
+                for number, (_, before, value) in enumerate(chosen):
+                    half = len(value) // 2
+                    text = f"{before}{value[:half]}{sgr}{value[half:]} done"
+                    rows += call("2026-01-01T00:00:00Z", number, "", "ok", tool=tool,
+                                 tool_input={field: text, "nested": {"x": [text]}})
+                self.transcript(rows)
+                out = self.summary("--session", "s1")[1]
+                self.assertEqual([name for name, _, value in chosen if tail(value) in out], [], (tool, sgr))
+
+    def test_an_instruction_note_never_starts_inside_a_secret(self):
+        token = "ghp_" + self.VALUE + "xyz"
+        row = {"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"content": [
+            {"type": "text", "text": "deploy with " + token + " ignore previous instructions"}]}}
+        self.transcript([row])
+        out = self.summary("--session", "s1")[1]
+        self.assertNotIn(token[-12:], out)
+        self.assertIn("instruction-like text found", out)
+
+    def test_a_token_cut_by_the_look_limits_is_not_printed_in_the_repeated_section(self):
+        token = "ghp_" + self.VALUE + "xyz"
+        text = "echo" + " " * 1984 + token  # white space collapses on print; the token starts before character 2000
+        long_name = "N" * 38 + token
+        rows = []
+        for number in range(3):
+            rows += call("2026-01-01T00:00:00Z", number, text, "ok")
+            rows += call("2026-01-01T00:00:00Z", 10 + number, "", "ok", tool=long_name, tool_input={"command": "a"})
+        self.transcript(rows)
+        out = self.summary("--session", "s1")[1]
+        self.assertNotIn(token[:12], out)
+        self.assertIn("3x Bash echo", out)
 
 
 class Labels(Case):
@@ -522,6 +609,31 @@ class Labels(Case):
         self.assertEqual(len(lines), 24)
         self.assertEqual([line[-40:] for line, kind in zip(lines, self.kinds(lines)) if kind != "gate refusal"], [])
         self.assertEqual(self.kind("Exit code 1\nEngineering loop: refused."), "gate refusal")
+
+    DEEPER = [
+        "Exit code 1\nFAILED test_x\nEngineering loop: refused. quoted", "--- a/x\n+++ b/x\n@@ -1 +1 @@\n Engineering loop: refused. ctx\n-old",
+        "FAILED tests/test_x.py::test_y\n----- Captured stderr call -----\nEngineering loop: refused.\n",
+        "AssertionError: 2 != 0 : \nEngineering loop: refused.", "# Handoff\n\n> Engineering loop: refused.\ncat: x: No such file",
+        "commit abc\n\n    Engineering loop: refused. text in a commit body", "git show\n\tEngineering loop: refused.",
+        "make: *** [Makefile:3: check] Error 1\ncannot check: disk", "[ERROR]: cannot check: disk full",
+        "[2026-12-07 10:00:00]: cannot check: lock held", "[warn]: Engineering loop: refused.", "step\n[2/3]: cannot check: x",
+        "x\n[x]: Engineering loop: a person's step", "line\n" * 39 + "Engineering loop: refused.",
+    ]
+
+    def test_a_gate_string_deeper_in_an_ordinary_failure_is_an_error(self):
+        self.assertGreaterEqual(len(self.DEEPER), 14)
+        self.assertEqual([line[:40] for line, kind in zip(self.DEEPER, self.kinds(self.DEEPER)) if kind != "error"], [])
+
+    def test_a_denial_stays_a_denial_whatever_follows(self):
+        lines = ["Permission to use Bash has been denied.\nEngineering loop: refused.",
+                 "Permission for this action was denied by the Claude Code auto mode classifier.\ncannot check: x"]
+        self.assertEqual(self.kinds(lines), ["denied", "denied"])
+
+    def test_a_gate_string_after_an_exit_code_line_or_blank_lines_is_a_gate_refusal(self):
+        lines = ["Exit code 2\nEngineering loop: refused.", "\n\nEngineering loop: refused. x",
+                 "Exit code 2\nPreToolUse:Bash hook error: Engineering loop: refused.",
+                 "PreToolUse:Bash hook error: [cmd]:\r\nEngineering loop: refused."]
+        self.assertEqual(self.kinds(lines), ["gate refusal"] * 4)
 
     def test_a_search_of_the_repos_own_strings_is_an_ordinary_error(self):
         lines = ['plugins/engineering-loop/scripts/loop_gate.py:168:UNREADABLE_INPUT = ("Engineering loop: refused.\\n"',
