@@ -141,17 +141,17 @@ class Migration(RepoCase):
 class Unstarted(Migration):
     """A project with a backlog, approved or not, that never started."""
 
-    def test_a_dry_run_prints_the_plan_with_proposed_names_and_changes_nothing(self):
+    def test_a_dry_run_names_the_items_not_chosen_and_changes_nothing(self):
         self.layout1()
         before = self.tree()
         code, out, err = self.migrate()
         self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("W001 (Skeleton) -> demo/a-package-and-one-passing-test/feature.md  [proposed]", out)
+        self.assertIn("- W001 (Skeleton): not chosen: give it with --name W001=feature-name", out)
         self.assertIn("dry run: nothing changed", out)
         self.assertIn("git fetch was run on the specs repo", out)
         self.assertEqual(self.tree(), before)
 
-    def test_apply_needs_every_name_chosen_or_the_proposals_accepted(self):
+    def test_apply_needs_every_name_chosen(self):
         self.layout1()
         self.refused("not chosen", "--name", "W001=project-skeleton")
 
@@ -175,11 +175,16 @@ class Unstarted(Migration):
         self.assertIn(f"{NAME}/demo/lock-key/feature.md", self.remote_files())
         self.assertIn(f"{NAME}/.layout", self.remote_files())
 
-    def test_accepted_proposals_name_the_items_from_their_goals(self):
+    def test_json_prints_the_plan_for_the_named_items_and_changes_nothing(self):
         self.layout1()
-        self.assertEqual(self.migrate("--apply", "--accept-proposed-names")[0], 0)
-        self.assertTrue(os.path.isfile(self.where("demo", "a-package-and-one-passing-test", "feature.md")))
-        self.assertTrue(os.path.isfile(self.where("demo", "a-private-key-is-stored-locked", "feature.md")))
+        before = self.tree()
+        code, out, err = self.migrate("--json", *TWO)
+        self.assertEqual((code, err), (0, ""), out)
+        plan = json.loads(out)
+        self.assertEqual((plan["split"], plan["kind"]), ("demo", "unstarted"))
+        self.assertEqual([(row["id"], row["name"], row["problem"]) for row in plan["items"]],
+                         [("W001", "project-skeleton", None), ("W002", "lock-key", None)])
+        self.assertEqual(self.tree(), before)
 
     def test_the_migrated_split_passes_the_layout_2_check(self):
         self.layout1()
