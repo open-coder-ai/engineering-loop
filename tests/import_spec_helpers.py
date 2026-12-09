@@ -38,6 +38,9 @@ class Case(unittest.TestCase):
         self.tmp = os.path.realpath(folder.name)
         subprocess.run(["git", "init", "-q", self.tmp], check=True)
         self.count = 0
+        work = tempfile.TemporaryDirectory()  # where the publisher is started from: not in the specs repo
+        self.addCleanup(work.cleanup)
+        self.cwd = os.path.realpath(work.name)
         known = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": self.tmp})  # the specs repo the loop knows
         known.start()
         self.addCleanup(known.stop)
@@ -65,7 +68,7 @@ class Case(unittest.TestCase):
 
     def publish(self, stage, out, *extra):
         """Run the publisher; return (exit code, stdout, stderr)."""
-        return run_script("import_spec_publish.py", "publish", stage, "--out", out, *extra, cwd=self.tmp)
+        return run_script("import_spec_publish.py", "publish", stage, "--out", out, *extra, cwd=self.cwd)
 
     def other_repo(self):
         """Return a second git work tree the loop does not know as a specs repo."""

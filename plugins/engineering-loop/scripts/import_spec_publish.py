@@ -20,10 +20,12 @@ SPLIT_DOCS = ("split.md", *check_backlog.SPLIT_FILES)
 CREATE_FLAGS = os.O_BINARY if sys.platform == "win32" else os.O_NOFOLLOW  # a file is never created through a link
 DIR_FD = os.open in os.supports_dir_fd  # decided at import: a test may swap os.open later
 DIR_FLAGS = os.O_RDONLY | (0 if sys.platform == "win32" else os.O_DIRECTORY | os.O_NOFOLLOW)
-CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200d\u2060]")
+CONTROL = re.compile(  # controls, bidi and zero-width marks, soft hyphen, variation and tag characters, byte order mark
+    "[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u061c\u00ad"
+    "\u180e\ufe00-\ufe0f\ufeff\u3164\U000e0000-\U000e007f]")
 TOKEN = re.compile(r"__[A-Z][A-Z_]*__")
 FEATURE_COMMENT = re.compile(
-    r"<!-- Imported item: (?:(?!<!--|-->).)*\. Confirm the name: the loop runs by it\. -->")
+    r"<!-- Imported item: [^<>\n]{1,200}\. Confirm the name: the loop runs by it\. -->")
 TEMPLATES_OF = {"brief.md": ("brief.md", "reference.md"), "backlog.md": ("backlog.md", "item.md"),
                 "rules.md": ("rules.md",), "decisions.md": ("decisions.md",), "preflight.md": ("preflight.md",),
                 "human-checks.md": ("human-checks.md",)}
@@ -188,6 +190,7 @@ def check_destination(out):
     top, real = repo_top(out), os.path.realpath(out)
     if real == top or os.path.normcase(os.path.commonpath([top, real])) != os.path.normcase(top):
         stop(f"{out} is not inside the specs repo ({top}): give a folder of it")
+    check_not_product(top)
     if loop_paths.specs_top(out) is None:
         stop(f"{out} is not in a specs repo the loop knows (set one with loop_paths.py set): refused")
     for part in os.path.relpath(real, top).split(os.sep):
@@ -217,12 +220,24 @@ def check_comments(name, text):
         inside = "-->" not in row.split("<!--", 1)[-1] if opens else inside and "-->" not in row
 
 
+def check_not_product(top):
+    """Stop when the specs repo is the repo this was started from or one the loop records as a production repo."""
+    try:
+        roots = {os.path.realpath(entry["root"]) for entry in loop_paths.load()["projects"].values()
+                 if entry.get("root")}
+        here = loop_paths.production_root(os.getcwd())
+    except (loop_paths.NotSet, OSError, ValueError, KeyError):
+        stop("the loop's saved links cannot be read; refused: nothing is written until they are")
+    if top in roots or top == here:
+        stop(f"{top} is a production repo, not a specs repo: spec files are never written into it")
+
+
 def check_text(files):
     """Stop on a staged file holding a control character, a comment the templates do not hold, a template token or a
     table row whose cells do not match its header."""
     for name, data in files.items():
         text = data.decode("utf-8")
-        if CONTROL.search(text) or "\ufeff" in text[1:]:
+        if CONTROL.search(text):
             stop(f"{name} holds a control character; the importer wrote one line of plain text")
         if TOKEN.search(text):
             stop(f"{name} holds a template token ({TOKEN.search(text).group()}): fill it in")
@@ -415,6 +430,13 @@ def publish(stage, out):
     files = staged(stage)
     split = split_of(out)
     if split:
+        try:
+            marked = loop_paths.layout_of(os.path.dirname(os.path.abspath(out)))
+        except loop_paths.NotSet as error:
+            stop(str(error))
+        if marked != 2:
+            stop(f"{os.path.dirname(out)} has no layout 2 marker ({loop_paths.LAYOUT}): a split goes in a project "
+                 "folder")
         check_split(out, split, files)
     elif set(files) != set(check_backlog.FILES):
         odd = sorted(set(files) ^ set(check_backlog.FILES))

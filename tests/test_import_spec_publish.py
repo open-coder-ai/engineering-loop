@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import SYMLINKS, write
+from helpers import SYMLINKS, run_script, write
 from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, read
 
 import import_spec_publish  # noqa: E402
@@ -125,6 +125,26 @@ class Place(Case):
         self.assertEqual((code, "is not in a specs repo the loop knows" in error), (2, True), error)
         self.assertFalse(os.path.exists(out))
 
+    def test_the_repo_the_publisher_was_started_from_is_never_the_specs_repo(self):
+        product = self.other_repo()
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": product}):
+            code, _, error = run_script("import_spec_publish.py", "publish", self.stage(), "--out",
+                                        os.path.join(product, "proj"), cwd=product)
+        self.assertEqual((code, "production repo" in error), (2, True), error)
+        self.assertFalse(os.path.exists(os.path.join(product, "proj")))
+
+    def test_a_repo_the_loop_records_as_a_production_repo_is_never_the_specs_repo(self):
+        import tempfile
+        product = self.other_repo()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        write(home.name, "repos.json", json.dumps({"projects": {"k": {"specs": self.tmp, "name": "n", "root": product}}}))
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": product, "ENGINEERING_LOOP_HOME": home.name}):
+            code, _, error = run_script("import_spec_publish.py", "publish", self.stage(), "--out",
+                                        os.path.join(product, "proj"), cwd=self.cwd)
+        self.assertEqual((code, "production repo" in error), (2, True), error)
+        self.assertFalse(os.path.exists(os.path.join(product, "proj")))
+
     def test_a_destination_under_the_agents_own_config_folders_is_refused(self):
         for folder in (".claude", ".agents"):
             with self.subTest(folder):
@@ -212,14 +232,17 @@ class Cleaning(Case):
         stage = self.edit(self.stage(), "brief.md", "- Different hours", "- <!-- Different hours")
         self.refused(stage, "comment")
 
-    def test_bidi_zero_width_and_a_mid_text_byte_order_mark_are_refused_but_a_leading_one_is_not(self):
-        for char in ("\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"):
+    def test_invisible_and_direction_characters_and_any_byte_order_mark_are_refused(self):
+        chars = ("\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff",
+                 "\u200e", "\u200f", "\u061c", "\u00ad", "\u180e", "\u2061", "\u2064", "\ufe00", "\ufe0f",
+                 "\u3164", "\U000e0001", "\U000e0041", "\U000e007f")
+        for char in chars:
             with self.subTest(char=repr(char)):
                 stage = self.edit(self.stage(), "brief.md", "People get", f"People{char}get")
                 self.refused(stage, "control character")
         stage = self.stage()
         write(stage, "brief.md", "\ufeff" + read(stage, "brief.md"))
-        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "bom"))[0], 0)
+        self.refused(stage, "control character")
 
     def test_the_comments_allowed_are_the_exact_whole_line_comments_of_the_files_own_templates(self):
         forged = {
@@ -457,6 +480,24 @@ class Layout2(Case):
         code, _, error, out = self.into("openspec-split", stage)
         self.assertEqual((code, "comment" in error), (2, True), error)
         self.assertFalse(os.path.exists(out))
+
+    def test_the_item_comment_of_a_feature_file_holds_a_short_plain_title_only(self):
+        for title in ("x" * 201, "Settings <b>bold</b>", "Settings\u200bx"):
+            with self.subTest(title=title[:20]):
+                stage = self.split_stage()
+                self.edit(stage, "settings/feature.md", "Imported item: Settings.", f"Imported item: {title}.")
+                code, _, error, out = self.into("openspec-split", stage)
+                self.assertEqual(code, 2, error)
+                self.assertFalse(os.path.exists(out))
+
+    def test_a_split_whose_project_folder_has_no_layout_marker_is_refused(self):
+        os.remove(os.path.join(self.project, ".layout"))
+        write(self.project, "sp/split.md", "kind: project\n")
+        stage = self.split_stage("sp")
+        os.remove(os.path.join(stage, "split.md"))
+        code, _, error, out = self.into("sp", stage)
+        self.assertEqual((code, "layout 2" in error), (2, True), error)
+        self.assertEqual(os.listdir(out), ["split.md"])
 
     def test_a_split_name_the_layout_keeps_is_refused(self):
         code, text, error, out = self.into("checks")
