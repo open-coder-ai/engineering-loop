@@ -1,5 +1,0 @@
-test_feature_overlap
-test_figure
-test_loop_features
-test_project_step_overlap
-test_skill_commands

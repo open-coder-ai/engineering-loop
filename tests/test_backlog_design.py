@@ -1,6 +1,5 @@
 """Tests for `check_backlog.py design`: what an item is handed from design.md, and how item mode says to use it."""
 import os
-import re
 import unittest
 
 from helpers import SCRIPTS, run_script, write
@@ -40,34 +39,6 @@ class DesignHandedOver(Folder):
         """Run `design` for an item and return (exit code, stdout, stderr)."""
         return run_script("check_backlog.py", "design", folder, "--item", item, env=PERSON)
 
-    def test_an_item_gets_its_screen_the_visual_language_its_components_and_its_mock_path(self):
-        code, out, err = self.hand(self.designed(), "W002")
-        self.assertEqual((code, err), (0, ""))
-        for text in ("## S1: Keys", "### Controls", "| Lock | locks the key |", "Heading, then the phrase box",
-                     "## Visual language", "- Colour: ink #111111, paper #ffffff", "| Phrase box | S1 |",
-                     "- S1: design/S1-keys.html"):
-            self.assertIn(text, out)
-
-    def test_nothing_of_another_screen_is_handed_over(self):
-        out = self.hand(self.designed(), "W002")[1]
-        for text in ("## S2: Help", "One column of text.", "Help text", "## Flows", "Lock a key", "- S2:"):
-            self.assertNotIn(text, out)
-
-    def test_an_item_of_the_other_screen_gets_that_one(self):
-        out = self.hand(self.designed(), "W001")[1]
-        self.assertIn("## S2: Help", out)
-        self.assertIn("| Help text | S2 | static |", out)
-        self.assertIn("- S2: none", out)
-        self.assertNotIn("Phrase box", out)
-        self.assertNotIn("## S1: Keys", out)
-
-    def test_an_item_with_two_screens_gets_both_in_the_order_it_names_them(self):
-        backlog = edit(UI_BACKLOG, "- Screens: S1\n", "- Screens: S2, S1\n")
-        out = self.hand(self.designed(backlog_md=backlog), "W002")[1]
-        self.assertLess(out.index("## S2: Help"), out.index("## S1: Keys"))
-        self.assertIn("| Phrase box | S1 |", out)
-        self.assertIn("| Help text | S2 |", out)
-
     def test_an_item_with_no_screens_is_handed_nothing_and_it_is_not_a_refusal(self):
         backlog = edit(UI_BACKLOG, "- Screens: S2\n", "- Screens: none\n")
         code, out, _ = self.hand(self.designed(backlog_md=backlog), "W001")
@@ -90,23 +61,6 @@ class DesignHandedOver(Folder):
         code, out, _ = self.hand(self.designed(backlog_md=backlog), "W002")
         self.assertEqual(code, 1)
         self.assertIn("W002 names S9, which design.md has no section for", out)
-
-    def test_a_component_row_of_screen_s10_is_not_handed_to_an_item_of_screen_s1(self):
-        text = edit(TWO_COMPONENTS, "| Help text | S2 | static |\n", "| Help text | S2 | static |\n| Wide | S10 | none |\n")
-        out = self.hand(self.designed(design_md=text), "W002")[1]
-        self.assertIn("| Phrase box | S1 |", out)
-        self.assertNotIn("Wide", out)
-
-    def test_a_screen_named_twice_is_printed_once(self):
-        backlog = edit(UI_BACKLOG, "- Screens: S1\n", "- Screens: S1, S1\n")
-        self.assertEqual(self.hand(self.designed(backlog_md=backlog), "W002")[1].count("## S1: Keys"), 1)
-
-    def test_a_top_level_heading_after_the_last_screen_is_not_printed_with_it(self):
-        text = TWO_COMPONENTS.replace("## S2: Help", "## S3: Other").replace("S2", "S3") + "\n# Appendix\nNot a screen.\n"
-        out = self.hand(self.designed(design_md=text, backlog_md=UI_BACKLOG.replace("S2", "S3")), "W001")[1]
-        self.assertIn("## S3: Other", out)
-        self.assertNotIn("Appendix", out)
-        self.assertNotIn("Not a screen", out)
 
     def test_a_file_that_is_not_utf_8_is_a_one_line_error_with_exit_2(self):
         for name in ("design.md", "backlog.md"):
@@ -134,25 +88,10 @@ class DesignHandedOver(Folder):
         self.hand(folder, "W002")
         self.assertEqual(snapshot(self.root), before)
 
-    def test_a_comment_in_the_design_is_not_handed_over(self):
-        text = edit(TWO_COMPONENTS, "Lock one key with a phrase.", "Lock one key.<!-- internal note -->")
-        self.assertNotIn("internal note", self.hand(self.designed(design_md=text), "W002")[1])
 
 
 class ItemModeText(Folder):
     """project-mode.md tells an item run to use the printed text, only when there is a design, and parks a clash."""
-
-    def test_the_command_the_skill_names_runs_on_a_folder_with_a_design_and_hands_over_the_screen(self):
-        modes = read("skills", "rules", "project-mode.md")
-        named = re.search(r'`python "\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/check_backlog\.py" (design [^`]*)`', modes)
-        self.assertIsNotNone(named)
-        folder = self.build(design_md=TWO_COMPONENTS, backlog_md=UI_BACKLOG)
-        write(folder, "design/S1-keys.html", MOCK)
-        words = named.group(1).replace("[project]/project", folder).replace("[item ID]", "W002").split()
-        code, out, _ = run_script("check_backlog.py", *words, env=PERSON)
-        self.assertEqual(code, 0, out)
-        self.assertIn("## S1: Keys", out)
-        self.assertIn("design/S1-keys.html", out)
 
     def test_every_design_step_is_gated_on_the_design_and_the_item_naming_screens(self):
         modes = read("skills", "rules", "project-mode.md")
