@@ -15,6 +15,7 @@ test_gate_records_env
 test_git_routing
 test_loop_features_p3c
 test_person_step
+test_project_base_moved
 test_project_desktop_run
 test_project_item
 test_project_item_driver_layout2

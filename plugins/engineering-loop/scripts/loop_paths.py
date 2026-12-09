@@ -913,6 +913,10 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     made = set(SNAPSHOTS)
     try:
         argv, full = hardened(argv, cwd, env, extra, snapshot)
+        if argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):  # real history, never a swapped one
+            at = len(HARDENED) + 1 if argv[1:3] == HARDENED else 1  # the marker of a hardened argv stays first
+            argv = argv if NO_REPLACE[0] in argv[:at + 3] else [*argv[:at], *NO_REPLACE, *argv[at:]]
+            full = {**full, **NO_GRAFTS}
         if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
             repo, args = programs
             place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
@@ -1861,6 +1865,12 @@ def config_signature(top):
             except OSError:
                 found.append((base, name, None))
     return found
+
+
+NO_REPLACE = ("--no-replace-objects",)  # git then reads the real objects: a replace ref swaps none
+# git 2.43 still reads info/grafts, which also swaps a commit's parents; a file that cannot exist (not the null device
+# itself: git then prints a deprecation hint on every call)
+NO_GRAFTS = {"GIT_GRAFT_FILE": os.path.join(os.devnull, "grafts")}
 
 
 def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
