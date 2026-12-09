@@ -5,7 +5,8 @@ import re
 import subprocess
 
 import loop_git
-from loop_md import filters_off, git_failed, no_programs, stop
+import loop_paths
+from loop_md import git_failed, no_programs, stop
 
 from guard_checks.base import ChangedFile, data
 from guard_checks.blobs import Blobs
@@ -17,12 +18,28 @@ RAW = re.compile(r"^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$")
 
 
 def run_git(repo, *args, check=True):
-    """Return a hardened git command's finished process (stdout as bytes) with no caller GIT_* variable, or stop."""
+    """Return a hardened git command's finished process (stdout as bytes) with no caller GIT_* variable, or stop.
+
+    Hardened as loop_paths.harden says (in a specs repo, hooks, programs and config kept out and the config checked;
+    git pinned to the repo itself), and run without any program the repository's config names (loop_md.filters_off).
+    """
     env, args = loop_git.stripped_env(args), no_programs(args)
     try:
-        switches = filters_off(repo, env, args, HARDENED)
-        done = subprocess.run([*HARDENED, *switches, "-C", repo, *args], stdin=subprocess.DEVNULL,
-                              capture_output=True, check=False, env=env)
+        made = set(loop_paths.SNAPSHOTS)
+        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env, snapshot="lenient",
+                                       programs=(repo, args))
+        end = loop_paths.ender(made)
+        try:
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL,
+                                  capture_output=True, check=False, env=env, timeout=loop_paths.GIT_LIMIT)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
+    except loop_paths.NotSet as error:
+        stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in time (a pipe where git reads a file of the repository?)")
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:
@@ -122,35 +139,3 @@ def _strict(raw):
     except UnicodeDecodeError:
         return False
     return True
-
-
-def head_files(repo, head, names, limit, total):
-    """Return ((path, text) read, (path, why) not read) for the files at head named in names; no object is fetched."""
-    done = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head), check=False)
-    if done.returncode != 0:
-        raise OSError(f"git ls-tree: {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
-    env = loop_git.stripped_env(("cat-file",))  # a blob a partial clone lacks stays absent
-    found, skipped, held, blobs = [], [], 0, None
-    try:
-        for row in done.stdout.split(b"\0"):
-            info, _, path = row.partition(b"\t")
-            words = info.split()
-            name = path.decode("utf-8", "surrogateescape")
-            if len(words) != 3 or words[1] != b"blob" or os.path.basename(name) not in names:
-                continue
-            blobs = blobs or Blobs(HARDENED, repo, env)
-            raw, why = blobs.get(words[2].decode("ascii", "replace"), limit)
-            if why == "unreadable":
-                blobs.close()
-                blobs = None  # a missing object can end the batch process: start a new one for the next file
-            if raw is not None and held + len(raw) > total:
-                raw, why = None, "past-the-total"
-            if raw is None:
-                skipped.append((name, why))
-                continue
-            held += len(raw)
-            found.append((name, raw.decode("utf-8", errors="replace")))
-    finally:
-        if blobs:
-            blobs.close()
-    return found, skipped

@@ -102,9 +102,9 @@ def git_places(folder):
     """Return (git dir, common git dir, the top git reports, the top the .git folder sits in); Nones outside a repo."""
     def ask(*args):
         try:
-            done = subprocess.run(["git", "-C", folder, "rev-parse", *args], capture_output=True, text=True,
-                                  encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
-        except (OSError, subprocess.SubprocessError):
+            done = loop_paths.run_in(folder, ["rev-parse", *args], capture_output=True, text=True,
+                                     encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
             return None
         return done.stdout.splitlines() if done.returncode == 0 else None
 
@@ -216,12 +216,14 @@ def item_branch(folder):
     """Say whether a repo is where an item session works: a loop or project branch, or a detached HEAD."""
     def compute():
         try:
-            done = loop_paths.asked_git(folder, "symbolic-ref", "--quiet", "--short", "HEAD")
+            done = loop_paths.asked_git(folder, "symbolic-ref", "--quiet", "HEAD")
         except (OSError, subprocess.SubprocessError):
             return True
         if done.returncode != 0:
             return os.path.isdir(folder)
-        return bool(re.match(r"^(?:loop/\d+-|project/)", done.stdout.strip()))
+        name = done.stdout.strip()
+        name = name[len("refs/heads/"):] if name.startswith("refs/heads/") else name  # the full ref, not --short
+        return name.startswith(("loop/", "project/"))  # any name under loop/, not only a valid feature name
     return cached(("branch", folder), compute)
 
 
@@ -244,9 +246,9 @@ def shared_configs(folder):
                  os.environ.get("GIT_CONFIG_GLOBAL"), os.environ.get("GIT_CONFIG_SYSTEM")]
         for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
             try:
-                done = subprocess.run(["git", "-C", folder, "var", name], capture_output=True, text=True,
-                                      encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
-            except (OSError, subprocess.SubprocessError):
+                done = loop_paths.run_in(folder, ["var", name], capture_output=True, text=True,
+                                         encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+            except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
                 continue
             names += done.stdout.splitlines() if done.returncode == 0 else []
         return {os.path.realpath(home_path(name)) for name in names if name}
@@ -312,9 +314,9 @@ def hooks_path(common, top):
     read against the work tree top, as git reads it. common is kept for the cache key.
     """
     try:
-        done = subprocess.run(["git", "-C", top, "config", "--get", "--path", "core.hooksPath"], capture_output=True,
-                              text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
-    except (OSError, subprocess.SubprocessError):
+        done = loop_paths.run_in(top, ["config", "--get", "--path", "core.hooksPath"], capture_output=True,
+                                 text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return None
     value = done.stdout.strip() if done.returncode == 0 else ""
     return os.path.realpath(os.path.join(top, home_path(value))) if value else None

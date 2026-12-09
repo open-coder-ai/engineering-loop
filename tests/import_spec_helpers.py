@@ -1,9 +1,11 @@
-"""Shared fixtures and the scratch-folder case for the import_spec tests."""
+"""Shared fixtures and the scratch-folder case for the import_spec_publish tests."""
 import os
-import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, run_script, write
 
@@ -11,30 +13,13 @@ sys.path.insert(0, SCRIPTS)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "import_spec")
+EXPECTED = os.path.join(FIXTURES, "expected")  # what the old importer wrote for each sample, and the skill must match
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
-CASE = os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder", "preflight.md")
 SAMPLES = {"speckit": "speckit/001-shared-list", "openspec": "openspec/changes/add-quiet-hours",
            "bmad": "bmad/prd-plant-care"}
-# What the unfilled preflight.md and the unset first test command refuse, in the order check_backlog.py reports them.
-UNFILLED = [
-    "preflight.md: Budget has no positive number of sessions",
-    "preflight.md: Budget has no positive number of tokens or none",
-    "preflight.md: Budget has no positive number of hours or none",
-    "preflight.md: Budget has no positive whole number of agent runs per item",
-    "preflight.md: Per session has no positive whole number of turns or none",
-    "preflight.md: Per session has no positive number of usd or none",
-    "preflight.md: Time limit per item has no positive number of hours",
-]
-NO_TESTS = ("backlog.md: the repo has no working test command, so the first item must be a 'skeleton' item with "
-            "'After: none'")
-RULE_FINDINGS = [f"rules.md: P{number} names 'to fill in', which is not an enforcement "
-                 "(test, guardrail, sensitive path, check pack, gate)" for number in (1, 2)]
-
-
-def findings(folder):
-    """Return the findings check_backlog.py gives a folder."""
-    code, out, _ = run_script("check_backlog.py", "check", folder)
-    return code, [line[2:] for line in out.splitlines() if line.startswith("- ")]
+SIX = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
+DOCUMENTS = ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md", "split.md")
+FEATURES = ("alert-sender", "settings")
 
 
 def read(folder, name):
@@ -43,27 +28,51 @@ def read(folder, name):
         return handle.read()
 
 
-def fill_in(folder, rules=False):
-    """Fill in preflight.md from the built-in project case, as a person would; optionally also each rule's enforcement."""
-    branch = re.search(r"Project branch: (\S+)", read(folder, "preflight.md")).group(1)
-    with open(CASE, encoding="utf-8") as handle:
-        write(folder, "preflight.md", handle.read().replace("project/tally", branch))
-    if rules:
-        write(folder, "rules.md", read(folder, "rules.md").replace("to fill in | to fill in | to fill in", "gate | none | none"))
-
-
 class Case(unittest.TestCase):
-    """A scratch folder for each test."""
+    """A scratch git work tree (the specs repo) for each test, and the staging folders the skill would have written."""
 
     def setUp(self):
-        """Make the scratch folder."""
+        """Make the scratch specs repo."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = os.path.realpath(folder.name)
+        subprocess.run(["git", "init", "-q", self.tmp], check=True)
+        self.count = 0
+        work = tempfile.TemporaryDirectory()  # where the publisher is started from: not in the specs repo
+        self.addCleanup(work.cleanup)
+        self.cwd = os.path.realpath(work.name)
+        known = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": self.tmp})  # the specs repo the loop knows
+        known.start()
+        self.addCleanup(known.stop)
 
-    def importing(self, kind, *extra, source=None):
-        """Import one sample into a fresh folder and return (exit code, stdout, stderr, folder)."""
-        self.count = getattr(self, "count", 0) + 1
-        out = os.path.join(self.tmp, f"{kind}-out-{self.count}")
-        code, text, error = run_script("import_spec.py", source or os.path.join(FIXTURES, SAMPLES[kind]), "--out", out, *extra)
-        return code, text, error, out
+    def stage(self, kind="openspec"):
+        """Copy what the importer wrote for one sample into a new staging folder; return it."""
+        self.count += 1
+        folder = os.path.join(self.tmp, ".staging", f"{kind}-{self.count}")
+        shutil.copytree(os.path.join(EXPECTED, kind), folder)
+        return folder
+
+    def split_stage(self, split="openspec-split"):
+        """Stage a layout-2 split for a split of this name: five documents, its split.md and a feature file each."""
+        stage = self.stage("openspec-split")
+        for name in ("brief.md", "preflight.md"):
+            self.edit(stage, name, "project/openspec-split", f"project/{split}")
+        return stage
+
+    def edit(self, stage, name, old, new):
+        """Replace text in one staged file; return the stage."""
+        text = read(stage, name)
+        self.assertIn(old, text)
+        write(stage, name, text.replace(old, new, 1))
+        return stage
+
+    def publish(self, stage, out, *extra):
+        """Run the publisher; return (exit code, stdout, stderr)."""
+        return run_script("import_spec_publish.py", "publish", stage, "--out", out, *extra, cwd=self.cwd)
+
+    def other_repo(self):
+        """Return a second git work tree the loop does not know as a specs repo."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        subprocess.run(["git", "init", "-q", folder.name], check=True)
+        return os.path.realpath(folder.name)

@@ -1,11 +1,18 @@
 """Tests for loop_paths.py: where a production repo's specs live."""
+import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write, allow_remote
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -83,20 +90,22 @@ class LoopPaths(RepoCase):
         self.paths("set", "--specs", self.specs, "--name", "billing")
         self.assertEqual(self.shown(self.paths("show")[1])["project folder"], os.path.join(self.specs, "billing"))
 
-    NO_IDENTITY = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly",
-                   "GIT_CONFIG_VALUE_0": "true"}
+    NO_IDENTITY = {"GIT_CONFIG_NOSYSTEM": "1"}  # the account's config is a temporary HOME's .gitconfig (git in a specs
+    # repo takes no GIT_CONFIG_* from the environment), with user.useConfigOnly so that nothing is guessed
 
     def check_identity(self, production=None, specs=None, global_config="", env=None):
         """Set the specs repo, give each clone the repo config given, and run the identity check with no guessing."""
         self.paths("set", "--specs", self.specs)
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        global_path = os.path.join(home.name, "gitconfig")
-        write(home.name, "gitconfig", global_config.replace("__REPO__", self.repo).replace("__SPECS__", self.specs))
+        write(home.name, ".gitconfig", "[user]\n\tuseConfigOnly = true\n"
+              + global_config.replace("__REPO__", self.repo).replace("__SPECS__", self.specs))
         for folder, keys in ((self.repo, production or {}), (self.specs, specs or {})):
             for key, value in keys.items():
                 subprocess.run(["git", "-C", folder, "config", key, value], check=True)
-        return self.paths("identity", env={**self.NO_IDENTITY, "GIT_CONFIG_GLOBAL": global_path, **(env or {})})
+        return self.paths("identity", env={**self.NO_IDENTITY, "HOME": home.name, "XDG_CONFIG_HOME": home.name,
+                                                  "GIT_CONFIG_GLOBAL": os.path.join(home.name, ".gitconfig"),
+                                                  **(env or {})})
 
     BOTH = {"user.name": "A", "user.email": "a@example.com"}
 
@@ -291,6 +300,7 @@ class LoopPaths(RepoCase):
         remote = tempfile.TemporaryDirectory()
         self.addCleanup(remote.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        allow_remote(remote.name, self.env["ENGINEERING_LOOP_HOME"])
         self.git("remote", "add", "origin", remote.name, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         clone = tempfile.TemporaryDirectory()
@@ -561,15 +571,398 @@ class LoopPaths(RepoCase):
 
     def test_a_commit_that_fails_is_reported_and_not_passed_over(self):
         self.paths("set", "--specs", self.specs)
-        hook = write(self.specs, ".git/hooks/pre-commit", "#!/bin/sh\necho refused by a hook >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
-        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
-                                                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"})
-        self.assertEqual(code, 2)
+        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "", "GIT_AUTHOR_EMAIL": "t@example.com",
+                                                    "GIT_COMMITTER_NAME": "", "GIT_COMMITTER_EMAIL": "t@example.com"})
+        self.assertEqual(code, 2)  # an empty identity fails the commit: no hook can, and the config is not the place
         self.assertIn("could not commit the reservation", err)
-        self.assertIn("refused by a hook", err)
+        self.assertIn("empty ident name", err)
         self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], [])
         self.assertNotIn("001-export", self.git("status", "--porcelain", repo=self.specs))
+
+
+class Layout2Names(RepoCase):
+    """Layout 2 in loop_paths: the marker, the name grammar, the folders, the run key and the approved content."""
+
+    def setUp(self):
+        """A project folder in a temporary specs repo."""
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(os.path.realpath(folder.name), "demo")
+        self.paths = {"project": "demo", "folder": self.folder, "specs": os.path.dirname(self.folder)}
+
+    def test_the_marker_makes_layout_2_and_legacy_folders_make_layout_1(self):
+        self.assertIsNone(loop_paths.layout_of(self.folder))
+        os.makedirs(self.folder)
+        self.assertIsNone(loop_paths.layout_of(self.folder))
+        write(self.folder, ".layout", "specs-layout: 2\n")
+        self.assertEqual(loop_paths.layout_of(self.folder), 2)
+        for legacy in ("project", "003-csv-export"):
+            other = os.path.join(os.path.dirname(self.folder), legacy.split("-")[0])
+            os.makedirs(os.path.join(other, legacy))
+            self.assertEqual(loop_paths.layout_of(other), 1, legacy)
+
+    def test_a_marker_with_other_words_or_beside_legacy_folders_is_refused_not_guessed(self):
+        os.makedirs(os.path.join(self.folder, "001-old"))
+        self.assertEqual(loop_paths.layout_of(self.folder), 1)
+        write(self.folder, ".layout", "specs-layout: 2\n")
+        with self.assertRaises(loop_paths.NotSet) as mixed:
+            loop_paths.layout_of(self.folder)
+        self.assertIn("mixed", str(mixed.exception))
+        for text in ("", "specs-layout: 3\n", "yes"):
+            other = os.path.join(os.path.dirname(self.folder), "other")
+            write(other, ".layout", text)
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.layout_of(other)
+
+    def test_locate_reports_the_layout_and_layout_1_still_resolves(self):
+        specs, project = self.specs_repo()
+        env = {"ENGINEERING_LOOP_HOME": tempfile.mkdtemp(), "ENGINEERING_LOOP_SPECS": ""}
+        self.addCleanup(shutil.rmtree, env["ENGINEERING_LOOP_HOME"], True)
+        with mock.patch.dict(os.environ, env):
+            self.assertIsNone(loop_paths.locate(self.repo, specs)["layout"])
+            write(project, "001-old/spec.md", "x\n")
+            self.assertEqual(loop_paths.locate(self.repo, specs)["layout"], 1)
+            self.assertEqual(loop_paths.resolve(self.repo, specs)["folder"], project)
+
+    def test_feature_names_take_the_slug_grammar_of_3_to_48_characters(self):
+        for good in ("csv-export", "abc", "a1b", "003-csv-export", "x" * 48, "bug-12"):
+            self.assertTrue(loop_paths.FEATURE_NAME.match(good), good)
+        for bad in ("ab", "x" * 49, "-abc", "abc-", "a--b", "Abc", "a_b", "a b", "a.b", "a/b", "é-ab", "abc\n", ""):
+            self.assertFalse(loop_paths.FEATURE_NAME.match(bad), repr(bad))
+
+    def test_the_feature_branch_is_loop_slash_a_feature_name_and_yields_the_name(self):
+        for name in ("csv-export", "003-csv-export", "abc"):
+            self.assertEqual(loop_paths.FEATURE_BRANCH.match(f"loop/{name}").group(1), name)
+        for bad in ("loop/", "loop/.x", "loop/-x", "loop/a/b", "loop/abc\n", "feature/abc", "loop/ABC",
+                    "refs/heads/loop/abc"):
+            self.assertIsNone(loop_paths.FEATURE_BRANCH.match(bad), repr(bad))
+
+    def test_the_branch_takes_every_legacy_branch_the_old_slug_took_whatever_its_length(self):
+        long_legacy = "loop/003-" + "-".join(["segment"] * 12)
+        self.assertGreater(len(long_legacy), 60)
+        self.assertEqual(loop_paths.FEATURE_BRANCH.match(long_legacy).group(1), long_legacy[5:])
+        self.assertIsNone(loop_paths.FEATURE_NAME.match(long_legacy[5:]))  # the cap is for new names only
+
+    def test_a_split_named_like_a_layout_1_spec_folder_is_not_a_valid_split_name(self):
+        for bad in ("2025-h1", "003-old", "1-x"):
+            self.assertFalse(loop_paths.valid_split_name(bad), bad)
+        for good in ("release-1", "h1-2025", "r2025"):
+            self.assertTrue(loop_paths.valid_split_name(good), good)
+
+    def test_a_folder_holding_split_md_is_never_a_layout_1_spec_folder(self):
+        write(self.folder, ".layout", "specs-layout: 2\n")
+        write(self.folder, "2025-h1/split.md", "kind: project\n")
+        self.assertEqual(loop_paths.layout_of(self.folder), 2)
+        os.remove(os.path.join(self.folder, ".layout"))
+        self.assertIsNone(loop_paths.layout_of(self.folder))
+        write(self.folder, "003-old/spec.md", "x\n")
+        self.assertEqual(loop_paths.layout_of(self.folder), 1)
+
+    def test_split_names_and_reserved_names(self):
+        for good in ("release-1", "r", "x" * 40, "bugs-2027-01"):
+            self.assertTrue(loop_paths.SPLIT_NAME.match(good), good)
+        for bad in ("x" * 41, "", "Release", "a--b", "a_b"):
+            self.assertFalse(loop_paths.SPLIT_NAME.match(bad), bad)
+        for name in ("checks", "design", "ref", "project", "features", "shared", "repair-1", "repair-x", "con", "prn",
+                     "aux", "nul", "com1", "com9", "lpt1", "lpt9"):
+            self.assertTrue(loop_paths.reserved_name(name), name)
+        for name in ("release-1", "com10", "repairs", "console"):
+            self.assertFalse(loop_paths.reserved_name(name), name)
+
+    def lay(self):
+        """Make two splits, one with two features, and a stray folder, a dot folder and a symlink."""
+        for split in ("release-1", "release-2"):
+            write(self.folder, f"{split}/split.md", "kind: project\n")
+        write(self.folder, "release-1/csv-export/feature.md", "x\n")
+        write(self.folder, "release-1/dark-mode/feature.md", "x\n")
+        write(self.folder, "release-2/bug-fix/feature.md", "x\n")
+        write(self.folder, "release-1/notes/readme.md", "x\n")
+        write(self.folder, "notes/split.md.txt", "x\n")
+        write(self.folder, ".hidden/split.md", "x\n")
+
+    def test_splits_and_features_are_found_by_their_marker_files(self):
+        self.lay()
+        self.assertEqual(sorted(loop_paths.split_dirs(self.paths)), ["release-1", "release-2"])
+        found = loop_paths.feature_dirs(self.paths)
+        self.assertEqual([(name, split) for name, split, _ in found],
+                         [("csv-export", "release-1"), ("dark-mode", "release-1"), ("bug-fix", "release-2")])
+        self.assertEqual(loop_paths.feature_dir(self.paths, "bug-fix"), os.path.join(self.folder, "release-2", "bug-fix"))
+        self.assertIsNone(loop_paths.feature_dir(self.paths, "nothing"))
+        self.assertIsNone(loop_paths.feature_dir(self.paths, "notes"))
+
+    @unittest.skipIf(os.name == "nt", "symlinks need rights on Windows")
+    def test_a_symlinked_folder_is_not_a_split_or_a_feature(self):
+        self.lay()
+        os.symlink(os.path.join(self.folder, "release-1"), os.path.join(self.folder, "linked"))
+        os.symlink(os.path.join(self.folder, "release-1", "csv-export"), os.path.join(self.folder, "release-2", "ln-it"))
+        self.assertEqual(sorted(loop_paths.split_dirs(self.paths)), ["release-1", "release-2"])
+        self.assertNotIn("ln-it", [name for name, _, _ in loop_paths.feature_dirs(self.paths)])
+
+    def test_one_name_in_two_splits_raises_ambiguous_naming_both_folders(self):
+        self.lay()
+        write(self.folder, "release-2/csv-export/feature.md", "x\n")
+        with self.assertRaises(loop_paths.Ambiguous) as caught:
+            loop_paths.feature_dir(self.paths, "csv-export")
+        self.assertIsInstance(caught.exception, loop_paths.NotSet)
+        for split in ("release-1", "release-2"):
+            self.assertIn(os.path.join(self.folder, split, "csv-export"), str(caught.exception))
+        self.assertEqual(loop_paths.feature_dir(self.paths, "dark-mode"),
+                         os.path.join(self.folder, "release-1", "dark-mode"))
+
+    def test_the_name_in_ambiguous_is_escaped_apart_from_the_folders(self):
+        """A hostile duplicate name is escaped in the message even when the folders print clean."""
+        for form in ("\x1b[2J", "\x07", "\x85", "\u202e", "\u200b", "\nforged: keep one"):
+            name = f"x{form}y"
+            found = [(name, "a", "/plain/a"), (name, "b", "/plain/b")]
+            with mock.patch.object(loop_paths, "feature_dirs", return_value=found):
+                with self.assertRaises(loop_paths.Ambiguous) as caught:
+                    loop_paths.feature_dir(self.paths, name)
+            text = str(caught.exception)
+            self.assertNotIn(form, text, repr(form))
+            self.assertNotIn("\n", text, repr(form))
+            self.assertIn("/plain/a, /plain/b", text)
+
+    def test_the_split_kind_is_read_from_split_md(self):
+        write(self.folder, "a/split.md", "kind: single\n")
+        write(self.folder, "b/split.md", "kind: project  \n")
+        write(self.folder, "c/split.md", "kind: other\n")
+        self.assertEqual(loop_paths.split_kind(os.path.join(self.folder, "a")), "single")
+        self.assertEqual(loop_paths.split_kind(os.path.join(self.folder, "b")), "project")
+        for bad in ("c", "missing"):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.split_kind(os.path.join(self.folder, bad))
+
+    def test_the_run_key_is_the_project_the_split_and_a_tag_of_the_split_folder(self):
+        key = loop_paths.run_key(self.paths, "release-1")
+        tag = hashlib.sha256(os.path.join(self.folder, "release-1").encode("utf-8")).hexdigest()[:10]
+        self.assertEqual(key, f"demo-release-1-{tag}")
+        self.assertEqual(key, loop_paths.run_key(self.paths, "release-1"))
+        self.assertNotEqual(key, loop_paths.run_key(self.paths, "release-2"))
+        other = {**self.paths, "folder": os.path.join(os.path.dirname(self.folder), "elsewhere", "demo")}
+        self.assertNotEqual(key, loop_paths.run_key(other, "release-1"))
+        for bad in ("", "../x", "Release", "a/b"):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_key(self.paths, bad)
+
+    def approval(self, files, **more):
+        """Write an approval.json and return its path."""
+        return write(self.folder, "approval.json", json.dumps({"files": files, **more}))
+
+    def test_approved_content_is_the_files_map_and_not_who_or_when(self):
+        files = {"brief.md": "a" * 64, "rules.md": "b" * 64}
+        first = loop_paths.approved_content(self.approval(files, by="x", at="1"))
+        self.assertRegex(first, r"^[0-9a-f]{64}$")
+        self.assertEqual(first, loop_paths.approved_content(self.approval(files, by="y", at="2", note="z")))
+        self.assertEqual(first, loop_paths.approved_content(self.approval(dict(reversed(list(files.items()))))))
+        self.assertNotEqual(first, loop_paths.approved_content(self.approval({**files, "rules.md": "c" * 64})))
+        self.assertNotEqual(first, loop_paths.approved_content(self.approval({**files, "extra.md": "c" * 64})))
+        canonical = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.assertEqual(first, hashlib.sha256(canonical).hexdigest())
+
+    def test_approved_content_is_none_when_there_is_no_file_and_refuses_a_malformed_one(self):
+        self.assertIsNone(loop_paths.approved_content(os.path.join(self.folder, "approval.json")))
+        os.makedirs(self.folder, exist_ok=True)
+        for text in ("{", "[]", "{}", '{"files": []}', '{"files": {"a": "short"}}', '{"files": {"a": 5}}', "null"):
+            path = write(self.folder, "approval.json", text)
+            with self.assertRaises(loop_paths.NotSet, msg=text):
+                loop_paths.approved_content(path)
+
+    def test_the_layout_1_names_are_unchanged(self):
+        self.assertTrue(loop_paths.ITEM_ID.match("W012") and loop_paths.ITEM_ID.match("R001"))
+        self.assertFalse(loop_paths.ITEM_ID.match("csv-export"))
+        self.assertEqual(loop_paths.SPEC_FOLDER.match("003-csv-export").group(1), "003")
+        self.assertIsNone(loop_paths.SPEC_FOLDER.match("csv-export"))
+        for name in ("reserve", "numbered", "spec_folders", "spec_dir", "claim", "renumber", "read_item", "item_of"):
+            self.assertTrue(callable(getattr(loop_paths, name)), name)
+
+
+class SharedIndexAndSparse(RepoCase):
+    """The snapshot carries the shared index of a split index and lets a sparse-checkout setting through, and nothing
+    else of the git folder or of config.worktree gets through."""
+
+    def setUp(self):
+        """Make a specs repo with a few tracked files and name it (and an empty loop home) in the environment."""
+        super().setUp()
+        self.specs, _ = self.specs_repo()
+        os.makedirs(os.path.join(self.specs, "sub"))
+        for name in ("one.txt", "sub/two.txt"):
+            write(self.specs, name, "x\n")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "files", repo=self.specs)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        patch = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name,
+                                             "HOME": home.name, "XDG_CONFIG_HOME": os.path.join(home.name, ".config")})
+        patch.start()
+        self.addCleanup(patch.stop)
+        loop_paths.ANCHORS.clear()
+        self.addCleanup(loop_paths.ANCHORS.clear)
+        self.folder = os.path.join(self.specs, ".git")
+
+    def run_git(self, *args):
+        """Run git in the specs repo through loop_paths.run_in; return the finished process."""
+        return loop_paths.run_in(self.specs, list(args), capture_output=True, text=True, check=False)
+
+    def shared(self):
+        """Return the shared index names in the real git folder."""
+        return sorted(name for name in os.listdir(self.folder) if name.startswith("sharedindex."))
+
+    def split(self):
+        """Split the real index (git itself, outside the loop); return the name of the one shared index it made."""
+        self.git("update-index", "--split-index", repo=self.specs)
+        return self.shared()[0]
+
+    def worktree_config(self, text):
+        """Turn on a per-worktree config file and write text in it, before the loop's first look at the repository."""
+        self.git("config", "extensions.worktreeConfig", "true", repo=self.specs)
+        write(self.folder, "config.worktree", text)
+
+    def test_a_split_index_is_read_and_written_back_through_the_snapshot(self):
+        name = self.split()
+        done = self.run_git("status", "--porcelain")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        write(self.specs, "one.txt", "changed\n")
+        self.assertEqual(self.run_git("add", "one.txt").returncode, 0)
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "M  one.txt")  # real git reads it too
+        self.assertIn(name, self.shared())
+
+    def test_a_shared_index_git_makes_in_the_snapshot_reaches_the_real_git_folder(self):
+        self.assertEqual(self.shared(), [])
+        done = self.run_git("update-index", "--split-index")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.shared()), 1)
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")  # the real index finds its base
+        self.assertEqual(self.git("fsck", "--no-dangling", repo=self.specs), "")
+
+    def test_a_shared_index_the_command_dropped_is_left_in_the_real_folder(self):
+        name = self.split()
+        real = os.path.join(self.folder, name)
+        with open(real, "rb") as handle:
+            before = handle.read()
+        made = set(loop_paths.SNAPSHOTS)
+        loop_paths.harden(["git", "-C", self.specs, "status"], None, None, snapshot=True)
+        snap = next(loop_paths.SNAPSHOTS[key] for key in set(loop_paths.SNAPSHOTS) - made)
+        try:
+            os.remove(os.path.join(snap.folder, name))
+            real_fd, common_fd = os.open(snap.real, loop_paths.OPEN_DIR), os.open(snap.common, loop_paths.OPEN_DIR)
+            try:
+                self.assertNotIn(name, [rel for rel, _, _ in snap.changes(real_fd, common_fd)])
+            finally:
+                os.close(real_fd)
+                os.close(common_fd)
+        finally:
+            loop_paths.ender(made)(False)
+        with open(real, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def refused(self, name, text):
+        """Assert that git does not run, naming the shared index, and that nothing in the real folder changed."""
+        index = os.path.join(self.folder, "index")
+        with open(index, "rb") as handle:
+            before = handle.read()
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            self.run_git("status", "--porcelain")
+        self.assertIn(name, str(caught.exception))
+        self.assertIn(text, str(caught.exception))
+        with open(index, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+        self.assertEqual(loop_paths.SNAPSHOTS, {})
+
+    @SYMLINKS
+    def test_a_shared_index_that_is_a_link_is_refused(self):
+        name = self.split()
+        outside = os.path.join(self.specs, "..", "outside-base")
+        os.replace(os.path.join(self.folder, name), outside)
+        self.addCleanup(lambda: os.path.exists(outside) and os.remove(outside))
+        os.symlink(outside, os.path.join(self.folder, name))
+        self.refused(name, "link or not a regular file")
+
+    def test_a_shared_index_that_is_a_pipe_is_refused_and_nothing_waits_on_it(self):
+        if os.name == "nt":
+            self.skipTest("no named pipes")
+        name = self.split()
+        os.remove(os.path.join(self.folder, name))
+        os.mkfifo(os.path.join(self.folder, name))
+        self.refused(name, "not a regular file")
+
+    def test_a_shared_index_that_is_a_folder_is_refused(self):
+        name = self.split()
+        os.remove(os.path.join(self.folder, name))
+        os.mkdir(os.path.join(self.folder, name))
+        self.refused(name, "not a regular file")
+
+    def test_an_oversize_shared_index_is_refused(self):
+        name = self.split()
+        limit = os.path.getsize(os.path.join(self.folder, "index")) + 1
+        with open(os.path.join(self.folder, name), "ab") as handle:
+            handle.write(b"\0" * (limit + 1))  # a shared index over the cap, an index under it
+        with mock.patch.object(loop_paths, "COPY_LIMIT", limit):
+            self.refused(name, f"is larger than {limit} bytes")
+
+    def test_more_shared_indexes_than_the_limit_are_refused(self):
+        self.split()
+        for number in range(loop_paths.SHARED_LIMIT):
+            write(self.folder, f"sharedindex.{number:040x}", "x")
+        self.refused(".git", "shared indexes")
+
+    def test_only_a_name_git_gives_a_shared_index_is_copied(self):
+        name = self.split()
+        for other in (f"sharedindex.{'A' * 40}", f"sharedindex.{'a' * 41}", "sharedindex.evil", f"{name}.lock",
+                      f"sharedindex.{'a' * 40}.old", "SHAREDINDEX." + "a" * 40):
+            write(self.folder, other, "x")
+        os.symlink("/nonexistent", os.path.join(self.folder, "sharedindex." + "b" * 40 + ".link"))
+        made = set(loop_paths.SNAPSHOTS)
+        loop_paths.harden(["git", "-C", self.specs, "status"], None, None, snapshot=True)
+        folder = next(loop_paths.SNAPSHOTS[key] for key in set(loop_paths.SNAPSHOTS) - made).folder
+        try:
+            self.assertEqual([item for item in os.listdir(folder) if item.lower().startswith("sharedindex")], [name])
+        finally:
+            loop_paths.ender(made)(False)
+
+    def test_a_sparse_checkout_setting_in_config_worktree_is_let_through(self):
+        self.worktree_config("[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = true\n")
+        done = self.run_git("status", "--porcelain")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertIsNone(loop_paths.config_refusal(self.specs))
+
+    def test_a_sparse_checkout_setting_in_config_is_let_through_and_a_sparse_checkout_runs(self):
+        self.git("config", "core.sparseCheckout", "true", repo=self.specs)
+        write(self.folder, "info/sparse-checkout", "/*\n!/sub/\n")
+        done = self.run_git("status", "--porcelain")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_nothing_but_the_two_sparse_flags_gets_through_of_config_worktree(self):
+        self.git("config", "extensions.worktreeConfig", "true", repo=self.specs)
+        for key in ("core.fsmonitor", "core.hooksPath", "core.sshCommand", "core.editor", "core.pager",
+                    "core.attributesFile", "core.excludesFile", "core.worktree", "core.untrackedCache",
+                    "core.sparseCheckoutPattern", "core.sparseCheckoutCones", "core.sparsecheckout.x",
+                    "index.sparse", "index.threads", "filter.x.clean", "diff.x.textconv", "alias.status",
+                    "include.path", "includeIf.gitdir:/.path", "credential.helper", "url.x.insteadOf",
+                    "sparse.x", "pager.status"):
+            with self.subTest(key=key):
+                write(self.folder, "config.worktree", "[core]\n\tsparseCheckout = true\n")
+                self.git("config", "--file", os.path.join(self.folder, "config.worktree"), key, "x", repo=self.specs)
+                refusal = loop_paths.config_refusal(self.specs)
+                self.assertIsNotNone(refusal, key)
+                self.assertIn(key.split(".", 1)[0].lower(), refusal.lower())
+                loop_paths.ANCHORS.clear()
+                with self.assertRaises(loop_paths.NotSet) as caught:
+                    self.run_git("status", "--porcelain")
+                self.assertIn("config.worktree", str(caught.exception))
+
+    def test_a_sparse_flag_beside_a_program_setting_in_config_worktree_is_still_refused(self):
+        self.worktree_config("[core]\n\tsparseCheckout = true\n\tfsmonitor = /bin/true\n")
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            self.run_git("status", "--porcelain")
+        self.assertIn("core.fsmonitor", str(caught.exception))
+
+    def test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list(self):
+        for key in ("core.sparsecheckout", "core.sparseCheckoutCone", "CORE.SPARSECHECKOUT"):
+            self.assertTrue(loop_paths.ALLOWED_KEYS.match(key), key)
+        for key in ("core.sparsecheckouts", "xcore.sparsecheckout", "core.sparsecheckout.x", "core.sparse",
+                    "core.sparsecheckoutcones", "index.sparse", "core.fsmonitor"):
+            self.assertFalse(loop_paths.ALLOWED_KEYS.match(key), key)
 
 
 if __name__ == "__main__":

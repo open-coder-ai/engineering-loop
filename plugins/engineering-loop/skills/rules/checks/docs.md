@@ -21,3 +21,5 @@ examples, or behaviour that existing documentation describes.
 
 ## Verify
 - Follow the changed instructions from a clean state exactly as written and record where they stop working.
+- Report with these words only: changed locally, verified locally, pushed, still blocked. Each is backed by a
+  record (a diff, a run, a commit, a named blocker).

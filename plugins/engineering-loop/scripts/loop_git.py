@@ -5,9 +5,11 @@ import re
 import subprocess
 import sys
 
+import loop_paths
 from loop_md import (
+    NO_GIT,
+    cannot_check_missing,
     console_replace,
-    filters_off,
     git_failed,
     missing_object,
     no_programs,
@@ -44,12 +46,31 @@ def stripped_env(args=(), env=None):
 
 
 def git(repo, *args):
-    """Run git in a folder with no caller GIT_* variable and a fixed argv; return the finished process or stop."""
+    """Run git in a folder with no caller GIT_* variable and a fixed argv; return the finished process or stop.
+
+    Hardened as loop_paths.harden says (in a specs repo, hooks, programs and config kept out and the config checked;
+    git pinned to the repo itself), and run without any program the repository's config names (loop_md.filters_off).
+    """
     env, args = stripped_env(args), no_programs(args)
     try:
-        switches = filters_off(repo, env, args, SAFE)
-        return subprocess.run([*SAFE, *switches, "-C", repo, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=env)
+        made = set(loop_paths.SNAPSHOTS)
+        argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env, snapshot="lenient", programs=(repo, args))
+        end = loop_paths.ender(made)
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", check=False, env=env,
+                                  timeout=loop_paths.GIT_LIMIT)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
+        return done
+    except loop_paths.NotSet as error:
+        stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in time (a pipe where git reads a file of the repository?)")
+    except FileNotFoundError:
+        stop(NO_GIT)
     except OSError:
         stop("git is not available")
 
@@ -94,8 +115,10 @@ def main():
         stat = ["--stat"] if args.command == "diff-stat" else []
         argv = [*DIFF, *stat, commit(repo, args.base), commit(repo, args.head), "--"]
     result = git(repo, *argv)
-    if result.returncode != 0 and missing_object(result.stderr):
-        git_failed(f"git {' '.join(argv[:1])}", result.stderr)  # cannot check, exit 2: one line naming the way out
+    if result.returncode != 0:
+        if missing_object(result.stderr):
+            git_failed(f"git {' '.join(argv[:1])}", result.stderr)  # cannot check, exit 2: one line naming the way out
+        cannot_check_missing(repo, argv[:1], result.stderr)
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     return result.returncode

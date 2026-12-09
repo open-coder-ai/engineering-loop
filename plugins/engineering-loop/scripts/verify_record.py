@@ -62,7 +62,6 @@ EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|retur
 FAILURE_TOKEN = re.compile(rf"\b(?:{BAD}|{FAILURE_WORDS})\b")
 OK_WORD = re.compile(r"(?<!not )\bok\b")
 QUOTE_LIMIT = 60
-NAME = re.compile(r"[\w./\\-]*\w")
 FILE = re.compile(r"[\w./-]*\w\.\w+")
 COMMAND = re.compile(r"^`?command:\s*\S")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
@@ -70,7 +69,7 @@ SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
 TEXT_FORM = "Hashed: text, LF line endings"
 TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
-BRANCH_NAME = re.compile(r"loop/(\d+-[a-z0-9]+(?:-[a-z0-9]+)*)")
+BRANCH_NAME = loop_paths.FEATURE_BRANCH
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
 TEST_FOLDERS = ("test", "tests", "spec", "specs", "__tests__")
 SUMMARY_LIMIT = 140
@@ -158,9 +157,8 @@ def same_text(stamped, path, hashed_text):
 
 def head(repo, rev="HEAD"):
     """Return the production repo's current commit, or the commit a revision names."""
-    result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
-                            capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False, timeout=NET_TIMEOUT)
+    result = loop_paths.run_in(repo, ["rev-parse", "--verify", f"{rev}^{{commit}}"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", check=False, timeout=NET_TIMEOUT)
     if result.returncode != 0:
         raise CannotCheck(f"git rev-parse {rev} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -168,8 +166,8 @@ def head(repo, rev="HEAD"):
 
 def in_repo(repo):
     """Say whether the folder is inside a git repository that has a commit."""
-    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False,
-                          timeout=NET_TIMEOUT).returncode == 0
+    return loop_paths.run_in(repo, ["rev-parse", "HEAD"], capture_output=True, check=False,
+                             timeout=NET_TIMEOUT).returncode == 0
 
 
 def lock_hash(spec_dir):
@@ -199,8 +197,8 @@ def rows(text):
 
 def tracked(repo, rev="HEAD"):
     """Return the paths the production repo has at HEAD, or at the given commit."""
-    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
-                            check=False, timeout=NET_TIMEOUT)
+    result = loop_paths.run_in(repo, ["ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
+                               check=False, timeout=NET_TIMEOUT)
     names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
     return [name for name in names if name] if result.returncode == 0 else []
 
@@ -534,11 +532,6 @@ def ran_verdict(cell):
     return "no test count found; say what ran: the runner's summary line"
 
 
-def ran_and_passed(cell):
-    """Say whether a 'Ran and passed' cell proves a pass: at least one passed, no failure, error or nonzero exit."""
-    return ran_verdict(cell) is None
-
-
 def stale(spec_dir, repo, rev="HEAD"):
     """Return why the record is not about the current candidate; nothing when it is. Needs a well-formed header."""
     verify = read(os.path.join(spec_dir, "verify.md")) or ""
@@ -575,13 +568,68 @@ def not_all_pass(spec_dir, cannot_tell=False):
     return found
 
 
+def repeat_setting(spec_dir):
+    """Return (k, finding) from a 'Repeat new tests:' line in the spec folder's or its project's preflight.md."""
+    import check_backlog
+    for folder in (spec_dir, os.path.dirname(os.path.abspath(spec_dir))):
+        path = os.path.join(folder, "preflight.md")
+        refuse_unsafe(path)
+        text = read(path)
+        if text is not None and check_backlog.preflight_value(text, "Repeat new tests") is not None:
+            return check_backlog.repeat_count(text)
+    return None, None
+
+
+def repeat_state(spec_dir, repo):
+    """Return ([why the runs may not stamp], True when k is set and no run names a test).
+
+    Each .run/repeat-N.txt starts with 'commit [sha]' (the commit verified) and holds 'pass|fail|skip [test id]' lines;
+    blank lines are ignored and an empty file means the task added no test. Only a test that both passed and failed
+    is flaky; one skipped in some runs and passing in others is not.
+    """
+    k, problem = repeat_setting(spec_dir)
+    if problem or k is None:
+        return ([problem] if problem else []), False
+    now, seen, runs = head(repo), collections.defaultdict(set), []
+    for number in range(1, k + 1):
+        name = f"repeat-{number}.txt"
+        path = os.path.join(spec_dir, ".run", name)
+        refuse_unsafe(path)
+        text = read(path)
+        if text is None:
+            return [f"Repeat new tests is {k}: .run/{name} is missing; run the tests the task added {k} times"], False
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        runs.append(set())
+        if lines and lines[0] != f"commit {now}":
+            return [f".run/{name} is not about commit {now[:12]}: its first line must be 'commit [sha]'; "
+                    "run the tests again and rewrite every repeat file"], False
+        for line in lines[1:]:
+            result, _, test = line.partition(" ")
+            if result not in ("pass", "fail", "skip") or not test.strip():
+                return [f".run/{name}: '{quoted(line)}' is not 'pass|fail|skip [test id]'"], False
+            seen[test.strip()].add(result)
+            runs[-1].add(test.strip())
+    if not seen:
+        return [], True
+    for number, run in enumerate(runs, 1):
+        if run != set(seen):
+            return [f".run/repeat-{number}.txt does not name the same tests as the other runs"], False
+    flaky = sorted(test for test, results in seen.items() if {"pass", "fail"} <= results)
+    return ([f"flaky: {', '.join(flaky)}; not stamped"] if flaky else []), False
+
+
+def repeat_findings(spec_dir, repo):
+    """Return why the k runs of the new tests may not stamp; see repeat_state."""
+    return repeat_state(spec_dir, repo)[0]
+
+
 def findings(spec_dir, repo, merge=False, pull_request=False):
     """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
     head(repo)
     found = problems(spec_dir, repo)
     if found:
         return found
-    found = stale(spec_dir, repo)
+    found = stale(spec_dir, repo) + repeat_findings(spec_dir, repo)
     if merge or pull_request:
         found += not_all_pass(spec_dir, cannot_tell=not merge)
     return found
@@ -629,7 +677,9 @@ def ci_spec_folder(args, specs):
         raise CannotJudge("spec folder not found")
     named = BRANCH_NAME.fullmatch(args.branch)
     if named is None:
-        raise CannotJudge("the branch is not loop/NNN-slug")
+        under = ": it is under loop/ but not a valid name, so nothing is judged"
+        why = under if args.branch[:5] == "loop/" else ""
+        raise CannotJudge("the branch is not loop/[feature] or loop/NNN-slug" + why)
     key = args.production_key.strip().lower()
     projects = []
     for name in sorted(os.listdir(specs)):
@@ -642,6 +692,11 @@ def ci_spec_folder(args, specs):
     if len(projects) != 1:
         raise CannotJudge(f"{len(projects)} project folders hold the production key, not one")
     found = os.path.join(projects[0], named.group(1))
+    if not os.path.isdir(found):  # not a layout-1 spec folder: a layout-2 feature folder inside a split
+        try:
+            found = loop_paths.feature_dir({"folder": projects[0]}, named.group(1)) or found
+        except loop_paths.NotSet as error:
+            raise CannotJudge(str(error)) from error
     if not os.path.isdir(found) or os.path.islink(found):
         raise CannotJudge("no spec folder is named by the branch")
     return found
@@ -748,10 +803,18 @@ def main(argv=None):
     cis.add_argument("--production", required=True, help="a clone of the production repo that has the commit")
     cis.add_argument("--head", required=True, help="the full 40-character commit the pull request points at")
     cis.add_argument("--spec-folder", help="the spec folder, relative to --specs")
-    cis.add_argument("--branch", help="instead of --spec-folder: the pull request branch, loop/NNN-slug")
+    cis.add_argument("--branch",
+                     help="instead of --spec-folder: the pull request branch, loop/[feature] or loop/NNN-slug")
     cis.add_argument("--production-key", help="with --branch: the key a project folder's .production-key holds")
     cis.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     cis.set_defaults(run=ci)
+    for name, text in (("stamp-folder", "the header line for a folder-mode record"),
+                       ("check-folder", "is a folder-mode verify.md about the latest snapshot")):
+        fold = commands.add_parser(name, help=text)
+        fold.add_argument("spec_dir", help="the spec folder")
+        fold.add_argument("--folder", required=True, help="the plain project folder in folder mode")
+        fold.add_argument("--anchor", help="the head hash you kept (folder_backend.py head); required")
+        fold.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     for sub in (chk, stp):
         sub.add_argument("spec_dir", help="the spec folder in the specs repo")
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
@@ -763,6 +826,9 @@ def main(argv=None):
         raise
     if args.command == "ci":
         return args.run(args)
+    if args.command in ("stamp-folder", "check-folder"):
+        import verify_folder
+        return verify_folder.run(args)
     try:
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
@@ -777,6 +843,8 @@ def main(argv=None):
             print(f"- {finding}")
         return 1
     print("verify record: ok" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
+    if repeat_state(args.spec_dir, args.repo)[1]:
+        print("repeat new tests: no new test")
     return 0
 
 

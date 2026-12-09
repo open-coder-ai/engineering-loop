@@ -22,8 +22,11 @@
     "./skills/build/agents/test-author-agent.md",
     "./skills/plan/agents/explorer-agent.md",
     "./skills/plan/agents/plan-challenger-agent.md",
+    "./skills/plan/agents/plan-reviewer-agent.md",
     "./skills/plan/agents/planner-agent.md",
     "./skills/idea-to-pr/agents/backlog-challenger-agent.md",
+    "./skills/idea-to-pr/agents/design-reviewer-agent.md",
+    "./skills/idea-to-pr/agents/runs-on-reviewer-agent.md",
     "./skills/spec/agents/spec-critic-agent.md",
     "./skills/verify/agents/verifier-agent.md"
   ],

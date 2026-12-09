@@ -12,7 +12,6 @@ from unittest import mock
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
-import dry_run  # noqa: E402
 import loop_md  # noqa: E402
 
 PYTHON = r"C:\Python314\python.exe"
@@ -59,33 +58,6 @@ class ShellCommand(unittest.TestCase):
         """Off Windows the line is the shlex.quote join."""
         self.assertEqual(loop_md.shell_command(["/usr/bin/python3", "a b", "it's"], windows=False),
                          "/usr/bin/python3 'a b' 'it'\"'\"'s'")
-
-    def test_driver_notice_prints_a_powershell_command(self):
-        """The driver command in the notice starts with &, and its --preflight value splits back into the paths."""
-        case = {"name": "project-three-items", "branch": "project/tally"}
-        with mock.patch.object(loop_md, "WINDOWS", True), mock.patch.object(sys, "executable", PYTHON), \
-                mock.patch.object(dry_run, "HERE", SCRIPT_DIR):
-            text = dry_run.driver_notice(case, {"folder": r"C:\sandbox\specs"}, r"C:\sandbox\prod")
-        line = next(row.strip() for row in text.splitlines() if row.strip().startswith("& "))
-        self.assertTrue(line.startswith(f"& {PYTHON} {os.path.join(SCRIPT_DIR, 'project_run.py')} start --repo C:\\sandbox\\prod "))
-        value = line.split("--preflight ", 1)[1]
-        self.assertTrue(value.startswith("'") and value.endswith("'"))
-        self.assertEqual(loop_md.split_command(value[1:-1], windows=True),
-                         [PYTHON, os.path.join(SCRIPT_DIR, "dry_run.py"), "preflight", "__FOLDER__"])
-
-    def test_an_install_path_with_a_space_survives_the_preflight_value(self):
-        """The --preflight value splits back into the same words on Windows and on POSIX."""
-        case = {"name": "project-three-items", "branch": "project/tally"}
-        for windows, python, here in ((True, r"C:\Program Files\Python314\python.exe", r"C:\Users\j j\scripts"),
-                                      (False, "/opt/my python/bin/python3", "/home/j j/scripts")):
-            with mock.patch.object(loop_md, "WINDOWS", windows), mock.patch.object(sys, "executable", python), \
-                    mock.patch.object(dry_run, "HERE", here):
-                text = dry_run.driver_notice(case, {"folder": "f"}, "prod")
-            line = next(row.strip() for row in text.splitlines() if "--preflight" in row)
-            value = line.split("--preflight ", 1)[1]
-            value = value[1:-1].replace("''", "'") if windows else loop_md.split_command(value, False)[0]
-            self.assertEqual(loop_md.split_command(value, windows),
-                             [python, os.path.join(here, "dry_run.py"), "preflight", "__FOLDER__"])
 
 
 class GitOutputIsUtf8(unittest.TestCase):

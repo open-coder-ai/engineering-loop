@@ -56,44 +56,6 @@ class LineEndings(unittest.TestCase):
                          (None, "preflight.md has uncommitted changes"))
 
 
-class InlineEvents(unittest.TestCase):
-    """Finding 10: each event keeps its own filters, exclusions included; an unreadable shape is never a PASS."""
-
-    def check(self, events):
-        """Return check_ci's (status, message) for one workflow with these `on:` lines."""
-        with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, ".github", "workflows", "ci.yml")
-            os.makedirs(os.path.dirname(path))
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("name: ci\n" + events + JOB)
-            return preflight.check_ci({"root": root, "pre": "- Default branch: main\n- CI: ci"})
-
-    def test_an_inline_exclusion_of_the_default_branch_fails(self):
-        self.assertEqual(self.check("on: {pull_request: {branches-ignore: [main]}}")[0], "FAIL")
-        self.assertEqual(self.check("on:\n  pull_request: {branches-ignore: [main]}")[0], "FAIL")
-
-    def test_an_inline_map_under_a_block_on_that_includes_main_passes(self):
-        self.assertEqual(self.check("on:\n  pull_request: {branches: [main]}"),
-                         ("PASS", "ci.yml runs on pull requests into main"))
-
-    def test_each_inline_event_keeps_its_own_branches(self):
-        self.assertEqual(self.check("on: {push: {branches: [dev]}, pull_request: {branches: [main]}}")[0], "PASS")
-        self.assertEqual(self.check("on: {push: {branches: [main]}, pull_request: {branches: [dev]}}")[0], "FAIL")
-
-    def test_a_shape_the_reader_cannot_follow_is_indeterminate_not_a_pass(self):
-        for events in ("on: {pull_request: &x {branches: [main]}}", "on: {\n  pull_request: {}}",
-                       'on: {pull_request: {branches: ["ma\\\\in"]}}', "on: {pull_request: {branches: [main]}"):
-            status, message = self.check(events)
-            self.assertEqual(status, "FAIL", events)
-            self.assertIn("could not be established", message, events)
-
-    def test_the_common_shapes_still_pass(self):
-        for events in ("on: pull_request", "on: [push, pull_request]", "on:\n  push:\n  pull_request:\n",
-                       "on:\n  pull_request:\n    branches: [main]", "on: {pull_request: }",
-                       "on: {'pull_request': {branches: ['main', 'release/**']}}", "on:\n  pull_request: null"):
-            self.assertEqual(self.check(events)[0], "PASS", events)
-
-
 class ItemHours(unittest.TestCase):
     """Finding 12: one parser reads the whole 'Time limit per item' value for both the approval and the driver."""
 
@@ -104,14 +66,20 @@ class ItemHours(unittest.TestCase):
 
     def test_a_negative_or_zero_limit_is_refused_by_both_readers(self):
         for value in ("-2 hours", "[-2] hours", "0 hours", "1 hours or -2 hours", "about 2 hours", "2 hours max"):
-            self.assertIn("preflight.md: Time limit per item has no positive number of hours",
-                          check_backlog.budget_findings(self.edited(value)), value)
             with self.assertRaises(project_run.Refused, msg=value):
                 project_run.read_preflight(self.edited(value))
 
+    def test_a_negative_or_sign_prefixed_count_in_the_budget_is_refused_not_read_as_positive(self):
+        for old, bad in (("project 12 sessions", "project -5 sessions"), ("project 12 sessions", "project [-5] sessions"),
+                         ("none tokens", "-9 tokens"), ("none hours", "-3 hours")):
+            with open(FIXTURE, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(old, text)
+            with self.assertRaises(project_run.Refused, msg=bad):
+                project_run.read_preflight(text.replace(old, bad, 1))
+
     def test_a_positive_limit_reads_the_same_in_both(self):
         for value, hours in (("1 hours", 1.0), ("[2.5] hours", 2.5), ("0.0005 hours", 0.0005), ("1 hour", 1.0)):
-            self.assertEqual(check_backlog.budget_findings(self.edited(value)), [], value)
             self.assertEqual(project_run.read_preflight(self.edited(value))["hours"], hours, value)
             self.assertEqual(check_backlog.item_hours(value), hours, value)
         self.assertEqual(project_run.read_preflight(preflight_text())["hours"], 1.0)
@@ -126,7 +94,6 @@ class ShellPrefixes(unittest.TestCase):
     def test_each_broad_prefix_is_refused_by_the_approval_and_by_the_driver(self):
         for entry in self.BROAD:
             self.assertTrue(check_backlog.prefix_problem(entry), entry)
-            self.assertTrue(check_backlog.command_findings(f"- Commands allowed without a prompt: `{entry}`\n"), entry)
             with self.assertRaises(project_run.Refused, msg=entry) as caught:
                 project_run.tool_rules([entry])
             self.assertIn("too broad", str(caught.exception), entry)
@@ -135,7 +102,6 @@ class ShellPrefixes(unittest.TestCase):
         for entry in ("python -m unittest", "python3 -m unittest", "git status", "python.exe -m unittest",
                       "git.exe status", "python check.py", "npm test"):
             self.assertIsNone(check_backlog.prefix_problem(entry), entry)
-            self.assertEqual(check_backlog.command_findings(f"- Commands allowed without a prompt: `{entry}`\n"), [])
             self.assertEqual(project_run.tool_rules([entry]), [f"Bash({entry} *)"])
 
     def test_python3_rules_get_their_dash_b_twin_as_python_ones_do(self):

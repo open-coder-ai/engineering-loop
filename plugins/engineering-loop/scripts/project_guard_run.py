@@ -42,6 +42,13 @@ def environment():
                                       if not name.startswith("PYTHON")})
 
 
+def git_environment():
+    """Return the environment of this file's own git: the scan's, with no lazy fetch and no transport (it never
+    contacts a remote, so an object missing from a partial clone is not fetched, even by a git before 2.45 that
+    ignores GIT_NO_LAZY_FETCH). The scan's git gets the same from loop_paths.harden."""
+    return {**environment(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "LC_ALL": "C", "LANGUAGE": "C"}
+
+
 def not_run(why):
     """Return the record of a scan that did not run, with the reason."""
     return {"outcome": "not_run", "reason": why}
@@ -64,7 +71,7 @@ def commits_of(tree, base, head):
     try:
         done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"],
                               capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=60, env=environment(),
+                              text=True, encoding="utf-8", errors="replace", timeout=60, env=git_environment(),
                               check=False)
     except (OSError, subprocess.SubprocessError) as error:
         return f"the item's commits cannot be listed: {error}"
@@ -82,7 +89,7 @@ def auto_merge(tree, parents):
         """Run git in the scan's checkout with a fixed identity and the scan's environment."""
         return subprocess.run(["git", "-c", "user.name=guard-scan", "-c", "user.email=guard-scan@invalid", "-C", tree,
                                *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=60, env=environment(), check=False)
+                              timeout=60, env=git_environment(), check=False)
     try:
         merged = git("merge-tree", "--write-tree", "--no-messages", *parents)
         if merged.returncode not in (0, 1) or not merged.stdout.split():

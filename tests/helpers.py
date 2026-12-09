@@ -1,13 +1,51 @@
 """Shared helpers for the script tests: run a script, build a spec folder, build a git repo."""
+import atexit
 import json
 import os
+import re
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
+def hermetic_environment():
+    """Give this process its own HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL (an empty file) and GIT_CONFIG_NOSYSTEM, and
+    drop every other git setting from its environment, so the person's own git config (signing, helpers, aliases) can
+    never change a test's result. Every test imports this module, so every test process runs under it."""
+    root = tempfile.mkdtemp(prefix="el-test-home-")
+    atexit.register(shutil.rmtree, root, True)
+    config = os.path.join(root, ".gitconfig")
+    with open(config, "w", encoding="utf-8"):
+        pass
+    for name in [name for name in os.environ if name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
+        del os.environ[name]
+    for name in ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM", "GIT_DIR",
+                 "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL"):
+        os.environ.pop(name, None)
+    os.environ.update({"HOME": root, "USERPROFILE": root, "XDG_CONFIG_HOME": os.path.join(root, ".config"),
+                       "GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1"})
+    return root
+
+
+TEST_HOME = hermetic_environment()
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop", "scripts")
+
+
+def allow_remote(path, home=None):
+    """List a local bare remote in the loop home's record of local remotes (the driver's own mechanism); return path.
+
+    The loop's git allows no file transport except for a path in that record, so a test that builds a local bare
+    origin for the driver, a script or the gate to fetch from or push to lists it here, once, in the loop home that
+    code will see (home, or the process's own when none is given). Nothing in the scripts is relaxed for tests."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import loop_paths
+    with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home} if home else {}):
+        loop_paths.allow_local_remote(path)
+    return path
 
 
 def run_script(name, *args, cwd=None, env=None, stdin=None):
@@ -18,6 +56,23 @@ def run_script(name, *args, cwd=None, env=None, stdin=None):
         env={**os.environ, **(env or {})}, input=stdin,
     )
     return result.returncode, result.stdout, result.stderr
+
+
+def review_plan(folder):
+    """Do what the plan stage does after the plan reviewer agent returns: a review that lists plan.md's tasks, sealed."""
+    with open(os.path.join(folder, "plan.md"), encoding="utf-8") as handle:
+        tasks = re.findall(r"^### (T[0-9]+)", handle.read(), re.MULTILINE | re.IGNORECASE)
+    write(folder, ".run/plan-review.json", json.dumps({"tasks": [{"id": task} for task in tasks], "findings": [],
+                                                       "verdict": "ok"}))
+    run_script("check_coverage.py", folder, "--seal")
+
+
+def accept_config(repo, env=None):
+    """Record a repo's protected git settings as a person does (loop_gate.py accept-config in their own terminal), for a
+    test that changes one of them between two calls of the gate, as a person would (W2-06c)."""
+    person = {**(env or {}), "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+    code, out, err = run_script("loop_gate.py", "accept-config", "--repo", repo, env=person)
+    assert code == 0, (out, err)
 
 
 FAKE_GH_VIEW = """#!{python}
@@ -99,7 +154,10 @@ class RepoCase(unittest.TestCase):
 
     def git(self, *args, repo=None, input_text=None):
         """Run git in the repository (or another one), optionally feeding it text, and return its output."""
-        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+        # No automatic background maintenance: its lock and pack files appear and vanish under a test that copies
+        # or lists the git folder. Passed per command, so nothing is written to the repo's own config.
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+                    "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
         result = subprocess.run(
             ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True,
             encoding="utf-8", errors="replace", check=True, input=input_text,

@@ -1,0 +1,26 @@
+"""Patch a name of the loop gate where it is used: the gate is split into modules, and each looks a name up itself."""
+import contextlib
+import sys
+from unittest import mock
+
+GATE_MODULES = ("gate_base", "gate_ghwords", "gate_shell", "gate_gitconfig", "gate_gitrepo", "gate_gitrefs",
+                "gate_rules", "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs",
+                "gate_judge_gh", "gate_judge_l2", "loop_gate")
+
+
+def binding_modules(name):
+    """Return the loaded gate modules that hold a global of this name: its owner and every module that imports it."""
+    return [sys.modules[module] for module in GATE_MODULES if module in sys.modules and name in vars(sys.modules[module])]
+
+
+@contextlib.contextmanager
+def patch_gate(name, *given, **configure):
+    """Replace the name in every gate module that holds it, with one value or one mock, like patch.object does."""
+    modules = binding_modules(name)
+    if not modules:
+        raise AttributeError(f"no gate module holds {name}")
+    new = given[0] if given else mock.MagicMock(**configure)
+    with contextlib.ExitStack() as stack:
+        for module in modules:
+            stack.enter_context(mock.patch.object(module, name, new))
+        yield new

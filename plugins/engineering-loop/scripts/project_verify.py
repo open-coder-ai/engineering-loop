@@ -8,7 +8,9 @@ import subprocess
 import sys
 
 import check_backlog
+import check_tool_configs
 import hidden_text
+import loop_paths
 import project_guard
 import project_trust
 import verify_record
@@ -55,29 +57,42 @@ def sha256(path):
 def run_git(repo, *args):
     """Return (exit code, stdout) of a git command in a repo; (2, '') when git cannot run."""
     try:
-        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False,
-                              timeout=GIT_TIMEOUT)
+        done = loop_paths.run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 check=False, timeout=GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return 2, ""
     return done.returncode, done.stdout.strip()
 
 
+def is_split(folder):
+    """Say whether a folder is a layout-2 split (it holds split.md)."""
+    return os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE))
+
+
 def folders(path):
-    """Return (the project's specs folder, its project/ folder) from either one."""
+    """Return (the specs folder holding the record, the folder holding the documents): a split is both, in layout 2.
+
+    Layout 1: (the project's specs folder, its project/ folder), from either one. A layout-2 project folder names no
+    split, so it is refused: a record belongs to one split, and nothing picks the split for the person.
+    """
     path = os.path.abspath(path)
+    if is_split(path):
+        return path, path
+    if os.path.isfile(os.path.join(path, loop_paths.LAYOUT)):
+        raise CannotCheck(f"{path} is laid out in splits: give the folder of the split whose record this is")
     if os.path.basename(path) == "project" and not os.path.isdir(os.path.join(path, "project")):
         path = os.path.dirname(path)
     return path, os.path.join(path, "project")
 
 
 def read_status(folder):
-    """Return project/status.json as a dict, or raise CannotCheck when it is missing or not a status."""
+    """Return the status.json of the project (layout 1) or the split (layout 2); CannotCheck when it is not one."""
+    path = os.path.join(folder, "status.json" if is_split(folder) else os.path.join("project", "status.json"))
     try:
-        with open(os.path.join(folder, "project", "status.json"), encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             status = json.load(handle)
     except (OSError, ValueError) as error:
-        raise CannotCheck(f"{os.path.join(folder, 'project', 'status.json')} cannot be read: {error}") from error
+        raise CannotCheck(f"{path} cannot be read: {error}") from error
     if not (isinstance(status, dict) and isinstance(status.get("items"), dict) and isinstance(status.get("branch"), str)
             and all(isinstance(item, dict) and isinstance(item.get("state"), str)
                     for item in status["items"].values())):
@@ -110,6 +125,20 @@ def remote_tip(repo, branch):
     return found[1]
 
 
+def approved_of(inner):
+    """Return the approval as status.json records it: a layout-2 split's approved content, else the file hash.
+
+    CannotCheck when a split's approval has no files map.
+    """
+    path = os.path.join(inner, "approval.json")
+    if not is_split(inner):
+        return sha256(path)
+    try:
+        return loop_paths.approved_content(path)
+    except loop_paths.NotSet as error:
+        raise CannotCheck(str(error)) from error
+
+
 def lock_hash(inner):
     """Return the sha256 of the project's tests-lock.json, or 'none' when it has none."""
     return sha256(os.path.join(inner, "tests-lock.json")) or "none"
@@ -126,7 +155,7 @@ def stamp_lines(path, repo):
     """Return the two header lines the record must carry for the project branch as it is now."""
     folder, inner = folders(path)
     status = read_status(folder)
-    approval = sha256(os.path.join(inner, "approval.json"))
+    approval = approved_of(inner)
     if approval is None:
         raise CannotCheck(f"{os.path.join(inner, 'approval.json')} is missing: the project is not approved")
     return (f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
@@ -149,10 +178,19 @@ def rows_of(text, heading):
     return [cells for cells in table_rows(section(text, heading)) if cells and cells[0]]
 
 
+def feature_items(split):
+    """Return a split's runnable features in the shape of a backlog's items: (name, title, fields, must lines)."""
+    import project_run
+    wanted = {one["id"] for one in project_run.parse_features(split)}
+    return [check_backlog.parse_feature(name, text or "") for name, _, text in check_backlog.read_features(split)
+            if name in wanted]
+
+
 def goals_of(inner):
     """Return [(goal ID, goal text, [items naming it])] from the approved brief and backlog."""
-    brief, backlog = read(os.path.join(inner, "brief.md")) or "", read(os.path.join(inner, "backlog.md")) or ""
-    items = check_backlog.parse_items(backlog)
+    brief = read(os.path.join(inner, "brief.md")) or ""
+    items = feature_items(inner) if is_split(inner) else check_backlog.parse_items(
+        read(os.path.join(inner, "backlog.md")) or "")
     found = []
     for cells in rows_of(brief, "Goals"):
         if re.fullmatch(check_backlog.ID_FORMS["G"], cells[0]):
@@ -225,6 +263,49 @@ def test_change_problems(text, status):
     return []
 
 
+TOOL_CONFIGS = "Tool configs an item changed"
+TOOL_CONFIGS_INTRO = ("A lint, formatter, type-check, coverage or test-runner setting an item changed: a fact for the "
+                      "person who merges, who looks at each. It refuses nothing.")
+
+
+def tool_configs_changed(repo, base, head):
+    """Return [{file, what}] for each tool config setting the commits base..head changed, as status.json keeps it."""
+    tools = check_tool_configs
+    try:
+        names, sections, skipped = tools.load_configs(tools.CONFIGS_FILE)
+        found, unread, _ = tools.check(repo, base, head, tools.changes(repo, base, head), [], names, sections, skipped)
+    except (tools.CannotCheck, tools.NotChecked, SystemExit) as error:  # a fact line never stops a delivery
+        return [{"file": "tool configs", "what": f"could not be read: {error}"}]
+    return [{"file": path, "what": what} for path, what in found] + [
+        {"file": "tool configs", "what": f"could not be read: {reason}"} for reason in unread]
+
+
+def tool_config_rows(status):
+    """Return the rows of every tool config change status.json records: item, file, what changed."""
+    return [[name, change.get("file"), change.get("what")] for name, item in status["items"].items()
+            for change in item.get("tool_configs") or []]
+
+
+def tool_config_lines(status):
+    """Return the record's section listing the tool config changes, or nothing when there are none."""
+    rows = tool_config_rows(status)
+    if not rows:
+        return []
+    return ["", f"## {TOOL_CONFIGS}", "", TOOL_CONFIGS_INTRO, "",
+            *table(("Item", "File", "What changed"), [[plain(value) for value in row] for row in rows])]
+
+
+def tool_config_problems(text, status):
+    """Return what differs between the record's tool config changes and the ones status.json records."""
+    want = [[cell(plain(value)) for value in row] for row in tool_config_rows(status)]
+    have = [[value.replace("\\|", "|") for value in cells] for cells in rows_of(text, TOOL_CONFIGS)]
+    want = [[value.replace("\\|", "|") for value in row] for row in want]
+    if want != have:
+        return [f"the section '## {TOOL_CONFIGS}' is not the rows status.json records ({len(want)} change(s)); the "
+                "person who merges reads each one there: copy the driver's rows exactly, once"]
+    return []
+
+
 def build(path, repo, commands):
     """Return a record for the project branch as it is now: what the driver knows filled in, the rest 'cannot tell'.
 
@@ -245,6 +326,7 @@ def build(path, repo, commands):
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
              *project_guard.section_lines(status), *test_change_lines(status),
+             *tool_config_lines(status),
              "", "## Scope",
              "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
     return "\n".join(lines)
@@ -253,9 +335,9 @@ def build(path, repo, commands):
 def git_out(folder, *args):
     """Return git's stdout for a command run in the specs repo, or None when it fails."""
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, check=False, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.SubprocessError):
-        return None
+        done = loop_paths.run_in(folder, args, capture_output=True, check=False, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
+        return None  # a refused config is a clean refusal, never a crash
     return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
 
 
@@ -279,7 +361,7 @@ def header_problems(text, status, repo, inner, head=None):
         found.append(f"the record verified {commit[:12]}, but {status['branch']} is now at {head[:12]}. Verify again.")
     if not (approval and HASH.match(approval)):
         found.append("'Approval: sha256' must be followed by the 64-character hash of approval.json.")
-    elif approval != sha256(os.path.join(inner, "approval.json")) or approval != status.get("approval"):
+    elif approval != approved_of(inner) or approval != status.get("approval"):
         found.append("the approval hash is not the one of approval.json and status.json. The project was approved "
                      "again, or a file was changed; verify again.")
     if not (lock and (lock == "none" or HASH.match(lock))):
@@ -338,9 +420,8 @@ def line_problems(kept, order, repo, branch):
 
 def delivery_problems(status, repo, head=None):
     """Return what is wrong with the merged commits: on the branch (at head), one per item, in the line it pushed."""
-    import project_run
     found, tip_, kept = [], head or tip(repo, status["branch"]), {}
-    accept = project_run.accept_command({"production": repo})
+    accept = "project_run.py accept --repo PATH [--split SPLIT]"
     on_branch = branch_order(repo, tip_)
     for name, item in status["items"].items():
         commit = str(item.get("commit") or "")
@@ -394,14 +475,19 @@ def human_problems(text, inner):
 def backlog_problems(text, status, inner):
     """Return what is missing or invented: every approved backlog item listed, extras only R### repair items."""
     import project_run
-    wanted = [item["id"] for item in project_run.parse_backlog(read(os.path.join(inner, "backlog.md")) or "")]
+    if is_split(inner):
+        wanted, repair = [one["id"] for one in project_run.parse_features(inner)], r"repair-\d+"
+    else:
+        wanted, repair = [item["id"] for item in project_run.parse_backlog(
+            read(os.path.join(inner, "backlog.md")) or "")], r"R\d+"
     found = []
     for where, names in (("status.json", list(status["items"])), ("item table", [row[0] for row in rows_of(
             text, "Every item")])):
         found += [f"{where}: {name} is in the approved backlog but is not listed." for name in wanted
                   if name not in names]
-        found += [f"{where}: {name} is not in the approved backlog and is not a repair item (R001, R002, ...)."
-                  for name in dict.fromkeys(names) if name not in wanted and not re.fullmatch(r"R\d+", name)]
+        found += [f"{where}: {name} is not in the approved backlog and is not a repair item "
+                  f"({'repair-1, repair-2' if is_split(inner) else 'R001, R002'}, ...)."
+                  for name in dict.fromkeys(names) if name not in wanted and not re.fullmatch(repair, name)]
     return found
 
 
@@ -461,8 +547,48 @@ def judged_problems(text, inner, status):
     return found
 
 
+def feature_problems(folder, status):
+    """Return what is wrong with each feature's own approval in a split: its files, its split content, its presence.
+
+    A feature the status lists must be approved. One with an approval.json must still match it and the split content
+    approved now, listed or not. An unapproved folder the status does not list is a draft the record leaves out.
+    """
+    import loop_features
+    found, names = [], {name: path for name, path in loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE).items()}
+    for name, path in names.items():
+        listed = name in status["items"]
+        record = os.path.join(path, loop_paths.APPROVAL_FILE)
+        if loop_features.is_dropped(path) and not listed:
+            continue
+        if not os.path.isfile(record):
+            found += [f"feature {name}: the status lists it but it has no approval.json."] * listed
+            continue
+        try:
+            problems = check_backlog.feature_approval_findings(path)
+            content = json.loads(read(record) or "")["split_content"]
+        except (ValueError, KeyError, TypeError) as error:
+            raise CannotCheck(f"the approval of the feature {name} cannot be read: {error}") from error
+        if (status["items"].get(name) or {}).get("own_spec"):
+            problems = [one for one in problems if one != "spec.md was added after approval"]
+        if content != status.get("approval"):
+            problems.append("it was approved with split documents other than the ones approved now")
+        found += [f"feature {name}: its approval no longer stands: {one}." for one in problems]
+    return found
+
+
+def split_branch_problems(folder, status):
+    """Return the finding when a split's status names another branch than project/[split]: no split shares a branch."""
+    want = f"project/{os.path.basename(folder)}"
+    if is_split(folder) and status["branch"] != want:
+        return [f"status.json names the branch {status['branch']}, and the split {os.path.basename(folder)} delivers "
+                f"to {want}: no other split's branch is ever shared."]
+    return []
+
+
 def findings(path, repo, saved=True, stubs=True, remote=None):
     """Return every reason the record does not stand; saved: status.json, the record and run summaries committed.
+
+    path is the project's specs folder (layout 1) or the split's folder (layout 2).
 
     stubs: every row judged. remote (saved when not given): the branch head is fetched from origin, the head the pull
     request shows, and CannotCheck is raised when it cannot be.
@@ -483,7 +609,8 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     if saved:
         summaries = [(f"{name}'s run-summary.md", f"{item['spec']}/run-summary.md")
                      for name, item in status["items"].items() if item.get("guard_scan") and item.get("spec")]
-        for name, relative in (("status.json", "project/status.json"), (RECORD, RECORD), *summaries):
+        status_file = "status.json" if is_split(folder) else "project/status.json"
+        for name, relative in (("status.json", status_file), (RECORD, RECORD), *summaries):
             if not is_committed(folder, relative):
                 found.append(f"{name} is not committed in the specs repo as it is on disk; commit it, then check "
                              "again.")
@@ -493,11 +620,12 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
     head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
+    found += split_branch_problems(folder, status) + (feature_problems(folder, status) if is_split(folder) else [])
     found += header_problems(text, status, repo, inner, head) + item_problems(text, status)
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
-    found += test_change_problems(text, status)
+    found += test_change_problems(text, status) + tool_config_problems(text, status)
     return found + (stub_problems(text) if stubs else [])
 
 
@@ -509,7 +637,7 @@ def main(argv=None):
     for name, text in (("stamp", "print the header lines the record must carry for the project branch as it is now"),
                        ("check", "is the record well formed, current, and equal to status.json")):
         sub = commands.add_parser(name, help=text)
-        sub.add_argument("folder", help="the project's specs folder (the one holding project/)")
+        sub.add_argument("folder", help="the project's specs folder (the one holding project/), or the split's folder")
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     args = parser.parse_args(argv)
     try:

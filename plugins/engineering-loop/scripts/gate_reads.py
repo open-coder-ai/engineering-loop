@@ -5,6 +5,8 @@ import re
 import shlex
 import subprocess
 
+import loop_paths
+
 PUNCTUATION = ";&|<>()"
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:[^\s;&|()<>'\"\\]|\\.|'[^']*'|\"[^\"]*\")+)")
 PLAIN = ("cat", "head", "tail", "wc", "pwd", "date", "nproc", "basename", "dirname", "printf", "echo", "whoami",
@@ -109,9 +111,9 @@ def value(inner, folder, quoted):
         found = getattr(posixpath, words[0])(words[1].rstrip("/") or "/") or "."
     else:
         try:
-            result = subprocess.run(["git", "-C", folder, *words[1:]], capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=30, check=False)
-        except (OSError, subprocess.SubprocessError):
+            result = loop_paths.run_in(folder, words[1:], capture_output=True, text=True,
+                                       encoding="utf-8", errors="replace", timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
             return None
         found = result.stdout.rstrip("\n") if result.returncode == 0 else ""
     if not found or "\n" in found:

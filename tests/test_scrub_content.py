@@ -516,6 +516,16 @@ class FailClosed(unittest.TestCase):
             return min(times)
         self.assertLess(best(1 << 14) / best(1 << 12), 8)  # 4 times the input: about 4 times the CPU time, not 16
 
+    def test_a_mebibyte_of_escaped_brackets_finishes_in_bounded_time(self):
+        started = time.monotonic()
+        try:
+            done = subprocess.run([sys.executable, SCRIPT], input=b"\\[" * (1 << 19), capture_output=True,
+                                  timeout=10, check=False)
+        except subprocess.TimeoutExpired:
+            self.fail("1 MiB of \\[ ran over 10 s")
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertIn(done.returncode, (0, 2))
+
     def test_comment_openers_beside_declarations_finish_within_the_time_limit(self):
         started = time.monotonic()
         code, out, _ = scrub(b"<!>" * ((1 << 20) // 3))

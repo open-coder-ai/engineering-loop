@@ -1,0 +1,136 @@
+"""W3-30: ship keeps a finished run's log beside verify.md as a whitelisted projection, and deletes .run/ after it."""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+
+from guard_fixtures import GITHUB, GitCase
+from helpers import SCRIPTS, run_script
+
+sys.path.insert(0, SCRIPTS)
+import keep_run_log  # noqa: E402
+
+PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop")
+
+
+def read(*parts):
+    """Return a skill file's text with line breaks and indentation folded to single spaces."""
+    with open(os.path.join(PLUGIN, "skills", *parts), encoding="utf-8") as handle:
+        return re.sub(r"\s+", " ", handle.read())
+
+
+def kept_log_rule():
+    """Return the run-log.md bullet that says how a finished run's log is kept."""
+    return read("rules", "run-log.md").split("**Kept log.**")[1]
+
+
+class ShipText(unittest.TestCase):
+    """Each sentence of ship step 7 that matters for safety fails a test when it is removed."""
+
+    def setUp(self):
+        """Read the ship skill and cut out its step 7."""
+        self.ship = read("ship", "SKILL.md")
+        self.step7 = self.ship.split("7. **End of the run**")[1].split("8. Report")[0]
+
+    def test_step_one_no_longer_says_the_log_is_never_committed(self):
+        self.assertNotIn("it is never committed", self.ship)
+        self.assertIn("step 7 commits a copy of its log", self.ship.split("2. **Push**")[0])
+
+    def test_the_script_runs_then_the_specs_repo_is_committed_then_run_is_deleted_then_push(self):
+        call = self.step7.index("scripts/keep_run_log.py\" [spec-folder]")
+        commit = self.step7.index("commit the specs repo with the kept log")
+        delete = self.step7.index("delete `.run/` from disk")
+        push = self.step7.index("and push")
+        self.assertLess(call, commit)
+        self.assertLess(commit, delete)
+        self.assertLess(delete, push)
+
+    def test_run_is_not_deleted_before_the_commit_in_any_wording(self):
+        before_commit = self.step7.split("commit the specs repo with the kept log")[0]
+        self.assertNotIn("delete `.run/`", before_commit)
+        self.assertNotIn("rm -rf", self.step7)
+
+    def test_an_exit_2_commits_nothing_and_keeps_run(self):
+        self.assertIn("if it exits 2 commit nothing, keep `.run/` and tell the person", self.step7)
+        self.assertLess(self.step7.index("if it exits 2"), self.step7.index("commit the specs repo with the kept log"))
+
+    def test_a_run_that_stopped_early_keeps_run_for_resume(self):
+        self.assertIn("If the run stopped for any other reason, keep `.run/` on this machine so the run can resume here",
+                      self.step7)
+
+    def test_ship_points_at_the_rule_and_does_not_restate_the_fields_or_the_path(self):
+        self.assertIn("(`run-log.md`, Kept log)", self.step7)
+        self.assertNotIn("run-log.jsonl", self.step7)
+        for field in ("non_blocking", "tokens", "wrong_report"):
+            self.assertNotIn(field, self.step7)
+
+
+class Rule(unittest.TestCase):
+    """The Kept log rule names the path, the exact kept fields and the stop, once."""
+
+    def setUp(self):
+        """Read the rule."""
+        self.rule = kept_log_rule()
+
+    def test_the_rule_is_stated_once_and_names_the_path_beside_verify_md(self):
+        self.assertEqual(read("rules", "run-log.md").count("**Kept log.**"), 1)
+        self.assertIn("`[spec-folder]/run-log.jsonl` beside `verify.md`", self.rule)
+
+    def test_it_is_a_projection_never_a_copy(self):
+        self.assertIn("It is never a copy of `.run/run-log.jsonl`", self.rule)
+        self.assertIn("`keep_run_log.py [spec-folder]`", self.rule)
+        self.assertIn("Every other field (output, why, test, policy, where, paths, text) is dropped", self.rule)
+
+    def test_an_unknown_agent_or_task_name_is_kept_as_other_never_written(self):
+        self.assertIn("An agent or task name that is not a shipped one is kept as `other`, never written", self.rule)
+
+    def test_a_negative_or_long_whole_number_is_dropped_not_refused(self):
+        self.assertIn("is not a plain count (negative, or over 12 digits) is dropped from its record", self.rule)
+
+    def test_the_kept_fields_listed_are_exactly_the_scripts(self):
+        listed = re.findall(r"`([a-z_]+)`", self.rule.split("or `true`:")[1].split("Every other")[0])
+        self.assertEqual(sorted(listed), sorted(keep_run_log.KEPT))
+
+    def test_a_mismatch_stops_and_a_stopped_run_and_folder_mode_write_none(self):
+        self.assertIn("Any other kept value that does not match exits 2 with one line and writes nothing; then keep `.run/`",
+                      self.rule)
+        self.assertIn("A run that stopped for any other reason keeps `.run/` and writes no projection", self.rule)
+        self.assertIn("Folder mode has no ship step and keeps none", self.rule)
+
+    def test_the_rules_skill_no_longer_says_working_files_are_never_committed(self):
+        rules = read("rules", "SKILL.md")
+        self.assertNotIn("which are never committed", rules)
+        self.assertNotIn("Never committed: git-ignore it", rules)
+        self.assertIn("except the kept log", rules)
+        self.assertIn("and the kept log (`run-log.md`)", rules)
+
+
+class SampleLog(GitCase):
+    """A log full of free text, kept and committed: the guard scan and a grep find nothing."""
+
+    def test_a_kept_log_holds_no_secret_url_or_path_and_a_scan_of_its_commit_is_clean(self):
+        spec = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(spec, ignore_errors=True))
+        os.makedirs(os.path.join(spec, ".run"))
+        free = {"output": GITHUB, "why": "post" + "gres://admin:pw@db.example/prod", "where": "/home/someone/x",
+                "test": "/Users/me/p/tests/t.py::T", "path": "C:\\Users\\me\\a.py"}
+        with open(os.path.join(spec, ".run", "run-log.jsonl"), "w", encoding="utf-8") as handle:
+            for kind in ("red", "skip", "recheck"):
+                handle.write(json.dumps({"kind": kind, "time": "2026-12-09 01:02 UTC", "stage": "build", **free}) + "\n")
+        code, _, err = run_script("keep_run_log.py", spec)
+        self.assertEqual(code, 0, err)
+        with open(os.path.join(spec, "run-log.jsonl"), encoding="utf-8") as handle:
+            kept = handle.read()
+        self.assertIsNone(re.search(r"gh[pousr]_|://|/home/|/Users/|[A-Za-z]:\\\\|admin", kept), kept)
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"specs/001-x/verify.md": "v\n", "specs/001-x/run-log.jsonl": kept}, "keep the log")
+        code, out, _ = self.scan(base, head)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("credential-pattern", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

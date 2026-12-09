@@ -39,7 +39,7 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
-| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by `import_spec.py` (experimental) |
+| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by the `import-spec` skill (experimental) |
 | 2 | Requirements | human and agent | same session | none | `brief.md`: goals, users, what is not done; feasibility tests in `preflight.md` |
 | 3 | Design, only when the product has screens | human and agent | same session | none | `design.md` and one static mock per screen in `design/`, which you open in a browser |
 | 4 | Stack and where it runs | human and agent | same session | none | `decisions.md`, each choice with its reason, and its `## Runs on` section |
@@ -49,11 +49,11 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 | 8 | Preflight | script | `preflight.py check [project]`; `project_step.py` runs it again at `start`, `resume` and `finish` | the probe agent (check 11): one headless session in a throwaway clone, asked to run a command the gate refuses, paid and counted like an item session ([budget](plugins/engineering-loop/README.md#project-steps-project_steppy)); skipped at `finish` and when no agent tool is on PATH | one `PASS`, `FAIL` or `SKIP` line per check |
 | 9 | Lead agent and run step | agent and script | the `project-lead` skill, in your session: `project_step.py start`, `tip`, then `run --item W[nnn]` as a background command, one item at a time, and `resume` after a stop or a crash. A park on a tests lock is lifted by `project_run.py unpark`, which you approve at the prompt | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; the lead stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
 | 10 | Spec | agent | `/engineering-loop:run --item W[nnn] --base [project branch] --no-questions`, started by the run step | spec critic agent; at most 2 fix rounds | `spec.md` |
-| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
+| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan reviewer agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
 | 12 | Build, task by task | agent | same item session; `check_task.py` after each task, the gate before each commit | small task: builder agent (tests, then code), then reviewer agent. Full task: test author agent, implementer agent, then reviewer agent. The security reviewer agent runs at the same time as the reviewer agent, in its own session, when the security or dependencies area is touched. At most 3 fix rounds per task. With two or more tasks, a reviewer agent on the whole branch at the end | one commit per task |
 | 13 | Verify | agent | same item session; `verify_checkout.py`, `verify_record.py` | verifier agent, fresh each cycle; a fail goes back to plan, then build; at most 2 verify cycles | `verify.md`; then the item's ship step pushes the branch and writes `result.json` for the run step |
 | 14 | Project branch | no badge: the run step pushes | none | none | each item by fast-forward, no pull request |
-| 15 | Final record | script | `project_step.py finish`, which the lead runs when no item is left | none | `project-verify.md`, each merged commit checked against git; it prints the record check and the `gh pr create` command |
+| 15 | Final record | script | `project_step.py finish`, which the lead runs when no item is left | none | `project-verify.md`, each merged commit checked against git; a sub-agent's finish report names the record check and the pull request command |
 | 16 | One pull request | human | `gh pr create` as printed, which you run; the gate refuses it without a current record | none | one pull request into the default branch |
 | 17 | Default branch | human | you merge | none | the default branch; the gate refuses a push to it, and the repo's own branch protection applies where you set it |
 
@@ -90,7 +90,7 @@ merge that pull request. Two more exist only for a fault, as the `project-lead` 
  A new project first needs a one-time setup by you,
 before the backlog is written so that you approve the folder once: the production repo on its remote with the default
 branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the default
-branch, and the preflight's commands passing on the default branch. The session checks each with `preflight.py repo`;
+branch (the session reads the workflow files and tells you; `preflight.py` asks GitHub about required checks), and the preflight's commands passing on the default branch. The session checks each with `preflight.py repo`;
 for a new repository it drafts that bootstrap (the workflow, the test folders, one passing test) and you commit and
 push it.
 
@@ -120,7 +120,7 @@ For a single feature, with no intake, in any project:
 
 | Path | What it is |
 | --- | --- |
-| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `project-lead` (the lead agent that runs an approved project) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
+| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `import-spec` (experimental: a draft project from a Spec Kit, OpenSpec or BMAD spec), `project-lead` (the lead agent that runs an approved project) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
 | `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |

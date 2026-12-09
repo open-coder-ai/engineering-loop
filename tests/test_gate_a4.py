@@ -11,6 +11,7 @@ from helpers import write
 from test_state_integrity import MARKER, StateGateBase
 
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 
 POSIX_HOOK = unittest.skipIf(os.name == "nt", "the hook is a POSIX sh script and this test builds a POSIX-only PATH "
                                                 "(/usr/bin:/bin, a #!/bin/sh stand-in, a symlink); git for Windows runs it under its own sh")
@@ -132,7 +133,7 @@ class WindowsReadings(StateGateBase):
     def judged(self, command, env=None):
         """Return the gate's findings with the Windows reading switched on, in this process."""
         loop_gate.known.cache_clear()
-        with mock.patch.dict(os.environ, {**self.env, **(env or {})}), mock.patch.object(loop_gate, "WINDOWS", True):
+        with mock.patch.dict(os.environ, {**self.env, **(env or {})}), patch_gate("WINDOWS", True):
             return loop_gate.judge(command, self.repo)
 
     def test_a_backslash_git_bash_drops_does_not_hide_a_refused_command(self):

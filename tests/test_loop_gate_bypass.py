@@ -11,6 +11,7 @@ from test_loop_gate_blind_spots import UNREADABLE
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+import loop_paths  # noqa: E402
 
 PERSON = "may only be changed by a person"
 
@@ -58,9 +59,13 @@ class Ascii(unittest.TestCase):
     """GROK-6: the branch pattern reads ASCII digits only, as the wrapper's shell pattern does."""
 
     def test_a_full_width_digit_is_not_a_loop_branch_number(self):
-        self.assertIsNone(loop_gate.BRANCH.match("loop/１-x"))
-        self.assertIsNone(loop_gate.BRANCH.match("loop/١-x"))
-        self.assertEqual(loop_gate.BRANCH.match("loop/001-export").group(1), "001")
+        # P5a, on purpose: a name under loop/ that is no valid name is judged as a loop branch (fail closed); it is
+        # a loop branch, but a full-width or Arabic digit is still not a spec number
+        self.assertEqual(loop_gate.BRANCH.match("loop/１-x").group(1), "１-x")
+        self.assertEqual(loop_gate.BRANCH.match("loop/١-x").group(1), "١-x")
+        self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/１-x"))
+        self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/١-x"))
+        self.assertEqual(loop_gate.BRANCH.match("loop/001-export").group(1), "001-export")  # P5a: the name, was "001"
 
 
 class Pushes(Gate):
@@ -96,13 +101,16 @@ class Pushes(Gate):
 
     def test_the_push_settings_cannot_be_written(self):
         commands = ("git config remote.origin.push refs/heads/main:refs/heads/main", "git config push.default matching",
-                    "git config --add remote.origin.push HEAD:main", "git config --global push.default matching",
+                    "git config --add remote.origin.push HEAD:main",
                     "git config --local remote.origin.push main", "git config --unset remote.origin.push",
                     "git config --replace-all remote.origin.push x", "git -C . config remote.upstream.push main",
                     "git config remote.origin.mirror true", "git config push.default current")
         for branch in ("loop/001-export", "main"):
             self.git("checkout", "-q", branch)
             self.refused(commands, PERSON)
+            # round 6 (B2): the account's own config is refused wherever the hook runs, not only where the loop judges
+            for env in (None, self.unknown()):
+                self.assertIn("account git config", self.said("git config --global push.default matching", env=env))
 
     def test_pushes_that_stay_on_the_branch_pass(self):
         self.git("config", "push.default", "simple")

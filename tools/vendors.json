@@ -52,6 +52,7 @@
         "check_task",
         "check_tests_locked",
         "collect_run_summary",
+        "keep_run_log",
         "loop_gate",
         "loop_git",
         "loop_paths",
@@ -63,6 +64,9 @@
         "verify_record"
       ],
       "script_skills": {
+          "keep_run_log": [
+          "ship"
+        ],
         "run_in_checkout": [
           "verify"
         ]

@@ -8,7 +8,7 @@ catalog's `LICENSE` and the copied files stay under it). Only data is borrowed; 
 | `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines; one group rewritten (below) |
 | `invisible_chars.json` | `base/block-invisible-unicode/manifest.yaml`, `hook.gate.params.content_pattern` (block-invisible-unicode 0.1.2) | the pattern text |
 
-Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `run_once.json`,
+Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`,
 `test_skips.json`, `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
@@ -64,17 +64,6 @@ record. The marker applies to no other check.
 
 - `install_scripts.json`: npm docs, using-npm/scripts (npm ci and npm install run preinstall, install, postinstall,
   prepublish, preprepare, prepare, postprepare), read 2026-11-27.
-- `run_once.json`: npm docs, commands/npx (npx runs a local bin when the project has the package, else fetches
-  the named or latest version; `-p`/`--package`, `--no`), uv docs, guides/tools (uvx is `uv tool run`, runs the
-  tool in an isolated environment, `pkg@version`, `--from 'pkg==version'`, `--with`), pipx docs, `pipx run`
-  (`--spec`, `pkg==version`), read 2026-12-08. The runner list, the options and what counts as pinned are data.
-  The `npm exec`, `pnpm dlx`, `yarn dlx`, `bun x`/`bunx` runners and the `uv` global options skipped before `tool run`
-  (W3-23) were checked on 2026-12-08 against `--help` of uv 0.11.32 (`uvx`, `uv tool run`, `uv`), npm 10.9.9
-  (`npm exec`), pnpm 10.28.0 (`pnpm dlx`) and bun 1.4.4 (`bunx`), and the yarn docs page for `yarn dlx` as served that
-  day (its version is not shown). `pipx run` was not checked (pipx was not installed), and npm's config flags are
-  listed in part. An option a runner does not list, written without `=`, may take the next word as its value, so the
-  call reports no package rather than a wrong one; an unlisted boolean option therefore hides a call (a miss, not a
-  false report). A package named like another runner (`npm exec -- npx pkg`) is not reported.
 
 ## Known limits (what these checks do not catch)
 
@@ -90,35 +79,6 @@ record. The marker applies to no other check.
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
-- Run-once packages (`supply-chain/unpinned-run-once`, a warning only, never a refusal): a word scan, not a shell
-  or YAML parse. Only command text is read: a `run:` or `script:` value in a workflow, a shell script, a Makefile or
-  justfile recipe (an indented line, or after `target: ;`), a Dockerfile `RUN`, `CMD` or `ENTRYPOINT` with its
-  heredoc body, the `scripts` and `lint-staged` values of a `package.json` (a repeated key is read each time), the
-  `commands`, `commands_pre` and `commands_post` lines of a `tox.ini`, the `entry:` of a `.pre-commit-config.yaml` or
-  `.pre-commit-hooks.yaml`, the lifecycle commands of a `devcontainer.json` (comments and trailing commas allowed;
-  a string, a list of words or an object of those), a `.husky/` hook, and a file with no extension whose first line
-  is a shebang naming a shell. So a runner in a flow mapping (`[{run: npx a}]`), a make variable (`X := npx a`), an
-  `env:` value or an action input (`CMD: npx a`, `setup-command:`), `.mcp.json`, Python, PowerShell, a `tox.toml`, a
-  `setup.cfg` or another CI system's file is not read. An `entry:` key in a workflow is read as a command too. A heredoc body is read as commands when the command is a shell (`bash`,
-  `sh`, `ssh`, ... in `shell_words`, also behind `sudo`, `env` and the other prefix words, or run in a container
-  or pod: `docker exec x sh -s`), when it is piped into one (`cat <<EOF | sh`), or for a Dockerfile `RUN <<EOF`,
-  and skipped otherwise. A shell script's end word must be the whole line (`<<-` lets tabs come first); a workflow
-  block's may be indented, as the block is. A heredoc whose end word never comes is read as commands, so it cannot
-  hide the lines after it, and a file of thousands of them is read in time linear in its size. A Makefile recipe
-  line is its own shell, so a heredoc body there is read as commands, unless the file sets `.ONESHELL:`. A
-  Dockerfile's `# escape=` directive (first lines only) sets its continuation character. `<<<` (a here-string) and `$((...))` are
-  not heredocs. A comment is skipped. `sh -c '...'` and a `wrappers` command (`watch`, `nodemon --exec`,
-  `cross-env`, `pnpm exec`, ...) are read for a runner inside; a call behind a variable (`$NPX a`, `$WRAP npx a`)
-  or `eval` is not read, and a word holding `$`, `{` or a backtick is not read. Only no version and `@latest` are
-  reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpx` is not in the runner list; a URL, git
-  or `github:` spec is not a registry name and is not read. An npm name with no version
-  passes when a lockfile or `package.json` holds it (or a package its bin name maps to in the `bins` list), even if
-  npx runs before the install; another bin whose name differs from its package is reported. Those files are read
-  from the change and, for this check only, from the tree at head, capped by `head_files`. A file over a cap, or a
-  blob a partial clone lacks, is not read: git is told not to fetch it (`GIT_NO_LAZY_FETCH`, which git before 2.44
-  ignores), and a `note:` line on stderr names the file. If the tree at head cannot be listed, a `note:` line says
-  so and the check runs with no lockfile pass; every other check runs as before. uvx and pipx run an isolated copy,
-  so no lockfile passes them, and none passes `pnpm dlx` or `yarn dlx` either.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not
@@ -152,8 +112,7 @@ record. The marker applies to no other check.
   check detects that weakness: hard-coded credentials (CWE-798) and an action not pinned to a commit (CWE-829).
 - `scan --format json` follows SARIF 2.1.0 words: each result has `ruleId` (the check id), `level`, `message.text` and
   `locations[].physicalLocation.artifactLocation.uri` (repo-relative, forward slashes) and `.region.startLine` (from 1;
-  a finding about a whole file says 1). A blocker is level `error`, a warning `warning`, a minor finding `note`, so a
-  later SARIF export wraps these rows.
+  a finding about a whole file says 1). A blocker is level `error`, a warning `warning`, a minor finding `note`.
 - The findings text keeps the loop's words: level `error` is `blocking:`, `warning` and `note` are `non-blocking:`.
 - Each pack's `outcome` is the JUnit-style quartet: `pass` (ran, no blocker), `fail` (a blocker, whatever the mode),
   `skipped` (nothing to scan), `error` (a check could not run; the exit code is 2).

@@ -14,6 +14,7 @@ from test_state_integrity import StateGateBase
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 
 
@@ -97,7 +98,7 @@ class HookSeenCount(StateGateBase):
                 failed.append(error)
 
         with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}), \
-                mock.patch.object(loop_gate, "write_json_atomically", write), \
+                patch_gate("write_json_atomically", write), \
                 mock.patch.object(loop_gate.time, "monotonic", lambda: clock[0]):
             workers = [threading.Thread(target=call) for _ in range(threads)]
             for worker in workers:
@@ -158,6 +159,144 @@ class HookSeenCount(StateGateBase):
         self.assertFalse(os.path.exists(self.note()))
         with open(lock, encoding="ascii") as handle:
             self.assertEqual(handle.read(), "someone")
+
+
+    def test_W2_11_a_lock_that_changes_hands_before_its_taker_writes_is_no_stuck_holder(self):
+        """Each sample finds a new lock with no owner written yet; the timer must not run across them."""
+        os.makedirs(os.path.dirname(self.note()), exist_ok=True)
+        lock, clock, handovers = self.note() + ".lock", [0.0], [0]
+        open(lock, "w", encoding="ascii").close()
+
+        def tick():
+            """Move the clock a second on each reading, and hand the lock to a new unwritten taker, 15 times."""
+            clock[0] += 1
+            if handovers[0] < 15:
+                handovers[0] += 1
+                os.remove(lock)
+                open(lock, "w", encoding="ascii").close()
+            elif os.path.exists(lock):
+                os.remove(lock)
+            return clock[0]
+
+        with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}), \
+                mock.patch.object(loop_gate.time, "monotonic", tick), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            loop_gate.mark_hook_seen(self.repo)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(self.entry()["calls"], 1)
+
+    def test_W2_11_a_stale_lock_taken_by_a_new_holder_while_the_waiter_looks_is_not_removed(self):
+        os.makedirs(os.path.dirname(self.note()), exist_ok=True)
+        lock, clock, real_stat, swapped = self.note() + ".lock", [0.0], os.stat, []
+        with open(lock, "w", encoding="ascii") as handle:
+            handle.write("stale")
+        old = time.time() - 120
+        os.utime(lock, (old, old))
+
+        def tick():
+            """Move the clock a second on each reading."""
+            clock[0] += 1
+            return clock[0]
+
+        def stat(path, *args, **kwargs):
+            """Report the stale lock, then let another waiter break it and a new holder take its place."""
+            found = real_stat(path, *args, **kwargs)
+            if path == lock and not swapped:
+                swapped.append(1)
+                os.remove(lock)
+                with open(lock, "w", encoding="ascii") as handle:
+                    handle.write("fresh")
+            return found
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(loop_gate.time, "monotonic", tick), \
+                mock.patch.object(os, "stat", stat), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            loop_gate.mark_hook_seen(self.repo)
+        self.assertTrue(os.path.exists(lock), "the new holder's lock was removed")
+        with open(lock, encoding="ascii") as handle:
+            self.assertEqual(handle.read(), "fresh")
+        self.assertFalse(os.path.exists(self.note()))
+        self.assertIn("hook call not counted", err.getvalue())
+        self.assertEqual([name for name in os.listdir(os.path.dirname(lock)) if name.endswith(".stale")], [])
+
+    def test_W2_11_a_new_lock_that_cannot_be_linked_back_is_kept_and_the_call_says_it_was_not_counted(self):
+        os.makedirs(os.path.dirname(self.note()), exist_ok=True)
+        lock, real_stat, swapped = self.note() + ".lock", os.stat, []
+        with open(lock, "w", encoding="ascii") as handle:
+            handle.write("stale")
+        old = time.time() - 120
+        os.utime(lock, (old, old))
+
+        def stat(path, *args, **kwargs):
+            """Report the stale lock, then let a new holder take its place."""
+            found = real_stat(path, *args, **kwargs)
+            if path == lock and not swapped:
+                swapped.append(1)
+                os.remove(lock)
+                with open(lock, "w", encoding="ascii") as handle:
+                    handle.write("fresh")
+            return found
+
+        def link(*_args):
+            """Refuse, as a folder without hard links does."""
+            raise PermissionError("no hard links here")
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(os, "stat", stat), \
+                mock.patch.object(os, "link", link), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            loop_gate.mark_hook_seen(self.repo)
+        self.assertIn("hook call not counted", err.getvalue())
+        self.assertFalse(os.path.exists(self.note()))
+        kept = [name for name in os.listdir(os.path.dirname(lock)) if name.endswith(".stale")]
+        self.assertEqual(len(kept), 1)
+        with open(os.path.join(os.path.dirname(lock), kept[0]), encoding="ascii") as handle:
+            self.assertEqual(handle.read(), "fresh")
+
+    def test_W2_11_a_stale_file_left_by_a_call_that_stopped_mid_break_is_swept_and_a_new_one_is_not(self):
+        os.makedirs(os.path.dirname(self.note()), exist_ok=True)
+        lock = self.note() + ".lock"
+        with open(lock, "w", encoding="ascii") as handle:
+            handle.write("someone")
+        left, recent = lock + ".aaaa.stale", lock + ".bbbb.stale"
+        for path in (left, recent):
+            with open(path, "w", encoding="ascii") as handle:
+                handle.write("x")
+        old = time.time() - 120
+        os.utime(left, (old, old))
+        clock = [0.0]
+
+        def tick():
+            """Move the clock a second on each reading."""
+            clock[0] += 1
+            return clock[0]
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(loop_gate.time, "monotonic", tick), \
+                mock.patch("sys.stderr", new_callable=io.StringIO):
+            loop_gate.mark_hook_seen(self.repo)
+        self.assertFalse(os.path.exists(left))
+        self.assertTrue(os.path.exists(recent))
+
+    def test_W2_11_eight_writers_are_eight_counts_five_times_over(self):
+        """A smoke test: it passes on the code before the fix too; the two tests above force the interleavings."""
+        for round_number in range(5):
+            if os.path.exists(self.note()):
+                os.remove(self.note())
+            start, failed = threading.Barrier(8), []
+
+            def call():
+                """Wait for the others, then note one hook call."""
+                try:
+                    start.wait(timeout=120)
+                    loop_gate.mark_hook_seen(self.repo)
+                except Exception as error:  # noqa: BLE001 - a failed thread is reported by the assertion below
+                    failed.append(error)
+
+            with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}):
+                threads = [threading.Thread(target=call) for _ in range(8)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=300)
+            self.assertEqual(failed, [], round_number)
+            self.assertEqual(self.entry()["calls"], 8, round_number)
 
 
 if __name__ == "__main__":

@@ -45,8 +45,8 @@ def skill_files():
 
 
 def missing_key(path):
-    """Return the failure message for a skill file whose key in tools/test_map.json is missing or short."""
-    return f"add a key for {os.path.dirname(path)} ({path}) in tools/test_map.json, with every skill reader"
+    """Return the failure message for a skill file whose key in tools/test_map/ is missing or short."""
+    return f"add a key for {os.path.dirname(path)} ({path}) in tools/test_map/, with every skill reader"
 
 
 def calls_of(tree):
@@ -147,8 +147,8 @@ class TierFromTheEvent(unittest.TestCase):
         self.assertWhole(plan(changed=[SCRIPT, "something/new.txt"]))
 
     def test_a_change_to_what_decides_which_tests_run_selects_the_whole_suite(self):
-        for path in (".github/workflows/ci.yml", "tools/select_tests.py", "tools/test_map.json", "tools/test_shards.py",
-                     "tools/test_times.json"):
+        for path in (".github/workflows/ci.yml", "tools/select_tests.py", "tools/test_map/core.txt",
+                     "tools/test_map/paths/x.txt", "tools/test_shards.py", "tools/test_times.json"):
             result = plan(changed=[SCRIPT, path])
             self.assertWhole(result)
             self.assertIn("decides which tests run", result["reason"])
@@ -193,7 +193,7 @@ class DraftTier(unittest.TestCase):
         self.assertGreater(result["count"], 1)
         self.assertLessEqual(result["count"], len(result["modules"]))
         for number in range(result["count"]):
-            self.assertTrue(test_shards.shard(number, result["count"], result["modules"], TIMES), number)
+            self.assertTrue(test_shards.shard_ids(number, result["count"], result["modules"]), number)
 
     def test_the_core_set_is_small_and_fast(self):
         seconds = sum(TIMES.get(name, 0) for name in MAPPING["core"])
@@ -318,7 +318,7 @@ class FollowsImports(unittest.TestCase):
                  "guard_scan.py": ("test_project_trust_more",),
                  "select_checks.py": ("test_dry_run", "test_dry_run_clean_guard"),
                  "check_coverage.py": ("test_dry_run",)}
-        edges = {"check_areas.json": "select_checks", "secret_files.json": "loop_gate", "headless.json": "project_run",
+        edges = {"check_areas.json": "select_checks", "secret_files.json": "gate_base", "headless.json": "project_run",
                  "gate_project_options.json": "gate_project_read", "guard_scan.py": "project_guard_run",
                  "select_checks.py": "dry_run", "check_coverage.py": "dry_run"}
         for name, reader in edges.items():
@@ -458,7 +458,7 @@ class OutputLines(unittest.TestCase):
 
 
 class CommittedMapping(unittest.TestCase):
-    """tools/test_map.json names real modules, and never less than the tests that name a file."""
+    """tools/test_map/ names real modules, and never less than the tests that name a file."""
 
     def test_every_named_module_exists(self):
         named = set(MAPPING["core"]) | set(MAPPING["docs"]["modules"])
@@ -492,22 +492,113 @@ class CommittedMapping(unittest.TestCase):
         merged = select_tests.updated(MAPPING, DERIVED)
         self.assertEqual(plan(draft=False, changed=[SCRIPT], mapping=merged)["modules"], None)
 
-    def test_the_file_is_in_the_format_the_tool_writes(self):
-        with open(select_tests.MAP, encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), select_tests.render(MAPPING))
+    def test_the_folder_is_in_the_layout_the_tool_writes(self):
+        found = {}
+        for base, _, names in os.walk(select_tests.MAP):
+            for name in names:
+                with open(os.path.join(base, name), encoding="utf-8", newline="") as handle:
+                    found[os.path.relpath(base, select_tests.MAP).replace(os.sep, "/") + "/" + name] = handle.read()
+        self.assertEqual({key[2:] if key.startswith("./") else key: text for key, text in found.items()},
+                         select_tests.render(MAPPING))
 
-    def test_update_map_rewrites_the_file_from_what_it_held(self):
+    def test_every_list_is_a_file_of_one_module_for_each_line(self):
+        files = select_tests.render(MAPPING)
+        self.assertEqual(files["core.txt"].splitlines(), MAPPING["core"])
+        self.assertEqual(files["paths/plugins/engineering-loop/scripts/check_task.py.txt"].splitlines(),
+                         MAPPING["paths"]["plugins/engineering-loop/scripts/check_task.py"])
+        self.assertEqual(files["paths/evals/@.txt"].splitlines(), MAPPING["paths"]["evals/**"])
+        self.assertEqual(len([name for name in files if name.startswith("paths/")]), len(MAPPING["paths"]))
+        for name, text in files.items():
+            self.assertTrue(text.endswith("\n") and "\r" not in text and "\n\n" not in text, name)
+
+    def test_the_layout_reads_back_the_mapping_it_was_written_from(self):
         with tempfile.TemporaryDirectory() as folder:
-            copy = os.path.join(folder, "test_map.json")
-            with open(select_tests.MAP, encoding="utf-8") as handle, open(copy, "w", encoding="utf-8") as out:
-                out.write(handle.read())
+            target = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, target)
+            self.assertEqual(select_tests.load_map(target), MAPPING)
+            self.assertEqual(list(select_tests.load_map(target)["paths"]), list(MAPPING["paths"]))
+
+    def test_writing_removes_the_file_of_a_source_that_left_the_mapping(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, target)
+            smaller = {**MAPPING, "paths": dict(list(MAPPING["paths"].items())[1:])}
+            select_tests.write_map(smaller, target)
+            self.assertEqual(select_tests.load_map(target), smaller)
+
+    def test_update_map_rewrites_the_files_from_what_they_held_and_a_second_run_changes_nothing(self):
+        def snapshot(folder):
+            found = {}
+            for base, _, names in os.walk(folder):
+                for name in names:
+                    with open(os.path.join(base, name), "rb") as handle:
+                        found[os.path.relpath(os.path.join(base, name), folder)] = handle.read()
+            return found
+        with tempfile.TemporaryDirectory() as folder:
+            copy = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, copy)
             before = select_tests.MAP
             select_tests.MAP = copy
             try:
                 self.assertEqual(select_tests.main(["--update-map"]), 0)
+                first = snapshot(copy)
+                self.assertEqual(select_tests.main(["--update-map"]), 0)
             finally:
                 select_tests.MAP = before
+            self.assertEqual(snapshot(copy), first)
             self.assertEqual(select_tests.load_map(copy), select_tests.updated(MAPPING, DERIVED))
+
+    def test_a_file_that_is_not_a_txt_file_under_paths_is_refused_not_ignored(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, target)
+            with open(os.path.join(target, "paths", "stray.json"), "w", encoding="utf-8") as handle:
+                handle.write("[]\n")
+            with self.assertRaises(ValueError) as caught:
+                select_tests.load_map(target)
+            self.assertIn("paths/stray.json", str(caught.exception))
+            before = select_tests.MAP
+            select_tests.MAP = target
+            try:
+                with contextlib.redirect_stderr(io.StringIO()) as shown:
+                    self.assertEqual(select_tests.main(["--update-map"]), 2)
+            finally:
+                select_tests.MAP = before
+            self.assertEqual(len(shown.getvalue().splitlines()), 1)
+            self.assertIn("stray.json", shown.getvalue())
+
+    def test_update_map_refuses_sources_whose_files_would_collide(self):
+        for names in (["tools/a.py", "tools/A.py"], ["tools/x/**", "tools/x/@"], ["@"], ["tools/x/**", "tools/X/**"]):
+            mapping = {**MAPPING, "paths": {name: ["test_x"] for name in names}}
+            with self.assertRaises(ValueError) as caught:
+                select_tests.render(mapping)
+            self.assertTrue(any(name in str(caught.exception) for name in names), names)
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, target)
+            first = next(iter(MAPPING["paths"]))
+            bad = {**MAPPING, "paths": {**MAPPING["paths"], first.upper(): ["test_x"]}}
+            with self.assertRaises(ValueError):
+                select_tests.write_map(bad, target)
+            self.assertEqual(select_tests.load_map(target), MAPPING)
+
+    def test_two_branches_that_add_different_modules_to_one_source_merge_without_a_conflict(self):
+        key = "plugins/engineering-loop/scripts/check_task.py"
+        modules = MAPPING["paths"][key]
+        self.assertGreater(len(modules), 3)
+        ours = {**MAPPING, "paths": {**MAPPING["paths"], key: sorted(modules + ["test_aaa_ours"])}}
+        theirs = {**MAPPING, "paths": {**MAPPING["paths"], key: sorted(modules + ["test_zzz_theirs"])}}
+        with tempfile.TemporaryDirectory() as folder:
+            texts = []
+            for name, mapping in (("base", MAPPING), ("ours", ours), ("theirs", theirs)):
+                texts.append(os.path.join(folder, name))
+                with open(texts[-1], "w", encoding="utf-8", newline="") as handle:
+                    handle.write(select_tests.render(mapping)["paths/" + key + ".txt"])
+            done = subprocess.run(["git", "merge-file", "-p", texts[1], texts[0], texts[2]], capture_output=True,
+                                  text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("test_aaa_ours", done.stdout)
+        self.assertIn("test_zzz_theirs", done.stdout)
 
     def test_an_update_adds_a_module_that_names_a_file_and_removes_none(self):
         before = {**MAPPING, "paths": {SCRIPT: ["test_hand_added"]}}

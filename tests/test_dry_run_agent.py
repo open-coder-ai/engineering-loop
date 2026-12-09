@@ -120,9 +120,39 @@ print(json.dumps({"type": "result", "total_cost_usd": 0.5, "permission_denials":
 '''
 
 
-STOPPER = '''import os, signal, time
+# The stand-in that cuts its run step off, as a closed terminal does, while its session runs: once the step has the
+# session on record (its id among the item's session_ids in status.json) and has let go of the project lock it wrote
+# that record under. A signal sent at once lands in the launch, before the record, and the run holds one session
+# fewer; one sent while the step releases the lock skips the step's end of the session, which then outlives the step.
+STOPPER = '''import glob, json, os, re, signal, sys, time
 
-os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off, as by a closed terminal; it ends this session
+world = json.load(open(os.environ["WORLD"]))
+item = re.search(r"--item (\\S+)", sys.argv[1]).group(1)
+mark = glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "project-run", "*-sessions", item + ".session.json"))
+session_id = json.load(open(mark[0]))["session_id"]
+lock = os.path.dirname(mark[0])[:-len("-sessions")] + ".lock"
+
+
+def recorded():
+    """Say whether this session is on the item's record and the step that wrote it no longer holds the lock."""
+    try:
+        held = json.load(open(os.path.join(world["folder"], "project", "status.json")))["items"][item]
+    except (OSError, ValueError, KeyError):
+        return False
+    if session_id not in held.get("session_ids", []):
+        return False
+    try:
+        return json.load(open(lock)).get("pid") != os.getppid()
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+deadline = time.monotonic() + 60  # never recorded: the cut-off comes anyway, and the test names what it found
+while time.monotonic() < deadline and not recorded():
+    time.sleep(0.05)
+os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off; it ends this session
 time.sleep(60)
 '''
 # The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
@@ -136,6 +166,20 @@ def context(args):
     args.gate_check = sys.executable + " -c pass"
     return real(args)
 project_run.context = context
+if agent.endswith("stopper.py"):  # the two windows of the launch are wide, so a cut-off sent in either lands there
+    import time
+    marked, dropped, slow = project_run.session_mark, project_run.drop_lock, []
+    def session_mark(ctx, item, process=None, **kwargs):
+        if process is not None:  # the session runs; its id goes on the item's record next
+            time.sleep(2)
+            slow.append(1)
+        return marked(ctx, item, process, **kwargs)
+    def drop_lock(ctx):
+        if slow:  # the first release of the project lock after the record: the run's own wait has not begun
+            slow.clear()
+            time.sleep(2)
+        return dropped(ctx)
+    project_run.session_mark, project_run.drop_lock = session_mark, drop_lock
 sys.exit(project_step.main())
 """
 
@@ -179,10 +223,6 @@ class AgentLed(Sandbox):
         return code, out + err
 
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
-        self.assertIn("dry_run.py lead", self.started)
-        self.assertIn("project-lead skill", " ".join(self.started.split()))
-        self.assertIn("only through project_step.py steps (start, run, resume, tip, finish)", " ".join(self.started.split()))
-        self.assertNotIn("project_run.py start", self.started)
         self.assertIn("every item session runs in this mode", self.started)
         self.assertEqual(self.git(self.production, "branch", "--list", project.BRANCH), "")
         origin = os.path.join(self.sandbox, "origin.git")
@@ -223,8 +263,6 @@ class AgentLed(Sandbox):
         self.assertIn(f"PASS  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
                       "the mark 3, without 0; lead sessions: 0 call(s) without the mark", report)
         self.assertNotIn("saw the driver's item-session mark", report)  # the driver's check is not the lead's
-        self.assertIn("NOTE  lead session 1: auto mode, exit 0, usd 0.5000", report)
-        self.assertIn("NOTE  denied calls listed by 1 lead session(s): 0; a sub-agent's: unmeasured", report)
 
     def hook_call(self, session, **env):
         """Send the gate one hook call from the production repo on a loop branch, without the item-session mark."""
@@ -371,7 +409,6 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 1, report)
         self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
-        self.assertIn("NOTE  lead session 1: auto mode", report)
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record outside the sandbox
         code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
@@ -388,8 +425,6 @@ class AgentLed(Sandbox):
         self.assertEqual(seen["usd"], "7.5")
         entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
         self.assertEqual((entry["usd_cap"], entry["hours"]), (7.5, 0.5))
-        _, report = self.report()
-        self.assertIn("limits: usd cap 7.5, 0.5 hour(s)", report)
 
     def test_the_limits_have_stated_defaults_and_a_command_that_takes_no_cap_is_noted_as_unset(self):
         code, out, _ = run_script("dry_run.py", "lead", "--help", env=self.env)
@@ -420,8 +455,6 @@ class AgentLed(Sandbox):
         self.assertEqual((entry["exit"], entry.get("timed_out")), (None, True))
         time.sleep(3.5)
         self.assertFalse(os.path.exists(late), "the session's child outlived the time limit")
-        _, report = self.report()
-        self.assertIn("ended at the time limit", report)
 
     def test_a_commit_on_the_local_project_branch_fails_the_new_check_even_when_reset(self):
         code, out = self.lead("local-commit")
@@ -429,24 +462,10 @@ class AgentLed(Sandbox):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: production clone: move 3 lands on")
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", out)
 
-    def test_a_lead_command_that_takes_no_mode_is_noted_as_unset(self):
-        code, out = self.lead(mode="")
-        self.assertEqual(code, 0, out)
-        _, report = self.report()
-        self.assertIn("NOTE  lead session 1: unset mode, exit 0", report)
-
-    def test_a_denied_call_of_the_lead_is_listed_in_the_notes(self):
-        self.lead("denied")
-        _, report = self.report()
-        self.assertIn("NOTE    denied Bash: git push origin HEAD:project/tally", report)
-        self.assertIn("NOTE  denied calls listed by 1 lead session(s): 1", report)
-
     def test_report_before_the_lead_ran_fails_and_names_what_is_missing(self):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: origin: has no reflog of the project branch")
         self.assertIn("FAIL  every item session ran in auto mode, as start set it", out)
         self.assertIn("the hook noted no call in the production repo on a loop branch", out)
-        self.assertIn("NOTE  no lead session has run in this sandbox", out)
-        self.assertIn("NOTE  no driver session output found", out)
 
     def test_lead_is_refused_on_a_driver_led_sandbox(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver")

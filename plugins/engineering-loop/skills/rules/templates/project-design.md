@@ -1,7 +1,11 @@
 # Design: [project]
 <!-- Optional: written at intake only when a person operates a screen. A screen ID is S and digits only; a flow ID
      is F and digits. Every screen row has a "## S1: name" section below and the reverse. Mocks are static files
-     in design/, one per screen: no script, no event-handler attribute, no external URL, no javascript: link. -->
+     in design/, one per screen: no script, no event-handler attribute, no external URL, no javascript: link.
+     An optional design.tokens.json beside this file holds the tokens (a split: [split]/design.tokens.json); a line may
+     name them. The file is UTF-8 JSON: an object, a token is an object holding $value, any $type is a string, no name
+     is written twice in one object, and an alias {a.b} names a token that exists. The design reviewer reads this shape
+     and nothing else of the format. -->
 
 ## Screens
 | ID | Name | Who uses it | What they do there |
@@ -14,10 +18,10 @@
 1. [S1: what the person does, then where they go next]
 
 ## Visual language
-- Colour: [token name and value, or the existing design system and where its tokens live]
-- Type: [token name and value]
-- Spacing: [token name and value]
-- Radius: [token name and value]
+- Colour: [token name and value, or the existing design system and where its tokens live]; or tokens in design.tokens.json (color.ink)
+- Type: [token name and value]; or tokens in design.tokens.json (font.body)
+- Spacing: [token name and value]; or tokens in design.tokens.json (space.base)
+- Radius: [token name and value]; or tokens in design.tokens.json (radius.card)
 - Smallest and largest width: [for example 320 px to 1280 px]
 - Theme: [light, dark or both]
 

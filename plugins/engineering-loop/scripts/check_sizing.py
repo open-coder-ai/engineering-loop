@@ -1,13 +1,11 @@
-"""Check the real diff of a task against the sizing block in plan.md."""
+"""Print a task's declared and actual file counts: the sizing block in plan.md against its real diff."""
 import argparse
 import fnmatch
-import json
-import os
 import posixpath
 import re
 import sys
 
-import loop_paths
+import loop_folder
 from loop_md import console_replace, git, read_text, stop, untracked
 
 FLAGS = (
@@ -17,7 +15,6 @@ FLAGS = (
 )
 PATH = re.compile(r"\s*(?:\[\s*(small|full)\s*\]|(small|full))\s*", re.IGNORECASE)  # one bracket pair at most
 TASK_HEADING = re.compile(r"^ {0,3}###[ \t]+(T[0-9]+)(?![0-9A-Za-z_])", re.IGNORECASE)
-PATTERNS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sizing_patterns.json")
 
 
 def task_id(line):
@@ -69,6 +66,8 @@ def parse_block(line):
 
 def changed_files(repo, base, head):
     """Return the files the task changed: base to head, or base to the working tree and untracked non-build files."""
+    if loop_folder.mode(repo):
+        return loop_folder.changed_files(repo, base, head)
     revisions = [base, head] if head else [base]
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
     if not head:
@@ -109,67 +108,14 @@ def is_test(path):
     return bool(TEST_NAME.match(parts[-1]))
 
 
-def outside_module(repo, block, files):
-    """Return the changed files outside the declared module, or None when the block gives nothing to compare."""
-    declared = block["files"]
-    module = block["module"].strip("/")
-    code_roots = {posixpath.dirname(name) for name in declared if not is_test(name)} - {"", "src", "tests"}
-    if module and os.path.isdir(os.path.join(repo, module)):
-        code_roots = {module}
-    test_roots = {posixpath.dirname(name) for name in declared if is_test(name)} - {""}
-    if not declared and not code_roots:
-        return None
-    outside = []
-    for name in files:
-        roots = code_roots | test_roots if is_test(name) else code_roots
-        if name not in declared and not any((name + "/").startswith(root + "/") for root in roots):
-            outside.append(name)
-    return outside
-
-
-def small_line(repo, settings):
-    """Return the small-task line from the project's settings file in the specs repo, or 5."""
-    if settings is None:
-        try:
-            settings = loop_paths.resolve(repo)["settings"]
-        except loop_paths.NotSet:
-            return 5
-    if os.path.exists(settings):
-        found = re.search(r"Small-task line:\s*\[?(\d+)", read_text(settings))
-        if found:
-            return int(found.group(1))
-    return 5
-
-
-def check(repo, block, files, patterns, line):
-    """Return (findings, notes) for the changed files against the sizing block."""
-    findings, notes = [], []
-    if len(files) > block["count"]:
-        findings.append(f"files: {len(files)} changed, {block['count']} declared")
-    outside = outside_module(repo, block, files)
-    if outside is None:
-        notes.append("module: not checked (the block lists no files and the module is not a folder)")
-    elif outside:
-        findings.append(f"module: outside '{block['module']}' and the declared files' folders: {', '.join(outside)}")
-    for name, key in FLAGS:
-        hits = [path for path in files if matches(path, patterns[key])]
-        if hits and not block[key]:
-            findings.append(f"{name}: declared no, but the diff changes {', '.join(hits)}")
-    is_small = block["count"] <= line and not any(block[key] for _, key in FLAGS)
-    if block["path"] == "small" and not is_small:
-        findings.append(f"path: declared small, but the block's own facts make it full (small-task line: {line})")
+def notes_for(block, files):
+    """Return the changed files the plan's sizing block does not list, as one note, or nothing."""
     undeclared = [name for name in files if block["files"] and name not in block["files"]]
-    source = [name for name in undeclared if not is_test(name)]
-    if block["path"] == "small" and source:
-        findings.append(f"path: declared small, but the diff changes files the plan does not declare: "
-                        f"{', '.join(source)} (escalate or update the plan)")
-    if undeclared:
-        notes.append(f"changed but not in the declared list: {', '.join(undeclared)}")
-    return findings, notes
+    return [f"changed but not in the declared list: {', '.join(undeclared)}"] if undeclared else []
 
 
 def main(argv=None):
-    """Run the check; exit 0 when inside the block, 1 when exceeded, 2 when it could not be checked."""
+    """Print the fact line; exit 0, or 2 when it could not be read. Judging the line is the reader's."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", help="path to plan.md")
@@ -177,23 +123,13 @@ def main(argv=None):
     parser.add_argument("--base", required=True, help="the commit the task started from")
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
-    parser.add_argument("--patterns", default=PATTERNS_FILE, help="JSON file of path patterns per flag")
-    parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
     args = parser.parse_args(argv)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
-    try:
-        patterns = json.loads(read_text(args.patterns))
-    except ValueError as error:
-        stop(f"{args.patterns} is not valid JSON: {error}")
     files = changed_files(args.repo, args.base, args.head)
-    findings, notes = check(args.repo, block, files, patterns, small_line(args.repo, args.settings))
-    verdict = "EXCEEDED" if findings else "ok"
-    print(f"sizing {args.task}: {verdict} (files declared {block['count']}, actual {len(files)})")
-    for finding in findings:
-        print(f"- {finding}")
-    for note in notes:
+    print(f"sizing {args.task}: files declared {block['count']}, actual {len(files)}")
+    for note in notes_for(block, files):
         print(f"- note: {note}")
-    return 1 if findings else 0
+    return 0
 
 
 if __name__ == "__main__":

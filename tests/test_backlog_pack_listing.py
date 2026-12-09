@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, can_symlink, run_script, write
-from test_check_backlog import PACK, PERSON, Folder
+from helpers import SCRIPTS, can_symlink, write
+from test_check_backlog import PACK, Folder
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -39,10 +39,6 @@ def old_pack_findings(folder):
         if not name.endswith(".md"):
             continue
         names.add(name[: -len(".md")])
-        text = check_backlog.read_text(os.path.join(pack_dir, name))
-        have = {line[3:].strip().lower() for line in text.splitlines() if line.startswith("## ")}
-        findings += [f"checks/{name}: section '## {title}' is missing (a pack has {', '.join(check_backlog.PACK_SECTIONS)})"
-                     for title in check_backlog.PACK_SECTIONS if title.lower() not in have]
     return findings, names
 
 

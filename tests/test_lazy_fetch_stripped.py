@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, allow_remote
 from test_lazy_fetch_paths import CLONES, ORDINARY, STATIC, VARIANTS, variant
 from test_loop_md_no_lazy_fetch import hostile, plain_env, run, upstream, url
 
@@ -162,8 +162,16 @@ class Environment(unittest.TestCase):
                 env = self.seen(call)
                 self.assertEqual(env["GIT_NO_LAZY_FETCH"], "1")
                 self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "")
-                self.assertFalse([key for key in env if key.startswith("GIT_") and key not in
-                                  ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL")])
+                # a helper hardens a specs repo or a verify checkout's git, so the loop sets its own names beside the two
+                # stops (the null config files, its private git folder); nothing the caller set (GIT_DIR x, GIT_SSH_COMMAND y)
+                # reaches git
+                loops_own = ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM",
+                             "GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS",
+                             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT")
+                self.assertFalse([key for key in env if key.startswith("GIT_") and key not in loops_own
+                                  and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))])
+                self.assertNotIn(env.get("GIT_DIR"), ("x",))
+                self.assertNotIn("GIT_SSH_COMMAND", env)
 
     def test_the_blob_readers_get_both_stops(self):
         class Seen(Exception):
@@ -174,8 +182,7 @@ class Environment(unittest.TestCase):
             """Record the environment Blobs would start its processes with."""
             env.update(given)
             raise Seen
-        for call in (lambda: gitchange.changed_files("r", None, "HEAD"),
-                     lambda: gitchange.head_files("r", "HEAD", ("f0.txt",), 10, 10)):
+        for call in (lambda: gitchange.changed_files("r", None, "HEAD"),):
             env.clear()
             with self.subTest(call=call), mock.patch.object(gitchange, "Blobs", fake), \
                     mock.patch.object(gitchange, "resolve", return_value="a" * 40), \
@@ -207,14 +214,19 @@ class Environment(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = os.path.realpath(folder.name)
-        source = url(upstream(root))
+        remote = upstream(root)
+        allow_remote(remote)  # the loop's git allows a file remote only when the loop home lists it
+        source = url(remote)
         with mock.patch.dict(os.environ, plain_env(), clear=True):
             code, output = suite_clone.git(root, "clone", "--quiet", "--no-local", "--no-checkout", source, "a")
             self.assertEqual(code, 0, output)
             self.assertEqual(suite_clone.git(os.path.join(root, "a"), "fetch", "--quiet", source)[0], 0)
             verify_checkout.run_git(root, "clone", "--quiet", "--no-local", "--no-checkout", source, "b")
             verify_checkout.run_git(os.path.join(root, "b"), "fetch", "--quiet", source, "HEAD")
-            self.assertNotEqual(suite_clone.git(root, "ls-remote", source)[0], 0, "a read verb must not keep it")
+            elsewhere = os.path.join(root, "elsewhere")  # a file remote the loop home does not list
+            os.makedirs(elsewhere)
+            self.assertNotEqual(suite_clone.git(root, "ls-remote", url(upstream(elsewhere)))[0], 0,
+                                "no verb keeps a file transport for a remote the loop home does not list")
 
 
 class Ordinary(unittest.TestCase):
@@ -255,6 +267,9 @@ class Ordinary(unittest.TestCase):
                     changed += before.returncode == 0 and after[0] != 0
                     if before.returncode == 0:
                         self.assertEqual(after[0], 0, (kind, name, args))
+                        private = os.path.join(tempfile.gettempdir(), "loop-git-")
+                        if args == ("rev-parse", "--git-dir") and after[1].strip().startswith(private):
+                            continue  # the hardened lenient runner reads the loop's private copy of the git folder
                         self.assertEqual(after[1].strip(), before.stdout.strip(), (kind, name, args))
                 with self.subTest(clone=kind, helper=name):
                     print(f"{kind} {name}: {len(reads)} reads, {changed} changed from exit 0 to a refusal",

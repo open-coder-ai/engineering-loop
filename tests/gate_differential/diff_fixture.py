@@ -74,3 +74,36 @@ def build(root, dirty):
         json.dump(info, handle, indent=1)
     return info
 
+
+
+def build_layout2(root, dirty, work=False):
+    """Build the same repo as build() with its specs repo in layout 2 (a project split holding the feature 001-export),
+    and with work, the session's own checkout of it under the loop home's work folder, as the driver makes one: a
+    clone with the same origin address, on the feature's branch, as the project dir the session is judged by."""
+    info = build(root, False)
+    prod, specs = info["prod"], info["specs"]
+    project = os.path.join(specs, "prod")
+    git(specs, "rm", "-rq", "prod/001-export")
+    for name, text in ((".layout", "specs-layout: 2\n"), (".production-key", "github.com/o/prod\n"),
+                       ("release-1/split.md", "kind: project\n"), ("release-1/status.json", "{}\n"),
+                       ("release-1/001-export/feature.md", "# Feature\n"), ("release-1/001-export/spec.md", SPEC),
+                       ("release-1/001-export/plan.md", "# Plan 001: Export\n")):
+        write(project, name, text)
+    git(specs, "add", "-A")
+    git(specs, "commit", "-q", "-m", "layout 2")
+    if work:
+        folder = os.path.join(info["root"], "home", "work", "prod", "001-export")
+        os.makedirs(os.path.dirname(folder))
+        git(prod, "clone", "-q", "--no-hardlinks", prod, folder)
+        git(folder, "remote", "set-url", "origin", "https://github.com/o/prod.git")
+        git(folder, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")  # the origin's default
+        git(folder, "checkout", "-q", "loop/001-export")
+        place = os.path.realpath(folder)
+        info = {**info, "prod": place, "env": {**info["env"], "CLAUDE_PROJECT_DIR": place},
+                "remotes": git(folder, "remote").split()}
+    if dirty:
+        where = info["prod"]
+        write(where, "src/export.py", "def export(): return 2\n")
+        git(where, "add", "src/export.py")
+        os.remove(os.path.join(project, "release-1", "001-export", "spec.md"))
+    return info

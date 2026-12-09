@@ -1,10 +1,10 @@
 """Layer 3 at merge: the driver runs the guard scan on an item's commits and records what it found."""
 import os
 import re
-import subprocess
 
 import check_backlog
 import hidden_text
+import loop_paths
 from loop_md import write_atomic
 from project_guard_run import clean, scan
 from project_guard_text import HEADING, INTRO, code, expected, finding_text, intro, lines, section_lines  # noqa: F401
@@ -155,8 +155,8 @@ def summary_problems(folder, status):
 
 def committed_outside(specs, path):
     """Return the lines outside the driver's blocks in the file as committed at HEAD, or None when it is not there."""
-    done = subprocess.run(["git", "-C", specs, "show", f"HEAD:{os.path.relpath(path, specs).replace(os.sep, '/')}"],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    done = loop_paths.run_in(specs, ["show", f"HEAD:{os.path.relpath(path, specs).replace(os.sep, '/')}"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     return "\n".join(split_blocks(done.stdout)[0]).rstrip("\n") if done.returncode == 0 else None
 
 

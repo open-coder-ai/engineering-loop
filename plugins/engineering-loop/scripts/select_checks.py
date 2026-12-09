@@ -14,6 +14,8 @@ import time
 
 import check_dependencies
 import check_sizing
+import loop_folder
+import loop_md
 import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import console_replace, stop
@@ -186,14 +188,41 @@ def matches(path, patterns):
     return check_sizing.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
 
 
-def project_checks(repo, given):
+def split_checks(paths, split, feature):
+    """Return one split's check packs folder (the named split's, the feature's, or the only one); refuse a guess."""
+    splits = loop_paths.split_dirs(paths)
+    if feature:
+        try:
+            found = loop_paths.feature_dir(paths, feature)
+        except loop_paths.NotSet as error:
+            stop(str(error))
+        if found is None:
+            stop(f"there is no feature {feature} in {paths['folder']}")
+        if split and split != os.path.basename(os.path.dirname(found)):
+            stop(f"the feature {feature} is in split {os.path.basename(os.path.dirname(found))}, not {split}")
+        split = os.path.basename(os.path.dirname(found))
+    if split:
+        if split not in splits:
+            stop(f"there is no split {split} in {paths['folder']}")
+        folder = os.path.join(splits[split], "checks")
+        return folder if os.path.isdir(folder) else None
+    holding = [name for name, folder in splits.items() if os.path.isdir(os.path.join(folder, "checks"))]
+    if len(holding) > 1:
+        stop(f"splits {', '.join(holding)} each hold check packs; name one with --split or --feature")
+    return os.path.join(splits[holding[0]], "checks") if holding else None
+
+
+def project_checks(repo, given, split=None, feature=None):
     """Return the folder of the project's check packs: the one given, else the project folder's, None when none."""
     if given:
         if not os.path.isdir(given):
             stop(f"{given} is not a folder")
         return given
     try:
-        folder = os.path.join(loop_paths.resolve(repo)["folder"], "project", "checks")
+        paths = loop_paths.resolve(repo)
+        if paths.get("layout") == 2:
+            return split_checks(paths, split, feature)
+        folder = os.path.join(paths["folder"], "project", "checks")
     except loop_paths.NotSet:
         return None
     return folder if os.path.isdir(folder) else None
@@ -290,15 +319,16 @@ MAX_DIFF_BYTES = 32 * 1024 * 1024
 DIFF_SECONDS = 60
 
 
-def bounded_git(argv):
+def bounded_git(argv, env=None):
     """Return (stdout as text, why it is cut or None): up to 32 MiB within 60 s; stop only when git itself fails.
 
-    The caller makes git treat a file over 4 MB as binary, so one huge file is never diffed in memory. At the cap or
-    the deadline the read stops, git is killed and the text ends at its last whole line.
+    `argv` and `env` are what loop_paths.harden gave the caller (diff_text). The caller makes git treat a file over 4 MB
+    as binary, so one huge file is never diffed in memory. At the cap or the deadline the read stops, git is killed and
+    the text ends at its last whole line.
     """
     late = threading.Event()
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors)
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors, env=env)
 
         def expire():
             late.set()
@@ -354,10 +384,25 @@ def unseen_lines(repo, name, unread):
 
 def diff_text(repo, base, head, unread):
     """Return git's -U0 diff as text, cut at 32 MiB or 60 s; a cut adds a reason to `unread` and prints one note."""
+    if loop_folder.mode(repo):
+        return loop_folder.diff_text(repo, base, head, unread)
     revisions = [base, head] if head else [base]
-    output, cut = bounded_git(
-        ["git", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, "diff", "--no-ext-diff",
-         "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", "--end-of-options", *revisions])
+    try:
+        made = set(loop_paths.SNAPSHOTS)
+        args = loop_md.no_programs(["diff", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+                                    "-U0", "--no-renames", "--end-of-options", *revisions])
+        argv, env = loop_paths.harden(
+            [*loop_md.READ, "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, *args],
+            None, loop_md.read_env(repo), snapshot=True, programs=(repo, args))
+        end = loop_paths.ender(made)
+        try:
+            output, cut = bounded_git(argv, env)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
+    except loop_paths.NotSet as error:
+        stop(str(error))
     if cut:
         reason = f"git diff: {cut}"
         print(f"not read: {reason}; content signals assumed", file=sys.stderr)
@@ -453,8 +498,8 @@ def report(title, found, areas, sections=None, only=None):
 
 def plan(args):
     """Print the areas each task (or one task) declares."""
-    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
-    text = read_text(args.plan, explicit=True)
+    packs = project_checks(args.repo, args.project_checks, args.split, args.feature)
+    areas, text = load_areas(args.areas, packs), read_text(args.plan, explicit=True)
     only(args, areas)
     sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else list(dict.fromkeys(filter(None, map(task_id, text.splitlines()))))
@@ -481,7 +526,7 @@ def only(args, areas):
 
 def packs(args):
     """Print one section of every pack: the planner agent's hand-over, all areas, nothing else."""
-    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
     for name in sorted(areas):
         print_section(name, areas[name].get("pack") or os.path.join(PACKS, name + ".md"), args.section)
     return 0
@@ -489,7 +534,7 @@ def packs(args):
 
 def diff(args):
     """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
-    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
     sensitive = sensitive_paths(args.repo, args.settings)
     chosen = only(args, areas)
     found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
@@ -500,19 +545,22 @@ def diff(args):
     declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
     files = changed_files(args.repo, args.base, args.head)
-    packages, cannot, checked, notes = check_dependencies.check_manifests(
-        args.repo, args.base, args.head, files, plan_text, args.task)
+    if loop_folder.mode(args.repo):
+        packages, checked, notes = [], [], []
+        why = "compared with git only; this folder is in folder mode, so no added package was listed"
+        cannot = [("(dependency manifests)", why)]
+    else:
+        packages, cannot, checked, notes = check_dependencies.check_manifests(args.repo, args.base, args.head, files)
     for note in notes[:MAX_FINDINGS_SHOWN]:
         print(f"not checked: {note}")
     if len(notes) > MAX_FINDINGS_SHOWN:
         print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
-    if checked and not packages and not cannot:
-        print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
+    if checked and not cannot:
+        print(f"checked: {', '.join(checked)}: read for added packages")
     for path, name in packages[:MAX_FINDINGS_SHOWN]:
-        print(f"UNDECLARED dependency in {path}: {name[:200]} is not named in the plan for {args.task}; "
-              f"write `{name[:200]}` exactly in the task line or its approach")
+        print(f"added dependency in {path}: {name[:200]}")
     if len(packages) > MAX_FINDINGS_SHOWN:
-        print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
+        print(f"added dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
               f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
     for path, reason in cannot:
         print(f"dependency check CANNOT CHECK {path}: {reason}")
@@ -520,7 +568,7 @@ def diff(args):
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
     if cannot:
         return 2
-    return 1 if undeclared or packages else 0
+    return 1 if undeclared else 0
 
 
 def main(argv=None):
@@ -552,6 +600,8 @@ def main(argv=None):
         sub.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
         sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
                                                   "folder, when there is one)")
+        sub.add_argument("--split", help="layout 2: the split whose checks/ holds the packs (default: the only one)")
+        sub.add_argument("--feature", help="layout 2: the feature whose split's checks/ holds the packs")
     args = parser.parse_args(argv)
     ROOTS.append(os.path.realpath(args.repo))
     try:

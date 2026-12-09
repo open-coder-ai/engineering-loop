@@ -8,18 +8,21 @@ import os
 import re
 import sys
 import time
+import stat
+import unicodedata
 
-import check_sizing
+import loop_folder
 import loop_paths
-from loop_md import console_replace, inside, read_text, section, shown, stdin_text, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read, read_text, shown, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
 MODEL_GROUPS = {
     "explore": ("explorer-agent",),
     "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
-    "review": ("spec-critic-agent", "plan-challenger-agent", "reviewer-agent", "security-reviewer-agent",
-               "verifier-agent", "backlog-challenger-agent"),
+    "review": ("spec-critic-agent", "plan-reviewer-agent", "plan-challenger-agent", "reviewer-agent",
+               "security-reviewer-agent", "verifier-agent",
+               "backlog-challenger-agent", "design-reviewer-agent", "runs-on-reviewer-agent"),
 }
 REQUIRED = {
     "start": ("stage", "agent"),
@@ -49,19 +52,25 @@ HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:no
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
-VERDICT_LINE = re.compile(r"^(fix before merge|leave):\s*\S", re.IGNORECASE)
+COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
+# a `counted:` line in the shape "N of M refused"; any other shape (forms held, "unmeasured") names no N to enforce
+REFUSED_COUNT = re.compile(r"^counted:\s*(\d+)\s+of\s+\d+\s+refused\b", re.IGNORECASE)
 WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
 EVIDENCE_MARK = " || evidence: "
 REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
 SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
+# a blocking row's mark, [behaviour] or [other] (US spelling too), straight after its label
+PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MARK = re.compile(r"^(?:[-*]\s+)?\**blocking\**\s*:\**\s*\**\[\s*(behaviou?r|other)\s*\]\**\s*\S", re.IGNORECASE)
 PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
-    "withdrawn", "stood", "lines", "reply", "read", "code_added", "code_removed", "test_added", "test_removed",
-    "pack_item", "line", "dropped_bytes", "dropped_sha256",
+    "withdrawn", "stood", "lines", "reply", "withdrawn_lines",
+    "read", "code_added", "code_removed", "test_added", "test_removed", "pack_item", "line", "dropped_bytes",
+    "dropped_sha256", "plan_template",
 )
 PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
 
@@ -182,22 +191,6 @@ def open_runs(events):
     return held
 
 
-def unread_file_refusal(args, command):
-    """Return why a return that read no findings file is refused, or '': an open start it would close named one."""
-    runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
-    named = [file for task, file in runs if file and (task == args.task or not any(not f for _, f in runs))]
-    if not named or any(task == args.task and not file for task, file in runs):
-        return ""
-    return (f"{command}: REFUSED, nothing recorded for {where(args)}; its begin named {named[0]}, so its return is "
-            f"recorded only by end --findings-file with that file: the counts come from the file, never from flags")
-
-
-def unread_starts(events):
-    """Return a line for each open start that named a findings file no return has read."""
-    return [f"stage {stage}, {agent}{' ' + task if task else ''}: begin named {file}, and no return read it"
-            for (stage, agent), runs in sorted(open_runs(events).items()) for task, file in runs if file]
-
-
 def pack_item_refusal(args):
     """Return why --pack-item is refused: a name that is not plain text, or a use outside a finding record."""
     items = getattr(args, "pack_item", None) or []
@@ -235,42 +228,6 @@ def finding_check_refusal(args):
     return ""
 
 
-COMMIT_HASH = re.compile(r"[0-9a-fA-F]{4,64}\Z")
-
-
-def commit_line_counts(repo, commit):
-    """Return code and test lines added and removed in one commit from git diff --numstat, or None."""
-    if not COMMIT_HASH.fullmatch(commit or ""):
-        return None
-    code, out, _ = loop_paths.run_git(
-        repo, "diff", "--no-ext-diff", "--numstat", "-z", "--no-renames", f"{commit}^", commit)
-    if code != 0:
-        return None
-    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
-    for record_line in out.split("\0"):
-        parts = record_line.split("\t", 2)
-        if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
-            continue
-        prefix = "test" if check_sizing.is_test(parts[2]) else "code"
-        counts[prefix + "_added"] += int(parts[0])
-        counts[prefix + "_removed"] += int(parts[1])
-    return counts
-
-
-def task_line_counts(repo, commits):
-    """Return the summed line counts of a task's commits, or None when any one cannot be diffed."""
-    if not commits:
-        return None
-    totals = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
-    for commit in commits:
-        counts = commit_line_counts(repo, commit)
-        if counts is None:
-            return None
-        for name, value in counts.items():
-            totals[name] += value
-    return totals
-
-
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
     if args.kind != "finding-check" and getattr(args, "pack_item", None):
@@ -283,18 +240,12 @@ def record(args):
         refusal = red_refusal(args.test, args.output)
         if refusal:
             stop(refusal)
-    if args.kind == "agent":
-        refusal = unread_file_refusal(args, "record agent")
-        if refusal:
-            print(refusal)
-            return 1
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
-    values = given(args)
-    if args.kind == "task":
-        values.update(task_line_counts(args.repo, args.commit) or {})
-    add_event(args.spec_dir, args.kind, values)
+    if args.kind in ("agent", "task"):
+        load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
+    add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
     if args.kind == "plan-gap":
         count = sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "plan-gap"
@@ -400,258 +351,81 @@ def repair(args):
     return 0
 
 
-def tally(names):
-    """Return 'name ×n' for each distinct name, in first-seen order."""
-    counts = {}
-    for name in names:
-        counts[name] = counts.get(name, 0) + 1
-    return ", ".join(f"{name} ×{count}" for name, count in counts.items())
+LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
 
 
-def spend(runs):
-    """Return the tokens measured for the agent runs, or 'unmeasured'."""
-    measured = [run["tokens"] for run in runs if "tokens" in run]
-    if not measured:
-        return "unmeasured" if runs else ""
-    text = f"{sum(measured):,} tokens"
-    return text if len(measured) == len(runs) else f"{text} ({len(measured)} of {len(runs)} agent runs measured)"
-
-
-def stage_row(stage, events):
-    """Return the stage table row for one stage."""
-    mine = [event for event in events if event.get("stage") == stage and event["kind"] not in ("start", "cancelled")]
-    runs = [event for event in mine if event["kind"] == "agent"]
-    findings = {}
-    for run in runs:
-        totals = findings.setdefault(run["agent"], [0, 0])
-        totals[0] += run.get("blocking", 0)
-        totals[1] += run.get("non_blocking", 0)
-    cells = [
-        stage,
-        tally(run["agent"] for run in runs) or ("none" if any(event["kind"] == "stage" for event in mine) else ""),
-        ", ".join(f"{event['agent']} ({event['why']})" for event in mine
-                  if event["kind"] == "skip" and event["agent"] not in findings),  # an agent that ran is not skipped
-        ", ".join(f"{agent} {blocking} / {other}" for agent, (blocking, other) in findings.items()),
-        str(sum(1 for run in runs if run.get("wrong_report"))) if runs else "",
-        str(sum(1 for event in mine if event["kind"] == "fix-round")) if mine else "",
-        spend(runs),
-    ]
-    return "| " + " | ".join(cells) + " |"
-
-
-def models_line(events):
-    """Return the Models line: per group of agents, the model recorded for its runs."""
-    parts = []
-    for group, agents in MODEL_GROUPS.items():
-        used = []
-        for event in events:
-            if event["kind"] in ("agent", "start") and event.get("agent") in agents and "model" in event:
-                if event["model"] not in used:
-                    used.append(event["model"])
-        shown = "not recorded" if not used else used[0] if len(used) == 1 else f"mixed ({', '.join(used)})"
-        parts.append(f"{group} {shown}")
-    return "- Models: " + " · ".join(parts)
-
-
-def line_cell(event, prefix):
-    """Return added / removed for one kind of file, or unmeasured when the diff could not be read."""
-    added, removed = event.get(prefix + "_added"), event.get(prefix + "_removed")
-    return f"{added} / {removed}" if added is not None and removed is not None else "unmeasured"
-
-
-def task_rows(events):
-    """Return the task table rows: the last 'task' event per task, with its fix rounds."""
-    tasks = {}
-    for event in events:
-        if event["kind"] == "task":
-            tasks[event["task"]] = event
-    rows = []
-    for name in sorted(tasks):
-        event = tasks[name]
-        rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
-        commits = ", ".join(event.get("commit", []))
-        rows.append(
-            f"| {name} | {event['path']} | {event['declared']} / {event['actual']} | {line_cell(event, 'code')} | "
-            f"{line_cell(event, 'test')} | {rounds} | {commits} |"
-        )
-    return rows
-
-
-def refusal_rows(events):
-    """Return the guardrail table rows: one per policy, agent and place."""
-    groups = {}
-    for event in events:
-        if event["kind"] == "refusal":
-            groups.setdefault((event["policy"], event["agent"], event["where"]), []).append(event)
-    rows = []
-    for (policy, agent, where), group in groups.items():
-        person = sum(1 for event in group if event.get("needed_person"))
-        rounds = sum(event.get("rounds", 0) for event in group)
-        rows.append(
-            f"| {policy} | {len(group)} | {agent} | {where} | {rounds} | {f'yes ({person})' if person else 'no'} |"
-        )
-    return rows
-
-
-def decisions(spec_dir):
-    """Return (decision count, low-confidence decision IDs) from plan.md, or (0, []) when there is no plan."""
-    path = os.path.join(spec_dir, "plan.md")
-    if not os.path.exists(path):
-        return 0, []
-    rows = [cells for cells in table_rows(section(read_text(path), "Decisions")) if re.match(r"^D\d+$", cells[0])]
-    return len(rows), [cells[0] for cells in rows if len(cells) > 4 and cells[4].lower() == "low"]
-
-
-def non_blocking_line(events):
-    """Return the non-blocking line: how many were returned and the branch review's verdict on each."""
-    returned = sum(event.get("non_blocking", 0) for event in events if event["kind"] == "agent")
-    verdicts = [event for event in events if event["kind"] == "triage"]
-    if not verdicts:
-        return f"Non-blocking findings: {returned} returned · branch review verdicts: none recorded"
-    last = verdicts[-1]
-    return (f"Non-blocking findings: {returned} returned · branch review verdicts on {last['total']}: "
-            f"{last['fix']} fix before merge, {last['leave']} leave")
-
-
-def plan_gap_line(events):
-    """Return the PLAN GAP line: how many were recorded for each task."""
-    gaps = tally(event["task"] for event in events if event["kind"] == "plan-gap")
-    return f"PLAN GAPs: {gaps}" if gaps else "PLAN GAPs: none recorded"
-
-
-def blocking_check_line(events):
-    """Return the blocking-findings line: how many were reproduced, sent back, withdrawn by their reviewer, or stood."""
-    checks = [event for event in events if event["kind"] == "finding-check"]
-    rechecks = [event for event in events if event["kind"] == "recheck"]
-    sent = sum(event["sent_back"] for event in events if event["kind"] == "send-back")
-    if not checks and not rechecks and not sent:
-        return "Blocking findings tested: none recorded"
-    return (f"Blocking findings tested: {sum(event['reproduced'] for event in checks)} reproduced, "
-            f"{sum(event['security_routed'] for event in checks)} security routed without reproduction, "
-            f"{sent} sent back to their reviewer once, "
-            f"{sum(event['withdrawn'] for event in rechecks)} withdrawn by their reviewer, "
-            f"{sum(event['stood'] for event in rechecks)} stood with evidence")
-
-
-def repair_line(events):
-    """Return the repairs line: each cut last line 'repair' dropped, by line number and bytes."""
-    repairs = [event for event in events if event["kind"] == "repair"]
-    if not repairs:
-        return "Run log repairs: none recorded"
-    return "Run log repairs: " + "; ".join(
-        f"line {event['line']}, {event['dropped_bytes']} bytes dropped (sha256 {event['dropped_sha256'][:12]})"
-        for event in repairs)
-
-
-FINDING_AT = re.compile(r"^(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:\**\s*`?([^\s:`]+):(\d{1,9})(?!\d)", re.IGNORECASE)
-
-
-def findings_text(spec_dir, name):
-    """Return a findings file's text when it is a real file inside the spec folder's .run/handoff, else None."""
-    target = os.path.realpath(os.path.join(spec_dir, name))
-    if not inside(os.path.realpath(os.path.join(spec_dir, ".run", "handoff")), target) or not os.path.isfile(target):
-        return None
+@contextlib.contextmanager
+def own_repo_only():
+    """Run the body with the caller's git location variables removed, so git finds the folder's own repo."""
+    held = {name: os.environ.pop(name) for name in LOCATION if name in os.environ}
     try:
-        return read_text(target) if os.path.getsize(target) <= 2_000_000 else None
-    except (OSError, UnicodeDecodeError, SystemExit):
+        yield
+    finally:
+        os.environ.update(held)
+
+
+def tool_version(plugin_dir):
+    """Return the version in the plugin's plugin.json, or 'unmeasured' when it cannot be read or is not a version."""
+    manifest = os.path.join(plugin_dir, ".claude-plugin", "plugin.json")
+    try:
+        if not os.path.isfile(manifest) or os.path.getsize(manifest) > MAX_BYTES:
+            return "unmeasured"
+        found = json.loads(read_text(manifest)).get("version")
+    except (SystemExit, OSError, ValueError, AttributeError, RecursionError):
+        return "unmeasured"
+    if isinstance(found, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", found):
+        return found
+    return "unmeasured"
+
+
+def git_text(plugin_dir, *args):
+    """Return the text of a git read in the plugin folder, or None when git fails or the call stops."""
+    try:
+        done = read(plugin_dir, *args)
+    except SystemExit:
         return None
+    return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
 
 
-def duplicate_rows(spec_dir, events):
-    """Return one line per file and line that two or more agents raised a finding on, naming each source.
+def tool_commit(plugin_dir):
+    """Return the plugin's own commit (with ' (modified)' when its folder differs), else 'unmeasured'.
 
-    Best-effort: a findings file that is missing, outside .run/handoff, not a regular file or not UTF-8 is skipped.
+    Only when git's top folder is the plugin folder or the folder that holds it as plugins/engineering-loop, and
+    plugin.json is tracked at HEAD there; a plugin inside another repository or a gitfile to one gives 'unmeasured'.
     """
-    sources = {}
-    for event in events:
-        name = event.get("findings_file")
-        if event["kind"] != "start" or not isinstance(name, str) or not isinstance(event.get("agent"), str):
-            continue
-        text = findings_text(spec_dir, name)
-        for row in file_lines(text) if text else ():
-            found = FINDING_AT.match(row.strip())
-            if found:
-                at = (found.group(1).replace("\\", "/").removeprefix("./"), int(found.group(2)))
-                sources.setdefault(at, []).append(event["agent"])
-    return [f"{shown(path)}:{number}: {' + '.join(shown(agent) for agent in dict.fromkeys(agents))}"
-            for (path, number), agents in sorted(sources.items()) if len(set(agents)) > 1]
+    root = os.path.realpath(plugin_dir)
+    with own_repo_only():
+        top = git_text(root, "rev-parse", "--show-toplevel") if os.path.isdir(root) else None
+        if not top:
+            return "unmeasured"
+        top = os.path.realpath(top)
+        if root not in (top, os.path.realpath(os.path.join(top, "plugins", "engineering-loop"))):
+            return "unmeasured"
+        rel = os.path.relpath(os.path.join(root, ".claude-plugin", "plugin.json"), top).replace(os.sep, "/")
+        head = git_text(root, "rev-parse", "HEAD")
+        if (git_text(top, "ls-tree", "--name-only", "HEAD", "--", rel) != rel
+                or not head or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head)):
+            return "unmeasured"
+        changed = git_text(root, "status", "--porcelain", "--untracked-files=all", "--", ".")
+    return "unmeasured" if changed is None else head + (" (modified)" if changed else "")
 
 
-def duplicate_lines(spec_dir, events):
-    """Return the summary lines for duplicate findings; the per-agent counts in the stage table are not changed."""
-    rows = duplicate_rows(spec_dir, events)
-    if not rows:
-        return ["- Duplicate findings: none"]
-    return ["- Duplicate findings (one row per file and line; the counts above stay per agent):",
-            *(f"  - {row}" for row in rows)]
+def tool_line(plugin_dir):
+    """Return the Tool line: the plugin.json version and the git commit of the plugin folder, else 'unmeasured'."""
+    return f"- Tool: engineering-loop version {tool_version(plugin_dir)} · commit {tool_commit(plugin_dir)}"
 
 
-def summary(spec_dir, events, result, ci, left_open):
-    """Return the text of run-summary.md."""
-    heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
-    count, low = decisions(spec_dir)
-    questions = sum(event.get("count", 1) for event in events if event["kind"] == "question")
-    policies = [event["policies"] for event in events if event["kind"] == "guardrails"]
-    low_text = f" ({len(low)} low confidence: {', '.join(low)})" if low else " (0 low confidence)"
-    lines = [
-        f"# Run summary {heading.group(1) if heading else '[nnn]: [title]'}",
-        "",
-        f"- Result: {result} · Started {events[0]['time']} · Finished {events[-1]['time']}",
-        f"- Questions asked of the user: {questions} · Decisions made: {count}{low_text}",
-        "",
-        "| Stage | Agents run | Agents skipped (why) | Findings per agent (blocking / non-blocking) "
-        "| Wrong reports the orchestrator agent caught | Fix rounds | Spend |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        *(stage_row(stage, events) for stage in STAGES),
-        "",
-        models_line(events),
-        "",
-        ("| Task | Path (small / full / escalated: why) | Files declared / actual | Code lines added / removed "
-         "| Test lines added / removed | Rounds | Commit(s) |"),
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        *task_rows(events),
-        "",
-        f"- Guardrails: {policies[-1] if policies else 'not recorded'}",
-        "",
-        "| Policy | Refusals | Agent | Where (pre-tool / commit / CI) | Fixed in rounds | Needed a person |",
-        "| --- | --- | --- | --- | --- | --- |",
-        *refusal_rows(events),
-        "",
-        f"- {non_blocking_line(events)}",
-        f"- {blocking_check_line(events)}",
-        f"- {plan_gap_line(events)}",
-        f"- {repair_line(events)}",
-        *duplicate_lines(spec_dir, events),
-        f"- CI: {ci} · Left open (non-blocking): {left_open}",
-    ]
-    return "\n".join(lines) + "\n"
+TEMPLATE = os.path.join(PLUGIN_DIR, "skills", "rules", "templates", "run-summary.md")
 
 
-def unmatched(events):
-    """Return a line for each stage and agent whose 'start' records differ from its 'agent' plus 'cancelled' records."""
-    counts = {}
-    for event in events:
-        if event["kind"] in ("start", "agent", "cancelled"):
-            key = (str(event.get("stage")), str(event.get("agent")))
-            held = counts.setdefault(key, {"start": 0, "agent": 0, "cancelled": 0})
-            held[event["kind"]] += 1
-    return [f"stage {stage}, {agent}: {held['start']} start record(s), {held['agent']} agent record(s)"
-            + (f", {held['cancelled']} cancelled" if held["cancelled"] else "")
-            for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"] + held["cancelled"]]
+STARTED = re.compile(r"· Started (.+?) · Finished")
 
 
-def no_agent_rows(spec_dir, events):
-    """Return a line for each task, or a committed verify.md, whose stage has no agent record."""
-    recorded = {event.get("task") for event in events if event["kind"] == "agent" and event.get("stage") == "build"}
-    tasks = sorted({event["task"] for event in events if event["kind"] == "task"})
-    if len(tasks) == 1 and None in recorded:
-        recorded.add(tasks[0])
-    lines = [f"stage build: task {task} is recorded but no build agent run is recorded for it"
-             for task in tasks if task not in recorded]
-    verified = any(event["kind"] == "agent" and event.get("agent") == "verifier-agent" for event in events)
-    if os.path.exists(os.path.join(spec_dir, "verify.md")) and not verified:
-        lines.append("stage verify: verify.md is committed but no verifier-agent run is recorded")
-    return lines
+def with_tool_line(text, plugin_dir):
+    """Return the summary text with exactly one Tool line, the measured one, after the Result line."""
+    lines = [line for line in text.splitlines() if not line.startswith("- Tool:")]
+    after = next((number + 1 for number, line in enumerate(lines) if line.startswith("- Result:")), len(lines))
+    return "\n".join(lines[:after] + [tool_line(plugin_dir)] + lines[after:]) + "\n"
 
 
 def without_model(events):
@@ -660,34 +434,23 @@ def without_model(events):
 
 
 def write(args):
-    """Write run-summary.md from the run log; refuse when an agent's starts and returns do not match."""
+    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's."""
     events = load(args.spec_dir)
     if not events:
         stop(f"{log_path(args.spec_dir)} has no events")
-    odd = unmatched(events)
-    if odd:
-        print(f"run summary: REFUSED ({len(odd)} agent(s) with a different number of start and agent records)")
-        for line in odd:
-            print(f"- {line}")
-        print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
-        print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
-        return 1
-    unread = unread_starts(events)
-    if unread:
-        print(f"run summary: REFUSED ({len(unread)} findings file(s) named at begin and never read at end)")
-        for line in unread:
-            print(f"- {line}")
-        print("End each such run with end --findings-file and the file its begin named, or record it 'cancelled'.")
-        return 1
-    bare = no_agent_rows(args.spec_dir, events)
-    if bare:
-        print(f"run summary: REFUSED ({len(bare)} stage(s) ran an agent that has no row)")
-        for line in bare:
-            print(f"- {line}")
-        print("Record 'start' and 'agent' for every agent of the stage, on the small path too, then write again.")
-        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
-    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open))
+    if not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
+        print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
+        return 1
+    started = STARTED.search(read_text(path)) if os.path.exists(path) else None
+    if started and not started.group(1).startswith("[") and started.group(1) != events[0]["time"]:
+        print(f"run summary: REFUSED ({path} is for the run started {started.group(1)}, "
+              f"the log's run started {events[0]['time']}; write it again from this log)")
+        return 1
+    if os.path.exists(path) and not started:
+        print("run summary: the existing file carries no 'Started' time to match to this log; kept as written")
+    # the file is the summary sub-agent's text; the template stands in when none was written
+    write_atomic(path, with_tool_line(read_text(path if os.path.exists(path) else TEMPLATE), args.plugin_dir))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
@@ -841,9 +604,9 @@ def where(args):
 
 
 @contextlib.contextmanager
-def budget_lock(spec_dir):
-    """Hold the run's budget lock, so two parallel begin calls cannot both take the last slot."""
-    path = os.path.join(os.path.dirname(log_path(spec_dir)), "budget.lock")
+def budget_lock(spec_dir, name="budget.lock"):
+    """Hold a lock of the run, so two parallel callers cannot both take the last slot or lose each other's write."""
+    path = os.path.join(os.path.dirname(log_path(spec_dir)), name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     last = None
     for _ in range(1200):
@@ -868,8 +631,33 @@ def budget_lock(spec_dir):
             os.remove(path)
 
 
+PLAN_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "rules", "templates",
+                             "plan.md")
+TEMPLATE_MARK = re.compile(r"^<!-- template: ([\w-]+) -->[ \t]*$", re.MULTILINE)
+
+
+def plan_template_version():
+    """Return the version name the plan template carries in its marker line, or None when it carries none."""
+    try:
+        found = TEMPLATE_MARK.search(read_text(PLAN_TEMPLATE))
+    except OSError:
+        return None
+    return found.group(1) if found else None
+
+
+def agent_name_refusal(name):
+    """Return why begin refuses an agent name, or '' for a name the plugin ships (MODEL_GROUPS names them all)."""
+    known = sorted(agent for agents in MODEL_GROUPS.values() for agent in agents)
+    if name in known:
+        return ""
+    return f"begin: unknown agent name {name!r}; accepted: {', '.join(known)}"
+
+
 def begin(args):
     """Check the budget and, only when there is room, record the start of one agent run: one call, one line."""
+    refusal = agent_name_refusal(args.agent)
+    if refusal:
+        stop(refusal)
     with budget_lock(args.spec_dir):
         return begin_locked(args)
 
@@ -883,6 +671,8 @@ def begin_locked(args):
         return 1
     values = given(args)
     values["tokens"] = None
+    if args.stage == "plan":
+        values["plan_template"] = plan_template_version()  # the plan check refuses a plan that lost this marker
     if args.findings_file:
         target = findings_target(args.spec_dir, args.findings_file)
         if os.path.exists(target):
@@ -938,11 +728,7 @@ def end(args):
             stop("--amend needs --wrong-report")
         return amend(args)
     counts, given_file = None, None
-    if not args.findings_file:
-        refusal = unread_file_refusal(args, "end")
-        if refusal:
-            print(refusal)
-            return 1
+    load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
@@ -951,7 +737,8 @@ def end(args):
             stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
-        counts, message = check_findings(read_text(args.findings_file), args.findings_file)
+        file_text = read_text(args.findings_file)
+        counts, message = check_findings(file_text, args.findings_file)
         if counts is None:
             print(message)
             again = "save the reply again, in full"
@@ -1079,6 +866,36 @@ def save_findings(args):
     return 0
 
 
+EVIDENCE_ITEM = re.compile(r"\d+\. (\S.*)")
+
+
+def save_evidence(args):
+    """Save a lister's reply as yagni-evidence.md: items renumbered, every line escaped, never through a link."""
+    def esc(line):
+        """Return a line with control characters and a comment opener escaped."""
+        return shown(line).replace("<!--", "\\x3c!--")
+    items, notes, noted = [], [], False
+    for line in file_lines(stdin_text()):
+        line = line.strip()
+        noted = noted or line.startswith("## Not checked")
+        if noted and line.startswith("- "):
+            notes.append(esc(line))
+        elif not noted and EVIDENCE_ITEM.fullmatch(line):
+            items.append(esc(EVIDENCE_ITEM.fullmatch(line).group(1)))
+    out = ["# Diff evidence", "", "Tier B evidence: a reviewer answers each item with `fix` or `keep: <reason>`. "
+           "This list decides nothing.", ""]
+    out += [f"{number}. {item}" for number, item in enumerate(items, 1)] or ["0 items listed by the shapes below."]
+    text = "\n".join([*out, "", "## Not checked", "", *notes]) + "\n"
+    target = os.path.join(args.spec_dir, ".run", "handoff", "branch", "yagni-evidence.md")
+    if os.path.islink(target) or os.path.lexists(target) and not os.path.isfile(target):
+        print(f"save-evidence: REFUSED, nothing written; {target} is not a regular file")
+        return 1
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    write_atomic(target, text)
+    print(f"save-evidence: {len(items)} items listed")
+    return 0
+
+
 def file_lines(text):
     """Return a findings file's lines, split at line ends only; U+2028 and U+2029 stay inside their row."""
     return LINE_END.split(text)
@@ -1100,29 +917,37 @@ def check_findings(text, name):
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
-        elif NONE_LINE.match(line) and LABEL_WORD.search(line):
-            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' line with the word 'blocking' in it; "
-                          f"a finding goes on its own 'blocking:' or 'non-blocking:' row: {line[:80]!r})")
+        elif (NONE_LINE.match(line) or COUNTED_LINE.match(line)) and LABEL_WORD.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' or 'counted:' line with the word "
+                          f"'blocking' in it; a finding goes on its own 'blocking:' or 'non-blocking:' row: "
+                          f"{line[:80]!r})")
         elif WITHDRAWN_ROW.match(line):
             if "security" in os.path.basename(name).lower() or SECURITY_WORD.search(line):
                 return None, (f"findings: REFUSED ({name} line {number} withdraws a security finding; a security "
                               f"finding is never withdrawn through this path: {line[:80]!r})")
-        elif not (NONE_LINE.match(line) or PLANNER_LINE.match(line)):
+        elif not (NONE_LINE.match(line) or COUNTED_LINE.match(line) or PLANNER_LINE.match(line)):
             return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
-                          f"'non-blocking:' first), a 'none:' line or a 'planner:' line: {line[:80]!r})")
+                          f"'non-blocking:' first), a 'none:' line, a 'counted:' line or a 'planner:' line: "
+                          f"{line[:80]!r})")
     if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
         return None, f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings)"
     found = {label: rows.count(label) for label in said}
     if found != said:
         return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "
                       f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+    refused = [line for _, line in numbered[:-1] if (m := REFUSED_COUNT.match(line)) and int(m.group(1)) > 0]
+    if refused and not any((m := MARK.match(line)) and m.group(1).lower().startswith("behavi")
+                           for _, line in numbered[:-1]):
+        return None, (f"findings: REFUSED ({name} counts refused inputs above 0 ({refused[0][:60]!r}) and has no "
+                      f"blocking [behaviour] row naming one; a control that fires on a correct change has failed)")
     return (said["blocking"], said["non-blocking"]), (
         f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 
 
 def findings(args):
     """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
-    counts, message = check_findings(read_text(args.file), args.file)
+    text = read_text(args.file)
+    counts, message = check_findings(text, args.file)
     print(message)
     return 0 if counts else 1
 
@@ -1131,6 +956,11 @@ def blocking_lines(text):
     """Return the 'blocking:' rows of a findings file, whole, in order."""
     rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in file_lines(text)]
     return [line for row, line in rows if row and row.group(1).lower() == "blocking" or HIDDEN_ROW.search(line)]
+
+
+def digest(line):
+    """Return the hash a send-back or recheck record keeps for a finding row."""
+    return hashlib.sha1(line.encode()).hexdigest()
 
 
 def reply_refusal(args, events, reply_rel, answered):
@@ -1206,8 +1036,8 @@ def recheck(args):
         return 1
     add_event(args.spec_dir, "recheck", {
         "task": args.task, "sent_back": len(answered), "withdrawn": len(withdrawn), "stood": len(stood),
-        "reply": reply_rel, "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered],
-        "pack_item": args.pack_item})
+        "reply": reply_rel, "lines": [digest(line) for line in answered],
+        "withdrawn_lines": [digest(line) for line in withdrawn], "pack_item": args.pack_item})
     print(f"recheck: recorded {len(withdrawn)} withdrawn, {len(stood)} stood; an unanswered finding stays routed")
     return 0
 
@@ -1244,28 +1074,10 @@ def load_or_empty(spec_dir):
 
 
 def triage(args):
-    """Check the branch review's verdict on each rolled-up non-blocking line, then record the counts."""
-    handoff = os.path.join(args.spec_dir, ".run", "handoff", "branch")
-    rolled = [line for line in read_text(os.path.join(handoff, "non-blocking.md")).splitlines() if line.strip()]
-    said = [(number, line.strip()) for number, line in enumerate(
-        read_text(os.path.join(handoff, "triage.md")).splitlines(), 1) if line.strip()]
-    for number, line in said:
-        if not VERDICT_LINE.match(line):
-            print(f"triage: REFUSED, nothing recorded (triage.md line {number} is not 'fix before merge:' or "
-                  f"'leave:' followed by the finding: {line[:80]!r})")
-            return 1
-    if len(said) != len(rolled):
-        print(f"triage: REFUSED, nothing recorded (non-blocking.md has {len(rolled)} line(s), "
-              f"triage.md has {len(said)} verdict(s); one verdict for each, in order)")
-        return 1
-    for (number, line), roll in zip(said, rolled):
-        allowed = re.escape(roll.strip()) + r"(?: \|\| reason: \S.*)?"
-        if not re.fullmatch(allowed, line.partition(":")[2].strip()):
-            print(f"triage: REFUSED, nothing recorded (triage.md line {number} does not carry the roll-up line "
-                  f"at its position, "
-                  f"as its whole text or then ' || reason: [text]' and nothing else: {roll.strip()[:80]!r})")
-            return 1
-    fix = sum(1 for _, line in said if line.lower().startswith("fix"))
+    """Count the verdict lines of the branch review's triage.md and record the counts."""
+    said = [line.strip() for line in read_text(os.path.join(args.spec_dir, ".run", "handoff", "branch", "triage.md"))
+            .splitlines() if line.strip()]
+    fix = sum(1 for line in said if line.lower().startswith("fix"))
     add_event(args.spec_dir, "triage", {"total": len(said), "fix": fix, "leave": len(said) - fix})
     print(f"triage: recorded {len(said)} verdict(s): {fix} fix before merge, {len(said) - fix} leave")
     return 0
@@ -1274,7 +1086,10 @@ def triage(args):
 TASK_STATES = ("not-started", "in-progress", "done", "failed", "blocked")
 HEAD_FIELDS = ("Production repo", "Branch", "Head commit", "Pushed", "Stage", "State", "Build↔verify cycle",
                "Verification", "Pull request", "Merge policy")
-TASK_HEADING = re.compile(r"^### (T\d+)\b.*$", re.MULTILINE)
+RULED_OUT = "Ruled out:"
+RULED_SAME = "same failing output after a fix round"
+RULED_LIMIT = 300
+RULED_SHOWN = 50
 
 
 def progress_path(spec_dir):
@@ -1287,6 +1102,8 @@ def read_progress(spec_dir):
     text = read_or_empty(progress_path(spec_dir))
     fields, busy, tasks = {}, "", {}
     for line in text.splitlines():
+        if line == RULED_OUT:
+            break
         if line.startswith("- In progress:"):
             busy = line.split(":", 1)[1].strip()
         elif line.startswith("- "):
@@ -1300,8 +1117,112 @@ def read_progress(spec_dir):
     return fields, busy, tasks
 
 
+def escaped(text):
+    """Return the text with each control, format (bidi, zero-width) and line-break character as a visible escape."""
+    return "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") else c
+                   for c in text)
+
+
+def block_over(line):
+    """Return whether a line ends the Ruled out: block: a heading, a table row, the States line or a header field."""
+    return line.startswith(("#", "|", "States:")) or (line.startswith("- ") and
+                                                       line[2:].partition(":")[0] in (*HEAD_FIELDS, "In progress"))
+
+
+def cut_block(lines):
+    """Return (lines before Ruled out:, the block's lines, lines after the block); with no block, (lines, [], [])."""
+    if RULED_OUT not in lines:
+        return lines, [], []
+    at = lines.index(RULED_OUT)
+    end = next((i for i in range(at + 1, len(lines)) if block_over(lines[i])), len(lines))
+    return lines[:at], lines[at + 1:end], lines[end:]
+
+
+def block_lines(lines):
+    """Return the escaped lines of a block: the unparseable ones too, no blank and no 'none'."""
+    return [escaped(line) for line in lines if line.strip() and line != "none"]
+
+
+def backup_path(spec_dir):
+    """Return the path of the copy of the Ruled out: lines kept beside progress.md, in case a rewrite drops them."""
+    return os.path.join(spec_dir, ".run", "ruled-out.txt")
+
+
+BACKUP_LIMIT = 64 * 1024
+
+
+def backup_lines(spec_dir):
+    """Return the lines of the copy; stop (exit 2) when it is no regular file or over 64 KB; a missing one is empty."""
+    path = backup_path(spec_dir)
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    except AttributeError:  # no such flags (Windows): refuse a symbolic link by hand
+        flags = os.O_RDONLY | os.O_BINARY
+        if os.path.islink(path):
+            stop(f"{path} is a symbolic link; remove it, progress writes it again")
+    try:
+        descriptor = os.open(path, flags)
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        stop(f"{path} cannot be read ({error.strerror}); remove it, progress writes it again")
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > BACKUP_LIMIT:
+            stop(f"{path} is not a regular file under {BACKUP_LIMIT} bytes; remove it, progress writes it again")
+        data = os.read(descriptor, BACKUP_LIMIT)
+    finally:
+        os.close(descriptor)
+    return [line[:RULED_LIMIT] for line in data.decode("utf-8", "replace").splitlines()]
+
+
+def file_ruled_out(spec_dir):
+    """Return the escaped lines of the Ruled out: block in the progress.md there now."""
+    return block_lines(cut_block(read_or_empty(progress_path(spec_dir)).splitlines())[1])
+
+
+def read_ruled_out(spec_dir):
+    """Return the escaped block lines of progress.md, then any the copy beside it holds that the file lost."""
+    kept = block_lines(backup_lines(spec_dir))
+    return list(dict.fromkeys(file_ruled_out(spec_dir) + kept))
+
+
+def ruled_out_line(task, value, text):
+    """Return one block line: the task, the failing output's fingerprint or none, and the reason on one line."""
+    return f"- {task} | {value or 'none'} | {escaped(' '.join(text.split()))[:RULED_LIMIT]}"
+
+
+def repeated_fingerprints(events):
+    """Return (task, fingerprint) for each failing output a task met again after a fix round, in log order."""
+    seen, rounds, found = {}, {}, []
+    for event in events:
+        task = event.get("task")
+        if event["kind"] == "fix-round":
+            for key in ([task] if task else list(seen)):
+                rounds[key] = rounds.get(key, 0) + 1
+        elif event["kind"] == "fingerprint":
+            value = event.get("fingerprint")
+            if task in seen and seen[task][0] == value and rounds.get(task, 0) > seen[task][1]:
+                if (task, value) not in found:
+                    found.append((task, value))
+            seen[task] = (value, rounds.get(task, 0))
+    return found
+
+
+def ruled_out_block(spec_dir, events, args):
+    """Return the block lines: those already in the file, then the repeats the log shows, then the one given now."""
+    lines = read_ruled_out(spec_dir)
+    added = [ruled_out_line(task, value, RULED_SAME) for task, value in repeated_fingerprints(events)
+             if re.match(r"^T\d+$", str(task)) and re.match(r"^[0-9a-f]{16}$", str(value))]
+    if args.ruled_out:
+        added.append(ruled_out_line(args.task, args.fingerprint, args.ruled_out))
+    return lines + [line for line in dict.fromkeys(added) if line not in lines]
+
+
 def live_facts(repo):
     """Return the production key, branch, short head commit and whether the head is pushed, as git says now."""
+    if loop_folder.mode(repo):
+        return loop_folder.facts(repo)
     root = loop_paths.production_root(repo)
     if root is None:
         stop(f"{os.path.abspath(repo)} is not inside a git repository")
@@ -1313,107 +1234,81 @@ def live_facts(repo):
             "Head commit": head, "Pushed": pushed}
 
 
-def plan_tasks(spec_dir):
-    """Return (task ID, After, path) for each task of plan.md, in plan order; none when there is no plan."""
-    text = read_or_empty(os.path.join(spec_dir, "plan.md"))
-    found = []
-    for match in TASK_HEADING.finditer(text):
-        body = text[match.end():].split("\n### ", 1)[0]
-        after = re.search(r"After:\s*\[?([^\]·\n]*)", body)
-        path = re.search(r"→\s*\[?(small|full)", body)
-        found.append((match.group(1), after.group(1).strip() if after else "", path.group(1) if path else ""))
-    return found
-
-
-def task_table(spec_dir, events, previous, args):
-    """Return the task table rows: plan order, state kept from before, 'done' from the run log, then --state."""
-    logged = {event["task"]: event for event in events if event["kind"] == "task"}
-    order = [item[0] for item in plan_tasks(spec_dir)] or sorted(previous)
-    after = {name: follows for name, follows, _ in plan_tasks(spec_dir)}
-    planned = {name: way for name, _, way in plan_tasks(spec_dir)}
-    if args.task and args.task not in order:
-        order.append(args.task)
-    rows = []
-    for name in order:
-        old = previous.get(name, [after.get(name, ""), planned.get(name, ""), "not-started", "", "", ""])
-        event = logged.get(name)
-        state = "done" if event else old[2]
-        if name == args.task and args.state:
-            state = args.state
-        rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
-        note = args.note if name == args.task and args.note is not None else old[5]
-        commit = ", ".join(event.get("commit", [])) if event else old[3]
-        way = event["path"] if event else (old[1] or planned.get(name, ""))
-        rows.append(f"| {name} | {old[0] or after.get(name, '')} | {way} | {state} | {commit} | "
-                    f"{rounds if rounds or event else old[4]} | {note} |")
-    return rows
-
-
 def compare_progress(args):
     """Print what progress.md says against what git says; exit 1 for each difference."""
-    fields, _, _ = read_progress(args.spec_dir)
+    fields, _, tasks = read_progress(args.spec_dir)
     if not fields:
         print(f"progress: no {progress_path(args.spec_dir)}; start from the first stage")
         return 1
     live = live_facts(args.repo)
+    ruled = read_ruled_out(args.spec_dir)
+    lost = len(ruled) - len(file_ruled_out(args.spec_dir))
     differ = [f"{name.lower()}: progress.md says {fields.get(name, 'nothing')}, the repo has {live[name]}"
               for name in ("Branch", "Head commit", "Pushed")
               if not (fields.get(name, "")[:7] == live[name][:7] if name == "Head commit"
                       else fields.get(name) == live[name])]
+    if lost:
+        differ.append(f"{RULED_OUT} block lost {lost} line(s); run 'progress' to restore them")
+    differ += [f"task {name}: State is '{escaped(cells[2])}', not one of {', '.join(TASK_STATES)}"
+               for name, cells in tasks.items() if cells[2] not in TASK_STATES]
     if differ:
-        print(f"progress: DIFFERS ({len(differ)}); the repo is right, run 'progress' to correct the file")
+        print(f"progress: DIFFERS ({len(differ)}); the repo is right, correct progress.md")
         for line in differ:
             print(f"- {line}")
-        return 1
-    print(f"progress: matches the repo (branch {live['Branch']}, head {live['Head commit']}, pushed {live['Pushed']}); "
-          f"stage {fields.get('Stage', '?')}, pull request {fields.get('Pull request', 'none')}")
-    return 0
+    else:
+        print(f"progress: matches the repo (branch {live['Branch']}, head {live['Head commit']}, "
+              f"pushed {live['Pushed']}); stage {fields.get('Stage', '?')}, "
+              f"pull request {fields.get('Pull request', 'none')}")
+    if ruled:
+        print(f"{RULED_OUT} ({len(ruled)}); hand the task's lines to the implementer that resumes it")
+        if len(ruled) > RULED_SHOWN:
+            print(f"{len(ruled) - RULED_SHOWN} earlier lines in {progress_path(args.spec_dir)}")
+        print("\n".join(ruled[-RULED_SHOWN:]))
+    return 1 if differ else 0
 
 
 def progress(args):
-    """Render .run/progress.md from the run log, git and the last file; fields not given are kept from the last."""
+    """Refresh the facts line and Ruled out: block of .run/progress.md (the agent writes the rest), or compare it."""
     if args.compare:
         return compare_progress(args)
-    if (args.state or args.note) and not args.task:
-        stop("--state and --note need --task")
+    if args.state and not args.task:
+        stop("--state needs --task")
     if args.state and args.state not in TASK_STATES:
         stop(f"--state is one of {', '.join(TASK_STATES)}")
-    old, busy, previous = read_progress(args.spec_dir)
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    if args.ruled_out is not None and not (re.match(r"^T\d+$", args.task or "") and args.ruled_out.strip()):
+        stop("--ruled-out needs --task T[nn] and the approach with its reason")
+    if args.fingerprint and not (args.ruled_out and re.match(r"^[0-9a-f]{16}$", args.fingerprint)):
+        stop("--fingerprint is the 16 hex characters 'fingerprint' printed, and goes with --ruled-out")
+    with budget_lock(args.spec_dir, "progress.lock"):
+        return write_progress(args)
+
+
+def write_progress(args):
+    """Set the facts line from git and the Ruled out: block in progress.md, keeping the agent's other lines."""
     live = live_facts(args.repo)
-    stage = args.stage or old.get("Stage")
-    if not stage:
-        stop("progress needs --stage the first time")
-    head = live["Head commit"]
-    kept = old.get("Verification", "none")
-    verification = args.verification or kept.split(" for ")[0]
-    commit = head if verification == "current" else kept.rsplit(" ", 1)[-1]
-    verified = "none" if verification == "none" else f"{verification} for commit {commit}"
-    number = re.match(r"\d+", os.path.basename(os.path.abspath(args.spec_dir)))
-    doing = args.in_progress if args.in_progress is not None else busy or "nothing"
-    rows = task_table(args.spec_dir, events, previous, args)
-    lines = [
-        f"# Progress {number.group() if number else '[nnn]'}",
-        "",
-        f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · Head commit: {head} "
-        f"· Pushed: {live['Pushed']}",
-        f"- Stage: {stage} · State: {args.run_state or old.get('State', 'running')} "
-        f"· Build↔verify cycle: {args.cycle or old.get('Build↔verify cycle', '0 of 2').split(' ')[0]} of 2",
-        f"- Verification: {verified} · Pull request: {args.pr or old.get('Pull request', 'none')} "
-        f"· Merge policy: {args.merge_policy or old.get('Merge policy', 'not decided')}",
-        f"- In progress: {doing}",
-        "",
-        "| Task | After | Path | State | Commit | Rounds | Notes |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        *rows,
-        "",
-        f"States: {' · '.join(TASK_STATES)}",
-    ]
+    facts = (f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · "
+             f"Head commit: {live['Head commit']} · Pushed: {live['Pushed']}")
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    block = [RULED_OUT, *(ruled_out_block(args.spec_dir, events, args) or ["none"])]
+    lines, _, tail = cut_block(read_or_empty(progress_path(args.spec_dir)).splitlines())
+    while lines and not lines[-1].strip():
+        lines.pop()
+    seed = ["# Progress [feature]", "", *([f"- Stage: {args.stage}"] if args.stage else [])]
+    lines = lines or seed
+    where = next((i for i, line in enumerate(lines) if line.startswith("- Production repo:")), None)
+    if where is None:
+        lines[1:1] = ["", facts]
+    else:
+        lines[where] = facts
     os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)
-    write_atomic(progress_path(args.spec_dir), "\n".join(lines) + "\n")
-    finished = sum(1 for row in rows if "| done |" in row)
-    print(f"progress: wrote {progress_path(args.spec_dir)}: stage {stage}, {finished} of {len(rows)} task(s) done, "
-          f"head {head}, pushed {live['Pushed']}")
+    after = ["", *tail] if tail else []
+    write_atomic(progress_path(args.spec_dir), "\n".join([*lines, "", *block, *after]) + "\n")
+    if len(block) > 1 and block[1] != "none":
+        kept = block[1:]
+        while len("\n".join(kept).encode("utf-8")) >= BACKUP_LIMIT:
+            kept = kept[1:]
+        write_atomic(backup_path(args.spec_dir), "\n".join(kept) + "\n")
+    print(f"progress: wrote {progress_path(args.spec_dir)}: head {live['Head commit']}, pushed {live['Pushed']}")
     return 0
 
 
@@ -1424,8 +1319,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage", "recheck", "send-back",
-                                                             "repair"}),
+    special = {"fingerprint", "triage", "recheck", "send-back", "repair"}
+    rec.add_argument("kind", choices=sorted(set(REQUIRED) - special),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
@@ -1457,8 +1352,7 @@ def main(argv=None):
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
     wri.add_argument("spec_dir", help="the spec folder in the specs repo")
     wri.add_argument("--result", default="[merged #PR | PR open #PR | stopped: reason]")
-    wri.add_argument("--ci", default="[runs, failures fixed]")
-    wri.add_argument("--left-open", default="[list]")
+    wri.add_argument("--plugin-dir", default=PLUGIN_DIR, help="the plugin folder the Tool line reads")
     wri.set_defaults(run=write)
     bud = commands.add_parser("budget", help="compare the run so far with its budget; exit 1 when a limit is reached")
     bud.add_argument("spec_dir", help="the spec folder in the specs repo")
@@ -1484,6 +1378,9 @@ def main(argv=None):
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
+    evi = commands.add_parser("save-evidence", help="save a diff evidence listing read from stdin as yagni-evidence.md")
+    evi.add_argument("spec_dir", help="the spec folder in the specs repo")
+    evi.set_defaults(run=save_evidence)
     rpr = commands.add_parser("repair", help="drop a cut last line of the run log; say which")
     rpr.add_argument("spec_dir", help="the spec folder in the specs repo")
     rpr.set_defaults(run=repair)
@@ -1524,19 +1421,14 @@ def main(argv=None):
     red.add_argument("spec_dir", help="the spec folder in the specs repo")
     red.set_defaults(run=red_runs)
 
-    prg = commands.add_parser("progress", help="render .run/progress.md from the run log and git")
+    prg = commands.add_parser("progress", help="set the facts line and Ruled out: block of .run/progress.md")
     prg.add_argument("spec_dir", help="the spec folder in the specs repo")
     prg.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    prg.add_argument("--stage", choices=STAGES, help="the stage now running (kept from the last file when omitted)")
-    prg.add_argument("--run-state", help="running, or 'stopped: reason'")
-    prg.add_argument("--cycle", type=int, help="build-verify cycle number")
-    prg.add_argument("--verification", choices=("none", "current", "stale"))
-    prg.add_argument("--pr", help="the pull request number")
-    prg.add_argument("--merge-policy", help="the merge policy line")
-    prg.add_argument("--in-progress", help="the one operation started and not yet confirmed; 'nothing' clears it")
-    prg.add_argument("--task", help="task ID whose state or note is set")
-    prg.add_argument("--state", help=f"that task's state: {', '.join(TASK_STATES)}")
-    prg.add_argument("--note", help="that task's note")
+    prg.add_argument("--stage", choices=STAGES, help="the stage now running; seeds a new file, the agent keeps it")
+    prg.add_argument("--task", help="task ID of --ruled-out or --state")
+    prg.add_argument("--state", help=f"that task's state, checked: {', '.join(TASK_STATES)}")
+    prg.add_argument("--ruled-out", help="an approach tried and ruled out, with its reason; needs --task")
+    prg.add_argument("--fingerprint", help="the failing output's fingerprint for --ruled-out")
     prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")
     prg.set_defaults(run=progress)
     args = parser.parse_args(argv)

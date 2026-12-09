@@ -1,0 +1,3 @@
+docs/**
+*.md
+plugins/engineering-loop/README.md

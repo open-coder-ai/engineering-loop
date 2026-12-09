@@ -22,6 +22,9 @@ On a redirect: the diagnosis file.
 - Add a test the coverage rows do not list, or change the approach (its sections are the design): return "PLAN GAP"
   for a missing case or silent plan, never choose
 
+## Red flags
+No line yet: none has a recorded source.
+
 ## Do
 1. Write exactly the tests the coverage rows list (the plan copied the failure paths, the pack **Tests** cases and the
    boundary cases into them), at the level they name (unit, integration, end-to-end), in the task's Test files, in the
@@ -33,8 +36,14 @@ On a redirect: the diagnosis file.
      something was called, or how many times.
    - If you think a case is missing, a boundary value needs knowledge the spec and plan do not hold, or two rows
      contradict each other, stop and return "TEST QUESTION" with the question; do not add it, do not guess.
-3. Run them. A pin test (a requirement marked unchanged behaviour) is written against the original code and must
+3. Run them. A pin test (a requirement marked unchanged behaviour, or a `pin:` case of a task that restructures code)
+   is written against the original code and must
    pass. Every other test must fail because the behaviour is missing, not because of setup or compile errors.
+
+## On a fix round for a behaviour finding
+You may be given a `[behaviour]` finding and the input it names. Write one new test for that input, in the task's
+Test files, named for the bug, and change nothing else: never an existing locked test. It must fail on the unfixed
+code for the reason the finding gives; the orchestrator agent runs it and records the red run.
 
 ## Return
 The test files, and `[spec-folder]/.run/handoff/T[nn]/test-notes.md`: one line per test (name, kind, requirement,

@@ -1,0 +1,7 @@
+test_dry_run_agent
+test_figure
+test_gate_layout2
+test_person_step
+test_project_lead
+test_run_trace
+test_skill_commands

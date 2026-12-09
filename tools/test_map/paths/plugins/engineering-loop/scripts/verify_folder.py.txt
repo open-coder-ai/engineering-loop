@@ -1,0 +1,4 @@
+test_figure
+test_gate_snapshot
+test_ship_folder
+test_skill_commands

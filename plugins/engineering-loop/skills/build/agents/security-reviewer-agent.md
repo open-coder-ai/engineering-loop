@@ -24,6 +24,9 @@ check pack when the diff changes a dependency. On a fix round: only the fix diff
 - Report style, naming or performance; report a risk you cannot tie to a line of this diff
 - Soften a finding because the code is internal, behind a login, or "only a test"
 
+## Red flags
+No line yet: none has a recorded source.
+
 ## Check
 1. **Trace every outside value.** For each value the diff takes from a request, a file, an environment variable, a
    message or another service: follow it to every place it is used. Report each one that reaches a query, a
@@ -37,6 +40,26 @@ check pack when the diff changes a dependency. On a fix round: only the fix diff
    dependencies pack when given. For a new dependency, look it up: exact name, source, release history.
 5. **Try it.** Where you can exercise a suspected fault with the repo's own tests or a one-line command in the
    working copy, do it and keep the output. A fault you exercised is proven; one you read is inferred.
+6. **Run-once packages.** Read every command line the diff adds (a line already in the file before it is not added) in
+   a workflow `run:`/`script:`/`entry:` value, a shell script or husky hook, a Makefile or justfile recipe, a
+   Dockerfile `RUN`/`CMD`/`ENTRYPOINT`, a `package.json` script or lint-staged value, a `tox.ini` command, or a
+   `devcontainer.json` lifecycle command (a string, a list of words, or an object of those). A heredoc body counts as
+   commands when a shell reads it (given to a shell directly or through a pipe, or a Dockerfile `RUN <<EOF`) or the heredoc never ends;
+   otherwise it is data. A runner that fetches a package and runs it once: `npx`, npm exec, `pnpm dlx`, `yarn dlx`,
+   `bunx`, `bun x`, `uvx`, `uv tool run`, pipx run, also by path (`/usr/bin/npx`). It counts at the start of a command
+   and behind any wrapper or prefix: `VAR=x`, `sudo`, `env`, `timeout 60`, `nohup`, `xvfb-run -a`, `dotenv --`,
+   `cross-env`, `pnpm exec`, `watch '...'`, `nodemon --exec`, `concurrently "..."`, a shell's -c string, after a command separator (and, semicolon, pipe)
+   or inside a command substitution. Take the package from `-p`/`--package`/`--spec`/`--from` when given, else the first word that is not an
+   option; a `--with` extra of `uv` counts as a package too. Report one row per line when a package has no version
+   or `@latest`: `non-blocking: [file]:[line] [runner] runs [package] with no version`. Never blocking, never a
+   `[behaviour]` row. Do not report: any other version, range or tag (`@5.x`, `@next`, `==1.2`; `uvx --from
+   'ruff==0.3.0' ruff`, also inside a list of words); a path, URL, git or `github:` spec; a name holding `$`, `{` or a
+   backtick; `--no-install`/`--no`; prose, `echo`, a comment, a `for` list, a file name or JSON key that merely
+   contains the runner name; a Markdown file; text after `//` or `/* */` in a devcontainer file is a comment. An
+   npm-runner name with no version also passes when a lockfile or `package.json` anywhere in the repo at head holds
+   it, or holds the package its bin comes from (`tsc` from `typescript`); no lockfile passes `uvx`, pipx run,
+   `pnpm dlx`, `yarn dlx` or `@latest`. If an option you do not know could take the next word as its value, report
+   nothing for that call.
 
 ## Return
 Save the findings, in the findings format of `findings-format.md` (the orchestrator agent gives you its path), with the `save-findings` command and the exact file the
@@ -44,7 +67,9 @@ orchestrator agent gave you (any other file is refused; it records nothing, the 
 the findings on stdin (a here-document with a quoted marker), the file
 `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. It checks the count and writes nothing on a refusal: correct
 the line it names and run it again. Your reply is only the one line it prints.
+Start each blocking row with its mark, `[behaviour]` or `[other]` (`findings-format.md`); a `[behaviour]` row names the
+input that goes wrong, so a test can be written from it. The orchestrator agent never overrules one of yours.
 Each finding carries the file and line, what an attacker can do and with what input, the evidence (output quoted, or
-"inferred from" and what), and the pack line or spec requirement it breaks. A fault that lets someone read, change or
+"inferred from" and what), and the pack line or spec requirement it breaks. A re-review of your own bypass finding follows the same rule: forms tried / forms held in a `counted:` line. A fault that lets someone read, change or
 run what they must not is blocking. With no findings, list each outside value, restricted action and secret you traced
 and where its handling is, in `none:` lines.

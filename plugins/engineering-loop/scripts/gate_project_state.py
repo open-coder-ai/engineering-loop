@@ -2,19 +2,21 @@
 import os
 import subprocess
 
+import loop_paths
 from gate_project_names import HEADS, State, is_project
 
 # The stored settings a rebase reads (gate_project_stored judges them).
 STORED = r"^(sequence\.editor|core\.editor|rebase\.instructionformat|pull\.rebase|branch\..*\.rebase)$"
 
 
-def state_of(repo, run=subprocess.run):
+def state_of(repo, run=None):
     """Read a repo's State: the branch checked out, its project branches and aliases, push and fetch settings."""
     def git(*args):
         """Return (exit code, output) of a git command in the repo."""
         try:
-            done = run(["git", "-C", repo, *args], capture_output=True, text=True, check=False, timeout=20)
-        except (OSError, subprocess.SubprocessError):
+            done = (run(["git", "-C", repo, *args], capture_output=True, text=True, check=False, timeout=20) if run
+                    else loop_paths.run_in(repo, args, capture_output=True, text=True, check=False, timeout=20))
+        except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
             return 128, ""
         return done.returncode, done.stdout.strip()
 

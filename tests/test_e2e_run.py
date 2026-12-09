@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -43,7 +43,8 @@ normal · two tasks
 PLAN = """# Plan 001: Report export
 
 ## Approach
-2.1 Write rows with the csv module. 2.2 Compare the caller's token before exporting.
+2.1 Write rows with the csv module.
+2.2 Compare the caller's token before exporting.
 
 ## Decisions
 | # | Decision | Options rejected | Why | Confidence | Architectural impact |
@@ -188,6 +189,7 @@ class Run:
         bare = os.path.join(remote.name, os.path.basename(self.repo))
         os.mkdir(bare)
         self.case.git("init", "-q", "--bare", repo=bare)
+        allow_remote(bare, self.env["ENGINEERING_LOOP_HOME"])
         self.case.git("remote", "add", "origin", bare)
         self.case.git("push", "-q", "-u", "origin", "main")
         self.ok("loop_paths.py", "set", "--specs", self.specs)
@@ -213,6 +215,8 @@ class Run:
     def plan(self, text=PLAN):
         """Plan stage: plan.md, the coverage check, the check packs each task declares."""
         write(self.folder, "plan.md", text)
+        if self.checked:
+            review_plan(self.folder)
         self.check("check_coverage.py", self.folder, "--stage", "plan")
         picked = self.check("select_checks.py", "plan", self.plan_path)
         if self.checked:
@@ -395,7 +399,6 @@ class WholeRun(RepoCase):
 
     def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
         run = Run(self).through("end")
-        summary = run.summary
         self.assertTrue(run.kept_until_the_end)
         if hasattr(run, "policy"):
             self.assertIn("merge policy: pr-only", run.policy)
@@ -417,33 +420,6 @@ class WholeRun(RepoCase):
         with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
             self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
-        self.assertIn("# Run summary 001: Report export", summary)
-        self.assertIn("Decisions made: 2 (1 low confidence: D2)", summary)
-        plan = next(line for line in summary.splitlines() if line.startswith("| plan |"))
-        self.assertIn("| planner-agent ×1, plan-challenger-agent ×1 |", plan)
-        self.assertIn("| explorer-agent (the spec names the files) |", plan)
-        build = next(line for line in summary.splitlines() if line.startswith("| build |"))
-        for agent in ("builder-agent ×2", "reviewer-agent ×3", "test-author-agent ×1", "implementer-agent ×1",
-                      "security-reviewer-agent ×1"):
-            self.assertIn(agent, build)
-        self.assertIn("| 1 | 3,500 tokens (2 of 8 agent runs measured) |", build)
-        self.assertRegex(
-            summary,
-            r"\| T01 \| small \| 2 / 2 \| \d+ / \d+ \| \d+ / \d+ \| 0 \| "
-            r"\w{7}, \w{7} \|",
-        )
-        self.assertRegex(
-            summary,
-            r"\| T02 \| full \| 2 / 2 \| \d+ / \d+ \| \d+ / \d+ \| 1 \| "
-            r"\w{7} \|",
-        )
-        self.assertRegex(
-            summary,
-            r"\| T03 \| small \| 1 / 1 \| \d+ / \d+ \| \d+ / \d+ \| 0 \| "
-            r"\w{7} \|",
-        )
-        self.assertIn("| scan-secrets | 1 | implementer-agent | commit | 1 | no |", summary)
-        self.assertIn("- Guardrails: none (instructions only)", summary)
         self.assertIn("budget: ok (12 of 80 agent runs", run.used)
 
 
@@ -491,15 +467,6 @@ class WrongMoves(RepoCase):
         run.t02_code()
         write(self.repo, "tests/test_login.py", "assert True\n")
         self.refused(run, "check_tests_locked.py", "check", "--manifest", run.manifest, says="- tests/test_login.py")
-
-    def test_a_small_task_that_changes_more_files_than_it_declared_exceeds_its_sizing(self):
-        run = self.run_to("plan")
-        run.t01_tests()
-        run.t01_code()
-        write(self.repo, "src/reports/extra.py", "x = 1\n")
-        code, out = run.sizing("T01", run.t01_base)
-        self.assertEqual(code, 1, out)
-        self.assertIn("files: 3 changed, 2 declared", out)
 
     def test_a_sign_in_check_in_a_task_that_declared_no_security_area_is_reported(self):
         run = self.run_to("plan")

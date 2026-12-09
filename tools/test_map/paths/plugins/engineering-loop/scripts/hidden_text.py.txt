@@ -1,0 +1,5 @@
+test_figure
+test_project_review_at_merge
+test_record_hidden
+test_record_placeholders
+test_skill_commands

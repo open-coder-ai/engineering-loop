@@ -91,9 +91,11 @@ class HomeRecords(StateGateBase):
         for command in (f"cat {self.mark}", f"cat {self.stop}", f"cp {self.mark} copy.json", f"ls {self.sessions}",
                         f"echo x > {os.path.join(self.repo, 'W001.session.json')}",
                         f"echo x > {os.path.join(self.repo, 'demo-abc.stop')}",
-                        f"echo x > {os.path.join(self.run_dir, 'demo-abc.lock')}",
                         f"rm {os.path.join(self.sessions, 'W001.out')}"):
             self.assertFalse(self.state_refused(command), command)
+        # P5b: the driver lock is refused too (this list held a write to demo-abc.lock as one that passes)
+        for name in ("demo-abc.lock", "demo-abc.lock.break"):
+            self.assertTrue(self.state_refused(f"echo x > {os.path.join(self.run_dir, name)}"), name)
 
     def test_a_file_tool_call_on_a_marker_or_the_stop_request_is_refused(self):
         for tool in ("Write", "Edit"):
@@ -203,7 +205,7 @@ class SeenBySession(StateGateBase):
         self.assertEqual(sessions["item-1"]["item_session"], {"yes": 2, "no": 0})
         self.assertEqual(sessions["item-2"]["item_session"], {"yes": 1, "no": 0})
         self.assertEqual(sessions["lead"]["item_session"], {"yes": 0, "no": 1})
-        self.assertEqual(set(sessions["lead"]), {"calls", "item_session", "specs"})
+        self.assertEqual(set(sessions["lead"]), {"calls", "item_session", "specs", "seen"})  # seen: when it last called
 
 
 if __name__ == "__main__":

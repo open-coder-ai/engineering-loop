@@ -1,0 +1,9 @@
+test_check_tests_locked_folder
+test_figure
+test_folder_backend
+test_folder_scripts
+test_gate_snapshot
+test_loop_paths_folder
+test_ship_folder
+test_skill_commands
+test_verify_folder

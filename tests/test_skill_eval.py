@@ -1179,6 +1179,8 @@ time.sleep(60)
         os.makedirs(self.config)
         path = os.path.join(self.config, ".credentials.json")
         os.mkfifo(path)
+        # build the fixture template first, so the mocked Popen below meets only the sign-in refusal
+        skill_eval.template_of(os.path.join(ROOT, skill_eval.all_cases()["implementer-test-dispute"]["fixture"]))
         with self.subTest("fifo"), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
             code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
             self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), err)

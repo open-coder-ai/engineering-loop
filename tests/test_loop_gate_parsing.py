@@ -9,10 +9,11 @@ import unittest
 from unittest import mock
 
 import test_loop_gate_blind_spots as base
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, accept_config, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 
 UNREADABLE = base.UNREADABLE
 
@@ -296,10 +297,13 @@ class Parsing(base.Blind):
     def test_an_alias_defined_in_the_same_command_is_expanded(self):
         self.dirty()
         for command in ("git config alias.ci commit && git ci -m x",
-                        "git config --global alias.zz 'commit -am' ; git zz x",
                         "git config alias.sc '!git commit -am' && git sc x", "git config alias.m merge; git m feature",
                         "git -c user.name=a config alias.ci commit; git ci"):
             self.refused_from(command)
+        # round 6 (B2): the account's config is refused wherever the hook runs, and the alias still counts here
+        command = "git config --global alias.zz 'commit -am' ; git zz x"
+        self.assertIn("spec first", self.hook(command) or "", command)
+        self.assertIn("account git config", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
         self.git("config", "alias.old", "commit")
         self.assertIn("spec first", self.hook("git old -m x"))
         for command in ("git config alias.st status && git st", "git config alias.ci commit", "git config alias.ci",
@@ -321,7 +325,10 @@ class Parsing(base.Blind):
 
     def test_the_loops_git_hooks_may_only_be_changed_by_a_person(self):
         says = "may only be changed by a person"
-        for command in ("git config core.hooksPath /dev/null", "git config --global core.hooksPath .githooks",
+        command = "git config --global core.hooksPath .githooks"  # round 6 (B2): refused elsewhere too, as the account's
+        self.assertIn(says, self.hook(command) or "", command)
+        self.assertIn("account git config", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
+        for command in ("git config core.hooksPath /dev/null",
                         "git config --local core.hookspath x", "git config --unset core.hooksPath",
                         "git -C . config core.hooksPath x", "git config --add core.hooksPath x"):
             self.refused_from(command, says=says)
@@ -333,6 +340,7 @@ class Parsing(base.Blind):
             self.refused_from(command, says=says)
         self.assertIn(says, self.hook(f"rm {self.repo}/.git/hooks/pre-commit", cwd=self.tools) or "")
         self.git("config", "core.hooksPath", "tracked-hooks")
+        accept_config(self.repo, self.env)  # a person's change, recorded as the read-back asks (W2-06c)
         for command in ("rm tracked-hooks/pre-commit", "chmod -x tracked-hooks/pre-push"):
             self.assertIn(says, self.hook(command) or "", command)
         self.git("config", "--unset", "core.hooksPath")
@@ -501,7 +509,7 @@ class Parsing(base.Blind):
         self.assertEqual(win(r"--git-dir=C:\r\.git"), ["--git-dir=C:\\r\\.git"])
         self.assertEqual(win(r'"C:\Program Files\Git\bin\git.exe" commit'),
                          ["C:\\Program Files\\Git\\bin\\git.exe", "commit"])
-        with mock.patch.object(loop_gate, "WINDOWS", True):
+        with patch_gate("WINDOWS", True):
             for command in (r"g\it commit --no-verify -m x", r"git comm\it --no-verify -m x"):
                 found = loop_gate.programs(command, "/work")
                 self.assertEqual(found[0][0][:2], ["git", "commit"], command)
@@ -509,7 +517,7 @@ class Parsing(base.Blind):
                 r'"C:\Program Files\Git\bin\git.exe" commit', "/work")[0][0][0]), "git")
 
     def test_B2_a_windows_path_in_a_command_reaches_the_folder_the_gate_looks_in(self):
-        with mock.patch.object(loop_gate, "WINDOWS", True):
+        with patch_gate("WINDOWS", True):
             found = loop_gate.programs(r"cd C:\sandbox\production && git push upstream main", "/work")
             self.assertEqual(found[0][0], ["git", "push", "upstream", "main"])
             self.assertTrue(found[0][1].endswith("C:\\sandbox\\production"), found[0][1])
@@ -529,7 +537,7 @@ class Parsing(base.Blind):
 
         expected = "C:\\repo\\.git\\hooks"
         for given in (".git/hooks", "C:/repo/.git/hooks", ".git\\hooks"):
-            with mock.patch.object(loop_gate, "git", answer(given)), mock.patch.object(loop_gate.os, "path", ntpath):
+            with patch_gate("git", answer(given)), mock.patch.object(loop_gate.os, "path", ntpath):
                 self.assertEqual(loop_gate.hooks_folder("C:\\repo"), expected, given)
         folder = loop_gate.hooks_folder(self.repo)
         self.assertEqual(folder, os.path.normpath(folder))
@@ -698,7 +706,7 @@ class DrivePaths(base.Blind):
         mapped = {"/c/Work/production": real, "C:/Work/production": real, "C:\\Work\\production": real}
         for form in mapped:
             command = f"git -C {form} diff --stat 895f12a af267dc"
-            with mock.patch.object(loop_gate, "drive_path", side_effect=lambda value: mapped.get(value, value)):
+            with patch_gate("drive_path", side_effect=lambda value: mapped.get(value, value)):
                 self.assertIsNone(self.hook_in_process(command), command)
                 outside = self.hook_in_process(f"git -C {form} diff -- /etc/passwd")
             self.assertIn("reads a file git does not track", outside or "", command)

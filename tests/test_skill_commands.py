@@ -7,38 +7,39 @@ import re
 import subprocess
 import sys
 import unittest
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
-    "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "backlog_design.py", "backlog_runs_on.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
+    "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
+    "gate_rules.py", "gate_hooks.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
+    "gate_judge_gh.py", "gate_judge_l2.py",  # loop_gate.py split (W3-54)
+    "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py", "dry_run_agent.py",
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
-    "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
+    "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
+    "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
-    "check_fix_round.py",  # TEMPORARY: run by check_task.py (W3-06); no skill names it until the P6 redo
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
-    "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
-    "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
-    "run_trace.py",  # TEMPORARY: no skill runs it until the retro section of SP4 lands; remove this entry with that section
-    "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the skills invoke it (W2-37 added the script)
-    "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
-    "retro_counts.py",  # TEMPORARY until W3-09 wires it into the retro skill
-    "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run
-    "run_order_git.py",  # imported by run_order.py; no command of its own
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
-    "diff_evidence.py",  # TEMPORARY (W2-16): not wired; a later item names it in the reviewer step
+    "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
+    "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
+    "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
+    "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 SCRIPT_IN_SPAN = re.compile(r"(\w+\.py)\"?\s*(.*)$")
 OPTION_LINE = re.compile(r"^ {2}(?:-\w, )?(--[\w-]+)(?: (\S+))?")
 CHOICES_LINE = re.compile(r"^\s+\{([^}]+)\}")
+DRIVER_SCRIPTS = ("project_step.py", "project_run.py", "loop_features.py")
+RUNNING_TEXT = re.compile(r"(\w+\.py)\"?[ \t\n]+([a-z][\w-]*)((?:[ \t\n]+(?:--[\w-]+|\[[^\]]*\]|<[^>]*>))+)")
 
 
 def read(path):
@@ -118,6 +119,31 @@ def invocations():
     return found
 
 
+def driver_invocations_in_text(text):
+    """Return (script, words) for a driver command written in running text, outside backticks, with its flags or placeholders.
+
+    A word that is no subcommand counts as a misspelt one only when a flag follows it: "project_step.py starts [the
+    split]" is prose and is left alone (a plain-text name with no flag is not checked). A fence of another language is
+    skipped.
+    """
+    text = re.sub(r"```(?!(?:bash|sh|shell|console)?\n).*?```", " ", text, flags=re.DOTALL)
+    found = []
+    for match in RUNNING_TEXT.finditer(text.replace("`", " ")):
+        script, first, rest = match.groups()
+        if script not in DRIVER_SCRIPTS:
+            continue
+        subs = subcommands(script)
+        if subs and first not in subs and "--" not in rest:
+            continue
+        found.append((script, tokens(first + " " + rest)))
+    return found
+
+
+def driver_problems(script, words):
+    """Return what is wrong with a driver command's subcommand and flag names; a flag's value is not checked."""
+    return [problem for problem in problems(script, words) if not problem.endswith("needs a value")]
+
+
 def problems(script, words):
     """Return what is wrong with one invocation's subcommand, flags and fixed words; nothing when it would parse."""
     wrong, subs, accepted = [], subcommands(script), interface(script)
@@ -178,6 +204,30 @@ class ScriptInvocations(unittest.TestCase):
             if script in shipped_scripts():
                 wrong += [f"{path}: {script} {' '.join(words)}: {problem}" for problem in problems(script, words)]
         self.assertEqual(wrong, [])
+
+    def test_every_driver_command_written_in_running_text_names_a_subcommand_and_flags_the_driver_accepts(self):
+        wrong, seen = [], 0
+        for path in instruction_files():
+            for script, words in driver_invocations_in_text(read(path)):
+                seen += 1
+                wrong += [f"{relative(path)}: {script} {' '.join(words)}: {p}" for p in driver_problems(script, words)]
+        self.assertGreater(seen, 3)
+        self.assertEqual(wrong, [])
+
+    def test_the_check_would_catch_a_renamed_driver_subcommand_or_flag_written_outside_backticks(self):
+        text = 'run python "${D}/project_step.py" run --featur [feature] or\nuse project_step.py reopen --splt [split]\n'
+        text += "and loop_features.py shipp [split] --repo [r], but loop_features.py ship [split] --repo [r] is right"
+        bad = [(s, w) for s, w in driver_invocations_in_text(text) if driver_problems(s, w)]
+        self.assertEqual([w[0] for _, w in bad], ["run", "reopen", "shipp"])
+        self.assertEqual(len(driver_invocations_in_text(text)), 4)
+
+    def test_prose_after_a_driver_script_name_is_not_taken_for_a_command(self):
+        for sentence in ("The project_run.py handles [the] merge", "project_step.py owns [state]",
+                         "project_run.py wrapper [deprecated]", "loop_features.py ship it later",
+                         "see project_step.py has [no] preflight", "project_step.py starts [the split] when",
+                         "loop_features.py ships [the feature] after", "project_step.py resumes [split] where"):
+            found = driver_invocations_in_text(sentence)
+            self.assertEqual([(w, driver_problems(s, w)) for s, w in found if driver_problems(s, w)], [], sentence)
 
     def test_the_check_would_catch_an_invented_flag_subcommand_and_value(self):
         self.assertTrue(problems("check_sizing.py", tokens("[spec-folder]/plan.md T[nn] --dry-run")))
@@ -304,7 +354,8 @@ class SpecsRepoAndBudget(unittest.TestCase):
         for stage in os.listdir(SKILLS):
             text = self.text(stage)
             self.assertNotRegex(text, r"[Cc]ommit them as you go|remove `\.run/`", stage)
-        self.assertIn("Never committed", self.text("rules"))
+        self.assertIn("except the kept log, are deleted", self.text("rules"))
+        self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
         self.assertIn("delete `.run/` from disk", self.text("ship"))
@@ -412,6 +463,13 @@ class NothingStale(unittest.TestCase):
         stale = [f"{path}: {line.strip()}" for path, line in self.lines() if re.search(r"specs/(\[nnn\]|<|\*/)", line)]
         self.assertEqual(stale, [])
 
+    def test_templates_name_the_feature_not_a_number(self):
+        stale = [f"{path}: {line.strip()}" for path, line in self.lines()
+                 if "/templates/" in path and re.search(r"\[nnn\]|loop/\[nnn\]-\[slug\]", line)]
+        self.assertEqual(stale, [])
+        for name in ("spec.md", "progress.md"):
+            self.assertIn("Branch: loop/[feature]", read(os.path.join(SKILLS, "rules", "templates", name)))
+
     def test_no_settings_file_in_the_production_repo(self):
         stale = [f"{path}: {line.strip()}" for path, line in self.lines()
                  if ".engineering-loop.md" in line and "refus" not in line.lower()]
@@ -505,7 +563,7 @@ class StepOneFixes(unittest.TestCase):
         self.assertNotIn("log why and carry on", read(os.path.join(SKILLS, "rules", "check-packs.md")))
         self.assertIn("always a PLAN GAP back to plan", " ".join(read(os.path.join(SKILLS, "rules", "check-packs.md")).split()))
         self.assertIn("never a third", verify)
-        self.assertIn("--cycle [n]", verify)
+        self.assertIn("with cycle n", verify)
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertIn("[spec-folder]/verify.md", agent)
         self.assertIn("the spec folder's path", verify)

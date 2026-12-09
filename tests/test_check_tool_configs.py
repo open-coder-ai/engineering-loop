@@ -4,6 +4,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write
@@ -430,3 +431,12 @@ class ToolConfigs(RepoCase):
         self.base = self.commit("both")
         write(self.repo, "ruff.toml", "line-length = 2\n")
         self.assert_refused(("src/app.py", "Ruff.toml"), "ruff.toml")
+
+    def test_a_long_declared_list_costs_no_more_per_file_than_a_short_one(self):
+        entries = [f"decl{n}/x{n}.py" for n in range(5000)] + ["*.cfg", "bare.py"]
+        declares, _ = check_tool_configs.declared_matcher(entries, self.repo)
+        started = time.process_time()
+        hits = [declares(f"src/p{n}/m{n}.py") for n in range(20000)]
+        self.assertFalse(any(hits))
+        self.assertTrue(declares("decl7/x7.py") and declares("deep/er/bare.py") and declares("a.cfg"))
+        self.assertLess(time.process_time() - started, 2.0)

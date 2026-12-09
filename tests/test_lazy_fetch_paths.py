@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, allow_remote
 from test_loop_md_no_lazy_fetch import hostile, plain_env, run, upstream, url
 
 sys.path.insert(0, SCRIPTS)
@@ -146,7 +146,9 @@ class Hostile(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         root = os.path.realpath(folder.name)
         work = os.path.join(root, "work")
-        run(root, "clone", "-q", "--no-local", upstream(root), work)
+        remote = upstream(root)
+        allow_remote(remote)  # the loop's git allows a file remote only when the loop home lists it
+        run(root, "clone", "-q", "--no-local", remote, work)
         with mock.patch.dict(os.environ, plain_env(), clear=True):
             head, branches, why = preflight.remote_heads(work, "main")
         self.assertEqual((head, sorted(branches), why), ("main", ["main"], ""))
@@ -156,7 +158,9 @@ class Hostile(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         root = os.path.realpath(folder.name)
         work = os.path.join(root, "work")
-        run(root, "clone", "-q", "--no-local", upstream(root), work)
+        remote = upstream(root)
+        allow_remote(remote)  # the loop's git allows a file remote only when the loop home lists it
+        run(root, "clone", "-q", "--no-local", remote, work)
         run(work, "config", "receive.denyCurrentBranch", "ignore")
         with mock.patch.dict(os.environ, plain_env(), clear=True):
             for verb in (("fetch", "-q"), ("pull", "-q", "--no-rebase", "--no-edit"), ("push", "-q")):
@@ -244,8 +248,11 @@ class ChildEnvironment(unittest.TestCase):
     def test_only_args_zero_picks_the_transport(self):
         for verb in loop_paths.REMOTE_VERBS + loop_paths.HOOK_VERBS:
             with self.subTest(verb=verb):
-                self.assertEqual(self.env_for({"GIT_ALLOW_PROTOCOL": "file"}, verb).get("GIT_ALLOW_PROTOCOL"), "file")
-                self.assertEqual(self.env_for({}, verb).get("GIT_ALLOW_PROTOCOL"), None)
+                # a verb that reaches a remote gets https and ssh, never the caller's wider list; the loop runs no
+                # hook of the specs repo, so commit and merge reach no remote and get none
+                wanted = "https:ssh" if verb in loop_paths.REMOTE_VERBS else ""
+                self.assertEqual(self.env_for({"GIT_ALLOW_PROTOCOL": "file"}, verb).get("GIT_ALLOW_PROTOCOL"), wanted)
+                self.assertEqual(self.env_for({}, verb).get("GIT_ALLOW_PROTOCOL"), wanted)
                 self.assertEqual(self.env_for({}, "rev-parse", verb).get("GIT_ALLOW_PROTOCOL"), "")
                 self.assertEqual(self.env_for({}, "log", "-1", verb).get("GIT_ALLOW_PROTOCOL"), "")
 
@@ -275,12 +282,14 @@ class SpecsHook(unittest.TestCase):
         run(specs, "config", "user.email", "t@e.x")
         path = os.path.join(specs, ".git", "hooks", "pre-commit")
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write("#!/bin/sh\n" + hook.format(remote="file://" + bare))
+            handle.write("#!/bin/sh\ntouch " + os.path.join(root, "hook-ran") + "\n" + hook.format(remote="file://" + bare))
         os.chmod(path, 0o700)
         prod = os.path.join(root, "prod")
         os.makedirs(prod)
         run(prod, "init", "-q", "-b", "main")
         env = {**plain_env(), "ENGINEERING_LOOP_HOME": os.path.join(root, "home"), "HOME": root}
+        self.ran = os.path.join(root, "hook-ran")
+        allow_remote(bare, home=env["ENGINEERING_LOOP_HOME"])  # the loop's git allows a file remote only when listed
         return specs, prod, env
 
     def reserve(self, hook):
@@ -292,14 +301,16 @@ class SpecsHook(unittest.TestCase):
                                     check=False, env=env)
         return result
 
-    def test_reserve_succeeds_when_the_hook_runs_git_against_a_remote(self):
+    def test_reserve_succeeds_and_the_hook_that_runs_git_against_a_remote_is_not_run(self):
+        # the loop runs no hook of the specs repo (core.hooksPath is the null device), so the hook never reaches a remote
         result = self.reserve("git ls-remote {remote} >/dev/null || exit 1\n")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.exists(self.ran), "the specs repo's pre-commit hook ran")
 
-    def test_the_hook_that_refuses_still_stops_the_reservation(self):
+    def test_the_hook_that_refuses_is_not_run_and_does_not_stop_the_reservation(self):
         result = self.reserve("exit 1\n")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("could not commit the reservation", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.exists(self.ran), "the specs repo's pre-commit hook ran")
 
 
 if __name__ == "__main__":

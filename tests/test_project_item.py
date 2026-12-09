@@ -7,7 +7,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write
+from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 from test_loop_gate import SPEC, VERIFY
 from test_merge_policy import FAKE_GH as POLICY_GH
 
@@ -75,6 +75,7 @@ class ItemRepo(RepoCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.home = home.name
+        allow_remote(self.bare, self.home)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
         self.approval = write(self.folder, "project/approval.json", APPROVAL)
         write(self.folder, "project/preflight.md", PREFLIGHT)
@@ -222,6 +223,7 @@ class ReserveItem(ItemRepo):
         remote = tempfile.TemporaryDirectory()
         self.addCleanup(remote.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        allow_remote(remote.name, self.home)
         self.git("remote", "add", "origin", remote.name, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         other = tempfile.TemporaryDirectory()
@@ -756,3 +758,31 @@ class HooksInstalled(ItemRepo):
     def test_a_missing_hook_is_not_installed(self):
         os.remove(os.path.join(self.folder_of_hooks, "commit-msg"))
         self.assertFalse(loop_gate.hooks_installed(self.repo))
+
+
+class FeatureNamesBesideItems(ItemRepo):
+    """Layout 2 adds feature names beside the layout-1 item ids; each item and branch rule is as it was."""
+
+    def test_an_item_json_in_the_feature_shape_is_still_refused_by_the_layout_1_reader(self):
+        shaped = json.dumps({"feature": "csv-export", "base": BASE, "split_content": "a" * 64,
+                             "feature_content": "b" * 64})
+        with self.assertRaises(loop_paths.NotSet):
+            loop_paths.parse_item(shaped, "item.json")
+        item = {"item": "W001", "base": BASE, "approval": "c" * 64}
+        self.assertEqual(loop_paths.parse_item(json.dumps(item), "item.json"), item)
+
+    def test_a_feature_name_is_not_an_item_id_and_an_item_id_is_a_feature_name_only_by_its_letters(self):
+        self.assertIsNone(loop_paths.ITEM_ID.match("csv-export"))
+        self.assertIsNone(loop_paths.FEATURE_NAME.match("W001"))  # upper case: the feature grammar is lower case
+        self.assertTrue(loop_paths.FEATURE_NAME.match("w001"))
+
+    def test_the_gate_reads_named_branches_since_the_grammar_piece_widened_it(self):
+        for legacy in ("loop/003-csv-export", "loop/12-x"):
+            self.assertTrue(loop_gate.BRANCH.match(legacy), legacy)
+            self.assertTrue(loop_paths.FEATURE_BRANCH.match(legacy), legacy)
+        self.assertTrue(loop_gate.BRANCH.match("loop/csv-export"))  # widened on purpose by P5a: was assertIsNone
+        self.assertTrue(loop_paths.FEATURE_BRANCH.match("loop/csv-export"))
+
+    def test_the_project_branch_pattern_and_base_are_as_they_were(self):
+        self.assertTrue(loop_paths.PROJECT_BRANCH.match("project/release-1"))
+        self.assertIsNone(loop_paths.PROJECT_BRANCH.match("project/Release 1"))

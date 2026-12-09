@@ -16,9 +16,9 @@ Each pack has five sections, and each agent applies its own:
 | Review | reviewer agent, security reviewer agent |
 | Verify | verifier agent |
 
-- **The plan picks the packs.** `check_coverage.py [spec-folder] --stage plan` compares each task's Checks line with
-  the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and refuses a
-  mismatch. Build reads the packs the plan lists (`check_coverage.py [spec-folder] --task T[nn]` prints them) and never selects them;
+- **The plan picks the packs.** The plan reviewer agent compares each task's Checks line with
+  the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and reports a
+  mismatch, which refuses the plan. Build reads the packs the plan lists (build step 1 copies their paths into `.run/task-T[nn].md`) and never selects them;
   `select_checks.py plan [spec-folder]/plan.md --task T[nn] --section [section]` prints the section an agent is handed.
   On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
   [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked

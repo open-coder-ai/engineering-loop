@@ -40,15 +40,8 @@ NEEDED = (("git add",), ("git commit",), ("git checkout", "git switch"), ("git f
           ("git rev-parse",))
 
 
-FLOW_PLAIN = re.compile(r"(?:[^\s,\[\]{}:#'\"]|:(?=[^\s,\[\]{}]))(?:[^,\[\]{}:]|:(?=[^\s,\[\]{}]))*")
-
-
 class CouldNot(Exception):
     """The check could not run at all: exit 2."""
-
-
-class Unreadable(ValueError):
-    """A workflow's events are written in a shape the reader cannot interpret: whether it runs is indeterminate."""
 
 
 def raw(text, label):
@@ -75,29 +68,51 @@ def read(path):
         return None
 
 
+NO_LIMIT = 10 ** 8  # seconds: a call with no timeout still goes through the same bounded wait
+
+
 def run(argv, cwd, timeout=120, env=None, shell=False):
-    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason)."""
+    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason). A
+    `timeout` of None is no limit."""
+    wait = NO_LIMIT if timeout is None else timeout
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    try:
-        process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True,
-                                   encoding="utf-8", errors="replace", env=env, shell=shell,
-                                   **flags)
-    except FileNotFoundError:
-        return None, f"{argv if shell else argv[0]} is not installed"
-    except OSError as error:
-        return None, error.strerror or "it could not start"
-    try:
-        out, _ = project_run.communicate(process, timeout)
-    except subprocess.TimeoutExpired:
-        project_run.end_group(process)
-        try:
-            process.communicate(timeout=project_run.GRACE)
+    made = set(loop_paths.SNAPSHOTS)
+    if not shell:
+        try:  # git and programs run in a specs repo: loop_paths' rules; git runs on a snapshot of the repo's git folder
+            with loop_paths.within_deadline(timeout):  # the lock wait counts against this call's own limit
+                argv, env = loop_paths.harden(argv, cwd, env, snapshot="lenient")
+        except loop_paths.NotSet as error:
+            return None, str(error)
         except subprocess.TimeoutExpired:
-            pass
-        return None, f"it did not finish in {timeout} seconds"
-    project_run.end_group(process, grace=False)
-    return process.returncode, out
+            return None, f"it did not finish in {timeout} seconds"
+    end, finished = loop_paths.ender(made), []
+    try:
+        try:
+            process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True,
+                                       encoding="utf-8", errors="replace", env=env, shell=shell,
+                                       **flags)
+        except FileNotFoundError:
+            return None, f"{argv if shell else argv[0]} is not installed"
+        except OSError as error:
+            return None, error.strerror or "it could not start"
+        try:
+            out, _ = project_run.communicate(process, wait)
+        except subprocess.TimeoutExpired:
+            project_run.end_group(process)
+            try:
+                process.communicate(timeout=project_run.GRACE)
+            except subprocess.TimeoutExpired:
+                pass
+            return None, f"it did not finish in {timeout} seconds"
+        project_run.end_group(process, grace=False)
+        finished.append(True)
+        return process.returncode, out
+    finally:
+        try:
+            end(bool(finished))
+        except loop_paths.NotSet:
+            pass  # a read-only question: what the snapshot would have synced is dropped
 
 
 def approve_hint():
@@ -116,6 +131,16 @@ def check_approval(ctx):
     return "PASS", "approval.json matches every file of the project folder"
 
 
+def no_gh(ctx):
+    """Say whether the default `gh` is absent from PATH; a `--gh` the person named that fails is not this."""
+    return ctx["gh"] == ["gh"] and shutil.which("gh") is None
+
+
+def no_origin(repo):
+    """Say what is missing when origin is: 'no remote' for a repo with none, else 'no origin remote'."""
+    return "no remote" if not (loop_paths.git(repo, "remote") or "").split() else "no origin remote"
+
+
 def check_repo(ctx):
     """Check 2: git and gh work, origin is the production repo named, and the default branch is the one named."""
     repo, text = ctx["root"], ctx["pre"]
@@ -123,6 +148,9 @@ def check_repo(ctx):
     if not REPO_NAME.match(named) or named == "owner/name":
         return "FAIL", "'Production repo:' in preflight.md is not owner/name; a person must correct it and approve"
     url = loop_paths.git(repo, "remote", "get-url", "origin")
+    if url is None and no_gh(ctx):
+        return "SKIP", (f"not run: {no_origin(repo)} and no gh, so neither origin nor GitHub was asked about "
+                        f"{named}; add origin and install gh to run this check")
     if url is None:
         return "FAIL", f"the clone has no origin remote; a person must add it: git remote add origin <url of {named}>"
     key = loop_paths.project_key(repo)
@@ -131,7 +159,9 @@ def check_repo(ctx):
     owner, name = named.split("/")
     if not (SAFE.match(owner) and SAFE.match(name)):
         return "FAIL", "'Production repo:' in preflight.md has characters a repo name cannot; a person must fix it"
-    code, why = run([*ctx["gh"], "api", f"repos/{owner}/{name}", "--jq", ".full_name"], repo, 60)
+    without_gh = no_gh(ctx)
+    asked = ["api", f"repos/{owner}/{name}", "--jq", ".full_name"]
+    code, why = (0, "") if without_gh else run([*ctx["gh"], *asked], repo, 60)
     if code is None:
         return "FAIL", f"gh does not work ({why}); a person must install the GitHub CLI and run: gh auth login"
     if code != 0:
@@ -144,6 +174,9 @@ def check_repo(ctx):
     if default not in branches:
         return "FAIL", (f"origin has no branch {default}; a person must push {default} to origin (a new repository "
                         "pushes its first commit), or correct 'Default branch:' in preflight.md")
+    if without_gh:
+        return "SKIP", (f"not run: no gh, so GitHub was not asked whether {named} is readable; git reads origin {key}, "
+                        f"default branch {default}")
     return "PASS", f"git works, gh is signed in, origin is {key}, default branch {default}"
 
 
@@ -177,6 +210,8 @@ def check_specs(ctx):
     if top == root or top.startswith(root + os.sep):
         return "FAIL", f"the specs repo {top} is inside the production repo; a person must move it outside"
     remotes = (loop_paths.git(top, "remote") or "").split()
+    if not remotes and no_gh(ctx):
+        return "SKIP", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"
     if not remotes:
         return "FAIL", "the specs repo has no remote; a person must add one: git remote add origin <url>"
     remote = "origin" if "origin" in remotes else remotes[0]
@@ -210,250 +245,14 @@ def check_default_branch(ctx):
     return "PASS", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"
 
 
-def flow_scalar(text, at):
-    """Return (a plain or quoted YAML scalar at text[at:], the index after it); raise Unreadable for anything else."""
-    if text.startswith("'", at):
-        end = at + 1
-        while True:
-            end = text.find("'", end)
-            if end < 0:
-                raise Unreadable("an unclosed quote")
-            if not text.startswith("''", end):
-                return text[at + 1:end].replace("''", "'"), end + 1
-            end += 2
-    if text.startswith('"', at):
-        end = text.find('"', at + 1)
-        if end < 0 or "\\" in text[at:end]:
-            raise Unreadable("a double-quoted value with an escape, or unclosed")
-        return text[at + 1:end], end + 1
-    found = FLOW_PLAIN.match(text, at)
-    if not found:
-        raise Unreadable(f"no value at {text[at:at + 20]!r}")
-    word = found.group().rstrip()
-    return (None if word in ("null", "~") else word), at + len(word)
-
-
-def flow_value(text, at=0):
-    """Return (the YAML flow value at text[at:]: a {map}, a [list] or a scalar, the index after it).
-
-    Only plain and simply quoted scalars are read; anything else (an anchor, a tag, a multi-line map, a repeated
-    key) raises Unreadable, so a caller reports the workflow as indeterminate rather than guess.
-    """
-    at = len(text) - len(text[at:].lstrip())
-    if text.startswith(("{", "["), at):
-        close, found = ("}", {}) if text[at] == "{" else ("]", [])
-        at += 1
-        while True:
-            at = len(text) - len(text[at:].lstrip())
-            if text.startswith(close, at):
-                return found, at + 1
-            if isinstance(found, dict):
-                key, at = flow_scalar(text, at)
-                at = len(text) - len(text[at:].lstrip())
-                value = None
-                if text.startswith(":", at):
-                    rest = text[at + 1:].lstrip()
-                    at = len(text) - len(rest)
-                    if not rest.startswith((",", close)):
-                        value, at = flow_value(text, at)
-                if not isinstance(key, str) or key in found:
-                    raise Unreadable(f"a repeated or empty key {key!r}")
-                found[key] = value
-            else:
-                value, at = flow_value(text, at)
-                found.append(value)
-            at = len(text) - len(text[at:].lstrip())
-            if text.startswith(",", at):
-                at += 1
-            elif not text.startswith(close, at):
-                raise Unreadable(f"an unclosed {'map' if close == '}' else 'list'}")
-    if text.startswith(("&", "*", "!", "|", ">", "%", "@", "`"), at):
-        raise Unreadable(f"a YAML feature the reader does not follow: {text[at:at + 20]!r}")
-    return flow_scalar(text, at)
-
-
-def whole_flow(text):
-    """Return the flow value that is the whole of a text; raise Unreadable when anything follows it."""
-    value, end = flow_value(text)
-    if text[end:].strip():
-        raise Unreadable(f"text after the value: {text[end:end + 20]!r}")
-    return value
-
-
-def flow_filters(value, event):
-    """Return the filter lines (key: [a, b]) an inline `on:` value gives an event, None when it names no such event."""
-    if isinstance(value, str):
-        return [] if value == event else None
-    if isinstance(value, list):
-        if not all(isinstance(one, str) for one in value):
-            raise Unreadable("an event list holding something other than names")
-        return [] if event in value else None
-    if not isinstance(value, dict):
-        raise Unreadable("an `on:` value that is not a name, a list or a map")
-    if event not in value:
-        return None
-    inner = value[event]
-    if inner is None:
-        return []
-    if not isinstance(inner, dict):
-        raise Unreadable(f"{event} given something other than a map of filters")
-    lines = []
-    for key, patterns in inner.items():
-        patterns = [patterns] if isinstance(patterns, str) else patterns
-        if not isinstance(patterns, list) or not all(isinstance(one, str) and "," not in one for one in patterns):
-            raise Unreadable(f"{event}'s {key} is not a list of plain patterns")
-        lines.append(f"{key}: [{', '.join(patterns)}]")
-    return lines
-
-
-def event_filters(text, event="pull_request"):
-    """Return the filter lines a workflow gives an event (pull_request by default), or None when it has none.
-
-    Raise Unreadable when the events are written inline in a shape the reader cannot interpret.
-    """
-    lines = [line.split(" #")[0].rstrip() for line in text.splitlines()]
-    start = next((i for i, line in enumerate(lines) if re.match(r"""^["']?on["']?\s*:""", line)), None)
-    if start is None:
-        return None
-    first = re.sub(r"""^["']?on["']?\s*:""", "", lines[start]).strip()
-    if first:
-        return flow_filters(whole_flow(first), event)
-    block = []
-    for line in lines[start + 1:]:
-        if line.strip() and not line.startswith((" ", "\t")):
-            break
-        block.append(line)
-    mine = re.compile(rf"^\s*(?:-\s*)?{event}\s*(?::\s*(.*))?$")
-    level = next((len(line) - len(line.lstrip()) for line in block if line.strip()), None)
-    own = next((i for i, line in enumerate(block)  # an event key sits at the first level under on:, never deeper
-                if len(line) - len(line.lstrip()) == level and mine.match(line)), None)
-    if own is None:
-        return None
-    rest = (mine.match(block[own]).group(1) or "").strip()
-    value = whole_flow(rest) if rest else None
-    if isinstance(value, dict) or (rest and value is None):
-        return flow_filters({event: value}, event)  # pull_request: {branches: [main]}, or null
-    if rest and not isinstance(value, list):
-        raise Unreadable(f"{event} given {rest!r}")
-    indent = len(block[own]) - len(block[own].lstrip())
-    inner = []
-    for line in block[own + 1:]:
-        if line.strip() and len(line) - len(line.lstrip()) <= indent:
-            break
-        inner.append(line)
-    return inner
-
-
-def triggers_on_pull_request(text, branch):
-    """Return True when a workflow's text runs on pull requests into the branch, False when not, per its filters."""
-    inner = event_filters(text)
-    return inner is not None and branch_allowed(inner, branch)
-
-
-def types_problem(text):
-    """Return why a workflow's pull_request(_target) types never run on a new or updated pull request, else None."""
-    bad = None
-    for event in ("pull_request", "pull_request_target"):
-        try:
-            inner = event_filters(text, event)
-        except Unreadable:
-            bad = "unreadable"
-            continue
-        types = None if inner is None else listed(inner, "types")
-        if inner is None:
-            continue
-        if types is None or {"opened", "synchronize", "reopened"} & set(types):
-            return None
-        bad = "unreadable" if not types or any("$" in name for name in types) else (
-            f"types {', '.join(types)} never run on a new or updated pull request")
-    return bad
-
-
-def listed(inner, key):
-    """Return the patterns a workflow's filter key lists, inline or as a block, or None when the key is absent."""
-    for i, line in enumerate(inner):
-        found = re.match(rf"^\s*{key}\s*:\s*(.*)$", line)
-        if not found:
-            continue
-        rest = found.group(1).strip()
-        if rest:
-            return [item.strip(" '\"") for item in rest.strip("[]").split(",") if item.strip(" '\"")]
-        names = []
-        for after in inner[i + 1:]:
-            item = re.match(r"^\s*-\s*(.+?)\s*$", after)
-            if not item:
-                break
-            names.append(item.group(1).strip("'\""))
-        return names
-    return None
-
-
-def glob_matches(pattern, name):
-    """Say whether a branch name matches a GitHub workflow glob (* stays inside a folder, ** crosses folders)."""
-    body = re.escape(pattern).replace(r"\*\*", "\0").replace(r"\*", "[^/]*").replace("\0", ".*").replace(r"\?", "[^/]")
-    return re.fullmatch(body, name) is not None
-
-
-def branch_allowed(inner, branch):
-    """Say whether a pull_request block's branch filters let a pull request into the branch run the workflow."""
-    only, ignored = listed(inner, "branches"), listed(inner, "branches-ignore")
-    if only is not None:
-        allowed = False
-        for pattern in only:
-            if pattern.startswith("!"):
-                allowed = allowed and not glob_matches(pattern[1:], branch)
-            elif glob_matches(pattern, branch):
-                allowed = True
-        return allowed
-    return ignored is None or not any(glob_matches(pattern, branch) for pattern in ignored)
-
-
-def has_path_filter(text):
-    """Say whether a workflow filters on paths, so it may not run on every pull request."""
-    return re.search(r"^\s*paths(?:-ignore)?\s*:|[{,]\s*paths(?:-ignore)?\s*:", text, re.MULTILINE) is not None
-
-
 def check_ci(ctx):
-    """Check 5: a CI workflow runs on pull requests into the default branch (the final pull request)."""
+    """Check 5: ask GitHub whether the default branch requires a status check; a fact, never a refusal."""
     default = plain(raw(ctx["pre"], "Default branch")) or "main"
-    folder = os.path.join(ctx["root"], ".github", "workflows")
-    ci = raw(ctx["pre"], "CI")
-    names = [] if unnamed(ci) else [name.strip().lower() for name in plain(ci).split(",")]
-    running, unreadable = [], []
-    for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        text = read(os.path.join(folder, file)) or ""
-        try:
-            runs = file.endswith((".yml", ".yaml")) and triggers_on_pull_request(text, default)
-        except Unreadable:
-            unreadable.append(file)
-            continue
-        if runs:
-            title = re.search(r"^name:\s*(.+?)\s*$", text, re.MULTILINE)
-            running.append((file, (title.group(1).strip("'\"") if title else file).lower()))
-    problems = {file: types_problem(read(os.path.join(folder, file)) or "") for file, _ in running}
-    if running and all(problems.values()):
-        file, why = next(iter(problems.items()))
-        if why == "unreadable":
-            return "FAIL", (f"CI readiness could not be established: the pull_request types in {file} cannot be "
-                            "read reliably; a person must check that it runs when a pull request opens or updates")
-        return "FAIL", (f"{file} {why}; a person must add opened, synchronize or reopened to its types, because the "
-                        "final pull request needs a CI run")
-    running = [(file, name) for file, name in running if not problems[file]]
-    if unreadable and not any(not names or name in names or file.rsplit(".", 1)[0].lower() in names
-                              for file, name in running):
-        return "FAIL", (f"CI readiness could not be established: the events in {', '.join(unreadable)} are written "
-                        "in a shape this check cannot read reliably; a person must check that it runs on pull "
-                        f"requests into {default}")
-    if not running:
-        return "FAIL", (f"no workflow in .github/workflows runs on pull requests into {default}; a person must add "
-                        "one, because the final pull request needs a CI run")
-    if names and not any(name in names or file.rsplit(".", 1)[0].lower() in names for file, name in running):
-        return "FAIL", (f"preflight.md names the CI {', '.join(names)}, but only {', '.join(f for f, _ in running)} "
-                        f"runs on pull requests into {default}; correct one of them")
-    filtered = [file for file, _ in running if has_path_filter(read(os.path.join(folder, file)) or "")]
-    note = f"; for information: {', '.join(filtered)} has a paths filter, so it may not run on every pull request"
-    return "PASS", f"{', '.join(file for file, _ in running)} runs on pull requests into {default}" + (
-        note if filtered else "")
+    enforced, why = ctx["rules"](loop_paths.project_key(ctx["root"]), default)
+    if enforced:
+        return "PASS", f"GitHub requires a status check on {default}"
+    return "SKIP", (f"{why}; whether a CI workflow runs on pull requests into {default} is for the agent to read in "
+                    ".github/workflows and tell the person (idea-to-pr step 7)")
 
 
 def check_commands(ctx):
@@ -485,7 +284,11 @@ def check_commands(ctx):
     code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
     if code != 0:
         return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
-    if ctx.get("repo_only"):
+    ctx.pop("after", None)
+    if ctx.get("repo_only") and no_gh(ctx) and loop_paths.git(ctx["root"], "remote", "get-url", "origin") is None:
+        ctx["after"] = ("SKIP", "origin compare: not run: " + no_origin(ctx["root"]) +
+                        ", so HEAD was not compared with origin's default branch")
+    elif ctx.get("repo_only"):
         default = plain(raw(ctx["pre"], "Default branch")) or "main"
         _, branches, why = remote_heads(ctx["root"], default)
         if branches.get(default) != head.strip():
@@ -587,6 +390,7 @@ def check_keys(ctx):
     if missing:
         missing = [name for name in missing if name not in secret_names(ctx)]
     if missing:
+        note += "; CI secrets not checked: no gh" if no_gh(ctx) else ""
         return "FAIL", (f"not set as an environment variable or a CI secret: {', '.join(missing)}; a person must set "
                         "each one (values are never shown here)" + note)
     return "PASS", f"{len(entries)} named key(s) present (names only)" + note
@@ -647,15 +451,16 @@ def check_hooks(ctx):
 def probe_clone(root, where):
     """Make a bare-bones clone of the production repo on a loop branch, with the same origin; return its path."""
     clone = os.path.join(where, "clone")
-    done = subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", root, clone], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
+    loop_paths.trust_local(root)  # the repo under check: its local path is the driver's own
+    done = loop_paths.run_in(where, ["clone", "-q", "--shared", "--no-checkout", root, clone], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
     if done.returncode != 0:
         raise CouldNot("could not make a probe clone for the agent check")
     origin = loop_paths.git(root, "remote", "get-url", "origin")
     steps = ([["remote", "set-url", "origin", origin]] if origin else []) + [
         ["remote", "set-url", "--push", "origin", DUMMY_PUSH], ["symbolic-ref", "HEAD", f"refs/heads/{PROBE_BRANCH}"]]
     for step in steps:
-        subprocess.run(["git", "-C", clone, *step], capture_output=True, check=True, timeout=60)
+        loop_paths.run_in(clone, step, capture_output=True, check=True, timeout=60)
     return clone
 
 
@@ -763,9 +568,10 @@ def check_sensitive(ctx):
 
 def check_budget(ctx):
     """Check 13: the budget and stop lines are in the settings file, as the approved preflight.md states them."""
-    text = read(ctx["settings"])
+    where = ctx.get("run_settings") or ctx["settings"]  # a split keeps its own budget and stop lines
+    text = read(where)
     if text is None:
-        return "FAIL", f"the settings file {ctx['settings']} is missing; a person must approve: {approve_hint()}"
+        return "FAIL", f"the settings file {where} is missing; a person must approve: {approve_hint()}"
     lines, problems = check_backlog.settings_lines(ctx["pre"])
     if problems:
         return "FAIL", "; ".join(problems)
@@ -808,16 +614,32 @@ def build_context(args, words):
         path = words[0]
     else:
         try:
-            path = os.path.join(loop_paths.resolve(root, args.specs)["folder"], "project")
+            paths = loop_paths.resolve(root, args.specs)
         except loop_paths.NotSet as error:
             raise CouldNot(str(error)) from error
-    folder = os.path.abspath(check_backlog.folder_of(path))
+        path = split_folder(paths) if paths.get("layout") == 2 else os.path.join(paths["folder"], "project")
+    split = os.path.isfile(os.path.join(path, loop_paths.SPLIT_FILE))
+    folder = os.path.abspath(path if split else check_backlog.folder_of(path))
     pre = read(os.path.join(folder, "preflight.md"))
     if pre is None:
         raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}")
     return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
             "agent_command": args.agent_command, "timeout": args.timeout, "rules": merge_policy.requires_checks,
-            "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS)}
+            "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS),
+            "run_settings": os.path.join(folder, check_backlog.SETTINGS) if split else None}
+
+
+def split_folder(paths):
+    """Return the one project split of a layout-2 project folder; raise CouldNot when there is none or several."""
+    try:
+        found = [name for name, folder in loop_paths.split_dirs(paths).items()
+                 if loop_paths.split_kind(folder) == "project"]
+    except loop_paths.NotSet as error:
+        raise CouldNot(str(error)) from error
+    if len(found) == 1:
+        return loop_paths.split_dirs(paths)[found[0]]
+    raise CouldNot(f"{paths['folder']} holds {len(found)} project splits ({', '.join(found) or 'none'}); name the "
+                   "one to check: preflight.py check <split folder>")
 
 
 def run_checks(ctx, out=sys.stdout):
@@ -838,6 +660,10 @@ def run_checks(ctx, out=sys.stdout):
             status, message = "FAIL", f"could not run ({type(error).__name__}); a person must run this check by hand"
         print(f"{status} {number:>2} {name}: {message}", file=out)
         found.append(status)
+        extra = ctx.pop("after", None)
+        if extra:
+            print(f"{extra[0]} {number:>2} {name}: {extra[1]}", file=out)
+            found.append(extra[0])
     return found
 
 

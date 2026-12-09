@@ -1,11 +1,19 @@
 """Tests for testing a blocking finding before routing it: collect_run_summary.py recheck and finding-check."""
+import contextlib
+import glob
+import io
 import json
 import os
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from helpers import run_script, write
+from helpers import SCRIPTS, run_script, write
 from test_check_coverage import PLAN, SPEC
+
+sys.path.insert(0, SCRIPTS)
+import collect_run_summary  # noqa: E402
 
 ORIGINAL = ("blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
             "blocking: src/b.py:9 off by one, breaks plan T01 row 3\n"
@@ -33,9 +41,9 @@ class FindingCheck(unittest.TestCase):
         write(self.handoff, name, text)
         return os.path.join(self.handoff, name)
 
-    def script(self, *args):
+    def script(self, *args, stdin=None):
         """Run collect_run_summary.py on the spec folder and return (code, output)."""
-        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:])
+        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:], stdin=stdin)
         return code, out + err
 
     def run_reviewer(self, name="findings-review-recheck.md", agent="reviewer-agent", sent=(1,), findings="findings-review.md",
@@ -228,10 +236,6 @@ class FindingCheck(unittest.TestCase):
         self.script("record", "stage", "--stage", "build")
         code, out = self.script("write")
         self.assertEqual(code, 0, out)
-        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
-            text = handle.read()
-        self.assertIn("1 reproduced, 1 security routed without reproduction, 2 sent back to their reviewer once, "
-                      "0 withdrawn by their reviewer, 0 stood with evidence", text)
 
     STOOD = ("blocking: src/a.py:3 loop never ends, breaks plan T01 row 2 || evidence: test_a fails\n"
              "blocking: src/b.py:9 off by one, breaks plan T01 row 3 || evidence: test_b fails\n"
@@ -326,6 +330,17 @@ class FindingCheck(unittest.TestCase):
                                 "--reply", reply, "--pack-item", "error handling")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.rechecks()[-1]["pack_item"], ["error handling"])
+
+
+BEHAVIOUR = ("blocking: [behaviour] src/a.py:3 loop never ends on an empty list, breaks plan T01 row 2\n"
+             "blocking: [other] src/a.py:1 the module name does not match the plan\n"
+             "findings: 2 blocking, 0 non-blocking\n")
+ROW = "blocking: [behaviour] src/a.py:3 loop never ends on an empty list, breaks plan T01 row 2"
+OTHER_ROW = "blocking: [behaviour] src/b.py:9 off by one on the last page"
+CLEAN = "none: src/a.py does what task T01 says, proven by the test run\nfindings: 0 blocking, 0 non-blocking\n"
+RED = ("--task", "T01", "--test", "tests/test_a.py::test_empty_list_ends",
+       "--output", "FAILED tests/test_a.py::test_empty_list_ends - AssertionError: loop did not end")
+TASK = ("--task", "T01", "--path", "small", "--declared", "2", "--actual", "2", "--commit", "a1b2c3d")
 
 
 if __name__ == "__main__":

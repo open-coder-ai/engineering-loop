@@ -1,0 +1,4 @@
+test_figure
+test_gate_commit_attribution
+test_pr_text_check
+test_skill_commands

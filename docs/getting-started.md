@@ -116,8 +116,8 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    change to its locked tests needs you: the lead runs `project_run.py unpark --item <W00N>` and you approve it at
    the prompt, which accepts that item's committed tests lock; then it runs `resume` and the item again. Any other
    stop the lead reports to you to settle, and it runs `finish` only when you say so.
-6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md` and prints the `gh pr create`
-   command. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
+6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md`; a sub-agent's finish report names the
+   pull request command. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
    opens and merges nothing. You read the record, fill it in, and open and merge the one pull request. The gate
    refuses that pull request without a current record.
 
@@ -126,7 +126,7 @@ the final pull request.
 
 A new project first needs a one-time setup by you, before those steps: the production repo on its remote with the
 default branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the
-default branch, and the commands in `preflight.md` passing on origin's default branch. Intake checks these with
+default branch (the session reads the workflow files and tells you; `preflight.py` asks GitHub about required checks), and the commands in `preflight.md` passing on origin's default branch. Intake checks these with
 `preflight.py repo` before it writes the backlog, so you approve the folder once; it reads the default branch from the
 remote itself, and fixes nothing. For a new repository the session drafts the bootstrap (the CI workflow, the test
 folders and one passing test) and plans the items on top of it; you commit it and push the default branch, which

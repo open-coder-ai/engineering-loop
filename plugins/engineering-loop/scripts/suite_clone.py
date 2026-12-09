@@ -43,9 +43,9 @@ def git_environment(args=()):
 def git(folder, *args):
     """Run git in a folder with git_environment() and return (exit code, output)."""
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=600, env=git_environment(args))
-    except (OSError, subprocess.TimeoutExpired) as error:
+        done = loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", check=False, timeout=600, env=git_environment(args))
+    except (OSError, subprocess.TimeoutExpired, loop_paths.NotSet) as error:
         return 1, str(error)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
 
@@ -85,6 +85,8 @@ def checkout(repo, folder, commit, steps=None):
     The checkout's HEAD must be the commit, so a ref that moved meanwhile changes nothing that runs.
     """
     tree = os.path.join(folder, "tree")
+    loop_paths.trust_checkout(tree)  # made here, by this process: guarded as a verify checkout (config, hooks) at once
+    loop_paths.trust_local(repo)  # the production repo this process was told to copy
     code, output = git(folder, "clone", "--quiet", "--no-checkout", "--no-hardlinks", repo, tree)
     if code != 0:
         raise Failed(f"cannot make a fresh checkout: {output}")
@@ -113,13 +115,12 @@ def cut(tree):
     Nothing is changed unless the git folder and the common git folder git resolves for the tree both lie inside the
     tree (a .git/commondir can name another repository's): never another repository.
     """
-    code, folder = git(tree, "rev-parse", "--absolute-git-dir")
-    if code != 0:
-        raise Failed(f"cannot find the checkout's .git: {folder}")
-    code, common = git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if code != 0:
-        raise Failed(f"cannot find the checkout's common git folder: {common}")
-    for name, path in (("git folder", folder), ("common git folder", common)):
+    try:  # the real git folder, as the loop's own reader validated it (git itself answers with its private copy)
+        found = loop_paths.git_dirs(tree)
+    except loop_paths.NotSet as error:
+        raise Failed(str(error)) from error
+    folder = found[0]
+    for name, path in (("git folder", folder), ("common git folder", found[-1])):
         if not within(path, tree):
             raise Failed(f"the checkout's {name} {path} is outside the checkout {tree}; nothing was changed")
     for command in (("remote", "set-url", "origin", NO_REMOTE), ("remote", "set-url", "--push", "origin", NO_REMOTE)):

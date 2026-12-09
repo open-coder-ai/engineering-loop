@@ -12,6 +12,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
+  the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and
+  feature files. `check_backlog.py` keeps only the approval, hashing, unsafe-path, mock and link refusals;
+  `backlog_runs_on.py` and `backlog_design.py` (with the `design` subcommand) are gone.
 - The loop: spec, plan, build, verify and ship stages, each a skill with its own inner loop, run in order by an
   orchestrator agent on a `loop/` branch, from an idea or an issue number to one verified pull request that a person
   merges. Eleven agents (spec critic, explorer, planner, plan challenger, test author, implementer, builder, reviewer,
@@ -49,8 +53,9 @@ Version 0.1.0.
   runs, and a backlog checked by `check_backlog.py` before approval.
 - Eight check packs chosen by what a task touches: `api`, `ui`, `data`, `security`, `dependencies`, `docs`, `infra` and
   `ai`, each a list of specific checks with its sources.
-- An experimental spec importer, `import_spec.py`, that reads a Spec Kit feature folder, an OpenSpec change folder or a
-  BMAD PRD as project intake.
+- An experimental `import-spec` skill that reads a Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD as
+  project intake and drafts the project files; a person reviews the draft. `import_spec_publish.py` checks what it
+  reads and writes what it stages, whole or not at all.
 - Manifests for Claude Code and for Cursor, Codex, Devin, Factory Droid and Kimi Code generated from one source by
   `tools/build_packaging.py`, a build for Antigravity and Goose, and a packaging check that the manifests are current
   and the version is the frozen one.
@@ -70,6 +75,28 @@ Version 0.1.0.
 - A new project is approved once: intake runs `preflight.py repo` (the repository checks 2, 3, 5 and 6, needing no
   approval or backlog) before it writes the backlog and, for a new repository, drafts the bootstrap (CI workflow, test
   folders, one passing test) for the person to commit and push, then plans the items on top of it.
+- The loop writes Conventional Commits 1.0.0 subjects and keeps its ids in the description: a task commit is
+  `feat: 006 T05 title` (the type is the plan task's new `Type:` line), a tests commit `test: 006 T05 tests: title`, a
+  pull request title `feat: 006 title`, and a specs-repo commit `chore: notes demo 006 plan` with a closed list of stage
+  words. A settings line, `Commit subjects: own`, keeps a project's own rule. The gate reads the older tests-commit
+  subjects too, so a run begun before the change still resolves. Nothing refuses a subject.
+
+### Changed
+- An added package is no longer checked against the plan's wording by a script. `select_checks.py diff` lists each
+  added package with its manifest (`added dependency in [manifest]: [package]`), and the reviewer agent judges whether
+  the task or its approach names it. A package from an unread manifest or a git or URL source is still reported as
+  not checked, and an unreadable manifest still exits 2.
+
+### Removed
+- The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
+  `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused
+  anything.
+- The gate's commit-time refusal of an undeclared lint, formatter, type-checker or test-runner config
+  change. The implementer and builder agents are told to name any such config file they changed, and a project
+  delivery lists each tool config setting an item changed in `project-verify.md` for the person who merges.
+- Preflight check 5 no longer parses `.github/workflows`. It asks GitHub whether the default branch requires a
+  status check (`PASS`, else `SKIP` with the reason) and never fails; the `idea-to-pr` skill has the agent read the
+  workflow files and tell the person.
 
 ### Fixed
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer

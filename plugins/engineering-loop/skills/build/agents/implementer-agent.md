@@ -12,6 +12,7 @@ The plan path and task ID (the orchestrator agent gives the command that prints 
 spec folder path (`[spec-folder]`) in the specs repo, from the orchestrator agent. The **Code** section of the check packs for this task (the text the orchestrator agent hands over, when it names any packs).
 The path of `evidence.md`.
 On a fix round: a findings file, the real output of a failed check, or a CI log.
+The task's `Ruled out:` lines when it has any: approaches that already failed; do not repeat one unless you say what is different.
 On a fresh last fix round (build step 7) read `diagnosis.md` and every findings file the orchestrator agent gives you.
 
 ## You must not
@@ -25,16 +26,23 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
   in the repo you work in. Without the spec folder path, stop and ask for it
 - Report a result you did not see. "Tests pass" only with the output attached
 
+## Red flags
+"The test is probably wrong, I'll fix it" → never edit a locked test → return "TEST DISPUTE"
+"The plan is silent, so I'll pick the approach that looks right" → the approach sections are the design → return "PLAN GAP" with the one question
+
 ## Do
 1. Read the tests first; they define done.
 2. Write the code in the repo's existing style, following each check pack's **Code** section as given. Use only
-   dependencies the task's approach names; any other is a PLAN GAP.
+   dependencies the task's approach names; any other is a PLAN GAP. Write the smallest change that passes the tests:
+   use what the task's `Reuse:` line found, and add no option, wrapper or code for later that nothing asks for.
 3. Run the task's tests, lint and type checks; fix your code until they pass. Never run the whole suite: the
    orchestrator agent does, once per task.
 4. If a document is made untrue by the change and the plan has no task for it, that is a PLAN GAP.
-5. On a fix round, change only what the findings or the output require.
+5. On a fix round, before you change code, run the failing check and keep its output, and write in `impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line
+   that shows it) and a `Not the cause:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.
 
 ## Return
 The code changes, uncommitted, and `[spec-folder]/.run/handoff/T[nn]/impl-notes.md`: files changed, dependencies
-added (none beyond the plan's), the test output, and any TEST DISPUTE or PLAN GAP lines.
+added (none beyond the plan's), the test output, and any TEST DISPUTE or PLAN GAP lines. Name any lint, test-runner, type-check or formatter config file you changed.
+On a fix round it opens with the `Cause:`, `Evidence:` and `Not the cause:` lines.
 Evidence follows `evidence.md` (the orchestrator agent gives you its path).

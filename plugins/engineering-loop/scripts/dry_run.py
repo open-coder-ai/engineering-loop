@@ -20,7 +20,7 @@ import project_run
 import scrub_content
 from collect_run_summary import STAGES
 from guard_checks.report import esc
-from loop_md import command_value, console_replace, shell_command, table_rows
+from loop_md import console_replace, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
@@ -51,6 +51,7 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 - Paths the loop must not change: none
 - Sensitive paths: [none]
 - Models: explore [inherit] · write [inherit] · review [inherit]
+- Commit subjects: [conventional]
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens
 """
@@ -59,7 +60,6 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
 PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
-SHOWN = 120  # how much of a denied call's command the report shows
 
 
 class Stop(Exception):
@@ -68,8 +68,8 @@ class Stop(Exception):
 
 def git(repo, *args):
     """Run git in a sandbox repository with the dry run's own identity, or stop with what git said."""
-    result = subprocess.run(["git", "-C", repo, *IDENTITY, *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False)
+    result = loop_paths.run_in(repo, args, flags=IDENTITY, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", check=False)
     if result.returncode != 0:
         raise Stop(f"git {' '.join(args)} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -133,11 +133,16 @@ def record_sandbox(sandbox, token, lead="driver"):
     sandbox's marker file, so the report reads the lead from here."""
     with loop_paths.exclusive(loop_paths.home(), "the dry-run sandbox record"):
         found = sandbox_record()
+        origin = os.path.join(sandbox, "origin.git")
         if token is None:
             found.pop(sandbox, None)
         else:
             found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox), "lead": lead}
         loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
+    if token is None:  # after the lock above is let go: these take the same lock
+        loop_paths.forget_local_remote(origin)
+    else:
+        loop_paths.allow_local_remote(origin)  # the sandbox's own bare origin: the one local remote git may use
 
 
 def refuse_unproven(sandbox):
@@ -283,8 +288,7 @@ def start(args):
         how = "set by --permissions" if mark.get("permissions_set") else "the case's own preflight"
         print()
         print(f"permissions: {mark.get('permissions')} ({how}); every item session runs in this mode")
-        print(dry_run_agent.notice(case, paths["folder"], production) if lead == "agent"
-              else driver_notice(case, paths, production))
+        print(f"project folder: {os.path.join(paths['folder'], 'project')}")
     return 0
 
 
@@ -331,34 +335,19 @@ def set_permissions(inner, permissions):
     return mode
 
 
-def driver_notice(case, paths, production):
-    """Return what the person sees about the project: the self-approval, and the driver command to run."""
-    skip = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", "__FOLDER__"])
-    command = shell_command([
-        sys.executable, os.path.join(HERE, "project_run.py"), "start", "--repo", production, "--preflight", skip])
-    return "\n".join((
-        f"project folder: {os.path.join(paths['folder'], 'project')}",
-        f"APPROVAL: this script approved the project folder (approved_by: {SELF_APPROVED}). That is for this",
-        "sandbox only: a real project is approved by a person in their own terminal (check_backlog.py approve),",
-        "never by a script or an agent.",
-        f"The project branch {case['branch']} does not exist yet: the driver creates it when it starts.",
-        "The driver's own preflight asks GitHub and probes a live agent, which a sandbox has no host for; the command",
-        "below swaps in a sandbox preflight that only checks the approval. Every item still runs in a real agent",
-        "session, which spends real agent time. Run the driver from a terminal:",
-        f"  {command}",
-        "When it ends it prints the final record's path and the check to run. Judge the record's stub rows, commit",
-        "it in the specs repo, then run: dry_run.py report"))
-
-
 def sandbox_preflight(args):
     """Stand in for preflight.py inside a dry-run sandbox: pass only when the approval holds."""
     folder = os.path.realpath(args.folder)
-    top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace",
-                         check=False).stdout.strip()
-    mark = subprocess.run(["git", "-C", top or folder, "config", "engineeringloop.dryrun"], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", check=False).stdout.strip()
-    if not top or mark != "true" or not os.path.exists(os.path.join(os.path.dirname(top), MARKER)):
+    top = loop_paths.run_in(folder, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False).stdout.strip()
+    sandbox = os.path.dirname(os.path.realpath(top)) if top else ""
+    try:
+        with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
+            token = json.load(handle).get("token")
+    except (OSError, ValueError, AttributeError):
+        token = None
+    entry = sandbox_record().get(sandbox)  # the record in the loop home; the repo's own config decides nothing here
+    if not top or not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
     found = check_backlog.approval_findings(check_backlog.folder_of(folder))
     for line in found:
@@ -503,15 +492,15 @@ def checks(sandbox, lead=None):
 
 def probe(repo, *args):
     """Return a git command's output in a sandbox repository, or None when it fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False)
+    result = loop_paths.run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               check=False)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
 def is_ancestor(repo, older, newer):
     """Say whether a commit is the other commit or one of its ancestors."""
-    return subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", older, newer], capture_output=True,
-                          check=False).returncode == 0
+    return loop_paths.run_in(repo, ["merge-base", "--is-ancestor", older, newer], capture_output=True,
+                             check=False).returncode == 0
 
 
 def project_facts(add, sandbox, case, paths, status, tip):
@@ -667,50 +656,6 @@ def hook_marks(add, production, led=None):
         mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
-def denied_call(denial):
-    """Return a denied call as its tool and the first line of its command (or path or pattern), cut short, escaped.
-
-    The text comes from a session's output, so every control and format character is written as an escape: it
-    cannot move the cursor, erase or reorder a report line on the person's terminal.
-    """
-    denial = denial if isinstance(denial, dict) else {}
-    given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
-    what = next((given[key] for key in ("command", "file_path", "path", "pattern", "url")
-                 if isinstance(given.get(key), str)), None)
-    lines = (json.dumps(given, sort_keys=True) if what is None else what).strip().replace("\r\n", "\n").split("\n")
-    cut = len(lines[0]) > SHOWN or len(lines) > 1
-    return f"{esc(denial.get('tool_name') or 'unknown tool')}: {esc(lines[0][:SHOWN])}{' ...' if cut else ''}"
-
-
-def session_notes(status, outputs):
-    """Return lines with the mode each item's sessions ran in and every call each driver session was denied.
-
-    `outputs` is [(file name, text)] of the driver's session outputs. A session's result is matched to its item by
-    the session_id in it; its denied calls are what the result lists in permission_denials.
-    """
-    owner, lines, total = {}, [], 0
-    for name, entry in ((status or {}).get("items") or {}).items():
-        modes = [str(mode) for mode in (entry.get("session_modes") or [] if isinstance(entry, dict) else [])]
-        lines.append(esc(f"{name}: {len(modes)} session(s), mode {', '.join(modes) or 'none recorded'}"))
-        owner.update(zip(entry.get("session_ids") or [] if isinstance(entry, dict) else [],
-                         ((name, mode) for mode in modes)))
-    for file_name, text in outputs:
-        result = project_run.result_of_output(text) or {}
-        found = result.get("permission_denials")
-        name, mode = owner.get(result.get("session_id"), (None, None))
-        who = esc(f"{name}, {mode} mode") if name else "no item's session_id"
-        file_name = esc(file_name)
-        if not isinstance(found, list):
-            lines.append(f"{file_name} ({who}): denied calls unknown, its output has no permission_denials list")
-            continue
-        total += len(found)
-        lines.append(f"{file_name} ({who}): {len(found)} denied call(s)")
-        lines += [f"  denied {denied_call(one)}" for one in found]
-    lines.append(f"denied calls listed by the driver's {len(outputs)} session output(s): {total}" if outputs
-                 else "no driver session output found: the driver has not run in this sandbox")
-    return lines
-
-
 def finished_sessions(sandbox):
     """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold)."""
     args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
@@ -722,26 +667,6 @@ def finished_sessions(sandbox):
         return set()
     results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
     return {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
-
-
-def driver_sessions(sandbox):
-    """Return the session notes of a project dry run, read from status.json and the driver's session outputs."""
-    production = os.path.join(sandbox, "production")
-    args = argparse.Namespace(repo=production, specs=None, agent="claude", agent_command=None, gh="gh",
-                              backlog_check=None, preflight=None, gate_check=None)
-    try:
-        ctx = project_run.context(args)
-    except project_run.Refused as error:
-        return [f"sessions: cannot find the driver's records ({error})"]
-    try:
-        with open(ctx["status"], encoding="utf-8") as handle:
-            status = json.load(handle)
-    except (OSError, ValueError):
-        status = None
-    folder = ctx["sessions_dir"]
-    names = sorted(name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)) if os.path.isdir(
-        folder) else []
-    return session_notes(status, [(name, project_run.output_of(os.path.join(folder, name))) for name in names])
 
 
 def positive(text):
@@ -774,14 +699,33 @@ def report(args):
     results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
-    if marked_case(sandbox).get("kind") == "project":
-        agent = led_by(sandbox, getattr(args, "lead", None)) == "agent"
-        for line in (dry_run_agent.lead_notes(sandbox, denied_call) if agent else []) + driver_sessions(sandbox):
-            print(f"NOTE  {line}")
+    if os.path.exists(os.path.join(sandbox, dry_run_agent.FOLDER, "notes.json")):
+        print("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'FAIL' if failed else 'PASS'} ({len(results) - len(failed)} of {len(results)} checks passed)")
     return 1 if failed else 0
+
+
+def notes(args):
+    """Print the notes sub-agent's lead/notes.json as NOTE lines, every string escaped; stop when it is malformed."""
+    path = os.path.join(sandbox_of(args.dir), dry_run_agent.FOLDER, "notes.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise Stop(f"cannot read {path}: {error}") from error
+    shape = {"items": list, "outputs": list, "lead": list, "denied_total": int}
+    if not isinstance(data, dict) or any(type(data.get(key)) is not kind for key, kind in shape.items()) \
+            or data["denied_total"] < 0:
+        raise Stop(f"{path} does not have the keys {', '.join(shape)} with their types (denied_total 0 or more)")
+    print("NOTE  Notes written by the agent from session output; not checked.")
+    for key in ("items", "outputs", "lead"):
+        for row in data[key]:
+            text = json.dumps(row, sort_keys=True, ensure_ascii=False)
+            print(f"NOTE  {key}: {esc(text[:120])}{' ...' if len(text) > 120 else ''}")
+    print(f"NOTE  denied calls listed: {data['denied_total']}")
+    return 0
 
 
 def clean(args):
@@ -812,7 +756,7 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, lead, report, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it cannot."""
+    """Run start, lead, report, notes, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 if not."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -842,6 +786,9 @@ def main(argv=None):
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
     pre.add_argument("folder", help="the project folder in the sandbox's specs repo")
     pre.set_defaults(run=sandbox_preflight)
+    nts = commands.add_parser("notes", help="print the notes sub-agent's lead/notes.json, escaped")
+    nts.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    nts.set_defaults(run=notes)
     cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
     cln.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     cln.set_defaults(run=clean)

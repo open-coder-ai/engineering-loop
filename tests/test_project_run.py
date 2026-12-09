@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, stand_in, write
+from helpers import SCRIPTS, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -85,8 +85,15 @@ def put(data):
 def commit_spec(path):
     """Commit a spec folder in the specs repo, as the loop's reservation does."""
     base = ["git", "-C", world["specs"], "-c", "user.name=Test", "-c", "user.email=test@example.com"]
-    subprocess.run([*base, "add", "--", path], check=True, capture_output=True)
-    subprocess.run([*base, "commit", "-q", "-m", "reserve", "--", path], check=True, capture_output=True)
+    sys.path.insert(0, os.path.dirname(world["driver"]))
+    import loop_paths
+    # the same lock the loop's own writers take on the specs repo
+    held = loop_paths.take_lock(os.path.realpath(os.path.join(world["specs"], ".git")), "commit")
+    try:
+        subprocess.run([*base, "add", "--", path], check=True, capture_output=True)
+        subprocess.run([*base, "commit", "-q", "-m", "reserve", "--", path], check=True, capture_output=True)
+    finally:
+        os.close(held)
 
 
 def new_spec(name_item, item, base, commit=True, **extra):
@@ -402,9 +409,9 @@ class Unit(unittest.TestCase):
             self.assertIn("__ALLOWED__", " ".join(entry["command"]), agent)
 
     def test_tokens_are_read_only_when_the_session_reports_them(self):
-        self.assertEqual(project_run.tokens_of('{"usage": {"input_tokens": 3, "output_tokens": 4}}'), 7)
-        self.assertIsNone(project_run.tokens_of("done"))
-        self.assertIsNone(project_run.tokens_of('{"usage": {}}'))
+        self.assertEqual(project_run.usage_of('{"usage": {"input_tokens": 3, "output_tokens": 4}}'), (7, 0))
+        self.assertIsNone(project_run.usage_of("done"))
+        self.assertIsNone(project_run.usage_of('{"usage": {}}'))
         usage = '{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 100}}'
         self.assertEqual(project_run.usage_of(usage), (107, 100))
 
@@ -427,7 +434,6 @@ class Unit(unittest.TestCase):
         usage = ('{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_creation_input_tokens": 10, '
                  '"cache_read_input_tokens": 100}, "total_cost_usd": 0.25}')
         self.assertEqual(project_run.usage_of(usage), (117, 100))
-        self.assertEqual(project_run.tokens_of(usage), 117)
         self.assertEqual(project_run.cost_of(usage), 0.25)
         self.assertIsNone(project_run.cost_of('{"usage": {}}'))
         self.assertIsNone(project_run.cost_of('{"total_cost_usd": -1}'))
@@ -817,7 +823,7 @@ class DriverFixes(unittest.TestCase):
                 mock.patch.object(project_run, "run_suite", return_value=None), \
                 mock.patch.object(project_run, "record_stands", return_value=False), \
                 mock.patch.object(project_run, "write_atomic"), mock.patch.object(project_run, "save"), \
-                mock.patch.object(project_run, "publish"), mock.patch.object(project_run, "say_next"), \
+                mock.patch.object(project_run, "publish"), \
                 mock.patch.object(project_run.project_verify, "build", return_value="") as build:
             project_run.finish(ctx, status)
         self.assertEqual([call[2] for call in tested], ["a" * 40])  # the fresh clone is checked out at that commit
@@ -850,8 +856,7 @@ class DriverFixes(unittest.TestCase):
                     mock.patch.object(project_run, "is_ancestor", return_value=True), \
                     mock.patch.object(project_run, "suite_state", return_value=None) as state, \
                     mock.patch.object(project_run, "record_stands", return_value=True), \
-                    mock.patch.object(project_run, "save"), mock.patch.object(project_run, "publish"), \
-                    mock.patch.object(project_run, "say_next"):
+                    mock.patch.object(project_run, "save"), mock.patch.object(project_run, "publish"):
                 project_run.finish(ctx, status, checked=True)
             self.assertEqual(state.called, ran, tip)
 
@@ -876,11 +881,9 @@ class DriverFixes(unittest.TestCase):
                 mock.patch.object(project_run, "record_stands", return_value=False), \
                 mock.patch.object(project_run, "write_atomic") as written, mock.patch.object(project_run, "save"), \
                 mock.patch.object(project_run, "publish") as publish, \
-                mock.patch.object(project_run, "say_next") as say, \
                 mock.patch.object(project_run.project_verify, "build", return_value="") as build:
             code = project_run.finish(ctx, status)
         self.assertEqual(code, 1)
-        say.assert_not_called()
         written.assert_not_called()
         build.assert_not_called()
         publish.assert_called_once()
@@ -968,6 +971,7 @@ class ProjectHarness(unittest.TestCase):
         self.run_git(self.tmp, "init", "-q", "--bare", "-b", "main", self.origin)
         self.run_git(self.tmp, "init", "-q", "-b", "main", self.prod)
         self.run_git(self.prod, "remote", "add", "origin", self.origin)
+        allow_remote(self.origin, os.path.join(self.tmp, "home"))
         self.set_identity(self.prod)
         write(self.prod, "check.py", "import os, sys\nsys.exit(1 if os.path.exists('BROKEN') else 0)\n")
         self.run_git(self.prod, "add", "-A")
@@ -1169,7 +1173,7 @@ class Projects(ProjectHarness):
                          for name in ("status.json", "status.md")} <= committed)
         self.assertFalse([name for name in committed if name.endswith(("backlog.md", "approval.json"))])
 
-    def test_every_item_merged_ends_complete_and_prints_the_pull_request_command_for_a_person(self):
+    def test_every_item_merged_ends_complete(self):
         code, out, err = self.driver("start")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(set(self.states().values()), {"merged"})
@@ -1179,8 +1183,6 @@ class Projects(ProjectHarness):
         self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
                          self.run_git(self.prod, "rev-parse", "main"))
         self.assertEqual(self.gh_state()["prs"], [])
-        self.assertIn("gh pr create --base main --head project/demo", out)
-        self.assertIn("project_verify.py", out)
 
     def test_a_merged_item_leaves_its_result_json_committed_and_the_specs_repo_clean(self):
         self.assertEqual(self.driver("start")[0], 0)
@@ -1196,17 +1198,11 @@ class Projects(ProjectHarness):
         self.assertEqual(self.run_git(self.prod, "rev-parse", "HEAD"), self.status()["items"]["W005"]["commit"])
         self.assertEqual(self.run_git(self.prod, "status", "--porcelain"), "")
 
-    def test_an_incomplete_project_leads_with_incomplete_and_the_item_states_and_calls_nothing_green(self):
+    def test_an_incomplete_project_exits_1_and_calls_nothing_green(self):
         self.set_plan({"W002": "fail"})
         code, out, err = self.driver("start")
         self.assertEqual(code, 1, out + err)
-        lines = [line for line in out.splitlines() if line.startswith("finish:") or line.startswith("  ")]
-        self.assertTrue(lines[0].startswith("finish: incomplete: W001 merged; W002 failed"), lines[0])
-        self.assertIn("W003 blocked", lines[0])
         self.assertNotIn("green", out)
-        command = next(number for number, line in enumerate(lines) if "gh pr create" in line)
-        self.assertIn("only after a person has read the record", lines[command - 1])
-        self.assertLess(next(number for number, line in enumerate(lines) if "project_verify.py" in line), command)
 
     def approve_backlog(self):
         """Approve the preflight and the backlog, so a record can be checked against the whole folder."""

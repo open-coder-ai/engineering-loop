@@ -1,7 +1,7 @@
-# Spec [nnn]: [title]
+# Spec [feature]: [title]
 
 - Source: [the user's request, or issue #n] · Date: [date]
-- Production repo: [owner/name] · Branch: loop/[nnn]-[slug]
+- Production repo: [owner/name] · Branch: loop/[feature]
 
 ## Assumed (only when something was decided instead of asked)
 | # | What was assumed | Why |

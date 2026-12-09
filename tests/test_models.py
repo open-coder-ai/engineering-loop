@@ -16,7 +16,7 @@ class Models(unittest.TestCase):
 
     def test_every_agent_file_says_model_inherit(self):
         files = agent_files()
-        self.assertEqual(len(files), 11)
+        self.assertEqual(len(files), 14)
         for name, path in files.items():
             frontmatter = re.match(r"---\n(.*?)\n---\n", read(path), re.DOTALL).group(1)
             self.assertIn("model: inherit", frontmatter.splitlines(), name)

@@ -8,29 +8,8 @@ import unittest
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
-import import_spec_common  # noqa: E402
 import loop_md  # noqa: E402
 import verify_record  # noqa: E402
-
-
-class Headings(unittest.TestCase):
-    """The importer reads a heading line in linear time, with the same title as before."""
-
-    def test_a_long_heading_line_is_read_in_bounded_time(self):
-        line = "## a" + " " * 1_000_000 + "b"
-        started = time.monotonic()
-        found = import_spec_common.sections(line + "\nbody\n", 2)
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertEqual([(title[:1], title[-1:], lines) for title, lines in found], [("a", "b", ["body"])])
-
-    def test_titles_are_read_as_before(self):
-        cases = {"## Goals": "Goals", "## Goals ##": "Goals", "##   Spaced   title  ": "Spaced   title",
-                 "## Decision: D1 #": "Decision: D1", "##\tTabbed": "Tabbed", "## ": ""}
-        for line, title in cases.items():
-            with self.subTest(line=line):
-                self.assertEqual(import_spec_common.sections(line + "\nx\n", 2), [(title, ["x"])])
-        self.assertEqual(import_spec_common.sections("####### seven\nx\n", 2), [])
-        self.assertEqual(import_spec_common.sections("##nospace\nx\n", 2), [])
 
 
 class CasePasses(unittest.TestCase):

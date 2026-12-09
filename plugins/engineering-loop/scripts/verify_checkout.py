@@ -14,7 +14,7 @@ import suite_clone
 from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
-RECORD = "verify-checkouts.json"
+RECORD = loop_paths.CHECKOUT_RECORD
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 PYC = (".pyc", ".pyo")
 PREFIX = "engineering-loop-verify-"
@@ -24,9 +24,13 @@ CHECKOUT_NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 def git(folder, *args):
     """Run git in a folder with no GIT_* variable (suite_clone.git_environment, as cut's own git calls) and return the
     finished process, or stop when git is missing."""
-    try:
-        return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=suite_clone.git_environment(args))
+    try:  # loop_paths.run_in: in a specs repo no hook, no program, and the config is checked first
+        return loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 check=False, timeout=600, env=suite_clone.git_environment(args))
+    except loop_paths.NotSet as error:
+        stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in 600 seconds (a pipe where git reads a file of the checkout?)")
     except OSError:
         stop("git is not available")
 
@@ -137,11 +141,12 @@ def default_parent(repo):
     except OSError:
         return tempfile.gettempdir()
     if git(specs, "check-ignore", "-q", parent).returncode == 1:
-        exclude = git(specs, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.strip()
-        try:
+        try:  # the real git folder, validated by loop_paths (git itself answers with its private copy)
+            exclude = os.path.join(loop_paths.git_dirs(specs)[0], "info", "exclude")
+            os.makedirs(os.path.dirname(exclude), exist_ok=True)
             with open(exclude, "a", encoding="utf-8") as handle:
                 handle.write("\n" + loop_paths.WORKING + "\n")
-        except OSError:
+        except (OSError, loop_paths.NotSet):
             return tempfile.gettempdir()
     return parent
 
@@ -162,6 +167,8 @@ def prepare(repo, commit, into):
     except OSError as error:
         stop(f"a checkout cannot be created in {parent}: {error.strerror}")
     token = secrets.token_hex(16)
+    loop_paths.trust_checkout(target)  # made here, in a folder this process just created: its own repository
+    loop_paths.trust_local(top)  # the driver's own repo: its local path is a remote this process chose
     try:
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
         if git(target, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
@@ -240,6 +247,7 @@ def changes(checkout):
 def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
     recorded, _ = recorded_commit(checkout)
+    loop_paths.trust_checkout(checkout)  # it has prepare's marker: guarded as a checkout before any git
     head = run_git(checkout, "rev-parse", "HEAD").strip()
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
     more, built = changes(checkout)
@@ -294,11 +302,20 @@ def main(argv=None):
     prep.add_argument("--commit", default="HEAD", help="the commit to check out (default HEAD)")
     prep.add_argument("--into", help="an existing parent folder outside the repo "
                                      "(default: the specs repo's .run/verify, else the temp dir)")
+    prep.add_argument("--folder", help="folder mode: copy a snapshot of this plain folder instead of a git commit")
+    prep.add_argument("--anchor", help="with --folder: the head hash you kept (folder_backend.py head); required")
+    prep.add_argument("--snapshot", default="latest", help="with --folder: the snapshot number (default latest)")
     stat = commands.add_parser("status", help="exit 1 when the checkout's candidate files changed since prepare")
     stat.add_argument("folder", help="the checkout printed by prepare")
     cln = commands.add_parser("clean", help="remove a checkout prepare made, and only that")
     cln.add_argument("folder", help="the checkout printed by prepare")
     args = parser.parse_args(argv)
+    import verify_folder
+    if args.command == "prepare" and args.folder:
+        return verify_folder.run_folder(verify_folder.prepare, args.folder, args.snapshot, args.into,
+                                        args.anchor)
+    if args.command != "prepare" and verify_folder.registered(args.folder):
+        return verify_folder.run_folder(getattr(verify_folder, args.command), args.folder)
     if args.command == "prepare":
         return prepare(args.repo, args.commit, args.into)
     return status(args.folder) if args.command == "status" else clean(args.folder)

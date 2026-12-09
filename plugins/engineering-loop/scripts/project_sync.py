@@ -22,8 +22,13 @@ def hold(ctx):
     """Take the project lock, waiting while another live process holds it; refuse after LIMIT seconds.
 
     Every refusal of take_lock is tried again: a holder that let go between its refusal and a second look here
-    would otherwise read as no holder at all, and a step would refuse on a lock that is free.
+    would otherwise read as no holder at all, and a step would refuse on a lock that is free. A lock that names this
+    very process was left by one of its own writes, cut off before it let go: it is this process's already, never
+    waited on.
     """
+    held = run.read_json(ctx["lock"]) or {}
+    if held.get("pid") == os.getpid() and held.get("start") == run.start_time(os.getpid()):
+        return None
     end = time.monotonic() + LIMIT
     while True:
         try:
@@ -113,15 +118,39 @@ def merge(base, mine, disk, own):
         elif key == "totals":
             out[key] = merge_totals(base.get(key) or {}, value, disk.get(key) or {})
         elif key == RUNS:  # each run records its item's live session too, so no second run starts beside it
+            # layout 2: a run keeps the session it made itself; the slot below is one for the whole split, and a process
+            # with none of its own takes the other's there (design 4.2, measured)
             out[key] = {**{name: one for name, one in (disk.get(key) or {}).items() if name not in own},
-                        **{name: {**one, "session": mine.get("session")} for name, one in value.items()
-                           if name in own}}
+                        **{name: {**one, "session": one.get("session") if "ended" in mine else mine.get("session")}
+                           for name, one in value.items() if name in own}}
+        elif key == "ended":  # layout 2: every process's endings, kept; the streak is derived from them below
+            out[key] = merge_ended(disk.get(key) or [], value)
         elif key == "session":  # one slot: a session this process ended clears only its own record
             if value is not None or disk.get(key) == base.get(key):
                 out[key] = value
         elif value != base.get(key):
             out[key] = value
+    if "ended" in mine:  # layout 2: the one slot names a session some run holds, else none (never a dead one)
+        live = [one["session"] for one in (out.get(RUNS) or {}).values()
+                if isinstance(one, dict) and isinstance(one.get("session"), dict)]
+        out["session"] = mine.get("session") if mine.get("session") in live else (live[0] if live else None)
+    if isinstance(out.get("ended"), list) and project_trust.ended_ok(out["ended"]):
+        out["streak"] = project_trust.derived_streak(out["ended"])  # never the last writer's counter
+    if "closed" in base and "closed" not in mine and disk.get("closed") == base["closed"]:
+        out.pop("closed", None)  # a reopen: the close it reversed is still on disk, and nothing closed it again
     return out
+
+
+def merge_ended(disk, mine):
+    """Return the endings on disk and this process's, each once, oldest first: their union, not one side's."""
+    seen, out = set(), []
+    for one in [*disk, *mine]:
+        key = (one.get("feature"), one.get("ended_at"), one.get("state")) if isinstance(one, dict) else None
+        if key not in seen:
+            seen.add(key)
+            out.append(one)
+    return sorted(out, key=lambda one: (str(one.get("ended_at")), str(one.get("feature")), str(one.get("state")))
+                  ) if all(isinstance(one, dict) for one in out) else out
 
 
 def merge_items(base, mine, disk, own):
@@ -155,5 +184,9 @@ def merge_totals(base, mine, disk):
 
 
 def claim(status, item):
-    """Record this process as the item's run, so a second run of the item is refused while it lives."""
+    """Record this process as the item's run, so a second run of the item is refused while it lives.
+
+    A closed or shipped layout-2 split takes no run: its record and pull request describe the head it was closed at.
+    """
+    run.refuse_closed(status, f"a run of {item}")
     status.setdefault(RUNS, {})[item] = {"pid": os.getpid(), "start": run.start_time(os.getpid()), "at": run.now()}

@@ -29,6 +29,9 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git rev-parse HEAD` run in the checkout folder, as you run its tests, before you start, and stop if they differ)
 
+## Red flags
+"`git -C` on that folder is the quick way to see its status" → never run git on a folder other than the one you were started in → run `loop_git.py` with `status`
+
 ## Do
 1. In the checkout folder, run every command in the settings file for real: install, unit, integration,
    end-to-end, lint, type check, and the local run for a smoke check where there is one. Record the real results,
@@ -58,6 +61,9 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    there and red in your run, or any red test when `baseline.md` is absent is a regression. A pre-existing test is
    never counted as passing. A red suite never passes: the requirements it covers are marked as your evidence shows,
    and a red suite is never reported green.
+5b. Given `Repeat new tests: k`, run only the tests the task added k times. Each time rewrite `.run/repeat-N.txt` (N is
+   1 to k): first line `commit [sha]`, then one `pass`, `fail` or `skip` line per test with its id; leave it empty when
+   the task added none. A test that both passes and fails is flaky: `verify_record.py check` refuses it.
 6. Scope: anything built that the plan does not contain; anything under "Not doing" that was built; any constraint broken.
 
 ## Return

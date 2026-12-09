@@ -1,4 +1,4 @@
-# Verify [nnn]: [title]
+# Verify [feature]: [title]
 
 <!-- The next line is checked, not read: print it with `verify_record.py stamp [spec-folder]` and paste it. -->
 - Commit verified: [full 40-character hash] · Spec: sha256 [hash of spec.md] · Tests lock: sha256 [hash of tests-lock.json, or none] · Hashed: text, LF line endings · Verified by a fresh agent that took no part in the build

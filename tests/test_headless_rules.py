@@ -20,7 +20,7 @@ TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight
 SPECS = os.path.join(os.sep, "specs-repo")
 
 # Run by a person, never by an item session: the driver adds no rule for them.
-PERSON_SCRIPTS = {"dry_run.py", "import_spec.py", "preflight.py", "project_run.py", "project_verify.py"}
+PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py"}
 # git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
 NOT_RUN = (
     "git reset", "git restore --source", "git send-pack", "git bisect run", "git difftool -x",
@@ -30,7 +30,7 @@ NOT_RUN = (
 # Spans that name a command without running it (a project lists git checkout or git switch itself).
 NAMES = ("git -C", "git switch", "git ls-remote")
 # Skill folders a person's session runs (their commands are not an item session's).
-PERSON_SKILLS = ("idea-to-pr", "dry-run", "setup", "retro", "project-lead")
+PERSON_SKILLS = ("idea-to-pr", "import-spec", "dry-run", "setup", "retro", "project-lead")
 # Built in read-only commands: Claude Code runs them without a rule (permissions page, "Read-only commands").
 READ_ONLY = ("git status", "git diff")
 # gh is allowed only through a project's own prefixes (its preflight.md); the driver adds none.
@@ -431,7 +431,9 @@ class RulesInASettingsFile(unittest.TestCase):
             # plain-path rules (dry run 8, strict); 44,497 before. A regression tripwire: the settings travel as a
             # file path, so no command-line limit applies. This does not measure Windows: the Windows rule form waits
             # for the owner's Windows dry run.
-            self.assertLess(os.path.getsize(path), 45500, here)
+            # 45,999 bytes measured after the evidence script joined the headless list (SM6b); 45,085 before.
+            # 46,903 bytes measured after keep_run_log joined the headless list (W3-30); 45,999 before.
+            self.assertLess(os.path.getsize(path), 47500, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

@@ -1,4 +1,5 @@
 """Tests for preflight.py: each of the thirteen checks has a failing and a passing case, and no key value is printed."""
+import io
 import json
 import os
 import shutil
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write
+from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -89,6 +90,8 @@ class Case(RepoCase):
         self.agent = stand_in(self.tools, "agent", AGENT.replace("__GATE__", os.path.join(SCRIPTS, "loop_gate.py")))
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
+        allow_remote(self.origin, home.name)
+        allow_remote(remote.name, home.name)
         env = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home.name, "FAKE_AGENT": "hook"})
         env.start()
         self.addCleanup(env.stop)
@@ -288,101 +291,25 @@ class DefaultBranch(Case):
 
 
 class Ci(Case):
-    """Check 5."""
+    """Check 5: GitHub's own answer about required checks, never a refusal."""
 
-    def workflow(self, text, name="ci.yml"):
-        """Replace the repo's workflows with one file."""
+    def asked(self, answer):
+        """Return check_ci's (status, message) when GitHub answers with (enforced, why)."""
+        return preflight.check_ci({"root": self.repo, "pre": preflight_text(), "rules": lambda key, branch: answer})
+
+    def test_passes_when_github_requires_a_status_check(self):
+        self.assertEqual(self.asked((True, None)), ("PASS", "GitHub requires a status check on main"))
+
+    def test_skips_and_prints_the_fact_when_github_requires_none_or_cannot_say(self):
+        for why in ("GitHub requires no status check on main", "no gh: the gh command is not on PATH"):
+            with self.subTest(why=why):
+                status, message = self.asked((False, why))
+                self.assertEqual(status, "SKIP")
+                self.assertIn(why, message)
+
+    def test_a_workflow_file_is_not_read(self):
         shutil.rmtree(os.path.join(self.repo, ".github"))
-        write(self.repo, f".github/workflows/{name}", text)
-
-    def test_passes(self):
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "ci.yml" in message), ("PASS", True))
-
-    def test_fails_without_a_workflow(self):
-        shutil.rmtree(os.path.join(self.repo, ".github"))
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_only_push_triggers_it(self):
-        self.workflow("name: ci\non: push\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_pull_request_is_only_a_key_nested_under_another_event(self):
-        self.workflow("name: ci\non:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n"
-                      "        description: the pull request to test\n        required: true\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_passes_when_pull_request_is_an_event_beside_others_or_in_a_list(self):
-        for text in ("name: ci\non:\n  push:\n    branches: [main]\n  pull_request:\n",
-                     "name: ci\non:\n  - push\n  - pull_request\n"):
-            with self.subTest(text=text):
-                self.workflow(text)
-                self.assertEqual(self.status(preflight.check_ci)[0], "PASS")
-
-    def test_fails_when_pull_requests_into_the_default_branch_are_filtered_out(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches:\n      - develop\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_the_default_branch_is_ignored(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches-ignore: [main]\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_the_workflow_named_is_not_the_one_that_runs(self):
-        self.set_preflight(CI="release")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "release" in message), ("FAIL", True))
-
-    def test_exclusions_in_branches_are_honoured(self):
-        for text, branch, expected in (
-            ("on:\n  pull_request:\n    branches: ['**', '!main']\n", "main", False),
-            ("on:\n  pull_request:\n    branches: ['**', '!main']\n", "dev", True),
-            ("on:\n  pull_request:\n    branches:\n      - '**'\n      - '!main'\n", "main", False),
-            ("on:\n  pull_request:\n    branches: ['!main', '**']\n", "main", True),
-            ("on:\n  pull_request:\n    branches-ignore: ['ma*']\n", "main", False),
-            ("on:\n  pull_request:\n    branches-ignore:\n      - dev\n", "main", True),
-        ):
-            with self.subTest(text=text, branch=branch):
-                self.assertIs(preflight.triggers_on_pull_request(text, branch), expected)
-
-    def test_fails_when_pull_request_types_never_include_a_new_or_updated_pull_request(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    types: [closed]\n")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "closed" in message), ("FAIL", True))
-
-    def test_passes_when_pull_request_types_include_opened_and_synchronize(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    types: [opened, synchronize]\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "PASS")
-
-    def test_says_readiness_could_not_be_established_when_types_cannot_be_read(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    types: ${{ vars.T }}\n")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "could not be established" in message), ("FAIL", True))
-
-    def test_fails_when_every_branch_but_the_default_is_listed(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches: ['**', '!main']\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_a_paths_filter_is_reported_as_information(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches: [main]\n    paths: ['src/**']\n")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual(status, "PASS")
-        self.assertIn("paths filter", message)
-
-    def test_the_trigger_forms(self):
-        for text, branch, expected in (
-            ("on: pull_request\n", "main", True),
-            ("on: [push, pull_request]\n", "main", True),
-            ("on:\n  - pull_request\n", "main", True),
-            ("on: {pull_request: {branches: [main]}}\n", "main", True),
-            ("on: {pull_request: {branches: [dev]}}\n", "main", False),
-            ("on:\n  push:\n  pull_request:\n    branches: ['**']\n", "release/1", True),
-            ("on:\n  pull_request:\n    branches: ['*']\n", "release/1", False),
-            ("on:\n  pull_request_target:\n", "main", False),
-            ("on:\n  push:\n    branches: [main]\n", "main", False),
-            ("name: x\n", "main", False),
-        ):
-            with self.subTest(text=text, branch=branch):
-                self.assertIs(preflight.triggers_on_pull_request(text, branch), expected)
+        self.assertEqual(self.asked((True, None))[0], "PASS")
 
 
 class Commands(Case):
@@ -869,8 +796,8 @@ class Command(Case):
         self.assertEqual(code, 0, out + err)
         lines = out.splitlines()
         self.assertEqual([line.split()[1] for line in lines[:-1]], ["2", "3", "5", "6"], out)
-        self.assertTrue(all(line.startswith("PASS") for line in lines[:-1]), out)
-        self.assertEqual(lines[-1], "preflight: 4 PASS, 0 FAIL, 0 SKIP")
+        self.assertEqual([line.split()[0] for line in lines[:-1]], ["PASS", "PASS", "SKIP", "PASS"], out)
+        self.assertEqual(lines[-1], "preflight: 3 PASS, 0 FAIL, 1 SKIP")
 
     def test_B5_repo_fails_on_a_new_repository_with_no_default_branch_no_ci_and_no_test(self):
         self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
@@ -880,7 +807,7 @@ class Command(Case):
         self.assertEqual(code, 1, out)
         status = {line.split()[1]: line for line in out.splitlines()[:-1]}
         self.assertTrue(status["2"].startswith("FAIL") and "origin has no branch main" in status["2"], out)
-        self.assertTrue(status["5"].startswith("FAIL"), out)
+        self.assertTrue(status["5"].startswith("SKIP"), out)
         self.assertTrue(status["6"].startswith("FAIL") and "bootstrap" in status["6"], out)
 
     def test_B5_repo_fails_while_the_bootstrap_is_committed_but_not_pushed(self):
@@ -935,6 +862,94 @@ class TemplateCommands(unittest.TestCase):
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
         self.assertEqual(preflight.missing_commands(project_run.allowed_commands(text)), [])
+
+
+def without_gh(folder):
+    """Fill folder with a link to every program on PATH except gh, so the default gh command is not found."""
+    for part in os.environ["PATH"].split(os.pathsep):
+        for name in os.listdir(part) if os.path.isdir(part) else ():
+            if name != "gh" and not os.path.lexists(os.path.join(folder, name)):
+                os.symlink(os.path.join(part, name), os.path.join(folder, name))
+    return folder
+
+
+class NoGh(Case):
+    """B1, git without GitHub: with the default gh absent the forge checks say 'not run', never PASS."""
+
+    def setUp(self):
+        """Hide the default gh from this process, as an absent gh is."""
+        super().setUp()
+        real = shutil.which
+        hide = mock.patch.object(preflight.shutil, "which", lambda name, *a, **k: None if name == "gh" else real(
+            name, *a, **k))
+        hide.start()
+        self.addCleanup(hide.stop)
+
+    def test_check_2_is_not_run_without_gh_and_still_asks_git_about_origin(self):
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no gh"), message)
+        self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual((status, "origin has no branch main" in message), ("FAIL", True), message)
+
+    def test_check_2_without_gh_and_without_a_remote_is_not_run_no_remote(self):
+        self.git("remote", "remove", "origin")
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no remote"), message)
+
+    def test_check_3_without_gh_and_without_a_remote_is_not_run_no_remote(self):
+        self.git("remote", "remove", "origin", repo=self.specs)
+        status, message = self.status(preflight.check_specs, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no remote"), message)
+
+    def test_check_8_without_gh_names_the_ci_secrets_it_could_not_read(self):
+        self.set_preflight(**{"Keys and accounts": "DEPLOY_TOKEN"})
+        status, message = self.status(preflight.check_keys, gh=["gh"])
+        self.assertEqual(status, "FAIL")
+        self.assertIn("CI secrets not checked: no gh", message)
+
+    def test_the_command_line_runs_a_local_repo_with_no_remote_and_no_gh_and_prints_no_pass_for_the_forge(self):
+        self.git("remote", "remove", "origin")
+        self.git("remote", "remove", "origin", repo=self.specs)
+        bin_dir = without_gh(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, bin_dir, True)
+        code, out, err = run_script("preflight.py", "repo", self.folder, "--specs", self.specs, cwd=self.repo,
+                                    env={"PATH": bin_dir, "ENGINEERING_LOOP_HOME": os.environ["ENGINEERING_LOOP_HOME"]})
+        self.assertEqual(code, 0, out + err)
+        lines = {line.split()[1]: line for line in out.splitlines()[:-1]}
+        self.assertTrue(lines["2"].startswith("SKIP") and "not run: no remote" in lines["2"], out)
+        self.assertTrue(lines["3"].startswith("SKIP") and "not run: no remote" in lines["3"], out)
+        passed = [line for line in out.splitlines() if line.startswith("PASS  6")]
+        self.assertTrue(len(passed) == 1 and "not run" not in passed[0], out)
+        skips = [line for line in out.splitlines() if line.startswith("SKIP  6") and "not run: no remote" in line]
+        self.assertEqual(len(skips), 1, out)
+
+    def test_check_2_names_the_missing_origin_when_only_another_remote_exists(self):
+        self.git("remote", "rename", "origin", "upstream")
+        status, message = self.status(preflight.check_repo, gh=["gh"])
+        self.assertEqual(status, "SKIP", message)
+        self.assertTrue(message.startswith("not run: no origin remote"), message)
+
+    def test_check_6_origin_compare_is_its_own_skip_line_with_an_upstream_only_repo(self):
+        self.git("remote", "rename", "origin", "upstream")
+        out = io.StringIO()
+        ctx = dict(self.ctx(gh=["gh"]), repo_only=True)
+        preflight.run_checks(ctx, out)
+        six = [line for line in out.getvalue().splitlines() if line.startswith(("PASS  6", "SKIP  6", "FAIL  6"))]
+        self.assertEqual(len(six), 2, out.getvalue())
+        self.assertTrue(six[1].startswith("SKIP") and "not run: no origin remote" in six[1], six)
+        self.assertNotIn("not run", six[0])
+
+    def test_with_gh_present_or_named_by_the_person_no_refusal_is_relaxed(self):
+        status, message = self.status(preflight.check_repo, gh=["no-such-gh-program"])
+        self.assertEqual((status, "not installed" in message), ("FAIL", True))
+        self.git("remote", "remove", "origin")
+        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")  # the stand-in gh is present: still fails
+        self.git("remote", "remove", "origin", repo=self.specs)
+        self.assertEqual(self.status(preflight.check_specs)[0], "FAIL")
 
 
 if __name__ == "__main__":

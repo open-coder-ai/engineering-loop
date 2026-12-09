@@ -1,12 +1,14 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Five commands are a person's: `check_backlog.py approve`, and `project_run.py` `accept`, `unpark`, `clear-session`
-and `resume --lift-stop`. In a
+Eight commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`, and
+`project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`, and `retro_counts.py accept-ledger`. In a
 person's own terminal they run as they always have. In an agent's shell they run only with a grant the plugin's
 PreToolUse hook wrote when it sent that exact command to the person's permission prompt (answer `ask`): the person's
 Allow is the step. A grant names one command line (the script, its words and the folder it runs in), lasts
-GRANT_SECONDS, is used once, and is replaced by the next. It guards a cooperating agent only (SECURITY.md).
+GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR (one live grant per session, valid only for the
+session that asked). It guards a cooperating agent only (SECURITY.md).
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -16,12 +18,19 @@ import time
 
 import loop_paths
 
-STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume")}
+STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume"),
+         "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",),
+         "retro_counts.py": ("accept-ledger",)}
 FLAGGED = {"resume": "--lift-stop"}  # a command that is a person's step only with this word: plain resume is not
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
 GRANT_NAMES = (GRANT_NAME, USED_NAME)
+GRANT_DIR = "person-step-grants"  # one file per command line: <GRANT_DIR>/<line digest[:32]>.json, used: .used.json
+LINE_GRANTS = True  # one file per line in GRANT_DIR, which the gate protects; False reads only the old global file
+SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # measured: a Bash child sees the id the hook payload's session_id carries
 GRANT_SECONDS = 600
+LOCK_NAME = ".lock"  # in GRANT_DIR: held while a session's grants are deleted and one is written
+LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 100, 0.05, 30  # tries, seconds between them, seconds before a lock is stale
 ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a call that asks reaches a person
 PYTHON = re.compile(r"python[\d.]*w?|py|pypy[\d.]*")
 PYTHON_VALUE_FLAGS = ("-W", "-X", "--check-hash-based-pycs")
@@ -35,18 +44,33 @@ WHAT = {
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
                      "check first that no agent session of that item is still running",
     "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
+    "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
+            "no runs",
+    "accept-config": "record the protected git settings of {target} as they are now (core.bare, core.hooksPath, "
+                     "core.fsmonitor and the other guarded keys), so a change made before this is no longer refused",
+    "accept-ledger": "record the retro ledger {target} as it is now, after your edit of it, so the next retro run "
+                     "adds to it from here (it refuses a ledger that is shorter or whose earlier entries differ)",
+    "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
+              "it is, and the next finish needs a full suite run on the new head",
 }
+
+
+def home():
+    """Return the loop's home for grants: ENGINEERING_LOOP_HOME, else the account's own home folder from the password
+    database, never $HOME, which a command can set: a grant is read from where the command did not choose."""
+    if os.environ.get(loop_paths.ENV_HOME):
+        return os.environ[loop_paths.ENV_HOME]
+    try:
+        import pwd
+        base = pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError, OSError):
+        base = os.path.expanduser("~")
+    return os.path.join(base, ".engineering-loop")
 
 
 def grant_path(name=GRANT_NAME):
     """Return where the grant (or the used one) is kept: the person's own loop folder, outside every repo."""
-    return os.path.join(loop_paths.home(), name)
-
-
-def script_word(name):
-    """Return the step script a program word names (check_backlog.py, project_run.py), else None."""
-    base = re.split(r"[/\\]", name)[-1]
-    return next((script for script in STEPS if base.casefold() == script.casefold()), None)
+    return os.path.join(home(), name)
 
 
 def step_of(tokens):
@@ -101,7 +125,8 @@ def line_digest(script, words, folder):
 
 
 def target(words):
-    """Return what a step acts on, as the prompt names it: the folder approved, the repo, or the parked item."""
+    """Return what a step acts on, as the prompt names it: the folder approved (with the features and the file to read
+    for each), the repo, the parked item or feature, or the split."""
     def value(flag):
         for index, word in enumerate(words):
             if word == flag and index + 1 < len(words):
@@ -111,9 +136,17 @@ def target(words):
         return None
     if words[0] == "approve":
         folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
-        return f"{folder} as {value('--by') or '?'}"
+        named = [name for name in (value("--features") or "").split(",") if name]
+        reads = "".join(f" (feature {name}: read {os.path.join(folder, name, 'feature.md')})" for name in named)
+        return f"{folder}{reads} as {value('--by') or '?'}"
     if words[0] in ("unpark", "clear-session"):
-        return f"{value('--item') or '?'} in repo {value('--repo') or '.'}"
+        return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
+    if words[0] == "ship":
+        return next((word for word in words[1:] if not word.startswith("-") and word != value("--repo")), "?")
+    if words[0] == "accept-ledger":
+        return words[1] if len(words) > 1 else "?"
+    if words[0] == "reopen":
+        return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"
 
 
@@ -133,14 +166,24 @@ def mode_refusal(mode):
             "plan mode and run it again, or run it yourself in your own terminal.")
 
 
-def write_grant(script, words, folder, command, tool_use_id, session_id):
-    """Record a one-use grant for this step's command line; it replaces any earlier grant, used or not."""
-    path = grant_path()
-    record = {"step": f"{script} {words[0]}", "line_sha256": line_digest(script, words, folder),
-              "command_sha256": hashlib.sha256(command.encode("utf-8", "surrogatepass")).hexdigest(),
-              "tool_use_id": str(tool_use_id or ""), "session_id": str(session_id or ""), "granted_at": time.time()}
+class GrantError(OSError):
+    """A grant that cannot be written safely (an OSError, so the hook already refuses on it)."""
+
+
+def line_dir():
+    """Return the folder of per-line grants, in the person's own loop folder."""
+    return os.path.join(home(), GRANT_DIR)
+
+
+def line_path(digest, used=False):
+    """Return where one command line's grant (or its used copy) is kept: named by the line's digest."""
+    return os.path.join(line_dir(), digest[:32] + (".used.json" if used else ".json"))
+
+
+def write_file(path, record, prefix):
+    """Write a record as json, whole or not at all (temporary file, then replace)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=GRANT_NAME + ".", suffix=".tmp")
+    descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=prefix + ".", suffix=".tmp")
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(record, handle, indent=2, sort_keys=True)
@@ -152,6 +195,116 @@ def write_grant(script, words, folder, command, tool_use_id, session_id):
         except OSError:
             pass
         raise
+
+
+def drop_session_grants(session_id, keep):
+    """Delete the unused per-line grants of one session except the file `keep`: a session is stopped at one prompt, so
+    an earlier one is a grant the person denied or never answered."""
+    try:
+        names = os.listdir(line_dir())
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(line_dir(), name)
+        if not name.endswith(".json") or name.endswith(".used.json") or path == keep:
+            continue
+        record = read_grant(path)[1]
+        if record is not None and record.get("session_id") == session_id:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+def stale(path):
+    """Say whether a lock file is older than LOCK_STALE seconds."""
+    try:
+        return time.time() - os.path.getmtime(path) > LOCK_STALE
+    except OSError:
+        return False
+
+
+def take_over(path):
+    """Remove a stale lock so that one waiter alone does: the takeover file (made with O_EXCL) is a mutex around the
+    check and the removal, and only its holder removes the lock, so a lock another waiter just made is never taken."""
+    mutex = path + ".takeover"
+    try:
+        handle = os.open(mutex, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        if stale(mutex):  # its holder died: one rename moves it aside for whoever wins it
+            try:
+                aside = f"{mutex}.{os.getpid()}.{time.monotonic_ns()}"
+                os.rename(mutex, aside)
+                if not stale(aside):  # a fresh one was made between the look and the rename: it goes back
+                    try:
+                        os.link(aside, mutex)  # fails, and leaves the newer one, if another has been made since
+                    except OSError:
+                        pass
+                os.remove(aside)
+            except OSError:
+                pass
+        return
+    try:
+        if stale(path):
+            os.remove(path)
+    except OSError:
+        pass
+    finally:
+        os.close(handle)
+        try:
+            os.remove(mutex)
+        except OSError:
+            pass
+
+
+@contextlib.contextmanager
+def grants_locked():
+    """Hold the grant folder's lock, so two hook calls of one session cannot delete and write at once (GrantError when
+    it is held past the tries; a lock older than LOCK_STALE seconds is taken over by one waiter, take_over)."""
+    os.makedirs(line_dir(), exist_ok=True)
+    path = os.path.join(line_dir(), LOCK_NAME)
+    for _ in range(LOCK_TRIES):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if stale(path):
+                take_over(path)
+                continue
+            time.sleep(LOCK_WAIT)
+    else:
+        raise GrantError("another grant is being written")
+    try:
+        yield
+    finally:
+        os.close(handle)
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def write_grant(script, words, folder, command, tool_use_id, session_id, line=None):
+    """Record a one-use grant for this step's command line.
+
+    One global file that replaces any earlier grant, used or not; or, with `line` (default LINE_GRANTS), one file for
+    this line, after deleting the session's other unused grants. A per-line grant needs the asking session's id: with
+    none it is not written (GrantError), so it cannot be used by any session.
+    """
+    line = LINE_GRANTS if line is None else line
+    digest = line_digest(script, words, folder)
+    record = {"step": f"{script} {words[0]}", "line_sha256": digest,
+              "command_sha256": hashlib.sha256(command.encode("utf-8", "surrogatepass")).hexdigest(),
+              "tool_use_id": str(tool_use_id or ""), "session_id": str(session_id or ""), "granted_at": time.time()}
+    if not line:
+        write_file(grant_path(), record, GRANT_NAME)
+        return record
+    if not record["session_id"]:
+        raise GrantError("the hook payload names no session, so the grant could not be bound to one")
+    path = line_path(digest)
+    with grants_locked():
+        drop_session_grants(record["session_id"], path)
+        write_file(path, record, GRANT_NAME)
     return record
 
 
@@ -166,23 +319,32 @@ def read_grant(path):
     return (raw, record) if isinstance(record, dict) else (None, None)
 
 
-def use_grant(script, words, folder=None, now=None):
+def use_grant(script, words, folder=None, now=None, environ=None):
     """Use the grant for this command line: return None when it was fresh and matched (it is now used), else why not.
 
     It is marked used (moved aside) before the step acts, so it never serves twice; a grant for another command line
-    is left as it is.
+    is left as it is. A per-line grant (LINE_GRANTS) is valid only for the session that asked: this process's session
+    id (SESSION_ENV) must equal the grant's, and a process with none is refused; no other file is read then, so a
+    shell with no session id has no grant to use. The old global grant (LINE_GRANTS off) is checked the same way only
+    when both ids are known (best-effort: a hook that sent no id, or a shell that cannot read its own, is not
+    refused here).
     """
-    path = grant_path()
+    digest = line_digest(script, words, folder or os.getcwd())
+    line = LINE_GRANTS
+    path = line_path(digest) if line else grant_path()
     raw, record = read_grant(path)
     if record is None:
         return "no grant from the app's permission prompt is waiting"
-    if record.get("line_sha256") != line_digest(script, words, folder or os.getcwd()):
+    if record.get("line_sha256") != digest:
         return "the waiting grant is for another command line"
     granted = record.get("granted_at")
     age = (now or time.time()) - granted if isinstance(granted, (int, float)) else None
     if age is None or not -5 <= age <= GRANT_SECONDS:
         return f"the waiting grant is not from the last {GRANT_SECONDS // 60} minutes"
-    used = grant_path(USED_NAME)
+    asked, mine = record.get("session_id"), (os.environ if environ is None else environ).get(SESSION_ENV)
+    if line and (not asked or not mine) or asked and mine and asked != mine:
+        return "the waiting grant was asked for by another session, or this shell's session is not known"
+    used = line_path(digest, used=True) if line else grant_path(USED_NAME)
     try:
         os.replace(path, used)
         with open(used, "rb") as handle:

@@ -1,0 +1,16 @@
+test_figure
+test_git_routing
+test_lazy_fetch_followups
+test_lazy_fetch_harden
+test_lazy_fetch_stripped
+test_project_guard
+test_project_guard_deliver
+test_project_guard_enforce
+test_project_guard_followup
+test_project_guard_merges
+test_project_guard_notrun
+test_project_trust_more
+test_project_trust_site
+test_review3_records
+test_select_tests
+test_skill_commands
