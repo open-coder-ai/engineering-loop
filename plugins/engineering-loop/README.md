@@ -515,7 +515,7 @@ it through and does not check it. A flag wins over the settings file, and `inher
 | --- | --- | --- |
 | explore | `--model-explore <model>` | explorer-agent |
 | write | `--model-write <model>` | planner-agent, test-author-agent, implementer-agent, builder-agent |
-| review | `--model-review <model>` | spec-critic-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, verifier-agent, backlog-challenger-agent |
+| review | `--model-review <model>` | spec-critic-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, sizing-reviewer-agent, verifier-agent, backlog-challenger-agent |
 
 The orchestrator agent runs on the session's model, and a skill cannot change that. Choose it in your own tool before
 you invoke the loop (in Claude Code, `/model`, or `--model` when starting it). Where a tool cannot start a sub-agent on
