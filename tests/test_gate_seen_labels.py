@@ -49,7 +49,8 @@ class Labels(unittest.TestCase):
         for label in ("tool configs", "feature checkout", "verify checkout", "git config",
                       "git config could not be read", "git config --global or --system", "git config --global, --system or an include path",
                       "gh api write",
-                      "cannot check", "loop state", "not on a loop branch"):
+                      "cannot check", "loop state", "not on a loop branch", "the gate cannot read this command",
+                      "the gate could not check this commit", "the gate could not check this push"):
             with self.subTest(label=label):
                 self.assertEqual(gate_seen.rule_ids(f"Engineering loop: refused.\n- {label}: x"), [label])
 

@@ -389,12 +389,12 @@ def rule_spec_first(folder, number, changed):
     return []
 
 
-def rule_tool_configs(repo, folder, merge=(), tip=None, tree=True):
+def rule_tool_configs(repo, folder, merge=(), tip=None):
     """A lint, formatter, type-checker or test-runner config no task of the committed plan.md lists is not changed."""
     if folder is None or read(os.path.join(folder, "plan.md")) is None:
         return []
     plan = committed_file(folder, "plan.md")  # the plan as committed: an edit not yet committed declares nothing
-    return gate_tool_configs.rule_tool_configs(repo, (plan or b"").decode("utf-8", "replace"), merge, tip, tree)
+    return gate_tool_configs.rule_tool_configs(repo, (plan or b"").decode("utf-8", "replace"), merge, tip)
 
 
 def rule_verified(repo, folder, changed, merge):
@@ -602,14 +602,13 @@ def rule_final_pr(repo, branch, target):
 
 
 def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
-          target=None, agent=False, tree=True):
+          target=None, agent=False):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
 
     A push check may judge any commit (head) as the named branch, so what is pushed is judged, not what is checked out.
     In project mode (an item.json in the spec folder) the base is the project branch and a pull request or merge is
     judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
     With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
-    With tree false, a commit records the index alone, so the tool config rule leaves unstaged edits out.
     """
     read_back = gate_confread.findings(repo, known, tree=True)
     if read_back:
@@ -645,7 +644,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
-        findings += rule_tool_configs(repo, folder, merging(repo, tip), tip, tree)
+        findings += rule_tool_configs(repo, folder, merging(repo, tip), tip)
         if item:
             findings += rule_project_lock2(repo, paths, folder, name, pending) if layout2 \
                 else rule_project_lock(repo, folder, item_number(name), pending)

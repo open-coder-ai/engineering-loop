@@ -91,8 +91,7 @@ from gate_gitrepo import (  # noqa: F401
     OUTSIDE_REFUSAL, moves_repo, in_git_dir, work_tree_top, path_arguments, outside_paths, two_paths_outside_a_repo,
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
     stuck_refusal, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
-    alias_of, script_of, mentioned, read_script, operands, amends, records_tree, moves_head, short_flags,
-    written_paths,
+    alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
     commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
@@ -512,8 +511,7 @@ def main(argv=None):
         else:
             message = commit_message(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
-                             message_known=not args.before_message, target=args.base,
-                             tree=not args.git_hook)
+                             message_known=not args.before_message, target=args.base)
             if args.event == "commit":
                 findings += rule_commit_attribution(message)
     except CannotCheck as error:
