@@ -7,7 +7,6 @@ folder_backend.py is: the verify record is checked against the newest snapshot w
 import difflib
 import os
 import re
-import shutil
 import sys
 import tempfile
 
@@ -115,7 +114,7 @@ def clear(target):
         return
     if os.path.islink(target) or not os.path.isdir(target) or set(os.listdir(target)) - set(FILES):
         refuse(f"{target} exists and holds something other than a handoff; move it away first")
-    shutil.rmtree(target)
+    loop_paths.rmtree(target)
 
 
 def write(spec_dir, diff, copied):
@@ -129,7 +128,7 @@ def write(spec_dir, diff, copied):
                 out.write(data)
         os.replace(staging, target)
     except OSError:
-        shutil.rmtree(staging, True)
+        loop_paths.rmtree(staging, True)
         refuse("the handoff folder cannot be written; nothing was kept")
     return target
 
