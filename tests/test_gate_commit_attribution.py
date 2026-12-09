@@ -79,14 +79,28 @@ class CommitAttribution(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertNotIn("Traceback", done.stderr)
 
-    def test_a_message_that_is_not_utf8_is_still_checked_and_does_not_crash(self):
+    def could_not_check(self, done, name):
+        """Assert exit 2 with one error line and no traceback."""
+        self.assertEqual(done.returncode, 2, f"{name}: {done.stdout}{done.stderr}")
+        self.assertEqual(len(done.stderr.strip().splitlines()), 1, f"{name}: {done.stderr!r}")
+        self.assertTrue(done.stderr.startswith("error:"), done.stderr)
+
+    def test_a_message_that_is_not_utf8_is_could_not_check_never_a_pass(self):
         bad = b"Fix \xff\xfe the parser\n\n"
-        done = self.check(bad + HUMAN.encode() + b"\n")
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        done = self.check(bad + model_trailer().encode() + b"\n", "bad2.txt")
+        self.could_not_check(self.check(bad + HUMAN.encode() + b"\n"), "invalid bytes")
+        self.could_not_check(self.check(bad + model_trailer().encode() + b"\n", "bad2.txt"), "invalid bytes, trailer")
+
+    def test_a_utf16_message_is_could_not_check_never_a_pass(self):
+        text = f"Fix the parser\n\n{model_trailer()}\n"
+        self.could_not_check(self.check(text.encode("utf-16"), "u16.txt"), "utf-16 with BOM")
+
+    def test_a_bom_before_a_model_trailer_is_still_refused_and_before_a_human_one_passes(self):
+        bom = b"\xef\xbb\xbf"
+        done = self.check(bom + f"{model_trailer()}\n".encode(), "bom1.txt")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertIn(f"commit message line 3: {ATTRIBUTION}", done.stdout)
-        self.assertNotIn("Traceback", done.stderr)
+        self.assertIn(f"commit message line 1: {ATTRIBUTION}", done.stdout)
+        done = self.check(bom + f"{HUMAN}\n".encode(), "bom2.txt")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_a_directory_as_the_message_file_does_not_crash(self):
         done = gate(self.repo, "commit", "--message-file", self.root)

@@ -24,9 +24,12 @@ TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 
 
 def commit_message(path):
-    """Return the text of a commit-message file, or None when it cannot be opened; non-UTF-8 bytes are replaced."""
+    """Return the text of a commit-message file (a BOM is dropped), or None when it cannot be opened.
+
+    Bytes that are not UTF-8 raise UnicodeDecodeError, so the gate says "could not check" (exit 2), as it always has.
+    """
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        with open(path, encoding="utf-8-sig") as handle:
             return handle.read()
     except OSError:
         return None
