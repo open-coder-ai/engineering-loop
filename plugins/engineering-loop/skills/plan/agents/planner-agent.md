@@ -55,6 +55,8 @@ No line yet: none has a recorded source.
 6. Mark each task's risk: **high** when it touches sign-in or permissions, secrets, money, stored data or a
    migration, a public interface, CI or deployment; otherwise **normal**. A high-risk task is never "small". Write the
    path (`→ small` or `→ full`, by the rules' Sizing) and the Checks line: build derives neither.
+   Give each task a `Type:` line, one of the commit types the rules skill lists under "Commit subjects" (`feat` for new
+   behaviour, `fix` for a fix, and so on); the build stage writes it into the task's commit subject.
    A task whose sizing says data or migration yes also gets a `Rollback:` line: how it is undone, or `none: [why
    nothing needs undoing]`. Leave the line out of every other task.
    When a verify failure needs a fix, add one fix task per failed requirement with its sizing block, risk, packs and

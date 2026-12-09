@@ -38,7 +38,7 @@ have confirmed it happened.
    --json number,state,isCrossRepository,headRepositoryOwner,headRepository` for a layout-1 run, until P8 migrates it;
    the same with `loop/[feature]` in layout 2) and reuse one whose head repository is
    the origin repo (`isCrossRepository` false); never adopt a fork's pull request that only shares the branch name.
-   Only when there is none, open one with `gh pr create`: title "[feature] [title]"; body: goal,
+   Only when there is none, open one with `gh pr create`: title "[type]: [nnn] [title]"; body: goal,
    requirements with their results, decisions made (low-confidence ones first), assumed items, "Not proven by the
    loop", tests run with counts, the commit that was verified, and a link to the spec folder in the specs repo
    (its URL when the specs repo has a remote, otherwise its path). Link the issue with "Closes #n" when the work
