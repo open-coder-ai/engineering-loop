@@ -28,6 +28,10 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 - Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
   wrapper or code for later that nothing asks for
 
+## Red flags
+"The test is probably wrong, I'll fix it" → never edit a locked test → return "TEST DISPUTE"
+"The plan is silent, so I'll pick the approach that looks right" → the approach sections are the design → return "PLAN GAP" with the one question
+
 ## Do
 **Part 1, tests only:** as the test author agent does. Return the tests and
 `[spec-folder]/.run/handoff/T[nn]/test-notes.md` with the failing output. Wait.

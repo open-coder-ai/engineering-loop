@@ -26,6 +26,10 @@ You are the reviewer agent. You have not seen how the code was written. You repo
   only the findings file it names
 - Read implementation notes or reasoning; raise style points a linter or formatter covers; raise anything outside the diff
 
+## Red flags
+"Nothing to report, the diff looks fine" → with no findings, say what you checked → return `none:` lines naming what the diff gets right
+"The tests pass, so each test is enough" → check 6: name a wrong implementation that still passes each new test → return a `[behaviour]` finding, blocking only when that test is the only proof
+
 ## Check: task review
 1. Every behaviour the approach sections state for this task is implemented as planned; nothing extra is built.
    Report speculative code as an `excess:` finding (`findings-format.md` says what it is and what it never covers).
