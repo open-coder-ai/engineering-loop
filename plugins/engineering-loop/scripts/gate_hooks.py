@@ -27,8 +27,9 @@ def mark_hook_seen(repo, session=None):
     hook_event_judged calls it once for every tool call the hook matcher sends whose input it can read, before the
     call is judged. Each count is read and rewritten under hook-seen.json.lock, so calls made at the same time each
     count once. A call waits while the lock changes hands, however long the queue of calls before it: a queue is not a
-    stuck lock. A lock older than 30 seconds is taken over; a call is not counted, and says so on stderr, when one
-    holder keeps the lock 10 seconds, or once it has used a quarter of the hook's time (10 of 40 seconds), which is
+    stuck lock. A lock older than 30 seconds is taken over (break_stale_lock); a call is not counted, and says so
+    on stderr, when one holder keeps the lock 10 seconds (a lock not yet written or just gone is no holder), or once
+    it has used a quarter of the hook's time (10 of 40 seconds), which is
     kept to judge the call. The same counts are kept for the hook input's session_id (gate_seen), beside the totals.
     """
     try:
@@ -49,18 +50,14 @@ def mark_hook_seen(repo, session=None):
                     return
             holder = lock_holder(lock)
             now = time.monotonic()
-            if holder != last_holder:
+            if holder != last_holder or not holder:
                 last_holder, changed = holder, now
             if now - changed > 10 or now > (CLOCK["deadline"] or float("inf")) - HOOK_BUDGET * 3 / 4:
                 print("engineering loop: hook call not counted in hook-seen.json: "
                       + ("the hook's time is needed to judge the call" if now - changed <= 10 else
                          "one holder has kept its lock 10 seconds"), file=sys.stderr)
                 return
-            try:
-                if time.time() - os.path.getmtime(lock) > 30:
-                    os.remove(lock)
-            except OSError:
-                pass
+            break_stale_lock(lock)
             time.sleep(0.02)
         try:
             os.write(handle, owner.encode("ascii"))
@@ -100,6 +97,25 @@ def mark_hook_seen(repo, session=None):
                 pass
     except OSError:
         return
+
+
+def break_stale_lock(lock):
+    """Take a lock older than 30 seconds out of the way; a lock that is not that old is never removed.
+
+    The lock is renamed first, so one waiter wins, and its age is judged on the file it has: a lock taken since the
+    waiter looked is put back, never deleted."""
+    try:
+        if time.time() - os.stat(lock).st_mtime <= 30:
+            return
+        taken = f"{lock}.{os.urandom(8).hex()}.stale"
+        os.rename(lock, taken)
+        try:
+            if time.time() - os.stat(taken).st_mtime <= 30:
+                os.link(taken, lock)
+        finally:
+            os.remove(taken)
+    except OSError:
+        pass
 
 
 def lock_holder(lock):
