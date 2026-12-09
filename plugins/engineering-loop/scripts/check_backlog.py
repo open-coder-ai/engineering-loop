@@ -242,7 +242,7 @@ def item_hours(value):
 
 def budget_count(value, unit):
     """Return the number before a unit in a budget line, None for 'none', 'absent' when there is no such number."""
-    found = re.search(rf"\[?\s*(\d+(?:\.\d+)?|none)\s*\]?\s*{unit}", value or "", re.IGNORECASE)
+    found = re.search(rf"\[?\s*(?<![\w.])(\d+(?:\.\d+)?|none)\s*\]?\s*{unit}", value or "", re.IGNORECASE)
     if not found:
         return "absent"
     return None if found.group(1).lower() == "none" else float(found.group(1))
@@ -250,8 +250,18 @@ def budget_count(value, unit):
 
 def budget_runs(budget):
     """Return the whole, positive number of agent runs per item a Budget line names, None when it names none."""
-    found = re.search(r"(?<![\d.\-])\[?\s*(\d+)\s*\]?\s*agent runs", budget, re.IGNORECASE)
-    return int(found.group(1)) if found and int(found.group(1)) > 0 else None
+    found = re.search(r"(?<![\w.\-])\[?\s*(\d+)\s*\]?\s*agent runs", budget, re.IGNORECASE)
+    try:
+        return int(found.group(1)) if found and int(found.group(1)) > 0 else None
+    except ValueError:
+        return None
+
+
+def budget_bad(number, whole=False):
+    """Return True when a budget_count result is not 'none' or a positive finite number (whole when asked)."""
+    if number is None:
+        return False
+    return number == "absent" or not math.isfinite(number) or number <= 0 or (whole and number != int(number))
 
 
 def prefix_problem(entry):
@@ -1026,26 +1036,21 @@ def budget_findings(text):
     if budget is not None:
         for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
             number = budget_count(budget, unit)
-            wrong = unit != "hours" and number not in (None, "absent") and number != int(number)
             minus = re.search(rf"-\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", budget, re.IGNORECASE)
-            if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0) \
-                    or wrong or minus:
+            if (number is None and not none_ok) or budget_bad(number, unit != "hours") or minus:
                 found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
         runs = budget_runs(budget)
         if runs is None:
             found.append("preflight.md: Budget has no positive whole number of agent runs per item")
     if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
         number = budget_count(budget, "usd")
-        if number == "absent" or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or (
-                number is not None and (not math.isfinite(number) or number <= 0)):
+        if budget_bad(number) or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE):
             found.append("preflight.md: Budget has a usd cap that is not a positive number or none")
     line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
     session = line.group(1).split("<!--")[0].strip() if line else None
     for unit in (("turns", "usd") if session is not None else ()):
         number = budget_count(session, unit)
-        bad = number == "absent" or (number is not None and (
-            not math.isfinite(number) or number <= 0 or (unit == "turns" and number != int(number))))
-        if re.search(r"-\s*\d", session) or bad:
+        if re.search(r"-\s*\d", session) or budget_bad(number, unit == "turns"):
             found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
                          f"{unit} or none")
     limit = preflight_field(text, "Time limit per item")

@@ -1,3 +1,4 @@
+test_git_routing
 test_headless_rules
 test_import_spec_publish
 test_import_spec_safety

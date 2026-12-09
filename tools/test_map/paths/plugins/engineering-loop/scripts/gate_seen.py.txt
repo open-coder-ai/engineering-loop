@@ -1,4 +1,5 @@
 test_figure
 test_gate_deny_count
+test_gate_seen_labels
 test_select_tests
 test_skill_commands

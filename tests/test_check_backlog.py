@@ -580,6 +580,47 @@ class Approval(Folder):
         code, out = self.approve(folder)
         self.assertEqual((code, "too broad" in out), (1, True), out)
 
+    def refuses_budget(self, preflight, phrase, label):
+        """Approve a preflight and assert it is refused with a finding that names phrase, never a traceback."""
+        folder = self.build(preflight_md=preflight)
+        code, out = self.approve(folder)
+        self.assertEqual((code, phrase in out, "Traceback" in out), (1, True, False), (label, out))
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), label)
+
+    def test_approve_refuses_a_budget_number_that_is_not_a_plain_finite_decimal(self):
+        googol = "9" * 400
+        units = (("project 400 sessions", "{} sessions", "project ", "Budget has no positive number of sessions"),
+                 ("none tokens", "{} tokens", "", "Budget has no positive number of tokens"),
+                 ("none hours", "{} hours", "", "Budget has no positive number of hours"))
+        for old, template, lead, phrase in units:
+            for value in ("1e300", "inf", "nan", "1e3", googol):
+                self.refuses_budget(edit(PREFLIGHT, old, lead + template.format(value)), phrase, (old, value[:8]))
+        for value in ("1e300", "inf", "nan", "1e3", googol):
+            if value != googol:  # a whole run count of any length is a plain finite number: bound is the owner's
+                self.refuses_budget(edit(PREFLIGHT, "80 agent runs", f"{value} agent runs"),
+                                    "positive whole number of agent runs", ("runs", value[:8]))
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {value} usd"),
+                                "Budget has a usd cap", ("usd", value[:8]))
+            self.refuses_budget(PREFLIGHT + f"- Per session: {value} turns \u00b7 none usd\n",
+                                "Per session has no positive whole number of turns", ("turns", value[:8]))
+            self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 {value} usd\n",
+                                "Per session has no positive number of usd", ("session usd", value[:8]))
+
+    def test_approve_refuses_a_run_count_too_long_to_read_as_a_number(self):
+        self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "9" * 5000 + " agent runs"),
+                            "positive whole number of agent runs", "5000 digits")
+
+    def test_approve_accepts_ordinary_budget_numbers(self):
+        for sessions, tokens, hours, usd in (("1", "none", "none", "none"), ("10.5", "200", "1", "none"),
+                                             ("200", "200", "none", "10.5"), ("400", "none", "none", "1")):
+            text = edit(PREFLIGHT, "project 400 sessions \u00b7 none tokens \u00b7 none hours",
+                        f"project {sessions} sessions \u00b7 {tokens} tokens \u00b7 {hours} hours \u00b7 {usd} usd")
+            if "." in sessions:
+                self.refuses_budget(text, "Budget has no positive number of sessions", sessions)
+                continue
+            code, out = self.approve(self.build(preflight_md=text + "- Per session: 20 turns \u00b7 1 usd\n"))
+            self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
+
     def test_approve_creates_the_settings_file_when_there_is_none(self):
         folder = self.build()
         self.assertEqual(self.approve(folder)[0], 0)
