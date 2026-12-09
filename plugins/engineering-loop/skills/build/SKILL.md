@@ -131,7 +131,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    "[feature] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
    (`record ... red`); only then does the implementer or builder agent fix. `record ... task` and `write` print each
    `[behaviour]` finding that has no red record after its return (`run-log.md`, Behaviour findings); read them. A security finding is routed exactly like the reviewer's; you never
-   waive one. Re-run the check that failed, then verify-lock (`check_task.py`, adding `--fix-base [commit before the round]` and `--findings [file the round answers]` or `--output [the failed check's output]`, each repeatable): a `fix round` line lists changed files no finding names and the plan does not declare; give it to the re-reviewer as an input, it refuses nothing; after any fix round that changed code, re-run step 5's
+   waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A re-review of a bypass finding runs variants of the original
    reproduction at the fix commit, not only the one, and gives "forms tried / forms held" or "unmeasured" in a `counted:` line (`findings-format.md`); it applies

@@ -724,8 +724,6 @@
   "test_check_fix_round.FixRoundFiles.test_a_finding_row_names_a_file_but_a_none_line_does_not": 0.151,
   "test_check_fix_round.FixRoundFiles.test_a_fix_inside_the_named_file_prints_nothing": 0.134,
   "test_check_fix_round.FixRoundFiles.test_a_hostile_file_name_prints_on_one_line_and_escaped": 0.139,
-  "test_check_fix_round.FixRoundFiles.test_a_note_after_a_semicolon_in_the_file_list_is_not_a_file_name": 0.1,
-  "test_check_fix_round.FixRoundFiles.test_a_path_word_with_a_note_does_not_stop_the_check": 0.105,
   "test_check_fix_round.FixRoundFiles.test_a_long_declared_list_costs_no_more_per_file_than_a_short_one": 0.111,
   "test_check_fix_round.FixRoundFiles.test_a_missing_findings_file_is_exit_2_not_a_clean_pass": 0.176,
   "test_check_fix_round.FixRoundFiles.test_a_new_untracked_file_is_listed": 0.111,

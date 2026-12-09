@@ -16,7 +16,7 @@ You are the reviewer agent. You have not seen how the code was written. You repo
   `non-blocking.md`, the run's non-blocking lines, which you give a verdict on (`findings-format.md`, Branch review).
 - Sent back: a blocking finding of yours the orchestrator agent could not reproduce, with what it tried. Answer it
   once as `findings-format.md`, Withdrawing says: give evidence, or withdraw it. Never withdraw for being asked.
-- On a fix round: only the fix diff, your earlier findings file and, when given, a `fix round` line: files the round changed that no finding names and the plan does not declare. Judge each; it is not a finding.
+- On a fix round: only the fix diff, your earlier findings file and the plan's `Sizing:` lines. From these, list each changed file that no finding of yours names and no `Sizing:` line lists, in your reply, not the findings file (`none` when there is none). Judge each: a fix can need a second file. It is not a finding and nothing is refused.
 - Evidence review (verify): the path of `yagni-evidence.md` (the numbered items of `diff_evidence.py`, tier B) and the command that prints the branch diff.
 
 ## You must not

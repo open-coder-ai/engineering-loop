@@ -7,7 +7,7 @@ import re
 import sys
 
 from check_dependencies import CannotCheck
-from check_sizing import sizing_line, task_id
+from check_sizing import parse_block, sizing_line, task_id
 from check_tool_configs import changes, declared_matcher, pair_moves
 from loop_md import console_replace, read_text, shown, stop
 
@@ -76,29 +76,15 @@ def unexplained(files, indexed, declares):
     return found
 
 
-def block_files(line):
-    """Return the files a sizing line lists, read leniently: the path word and notes after a ';' are ignored.
-
-    Real plans write `→ full (risk is high)` and `README.md; store.py unchanged`; neither says which file changed.
-    """
-    facts = re.sub(r"->", "→", line).partition("→")[0]
-    for part in facts.replace("[", "").replace("]", "").split("·"):
-        part = part.strip()
-        if part.lower().startswith("files"):
-            listed = re.sub(r"^\d+", "", part[5:].strip()).lstrip(": ")
-            return [name.split(";")[0].strip(" `") for name in listed.split(",") if name.split(";")[0].strip(" `")]
-    return []
-
-
 def declared_files(plan_text, task):
-    """Return the files every task's sizing block of the plan declares; the checked task must have a Sizing line."""
-    found = block_files(sizing_line(plan_text, task))
+    """Return the files every task's sizing block of the plan declares; the checked task's block must be usable."""
+    found = list(parse_block(sizing_line(plan_text, task))["files"])
     for line in plan_text.splitlines():
         other = task_id(line)
         if other and other != task.upper():
             try:
                 with contextlib.redirect_stderr(io.StringIO()):
-                    found += block_files(sizing_line(plan_text, other))
+                    found += parse_block(sizing_line(plan_text, other))["files"]
             except SystemExit:
                 pass  # another task's unusable block declares nothing; check_sizing reports it for that task
     return found
