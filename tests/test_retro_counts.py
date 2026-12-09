@@ -800,9 +800,12 @@ class RoundFour(RetroCase):
         real_try, calls = retro_counts.try_lock, []
 
         def try_then_replace(descriptor):
-            """Lock, then, once, let an earlier holder's cleanup put a new file at the lock's path."""
-            calls.append(1)
+            """Lock, then, once, let an earlier holder's cleanup put a new file at the lock's path. Only the ledger's
+            own lock is counted: the record of known ledgers has a lock of its own."""
             taken = real_try(descriptor)
+            if not os.path.realpath(f"/proc/self/fd/{descriptor}").endswith("retro-ledger.json.lock"):
+                return taken
+            calls.append(1)
             if len(calls) == 1:
                 os.remove(self.ledger + ".lock")
                 with open(self.ledger + ".lock", "w", encoding="utf-8"):

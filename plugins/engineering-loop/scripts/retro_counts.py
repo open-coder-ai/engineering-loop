@@ -27,6 +27,8 @@ from loop_md import MAX_BYTES, READ_SECONDS, console_replace, read_bounded, stop
 LOG_NAME = "run-log.jsonl"
 STATUSES = ("proposed", "applied", "rejected")
 SHOWN_UNREAD = 20  # unread lines printed per log; the rest of that log's unread lines are counted on one line
+LOCK_SECONDS = 30  # how long the record of known ledgers waits for another run
+TERMINAL = "CON" if os.name == "nt" else "/dev/tty"  # a person at a terminal answers accept-ledger
 KNOWN_NAME = "retro-ledger-seen.json"  # in the loop's home: each ledger's entry count and digest, last written
 TIME_FORMAT = "%Y-%m-%d %H:%M UTC"
 WRITE_TRIES = 3
@@ -299,22 +301,27 @@ def known_ledgers():
     return found if isinstance(found, dict) else stop(f"cannot check the ledger: {KNOWN_NAME} is not an object")
 
 
-def remember(path, entries):
-    """Record the ledger's entry count and digest, the state the next run checks against (written beside the
-    record, then put in its place)."""
-    held = known_ledgers()
-    held[os.path.realpath(path)] = {"entries": len(entries), "digest": entries_digest(entries)}
+def remember(path, entries, confirmed=False):
+    """Record the ledger's entry count and digest, the state the next run checks against. The whole read, change and
+    replace of the record is under one lock, so two ledgers cannot lose an entry. Unless a person confirmed it
+    (accept_ledger, at a terminal), the entries must be what the record already allows: a shorter or changed
+    ledger stops here. This is a guard against a slip, not a wall against code run in this process."""
     where = known_path()
     os.makedirs(os.path.dirname(where), exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(where), prefix=".write-", suffix=".tmp")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
-            json.dump(held, out, indent=1, sort_keys=True)
-        os.replace(temporary, where)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.remove(temporary)
-        raise
+    with ledger_lock(where, time.monotonic() + LOCK_SECONDS):
+        if not confirmed:
+            check_append_only(path, entries)
+        held = known_ledgers()
+        held[os.path.realpath(path)] = {"entries": len(entries), "digest": entries_digest(entries)}
+        handle, temporary = tempfile.mkstemp(dir=os.path.dirname(where), prefix=".write-", suffix=".tmp")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+                json.dump(held, out, indent=1, sort_keys=True)
+            os.replace(temporary, where)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(temporary)
+            raise
 
 
 def check_append_only(path, entries):
@@ -337,8 +344,34 @@ def check_append_only(path, entries):
              "retro_counts.py accept-ledger <ledger>")
 
 
+def at_terminal(prompt):
+    """Return what a person types at the controlling terminal after the prompt, or None when there is no terminal.
+    The answer is read from the terminal itself, never from stdin or an environment variable."""
+    try:
+        descriptor = os.open(TERMINAL, os.O_RDWR)
+    except OSError:
+        return None
+    try:
+        os.write(descriptor, prompt.encode("utf-8"))
+        typed = b""
+        while not typed.endswith(b"\n"):
+            more = os.read(descriptor, 256)
+            if not more or len(typed) > 4096:
+                break
+            typed += more
+        return typed.decode("utf-8", "replace").strip()
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+
+
 def accept_ledger(argv):
-    """A person's step: record the ledger as it is now, after their edit; return the exit code."""
+    """A person's step: record the ledger as it is now, after their edit; return the exit code.
+
+    It needs a person in the code itself: the ledger's entry count is typed at the terminal, and with no terminal or
+    another number it refuses (exit 2) and the record is left as it was. The gate's person-step prompt is a second
+    layer, not the only one."""
     import check_backlog
     if len(argv) != 2:
         print("usage: retro_counts.py accept-ledger LEDGER")
@@ -353,7 +386,17 @@ def accept_ledger(argv):
     data = ledger_bytes(argv[1])
     if data is None:
         stop(f"cannot check {clean(argv[1])}: there is no ledger to accept")
-    remember(argv[1], parse_ledger(argv[1], data)[1])
+    entries = parse_ledger(argv[1], data)[1]
+    answer = at_terminal(f"accept-ledger: {clean(argv[1])} holds {len(entries)} entries. A person accepts it by "
+                         f"typing that number: ")
+    if answer is None:
+        print("accept-ledger: REFUSED, nothing recorded: it needs a person at a terminal to type the entry count, "
+              "and this process has none")
+        return 2
+    if answer != str(len(entries)):
+        print("accept-ledger: REFUSED, nothing recorded: that is not the ledger's entry count")
+        return 2
+    remember(argv[1], entries, confirmed=True)
     print(f"accept-ledger: recorded {clean(argv[1])} as it is now")
     return 0
 
@@ -585,7 +628,10 @@ def main(argv=None):
     if not args.ledger:
         lines = [(f"- {key}: {len(runs)} runs: {', '.join(sorted(runs))}", True) for key, runs in rows]
     elif seen["failed"]:
-        lines, _ = decide(rows, parse_ledger(args.ledger, ledger_bytes(args.ledger))[1])
+        with ledger_lock(args.ledger, deadline):  # the ledger is checked wherever it is read
+            entries = parse_ledger(args.ledger, ledger_bytes(args.ledger))[1]
+            check_append_only(args.ledger, entries)
+        lines, _ = decide(rows, entries)
     else:
         lines, added, confirmed = write_ledger(args.ledger, rows, deadline)
     for line, show in lines:

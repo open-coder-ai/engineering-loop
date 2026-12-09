@@ -167,6 +167,25 @@ class Ledger(Round3):
         self.silent(f"cd {os.path.dirname(self.ledger)} && patch notes.md change.diff")
         self.silent(f"git -C {self.specs} status {rel}")
 
+    def test_a_revert_that_names_no_file_but_covers_the_ledger_is_refused(self):
+        folder = os.path.dirname(self.ledger)
+        os.makedirs(os.path.join(self.specs, "other"), exist_ok=True)
+        write(os.path.join(self.specs, "other"), "keep.md", "x\n")
+        write(self.specs, "empty.txt", "x\n")
+        base = f"git -C {self.specs} "
+        for form in ("checkout HEAD -- .", "checkout -f", "checkout --force", "restore .", f"restore {self.name}",
+                     f"restore {self.name}/", "restore --source=HEAD~1 -- .", "restore '*/retro-ledger.json'",
+                     f"restore {self.name}/retro-led*", "restore --pathspec-from-file=paths.txt",
+                     "checkout-index -a -f", f"checkout {self.name}"):
+            self.denied(base + form, "retro ledger")
+        self.denied(f"cd {folder} && git restore .", "retro ledger")
+        self.denied(f"cd {folder} && git checkout -- .", "retro ledger")
+        for form in ("restore other", "restore other/keep.md", "restore empty.txt", "checkout -- other", "status",
+                     "diff HEAD", "checkout -b side"):
+            self.silent(base + form)
+        self.silent("git restore notes.txt")  # elsewhere: the production repo
+        self.silent("git checkout -f", cwd=self.repo)
+
     def test_the_record_of_what_the_script_wrote_is_protected_in_the_loop_home(self):
         record = os.path.join(self.home, "retro-ledger-seen.json")
         write(self.home, "retro-ledger-seen.json", "{}\n")
