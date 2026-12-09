@@ -75,7 +75,8 @@ WRITERS = ("cp", "ln", "install", "tee", "truncate", "touch", "mkdir", "mkfifo",
 EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 
 
-READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", *WRITERS, *EDITORS)  # judged by their own words (hook_files)
+READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS,
+                 *EDITORS)  # judged by their own words (hook_files)
 
 
 STDIN_GIT_REFUSAL = ("git run by xargs with its subcommand taken from stdin or from a -I placeholder, or with none "
@@ -402,7 +403,7 @@ class JudgeCore:
                                                                   tokens[1:], folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
-        if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
+        if program in ("rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")

@@ -31,6 +31,7 @@ from gate_gitrepo import (
     alias_of, default_names, directory_sources, dry_run_sandbox, hooks_folders, inside, item_branch_known,
     judges_config, known, nearest_folder, operands, pushed_to, refusable, remote_names, sweep, written_paths,
 )
+from gate_gitrepo import MODE_WORD
 from gate_gitrefs import (
     bare_specs, commit_event, fetched_onto, foreign_tree, named_specs, push_operands, pushed_refs, reaches_default,
     reads_head, rewritten_ref,
@@ -38,6 +39,10 @@ from gate_gitrefs import (
 from gate_rules import check
 
 
+PERMISSION_PROGRAMS = ("chmod", "chattr", "chown", "chgrp", "setfacl")  # change who may read or write a file
+HOME_PERMISSION_REFUSAL = ("loop settings: {how} {word} changes who may read or write the loop's home or a file in "
+                           "it: its records, the baseline of protected git settings and the marker folder are not "
+                           "made unreadable or immutable by a session, as they are not removed or moved.")
 HOME_GIT_REFUSAL = ("loop settings: git {word} in the loop's home ({place}) is refused: the home holds the driver's "
                     "records and the person's links, it is not a repository, and a git command run in it or on a "
                     "path in it (init, clean, checkout, reset, stash) can remove them. A specs repo kept in the "
@@ -324,7 +329,38 @@ class JudgeGit:
                 found += [LINK_TO_REFUSAL.format(name=token, what=what)] if what else []
         return list(dict.fromkeys(found))
 
+    def home_permissions(self, program, args, folder):
+        """Return the refusal for a permission change (chmod, chattr, chown, chgrp, setfacl) on the loop's home or a
+        file in it: its records, the baseline and the marker folder are not made unreadable or immutable by a session,
+        as they are not removed or moved. With -R the folders above the home count too."""
+        home, found = os.path.realpath(loop_paths.home()), []
+        recursive = any(token in ("-R", "-r", "--recursive") or re.fullmatch(r"-[A-Za-z]*[Rr][A-Za-z]*", token)
+                        for token in args)
+        for token in args:
+            if token[:1] == "-" or program == "chmod" and MODE_WORD.fullmatch(token):
+                continue
+            for made in gate_folders.braces(os.path.expanduser(token)):
+                if "ENGINEERING_LOOP_HOME" in made:
+                    found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
+                    continue
+                if EXPANSION.search(made):
+                    continue
+                for match in dict.fromkeys([made, *gate_folders.named(made, folder)[1:]]):
+                    path = os.path.realpath(os.path.join(folder, match))
+                    inside_home = path == home or path.startswith(home + os.sep)
+                    if inside_home or recursive and home.startswith(path.rstrip(os.sep) + os.sep):
+                        found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
+        return list(dict.fromkeys(found))
+
     def hook_files(self, program, args, folder):
+        """Return the refusals for a command that writes, removes or changes a protected file: the permission programs
+        on the loop's home (home_permissions), and what hook_files_written finds for the others."""
+        own = self.home_permissions(program, args, folder) if program in PERMISSION_PROGRAMS else []
+        if program in PERMISSION_PROGRAMS and program != "chmod":
+            return own
+        return list(dict.fromkeys(own + self.hook_files_written(program, args, folder)))
+
+    def hook_files_written(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
         Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl

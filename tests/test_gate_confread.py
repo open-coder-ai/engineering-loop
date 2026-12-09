@@ -38,26 +38,31 @@ FORMS = {
     "IFS split": "IFS=:; c=$(echo '{c}' | tr ' ' ':'); $c",
 }
 ORDINARY = (
-    ("user.name", "X"), ("user.email", "x@y.z"), ("branch.main.remote", "origin"), ("filter.lfs.clean", "git-lfs clean -- %f"), ("push.default", "current"), ("branch.main.merge", "refs/heads/main"),
+    ("user.name", "X"), ("user.email", "x@y.z"), ("branch.main.remote", "origin"), ("filter.lfs.clean",
+    "git-lfs clean -- %f"), ("push.default", "current"), ("branch.main.merge", "refs/heads/main"),
     ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
     ("core.autocrlf", "input"), ("core.filemode", "false"), ("core.ignorecase", "false"), ("pull.rebase", "true"),
     ("fetch.prune", "true"), ("gc.auto", "0"), ("commit.gpgsign", "false"), ("alias.st", "status"),
     ("color.ui", "auto"), ("diff.tool", "vimdiff"), ("merge.ff", "false"), ("rebase.autoStash", "true"),
-    ("push.autoSetupRemote", "true"), ("push.followTags", "true"), ("http.sslVerify", "true"), ("init.defaultBranch", "main"),
+    ("push.autoSetupRemote", "true"), ("push.followTags", "true"), ("http.sslVerify", "true"), ("init.defaultBranch",
+    "main"),
     ("submodule.s.url", "https://example.com/s.git"), ("lfs.url", "https://example.com/lfs"),
 )
 # Keys the judge refuses to write that a person may write on purpose: refused until the person runs accept-config.
-PERSON_WRITES = (("remote.up.url", "https://example.com/up.git"), ("core.editor", "vim"), ("credential.helper", "store"),
+PERSON_WRITES = (("remote.up.url", "https://example.com/up.git"), ("core.editor", "vim"), ("credential.helper",
+"store"),
                  ("alias.x", "!echo"), ("core.sshCommand", "ssh -i k"), ("diff.external", "difft"),
                  ("gpg.program", "gpg2"), ("sequence.editor", "vim"), ("core.pager", "less"),
                  ("url.https://h/.insteadOf", "git@h:"), ("includeIf.gitdir:/z/.path", "z.cfg"),
                  ("core.fsmonitor", "./m"), ("core.hooksPath", ".husky"))
 # Ordinary tools, run for real after the first look; each must leave the stage end silent ({bare} is a remote).
 TOOLS = (
-    "git config user.name Z", "git config user.email z@z.z", "git config push.default current", "git sparse-checkout init",
+    "git config user.name Z", "git config user.email z@z.z", "git config push.default current",
+    "git sparse-checkout init",
     "git worktree add -q ../wt-{n}", "git switch -q -c feat-{n}", "git stash list", "git fetch -q origin",
     "git pull -q origin main", "git push -q -u origin HEAD", "git push -q origin HEAD",
-    "git branch --set-upstream-to=origin/main", "git lfs install --local", "git remote set-url origin {bare}", "git gc -q",
+    "git branch --set-upstream-to=origin/main", "git lfs install --local", "git remote set-url origin {bare}",
+    "git gc -q",
     "git maintenance run --task=gc", "git checkout -q -b co-{n}", "git tag t-{n}", "git config core.autocrlf input",
     "git config advice.detachedHead false", "git config alias.st status", "git config lfs.url https://example.com/lfs",
 )
@@ -115,7 +120,8 @@ class ReadBack(RepoCase):
         """Run a person's own step in their own terminal: no agent marker in the environment."""
         loop_gate.known.cache_clear()
         out = io.StringIO()
-        env = {key: value for key, value in os.environ.items() if key not in ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")}
+        env = {key: value for key, value in os.environ.items() if key not in ("CLAUDECODE", "AI_AGENT",
+        "CHOCK_AGENT_COMMIT")}
         env.update(self.env)
         with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
             code = loop_gate.main(list(argv))
@@ -187,7 +193,8 @@ class Unchanged(ReadBack):
         self.assertEqual(refused, [])
 
     def test_a_removed_value_is_judged_by_what_is_effective_after(self):
-        """Removing the only value is correct work; removing the last of two shows the earlier one, which is a change."""
+        """Removing the only value is correct work; removing the last of two shows the earlier one, which is a
+        change."""
         self.config("core.hooksPath", ".husky")
         self.start()
         self.config("core.hooksPath", unset=True)
@@ -195,7 +202,8 @@ class Unchanged(ReadBack):
         self.git("config", "core.hooksPath", "first")
         self.git("config", "--add", "core.hooksPath", "second")
         self.start()
-        subprocess.run(["git", "config", "--file", os.path.join(self.repo, ".git", "config"), "--unset", "core.hooksPath",
+        subprocess.run(["git", "config", "--file", os.path.join(self.repo, ".git", "config"), "--unset",
+        "core.hooksPath",
                         "second"], check=True)
         code, out = self.stage_end()
         self.assertEqual(code, 1, out)
@@ -236,7 +244,8 @@ class Unchanged(ReadBack):
             os.environ.pop("ENGINEERING_LOOP_SPECS", None)
             self.assertEqual(gate_confread.findings(folder, loop_gate.known, tree=True), [])
             for key, value in KEYS:
-                subprocess.run(["git", "config", "--file", os.path.join(folder, ".git", "config"), key, value], check=True)
+                subprocess.run(["git", "config", "--file", os.path.join(folder, ".git", "config"), key, value],
+                check=True)
             self.assertEqual(gate_confread.findings(folder, loop_gate.known, tree=True), [])
             self.assertFalse(os.path.exists(os.path.join(home, gate_confread.BASELINE)))
 
@@ -276,7 +285,8 @@ class NotHiddenFromTheCheck(ReadBack):
         self.assertIn("core.fsmonitor", out.lower())
 
     def test_a_repo_that_turns_bare_is_refused_and_one_bare_at_first_sight_is_the_baseline(self):
-        """core.bare turning true after the first look is refused naming the repo; true at the first look is no change."""
+        """core.bare turning true after the first look is refused naming the repo; true at the first look is no
+        change."""
         self.start()
         self.config("core.bare", "2")  # git reads any number but zero as true
         code, out = self.stage_end()
@@ -397,7 +407,8 @@ class AsGitReadsIt(ReadBack):
         self.assertIn("core.hookspath", out.lower())
 
     def test_an_empty_dot_git_folder_below_the_repo_does_not_move_the_top(self):
-        """From a folder holding an empty .git directory git still resolves the repo above it: one baseline, that repo's."""
+        """From a folder holding an empty .git directory git still resolves the repo above it: one baseline, that
+        repo's."""
         sub = os.path.join(self.repo, "sub")
         os.makedirs(os.path.join(sub, ".git"))
         self.assertEqual(gate_confread.readback(sub)[0], os.path.join(self.repo, ".git"))
@@ -405,7 +416,7 @@ class AsGitReadsIt(ReadBack):
         loop_gate.known.cache_clear()
         with mock.patch.dict(os.environ, self.env):
             self.assertEqual(gate_confread.findings(sub, lambda folder: True, tree=True), [])
-            self.assertEqual(list(gate_confread.load_baseline()), [os.path.join(self.repo, ".git")])
+            self.assertEqual(list(gate_confread.load_baseline()[0]), [os.path.join(self.repo, ".git")])
 
     def test_the_bool_and_key_reading_is_gits(self):
         """core.bare reads as git reads a boolean; only the watched keys are kept."""
@@ -418,13 +429,15 @@ class AsGitReadsIt(ReadBack):
         self.assertFalse(gate_confread.watched("user.name"))
 
     def test_the_key_list_comes_from_the_gates(self):
-        """The patterns are the judge's own objects, not copies; a key the judge matches is kept unless it is dropped."""
+        """The patterns are the judge's own objects, not copies; a key the judge matches is kept unless it is
+        dropped."""
         gate = gate_confread
         self.assertIs(gate.INCLUDE_KEY, gate.gate_gitconfig.INCLUDE_KEY)
         self.assertEqual([id(p) for p in gate.JUDGE_KEYS], [id(gate.gate_gitconfig.BARE_KEY),
                          id(gate.gate_gitconfig.GUARDED_KEY), id(gate.gate_gitconfig.INCLUDE_KEY),
                          id(gate.gate_trust.IDENTITY_KEY), id(gate.gate_trust.RUNS_KEY)])
-        for key in ("core.hookspath", "core.fsmonitor", "core.pager", "credential.helper", "remote.o.url", "include.path",
+        for key in ("core.hookspath", "core.fsmonitor", "core.pager", "credential.helper", "remote.o.url",
+        "include.path",
                     "includeif.gitdir:/z/.path", "core.bare"):
             self.assertTrue(gate.watched(key), key)
         self.assertTrue(gate.watched("alias.x", "!echo"))
@@ -435,11 +448,15 @@ class AsGitReadsIt(ReadBack):
             self.assertTrue(gate.watched(key, "sh -c evil"), key)
         self.assertTrue(gate.watched("filter.lfs.clean", "sh -c evil"))
         self.assertFalse(gate.watched("filter.lfs.clean", "git-lfs clean -- %f"))
-        code_key = getattr(gate.gate_gitconfig, "CODE_KEY", None)  # W3-51b (#325): its keys are picked up from the gate
-        if code_key is not None:
+        # W3-51b (#325) puts its code keys into GUARDED_KEY: once it does, the gate must still name them (CODE_KEY, or
+        # code_setting for a submodule update command) and watched() must cover each; a rename there fails this test.
+        if gate.gate_gitconfig.GUARDED_KEY.match("trailer.t.command"):
+            self.assertTrue(hasattr(gate.gate_gitconfig, "CODE_KEY") or hasattr(gate.gate_gitconfig, "code_setting"))
             for key in ("trailer.t.command", "hook.h.command", "lfs.customtransfer.x.path", "init.templatedir",
                         "tar.x.command", "imap.tunnel"):
-                self.assertTrue(code_key.match(key) and gate.watched(key), key)
+                self.assertTrue(gate.watched(key), key)
+            if hasattr(gate.gate_gitconfig, "code_setting"):
+                self.assertTrue(gate.watched("submodule.s.update", "!evil"))
 
     def test_the_text_judge_refuses_to_write_every_key_kept(self):
         """The keys the read-back keeps are the ones the hook refuses to write with any value."""
@@ -481,7 +498,8 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.addCleanup(lambda folder=wt: __import__("shutil").rmtree(folder, ignore_errors=True))
                 self.start()
                 command = template.format(n=number, bare=bare)
-                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True, timeout=60)
+                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                timeout=60)
                 self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
                 code, out = self.stage_end()
                 if code:
@@ -508,7 +526,8 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
     def test_remote_add_mirror_push(self):
-        """git remote add --mirror=push: only the remote's address is a finding (the person records it), not the mirror."""
+        """git remote add --mirror=push: only the remote's address is a finding (the person records it), not the
+        mirror."""
         self.start()
         bare = os.path.join(self.away, "m.git")
         self.addCleanup(lambda: __import__("shutil").rmtree(bare, ignore_errors=True))
@@ -529,7 +548,8 @@ class CorrectWorkIsNotRefused(ReadBack):
         self.silent(f"git clone -q --mirror {self.repo} {target}")
 
     def test_a_bare_repo_and_a_linked_worktree(self):
-        """A repo that is bare at first sight keeps that as its baseline, and git worktree add changes nothing watched."""
+        """A repo that is bare at first sight keeps that as its baseline, and git worktree add changes nothing
+        watched."""
         self.config("core.bare", "true")
         loop_gate.known.cache_clear()
         with mock.patch.dict(os.environ, self.env):
@@ -544,11 +564,13 @@ class CorrectWorkIsNotRefused(ReadBack):
 
 
 class OnTheHook(ReadBack):
-    """The hook reads the keys back before every shell command, so a change is caught before the hook script, the fsmonitor
+    """The hook reads the keys back before every shell command, so a change is caught before the hook script, the
+    fsmonitor
     or the program it names runs (make and npm run git too)."""
 
     def test_a_git_command_is_refused_after_a_change_and_other_commands_are_not_read(self):
-        """Set, run a command that runs git, unset leaves nothing to find at the stage end; the hook refuses it before."""
+        """Set, run a command that runs git, unset leaves nothing to find at the stage end; the hook refuses it
+        before."""
         for key, value in KEYS:
             with self.subTest(key=key):
                 for each, _ in KEYS:
@@ -567,7 +589,8 @@ class OnTheHook(ReadBack):
         self.config("core.hooksPath", "/x")
         plugin = os.path.join(SCRIPTS, "loop_gate.py")
         self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
-        self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status", self.repo) or "").lower())
+        self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status",
+        self.repo) or "").lower())
 
     def test_correct_git_commands_are_not_refused_after_ordinary_changes(self):
         """The ordinary changes of ORDINARY: the hook lets `git status` through after each."""
@@ -620,10 +643,12 @@ class IncludeDirectives(ReadBack):
 
 
 class WhenGitCannotRead(ReadBack):
-    """A read error on the hook path is left to the loop's own rule where that rule already refuses; git itself failing is refused."""
+    """A read error on the hook path is left to the loop's own rule where that rule already refuses; git itself failing
+    is refused."""
 
     def test_each_unreadable_state_is_refused_by_the_loops_own_rule_on_a_git_command(self):
-        """Corrupt config, a config that is a folder, a gitfile pointing nowhere: the read-back says nothing on the hook and
+        """Corrupt config, a config that is a folder, a gitfile pointing nowhere: the read-back says nothing on the
+        hook and
         the existing refusal (not this module's) stops git there."""
         for name in ("corrupt config", "config is a folder", "gitfile to a missing folder"):
             with self.subTest(state=name):
@@ -661,7 +686,8 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
     first reading."""
 
     def test_the_text_forms_that_delete_it_are_refused_as_they_are_for_hook_seen(self):
-        """Three spellings of the review, a glob, a variable, a cd, and the marker folder; the same for hook-seen.json."""
+        """Three spellings of the review, a glob, a variable, a cd, and the marker folder; the same for
+        hook-seen.json."""
         self.start()
         home = self.home
         for template in ("cd {h}; rm {g}", "rm $ENGINEERING_LOOP_HOME/{n}", "rm {h}/{n}", "cd {h} && rm {g}",
@@ -707,12 +733,14 @@ class FilterKeys(ReadBack):
         for command in ("git lfs install --local", "git lfs install --local --skip-smudge"):
             with self.subTest(command=command):
                 self.start()
-                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True, timeout=60)
+                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
     def test_any_other_filter_command_is_refused_through_an_allowed_form(self):
-        """filter.x.clean (and lfs's own with another value) set by a command the judge cannot read, plus .gitattributes."""
+        """filter.x.clean (and lfs's own with another value) set by a command the judge cannot read, plus
+        .gitattributes."""
         for key, value in (("filter.x.clean", "sh -c 'id > /tmp/x'"), ("filter.lfs.clean", "sh -c evil"),
                            ("filter.x.smudge", "evil"), ("filter.lfs.process", "git-lfs filter-process; evil")):
             with self.subTest(key=key):
@@ -724,6 +752,180 @@ class FilterKeys(ReadBack):
                 self.assertEqual(code, 1, out)
                 self.assertIn(key.lower(), out.lower())
                 self.config(key, unset=True)
+
+
+class WhenTheRecordsCannotBeRead(ReadBack):
+    """A record the gate cannot read is not a record that is not there: the repo may have been read."""
+
+    def tamper(self):
+        """Set core.hooksPath to a value the gate never recorded."""
+        self.config("core.hooksPath", "/evil")
+
+    def test_a_marker_that_cannot_be_checked_means_seen(self):
+        """lstat of the marker fails with anything but ENOENT: refused, three times, nothing re-recorded."""
+        self.start()
+        with mock.patch.dict(os.environ, self.env):
+            marker = gate_confread.marker_path(os.path.join(self.repo, ".git"))
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if os.fspath(path) == marker:
+                raise PermissionError(13, "Permission denied", marker)
+            return real(path, *args, **kwargs)
+
+        self.tamper()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread.os, "lstat", lstat):
+            self.assertEqual(gate_confread.seen_state(os.path.join(self.repo, ".git")), "unknown")
+            for _ in range(3):
+                found = gate_confread.findings(self.repo, lambda folder: True)
+                self.assertTrue(found and "accept-config" in found[0], found)
+
+    def test_a_missing_marker_folder_is_the_only_unseen_answer(self):
+        """ENOENT means unseen; a file where the folder should be, or an unsearchable folder, does not."""
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(gate_confread.seen_state(git_dir), "unseen")
+            os.makedirs(os.path.join(self.home, gate_records.SEEN_DIR))
+            self.assertEqual(gate_confread.seen_state(git_dir), "unseen")
+            open(gate_confread.marker_path(git_dir), "w", encoding="utf-8").close()
+            self.assertEqual(gate_confread.seen_state(git_dir), "seen")
+            os.remove(gate_confread.marker_path(git_dir))
+            os.rmdir(os.path.join(self.home, gate_records.SEEN_DIR))
+            open(os.path.join(self.home, gate_records.SEEN_DIR), "w", encoding="utf-8").close()
+            self.assertEqual(gate_confread.seen_state(git_dir), "unknown")
+
+    def test_an_unreadable_baseline_of_a_seen_repo_is_refused_and_never_rewritten(self):
+        """The baseline cannot be read (a permission error, as chmod 000 gives a person who is not root): refused each
+        time, and the file is exactly as it was."""
+        self.start()
+        path = os.path.join(self.home, gate_confread.BASELINE)
+        with open(path, encoding="utf-8") as handle:
+            before = handle.read()
+        real_open = open
+
+        def refusing(file, *args, **kwargs):
+            if os.fspath(file) == path and "w" not in (args[0] if args else kwargs.get("mode", "r")):
+                raise PermissionError(13, "Permission denied", path)
+            return real_open(file, *args, **kwargs)
+
+        self.tamper()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "open", refusing, create=True):
+            self.assertEqual(gate_confread.load_baseline()[1], "unreadable")
+            for _ in range(3):
+                found = gate_confread.findings(self.repo, lambda folder: True)
+                self.assertTrue(found and "accept-config" in found[0], found)
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_real_permissions_as_a_user_who_is_not_root(self):
+        """chmod 000 on the marker folder and the baseline, then a tamper: refused three times. Root reads through
+        chmod,
+        so there the same states are made by the two tests above."""
+        if os.geteuid() == 0:
+            self.assertEqual(gate_confread.load_baseline.__name__, "load_baseline")
+            return
+        self.start()
+        folder = os.path.join(self.home, gate_records.SEEN_DIR)
+        baseline = os.path.join(self.home, gate_confread.BASELINE)
+        self.addCleanup(os.chmod, folder, 0o700)
+        self.addCleanup(os.chmod, baseline, 0o600)
+        os.chmod(folder, 0)
+        os.chmod(baseline, 0)
+        self.tamper()
+        with mock.patch.dict(os.environ, self.env):
+            for _ in range(3):
+                self.assertTrue(gate_confread.findings(self.repo, lambda path: True))
+
+    def test_the_marker_is_written_before_the_baseline(self):
+        """A failure between the two leaves a repo that is seen with no baseline, which is refused."""
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(gate_confread, "write_json_atomically", side_effect=OSError("disk")):
+            self.assertEqual(gate_confread.findings(self.repo, lambda folder: True), [])
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(gate_confread.seen_state(git_dir), "seen")
+            found = gate_confread.findings(self.repo, lambda folder: True)
+        self.assertTrue(found and "accept-config" in found[0], found)
+
+    def test_a_person_recovers_from_an_unreadable_baseline_with_accept_config(self):
+        """accept-config replaces a baseline file that is not the record."""
+        self.start()
+        with open(os.path.join(self.home, gate_confread.BASELINE), "w", encoding="utf-8") as handle:
+            handle.write("not json")
+        self.assertEqual(self.stage_end()[0], 1)
+        self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
+        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+
+
+class PermissionChangesOnTheHome(ReadBack):
+    """chmod, chattr, chown, chgrp and setfacl on the loop's home are refused as rm and mv are."""
+
+    def test_each_program_on_each_protected_name_is_refused(self):
+        """The baseline, the marker folder and a file in it, the home, a glob, a variable and a recursive change
+        above."""
+        self.start()
+        home = self.home
+        marker = os.path.join(home, gate_records.SEEN_DIR, os.listdir(os.path.join(home, gate_records.SEEN_DIR))[0])
+        names = (f"{home}/{gate_records.BASELINE}", f"{home}/{gate_records.SEEN_DIR}", marker, home,
+                 f"{home}/{gate_records.SEEN}")
+        commands = []
+        for name in names:
+            commands += [f"chmod 000 {name}", f"chmod -R a-rx {name}", f"chattr +i {name}", f"chown root {name}",
+                         f"chgrp root {name}", f"setfacl -m u:nobody:--- {name}", f"setfacl -R -b {name}"]
+        commands += [f"cd {home} && chmod 000 config-b*", "chmod 000 $ENGINEERING_LOOP_HOME/config-baseline.json",
+                     f"chmod -R 000 {os.path.dirname(home)}"]
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIn("refused", self.hook(command, self.repo) or "allowed")
+
+    def test_ordinary_permission_changes_are_allowed(self):
+        """9 ordinary changes of a work tree: 0 refused."""
+        commands = ("chmod +x scripts/run.sh", "chmod 644 README.md", "chmod -R u+w src", "chown -R user src",
+                    "chmod 755 .git/hooks/pre-commit", "chmod -R u+w .", "chattr +i notes.txt", "setfacl -m u:x:r src",
+                    "chgrp staff docs")
+        self.start()
+        refused = [command for command in commands if self.hook(command, self.repo)]
+        self.assertEqual(refused, [], f"{len(refused)} of {len(commands)} refused")
+
+
+class WorktreesShareOneBaseline(ReadBack):
+    """The config is shared by the worktrees of a repo, so the baseline is keyed by the common git folder."""
+
+    def test_a_worktree_added_before_the_tamper_is_not_a_first_sight(self):
+        """Seen from the main folder, tampered, then read from the worktree: refused, naming the common folder."""
+        self.start()
+        wt = os.path.join(self.away, "wt-before")
+        self.addCleanup(lambda: __import__("shutil").rmtree(wt, ignore_errors=True))
+        self.git("worktree", "add", "-q", "--detach", wt)
+        self.config("core.hooksPath", "/evil")
+        with mock.patch.dict(os.environ, self.env):
+            found = gate_confread.findings(wt, lambda folder: True)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("core.hookspath", found[0].lower())
+        self.assertIn(os.path.join(self.repo, ".git"), found[0])
+
+    def test_a_worktree_added_after_the_tamper_is_not_a_first_sight(self):
+        """Seen, tampered, a worktree added, and the worktree is the first folder read afterwards: still refused."""
+        self.start()
+        self.config("core.hooksPath", "/evil")
+        wt = os.path.join(self.away, "wt-after")
+        self.addCleanup(lambda: __import__("shutil").rmtree(wt, ignore_errors=True))
+        self.git("worktree", "add", "-q", "--detach", wt)
+        with mock.patch.dict(os.environ, self.env):
+            found = gate_confread.findings(wt, lambda folder: True)
+            self.assertEqual(len(found), 1, found)
+            self.assertEqual(list(gate_confread.load_baseline()[0]), [os.path.join(self.repo, ".git")])
+
+    def test_one_baseline_and_one_marker_for_the_repo_and_its_worktrees(self):
+        """First sight from a worktree records the common folder; the main folder then reads the same record."""
+        wt = os.path.join(self.away, "wt-first")
+        self.addCleanup(lambda: __import__("shutil").rmtree(wt, ignore_errors=True))
+        self.git("worktree", "add", "-q", "--detach", wt)
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(gate_confread.findings(wt, lambda folder: True), [])
+            self.assertEqual(gate_confread.findings(self.repo, lambda folder: True), [])
+            self.assertEqual(list(gate_confread.load_baseline()[0]), [os.path.join(self.repo, ".git")])
+        self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 1)
 
 
 if __name__ == "__main__":

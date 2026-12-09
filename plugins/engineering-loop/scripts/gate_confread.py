@@ -115,17 +115,17 @@ def ask(folder, *args):
 
 
 def readback(folder):
-    """Return (git folder, reading) for the repo git resolves from the folder, None when it is no repo.
+    """Return (common git folder, reading) for the repo git resolves from the folder, None when it is no repo.
 
     The reading is {"keys": {key: [values]}, "includes": [key=value], "bare": boolean}, from the local and worktree
     scopes. Raises Unreadable when git cannot answer for the repo (a config it cannot read, a folder it will not open).
     """
-    code, out, error = ask(folder, "rev-parse", "--absolute-git-dir")
+    code, out, error = ask(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if code != 0:
         if "not a git repository" in error:
             return None
         raise Unreadable((error.splitlines() or ["git failed"])[0])
-    git_dir = os.path.realpath(out.strip())
+    git_dir = os.path.realpath(out.strip())  # the folder the config is shared in, so every worktree of a repo is one
     code, out, error = ask(folder, "config", "-z", "--list", "--show-scope", "--includes")
     if code != 0:
         raise Unreadable((error.splitlines() or ["git config failed"])[0])
@@ -151,12 +151,16 @@ def baseline_path():
 
 
 def load_baseline():
-    """Return the stored readings by git folder, or {} when there are none or the file cannot be read."""
+    """Return (readings by git folder, state): "ok", "missing" (the file does not exist: a clean ENOENT) or
+    "unreadable" (any other error, or text that is not the record); the readings are {} unless ok."""
     try:
-        repos = json.loads(read(baseline_path()) or "{}")["repos"]
-        return repos if isinstance(repos, dict) else {}
-    except (ValueError, KeyError, TypeError):
-        return {}
+        with open(baseline_path(), encoding="utf-8") as handle:
+            repos = json.load(handle)["repos"]
+    except FileNotFoundError:
+        return {}, "missing"
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}, "unreadable"
+    return (repos, "ok") if isinstance(repos, dict) else ({}, "unreadable")
 
 
 def marker_path(git_dir):
@@ -166,20 +170,31 @@ def marker_path(git_dir):
     return os.path.join(loop_paths.home(), gate_records.SEEN_DIR, name)
 
 
-def seen_before(git_dir):
-    """Say whether the gate has read this repo's settings before (its marker is there)."""
-    return os.path.exists(marker_path(git_dir))
+def seen_state(git_dir):
+    """Return "unseen" only when the marker is clean absent (ENOENT); "seen" when it is there; "unknown" for any other
+    answer (a folder that cannot be searched, a file where a folder should be): the repo may have been read."""
+    try:
+        os.lstat(marker_path(git_dir))
+    except FileNotFoundError:
+        return "unseen"
+    except OSError:
+        return "unknown"
+    return "seen"
 
 
-def store(git_dir, reading):
-    """Keep a reading as the repo's baseline and mark the repo as seen; an unwritable store records nothing (None)."""
-    repos = load_baseline()
+def store(git_dir, reading, replace=False):
+    """Mark the repo as seen, then keep its reading as the baseline; an unwritable store records nothing (None). The
+    marker goes first: a failure after it leaves a repo that is seen with no baseline, which is refused, never one
+    that is unseen with a baseline. An unreadable baseline file is replaced only by a person's accept-config (replace)."""
+    repos, state = load_baseline()
+    if state == "unreadable" and not replace:
+        return None
     repos[git_dir] = reading
     try:
-        write_json_atomically(baseline_path(), {"repos": repos})
         os.makedirs(os.path.dirname(marker_path(git_dir)), exist_ok=True)
         with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
             handle.write(git_dir + "\n")
+        write_json_atomically(baseline_path(), {"repos": repos})
     except OSError:
         return None
     return True
@@ -226,14 +241,17 @@ def findings(folder, known, tree=False):
     if not found:
         return [unreadable_finding(folder, "git finds no repo there")] if tree else []
     git_dir, now = found
-    old = load_baseline().get(git_dir)
-    if not isinstance(old, dict) or set(old) != set(now):
-        if seen_before(git_dir):  # the baseline is gone or unreadable for a repo already read: never re-record silently
-            return [f"{git_dir}: the gate has read this repo's protected settings before, but its baseline is missing "
-                    f"or unreadable; a person who has checked them runs `python loop_gate.py accept-config --repo "
-                    f"{folder}`"]
-        store(git_dir, now)
-        return []
+    repos, state = load_baseline()
+    old = repos.get(git_dir)
+    if state == "unreadable" or not isinstance(old, dict) or set(old) != set(now):
+        # Only a clean "never read" (no marker, and no unreadable record) is a first sight. A baseline that is gone or
+        # unreadable, or a marker that cannot be checked, is a repo that may have been read: refused, never re-recorded.
+        if state != "unreadable" and seen_state(git_dir) == "unseen":
+            store(git_dir, now)
+            return []
+        return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, and its baseline "
+                f"is missing or unreadable; a person who has checked them runs `python loop_gate.py accept-config "
+                f"--repo {folder}`"]
     out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
            f"runs `python loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
     if tree and not now["bare"]:
@@ -263,7 +281,7 @@ def accept(repo, argv, known):
     if not found:
         print(f"error: {repo} is in no git repo; nothing recorded")
         return 2
-    if not store(*found):
+    if not store(*found, replace=True):
         print(f"error: the baseline could not be written in {loop_paths.home()}")
         return 2
     print(f"accept-config: recorded the protected git settings of {found[0]}")
