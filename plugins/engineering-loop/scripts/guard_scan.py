@@ -215,22 +215,8 @@ def print_sarif(results, errors, code, salt):
     return code
 
 
-def command_packs(args):
-    """Print the pack index: id, mode, title, purpose, checks and the words that propose it."""
-    index = load_index(args.index or INDEX)
-    if args.format == "json":
-        print(json.dumps(list(index.values()), indent=2))
-        return 0
-    for pack in index.values():
-        print(f"{pack['id']} [{pack['mode']}] {pack['title']}")
-        print(f"  purpose: {pack['purpose']}")
-        print(f"  checks: {', '.join(pack['checks'])}")
-        print(f"  propose when: {', '.join(pack['propose_when'])}")
-    return 0
-
-
 def build_parser():
-    """Return the argument parser: scan and packs."""
+    """Return the argument parser: scan."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     scanning = commands.add_parser("scan", help="scan base..head; exit 1: an enforce blocker, 2: not run")
@@ -242,10 +228,7 @@ def build_parser():
     scanning.add_argument("--format", choices=("findings", "json", "sarif"), default="findings")
     scanning.add_argument("--no-header", action="store_true",
                           help="leave out the index line: the output is then only findings rows")
-    listing = commands.add_parser("packs", help="list the pack index")
-    listing.add_argument("--format", choices=("text", "json"), default="text")
-    for each in (scanning, listing):
-        each.add_argument("--index", help="a pack index file (default: the plugin's own)")
+    scanning.add_argument("--index", help="a pack index file (default: the plugin's own)")
     scanning.add_argument("--expect-index-sha256", metavar="HEX", help="exit 2 unless the index has this sha256")
     return parser
 
@@ -268,7 +251,7 @@ def main(argv=None):
     fmt = next((name for name in ("json", "sarif") if "--format" in given and name in given), None)
     try:
         args = build_parser().parse_args(argv)
-        code = command_scan(args) if args.command == "scan" else command_packs(args)
+        code = command_scan(args)
     except SystemExit as stopped:
         if stopped.code in (0, None):
             raise

@@ -170,7 +170,6 @@ class Sarif(GitCase):
         self.assertEqual(json.loads(self.scan(base, head, "--format", "json")[1])["results"][0]["partialFingerprints"]
                          ["primaryLocationLineHash"].__len__(), 16)
         self.assertTrue(self.scan(base, head, "--no-header")[1].startswith("non-blocking: [secrets/credential-pattern]"))
-        self.assertEqual(guard_scan.build_parser().parse_args(["packs"]).format, "text")
 
     def ordinary_commits(self, count):
         """Make count ordinary commits with git fast-import (odd file names included) and return (parent, commit) pairs."""
