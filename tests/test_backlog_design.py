@@ -1,6 +1,5 @@
 """Tests for `check_backlog.py design`: what an item is handed from design.md, and how item mode says to use it."""
 import os
-import re
 import unittest
 
 from helpers import SCRIPTS, run_script, write

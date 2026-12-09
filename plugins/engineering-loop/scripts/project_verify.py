@@ -375,9 +375,8 @@ def line_problems(kept, order, repo, branch):
 
 def delivery_problems(status, repo, head=None):
     """Return what is wrong with the merged commits: on the branch (at head), one per item, in the line it pushed."""
-    import project_run
     found, tip_, kept = [], head or tip(repo, status["branch"]), {}
-    accept = project_run.accept_command({"production": repo})
+    accept = "project_run.py accept --repo PATH [--split SPLIT]"
     on_branch = branch_order(repo, tip_)
     for name, item in status["items"].items():
         commit = str(item.get("commit") or "")
