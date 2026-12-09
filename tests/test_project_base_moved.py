@@ -104,3 +104,44 @@ class BaseMoved(DeliverCase):
         self.git("merge", "-q", "--no-edit", earlier)
         self.verify_again()
         self.assertIsNone(self.deliver())
+
+    def push_foreign_only(self):
+        """Push a commit to the project branch that the item's commit does not hold."""
+        self.git("checkout", "-q", "--detach", f"origin/{BASE}")
+        write(self.repo, "foreign.md", "pushed by the item session, not delivered\n")
+        foreign = self.commit("foreign edits")
+        self.git("push", "-q", "origin", f"{foreign}:refs/heads/{BASE}")
+        self.git("checkout", "-q", f"loop/{self.number}-export")
+        return foreign
+
+    def test_a_rerun_after_the_branch_moved_park_does_not_launder_the_foreign_commit(self):
+        self.status["delivered_tip"] = self.project_tip
+        foreign = self.push_foreign_only()
+        self.assertEqual(self.deliver(), ("parked", "project branch moved"))  # the item lacks the commit
+        self.git("merge", "-q", "--no-edit", foreign)  # a catch-up merges it in
+        self.verify_again()
+        state, reason = self.deliver()
+        self.assertEqual(state, "parked")
+        self.assertIn(foreign, reason)
+        self.assertEqual(self.project_head(), foreign)
+
+    def test_a_tip_check_that_already_followed_the_branch_does_not_launder_it(self):
+        self.status["delivered_tip"] = self.project_tip
+        foreign = self.push_foreign_only()
+        project_run.note_tip(self.status, foreign)  # project_step's tip check ran first and followed the branch
+        self.git("merge", "-q", "--no-edit", foreign)
+        self.verify_again()
+        state, reason = self.deliver()
+        self.assertEqual(state, "parked")
+        self.assertIn(foreign, reason)
+
+    def test_after_a_person_removes_the_range_the_item_delivers(self):
+        self.status["delivered_tip"] = self.project_tip
+        foreign = self.push_foreign_only()
+        project_run.note_tip(self.status, foreign)
+        self.git("merge", "-q", "--no-edit", foreign)
+        self.verify_again()
+        self.assertEqual(self.deliver()[0], "parked")
+        self.status["outside"] = []  # a person read the range, removed it from status.json and accepted
+        self.assertIsNone(self.deliver())
+        self.assertEqual(self.project_head(), self.tip)

@@ -26,6 +26,7 @@ test_project_desktop_run
 test_project_driver_fixes
 test_project_driver_recover
 test_project_final
+test_project_foreign_range
 test_project_guard
 test_project_guard_deliver
 test_project_guard_followup

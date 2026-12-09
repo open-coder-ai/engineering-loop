@@ -50,6 +50,7 @@ test_loop_paths_folder
 test_loop_paths_init
 test_merge_policy
 test_no_git
+test_project_base_moved
 test_project_children
 test_project_deliver
 test_project_item
