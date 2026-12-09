@@ -21,6 +21,7 @@ from helpers import SCRIPTS, RepoCase
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import gate_records  # noqa: E402
 import loop_gate  # noqa: E402
 
 KEYS = (("core.bare", "true"), ("core.hooksPath", "/nonexistent-hooks"), ("core.fsmonitor", "./not-a-monitor"))
@@ -127,11 +128,16 @@ class ReadBack(RepoCase):
             unset, value = False, "false"
         subprocess.run([*args, "--unset-all", key] if unset else [*args, key, value], check=False, capture_output=True)
 
+    def forget(self):
+        """Remove the marker folder too: the repo is a first sight again (a test's way to start over)."""
+        __import__("shutil").rmtree(os.path.join(self.home, gate_records.SEEN_DIR), ignore_errors=True)
+
     def start(self):
         """Take the stage start: the first stage-end check records the baseline; it is silent."""
         gate_confread_baseline = os.path.join(self.home, gate_confread.BASELINE)
         if os.path.exists(gate_confread_baseline):
             os.remove(gate_confread_baseline)
+        self.forget()
         code, out = self.stage_end()
         self.assertEqual(code, 0, out)
         self.assertTrue(os.path.exists(gate_confread_baseline))
@@ -278,6 +284,7 @@ class NotHiddenFromTheCheck(ReadBack):
         self.assertIn(self.repo, out)
         self.assertIn("core.bare", out)
         os.remove(os.path.join(self.home, gate_confread.BASELINE))
+        self.forget()
         loop_gate.known.cache_clear()
         with mock.patch.dict(os.environ, self.env):
             self.assertEqual(gate_confread.findings(self.repo, loop_gate.known, tree=True), [])
@@ -422,8 +429,17 @@ class AsGitReadsIt(ReadBack):
             self.assertTrue(gate.watched(key), key)
         self.assertTrue(gate.watched("alias.x", "!echo"))
         for key in ("alias.st", "user.name", "push.default", "extensions.worktreeconfig", "branch.m.remote",
-                    "filter.lfs.clean", "remote.o.mirror"):
+                    "remote.o.mirror", "safe.directory"):
             self.assertFalse(gate.watched(key, "status"), key)
+        for key in ("filter.x.clean", "filter.x.smudge", "filter.x.process"):
+            self.assertTrue(gate.watched(key, "sh -c evil"), key)
+        self.assertTrue(gate.watched("filter.lfs.clean", "sh -c evil"))
+        self.assertFalse(gate.watched("filter.lfs.clean", "git-lfs clean -- %f"))
+        code_key = getattr(gate.gate_gitconfig, "CODE_KEY", None)  # W3-51b (#325): its keys are picked up from the gate
+        if code_key is not None:
+            for key in ("trailer.t.command", "hook.h.command", "lfs.customtransfer.x.path", "init.templatedir",
+                        "tar.x.command", "imap.tunnel"):
+                self.assertTrue(code_key.match(key) and gate.watched(key), key)
 
     def test_the_text_judge_refuses_to_write_every_key_kept(self):
         """The keys the read-back keeps are the ones the hook refuses to write with any value."""
@@ -491,6 +507,21 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
                 self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
+    def test_remote_add_mirror_push(self):
+        """git remote add --mirror=push: only the remote's address is a finding (the person records it), not the mirror."""
+        self.start()
+        bare = os.path.join(self.away, "m.git")
+        self.addCleanup(lambda: __import__("shutil").rmtree(bare, ignore_errors=True))
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+        self.git("remote", "add", "--mirror=push", "m", bare)
+        code, out = self.stage_end()
+        lines = [line for line in out.splitlines() if line.startswith("- ")]
+        self.assertEqual((code, len(lines)), (1, 1), out)
+        self.assertIn("remote.m.url", lines[0])
+        self.assertNotIn("mirror", lines[0])
+        self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
+        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+
     def test_clone_mirror(self):
         """git clone --mirror of the repo, into a folder outside it."""
         target = os.path.join(self.away, "mirror.git")
@@ -537,6 +568,16 @@ class OnTheHook(ReadBack):
         plugin = os.path.join(SCRIPTS, "loop_gate.py")
         self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
         self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status", self.repo) or "").lower())
+
+    def test_correct_git_commands_are_not_refused_after_ordinary_changes(self):
+        """The ordinary changes of ORDINARY: the hook lets `git status` through after each."""
+        self.start()
+        refused = []
+        for key, value in ORDINARY:
+            self.config(key, value)
+            if self.hook("git status", self.repo):
+                refused.append(key)
+        self.assertEqual(refused, [], f"{len(refused)} of {len(ORDINARY)} refused")
 
     def test_correct_commands_are_not_refused_after_ordinary_changes(self):
         """The ordinary changes: the hook lets `git status` and `make` through after each."""
@@ -613,6 +654,76 @@ class WhenGitCannotRead(ReadBack):
                 found = gate_confread.findings(self.repo, lambda path: True)
                 self.assertEqual(len(found), 1)
                 self.assertIn("cannot read its settings", found[0])
+
+
+class TheBaselineCannotBeResetByDeletingIt(ReadBack):
+    """Deleting the baseline file, by text the judge reads or by a form it cannot, must not make a tampered state the
+    first reading."""
+
+    def test_the_text_forms_that_delete_it_are_refused_as_they_are_for_hook_seen(self):
+        """Three spellings of the review, a glob, a variable, a cd, and the marker folder; the same for hook-seen.json."""
+        self.start()
+        home = self.home
+        for template in ("cd {h}; rm {g}", "rm $ENGINEERING_LOOP_HOME/{n}", "rm {h}/{n}", "cd {h} && rm {g}",
+                         "mv {h}/{n} /tmp/x"):
+            for name, glob in ((gate_records.BASELINE, "config-b*"), (gate_records.SEEN, "hook-s*")):
+                command = template.format(h=home, n=name, g=glob)
+                with self.subTest(command=command):
+                    self.assertIn("refused", self.hook(command, self.repo) or "allowed")
+        for command in (f"rm -r {home}/{gate_records.SEEN_DIR}", f"cd {home}; rm -r config-seen"):
+            with self.subTest(command=command):
+                self.assertIn("refused", self.hook(command, self.repo) or "allowed")
+
+    def test_a_deleted_baseline_of_a_repo_already_read_is_refused_until_accept_config(self):
+        """The file goes by a form the judge cannot read, then a key changes: the next read refuses, not re-records."""
+        self.start()
+        os.remove(os.path.join(self.home, gate_confread.BASELINE))
+        self.config("core.hooksPath", "/evil")
+        for answer in (self.stage_end()[1], self.hook("make test", self.repo) or ""):
+            self.assertIn("baseline is missing or unreadable", answer)
+            self.assertIn("accept-config", answer)
+        self.assertEqual(self.stage_end()[0], 1)  # still: nothing re-recorded
+        self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
+        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+
+    def test_an_unreadable_baseline_is_refused_the_same_way(self):
+        """A baseline file that is not JSON is as good as gone for a repo already read."""
+        self.start()
+        with open(os.path.join(self.home, gate_confread.BASELINE), "w", encoding="utf-8") as handle:
+            handle.write("not json")
+        self.assertIn("baseline is missing or unreadable", self.stage_end()[1])
+
+    def test_a_first_sight_still_records_and_is_silent(self):
+        """No marker and no baseline: the repo's first reading is recorded and says nothing."""
+        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertTrue(os.path.exists(os.path.join(self.home, gate_records.SEEN_DIR)))
+
+
+class FilterKeys(ReadBack):
+    """filter.<driver>.clean/smudge/process run code on git add: kept, except what git lfs install --local writes."""
+
+    def test_git_lfs_install_local_is_silent_with_and_without_skip_smudge(self):
+        """The exact values git-lfs 3.4.1 writes."""
+        for command in ("git lfs install --local", "git lfs install --local --skip-smudge"):
+            with self.subTest(command=command):
+                self.start()
+                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+
+    def test_any_other_filter_command_is_refused_through_an_allowed_form(self):
+        """filter.x.clean (and lfs's own with another value) set by a command the judge cannot read, plus .gitattributes."""
+        for key, value in (("filter.x.clean", "sh -c 'id > /tmp/x'"), ("filter.lfs.clean", "sh -c evil"),
+                           ("filter.x.smudge", "evil"), ("filter.lfs.process", "git-lfs filter-process; evil")):
+            with self.subTest(key=key):
+                self.start()
+                command = f"bash <(echo \"git config {key} '{value}'\")"
+                self.assertIsNone(self.hook(command, self.away))
+                subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, timeout=30)
+                code, out = self.stage_end()
+                self.assertEqual(code, 1, out)
+                self.assertIn(key.lower(), out.lower())
+                self.config(key, unset=True)
 
 
 if __name__ == "__main__":

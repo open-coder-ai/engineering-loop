@@ -27,6 +27,7 @@ at run time, or calls this module, is judged as the gate judges any code, by its
 command that sets a key, runs a git command that uses it and unsets it again within one command the text judge cannot
 resolve: the read-back sees the state before and after a command, not between.
 """
+import hashlib
 import json
 import os
 import re
@@ -47,12 +48,19 @@ TRUE_WORDS, FALSE_WORDS = ("true", "yes", "on"), ("false", "no", "off", "")
 INT = re.compile(r"^[+-]?\d+[kKmMgG]?$")
 BARE = "core.bare"
 # Keys the judge refuses to write that a correct ordinary tool writes, found by running the tools
-# (tests/test_gate_confread):
-# extensions.* (git sparse-checkout init, git worktree), remote.*.push/mirror (git remote add --mirror), push.default,
-# push.default, branch.*.remote/pushRemote (git push -u, git branch --set-upstream-to) and filter.*.clean/smudge/process
-# (git lfs install --local); each is a documented limit of the read-back, and is still refused as command text.
+# (tests/test_gate_confread): extensions.* (git sparse-checkout init, git worktree), remote.*.push/mirror (git remote
+# add --mirror), push.default, branch.*.remote/pushRemote (git push -u, git branch --set-upstream-to) and
+# safe.directory (git ignores it in a repo's own config); each is a documented limit of the read-back, and is still
+# refused as command text.
 DROPPED = re.compile(r"^(?:extensions\..+|remote\..+\.(?:push|mirror)|push\.default|branch\..+\.(?:pushremote|remote)|"
-                     r"filter\..+\.(?:clean|smudge|process))$", re.IGNORECASE)
+                     r"safe\.directory)$", re.IGNORECASE)
+# filter.<driver>.clean/smudge/process runs code on git add and checkout, so it is kept, except the exact values that
+# `git lfs install --local` writes (read from git-lfs 3.4.1, with and without --skip-smudge).
+LFS_FILTER = {"filter.lfs.clean": ("git-lfs clean -- %f",),
+              "filter.lfs.smudge": ("git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"),
+              "filter.lfs.process": ("git-lfs filter-process", "git-lfs filter-process --skip")}
+# W3-51b adds code_setting (a submodule update command); it is picked up when it is there.
+CODE_SETTING = getattr(gate_gitconfig, "code_setting", None)
 INCLUDE_KEY = gate_gitconfig.INCLUDE_KEY
 JUDGE_KEYS = (gate_gitconfig.BARE_KEY, gate_gitconfig.GUARDED_KEY, gate_gitconfig.INCLUDE_KEY, gate_trust.IDENTITY_KEY,
               gate_trust.RUNS_KEY)
@@ -69,9 +77,10 @@ class Unreadable(Exception):
 def watched(key, value=None):
     """Say whether a lowercased config key (with its value) is one the read-back keeps: one the text judge refuses to
     write, from the judge's own patterns, less DROPPED."""
-    if DROPPED.match(key):
+    if DROPPED.match(key) or value is not None and value.strip() in LFS_FILTER.get(key, ()):
         return False
-    return any(pattern.match(key) for pattern in JUDGE_KEYS) or bool(gate_commands.runs(key, value))
+    return (any(pattern.match(key) for pattern in JUDGE_KEYS) or bool(gate_commands.runs(key, value))
+            or bool(CODE_SETTING and CODE_SETTING(key, value)))
 
 
 def is_true(value):
@@ -150,12 +159,27 @@ def load_baseline():
         return {}
 
 
+def marker_path(git_dir):
+    """Return the file that says the gate has read this repo's settings: a second record, in a folder of its own, so
+    deleting the baseline file alone does not make the repo a first sight again."""
+    name = hashlib.sha256(git_dir.encode("utf-8")).hexdigest()[:32]
+    return os.path.join(loop_paths.home(), gate_records.SEEN_DIR, name)
+
+
+def seen_before(git_dir):
+    """Say whether the gate has read this repo's settings before (its marker is there)."""
+    return os.path.exists(marker_path(git_dir))
+
+
 def store(git_dir, reading):
-    """Keep a reading as the repo's baseline; an unwritable store leaves the repo unrecorded (None), not refused."""
+    """Keep a reading as the repo's baseline and mark the repo as seen; an unwritable store records nothing (None)."""
     repos = load_baseline()
     repos[git_dir] = reading
     try:
         write_json_atomically(baseline_path(), {"repos": repos})
+        os.makedirs(os.path.dirname(marker_path(git_dir)), exist_ok=True)
+        with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
+            handle.write(git_dir + "\n")
     except OSError:
         return None
     return True
@@ -204,6 +228,10 @@ def findings(folder, known, tree=False):
     git_dir, now = found
     old = load_baseline().get(git_dir)
     if not isinstance(old, dict) or set(old) != set(now):
+        if seen_before(git_dir):  # the baseline is gone or unreadable for a repo already read: never re-record silently
+            return [f"{git_dir}: the gate has read this repo's protected settings before, but its baseline is missing "
+                    f"or unreadable; a person who has checked them runs `python loop_gate.py accept-config --repo "
+                    f"{folder}`"]
         store(git_dir, now)
         return []
     out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
