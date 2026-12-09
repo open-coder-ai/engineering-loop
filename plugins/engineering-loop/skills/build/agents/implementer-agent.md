@@ -29,7 +29,8 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
 ## Do
 1. Read the tests first; they define done.
 2. Write the code in the repo's existing style, following each check pack's **Code** section as given. Use only
-   dependencies the task's approach names; any other is a PLAN GAP.
+   dependencies the task's approach names; any other is a PLAN GAP. Write the smallest change that passes the tests:
+   use what the task's `Reuse:` line found, and add no option, wrapper or code for later that nothing asks for.
 3. Run the task's tests, lint and type checks; fix your code until they pass. Never run the whole suite: the
    orchestrator agent does, once per task.
 4. If a document is made untrue by the change and the plan has no task for it, that is a PLAN GAP.

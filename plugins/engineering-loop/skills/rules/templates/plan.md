@@ -32,6 +32,8 @@
 ### T01: [title]
 - Requirements: R1, R2 · Approach sections: [2.1] · After: [none | T..]   <!-- every requirement in the coverage table is named by at least one task; tasks may share one -->
 - Do: [what to build]
+- Reuse: [the command run and what it found: a helper in the repo, the standard library or an installed dependency that covers it, or none found]
+- Smallest: [one line: why nothing smaller works]
 - Done when: [tests that must pass; command to run]
 - Test files: [paths, each added to by this task only] · Interfaces: [names and signatures other tasks or callers use, or none]
 - Sizing: files [n: list] · module [name] · public interface [yes/no] · data or migration [yes/no] · config or CI [yes/no] → [small | full]
