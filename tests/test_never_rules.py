@@ -165,6 +165,12 @@ class GateExamples(TrustBase):
             self.git("checkout", "-q", "-B", "loop/001-export")
             with self.subTest(rule=rule_id):
                 answer = self.ask(tool, value)
+                if not answer:
+                    import subprocess
+                    probe = {c: self.bash(c)[:80] for c in ("git config --system user.name x", "git config --global core.pager x",
+                             "git config --global user.name y", "git config --global --add user.name x")}
+                    ver = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
+                    self.fail(f"DIAG {ver} {os.environ.get('HOME')} {probe} {self.git('branch', '--show-current')}")
                 self.assertIn(COMPLAINT, answer)
                 self.assertIn(text, answer)
             with self.subTest(twin=rule_id):
