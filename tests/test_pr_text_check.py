@@ -77,16 +77,21 @@ CAUGHT = [
     TRAILER + ": " + "Anthro" + "pic Clau" + "de <x@example.org>",
     TRAILER + ": " + "anthro" + "pic-code-agent[bot]",
     TRAILER + ": " + "Gemi" + "ni Assistant",
+    "https://" + "claude" + ".ai/session_" + "01AbC",  # a short session id is still refused, as on base
+    "https://" + "claude" + ".ai/session/" + "01AbC",
 ]
 # A trailer folded over two lines: the value starts on an indented line after the trailer word.
 FOLDED_CAUGHT = [
     TRAILER + ":\n  " + "Clau" + "de Son" + "net 5 <noreply@" + "anthropic.com>",
     TRAILER + ": " + "Clau" + "de Son" + "net 5\n\t<noreply@" + "anthropic.com>",
     TRAILER + ":\n " + "Clau" + "de AI",
+    # refused on the trailer line alone; a continuation must never lift the refusal
+    TRAILER + ": <Clau" + "de Son" + "net 5> <noreply@" + "anthropic.com>\n  see below",
+    TRAILER + ": Clau" + "de Son" + "net 5 <noreply@" + "anthropic.com>\n  - a nested list line",
+    TRAILER + ": Clau" + "de Son" + "net 5 <noreply@" + "anthropic.com>\n    * another item",
 ]
 FOLDED_PASSING = [
     TRAILER + ":\n  Ada Lovelace <ada@example.org>",
-    TRAILER + ": " + "Clau" + "de\n  Monet",
     TRAILER + ": Ada Lovelace\n  <ada@example.org>",
     TRAILER + ":\n",  # nothing folded under it
     TRAILER + ":\nThe model of the order is a state machine.",  # next line is not indented: not a continuation
@@ -105,7 +110,6 @@ NOT_SESSIONS = [  # links to the product's chat page, not to a session
     "https://" + "claude" + ".ai/chat/",
     "https://" + "claude" + ".ai/share/new",
     "https://" + "claude" + ".ai/chat/recents",
-    "https://" + "claude" + ".ai/session_" + "short",
 ]
 HOSTILE = {  # name: line of 100 KB meant to make a pattern or the name parser slow
     "versions after a family word": TRAILER + ": Gemi" + "ni" + " 1.1.1." * 14300,

@@ -25,7 +25,8 @@ FOLD_LINES = 4  # a trailer's value may continue on at most this many indented l
 AGENT_HOST = r"(?<![\w.@-])(?:https?://)?(?:www\.)?"  # a link may lack its scheme or carry www; not a longer host
 SESSION_LINKS = (
     # a chat or share id is a UUID (36 characters); 16 or more keeps /chat/new and the like out
-    AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)[\w-]|(?:session|chat|share)[_/][\w-]{16})",
+    AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)|session[_/])[\w-]",
+    AGENT_HOST + r"claude\.(?:ai|com)/(?:chat|share)[_/][\w-]{16}",
     AGENT_HOST + r"claude\.(?:ai|com)/code/[\w-]{16,}",  # a session id without its prefix
     AGENT_HOST + r"(?:chatgpt\.com|chat\.openai\.com)/(?:share|c)/[\w-]",
 )
@@ -84,8 +85,10 @@ def attribution_hit(line):
     """
     line, _, rest = visible(line).partition("\n")
     trailer = re.match(CO_AUTHOR, line, re.IGNORECASE)
-    who = " ".join([trailer.group("who").strip()] + rest.split("\n")).strip() if trailer else ""
-    return bool(trailer and named_as_a_model(who)) \
+    alone = trailer.group("who").strip() if trailer else ""
+    joined = " ".join([alone] + rest.split("\n")).strip() if rest else alone
+    # the line alone is judged as before; the joined form only adds refusals
+    return bool(trailer and (named_as_a_model(alone) or named_as_a_model(joined))) \
         or any(re.search(pattern, line, re.IGNORECASE) for pattern in SESSION_LINKS)
 
 
