@@ -11,6 +11,7 @@ import time
 import unicodedata
 
 import check_sizing
+import loop_folder
 import loop_paths
 from loop_md import MAX_BYTES, console_replace, read, read_text, section, stdin_text, stop, table_rows, write_atomic
 
@@ -250,6 +251,8 @@ COMMIT_HASH = re.compile(r"[0-9a-fA-F]{4,64}\Z")
 
 def commit_line_counts(repo, commit):
     """Return code and test lines added and removed in one commit from git diff --numstat, or None."""
+    if loop_folder.mode(repo):
+        return folder_line_counts(repo, commit)
     if not COMMIT_HASH.fullmatch(commit or ""):
         return None
     code, out, _ = loop_paths.run_git(
@@ -264,6 +267,18 @@ def commit_line_counts(repo, commit):
         prefix = "test" if check_sizing.is_test(parts[2]) else "code"
         counts[prefix + "_added"] += int(parts[0])
         counts[prefix + "_removed"] += int(parts[1])
+    return counts
+
+
+def folder_line_counts(repo, number):
+    """Return a snapshot's code and test lines added and removed against the one before it, or None."""
+    if not (number or "").isdigit() or int(number) < 1:
+        return None
+    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+    for added, removed, path in loop_folder.numstat(repo, str(int(number) - 1), number):
+        prefix = "test" if check_sizing.is_test(path) else "code"
+        counts[prefix + "_added"] += added
+        counts[prefix + "_removed"] += removed
     return counts
 
 
@@ -1509,6 +1524,8 @@ def ruled_out_block(spec_dir, events, args):
 
 def live_facts(repo):
     """Return the production key, branch, short head commit and whether the head is pushed, as git says now."""
+    if loop_folder.mode(repo):
+        return loop_folder.facts(repo)
     root = loop_paths.production_root(repo)
     if root is None:
         stop(f"{os.path.abspath(repo)} is not inside a git repository")
