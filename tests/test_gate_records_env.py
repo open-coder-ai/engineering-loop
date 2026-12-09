@@ -205,7 +205,7 @@ class SeenBySession(StateGateBase):
         self.assertEqual(sessions["item-1"]["item_session"], {"yes": 2, "no": 0})
         self.assertEqual(sessions["item-2"]["item_session"], {"yes": 1, "no": 0})
         self.assertEqual(sessions["lead"]["item_session"], {"yes": 0, "no": 1})
-        self.assertEqual(set(sessions["lead"]), {"calls", "item_session", "specs"})
+        self.assertEqual(set(sessions["lead"]), {"calls", "item_session", "specs", "seen"})  # seen: when it last called
 
 
 if __name__ == "__main__":

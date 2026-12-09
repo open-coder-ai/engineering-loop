@@ -40,8 +40,10 @@ Observations, not proposals (report them from the table and the pull requests; t
 - Cost per run against fix rounds and CI failures.
 
 The ledger: the script only adds `proposed` entries. A person sets `applied` (with the commit) or `rejected` (with the
-reason) by editing the ledger; you never write either, and the script refuses to. A rejected row is printed again
-only when a run newer than the rejection repeats it; do not raise it again otherwise. List the entries still
+reason) by editing the ledger; you never write either, and the script refuses to. After an edit the person runs
+`retro_counts.py accept-ledger [ledger]` in their own terminal; the script refuses a ledger that is shorter than it
+was or has an earlier entry changed. A rejected row is printed again only when a run newer than the rejection
+repeats it; do not raise it again otherwise. List the entries still
 `proposed` from an earlier retro and ask the person to settle them.
 
 The bar for a new refusal: a proposal that adds a refusal (a gate rule, a blocking check) names the wrong action it
