@@ -56,44 +56,6 @@ class LineEndings(unittest.TestCase):
                          (None, "preflight.md has uncommitted changes"))
 
 
-class InlineEvents(unittest.TestCase):
-    """Finding 10: each event keeps its own filters, exclusions included; an unreadable shape is never a PASS."""
-
-    def check(self, events):
-        """Return check_ci's (status, message) for one workflow with these `on:` lines."""
-        with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, ".github", "workflows", "ci.yml")
-            os.makedirs(os.path.dirname(path))
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("name: ci\n" + events + JOB)
-            return preflight.check_ci({"root": root, "pre": "- Default branch: main\n- CI: ci"})
-
-    def test_an_inline_exclusion_of_the_default_branch_fails(self):
-        self.assertEqual(self.check("on: {pull_request: {branches-ignore: [main]}}")[0], "FAIL")
-        self.assertEqual(self.check("on:\n  pull_request: {branches-ignore: [main]}")[0], "FAIL")
-
-    def test_an_inline_map_under_a_block_on_that_includes_main_passes(self):
-        self.assertEqual(self.check("on:\n  pull_request: {branches: [main]}"),
-                         ("PASS", "ci.yml runs on pull requests into main"))
-
-    def test_each_inline_event_keeps_its_own_branches(self):
-        self.assertEqual(self.check("on: {push: {branches: [dev]}, pull_request: {branches: [main]}}")[0], "PASS")
-        self.assertEqual(self.check("on: {push: {branches: [main]}, pull_request: {branches: [dev]}}")[0], "FAIL")
-
-    def test_a_shape_the_reader_cannot_follow_is_indeterminate_not_a_pass(self):
-        for events in ("on: {pull_request: &x {branches: [main]}}", "on: {\n  pull_request: {}}",
-                       'on: {pull_request: {branches: ["ma\\\\in"]}}', "on: {pull_request: {branches: [main]}"):
-            status, message = self.check(events)
-            self.assertEqual(status, "FAIL", events)
-            self.assertIn("could not be established", message, events)
-
-    def test_the_common_shapes_still_pass(self):
-        for events in ("on: pull_request", "on: [push, pull_request]", "on:\n  push:\n  pull_request:\n",
-                       "on:\n  pull_request:\n    branches: [main]", "on: {pull_request: }",
-                       "on: {'pull_request': {branches: ['main', 'release/**']}}", "on:\n  pull_request: null"):
-            self.assertEqual(self.check(events)[0], "PASS", events)
-
-
 class ItemHours(unittest.TestCase):
     """Finding 12: one parser reads the whole 'Time limit per item' value for both the approval and the driver."""
 

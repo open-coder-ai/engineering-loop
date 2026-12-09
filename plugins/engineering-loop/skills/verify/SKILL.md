@@ -83,9 +83,14 @@ Verification is about one commit. It is run on the final candidate, and run agai
    its failing line in `baseline.md`; any other red test is a regression, and every red test is when `baseline.md` is
    absent. A red suite never passes: the requirement a red test proves is a "fail". Then
    `end` that return (`--wrong-report` as above).
-5a. **Diff evidence.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/diff_evidence.py" [where the branch left the
-   default branch] [commit] --repo [checkout folder] --out [spec-folder]/.run/handoff/branch/yagni-evidence.md`. With
-   `0 items listed` go on to step 6. Otherwise start `engineering-loop:reviewer-agent` (`begin` before and `end` after,
+5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (`begin` before and `end` after,
+   `--stage verify`, no findings file, `end --blocking 0 --non-blocking 0`; Run log, `run-log.md`) with the commit where the branch left the default branch,
+   the head commit and the checkout folder. Give its reply on stdin (a here-document with a quoted marker) to
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder]`, which renumbers and
+   escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
+   missing or unreadable is saved as an empty one (`0 items listed`) and noted in the run summary, and an item the
+   lister left out is not refused. With `0 items listed` go on to step 6. Otherwise start a
+   second `engineering-loop:reviewer-agent` (`begin` before and `end` after,
    `--stage verify`, `--findings-file .run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
    file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
    answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
@@ -103,9 +108,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
      loop never merges that pull request itself: a person decides.
 6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
-8. Record the findings and cycles for the run summary, run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage verify
-   --cycle [n] --verification current` with n the number of this cycle (1, then 2), and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
+8. Record the findings and cycles for the run summary, update
+   progress.md for stage verify (the rules' `.run/` entry) with cycle n, the number of this cycle (1, then 2), and
+   verification current, and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. After a failure, an
    interruption or a non-zero status, keep the checkout, record its path in progress.md and tell the person where it
    is: never remove evidence of a failure.

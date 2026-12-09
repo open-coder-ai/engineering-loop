@@ -87,9 +87,13 @@ progress.md that the baseline was red; verify still needs the suite green.
    prints one line each, the full text only for one that fails.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
-   - sizing: "EXCEEDED" is a PLAN GAP (below), and so is a public interface changed inside an ordinary source file,
-     which it cannot see. Where the line says more lines are held back, read
-     them with `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
+   - sizing: the line is a fact, not a verdict: the declared and the actual file count (a "note" line names changed
+     files the block does not list). Read it against the task's sizing block and `git diff --name-only [base]`: more
+     files than declared, a file outside the declared module, a public interface, data or migration, or config or CI
+     file the block says "no" to, a task declared small that changes a source file the block does not list, or one
+     declared small whose own facts make it full (more files than the small-task line, or a flag "yes") is a PLAN GAP
+     (below), and so is a public interface changed inside an ordinary source file. Where the line says more lines are
+     held back, read them with `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
    - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
 
    Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the
@@ -145,8 +149,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[type]: [nnn] T[nn] title" (`[type]` is the task's `Type:` line), record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
-   printed) beside the agents, findings, wrong reports caught and rounds already recorded, then run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage build`.
+   printed) beside the agents, findings, wrong reports caught and rounds already recorded, then update
+   progress.md for stage build (the rules' `.run/` entry).
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
@@ -163,7 +167,7 @@ Write the diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md` in the sh
 | Still failing | Mark failed; dependents are blocked; independent tasks carry on |
 
 ## A PLAN GAP
-An agent returns "PLAN GAP" or "TEST QUESTION", or your check finds EXCEEDED, UNDECLARED or an unlisted dependency: stop that task and
+An agent returns "PLAN GAP" or "TEST QUESTION", or your reading of the sizing line finds the task exceeded its block, or the check finds UNDECLARED or an unlisted dependency: stop that task and
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
 step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
 every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").

@@ -431,7 +431,7 @@ class RulesInASettingsFile(unittest.TestCase):
             # plain-path rules (dry run 8, strict); 44,497 before. A regression tripwire: the settings travel as a
             # file path, so no command-line limit applies. This does not measure Windows: the Windows rule form waits
             # for the owner's Windows dry run.
-            # 45,999 bytes measured after diff_evidence joined the headless list (SM6b); 45,085 before.
+            # 45,999 bytes measured after the evidence script joined the headless list (SM6b); 45,085 before.
             # 46,903 bytes measured after keep_run_log joined the headless list (W3-30); 45,999 before.
             self.assertLess(os.path.getsize(path), 47500, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)

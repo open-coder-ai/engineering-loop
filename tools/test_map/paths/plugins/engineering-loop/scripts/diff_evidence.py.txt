@@ -1,8 +1,0 @@
-test_diff_evidence
-test_evidence_answers
-test_figure
-test_git_routing
-test_headless_rules
-test_skill_commands
-test_windows_audit
-test_windows_portability

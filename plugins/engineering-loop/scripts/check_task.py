@@ -47,15 +47,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     repo, spec_dir = os.path.abspath(args.repo), os.path.abspath(args.spec_dir)
     plan = os.path.join(spec_dir, "plan.md")
-    extra = (["--head", args.head] if args.head else []) + (["--settings", args.settings] if args.settings else [])
+    head = ["--head", args.head] if args.head else []
+    extra = head + (["--settings", args.settings] if args.settings else [])
     checks = [
-        ("verify-lock", "check_tests_locked.py", ["verify-lock", spec_dir, "--repo", repo]
-         + (["--head", args.head] if args.head else [])),
-        ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo] + extra),
+        ("verify-lock", "check_tests_locked.py", ["verify-lock", spec_dir, "--repo", repo] + head),
+        ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo] + head),
         ("select_checks", "select_checks.py", ["diff", "--base", args.base, "--plan", plan, "--task", args.task,
                                                "--repo", repo] + extra),
-        ("tool-configs", "check_tool_configs.py", [plan, args.task, "--base", args.base, "--repo", repo]
-         + (["--head", args.head] if args.head else [])),
+        ("tool-configs", "check_tool_configs.py", [plan, args.task, "--base", args.base, "--repo", repo] + head),
     ]
     worst = 0
     for name, script, arguments in checks:

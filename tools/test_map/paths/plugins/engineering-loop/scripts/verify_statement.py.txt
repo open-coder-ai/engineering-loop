@@ -1,4 +1,0 @@
-test_figure
-test_git_routing
-test_skill_commands
-test_verify_statement

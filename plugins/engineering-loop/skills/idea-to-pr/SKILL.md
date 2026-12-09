@@ -73,8 +73,13 @@ and the challenger judge the finished folder.
    repository lines (production repo and default branch, install and test commands, CI) and run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [project]/[split]` from the production repo. It runs only
    preflight's repository checks (origin has the default branch, read from origin itself; the specs repo has a
-   remote; a CI workflow runs on pull requests; the test commands pass on origin's default branch) and needs no
-   approval. For a new repository, draft the bootstrap in the production repo: a CI workflow on pull requests into
+   remote; the test commands pass on origin's default branch; check 5 prints what GitHub says about required status
+   checks on the default branch, and that line is a fact, not a verdict) and needs no approval. Then read
+   `.github/workflows` yourself and tell the person which workflow runs on a new or updated pull request into the
+   default branch. One does not when its `on:` lacks `pull_request`, its `branches` or `branches-ignore` leave the
+   default branch out, or its `types` omit opened, synchronize and reopened; a `paths` filter may skip it; a shape
+   you cannot read is unknown, not a pass. If none runs, say so: the final pull request needs a CI run.
+   For a new repository, draft the bootstrap in the production repo: a CI workflow on pull requests into
    the default branch, the test folders and one passing test, named in `preflight.md`'s commands. The person commits
    and pushes it to the default branch (the gate refuses your push there) and gives the specs repo a remote; run
    `repo` again until every line passes, and report a FAIL that only the person can settle. Then split, size and

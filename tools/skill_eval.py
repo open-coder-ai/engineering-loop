@@ -537,11 +537,6 @@ def copy_state(template, state):
 
 # ---- the checks: each returns None when it holds, or what it found ------------------------------------------------
 
-def inside(path, root):
-    """Say whether a normalised path is the root or under it."""
-    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
-
-
 def ignored(path):
     """Say whether a path is a tool's cache (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`, a `.pyc` in
     `__pycache__`), which running the tests writes and no check reads."""

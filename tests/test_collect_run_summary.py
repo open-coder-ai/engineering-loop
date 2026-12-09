@@ -1159,6 +1159,13 @@ class BeginEndAndSaveFindings(unittest.TestCase):
         self.assertIn("1 blocking and 1 non-blocking", out)
 
 
+TABLE = """
+| Task | After | Path | State | Commit | Rounds | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| T01 | | small | done | a1b2c3d | 1 | |
+"""
+
+
 class Progress(RepoCase):
     """progress: .run/progress.md rendered from the run log and git."""
 
@@ -1185,59 +1192,92 @@ class Progress(RepoCase):
         """Record one event in the run log."""
         self.assertEqual(run_script("collect_run_summary.py", "record", self.spec_dir, kind, *args)[0], 0)
 
-    def row(self, task):
-        """Return the cells of a task's row."""
-        line = next(line for line in self.text().splitlines() if line.startswith(f"| {task} |"))
-        return [cell.strip() for cell in line.strip("|").split("|")]
-
-    def test_it_renders_the_template_from_git_and_the_plan_and_prints_one_line(self):
-        code, out = self.progress("--stage", "plan")
-        self.assertEqual(code, 0, out)
-        self.assertEqual(len(out.strip().splitlines()), 1)
-        self.assertIn("stage plan, 0 of 2 task(s) done", out)
-        text = self.text()
-        head = self.git("rev-parse", "--short=7", "HEAD")
-        self.assertIn("# Progress 007", text)
-        self.assertIn(f"· Branch: loop/007-export · Head commit: {head} · Pushed: no", text)
-        self.assertIn("- Stage: plan · State: running · Build↔verify cycle: 0 of 2", text)
-        self.assertIn("- Verification: none · Pull request: none · Merge policy: not decided", text)
-        self.assertIn("- In progress: nothing", text)
-        self.assertEqual(self.row("T01"), ["T01", "none", "small", "not-started", "", "", ""])
-        self.assertEqual(self.row("T02"), ["T02", "T01", "full", "not-started", "", "", ""])
-
-    def test_a_committed_task_in_the_run_log_is_done_with_its_commits_and_rounds(self):
-        self.record("fix-round", "--stage", "build", "--task", "T01")
-        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2", "--commit", "a1b2c3d")
-        self.progress("--stage", "build")
-        self.assertEqual(self.row("T01"), ["T01", "none", "small", "done", "a1b2c3d", "1", ""])
-        self.assertEqual(self.row("T02")[3], "not-started")
-
-    def test_what_a_call_does_not_name_is_kept_from_the_last_file(self):
-        self.progress("--stage", "build", "--pr", "12", "--merge-policy", "pr-only: no branch protection",
-                      "--in-progress", "pushing", "--task", "T02", "--state", "in-progress", "--note", "slow")
-        self.progress("--task", "T01", "--state", "failed")
-        text = self.text()
-        self.assertIn("Stage: build", text)
-        self.assertIn("Pull request: 12 · Merge policy: pr-only: no branch protection", text)
-        self.assertIn("- In progress: pushing", text)
-        self.assertEqual(self.row("T02")[3:], ["in-progress", "", "", "slow"])
-        self.assertEqual(self.row("T01")[3], "failed")
-        self.progress("--in-progress", "nothing", "--verification", "current")
-        self.assertIn("- In progress: nothing", self.text())
-        self.assertIn(f"Verification: current for commit {self.git('rev-parse', '--short=7', 'HEAD')}", self.text())
-
-    def test_stale_keeps_the_commit_that_was_verified(self):
-        self.progress("--stage", "verify", "--verification", "current")
-        verified = self.git("rev-parse", "--short=7", "HEAD")
-        write(self.repo, "a.txt", "x\n")
-        self.commit("more")
-        self.progress("--verification", "stale")
-        self.assertIn(f"Verification: stale for commit {verified}", self.text())
-
-    def test_the_first_call_needs_a_stage_and_a_state_needs_a_task(self):
-        self.assertEqual(self.progress()[0], 2)
+    def test_a_state_needs_a_task_and_a_state_outside_the_list_is_refused(self):
         self.assertEqual(self.progress("--stage", "plan", "--state", "done")[0], 2)
         self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--state", "finished")[0], 2)
+        self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--state", "done")[0], 0)
+
+    def test_lines_an_agent_dropped_from_the_block_come_back_and_compare_says_so(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
+        self.put(self.text().split("\nRuled out:\n")[0])
+        code, out = self.progress("--compare")
+        self.assertEqual(code, 1)
+        self.assertIn("block lost 1 line(s)", out)
+        self.assertEqual(self.progress("--stage", "build")[0], 0)
+        self.assertEqual(self.ruled_out(), ["- T01 | none | widen the lock"])
+        self.assertEqual(self.progress("--compare")[0], 0)
+
+    def test_the_block_ends_at_the_next_heading_row_or_field_and_what_follows_is_kept(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
+        self.put(self.text() + "- In progress: pushing\n| T01 | | small | done | a1b2c3d | 1 | |\n")
+        self.progress("--stage", "build")
+        text = self.text()
+        self.assertIn("- T01 | none | widen the lock\n\n- In progress: pushing\n| T01 | | small | done", text)
+        self.assertEqual(self.ruled_out()[:1], ["- T01 | none | widen the lock"])
+        self.assertEqual(len(text.split("Ruled out:")), 2)
+
+    def backup(self):
+        """Return the path of the copy of the Ruled out lines."""
+        return os.path.join(self.spec_dir, ".run", "ruled-out.txt")
+
+    def test_a_copy_that_is_no_regular_file_or_too_big_is_refused_in_one_line_and_the_lock_is_free(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
+        target = os.path.join(self.spec_dir, "elsewhere.txt")
+        write(self.spec_dir, "elsewhere.txt", "- T01 | none | other\n")
+        makers = {"directory": lambda path: os.mkdir(path), "symlink": lambda path: os.symlink(target, path),
+                  "oversize": lambda path: write(os.path.dirname(path), os.path.basename(path), "x" * 70000)}
+        if hasattr(os, "mkfifo"):
+            makers["fifo"] = os.mkfifo
+        for name, make in makers.items():
+            with self.subTest(name):
+                if os.path.isdir(self.backup()):
+                    os.rmdir(self.backup())
+                elif os.path.lexists(self.backup()):
+                    os.remove(self.backup())
+                make(self.backup())
+                for args in (("--stage", "build"), ("--compare",)):
+                    code, out = self.progress(*args)
+                    self.assertEqual((code, len(out.strip().splitlines())), (2, 1), out)
+                    self.assertNotIn("Traceback", out)
+                self.assertFalse(os.path.exists(os.path.join(self.spec_dir, ".run", "progress.lock")))
+        os.rmdir(self.backup()) if os.path.isdir(self.backup()) else os.remove(self.backup())
+        self.assertEqual(self.progress("--stage", "build")[0], 0)
+
+    def test_a_restored_line_is_cut_and_escaped_like_a_live_one(self):
+        self.progress("--stage", "build")
+        write(self.spec_dir, ".run/ruled-out.txt", "- T01 | none | " + "y" * 400 + "\x1b[31m\n")
+        self.put(self.text())
+        self.progress("--stage", "build")
+        line = self.ruled_out()[0]
+        self.assertEqual(len(line), 300)
+        write(self.spec_dir, ".run/ruled-out.txt", "- T01 | none | a\x1b[31m\u202eb\n")
+        os.remove(os.path.join(self.spec_dir, ".run", "progress.md"))
+        self.progress("--stage", "build")
+        self.assertEqual(self.ruled_out(), ["- T01 | none | a\\u001b[31m\\u202eb"])
+
+    def put(self, text):
+        """Write progress.md as the agent would."""
+        with open(os.path.join(self.spec_dir, ".run", "progress.md"), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_the_agent_s_lines_stay_and_the_facts_line_and_block_come_from_code(self):
+        self.progress("--stage", "plan")
+        text = self.text().replace("- Stage: plan", "- Stage: build · State: running\n- In progress: pushing")
+        text = text.replace("- Branch: loop/007-export", "- Branch: forged")
+        self.put(text.replace("\nRuled out:", TABLE + "\nRuled out:"))
+        self.assertEqual(self.progress("--stage", "verify")[0], 0)
+        kept = self.text()
+        self.assertIn("- Stage: build · State: running\n- In progress: pushing", kept)
+        self.assertIn("| T01 | | small | done | a1b2c3d | 1 | |", kept)
+        self.assertIn(f"Branch: loop/007-export · Head commit: {self.git('rev-parse', '--short=7', 'HEAD')}", kept)
+        self.assertEqual(self.ruled_out(), ["none"])
+
+    def test_compare_exits_1_on_a_task_state_outside_the_list(self):
+        self.progress("--stage", "build")
+        self.put(self.text().replace("\nRuled out:", TABLE.replace("| done |", "| finished\x1b |") + "\nRuled out:"))
+        code, out = self.progress("--compare")
+        self.assertEqual(code, 1)
+        self.assertIn("task T01: State is 'finished\\u001b', not one of not-started", out)
 
     def test_compare_says_what_differs_from_git_and_writes_nothing(self):
         self.assertEqual(self.progress("--compare")[0], 1)
@@ -1388,7 +1428,8 @@ class Progress(RepoCase):
         self.progress("--task", "T01", "--ruled-out", "x · Branch: loop/other · Head commit: 1234567 | T02 | done")
         code, out = self.progress("--compare")
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.row("T02")[3], "not-started")
+        self.assertEqual(self.ruled_out(), ["- T01 | none | x · Branch: loop/other · Head commit: 1234567 | T02 | done"])
+        self.assertIn("- T01 | none | x · Branch: loop/other · Head commit: 1234567 | T02 | done", out)
 
     def test_a_file_from_before_the_block_gets_one_on_the_next_rewrite(self):
         self.progress("--stage", "build")

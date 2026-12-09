@@ -81,6 +81,14 @@ Version 0.1.0.
   words. A settings line, `Commit subjects: own`, keeps a project's own rule. The gate reads the older tests-commit
   subjects too, so a run begun before the change still resolves. Nothing refuses a subject.
 
+### Removed
+- The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
+  `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused
+  anything.
+- Preflight check 5 no longer parses `.github/workflows`. It asks GitHub whether the default branch requires a
+  status check (`PASS`, else `SKIP` with the reason) and never fails; the `idea-to-pr` skill has the agent read the
+  workflow files and tell the person.
+
 ### Fixed
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer
   passes it; the findings count check reads a finding with U+2028 or U+2029 inside it as one row; the gate asks git

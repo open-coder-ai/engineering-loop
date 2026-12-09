@@ -141,7 +141,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
   GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
   report it to the planner as a PLAN GAP (the planner changes the path).
-- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; `check_coverage.py --stage plan` checks the plan's existing files (a
+- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; the plan reviewer agent checks the plan's existing files (a
   created file's line says "not yet"); you check every untrue document has a task.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
@@ -154,7 +154,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
   tool reports them, tokens. Before starting each agent, run
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:
-  REACHED") start no more agents and record no `start`: update progress.md, commit the specs repo, and report to the
+  REACHED") start no more agents and record no `start`: update progress.md (the progress sub-agent), commit the specs repo, and report to the
   user what was used and what is left to do. `begin` makes this check and, on exit 0, records the start in the same
   call; use it in place of the two, then start the agent. Agents started together are each checked and recorded in turn, so the
   count includes the ones still running. A run with a limit of N may start N agents. If you recorded a `start` and
@@ -163,8 +163,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   `cancelled` for that run first (`begin` refuses the file while that start is open, and prints the command). Never raise the limit yourself, and never stop recording agent runs to stay under it. Where the tool reports no token
   usage, the person sets tokens to `none`; the loop never raises or removes a limit itself.
 - **Handoff.** When the tool reports this session's own token count and it passes the handoff threshold (150,000
-  tokens, unless the user names another), start no agent: write `progress.md` with
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage [stage]`, commit the
+  tokens, unless the user names another), start no agent: write `progress.md` as the `.run/` rule says (stage [stage]), commit the
   specs repo, and report `handoff` to the user with what is done and what is left. A new session resumes it (Resume).
   Where the tool reports no token count, do not guess one: the run summary says "unmeasured".
 
@@ -288,10 +287,23 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Git-ignore it in the specs
     repo, stage only the files above and the kept log (`run-log.md`). It is deleted at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
-    supported: `.run/` exists only on the machine that ran it. `progress.md` is rendered, never written by hand:
-    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage [stage]` (add
-    `--in-progress [operation]` before anything you push or open, and `--in-progress nothing` once it is confirmed)
-    fills it from the run log, git and its last version, and prints one line. A path an agent file writes as `.run/…` is
+    supported: `.run/` exists only on the machine that ran it. `progress.md` is written by a progress sub-agent, never by you:
+    start one with nothing but `[spec-folder]/.run/progress.md` as it is (none the first time: it fills
+    `templates/progress.md`), the task headings of `[spec-folder]/plan.md`, the `task` and `fix-round` events of
+    `[spec-folder]/.run/run-log.jsonl`, and one line from you: the stage, State, cycle, verification (with the head's hash from `git rev-parse --short=7 HEAD`),
+    pull request, merge policy, the one operation in progress, and a task's State or note, whichever changed. It writes every line
+    above `Ruled out:`. The heading is `# Progress` and the feature name: the folder's name when a `split.md` is in
+    the folder above it, else the number its name starts with, else the word `[feature]`. Tasks are those of plan.md in its order, each with the `After`
+    task (`none` when it names none) and `small` or `full` path from its heading. A task with a `task` event in the log is `done`, with its
+    commits and the count of its `fix-round` events (Rounds and Commit stay empty for a task with neither); any other keeps its last State, or `not-started`. A State is one
+    of not-started · in-progress · done · failed · blocked, never another word. Keep what the line does not name from
+    the last file. Verification is `none` (alone), or `current` or `stale` followed by `for commit [hash]`: `current` takes the hash you give, `stale` keeps the
+    commit it was last verified at. Cycle is `n of 2`. Pull request is the number alone, or `none`. In progress is `nothing` once an operation is confirmed: put the operation in your line before anything
+    you push or open. It leaves the facts line and the `Ruled out:` block as they are. Then run
+    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage [stage]`: it sets
+    the facts line (branch, head, pushed) from git, keeps the block, and prints one line; and
+    `... progress [spec-folder] --compare`: exit 1 means progress.md is wrong (a git fact, or a State outside the
+    list), so have the sub-agent fix it. A path an agent file writes as `.run/…` is
     inside the spec folder: give each agent the full path, and the spec folder path for every agent that writes notes:
     nothing the loop writes goes into the production repo.
 - **Commit subjects.** The loop writes Conventional Commits 1.0.0 subjects, `type: description`, and keeps its ids in
@@ -304,8 +316,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   summary`, `settings`, `progress`, `approval`; use no other word. The older `[nnn] T[nn] tests: title` still counts as a
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
   setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
-  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject;
-  `commit_subjects.py` (run by a person, wired into nothing) lists the ones in a range that do not conform and exits 0.
+  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:
@@ -326,5 +337,5 @@ starting again. Before repeating anything, compare what it says with what is tru
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
 for the branch (`gh pr list --head loop/[nnn]-[slug] --state all --json number,state,isCrossRepository` in a layout-1
 run; the same with `loop/[feature]` in layout 2; ignore a pull request whose `isCrossRepository` is true: a
-fork's). Where they differ, the repo and GitHub are right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
-`progress`, then carry on from the first step that is not done. Never open a second pull request.
+fork's). Where they differ, the repo and GitHub are right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; have the progress sub-agent correct progress.md, run
+`progress` and `progress --compare` (the `.run/` rule), then carry on from the first step that is not done. Never open a second pull request.
