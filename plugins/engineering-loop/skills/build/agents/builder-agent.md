@@ -25,6 +25,8 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
   or change the approach: its sections are the design. If the work needs more, or the plan is silent, stop and return
   "PLAN GAP" with the one question; never choose
 - Report a result you did not see
+- Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
+  wrapper or code for later that nothing asks for
 
 ## Do
 **Part 1, tests only:** as the test author agent does. Return the tests and

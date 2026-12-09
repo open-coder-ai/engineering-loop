@@ -57,7 +57,7 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no
   `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split) and keep what
   it prints: the item's screens' sections, the Components rows they use,
-  the Visual language and the mock paths. The spec lists each screen under Constraints by its `S` ID and turns each
+  the Visual language and the mock paths, and, when `design.tokens.json` sits beside `design.md` (a split: `[split]/design.tokens.json`), its `## Tokens` block: the file's path and the tokens the Visual language names, handed on like the rest of the design text. The loop checks that file's shape only and cannot tell that a built screen uses a token. The spec lists each screen under Constraints by its `S` ID and turns each
   State and each Control into a requirement or cites it; give the planner and the challenger the printed text; a task
   that builds a screen cites its `S` ID and its mock path in its approach, so build reads them through the plan and
   decides nothing; the reviewer's `ui` Review and the verifier's `ui` Verify compare with the screen's section, and
