@@ -14,10 +14,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase
+from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
@@ -461,9 +464,13 @@ class AsGitReadsIt(ReadBack):
         # W3-51b (#325) is on base: its code keys come through GUARDED_KEY and code_setting, so the gate must name them
         # (CODE_KEY, code_setting) and watched() must cover each; a rename or a removal there fails this test.
         self.assertTrue(hasattr(gate.gate_gitconfig, "CODE_KEY") and hasattr(gate.gate_gitconfig, "code_setting"))
-        for key in ("trailer.t.command", "trailer.t.cmd", "hook.h.command", "lfs.customtransfer.x.path",
-                    "lfs.standalonetransferagent", "init.templatedir", "tar.x.command", "imap.tunnel"):
-            self.assertTrue(gate.gate_gitconfig.CODE_KEY.match(key) and gate.watched(key), key)
+        # every code key the write rules are tested with (the data of test_gate_config_write_rules), in every spelling
+        kept = [key for key in CODE_KEYS if not key.lower().startswith("safe.")]
+        self.assertGreaterEqual(len(kept), 20)
+        for key in kept:
+            self.assertTrue(gate.gate_gitconfig.CODE_KEY.match(key) and gate.watched(key.lower()), key)
+        for key in OTHER_KEYS:  # and none of the keys that only look like them
+            self.assertFalse(gate.watched(key.lower()), key)
         self.assertTrue(gate.watched("submodule.s.update", "!evil"))
         self.assertFalse(gate.watched("submodule.s.update", "rebase"))
         self.assertFalse(gate.watched("safe.directory", "/x"))  # in CODE_KEY, but git ignores it in a repo's own config
@@ -889,7 +896,7 @@ class TwoRepoFirstSightsAtOnce(ReadBack):
             repos, state = gate_confread.load_baseline()
         self.assertEqual((state, len(repos)), ("ok", 16))
         self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 16)
-        self.assertFalse(os.path.exists(os.path.join(self.home, gate_confread.BASELINE + ".lock")))
+        self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
 
 
 class WhenTheFirstSightCannotBeRecorded(ReadBack):
@@ -921,13 +928,6 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         self.refused_as_could_not_check()
         self.assertLess(__import__("time").time() - started, 10)
 
-    def test_a_live_lock_held_past_the_timeout_refuses(self):
-        """A regular lock file that is fresh and never released: the wait ends and the first sight is refused."""
-        open(self.lock(), "w", encoding="utf-8").close()
-        with mock.patch.object(gate_confread, "LOCK_TRIES", 5), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
-            self.refused_as_could_not_check()
-        self.assertTrue(os.path.exists(self.lock()))
-
     def test_the_refusal_names_the_path_and_the_remedy_on_one_line(self):
         """The lock or the baseline that stopped the first sight is named, with who clears it, in one line."""
         os.makedirs(self.lock())
@@ -938,7 +938,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         line = err.getvalue().strip()
         self.assertEqual(len(line.splitlines()), 1, line)
         self.assertIn(self.lock(), line)
-        self.assertIn("a person removes it or makes the loop home writable", line)
+        self.assertIn("a person removes it", line)
         answer = self.hook("ls", self.repo) or ""
         self.assertIn(self.lock(), answer)
         os.rmdir(self.lock())
@@ -947,39 +947,114 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         refusal = self.stage_end()[1]  # a refusal that names the baseline, not a CannotCheck
         self.assertIn(os.path.join(self.home, gate_confread.BASELINE), refusal)
 
-    def test_a_takeover_does_not_remove_a_live_lock_another_process_made(self):
-        """Two processes judged the same lock stale: the second must find the first's new live lock and leave it."""
-        os.makedirs(self.home, exist_ok=True)
-        with open(self.lock(), "w", encoding="utf-8") as handle:
-            handle.write("stale")
-        seen = os.lstat(self.lock())
-        os.remove(self.lock())  # the first process takes over ...
-        with open(self.lock(), "w", encoding="utf-8") as handle:
-            handle.write("live")  # ... and makes its own lock
-        live = os.lstat(self.lock())
+    def test_a_lock_held_by_another_process_is_waited_for_and_says_to_rerun(self):
+        """A live lock past the wait: refused, and the text says to wait and rerun, not that a person removes it."""
+        holder = os.open(self.lock(), os.O_RDWR | os.O_CREAT, 0o600) if os.makedirs(self.home, exist_ok=True) is None \
+            else None
+        self.addCleanup(os.close, holder)
+        self.assertTrue(gate_confread.lock_taken(holder))
+        loop_gate.known.cache_clear()
+        err = io.StringIO()
+        with mock.patch.object(gate_confread, "LOCK_TRIES", 5), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01), \
+                mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
+            self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
+        line = err.getvalue().strip()
+        self.assertIn(self.lock(), line)
+        self.assertIn("held by another process", line)
+        self.assertIn("rerun", line)
+        self.assertNotIn("removes it", line)
+
+    def test_an_unwritable_marker_folder_says_to_make_the_folder_writable(self):
+        """The marker folder cannot be made: the text names that folder and says a person makes it writable."""
+        marker_folder = os.path.join(self.home, gate_records.SEEN_DIR)
+        real = os.makedirs
+
+        def makedirs(path, *args, **kwargs):
+            if os.fspath(path) == marker_folder:
+                raise PermissionError(13, "Permission denied", marker_folder)
+            return real(path, *args, **kwargs)
+
+        loop_gate.known.cache_clear()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread.os, "makedirs", makedirs), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
+        line = err.getvalue().strip()
+        self.assertIn(marker_folder, line)
+        self.assertIn("makes the folder writable", line)
+        self.assertNotIn("removes it", line)
+
+    def test_three_processes_never_hold_the_lock_together(self):
+        """The interleaving of the review (B moves a live lock aside, C makes one) cannot happen: nothing is moved.
+        Three threads each take the lock, hold it, release it: the log never shows two inside at once."""
+        log, errors = [], []
+        gate = threading.Barrier(3)
+
+        def worker(name):
+            try:
+                gate.wait(timeout=10)
+                with gate_confread.locked():
+                    log.append(("in", name))
+                    time.sleep(0.05)
+                    log.append(("out", name))
+            except Exception as error:  # noqa: BLE001
+                errors.append(error)
+
         with mock.patch.dict(os.environ, self.env):
-            self.assertTrue(gate_confread.take_over(self.lock(), seen))  # the second still holds the old observation
-        self.assertTrue(gate_confread.same_file(os.lstat(self.lock()), live))
-        self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
+            threads = [threading.Thread(target=worker, args=(name,)) for name in "ABC"]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+        self.assertEqual(errors, [])
+        self.assertEqual([entry[0] for entry in log], ["in", "out"] * 3, log)
+        self.assertEqual([entry[1] for entry in log][0::2], [entry[1] for entry in log][1::2])
 
-    def test_a_lock_that_is_no_longer_this_processs_is_not_removed_at_the_end(self):
-        """The lock file was replaced while it was held: the end of the hold leaves the other file alone."""
+    def test_a_held_lock_is_not_lost_when_another_process_finds_it_busy(self):
+        """B finds A's lock busy and gives up: A's lock is still held, and the file is where it was."""
         with mock.patch.dict(os.environ, self.env), gate_confread.locked() as path:
-            self.assertEqual(path, self.lock())
-            os.remove(path)
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("another process's")
-        self.assertTrue(os.path.exists(self.lock()))
-        with open(self.lock(), encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "another process's")
+            before = os.lstat(path)
+            with mock.patch.object(gate_confread, "LOCK_TRIES", 3), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+                with self.assertRaises(gate_confread.StoreFailed):
+                    with gate_confread.locked():
+                        self.fail("two holders")
+            self.assertEqual(os.lstat(path).st_ino, before.st_ino)
+            third = os.open(path, os.O_RDWR)
+            try:
+                self.assertFalse(gate_confread.lock_taken(third))  # still A's
+            finally:
+                os.close(third)
 
-    def test_a_stale_regular_lock_is_taken_over(self):
-        """An old lock file left by a killed process does not stop the first sight."""
-        open(self.lock(), "w", encoding="utf-8").close()
-        old = __import__("time").time() - 3600
-        os.utime(self.lock(), (old, old))
+    def test_a_live_lock_that_looks_old_is_never_taken_from_its_holder(self):
+        """The review's interleaving: a lock old enough to look stale is in fact held (A is slow, not dead). B must not
+        move it, remove it or lock it: B refuses, and A still holds the same file."""
+        with mock.patch.dict(os.environ, self.env), gate_confread.locked() as path:
+            old = time.time() - 3600
+            os.utime(path, (old, old))
+            before = os.lstat(path)
+            with mock.patch.object(gate_confread, "LOCK_TRIES", 3), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+                with self.assertRaises(gate_confread.StoreFailed):
+                    with gate_confread.locked():
+                        self.fail("a lock that is held was taken")
+            self.assertEqual(os.lstat(path).st_ino, before.st_ino)
+            self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
+            third = os.open(path, os.O_RDWR)
+            try:
+                self.assertFalse(gate_confread.lock_taken(third))
+            finally:
+                os.close(third)
+
+    def test_a_leftover_plain_lock_file_is_just_locked_and_a_leaked_stale_file_is_removed(self):
+        """A killed process leaves a plain file: it holds nothing, the next process locks it. The .stale. file an
+        earlier version leaked is cleaned up."""
+        os.makedirs(self.home, exist_ok=True)
+        old = time.time() - 3600
+        for name in (self.lock(), self.lock() + ".stale.123"):
+            open(name, "w", encoding="utf-8").close()
+            os.utime(name, (old, old))
         self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
-        self.assertFalse(os.path.exists(self.lock()))
+        self.assertTrue(os.path.isfile(self.lock()))
+        self.assertFalse(os.path.exists(self.lock() + ".stale.123"))
 
     def test_the_hook_refuses_to_make_or_remove_the_lock_name(self):
         """mkdir, mkfifo, touch, rm, mv and a redirect on the lock name are refused as for the baseline."""
