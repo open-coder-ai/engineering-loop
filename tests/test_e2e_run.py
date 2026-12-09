@@ -43,7 +43,8 @@ normal · two tasks
 PLAN = """# Plan 001: Report export
 
 ## Approach
-2.1 Write rows with the csv module. 2.2 Compare the caller's token before exporting.
+2.1 Write rows with the csv module.
+2.2 Compare the caller's token before exporting.
 
 ## Decisions
 | # | Decision | Options rejected | Why | Confidence | Architectural impact |

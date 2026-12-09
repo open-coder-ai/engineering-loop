@@ -20,8 +20,9 @@ REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
 MODEL_GROUPS = {
     "explore": ("explorer-agent",),
     "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
-    "review": ("spec-critic-agent", "plan-challenger-agent", "reviewer-agent", "security-reviewer-agent",
-               "verifier-agent", "backlog-challenger-agent"),
+    "review": ("spec-critic-agent", "plan-reviewer-agent", "plan-challenger-agent", "reviewer-agent",
+               "security-reviewer-agent", "verifier-agent",
+               "backlog-challenger-agent"),
 }
 REQUIRED = {
     "start": ("stage", "agent"),
@@ -810,7 +811,7 @@ def begin_locked(args):
     values = given(args)
     values["tokens"] = None
     if args.stage == "plan":
-        values["plan_template"] = plan_template_version()  # check_coverage refuses a plan that lost this marker
+        values["plan_template"] = plan_template_version()  # the plan check refuses a plan that lost this marker
     if args.findings_file:
         target = findings_target(args.spec_dir, args.findings_file)
         if os.path.exists(target):

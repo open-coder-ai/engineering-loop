@@ -902,12 +902,6 @@ def manifest_additions(path, old_data, new_data, notes=None):
     return new - old
 
 
-def added_in_manifest(repo, base, head, path, notes=None, old_path=None):
-    """Return the package names a diff adds in one manifest; raise CannotCheck when it cannot be known."""
-    old_data, new_data = read_manifest_pair(repo, base, head, path, old_path)
-    return manifest_additions(path, old_data, new_data, notes)
-
-
 READ_MANIFEST_NAMES = ("package.json", "requirements.txt", "pyproject.toml", "Cargo.toml", "go.mod")
 MAX_PROBED_FOLDERS = 200
 

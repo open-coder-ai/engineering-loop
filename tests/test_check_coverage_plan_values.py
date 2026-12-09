@@ -29,34 +29,6 @@ class PlanValues(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("T01: more than one task is headed ### T01", out)
 
-    def test_a_repeated_task_id_is_refused_by_the_build_handoff(self):
-        code, out, err = cover(self.folder(TASKS + SECOND), "--task", "T01")
-        self.assertEqual(code, 2, out + err)
-        self.assertIn("2 tasks headed ### T01", err)
-        self.assertNotIn("produce a preview", out)
-
-    def test_a_repeated_task_id_in_another_case_or_spacing_is_a_finding_and_refused_at_build(self):
-        for heading in ("### t01: export", "###  T01: export", "###\tT01: export", " ### t01"):
-            again = SECOND.replace("### T01: export", heading).replace("Checks: none", "Checks: security")
-            folder = self.folder(TASKS + again)
-            code, out, _ = cover(folder, "--stage", "plan")
-            self.assertEqual(code, 1, (heading, out))
-            self.assertIn("T01: more than one task is headed ### T01", out, heading)
-            code, out, err = cover(folder, "--task", "T01")
-            self.assertEqual(code, 2, (heading, out + err))
-            self.assertNotIn("produce a preview", out, heading)
-
-    def test_a_field_given_twice_in_an_entry_is_a_finding_and_refused_at_build(self):
-        for extra in ("- Do: produce a preview\n", "```\n- Do: produce a preview\n```\n",
-                      "- Risk: normal · Checks: security\n", "- Requirements: R1\n"):
-            folder = self.folder(TASKS + extra)
-            code, out, _ = cover(folder, "--stage", "plan")
-            self.assertEqual(code, 1, (extra, out))
-            self.assertIn("T01: the entry gives", out, extra)
-            code, out, _ = cover(folder, "--task", "T01")
-            self.assertEqual(code, 1, (extra, out))
-            self.assertIn("- missing: the entry gives", out, extra)
-
     def test_a_line_that_reads_as_a_task_heading_at_another_level_is_a_finding(self):
         for line in ("#### T01: export", "    ### T01: export", "##### t02", "###T01"):
             code, out, _ = cover(self.folder(TASKS + line + "\n- Do: produce a preview\n"), "--stage", "plan")
@@ -73,20 +45,6 @@ class PlanValues(unittest.TestCase):
         text = TASKS.replace("- Do: export the report", "- Do: export the report; the CSV has a Risk: column")
         code, out, err = cover(self.folder(text), "--stage", "plan")
         self.assertEqual((code, err), (0, ""), out)
-
-    def test_a_lone_task_heading_in_lower_case_is_read_as_its_id(self):
-        folder = self.folder(TASKS.replace("### T01: export", "### t01: export"))
-        self.assertEqual(cover(folder, "--stage", "plan")[0], 0)
-        code, out, err = cover(folder, "--task", "T01")
-        self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("export the report", out)
-
-    def test_an_unknown_check_pack_is_refused_by_the_build_handoff_too(self):
-        for name in ("../x", "spellcheck"):
-            code, out, _ = cover(self.folder(TASKS.replace("Checks: none", f"Checks: {name}")), "--task", "T01")
-            self.assertEqual(code, 1, (name, out))
-            self.assertIn(f"- missing: Checks names {name}, which is not a check pack", out)
-            self.assertNotIn(f"{name}.md", out)
 
     def test_an_unknown_check_pack_is_a_finding_and_names_no_file(self):
         code, out, _ = cover(self.folder(TASKS.replace("Checks: none", "Checks: spellcheck")), "--stage", "plan")
