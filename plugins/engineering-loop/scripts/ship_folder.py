@@ -4,7 +4,8 @@ The folder holds the spec, the plan, the diff from a baseline snapshot to the ve
 summary and the kept run log, and nothing else; it is written under the spec folder, nowhere else. Best-effort, as
 folder_backend.py is: the verify record is checked against the newest snapshot when ship runs, not at write time.
 A change the diff cannot carry (a symbolic link, a permission other than the executable bit) is listed as a note on
-the diff's first lines, which `git apply` and `patch` skip, and printed.
+the diff's first lines, which `git apply` and `patch` skip, and printed. A file whose old text holds a secret-shaped
+line is kept clear of it: less context, or none (a note names --unidiff-zero), or the new file whole under files/.
 """
 import difflib
 import glob
@@ -23,7 +24,9 @@ NAME = "handoff"
 DIFF = "change.diff"
 COPIED = ("spec.md", "plan.md", "verify.md", "run-summary.md", "run-log.jsonl")
 FILES = COPIED[:2] + (DIFF,) + COPIED[2:]
-GENERATED = ("run-summary.md", "run-log.jsonl", "progress.md", ".run/*", NAME + "/*", ".tmp-handoff-*")  # after verify
+GENERATED = ("run-summary.md", "run-log.jsonl", "progress.md", ".run/*", NAME + "/*")  # written after verify
+LEFT = ".tmp-handoff-"  # the staging folders this tool makes, each with a random suffix and MARK inside
+MARK = ".made-by-ship"
 NO_EOL = "\\ No newline at end of file\n"
 LINES = re.compile(r"[^\n]*\n|[^\n]+")
 MAX_LINKS = 100000
@@ -59,10 +62,49 @@ def lines(text):
     return LINES.findall(text)
 
 
-def body(old, new):
+def secret_rows(rel, old):
+    """Return {index in lines(old): its line number as the guard counts lines} for each line of the old text that the
+    repo's secret_pattern flags; the guard also splits at a lone CR, which lines() does not."""
+    if not old:
+        return {}
+    from guard_checks import secrets
+    from guard_checks.base import ChangedFile, split_lines
+    flagged = {item.line for item in secrets.secret_pattern([ChangedFile(rel, None, old, "added")])}
+    found, number = {}, 1
+    for index, row in enumerate(lines(old) if flagged else ()):
+        text = row[:-1] if row.endswith("\n") else row
+        text = text[:-1] if row.endswith("\n") and text.endswith("\r") else text
+        count = split_lines(text).count("\n") + 1
+        hit = [at for at in range(number, number + count) if at in flagged]
+        if hit:
+            found[index] = hit[0]
+        number += count
+    return found
+
+
+def context_for(old, new, secret):
+    """Return the widest context (3, 2, 1 or 0 lines) under which the diff carries no secret-shaped line, or None
+    when a flagged line is removed and so cannot be left out.
+
+    A removed line is carried exactly, since `git apply` and `patch` match it, so it cannot be masked or left out; a
+    context line is matched too, but fewer lines of it can be asked for. With none (0), `git apply` needs
+    --unidiff-zero, which the diff's first lines say.
+    """
+    matcher = difflib.SequenceMatcher(None, lines(old), lines(new))
+    if any(tag in ("replace", "delete") and index in secret
+           for tag, first, last, _, _ in matcher.get_opcodes() for index in range(first, last)):
+        return None
+    for width in (3, 2, 1):
+        if not any(tag == "equal" and index in secret for group in matcher.get_grouped_opcodes(width)
+                   for tag, first, last, _, _ in group for index in range(first, last)):
+            return width
+    return 0
+
+
+def body(old, new, width=3):
     """Return the unified diff lines of one file, keeping a missing final newline as git writes it."""
     out = []
-    for line in difflib.unified_diff(lines(old), lines(new), "a", "b", n=3, lineterm="\n"):
+    for line in difflib.unified_diff(lines(old), lines(new), "a", "b", n=width, lineterm="\n"):
         out.append(line if line.endswith("\n") else line + "\n" + NO_EOL)
     return out[2:]  # the ---/+++ lines are written by the caller, with /dev/null for an absent side
 
@@ -77,7 +119,7 @@ def mode_code(info):
     return "100755" if executable(info) else "100644"
 
 
-def file_diff(rel, old, new, was=None, now=None):
+def file_diff(rel, old, new, was=None, now=None, width=3):
     """Return the diff of one file as git writes it: new file, deleted file, mode change, or modified.
 
     `old` and `new` are the texts (None when absent; the same text for a mode-only change); `was` and `now` are the
@@ -90,7 +132,7 @@ def file_diff(rel, old, new, was=None, now=None):
         head.append(f"deleted file mode {mode_code(was)}\n")
     elif executable(was) != executable(now):
         head += [f"old mode {mode_code(was)}\n", f"new mode {mode_code(now)}\n"]
-    hunks = body(old or "", new or "")
+    hunks = body(old or "", new or "", width)
     if hunks:
         left = "/dev/null" if old is None else quoted("a/" + rel)
         right = "/dev/null" if new is None else quoted("b/" + rel)
@@ -121,30 +163,47 @@ def notes_of(real, before, after):
     found = []
     if odd:
         found.append("note: a permission other than the executable bit changed, and is not in this diff: "
-                     + ", ".join(odd[:10]) + (f" and {len(odd) - 10} more" if len(odd) > 10 else ""))
+                     + ", ".join(map(quoted, odd[:10])) + (f" and {len(odd) - 10} more" if len(odd) > 10 else ""))
     names, total = links(real)
     if total:
         found.append("note: symbolic links are not tracked, so a change to one is not in this diff; the folder holds "
-                     + ", ".join(names) + (f" and {total - len(names)} more" if total > len(names) else ""))
+                     + ", ".join(map(quoted, names))
+                     + (f" and {total - len(names)} more" if total > len(names) else ""))
     return found
 
 
 def diff_of(folder, base, number):
-    """Return (the diff text, [(path, old text, new text)], the notes, the baseline manifest) from the baseline to
-    snapshot `number`.
+    """Return (the diff text, [(path, old text, new text)], the notes, the baseline manifest, {path under the handoff
+    folder: bytes} of the files copied whole) from the baseline to snapshot `number`.
+
+    A file whose old text holds a line the secret check flags is kept clear of it: context is narrowed, down to none
+    (a note then names --unidiff-zero); where the change removes the line the file is not in the diff, its new text
+    is copied under files/ or a note says to delete it (a refusal when the file keeps another such line).
 
     A file whose text cannot be carried (binary, large, unreadable) is a refusal: a diff that left it out would not
     give the shipped tree.
     """
-    out, pairs, lost = {}, [], []
+    out, pairs, lost, whole, gone, zero = {}, [], [], {}, [], False
     before, after = loop_folder.sides(folder, base, str(number))[3]
     for rel, left, right in loop_folder.diff_pairs(folder, base, str(number)):
         if left is None:
             lost.append(rel)
             continue
         old, new = (left if rel in before else None), (right if rel in after else None)
-        out[rel] = file_diff(rel, old, new, before.get(rel), after.get(rel))
         pairs.append((rel, old, new))
+        secret = secret_rows(rel, old)
+        width = context_for(old or "", new or "", secret) if secret else 3
+        if width is None:  # an old secret-shaped line is removed: the new file goes whole, or is deleted
+            if secret_rows(rel, new):
+                refuse(f"cannot hand over: {quoted(rel)} loses one secret-shaped line and keeps another, which the "
+                       "diff or a copy would carry; nothing was written")
+            if new is None:
+                gone.append(rel)
+            else:
+                whole[rel] = (new, before.get(rel), after.get(rel))
+            continue
+        zero = zero or width == 0
+        out[rel] = file_diff(rel, old, new, before.get(rel), after.get(rel), width)
     if lost:
         refuse("cannot hand over: a changed file's text cannot be carried in a diff (binary, large or unreadable): "
                + ", ".join(lost[:10]))
@@ -152,7 +211,15 @@ def diff_of(folder, base, number):
         if executable(before[rel]) != executable(after[rel]):
             out[rel] = file_diff(rel, "", "", before[rel], after[rel])
     notes = notes_of(folder, before, after)
-    return "".join(f"# {line}\n" for line in notes) + "".join(out[rel] for rel in sorted(out)), pairs, notes, before
+    notes += ["note: apply with git apply --unidiff-zero"] * zero
+    notes += [f"note: delete {quoted(rel)}" for rel in sorted(gone)]
+    notes += [f"note: replace {quoted(rel)} with {quoted('files/' + rel)}"
+              + ("" if executable(was) == executable(now) or was is None else
+                 " and make it " + ("executable" if executable(now) else "not executable"))
+              for rel, (_, was, now) in sorted(whole.items())]
+    copies = {"files/" + rel: text.encode("utf-8") for rel, (text, _, _) in whole.items()}
+    return ("".join(f"# {line}\n" for line in notes) + "".join(out[rel] for rel in sorted(out)), pairs, notes, before,
+            copies)
 
 
 def read_all(spec_dir):
@@ -193,37 +260,65 @@ def scrub(pairs, copied, before, where):
 
 
 def check_old(target):
-    """Refuse when an earlier handoff folder holds a folder or a link: plain files in it are replaced."""
+    """Refuse when an earlier handoff folder holds a link, or a folder other than files/: plain files are replaced."""
     if not os.path.lexists(target):
         return
-    if os.path.islink(target) or not os.path.isdir(target) or any(
-            os.path.islink(os.path.join(target, name)) or not os.path.isfile(os.path.join(target, name))
-            for name in os.listdir(target)):
+    if os.path.islink(target) or not os.path.isdir(target):
         refuse(f"{target} exists and is not a folder of plain files; move it away first")
+    for name in os.listdir(target):
+        path = os.path.join(target, name)
+        copies = name == "files" and os.path.isdir(path) and not any(
+            os.path.islink(os.path.join(top, one)) for top, folders, names in os.walk(path) for one in folders + names)
+        if os.path.islink(path) or not (os.path.isfile(path) or copies):
+            refuse(f"{target} exists and is not a folder of plain files; move it away first")
 
 
-def write(spec_dir, diff, copied):
+def clean(spec_dir):
+    """Remove the staging folders an earlier run of this tool left in the spec folder: real folders named LEFT plus
+    a suffix that hold MARK, nothing else. A handoff that a crash moved aside is put back when none stands."""
+    target = os.path.join(spec_dir, NAME)
+    for name in sorted(os.listdir(spec_dir)):
+        path = os.path.join(spec_dir, name)
+        if not name.startswith(LEFT) or os.path.islink(path) or not os.path.isdir(path):
+            continue
+        if not os.path.isfile(os.path.join(path, MARK)) or os.path.islink(os.path.join(path, MARK)):
+            continue
+        aside = os.path.join(path, "old")
+        if not os.path.lexists(target) and os.path.isdir(aside) and not os.path.islink(aside):
+            os.replace(aside, target)
+        loop_paths.rmtree(path, True)
+
+
+def write(spec_dir, diff, copied, extra=None):
     """Write the handoff folder under the spec folder, all or nothing: the old one stays until the new one is whole."""
     target = os.path.join(spec_dir, NAME)
     check_old(target)
-    staging = tempfile.mkdtemp(dir=spec_dir, prefix=".tmp-handoff-")
-    backup = staging + ".old"
+    staging = tempfile.mkdtemp(dir=spec_dir, prefix=LEFT)  # holds MARK, the new folder and, briefly, the old one
+    aside = os.path.join(staging, "old")
     try:
+        with open(os.path.join(staging, MARK), "wb"):
+            pass
+        os.mkdir(os.path.join(staging, "new"))
         for name, data in {**copied, DIFF: diff.encode("utf-8")}.items():
-            with open(os.path.join(staging, name), "wb") as out:
+            with open(os.path.join(staging, "new", name), "wb") as out:
+                out.write(data)
+        for name, data in (extra or {}).items():
+            where = os.path.join(staging, "new", *name.split("/"))
+            os.makedirs(os.path.dirname(where), exist_ok=True)
+            with open(where, "wb") as out:
                 out.write(data)
         if os.path.lexists(target):
-            os.replace(target, backup)
+            os.replace(target, aside)
         try:
-            os.replace(staging, target)
+            os.replace(os.path.join(staging, "new"), target)
         except OSError:
-            if os.path.lexists(backup):
-                os.replace(backup, target)
+            if os.path.lexists(aside):
+                os.replace(aside, target)
             raise
     except OSError:
         loop_paths.rmtree(staging, True)
         refuse("the handoff folder cannot be written; any earlier handoff was kept")
-    loop_paths.rmtree(backup, True)
+    loop_paths.rmtree(staging, True)
     return target
 
 
@@ -236,14 +331,18 @@ def skipped(spec_dir, folder):
 def handoff(spec_dir, folder, anchor, base):
     """Check the verify record against the newest snapshot, then write the handoff folder; return (path, notes)."""
     real, state = loop_paths.folder_state(folder)
+    if spec_rel(spec_dir, real) == ".":
+        refuse("cannot hand over: the spec folder is the project folder itself, which folder mode does not support "
+               "(a spec folder is a subfolder of it)")
+    clean(spec_dir)
     found = verify_folder.findings(spec_dir, real, False, anchor, skipped(spec_dir, real))
     if found:
         refuse("cannot hand over: the verify record does not stand: " + found[0])
     number = verify_folder.covered(state, anchor)[1]
     copied = read_all(spec_dir)
-    diff, pairs, notes, before = diff_of(real, base, number)
+    diff, pairs, notes, before, copies = diff_of(real, base, number)
     scrub(pairs, copied, before, spec_rel(spec_dir, real))
-    return write(spec_dir, diff, copied), notes
+    return write(spec_dir, diff, copied, copies), notes
 
 
 def run(spec_dir, folder, anchor, base):
