@@ -77,8 +77,8 @@ permission mode word; a strict run with this override is refused unless the comm
 
 | Command | Does |
 | --- | --- |
-| `check <project>` | Refuse a folder with any fault, naming each |
-| `approve --by <name> <project>` | Check, then write `approval.json`. A person's step: in your own terminal, or allowed at the app's prompt |
+| `check <project>` | Refuse, naming each: a missing document, a near-miss `Guard scan` line, and unsafe or unnamed files and mocks in `design/` or `checks/`. Format (item size, coverage, order, IDs, `After` order, `Runs on`, design completeness) is read by the backlog challenger and reviewer agents, not refused here |
+| `approve --by <name> <project>` | Check, then refuse an empty document, a missing Budget or Time limit line, a bad budget, command or `Item merges` value, no goal rows, a goal no item or feature names, and a bad feature name; then write `approval.json`. A person's step: in your own terminal, or allowed at the app's prompt |
 | `verify-approval <project>` | Refuse a folder edited after approval |
 | `design <project> --item W<nnn>` | Read-only. Print an item's screens from `design.md`: their sections, the components they use, the visual language and the mock paths. Exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 when there is no `design.md`, a file is unreadable or the item is not in the backlog. Item sessions run it before the spec |
 

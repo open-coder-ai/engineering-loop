@@ -82,8 +82,11 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    folder in the specs repo: brief, rules, decisions, backlog, preflight and human checks (plus a UX design when
    the project has screens; an item that builds a screen is handed that screen's part of the design). It asks for the
    requirements first, the design second (when there are screens) and the stack and where it runs after that.
-   `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
-   agent attacks it in a fresh session, at most two rounds.
+   `check_backlog.py check` refuses only a missing document, a near-miss `Guard scan` line, and the unsafe files or
+   mocks in `design/` and `checks/`; `approve` also refuses an empty document and a missing budget, time limit,
+   goal row or goal coverage. The format (item size, coverage, order, IDs, `After` order, `Runs on` and the like) is
+   read by a backlog challenger agent that attacks the folder in a fresh session, at most two rounds; the script
+   does not refuse on it.
 2. **Approve once, yourself.** Read the folder. The session then runs
    `check_backlog.py approve <project folder> --by <name>`, and the app asks you at its permission prompt: your Allow
    is your approval, Deny stops it. The plugin's hook asks for that one call (in the default, acceptEdits, auto and
