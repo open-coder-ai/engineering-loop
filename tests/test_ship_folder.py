@@ -289,10 +289,10 @@ class Round2(Ship):
             return len(log.read().splitlines())
 
     def test_a_secret_shaped_line_the_baseline_already_held_is_not_new(self):
-        put(os.path.join(self.folder, "old.txt"), self.SECRET + "a\nb\nc\nd\n")  # the secret is out of the context
+        put(os.path.join(self.folder, "old.txt"), self.SECRET)
         self.snapshot()
         self.base = str(self.latest())
-        put(os.path.join(self.folder, "old.txt"), self.SECRET + "a\nb\nc\nd\nan innocent line\n")
+        put(os.path.join(self.folder, "old.txt"), self.SECRET + "an innocent line\n")
         code, out, err = self.again()
         self.assertEqual((code, err), (0, ""), out)
 
@@ -452,35 +452,87 @@ class Round2(Ship):
         baseline, shipped = self.apply_with_git()
         self.assertEqual(self.tree(baseline), self.tree(shipped))
 
-    def test_an_old_secret_line_beside_the_change_is_refused_in_one_line_naming_file_and_line(self):
-        code, out, err = self.old_file(secret_at=4, change_at=3)  # the line right below the change
-        self.assertEqual(code, 2, out)
-        self.assertEqual(len(err.strip().splitlines()), 1, err)
-        self.assertIn("old.txt", err)
-        self.assertIn("line 4", err)
-        self.assertNotIn("aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5", err)
-        self.assertFalse(os.path.exists(self.target))
+    FRAGMENT = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
 
-    def test_a_removed_secret_line_is_refused_not_shipped(self):
+    def whole(self, how):
+        """Apply the handoff as its notes say: the diff (with git or patch -p1), then files/, then the deletes."""
+        baseline, shipped = self.copy_of(self.base), self.copy_of(self.latest())
+        path = os.path.join(self.target, "change.diff")
+        with open(path, encoding="utf-8") as source:
+            text = source.read()
+        if "diff --git" not in text:  # only notes: there is no patch to apply
+            done = subprocess.CompletedProcess([], 0, "", "")
+        elif how == "git":
+            done = subprocess.run([shutil.which("git"), "apply", "--unsafe-paths", "--directory", baseline, path],
+                                  capture_output=True, text=True, check=False)
+        else:
+            with open(path, "rb") as source:
+                done = subprocess.run([shutil.which("patch") or "patch", "-p1", "-d", baseline], stdin=source,
+                                      capture_output=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for row in text.splitlines():
+            found = re.match(r"# note: replace (\S+) with files/(\S+)$", row)
+            if found:
+                shutil.copyfile(os.path.join(self.target, "files", found.group(2)),
+                                os.path.join(baseline, found.group(1)))
+            found = re.match(r"# note: delete (\S+)$", row)
+            if found:
+                os.remove(os.path.join(baseline, found.group(1)))
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+        return text
+
+    def outside_files(self):
+        """Return the text of everything in the handoff folder except the copies under files/."""
+        return "".join(data.decode("utf-8") for name, data in self.tree(self.target).items()
+                       if not name.startswith("files/"))
+
+    def test_a_removed_old_secret_line_ships_with_the_file_copied_whole(self):
         put(os.path.join(self.folder, "old.txt"), "keep\n" + self.SECRET + "tail\n")
         self.snapshot()
         self.base = str(self.latest())
         put(os.path.join(self.folder, "old.txt"), "keep\ntail\n")
+        put(os.path.join(self.folder, "a.txt"), "one\nTWO\nthree\n")  # a change the diff carries beside the copy
         code, out, err = self.again()
-        self.assertEqual(code, 2, out)
-        self.assertIn("old.txt", err)
-        self.assertIn("line 2", err)
-        self.assertNotIn("aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5", err)
-        self.assertFalse(os.path.exists(self.target))
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("diff --git a/a.txt", self.outside_files())
+        self.assertNotIn(self.FRAGMENT, self.outside_files() + out)
+        self.assertIn("# note: replace old.txt with files/old.txt\n", self.outside_files())
+        self.assertIn("replace old.txt with files/old.txt", out)
+        with open(os.path.join(self.target, "files", "old.txt"), encoding="utf-8") as copy:
+            self.assertEqual(copy.read(), "keep\ntail\n")
+        for how in ("git", "patch"):
+            self.whole(how)
+        self.assertEqual(self.ship()[0], 0)  # a handoff that holds files/ is replaced like any other
 
-    def test_a_deleted_file_with_a_secret_line_is_refused(self):
+    def test_a_deleted_file_with_an_old_secret_line_ships_with_a_delete_note(self):
         put(os.path.join(self.folder, "old.txt"), self.SECRET)
         self.snapshot()
         self.base = str(self.latest())
         os.remove(os.path.join(self.folder, "old.txt"))
         code, out, err = self.again()
-        self.assertEqual(code, 2, out)
-        self.assertIn("old.txt", err)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertNotIn(self.FRAGMENT, self.outside_files() + out)
+        self.assertIn("# note: delete old.txt\n", self.outside_files())
+        self.assertFalse(os.path.exists(os.path.join(self.target, "files", "old.txt")))
+        for how in ("git", "patch"):
+            self.whole(how)
+
+    def test_an_append_directly_beside_an_old_secret_line_ships_with_the_file_copied_whole(self):
+        code, out, err = self.old_file(secret_at=4, change_at=3)  # the line right below the change
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertNotIn(self.FRAGMENT, self.outside_files() + out)
+        for how in ("git", "patch"):
+            self.whole(how)
+
+    def test_a_new_secret_in_a_file_that_is_copied_whole_is_still_refused(self):
+        put(os.path.join(self.folder, "old.txt"), "keep\n" + self.SECRET + "tail\n")
+        self.snapshot()
+        self.base = str(self.latest())
+        put(os.path.join(self.folder, "old.txt"), "keep\n" + self.OTHER)
+        code, _, err = self.again()
+        self.assertEqual(code, 2)
+        self.assertIn("secret", err)
+        self.assertFalse(os.path.exists(self.target))
 
     def test_a_run_with_no_secret_line_ships_the_same_diff_as_before(self):
         import ship_folder
