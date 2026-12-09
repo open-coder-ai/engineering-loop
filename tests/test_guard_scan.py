@@ -212,7 +212,6 @@ class Git(GitCase):
             code, out, _ = self.scan(base, head, "--index", path, packs="extra-demo-pack")
             self.assertEqual(code, 1)
             self.assertEqual([line.split("]")[0] for line in out.splitlines()[2:-1]], ["blocking: [tests/unconditional-skip"])
-            self.assertIn("extra-demo-pack", run_script("guard_scan.py", "packs", "--index", path)[1])
 
 
 class HeadFiles(GitCase):

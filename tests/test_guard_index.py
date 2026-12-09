@@ -56,7 +56,8 @@ class Index(unittest.TestCase):
                 path = os.path.join(folder, f"{label}.json")
                 with open(path, "w", encoding="utf-8") as handle:
                     json.dump({"packs": packs}, handle)
-                code, out, err = run_script("guard_scan.py", "packs", "--index", path)
+                code, out, err = run_script("guard_scan.py", "scan", "--repo", folder, "--base", "a", "--head", "b",
+                                            "--packs", good["id"], "--index", path)
                 self.assertEqual((code, out), (2, "guardrails: not run\n"), label)
                 self.assertIn("not a valid pack index", err, label)
 
@@ -70,14 +71,6 @@ class Index(unittest.TestCase):
             if name != "_":
                 self.assertIn(name, guard_scan.REGISTRY)
                 self.assertRegex(fact["cwe"], r"^CWE-\d+$")
-
-    def test_the_packs_command_lists_each_pack_with_its_mode(self):
-        code, out, _ = run_script("guard_scan.py", "packs")
-        self.assertEqual(code, 0)
-        for pack in INDEX.values():
-            self.assertIn(f"{pack['id']} [{pack['mode']}]", out)
-        listed = json.loads(run_script("guard_scan.py", "packs", "--format", "json")[1])
-        self.assertEqual([pack["id"] for pack in listed], list(INDEX))
 
     def test_no_script_skill_or_test_text_holds_a_pack_id(self):
         files = glob.glob(os.path.join(SCRIPTS, "**", "*.py"), recursive=True)
