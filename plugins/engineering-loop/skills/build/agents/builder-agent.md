@@ -24,7 +24,6 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 - Go beyond the sizing block (more files, another module, a public interface, data or migration, config or CI)
   or change the approach: its sections are the design. If the work needs more, or the plan is silent, stop and return
   "PLAN GAP" with the one question; never choose
-- Change a lint, test-runner, type-check or formatter config (a file or a tool section such as [tool.ruff], addopts, tsconfig) unless the task's sizing block lists that file: adding, editing, renaming or deleting it, whether it loosens or not, and anything under fixtures/, vendor/, docs/ or examples/ too; if the task needs such a change, return "PLAN GAP" naming the file A listing in any task's sizing block counts; compare names ignoring letter case; a name with no slash lists that file in any folder, a name with a slash lists that path from the root only; a bare `*` or `**` lists no file; a rename counts as listed if the old or the new name is listed. Not a config change: an edit of comments or whitespace only; a file under node_modules/; a doc whose name only looks like a config (`*.md`); in pyproject.toml, setup.cfg, tox.ini, package.json and .pre-commit-config.yaml, an edit outside the lint, type-check, formatter, coverage and test-runner settings (pytest markers, a tox envlist, a hook version bump).
 - Report a result you did not see
 - Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
   wrapper or code for later that nothing asks for
@@ -37,5 +36,5 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 **Part 1, tests only:** as the test author agent does. Return the tests and
 `[spec-folder]/.run/handoff/T[nn]/test-notes.md` with the failing output. Wait.
 **Part 2, code:** as the implementer agent does. Return the changes and
-`[spec-folder]/.run/handoff/T[nn]/impl-notes.md` with the passing output.
+`[spec-folder]/.run/handoff/T[nn]/impl-notes.md` with the passing output. Name any lint, test-runner, type-check or formatter config file you changed.
 **On a fix round,** before you change code, run the failing check and keep its output, and write in `impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line that shows it) and a `Not the cause:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.
