@@ -1,4 +1,0 @@
-test_figure
-test_git_routing
-test_junit_report
-test_skill_commands
