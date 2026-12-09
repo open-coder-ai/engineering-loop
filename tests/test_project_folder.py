@@ -68,8 +68,20 @@ class Base(unittest.TestCase):
             if text is None:
                 os.remove(os.path.join(work, *rel.split("/")))
             else:
+                self.clear_way(work, rel)
                 self.put(work, rel, text)
         return work, project_folder.change_set(self.state, tip, work)
+
+    @staticmethod
+    def clear_way(root, rel):
+        """Remove a folder at rel, and any file at a folder above it, so rel can be written as a file."""
+        parts = rel.split("/")
+        for count in range(1, len(parts)):
+            above = os.path.join(root, *parts[:count])
+            if os.path.isfile(above):
+                os.remove(above)
+        if os.path.isdir(os.path.join(root, *parts)):
+            shutil.rmtree(os.path.join(root, *parts))
 
     def tree_for(self, name, edits, tip=None):
         """Return the tree a feature's edits make on the tip, built by apply."""
@@ -159,6 +171,28 @@ class WorkCopy(Base):
         """A snapshot the chain does not hold is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "holds no entry"):
             project_folder.work_copy(self.state, "0" * 64, os.path.join(self.tmp, "copy"))
+
+    def forge(self, names):
+        """Replace the start snapshot's manifest with one that holds the names, and point the log entry at it."""
+        files = {name: {"sha256": "0" * 64, "size": 0, "mode": 420} for name in names}
+        data = folder_backend.canonical(files)
+        key = folder_backend.sha(data)
+        with open(os.path.join(self.state, "manifests", f"{key}.json"), "wb") as out:
+            out.write(data)
+        entry = project_folder.tip_of(self.state)[1]
+        entry["manifest"] = key
+        with open(os.path.join(self.state, "log.jsonl"), "wb") as out:
+            out.write(folder_backend.canonical(entry) + b"\n")
+        return folder_backend.sha(folder_backend.canonical(entry))
+
+    def test_forged_manifest_refused_before_any_write(self):
+        """A manifest with a NUL, a case-only pair, or a file that is also a folder never half-writes the copy."""
+        for names, word in ((["a\0b"], "NUL"), (["A.txt", "a.txt"], "only in case"), (["x", "x/y"], "as a file and")):
+            dest = os.path.join(self.tmp, "forged-" + word.split()[0])
+            head = self.forge(names)
+            with self.assertRaisesRegex(project_folder.Refused, word):
+                project_folder.work_copy(self.state, head, dest)
+            self.assertFalse(os.path.exists(dest), names)
 
     def test_missing_stored_copy_refused(self):
         """A snapshot whose stored copy is gone is refused, not copied in part."""
@@ -269,6 +303,34 @@ class Apply(Base):
         with self.assertRaisesRegex(project_folder.Refused, "gone or not a regular file"):
             project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
+    def test_file_becomes_folder(self):
+        """A file turned into a folder (a becomes a/b) applies even though the tip is unmoved."""
+        tree = self.tree_for("f", {"b.txt": None, "b.txt/inner.txt": "in\n"})
+        self.assertEqual(self.read(tree, "b.txt/inner.txt"), "in\n")
+
+    def test_folder_becomes_file(self):
+        """A folder turned into a file (sub/c.txt gone, sub a file) applies."""
+        tree = self.tree_for("f", {"sub": "now a file\n"})
+        self.assertEqual(self.read(tree, "sub"), "now a file\n")
+
+    def test_tip_adds_below_a_file_work_adds(self):
+        """The tip adds d/f while the work adds a file d: moved, in either direction."""
+        first = self.deliver("one", {"d/f": "x\n"})
+        _, changes = self.feature("two", {"d": "file\n"})
+        found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t1"))
+        self.assertEqual(found, {"result": "moved", "paths": ["d"]})
+        other = self.deliver("three", {"e": "file\n"}, tip=first["hash"])
+        _, changes = self.feature("four", {"e/g": "y\n"})
+        found = project_folder.apply(self.state, other["hash"], changes, os.path.join(self.tmp, "t2"))
+        self.assertEqual(found, {"result": "moved", "paths": ["e/g"]})
+
+    def test_removed_what_tip_modified_moved(self):
+        """A path the work removed and the tip modified is moved."""
+        first = self.deliver("one", {"b.txt": "changed on the tip\n"})
+        _, changes = self.feature("two", {"b.txt": None})
+        found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
+        self.assertEqual(found, {"result": "moved", "paths": ["b.txt"]})
+
     def test_unsafe_path_refused(self):
         """A change set that names a path climbing out of the tree is refused and the tree is removed."""
         _, changes = self.feature("two", {"a.txt": "TWO\n"})
@@ -351,9 +413,21 @@ class Delivery(Base):
     def test_lock_held_refuses_after_waiting(self):
         """With the lock held elsewhere, a delivery refuses once its wait is over and writes nothing."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
-        with project_folder.locked(self.state, 1):
-            with self.assertRaisesRegex(project_folder.Refused, "holds the chain lock"):
+        outcome = []
+
+        def attempt():
+            """Try a delivery while the lock is held and record how it ended."""
+            try:
                 project_folder.delivery_snapshot(self.state, self.staging, tree, self.start, "one", wait=0.2)
+                outcome.append("delivered")
+            except project_folder.Refused as error:
+                outcome.append(str(error))
+        with project_folder.locked(self.state, 1):
+            worker = threading.Thread(target=attempt, daemon=True)
+            worker.start()
+            worker.join(10)
+            self.assertFalse(worker.is_alive(), "the delivery waited past its bound")
+        self.assertRegex(outcome[0], "holds the chain lock")
         self.assertEqual(self.head(), self.start)
 
     def test_second_writer_waits_for_the_lock(self):

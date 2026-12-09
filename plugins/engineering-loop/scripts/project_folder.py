@@ -88,6 +88,26 @@ def linked_above(path):
         path = parent
 
 
+def ancestors(rel):
+    """Return the folder paths above a manifest path, nearest last."""
+    parts = rel.split("/")
+    return ["/".join(parts[:count]) for count in range(1, len(parts))]
+
+
+def check_names(files):
+    """Refuse a manifest that no folder can hold: a NUL, a case-only duplicate, or a file that is also a folder."""
+    seen = {}
+    for rel in files:
+        if "\0" in rel:
+            raise Refused(f"the snapshot holds a path with a NUL byte: {rel!r}")
+        other = seen.setdefault(rel.casefold(), rel)
+        if other != rel:
+            raise Refused(f"the snapshot holds {other!r} and {rel!r}, which differ only in case")
+        for above in ancestors(rel):
+            if above in files:
+                raise Refused(f"the snapshot holds {above!r} as a file and as a folder above {rel!r}")
+
+
 def work_copy(state, snapshot, dest):
     """Copy a chain entry's snapshot into an absent or empty folder (the backend refuses a full one); return it."""
     _, entry = base_of(state, snapshot)
@@ -95,6 +115,7 @@ def work_copy(state, snapshot, dest):
     link = linked_above(dest)
     if link:
         raise Refused(f"{link} is a link at or above {dest}: a work copy is not made through a link")
+    check_names(files_of(state, entry))
     quietly(folder_backend.do_checkout, state=state, snapshot=str(entry["n"]), dest=dest)
     return dest
 
@@ -147,17 +168,31 @@ def put_file(source, target, rel, info):
 
 
 def overlay(tree, changes):
-    """Write a change set's files into a tree and remove its removed paths."""
+    """Remove a change set's removed paths (and folders they empty), then write its files into a tree."""
     try:
-        for rel, info in sorted({**changes["added"], **changes["modified"]}.items()):
-            put_file(os.path.join(changes["work"], *folder_backend.safe_parts(rel)),
-                     os.path.join(tree, *folder_backend.safe_parts(rel)), rel, info)
         for rel in changes["removed"]:
             target = os.path.join(tree, *folder_backend.safe_parts(rel))
             if os.path.lexists(target):
                 os.remove(target)
-    except (folder_backend.Stop, OSError) as error:
+            for above in reversed(ancestors(rel)):
+                folder = os.path.join(tree, *above.split("/"))
+                if os.path.isdir(folder) and not os.listdir(folder):
+                    os.rmdir(folder)
+        for rel, info in sorted({**changes["added"], **changes["modified"]}.items()):
+            put_file(os.path.join(changes["work"], *folder_backend.safe_parts(rel)),
+                     os.path.join(tree, *folder_backend.safe_parts(rel)), rel, info)
+    except (folder_backend.Stop, OSError, ValueError) as error:
         raise Refused(f"the change set could not be applied: {getattr(error, 'strerror', None) or error}") from error
+
+
+def moved_paths(before, current, changes):
+    """Return the change set's paths that meet a tip change: same path, different result, or a parent/child pair."""
+    ours = {**changes["added"], **changes["modified"]}
+    theirs = {rel for rel in set(before) | set(current) if before.get(rel) != current.get(rel)}
+    parents = {above for rel in theirs for above in ancestors(rel)}
+    return sorted(rel for rel in set(ours) | set(changes["removed"])
+                  if (rel in theirs and current.get(rel) != ours.get(rel)) or rel in parents
+                  or any(above in theirs for above in ancestors(rel)))
 
 
 def apply(state, tip, changes, dest):
@@ -165,9 +200,7 @@ def apply(state, tip, changes, dest):
     name, entry = base_of(state, tip)
     before = files_of(state, base_of(state, changes["base"])[1])
     current = files_of(state, entry)
-    ours = {**changes["added"], **changes["modified"]}
-    both = sorted(rel for rel in set(ours) | set(changes["removed"])
-                  if current.get(rel) != before.get(rel) and current.get(rel) != ours.get(rel))
+    both = moved_paths(before, current, changes)
     if both:
         return {"result": "moved", "paths": both}
     work_copy(state, name, dest)
