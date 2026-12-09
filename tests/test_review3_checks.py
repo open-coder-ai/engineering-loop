@@ -11,49 +11,12 @@ from helpers import GIT_IDENTITY, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
-import merge_policy  # noqa: E402
 import preflight  # noqa: E402
 import project_run  # noqa: E402
 from test_project_run import preflight as preflight_text  # noqa: E402
 
 FIXTURE = os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder", "preflight.md")
 JOB = "\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
-
-
-class LineEndings(unittest.TestCase):
-    """Finding 7: a clean checkout that converts line endings is not uncommitted work; a real edit still is."""
-
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
-        self.git("init", "-q", "-b", "feature/example")
-        self.git("config", "core.autocrlf", "true")
-        os.makedirs(os.path.join(self.tmp, "project"))
-        self.path = os.path.join(self.tmp, "project", "preflight.md")
-        raw = b"- Item merges: auto\n"
-        with open(self.path, "wb") as handle:
-            handle.write(raw.replace(b"\n", b"\r\n"))
-        with open(os.path.join(self.tmp, "project", "approval.json"), "w", encoding="utf-8") as handle:
-            json.dump({"files": {"preflight.md": hashlib.sha256(raw).hexdigest()}}, handle)
-        self.git("add", "project")
-        self.git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
-
-    def git(self, *args):
-        """Run git in the fixture repo and return its output."""
-        return subprocess.run(["git", "-C", self.tmp, *args], capture_output=True, text=True, check=True,
-                              env={**os.environ, **GIT_IDENTITY}).stdout.strip()
-
-    def test_a_clean_crlf_checkout_is_the_approved_preflight(self):
-        self.assertEqual(self.git("status", "--porcelain"), "")
-        text, why = merge_policy.approved_preflight({"folder": self.tmp})
-        self.assertIsNone(why)
-        self.assertEqual(merge_policy.asked_for(text), "auto")
-
-    def test_a_substantive_edit_on_the_same_checkout_is_still_uncommitted(self):
-        with open(self.path, "wb") as handle:
-            handle.write(b"- Item merges: pr-only\r\n")
-        self.assertEqual(merge_policy.approved_preflight({"folder": self.tmp}),
-                         (None, "preflight.md has uncommitted changes"))
 
 
 class InlineEvents(unittest.TestCase):

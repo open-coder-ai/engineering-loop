@@ -109,7 +109,7 @@ status.json makes. Its known limits (encoded secrets, a line scan of workflow fi
 
 ## Merge policy
 
-`merge_policy.py` prints `auto` only for an item into its project branch, and only when GitHub requires the named
+The policy is `auto` only for an item into its project branch, and only when GitHub requires the named
 check and the loop's own hooks are in place. Into the default branch it is always `pr-only`, and the gate refuses an
 agent's merge there. In practice every run stops at a pull request.
 

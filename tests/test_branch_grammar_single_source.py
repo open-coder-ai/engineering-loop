@@ -15,7 +15,6 @@ sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
-import merge_policy  # noqa: E402
 import verify_record  # noqa: E402
 
 HOOKS = os.path.join(os.path.dirname(SCRIPTS), "hooks")
@@ -136,7 +135,6 @@ class OneDefinition(unittest.TestCase):
 
     def test_every_site_uses_the_one_constant(self):
         """The sites the design lists hold loop_paths.FEATURE_BRANCH itself, not a copy."""
-        self.assertIs(merge_policy.BRANCH, loop_gate.BRANCH)
         self.assertIs(verify_record.BRANCH_NAME, loop_paths.FEATURE_BRANCH)
         for name in VALID + LEGACY:  # the gate takes the grammar's name for every name the grammar takes
             self.assertEqual(loop_gate.BRANCH.match(f"loop/{name}").group(1),
@@ -219,7 +217,6 @@ class SitesAcceptNamedBranches(unittest.TestCase):
             self.assertIsNotNone(loop_gate.LOOP_PREFIX.match(ref), ref)
             self.assertIsNotNone(loop_gate.LOOP_PREFIX.match(f"refs/heads/{ref}"), ref)
             self.assertEqual(loop_gate.LOOP_REF.match(f"origin:{ref}").group(1), ref)
-            self.assertIsNotNone(merge_policy.BRANCH.match(ref), ref)
 
     def test_a_loop_name_that_is_no_valid_name_has_no_folder_so_a_change_is_refused(self):
         """No folder is found for it (layout 1 with no such number, or layout 2), so spec first refuses code."""
@@ -258,9 +255,8 @@ class SitesAcceptNamedBranches(unittest.TestCase):
                 loop_gate.spec_folder({"folder": folder}, "csv-export")
 
     def test_the_other_sites_read_both(self):
-        """merge_policy, verify_record and gate_trust take a named branch."""
+        """verify_record and gate_trust take a named branch."""
         for name in VALID + LEGACY:
-            self.assertTrue(merge_policy.BRANCH.match(f"loop/{name}"), name)
             self.assertEqual(verify_record.BRANCH_NAME.fullmatch(f"loop/{name}").group(1), name)
         self.assertTrue(gate_trust.loop_paths.FEATURE_BRANCH.match("loop/csv-export"))
 
@@ -321,12 +317,11 @@ class NamedBranchIsJudged(RepoCase):
         self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/١-x"))
 
     def test_a_name_under_loop_that_is_no_valid_name_is_a_loop_branch_to_the_policy_and_the_trust_check(self):
-        """merge_policy and gate_trust read loop/X and loop/-x as loop branches."""
+        """gate_trust reads loop/X and loop/-x as loop branches."""
         for branch in ("loop/X", "loop/-x"):
             with self.subTest(branch=branch):
                 self.setUp()
                 self.git("checkout", "-q", "-b", branch)
-                self.assertTrue(merge_policy.on_loop_branch(self.repo))
                 self.assertEqual(loop_gate.loop_branch(self.repo), branch[len("loop/"):])
                 self.assertTrue(gate_trust.item_branch(self.repo))
 
@@ -339,7 +334,6 @@ class NamedBranchIsJudged(RepoCase):
                 self.git("tag", branch)
                 self.assertEqual(self.git("symbolic-ref", "--quiet", "--short", "HEAD"), f"heads/{branch}")
                 self.assertEqual(loop_gate.loop_branch(self.repo), branch[len("loop/"):])
-                self.assertTrue(merge_policy.on_loop_branch(self.repo))
                 self.assertTrue(gate_trust.item_branch(self.repo))
                 code, out = self.check_here()
                 self.assertIn("spec first", out)
@@ -347,10 +341,9 @@ class NamedBranchIsJudged(RepoCase):
                 for pattern in case_patterns(loop_gate.HOOK_SCRIPT):
                     self.assertTrue(fnmatch.fnmatchcase(full, pattern), f"{pattern} misses {full}")
 
-    def test_a_named_branch_is_a_loop_branch_to_the_policy(self):
-        """merge_policy treats the repo on loop/csv-export as on a loop branch."""
+    def test_a_named_branch_is_a_loop_branch(self):
+        """The repo on loop/csv-export is on a loop branch."""
         self.git("checkout", "-q", "-b", "loop/csv-export")
-        self.assertTrue(merge_policy.on_loop_branch(self.repo))
         self.assertEqual(loop_gate.loop_branch(self.repo), "csv-export")
 
 

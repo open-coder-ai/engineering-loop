@@ -27,8 +27,6 @@ HELPERS = {
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
-    "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
-    "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it

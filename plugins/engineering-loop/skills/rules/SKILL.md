@@ -102,7 +102,7 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
 `SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, `loop_features.py` reserves a
-feature name, `select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
+feature name, `select_checks.py` picks the check packs for a task, and
 `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
@@ -304,8 +304,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   summary`, `settings`, `progress`, `approval`; use no other word. The older `[nnn] T[nn] tests: title` still counts as a
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
   setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
-  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject;
-  `commit_subjects.py` (run by a person, wired into nothing) lists the ones in a range that do not conform and exits 0.
+  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:

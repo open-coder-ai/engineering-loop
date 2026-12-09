@@ -152,8 +152,7 @@ record. The marker applies to no other check.
   check detects that weakness: hard-coded credentials (CWE-798) and an action not pinned to a commit (CWE-829).
 - `scan --format json` follows SARIF 2.1.0 words: each result has `ruleId` (the check id), `level`, `message.text` and
   `locations[].physicalLocation.artifactLocation.uri` (repo-relative, forward slashes) and `.region.startLine` (from 1;
-  a finding about a whole file says 1). A blocker is level `error`, a warning `warning`, a minor finding `note`, so a
-  later SARIF export wraps these rows.
+  a finding about a whole file says 1). A blocker is level `error`, a warning `warning`, a minor finding `note`.
 - The findings text keeps the loop's words: level `error` is `blocking:`, `warning` and `note` are `non-blocking:`.
 - Each pack's `outcome` is the JUnit-style quartet: `pass` (ran, no blocker), `fail` (a blocker, whatever the mode),
   `skipped` (nothing to scan), `error` (a check could not run; the exit code is 2).

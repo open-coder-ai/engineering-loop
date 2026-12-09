@@ -8,12 +8,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 
 import check_backlog
 import gate_unread
 import loop_gate
 import loop_paths
-import merge_policy
 import project_run
 import select_checks
 import suite_clone
@@ -120,6 +120,98 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
             end(bool(finished))
         except loop_paths.NotSet:
             pass  # a read-only question: what the snapshot would have synced is dropped
+
+
+GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
+PART = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def gh_json(gh, path):
+    """Return the parsed answer of `gh api <path>`, or None when GitHub could not be asked."""
+    try:
+        result = subprocess.run([gh, "api", path], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return None
+
+
+def required_by_branch(answer):
+    """Return the checks classic protection requires, as (name, app id or None); None when malformed."""
+    if not isinstance(answer, dict):
+        return None
+    protection = answer.get("protection")
+    if protection is None:
+        return []
+    if not isinstance(protection, dict):
+        return None
+    required = protection.get("required_status_checks")
+    if required is None:
+        return []
+    if not isinstance(required, dict):
+        return None
+    listed = [required.get(name) for name in ("contexts", "checks")]
+    if any(value is not None and not isinstance(value, list) for value in listed):
+        return None
+    if required.get("enforcement_level", "off") == "off":
+        return []
+    checks = {(str(name), None) for name in listed[0] or []}
+    for item in listed[1] or []:
+        if not isinstance(item, dict) or not isinstance(item.get("context"), str):
+            return None
+        app = item.get("app_id")
+        checks.add((item["context"], app if isinstance(app, int) and app > 0 else None))
+    return sorted(checks, key=str)
+
+
+def required_by_rules(answer):
+    """Return the checks each required-checks rule lists, as (name, app id or None); None when malformed."""
+    if not isinstance(answer, list) or not all(isinstance(rule, dict) for rule in answer):
+        return None
+    found = []
+    for rule in answer:
+        if rule.get("type") != "required_status_checks":
+            continue
+        parameters = rule.get("parameters")
+        if parameters is not None and not isinstance(parameters, dict):
+            return None
+        required = (parameters or {}).get("required_status_checks")
+        if required is not None and not isinstance(required, list):
+            return None
+        checks = []
+        for item in required or []:
+            if not isinstance(item, dict) or not isinstance(item.get("context"), str):
+                return None
+            app = item.get("integration_id")
+            checks.append((item["context"], app if isinstance(app, int) and app > 0 else None))
+        found.append(checks)
+    return found
+
+
+def requires_checks(key, branch):
+    """Return (True, None) when GitHub requires at least one status check on a branch, else (False, the reason)."""
+    repo = GITHUB.match(key)
+    if not repo and os.path.isabs(key):  # project_key returns the repo's path when it has no origin
+        return False, "no remote: the repo has no usable origin, so GitHub was not asked"
+    if not repo or not all(PART.fullmatch(part) and set(part) != {"."} for part in repo.groups()):
+        return False, "the origin remote is not a github.com repository GitHub can be asked about"
+    gh = shutil.which("gh")
+    if gh is None:
+        return False, "no gh: the gh command is not on PATH, so GitHub was not asked"
+    base = "repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repo.groups())
+    quoted = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
+    by_branch = required_by_branch(gh_json(gh, f"{base}/branches/{quoted}"))
+    by_rules = required_by_rules(gh_json(gh, f"{base}/rules/branches/{quoted}"))
+    if by_branch is None or by_rules is None:
+        return False, f"GitHub could not be asked about the required checks on {branch}"
+    if by_branch or any(by_rules):
+        return True, None
+    return False, f"GitHub requires no status check on {branch}"
 
 
 def approve_hint():
@@ -867,7 +959,7 @@ def build_context(args, words):
     if pre is None:
         raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}")
     return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
-            "agent_command": args.agent_command, "timeout": args.timeout, "rules": merge_policy.requires_checks,
+            "agent_command": args.agent_command, "timeout": args.timeout, "rules": requires_checks,
             "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS),
             "run_settings": os.path.join(folder, check_backlog.SETTINGS) if split else None}
 

@@ -19,6 +19,7 @@ TOOLS = os.path.join(ROOT, "tools")
 # (file, function) -> why that start can never run git or a program in a specs repo with a repo-controlled config.
 # A new start goes through loop_paths.run_in/harden, or is added here with a reason a reviewer can check.
 ALLOWED = {
+    ("preflight.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
     ("loop_paths.py", "<module>"): "binds RAW_RUN to the process runner; each call of it is listed below by function",
     ("loop_paths.py", "parsed_config"): "git config --file <path> --list reads one file with a cleaned environment; "
                                          "it is how the specs config is checked before any command runs there",
@@ -54,7 +55,6 @@ ALLOWED = {
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",
-    ("merge_policy.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
     ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
     ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
                                          "staged files in a temporary folder; no git, no repository folder",
@@ -82,7 +82,6 @@ ALLOWED = {
     ("retro_counts.py", "ledger_lock"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("run_trace.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("select_checks.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("verify_statement.py", "read_needed"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_skill_frontmatter.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_transcript"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",

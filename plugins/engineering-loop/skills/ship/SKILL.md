@@ -107,13 +107,12 @@ have confirmed it happened.
      push. (b) In a resumed session with no kept value, the remote head from `git ls-remote` must equal local HEAD or
      be an ancestor of it (`git merge-base --is-ancestor`); otherwise stop and report. progress.md renders only
      `Pushed: yes` or `no`, no head, so record nothing there.
-5. **Hand over.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py" --repo .`, or
-   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`. Record its line
-   (`progress ... --merge-policy [line]`) and in the run summary. Run `... loop_gate.py" check pr` once more, after
-   the last push, and fix what it refuses: the pull request you hand over must carry a record for its current
-   commit. Then leave the pull request open and green and tell the user the reason the policy printed. Never merge
-   it: only a person merges into the default branch, and an item or the project's final pull request is delivered by
-   the driver (`project-mode.md`). Do not try to change the reason.
+5. **Hand over.** The merge rule: only a person merges into the default branch, so record `merge policy: pr-only
+   (only a person merges into the default branch)` (`progress ... --merge-policy [line]`) and in the run summary.
+   Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` once more, after the last push, and fix what
+   it refuses: the pull request you hand over must carry a record for its current commit. Then leave the pull request
+   open and green and tell the user why it is `pr-only`. Never merge it: only a person merges into the default
+   branch, and an item or the project's final pull request is delivered by the driver (`project-mode.md`). Do not try to change it.
 6. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
    the settings file allows it.
 7. **End of the run**, handed over as an open pull request: write the summary again as in step 1, so CI fix rounds
