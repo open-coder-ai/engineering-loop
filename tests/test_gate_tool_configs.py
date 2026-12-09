@@ -148,6 +148,41 @@ class ToolConfigs(RepoCase):
         write(self.repo, "ruff.toml", "line-length = 1\n")  # an edit made in the merge itself is still judged
         self.assertIn("ruff.toml changed", self.refused()[0])
 
+    def test_a_merge_of_an_older_base_commit_that_made_the_config_weak_is_refused(self):
+        self.plan()
+        self.git("checkout", "-q", "main")
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        weak = self.commit("main weakens the lint config")
+        write(self.repo, "ruff.toml", RUFF)
+        self.commit("main restores it")
+        self.git("checkout", "-q", "loop/001-export")
+        self.git("merge", "--no-commit", "--no-ff", weak)
+        self.assertIn("ruff.toml changed", self.refused()[0])
+
+    def test_a_forged_merge_head_does_not_exempt_a_weak_config(self):
+        self.plan()
+        self.git("checkout", "-q", "main")
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        weak = self.commit("main weakens the lint config")
+        write(self.repo, "ruff.toml", RUFF)
+        self.commit("main restores it")
+        self.git("checkout", "-q", "loop/001-export")
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        write(self.repo, ".git/MERGE_HEAD", weak + "\n")
+        self.assertIn("ruff.toml changed", self.refused()[0])
+
+    def test_a_deletion_in_a_merge_is_still_judged(self):
+        write(self.repo, "sub/ruff.toml", RUFF)
+        self.commit("a nested lint config")
+        self.plan()
+        self.git("checkout", "-q", "main")
+        write(self.repo, "other.txt", "x\n")
+        self.commit("main moves on")
+        self.git("checkout", "-q", "loop/001-export")
+        self.git("merge", "--no-commit", "--no-ff", "main")
+        self.git("rm", "-q", "sub/ruff.toml")
+        self.assertIn("sub/ruff.toml deleted", self.refused()[0])
+
     def test_an_uncommitted_plan_edit_declares_nothing(self):
         self.plan()
         write(self.spec, "plan.md", PLAN.replace("{files}", "ruff.toml").replace("{n}", "1"))

@@ -55,22 +55,26 @@ def declared_files(plan_text):
     return found
 
 
-def merged_in(repo, parents, files, source):
-    """Drop the changes a merge brings: a path whose content is what a merge parent holds is not this commit's own."""
+def merged_in(repo, tip, files, source):
+    """Drop the changes a merge brings: a path is not this commit's own only when it equals the base tip's version.
+
+    The test is the content at the base's current tip, never at a MERGE_HEAD commit, so a merge of an older base commit
+    (or a forged MERGE_HEAD) cannot bring in a weaker config. A deletion is never dropped.
+    """
     kept = []
     for entry in files:
-        path = entry[2]
-        mine = tools.bytes_at_head(repo, source, path)
-        if not any(tools.blob_at(repo, parent, path) == mine for parent in parents):
+        mine = tools.bytes_at_head(repo, source, entry[2])
+        if mine is None or mine != tools.blob_at(repo, tip, entry[2]):
             kept.append(entry)
     return kept
 
 
-def rule_tool_configs(repo, plan_text, merge=()):
+def rule_tool_configs(repo, plan_text, merge=(), tip=None):
     """Refuse a staged or working-tree change to a listed tool config file or section that no plan task lists.
 
     The index and the work tree are each judged against HEAD, so a change staged and then reverted in the tree is seen.
-    plan_text is the plan as committed. With a merge in progress, what a merge parent holds is not judged.
+    plan_text is the plan as committed. With a merge of the base in progress (merge, and the base's tip), a path equal
+    to the base tip's version is not judged.
     """
     declared = declared_files(plan_text)
     refused, cannot = {}, []
@@ -81,8 +85,8 @@ def rule_tool_configs(repo, plan_text, merge=()):
             files = tools.changes(repo, "HEAD", source)
             if source is None:
                 files = tools.pair_moves(repo, "HEAD", files, lambda path: tools.listed(path, names, sections, skipped))
-            if merge:
-                files = merged_in(repo, merge, [entry for entry in files if tools.listed(
+            if merge and tip:
+                files = merged_in(repo, tip, [entry for entry in files if tools.listed(
                     entry[2], names, sections, skipped) or tools.listed(entry[1], names, sections, skipped)], source)
             found, unread, _ = tools.check(repo, "HEAD", source, files, declared, names, sections, skipped)
             refused.update({(path, what): None for path, what in found})
