@@ -91,6 +91,8 @@ def staged(stage):
             read_checked(path)
             with open(path, "rb") as handle:
                 found[relative] = handle.read()
+            if not found[relative].strip():
+                stop(f"{relative} in the staging folder is empty; write the file before publishing")
     return found
 
 

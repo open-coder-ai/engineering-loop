@@ -143,7 +143,8 @@ Record an open question once only. Read the one section below for the tool.
   Overview; none: ask `prd: no problem statement was found; write the brief's Goal`.
 - **Users:** the rows of the first table in that section or in `## Users`, header row skipped: (first cell, second
   cell). None: ask `brief.md: Users is empty; the PRD names no user table`.
-- **Goals:** each `OKR-n` named in the `##` section whose title holds `OKR`, as `OKR-n: [text after it]`; none: each
+- **Goals:** each `OKR-n` named in the `##` section whose title holds `OKR`, as `OKR-n: [text after it]` with the text
+  exactly as written (an `[ASSUMPTION...]` bracket in it stays); none: each
   `FR-n` (or `E1-FR-n`) line, as `[id]: [text]`.
 - **Not doing:** the bullets of `## Scope` that follow a line saying non-goals, out of scope or not doing.
 - **Rules:** each `INV-n` named in the `## Invariants` section, as `INV-n: [text after it]`.
@@ -152,8 +153,9 @@ Record an open question once only. Read the one section below for the tool.
   `[ASSUMPTION...]` bracket removed (its text too), leading `-`, `*`, `#` and spaces and trailing spaces removed (one line
   can give both); then each bullet of `## Deferred` gives `prd: deferred: [text]`, even when the same text was asked
   already as an open question.
-- **Items:** each epic of `## Epic map` or `## Epic list` (table row, bullet or heading starting `E1` or `Epic 1`):
-  title the epic's name; goal `[title]: [sentence]` and the `Must` line `[sentence]`, where `[sentence]` is the description
+- **Items:** each epic of `## Epic map` or `## Epic list` (table row, bullet or heading starting `E1` or `Epic 1`; in
+  `E01 Plant list: a person adds plants (OKR-1)` the name is `Plant list` and the description is `a person adds plants
+  (OKR-1)`): title the epic's name; goal `[title]: [sentence]` and the `Must` line `[sentence]`, where `[sentence]` is the description
   as written up to its first full stop followed by a space (at most 240 characters), nothing added (no full stop) and
   nothing removed (keep `(OKR-1)`); size 1, proving each `OKR-n` it names. None: ask `prd: no epic map was found; write the backlog items`; otherwise
   ask `backlog.md: each item's size is its number of Must lines, not an estimate; set it`.
@@ -213,7 +215,8 @@ every `__TOKEN__` by its value. A token left in a file is a fault. Values:
 - `GOAL` the goal or `to fill in`. `USERS` rows `| who | what |` (one `| to fill in | to fill in |` row when none).
   `GOALS` rows `| G[n] | [goal] | M1 |`. `NOT_DOING` a bullet each, or `- to fill in`. `QUESTIONS` a bullet each.
 - `REFERENCE` is `reference.md` with `LINES` the reference bullets, or one blank line when there are none.
-- `RULES` rows `| P[n] | [rule] | to fill in | to fill in | to fill in |`. `DECISIONS` rows `| D[n] | [text] | to fill
+- `RULES`, `DECISIONS` and `STACK` have no row at all when the draft has none (the token's line stays empty, never a
+  `to fill in` row). `RULES` rows `| P[n] | [rule] | to fill in | to fill in | to fill in |`. `DECISIONS` rows `| D[n] | [text] | to fill
   in | [why] | imported |`. `STACK` rows `| [part] | [choice] | to fill in |`. `DEPENDENCIES` the names comma separated,
   or `none   <!-- to fill in -->`.
 - `ITEMS` (layout 1): one `item.md` per item, IDs `W001`, `W002`, ...: `TITLE` (the ID when empty), `GOAL` or `to
@@ -225,18 +228,22 @@ every `__TOKEN__` by its value. A token left in a file is a fault. Values:
   block without its first (`### ...`) line; `ID` and `AFTER` are feature names, `NOT_DOING` is `the scope of the
   other features`. Also `split.md` holding `kind: project` (unless it exists).
 
-Write the files into a staging folder (step 7), never straight into `[out]`.
+Write the files into a staging folder (step 7), never straight into `[out]`, with a file-writing tool, not `sed`.
 
 ## 7. Publish
 
 Stage every file in a scratch folder outside `[out]` and outside the source (`mktemp -d` prints one), with its
-subfolders and exactly the names step 6 gives. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py"
-publish [stage] --out [out]` (add `--within [specs repo]` as in rule 8). Exit 0 means every file was written and no
-other; any other exit wrote nothing: show the person its message and stop. Then delete your scratch folder.
+subfolders and exactly the names step 6 gives. Read each staged file back: `publish` checks names, size, encoding and
+that none is empty, not that a file is right. For layout 2, stage in a subfolder named as the split, inside a scratch folder that holds a `.layout` file reading
+`specs-layout: 2` (the check needs it). Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check
+[stage]` on the staged folder: only the findings step 8 lists may remain; fix the files until then. Then run `python
+"${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py" publish [stage] --out [out]` (add `--within [specs repo]` as
+in rule 8). Exit 0 means every file was written and no other; any other exit wrote nothing: show the person its message
+and stop. Then delete your scratch folder.
 
 ## 8. Report
 
-Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [out]`. It refuses an unfilled draft; the only
+Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [out]` again on the published folder. It refuses an unfilled draft; the only
 findings expected are the `[to fill in]` ones (preflight budget and time limit, each rule's enforcement) and the
 `no working test command ... skeleton` one. Any other finding is a fault in your draft: fix it before the report. Then tell the person: the tool, the
 folder, the number of items, goals and open questions, `Nothing is approved: read the folder, answer the open

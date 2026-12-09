@@ -67,6 +67,15 @@ class Writes(Case):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "a")))
 
 
+    def test_an_empty_staged_file_is_refused_and_nothing_is_written(self):
+        stage = self.stage()
+        write(stage, "preflight.md", "\n")
+        out = os.path.join(self.tmp, "a")
+        code, _, error = self.publish(stage, out)
+        self.assertEqual((code, "preflight.md in the staging folder is empty" in error), (2, True), error)
+        self.assertFalse(os.path.exists(out))
+
+
 class Refusals(Case):
     """The publisher never writes an approval, never writes over one, and never writes over a draft."""
 
