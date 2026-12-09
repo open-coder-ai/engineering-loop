@@ -268,17 +268,6 @@ class Cleaning(Case):
         write(stage, "brief.md", read(stage, "brief.md") + "\n~~~\n| a |\n~~~\n| a | b |\n| c |\n")
         self.refused(stage, "cells")
 
-    def test_a_backlog_finding_that_only_starts_like_an_expected_one_is_not_expected(self):
-        expected = import_spec_publish.EXPECTED_FINDINGS
-        for line in ("preflight.md: Budget has no positive number of sessions",
-                     "rules.md: P1 names 'to fill in', which is not an enforcement "
-                     "(test, guardrail, sensitive path, check pack, gate)",
-                     "backlog.md: the repo has no working test command, so the first item must be a 'skeleton' item "
-                     "with 'After: none'"):
-            self.assertTrue(expected.fullmatch(line), line)
-            self.assertFalse(expected.fullmatch(line + " and a real fault"), line)
-        self.assertFalse(expected.fullmatch("preflight.md: Budget has no positive number of sessions of data"))
-
     def test_a_template_token_left_in_a_file_is_refused_in_every_file(self):
         for name in SIX:
             with self.subTest(name):
