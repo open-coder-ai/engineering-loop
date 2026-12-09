@@ -57,7 +57,7 @@ class ReasonTexts(unittest.TestCase):
         with open(self.dot_git, "w", encoding="utf-8") as handle:
             handle.write("gitdir: ../gone/worktrees/w\n")
         said = self.git_says()
-        missing = os.path.join(self.repo, "../gone/worktrees/w")
+        missing = os.path.normpath(os.path.join(self.repo, "../gone/worktrees/w"))
         remedy = f"a person has to restore that folder or delete the file {self.dot_git}"
         self.assert_text(self.reason(), missing, said, remedy)
 
