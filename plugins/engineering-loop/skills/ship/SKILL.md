@@ -19,7 +19,7 @@ have confirmed it happened.
    Each CI fix agent is recorded as the rules say, and each CI fix round with `fix-round --stage ship`. Write `run-summary.md` with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: it fills the tables of
    `templates/run-summary.md` from the run log. Read it against progress.md and what you saw in the run, correct
-   the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; it is never committed. Commit
+   the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; step 7 commits a copy of its log, never `.run/` itself. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
    **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 6 do not apply.
@@ -78,6 +78,8 @@ have confirmed it happened.
    and agents recorded since step 1 are counted, with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [open,
    the pull request number, the merge policy line, the commit verified] --ci [runs, failures fixed] --left-open
-   [list]`, delete `.run/` from disk, and commit and push the specs repo. If the run stopped for any other reason,
-   keep `.run/` on this machine so the run can resume here; resuming on another machine is not supported.
+   [list]`; keep the log: run `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder]` (`run-log.md`,
+   Kept log), and if it exits 2 commit nothing, keep `.run/` and tell the person; commit the specs repo with the kept
+   log; then delete `.run/` from disk and push. If the run stopped for any other reason, keep `.run/` on this machine
+   so the run can resume here; resuming on another machine is not supported.
 8. Report as the `engineering-loop:run` skill says.

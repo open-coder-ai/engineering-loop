@@ -1,0 +1,4 @@
+test_figure
+test_headless_rules
+test_keep_run_log
+test_ship_keeps_log

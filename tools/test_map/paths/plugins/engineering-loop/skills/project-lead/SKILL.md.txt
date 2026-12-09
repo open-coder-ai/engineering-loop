@@ -44,3 +44,5 @@ test_smallest_change_rule
 test_standards_page
 test_state_integrity
 test_untrusted_request
+test_ship_keeps_log
+test_keep_run_log

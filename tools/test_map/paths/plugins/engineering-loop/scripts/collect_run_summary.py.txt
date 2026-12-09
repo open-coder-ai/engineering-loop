@@ -8,6 +8,7 @@ test_evidence_answers
 test_finding_check
 test_folder_scripts
 test_guard_scan
+test_keep_run_log
 test_lock_contention
 test_loop_md_bounded
 test_models
