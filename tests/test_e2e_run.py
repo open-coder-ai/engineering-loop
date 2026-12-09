@@ -61,7 +61,7 @@ PLAN = """# Plan 001: Report export
 ## Tasks
 ### T01: export rows
 - Requirements: R1, R2 · Approach sections: 2.1 · After: none
-- Do: export a report's rows as CSV text
+- Do: export a report's rows as CSV text; src/reports/export.py and tests/test_export.py are not yet there
 - Done when: python -m unittest tests.test_export
 - Test files: tests/test_export.py · Interfaces: none
 - Sizing: files [2: src/reports/export.py, tests/test_export.py] · module [src/reports] · public interface [no] · data or migration [no] · config or CI [no] → [small]
@@ -69,7 +69,7 @@ PLAN = """# Plan 001: Report export
 
 ### T02: sign-in check
 - Requirements: R3 · Approach sections: 2.2 · After: T01
-- Do: refuse a caller whose token does not match
+- Do: refuse a caller whose token does not match; src/auth/login.py and tests/test_login.py are not yet there
 - Done when: python -m unittest tests.test_login
 - Test files: tests/test_login.py · Interfaces: none
 - Sizing: files [2: src/auth/login.py, tests/test_login.py] · module [src/auth] · public interface [no] · data or migration [no] · config or CI [no] → [full]

@@ -210,6 +210,40 @@ def missing_files(plan_text, repo, plan_dir=None):
     return findings, list(dict.fromkeys(skipped))
 
 
+TASK_LINE = re.compile(r"^\s*[-*]\s*(?:Do|Test files|Sizing):")
+
+
+def task_file_findings(plan_text, repo):
+    """Return (findings, not-checked lines) for the files a task's Do, Test files and Sizing lines name.
+
+    Same path rule as missing_files (line_paths). A path is exempt when a line of the same task that names it says it
+    is absent (says_absent, e.g. "not yet"), printed as not checked. Each finding names the task and the path.
+    """
+    if not os.path.isdir(repo):
+        stop(f"--repo {repo} is not a folder, so the files the plan lists cannot be checked")
+    tops = set(os.listdir(repo))
+    findings, skipped = [], []
+    for task in dict.fromkeys(task for task in map(task_id, section(plan_text, "Tasks")) if task):
+        named, absent = {}, set()
+        for line in task_entry(plan_text, task):
+            for path, _ in line_paths(line, tops) if "/" in line else []:
+                if says_absent(line.split("\u00b7")[0]):  # the Sizing flags ("[no]") come after the first dot
+                    absent.add(path)
+                if TASK_LINE.match(line):
+                    named.setdefault(path, None)
+        if len(named) > MAX_LISTED:
+            stop(f"plan.md {task} names more than {MAX_LISTED} distinct files; cannot check them")
+        for path in named:
+            if path in absent:
+                skipped.append(f"not checked: {path} (the line says it is absent)")
+            elif (why := problem(repo, path)) == "link":
+                findings.append(f"{task}: {path} is a link out of the checkout (not read)")
+            elif why:
+                findings.append(f"{task}: {path} is named in a task line but is not in the checkout "
+                                "(a file the task creates goes on a line that says \"not yet\")")
+    return findings, skipped
+
+
 def entry_field(text, name):
     """Return the text after 'name:' on a task entry's lines up to the next '·' or line end, or None."""
     found = re.search(rf"{name}:[ \t]*([^·\n]*)", text)
@@ -543,7 +577,9 @@ def main(argv=None):
         notes = []
         more, packs = task_findings(plan_text, args.repo, notes, args.spec_dir)
         absent, not_checked = missing_files(plan_text, args.repo, args.spec_dir)
-        findings += more + absent
+        named, not_named = task_file_findings(plan_text, args.repo)
+        findings += more + absent + named
+        not_checked = list(dict.fromkeys(not_checked + not_named))
         for line in [*notes, *not_checked]:
             print(line)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"

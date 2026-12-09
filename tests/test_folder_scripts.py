@@ -189,6 +189,8 @@ class Plan(Folder):
 
     def test_the_plan_stage_runs_in_a_folder_with_no_git(self):
         specs = os.path.join(self.tmp, "specs2")
+        for name in ("src/export.py", "tests/test_csv.py"):  # the files the plan's task lines name
+            write(self.folder, name, "x\n")
         write(specs, "spec.md", COVERAGE_SPEC)
         title, rest = COVERAGE_PLAN.split("\n", 1)
         write(specs, "plan.md", title + "\n\n## How it works today\n- `src/rows.py` writes rows\n" + rest

@@ -480,7 +480,7 @@ class ListedFilesExist(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo = os.path.join(folder.name, "repo")
-        for name in ("src/export.py", "docs/my notes.md", "src/lib/inner.py", "tests/test_export.py", "Makefile"):
+        for name in ("src/export.py", "docs/my notes.md", "src/lib/inner.py", "tests/test_export.py", "tests/test_csv.py", "Makefile"):
             write(self.repo, name, "x\n")
         self.specs = os.path.join(folder.name, "specs")
 
@@ -520,8 +520,30 @@ class ListedFilesExist(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("src/missing.py is listed as existing", out)
 
-    def test_a_file_only_a_task_names_is_not_required(self):
-        code, out, _ = self.run_plan("- `src/export.py`", tasks=TASKS.replace("src/export.py, tests", "src/brand_new.py, tests"))
+    def test_a_task_line_naming_a_missing_file_not_marked_new_is_refused_with_task_and_path(self):
+        tasks = TASKS.replace("src/export.py, tests", "src/brand_new.py, tests")
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=tasks)
+        self.assertEqual(code, 1, out)
+        self.assertIn("T01: src/brand_new.py is named in a task line but is not in the checkout", out)
+
+    def test_a_do_or_test_line_naming_a_missing_file_is_refused(self):
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=TASKS.replace("export the report", "edit src/gone.py"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("T01: src/gone.py is named in a task line", out)
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=TASKS.replace("tests/test_csv.py ·", "tests/gone_test.py ·"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("T01: tests/gone_test.py is named in a task line", out)
+
+    def test_a_task_file_marked_not_yet_passes_and_is_printed(self):
+        tasks = TASKS.replace("- Do: export the report", "- Do: create src/brand_new.py (not yet there)").replace(
+            "src/export.py, tests", "src/brand_new.py, tests")
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=tasks)
+        self.assertIn("not checked: src/brand_new.py (the line says it is absent)", out)
+        self.assertNotIn("src/brand_new.py is named", out)
+
+    def test_task_lines_naming_existing_files_pass(self):
+        tasks = TASKS.replace("tests/test_csv.py", "tests/test_export.py")
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=tasks)
         self.assertEqual(code, 0, out)
 
     def test_dot_prefix_position_suffixes_and_a_directory(self):
