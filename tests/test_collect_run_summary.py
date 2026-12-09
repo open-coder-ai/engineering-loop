@@ -1216,6 +1216,45 @@ class Progress(RepoCase):
         self.assertEqual(self.ruled_out()[:1], ["- T01 | none | widen the lock"])
         self.assertEqual(len(text.split("Ruled out:")), 2)
 
+    def backup(self):
+        """Return the path of the copy of the Ruled out lines."""
+        return os.path.join(self.spec_dir, ".run", "ruled-out.txt")
+
+    def test_a_copy_that_is_no_regular_file_or_too_big_is_refused_in_one_line_and_the_lock_is_free(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
+        target = os.path.join(self.spec_dir, "elsewhere.txt")
+        write(self.spec_dir, "elsewhere.txt", "- T01 | none | other\n")
+        makers = {"directory": lambda path: os.mkdir(path), "symlink": lambda path: os.symlink(target, path),
+                  "oversize": lambda path: write(os.path.dirname(path), os.path.basename(path), "x" * 70000)}
+        if hasattr(os, "mkfifo"):
+            makers["fifo"] = os.mkfifo
+        for name, make in makers.items():
+            with self.subTest(name):
+                if os.path.isdir(self.backup()):
+                    os.rmdir(self.backup())
+                elif os.path.lexists(self.backup()):
+                    os.remove(self.backup())
+                make(self.backup())
+                for args in (("--stage", "build"), ("--compare",)):
+                    code, out = self.progress(*args)
+                    self.assertEqual((code, len(out.strip().splitlines())), (2, 1), out)
+                    self.assertNotIn("Traceback", out)
+                self.assertFalse(os.path.exists(os.path.join(self.spec_dir, ".run", "progress.lock")))
+        os.rmdir(self.backup()) if os.path.isdir(self.backup()) else os.remove(self.backup())
+        self.assertEqual(self.progress("--stage", "build")[0], 0)
+
+    def test_a_restored_line_is_cut_and_escaped_like_a_live_one(self):
+        self.progress("--stage", "build")
+        write(self.spec_dir, ".run/ruled-out.txt", "- T01 | none | " + "y" * 400 + "\x1b[31m\n")
+        self.put(self.text())
+        self.progress("--stage", "build")
+        line = self.ruled_out()[0]
+        self.assertEqual(len(line), 300)
+        write(self.spec_dir, ".run/ruled-out.txt", "- T01 | none | a\x1b[31m\u202eb\n")
+        os.remove(os.path.join(self.spec_dir, ".run", "progress.md"))
+        self.progress("--stage", "build")
+        self.assertEqual(self.ruled_out(), ["- T01 | none | a\\u001b[31m\\u202eb"])
+
     def put(self, text):
         """Write progress.md as the agent would."""
         with open(os.path.join(self.spec_dir, ".run", "progress.md"), "w", encoding="utf-8") as handle:

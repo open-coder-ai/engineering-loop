@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+import stat
 import unicodedata
 
 import check_sizing
@@ -1434,6 +1435,29 @@ def backup_path(spec_dir):
     return os.path.join(spec_dir, ".run", "ruled-out.txt")
 
 
+BACKUP_LIMIT = 64 * 1024
+
+
+def backup_lines(spec_dir):
+    """Return the lines of the copy; stop (exit 2) when it is no regular file or over 64 KB; a missing one is empty."""
+    path = backup_path(spec_dir)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        stop(f"{path} cannot be read ({error.strerror}); remove it, progress writes it again")
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > BACKUP_LIMIT:
+            stop(f"{path} is not a regular file under {BACKUP_LIMIT} bytes; remove it, progress writes it again")
+        data = os.read(descriptor, BACKUP_LIMIT)
+    finally:
+        os.close(descriptor)
+    return [line[:RULED_LIMIT] for line in data.decode("utf-8", "replace").splitlines()]
+
+
 def file_ruled_out(spec_dir):
     """Return the escaped lines of the Ruled out: block in the progress.md there now."""
     return block_lines(cut_block(read_or_empty(progress_path(spec_dir)).splitlines())[1])
@@ -1441,7 +1465,7 @@ def file_ruled_out(spec_dir):
 
 def read_ruled_out(spec_dir):
     """Return the escaped block lines of progress.md, then any the copy beside it holds that the file lost."""
-    kept = block_lines(read_or_empty(backup_path(spec_dir)).splitlines())
+    kept = block_lines(backup_lines(spec_dir))
     return list(dict.fromkeys(file_ruled_out(spec_dir) + kept))
 
 
@@ -1562,7 +1586,10 @@ def write_progress(args):
     after = ["", *tail] if tail else []
     write_atomic(progress_path(args.spec_dir), "\n".join([*lines, "", *block, *after]) + "\n")
     if len(block) > 1 and block[1] != "none":
-        write_atomic(backup_path(args.spec_dir), "\n".join(block[1:]) + "\n")
+        kept = block[1:]
+        while len("\n".join(kept).encode("utf-8")) >= BACKUP_LIMIT:
+            kept = kept[1:]
+        write_atomic(backup_path(args.spec_dir), "\n".join(kept) + "\n")
     print(f"progress: wrote {progress_path(args.spec_dir)}: head {live['Head commit']}, pushed {live['Pushed']}")
     return 0
 
