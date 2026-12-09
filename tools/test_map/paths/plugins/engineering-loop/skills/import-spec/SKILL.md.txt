@@ -24,7 +24,6 @@ test_loop_gate_refs
 test_loop_md_bounded
 test_manifests
 test_plan_pack_lines
-test_plan_prose_checker
 test_preflight
 test_project_desktop_run
 test_project_lead
