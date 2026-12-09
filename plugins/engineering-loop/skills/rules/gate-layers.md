@@ -113,6 +113,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
   keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it. Beside the
   totals it keeps the same counts for each `session_id` the hook input carries, so a run led by an agent can tell
   an item session's calls from the lead's; a call with no usable `session_id` is in the totals only.
+  A `session_id` is kept only as 1 to 64 letters, digits and `. _ : -`, and a repo keeps its 50 newest sessions.
+  On a refusal the hook adds a count under the session, by rule id (a refusal's fixed label, else `other`), never
+  the command, a path or an argument; a busy lock skips that count at once, so a refusal is never slowed by it.
+- **The retro ledger.** An agent's file-tool or shell write of `retro-ledger.json` in a specs repo, and a git
+  checkout, restore, apply or checkout-index or a patch that names it, are refused. That list of writers is not
+  complete (a path a program builds, a hard link, `git reset --hard`, `stash` and `clean` revert it without naming
+  it), so the check that holds is in `retro_counts.py`: it keeps each ledger's entry count and digest in
+  `retro-ledger-seen.json` in the loop's home, and refuses (exit 2) a ledger that is shorter or whose earlier
+  entries differ. A person who edits the ledger runs `retro_counts.py accept-ledger` in their own terminal. Still
+  holds: a wrong edit that a person accepts; the record is refused to every command and file tool, as `hook-seen.json` is.
   Still holds: the driver's checks; the person.
 - **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it
   is for intake in the person's own session. In an item session (the driver's item-session mark, or

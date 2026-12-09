@@ -3,7 +3,30 @@ for each session_id the hook input carries, so a run led by an agent can tell an
 item-session mark) from the lead's own (none with it). The totals are counted as before; a call whose input has no
 usable session_id is in the totals only."""
 
-LIMIT = 200  # a session_id longer than this, or one that is not text, is not kept
+import datetime
+import re
+
+LIMIT = 64  # a session_id longer than this, or one that is not text, is not kept
+SAFE = re.compile(r"[A-Za-z0-9._:-]+")  # a session_id with any other character is not kept
+KEPT = 50  # sessions kept for a repo: the newest by the time of their last call; older ones are dropped on a write
+
+
+def kept_id(session):
+    """Say whether a session_id is one to keep: text of 1 to LIMIT characters that are letters, digits and . _ : -."""
+    return isinstance(session, str) and 0 < len(session) <= LIMIT and SAFE.fullmatch(session) is not None
+
+
+def newest(sessions):
+    """Return the sessions with only the KEPT newest, by the time of each one's last call (none given: oldest)."""
+    if len(sessions) <= KEPT:
+        return sessions
+    order = sorted(sessions, key=lambda name: str(sessions[name].get("seen", "")), reverse=True)[:KEPT]
+    return {name: sessions[name] for name in order}
+
+
+def stamp():
+    """Return the time of this call in the note's own form."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def counts(held, name):
@@ -20,7 +43,7 @@ def by_session(previous, session, seen_now):
         sessions = {key: value for key, value in previous["sessions"].items() if isinstance(value, dict)}
     except (KeyError, TypeError, AttributeError):
         sessions = {}
-    if isinstance(session, str) and 0 < len(session) <= LIMIT:
+    if kept_id(session):
         held = sessions.get(session, {})
         try:
             calls = int(held["calls"])
@@ -32,8 +55,9 @@ def by_session(previous, session, seen_now):
         for name, value in seen_now.items():
             entry[name] = counts(held, name)
             entry[name][value] += 1
+        entry["seen"] = stamp()
         sessions[session] = entry
-    return sessions or None
+    return newest(sessions) or None
 
 
 # The rule ids a refusal can be counted under: the fixed label a refusal line starts with (the loop's own words, never
@@ -64,7 +88,7 @@ def denied(previous, session, ids):
         sessions = {key: value for key, value in previous["sessions"].items() if isinstance(value, dict)}
     except (KeyError, TypeError, AttributeError):
         sessions = {}
-    if isinstance(session, str) and 0 < len(session) <= LIMIT and ids:
+    if kept_id(session) and ids:
         entry = dict(sessions.get(session, {}))
         try:
             held = {key: int(value) for key, value in entry[DENIES].items() if isinstance(key, str)}
@@ -73,5 +97,6 @@ def denied(previous, session, ids):
         for rule in ids:
             held[rule] = held.get(rule, 0) + 1
         entry[DENIES] = held
+        entry["seen"] = stamp()
         sessions[session] = entry
-    return sessions or None
+    return newest(sessions) or None

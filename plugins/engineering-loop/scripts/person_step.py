@@ -1,7 +1,7 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Seven commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`, and
-`project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`. In a
+Eight commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`, and
+`project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`, and `retro_counts.py accept-ledger`. In a
 person's own terminal they run as they always have. In an agent's shell they run only with a grant the plugin's
 PreToolUse hook wrote when it sent that exact command to the person's permission prompt (answer `ask`): the person's
 Allow is the step. A grant names one command line (the script, its words and the folder it runs in), lasts
@@ -19,7 +19,8 @@ import time
 import loop_paths
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume"),
-         "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",)}
+         "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",),
+         "retro_counts.py": ("accept-ledger",)}
 FLAGGED = {"resume": "--lift-stop"}  # a command that is a person's step only with this word: plain resume is not
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
@@ -47,6 +48,8 @@ WHAT = {
             "no runs",
     "accept-config": "record the protected git settings of {target} as they are now (core.bare, core.hooksPath, "
                      "core.fsmonitor and the other guarded keys), so a change made before this is no longer refused",
+    "accept-ledger": "record the retro ledger {target} as it is now, after your edit of it, so the next retro run "
+                     "adds to it from here (it refuses a ledger that is shorter or whose earlier entries differ)",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -140,6 +143,8 @@ def target(words):
         return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
     if words[0] == "ship":
         return next((word for word in words[1:] if not word.startswith("-") and word != value("--repo")), "?")
+    if words[0] == "accept-ledger":
+        return words[1] if len(words) > 1 else "?"
     if words[0] == "reopen":
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"

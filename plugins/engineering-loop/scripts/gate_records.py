@@ -141,6 +141,7 @@ def ref_file(path, above=False):
 REMOVERS = ("rm", "unlink", "rmdir", "mv")
 WRITERS = (*REMOVERS, "cp", "truncate", "shred", "tee", "dd", "install", "ln")
 LEDGERS = ("retro-ledger.json", "retro-ledger.json.lock")  # retro_counts.py's ledger and its lock, in a specs repo
+LEDGER_RECORD = "retro-ledger-seen.json"  # in the loop's home: what retro_counts.py last wrote to each ledger
 SPECS_NAMES = ("approval.json", "status.json")  # in a project folder of the specs repo: they say a repo has a project
 BUILT = re.compile(r"\$|`")
 NAMED_REFUSAL = ("protected record: this command names {name} and also holds {how}. The gate does not follow a loop, a "
@@ -336,7 +337,8 @@ def named(word, home):
     """Say whether a word or a path may name a protected file or a folder of records, by its text alone."""
     parts = [plain(part) for part in re.split(r"[\\/]+", word.rstrip("\\/")) if part]
     name = parts[-1] if parts else ""
-    return name in (*SPECS_NAMES, *LEDGERS) or name.removesuffix(".lock") in (SEEN, BASELINE) or name == SEEN_DIR \
+    return name in (*SPECS_NAMES, *LEDGERS) or name == SEEN_DIR \
+        or name.removesuffix(".lock") in (SEEN, BASELINE, LEDGER_RECORD) \
         or name.endswith((*RECORDS, MARK, "-sessions")) \
         or name in ("project-run", plain(os.path.basename(home.rstrip("\\/")))) \
         or any(GIT_NAME.match(part) for part in parts)

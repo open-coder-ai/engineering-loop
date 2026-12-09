@@ -176,6 +176,7 @@ class JudgeCore:
             else:
                 hidden = gate_wrappers.hidden(tokens, program_name, command)
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
+                found += self.ledger_git(tokens, folder)
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
                                                                           outer=bool(hidden))
         if not first:

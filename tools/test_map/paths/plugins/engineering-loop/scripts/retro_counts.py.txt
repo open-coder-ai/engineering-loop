@@ -3,5 +3,6 @@ test_figure
 test_gate_deny_count
 test_git_routing
 test_retro_counts
+test_retro_ledger_append_only
 test_retro_skill
 test_skill_commands

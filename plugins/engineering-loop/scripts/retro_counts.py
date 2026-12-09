@@ -3,6 +3,7 @@ import argparse
 import codecs
 import contextlib
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -19,11 +20,14 @@ except ImportError:  # Windows: msvcrt locks a byte instead; either lock goes wh
     import msvcrt
 
 from collect_run_summary import REQUIRED
+import loop_paths
+import person_step
 from loop_md import MAX_BYTES, READ_SECONDS, console_replace, read_bounded, stop
 
 LOG_NAME = "run-log.jsonl"
 STATUSES = ("proposed", "applied", "rejected")
 SHOWN_UNREAD = 20  # unread lines printed per log; the rest of that log's unread lines are counted on one line
+KNOWN_NAME = "retro-ledger-seen.json"  # in the loop's home: each ledger's entry count and digest, last written
 TIME_FORMAT = "%Y-%m-%d %H:%M UTC"
 WRITE_TRIES = 3
 # a whole folder name that holds copies of runs, never a run itself: checked only between the folder given and a spec
@@ -272,6 +276,88 @@ def check_ledger_path(path):
             stop(f"cannot check {clean(path)}: the ledger has another name (a hard link); give it one name only")
 
 
+def entries_digest(entries):
+    """Return the sha256 of a list of entries as JSON with sorted keys."""
+    return hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def known_path():
+    """Return the file in the loop's home that keeps what each ledger held when this script last wrote it."""
+    return os.path.join(loop_paths.home(), KNOWN_NAME)
+
+
+def known_ledgers():
+    """Return the record of known ledgers, {}; stop when the record cannot be read: it is not guessed."""
+    try:
+        with open(known_path(), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError) as error:
+        stop(f"cannot check the ledger: its record {KNOWN_NAME} in the loop's home cannot be read ({error}); "
+             "a person fixes or removes it")
+    return found if isinstance(found, dict) else stop(f"cannot check the ledger: {KNOWN_NAME} is not an object")
+
+
+def remember(path, entries):
+    """Record the ledger's entry count and digest, the state the next run checks against (written beside the
+    record, then put in its place)."""
+    held = known_ledgers()
+    held[os.path.realpath(path)] = {"entries": len(entries), "digest": entries_digest(entries)}
+    where = known_path()
+    os.makedirs(os.path.dirname(where), exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(where), prefix=".write-", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+            json.dump(held, out, indent=1, sort_keys=True)
+        os.replace(temporary, where)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+        raise
+
+
+def check_append_only(path, entries):
+    """Stop when the ledger is not what this script last wrote and a person last accepted: fewer entries, or the
+    old entries changed. A ledger the record has not seen passes (the first write records it). A ledger is only
+    added to; a person who edited it runs `retro_counts.py accept-ledger <ledger>` in their own terminal."""
+    held = known_ledgers().get(os.path.realpath(path))
+    if not isinstance(held, dict):
+        return
+    count = held.get("entries")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0 or not isinstance(held.get("digest"), str):
+        stop(f"cannot check {clean(path)}: its record in {KNOWN_NAME} is not readable; a person fixes or removes it")
+    if len(entries) < count:
+        stop(f"cannot check {clean(path)}: ledger shortened: it holds {len(entries)} entr"
+             f"{'y' if len(entries) == 1 else 'ies'}, and {count} were last written or accepted; the ledger is only "
+             "added to. A person restores it, or accepts the edit: retro_counts.py accept-ledger <ledger>")
+    if entries_digest(entries[:count]) != held["digest"]:
+        stop(f"cannot check {clean(path)}: ledger changed: an entry written earlier differs from what was last "
+             "written or accepted; the ledger is only added to. A person restores it, or accepts the edit: "
+             "retro_counts.py accept-ledger <ledger>")
+
+
+def accept_ledger(argv):
+    """A person's step: record the ledger as it is now, after their edit; return the exit code."""
+    import check_backlog
+    if len(argv) != 2:
+        print("usage: retro_counts.py accept-ledger LEDGER")
+        return 2
+    signal = check_backlog.agent_signal()
+    if signal:
+        why = person_step.use_grant("retro_counts.py", argv)
+        if why:
+            print(person_step.refusal("accept-ledger", signal, why))
+            return 1
+    check_ledger_path(argv[1])
+    data = ledger_bytes(argv[1])
+    if data is None:
+        stop(f"cannot check {clean(argv[1])}: there is no ledger to accept")
+    remember(argv[1], parse_ledger(argv[1], data)[1])
+    print(f"accept-ledger: recorded {clean(argv[1])} as it is now")
+    return 0
+
+
 def snapshot(path):
     """Return what tells a save of the file apart: (size, mtime_ns, inode, device), or None when there is none."""
     try:
@@ -425,6 +511,7 @@ def write_ledger(path, rows, deadline):
             seen = snapshot(path)  # a save after this, while reading included, fails the check before the rename
             before = ledger_bytes(path)
             top, entries = parse_ledger(path, before)
+            check_append_only(path, entries)
             lines, added = decide(rows, entries)
             if not added:
                 return lines, [], []
@@ -438,6 +525,7 @@ def write_ledger(path, rows, deadline):
             except OSError as error:
                 stop(f"cannot write {clean(path)}: {error.strerror}; nothing written")
             _, written = parse_ledger(path, ledger_bytes(path))
+            remember(path, written)
             return lines, added, [entry for entry in added if entry in written]
     stop(f"cannot write {clean(path)}: it changed during each of {WRITE_TRIES} tries; nothing written")
 
@@ -461,6 +549,8 @@ def report(seen, threshold):
 def main(argv=None):
     """Print one row per thing repeated in the threshold's number of runs or more; propose new rows in the ledger."""
     console_replace()
+    if (argv if argv is not None else sys.argv[1:])[:1] == ["accept-ledger"]:
+        return accept_ledger(list(argv if argv is not None else sys.argv[1:]))
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXIT_CODES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", help="the folder to search for run logs (run-log.jsonl), at any depth")

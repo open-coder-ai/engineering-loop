@@ -4,12 +4,15 @@ import json
 import os
 import subprocess
 import sys
+import time
+from unittest import mock
 
 from helpers import SCRIPTS, write
 from test_gate_named_records import Round3
 
 sys.path.insert(0, SCRIPTS)
 import gate_seen  # noqa: E402
+import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 
 SECRET_WORD = "zq-marker-7731"
@@ -26,8 +29,8 @@ class RuleIds(Round3):
         self.assertEqual(gate_seen.rule_ids("Engineering loop: refused. No bullet."), [])
 
 
-class DenyCount(Round3):
-    """The record in hook-seen.json after calls that are refused and calls that are allowed."""
+class Counting(Round3):
+    """The hook's note in the loop home, and calls to the hook with a session id."""
 
     def setUp(self):
         super().setUp()
@@ -49,6 +52,10 @@ class DenyCount(Round3):
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
         return text, json.loads(text)["repos"][loop_paths.production_root(self.repo)]
+
+
+class DenyCount(Counting):
+    """The record in hook-seen.json after calls that are refused and calls that are allowed."""
 
     def test_a_deny_raises_the_count_of_its_rule_and_an_allow_does_not(self):
         self.assertEqual(self.call("git status"), "")
@@ -86,6 +93,38 @@ class DenyCount(Round3):
         self.assertNotIn(gate_seen.DENIES, json.dumps(entry))
 
 
+class Bounds(Counting):
+    """The record stays small and a count never slows a refusal."""
+
+    def test_a_busy_lock_skips_the_count_at_once(self):
+        self.call("git status")
+        lock = os.path.join(self.home, "hook-seen.json.lock")
+        with open(lock, "w", encoding="ascii") as handle:
+            handle.write("someone-else")
+        started = time.monotonic()
+        with mock.patch.dict(os.environ, self.environment(self.env)):
+            loop_gate.mark_hook_seen(self.repo, "sess-1", denied=["driver record"])
+        self.assertLess(time.monotonic() - started, 2)
+        os.remove(lock)
+        _, entry = self.seen()
+        self.assertNotIn(gate_seen.DENIES, entry["sessions"]["sess-1"])
+
+    def test_only_the_newest_fifty_sessions_are_kept(self):
+        for number in range(60):
+            self.call(f"rm {self.record}", f"s{number:02d}")
+        _, entry = self.seen()
+        self.assertEqual(len(entry["sessions"]), 50)
+        self.assertIn("s59", entry["sessions"])  # the newest is kept
+        self.assertEqual(entry["calls"], 60)  # the totals still count every call
+
+    def test_a_session_id_over_64_characters_or_with_other_characters_is_not_kept(self):
+        for name in ("x" * 65, "a b", "../up", "a/b", "ok-id_1.2:3"):
+            self.call(f"rm {self.record}", name)
+        _, entry = self.seen()
+        self.assertEqual(list(entry["sessions"]), ["ok-id_1.2:3"])
+        self.assertEqual(entry["calls"], 5)
+
+
 class Ledger(Round3):
     """The retro ledger in the specs repo: an agent does not edit it, the script does."""
 
@@ -114,6 +153,26 @@ class Ledger(Round3):
                         f"mv {self.ledger} {self.ledger}.old", f"cp /dev/stdin {self.ledger}",
                         f"python3 -c \"open('{self.ledger}', 'w').write('x')\""):
             self.denied(command, "retro ledger")
+
+    def test_git_forms_that_name_the_ledger_are_refused_and_the_same_on_other_files_pass(self):
+        rel = os.path.join(self.name, "retro-ledger.json")
+        other = os.path.join(self.name, "notes.md")
+        write(os.path.dirname(self.ledger), "notes.md", "x\n")
+        for form in ("checkout -- {}", "checkout HEAD -- {}", "restore {}", "restore --source=HEAD~1 {}",
+                     "checkout-index -f -- {}", "apply --include={} change.diff", "apply --include {} change.diff"):
+            self.denied(f"git -C {self.specs} " + form.format(rel), "retro ledger")
+            self.denied(f"cd {self.specs} && git " + form.format(rel), "retro ledger")
+            self.silent(f"git -C {self.specs} " + form.format(other))
+        self.denied(f"cd {os.path.dirname(self.ledger)} && patch retro-ledger.json change.diff", "retro ledger")
+        self.silent(f"cd {os.path.dirname(self.ledger)} && patch notes.md change.diff")
+        self.silent(f"git -C {self.specs} status {rel}")
+
+    def test_the_record_of_what_the_script_wrote_is_protected_in_the_loop_home(self):
+        record = os.path.join(self.home, "retro-ledger-seen.json")
+        write(self.home, "retro-ledger-seen.json", "{}\n")
+        for command in (f"echo {{}} > {record}", f"rm {record}", f"cp /dev/stdin {record}"):
+            self.denied(command, "retro-ledger-seen.json")
+        self.assertIn("retro-ledger-seen.json", self.file_tool("Write", record))
 
     def test_the_script_and_a_read_are_not_refused(self):
         runs = os.path.join(self.specs, self.name)

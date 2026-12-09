@@ -52,6 +52,8 @@ def mark_hook_seen(repo, session=None, denied=None):
             except OSError as error:
                 if not loop_paths.lock_busy(error):
                     return
+                if denied is not None:
+                    return  # a count is not worth a slow refusal: the lock is busy, so it is not counted
             holder = lock_holder(lock)
             now = time.monotonic()
             if holder != last_holder or not holder:

@@ -14,6 +14,8 @@ from gate_base import (
     BRANCH, COMMIT_LONG_VALUES, COMMIT_VALUES, EXPANSION, GITWORD, Named, PR_LINK, SCRIPT_DEPTH, SPECS_FILES,
     STATE_FILES, STATE_REFUSAL, UNREADABLE, git, head_branch, names,
 )
+import gate_shell
+from gate_base import GIT_VALUE_FLAGS
 from gate_shell import split_heredocs
 from gate_gitrepo import (
     hooks_folders, judges, known, name_in_use, nearest_folder, operands, outside_run, plain_name, read_script,
@@ -131,6 +133,33 @@ class JudgeSpecs:
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
 
+    LEDGER_GIT = ("checkout", "restore", "apply", "checkout-index")  # git forms that write a named file back
+
+    def ledger_git(self, tokens, folder):
+        """Return the refusal for a git checkout, restore, apply or checkout-index, or a patch, that names the retro
+        ledger in a specs repo: it reverts or replaces the file an agent may not edit. A form that names no ledger
+        (the same commands on other files, or on no file) is not read here; a revert that names no file is the
+        append-only check retro_counts.py makes when it reads the ledger."""
+        name, word = gate_shell.program_name(tokens[0]), ""
+        if name == "git":
+            index, word = gate_shell.subcommand(tokens[1:], GIT_VALUE_FLAGS)
+            if word not in self.LEDGER_GIT:
+                return []
+            where, rest = gate_shell.git_folder(folder, tokens[1:][:index])[0], tokens[1:][index + 1:]
+        elif name == "patch":
+            where, rest = folder, tokens[1:]
+        else:
+            return []
+        known_specs = gate_folders.known_specs()
+        words = [part for token in rest for part in (token, token.partition("=")[2]) if part]
+        for token in words:
+            for place in dict.fromkeys((where, folder)):
+                path = os.path.realpath(os.path.join(place, re.sub(r"^:(?:/|\(top\))", "", os.path.expanduser(token))))
+                if gate_records.ledger_file(path, known_specs):
+                    return [f"retro ledger: {os.path.basename(path)} is not reverted or replaced by git "
+                            f"{word or name}: an agent never edits it; a person restores it ({name})."]
+        return []
+
     def specs_files(self, paths, folder, how="a shell write", above=None):
         """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files.
 
@@ -174,6 +203,10 @@ class JudgeSpecs:
                 elif gate_records.ledger_file(path, gate_folders.known_specs()):
                     found.append(f"retro ledger: {name} records the retro's proposals; retro_counts.py adds proposed "
                                  f"entries and a person sets applied or rejected, so an agent never edits it ({how}).")
+                elif name == gate_records.LEDGER_RECORD \
+                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} holds what retro_counts.py last wrote to each retro ledger, "
+                                 f"so a changed ledger is seen; only that script writes it, no session does ({how}).")
                 elif name.removesuffix(".lock") == gate_records.SEEN \
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} holds the hook's own counts of the calls it saw: the plugin's "
@@ -268,7 +301,8 @@ class JudgeSpecs:
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
-                    in (*STATE_FILES, *gate_records.LEDGERS, "item.json", "run-log.jsonl", gate_records.SANDBOXES,
+                    in (*STATE_FILES, *gate_records.LEDGERS, gate_records.LEDGER_RECORD, "item.json", "run-log.jsonl",
+                           gate_records.SANDBOXES,
                            loop_paths.LOCAL_REMOTES, loop_paths.CHECKOUT_RECORD, gate_records.SEEN,
                            gate_records.BASELINE, gate_records.SEEN_DIR)
                     or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))
