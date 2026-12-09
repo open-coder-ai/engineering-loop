@@ -105,6 +105,18 @@ class CheckTask(RepoCase):
         self.assertIn("  - note: changed but not in the declared list: tests/test_other.py", out)
         self.assertNotIn("run the script alone", out)
 
+    def test_git_mode_checks_the_lock_at_the_head_given(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        head = self.commit("[001] T01 code: export")
+        code, out, err = self.check("--head", head)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"verify-lock: tests locked: ok (2 locked file(s) unchanged in {head})", out)
+        write(self.repo, "tests/test_export.py", "assert export() == 2\n")
+        edited = self.commit("[001] T01 edit the locked test")
+        code, out, _ = self.check("--head", edited)
+        self.assertEqual(code, 1, out)
+        self.assertIn("verify-lock: FAILED (exit 1)", out)
+
     def test_a_check_that_cannot_run_is_exit_2_never_a_pass(self):
         code, out, _ = run_script("check_task.py", self.spec, "--task", "T09", "--base", self.base, "--repo", self.repo,
                                   env=self.env)

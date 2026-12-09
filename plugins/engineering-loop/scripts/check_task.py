@@ -41,6 +41,7 @@ def main(argv=None):
     parser.add_argument("--task", required=True, help="task ID, for example T01")
     parser.add_argument("--base", required=True, help="the commit the task started from")
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
+    parser.add_argument("--anchor", help="folder mode: the head hash you kept (folder_backend.py head); required there")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
     parser.add_argument("--tail", type=int, default=0, help="on a failure print only the last N lines of its text")
@@ -49,8 +50,11 @@ def main(argv=None):
     plan = os.path.join(spec_dir, "plan.md")
     head = ["--head", args.head] if args.head else []
     extra = head + (["--settings", args.settings] if args.settings else [])
+    folder = bool(loop_folder.mode(repo))
+    lock_args = (["verify-lock", spec_dir, "--folder", repo] + (["--anchor", args.anchor] if args.anchor else [])
+                 if folder else ["verify-lock", spec_dir, "--repo", repo] + head)
     checks = [
-        ("verify-lock", "check_tests_locked.py", ["verify-lock", spec_dir, "--repo", repo] + head),
+        ("verify-lock", "check_tests_locked.py", lock_args),
         ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo] + head),
         ("select_checks", "select_checks.py", ["diff", "--base", args.base, "--plan", plan, "--task", args.task,
                                                "--repo", repo] + extra),
@@ -58,7 +62,7 @@ def main(argv=None):
     ]
     worst = 0
     for name, script, arguments in checks:
-        if name == "tool-configs" and loop_folder.mode(repo):
+        if name == "tool-configs" and folder:
             code, lines = 2, [("tool configs are compared with git only; this folder is in folder mode, "
                                "so none was checked")]
         else:

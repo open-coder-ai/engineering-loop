@@ -217,6 +217,58 @@ class Plan(Folder):
         self.assertNotIn("git diff", out.split("tool-configs")[1])
 
 
+class LockedTask(Folder):
+    """check_task.py in folder mode with a tests lock: its lock check goes through the lock check's --folder form."""
+
+    def setUp(self):
+        """Lock tests/test_rows.py for T01 in a spec folder inside the folder, and keep the anchor."""
+        super().setUp()
+        self.spec = os.path.join(self.folder, "specs", "001-export")
+        write(self.spec, "plan.md", PLAN)
+        write(self.folder, "tests/test_rows.py", "assert 1\n")
+        code, out, err = self.script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--folder",
+                                     self.folder, "--also", "tests/test_rows.py")
+        self.assertEqual((code, err), (0, ""), out)
+        write(self.folder, "src/rows.py", "rows = [1]\n")
+        self.build = self.snapshot()
+        self.anchor = run_script("folder_backend.py", "--state", self.state, "head")[1].strip()
+
+    def check(self, *extra):
+        """Run check_task.py for T01 against the build snapshot; return (exit code, stdout, stderr)."""
+        return self.script("check_task.py", self.spec, "--task", "T01", "--base", "1", "--head", str(self.build),
+                           "--repo", self.folder, *extra)
+
+    def lock_line(self, out):
+        """Return the verify-lock line and its indented lines of the output."""
+        return out.split("sizing:")[0]
+
+    def test_an_unchanged_lock_passes_with_the_snapshot_and_the_anchor(self):
+        code, out, err = self.check("--anchor", self.anchor)
+        self.assertIn("verify-lock: ok: ", out + err)
+        self.assertNotIn("verify-lock: FAILED", out)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_a_lock_edited_after_locking_fails(self):
+        write(self.folder, "tests/test_rows.py", "assert 2\n")
+        code, out, _ = self.check("--anchor", self.anchor)
+        self.assertEqual(code, 2, out)  # the lock check's own exit is 1; the folder-mode checks that cannot run make 2
+        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn("tests/test_rows.py", self.lock_line(out))
+
+    def test_no_anchor_is_could_not_check_never_ok(self):
+        code, out, _ = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("anchor", self.lock_line(out))
+        self.assertNotIn("verify-lock: tests locked: ok", out)
+
+    def test_a_wrong_anchor_is_could_not_check_never_ok(self):
+        code, out, _ = self.check("--anchor", "0" * len(self.anchor))
+        self.assertEqual(code, 2, out)
+        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertNotIn("verify-lock: tests locked: ok", out)
+
+
 class Progress(Folder):
     """collect_run_summary.py: progress.md facts and a task's line counts come from the snapshot log."""
 
