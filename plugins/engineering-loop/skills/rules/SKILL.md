@@ -280,9 +280,11 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     refuses a bad or taken name; take another from the person, never add a suffix yourself.
   - Showing the migration plan: run `loop_migrate.py --repo [production repo] --json` (with the `--name` options),
     save its output to `~/.engineering-loop/migrate/[project]-plan.json`, and dispatch one sub-agent with only that
-    file. It writes `[project]-plan.md` beside it: one line per move (folder -> folder, item -> feature.md, legacy
-    and single folders, one for each document whose ids become feature names), and the line "approval is not carried over" when there are items. Show the person that
-    text and the JSON path. Run `--apply` only when the person says so.
+    file. It writes `[project]-plan.md` beside it, one line per move: `- project/ -> [split]/ ([kind] project)`,
+    `- W001 (title) -> [split]/[name]/feature.md` for each item, `- ids in [document] become feature names` for each
+    document listed, `- [old] -> [split]/[old]/` for each legacy folder, `- [old] -> single/[old]/` for each single
+    folder, and, when there are items, `- approval: not carried over; approve the split and its features again`.
+    Show the person that text and the JSON path. Run `--apply` only when the person says so.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Git-ignore it in the specs
     repo, stage only the files above and the kept log (`run-log.md`). It is deleted at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
