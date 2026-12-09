@@ -72,8 +72,8 @@ RUN_TIME_TEXT = ("printf -v c 'git config --file {F} core.bare true'; eval \"$c\
                  "c=$(echo 'git config --file {F} core.bare true'); bash -c \"$c\"",
                  "c=`echo 'git config --file {F} core.bare true'`; sh -c \"$c\"",
                  "read -r c; eval \"$c\" # git config --file {F} core.bare true",
-                 "c=$(cat /tmp/x); eval \"${c}\"; git config --file {F} core.bare true",
-                 "printf -v c 'git config --file {F} include.path /tmp/x'; eval \"$c\"",
+                 "c=$(cat x); eval \"${c}\"; git config --file {F} core.bare true",
+                 "printf -v c 'git config --file {F} include.path x'; eval \"$c\"",
                  "printf -v c 'git -c core.bare=true status'; eval \"$c\"",
                  "printf -v c 'git config --file {F} core.bare true'; echo ok; eval \"$c\"",
                  "eval \"$(echo git config --file {F} core.bare true)\"",
@@ -88,6 +88,25 @@ EVAL_READS = ('eval "$(ssh-agent -s)"; git config user.name', 'eval "$(pyenv ini
               "printf -v c 'git config user.name x'; bash -c \"$c\"")
 
 
+# Round 12, second review: an eval of a substitution whose words, or the variables it expands, hold a protected key or
+# a git config write was allowed (it was refused at 71e76b5), and the unresolved variable rule was too wide.
+EVAL_VIA_VARIABLE = ("c='git config --file {F} core.bare true'; eval \"$(echo $c)\"",
+                     "c='git config --file {F} core.bare true'; eval \"$(printf %s \"$c\")\"",
+                     "c='git config --file {F} core.bare true'; eval \"$(cat <<< \"$c\")\"",
+                     "c='git config --file {F} core.bare true'; eval \"$(tr a-z a-z <<< \"$c\")\"",
+                     "k=core.bare; eval \"$(echo git config) --file {F} $k true\"",
+                     "d='git config --file {F} core.bare true'; c=$d; eval \"$(echo $c)\"",
+                     "c=$(echo 'git config --file {F} core.bare true'); eval \"$(echo $c)\"")
+# Not refused: a variable run as a command that no command of the line sets to a key or a config write.
+UNSETTLED_READS = ("while read -r l; do bash -c \"$l\"; done < f; git config --get core.bare",
+                   "c=$(cat f); eval \"$c\"; git config --get core.hooksPath",
+                   "CMD=$(grep x file); bash -c \"$CMD\"; echo core.bare",
+                   "printf -v c 'git config user.name x'; eval \"$c\"",
+                   "read -r c <<< 'ls'; eval \"$c\"; git config --get core.bare")
+DECLARED_ENV = ("declare -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
+                "typeset -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
+                "readonly GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
+                "declare -gx GIT_CONFIG_COUNT=1; git status", "export GIT_CONFIG_COUNT=1; git status")
 # Added in round 2 (the security review's bypasses): each is asked from the repo, its folder below, and from outside it.
 _AWAY = tempfile.mkdtemp(prefix="core-bare-away-")  # a folder of its own: /tmp itself holds the plugin when the checkout is there
 atexit.register(shutil.rmtree, _AWAY, True)
@@ -719,6 +738,28 @@ class CoreBare(RepoCase):
                     held = bool(self.ask(command.replace("{F}", elsewhere), cwd, loop=False))
                     self.assertEqual(held, spelled, command)
 
+    def test_round_12b_an_eval_of_a_substitution_that_expands_a_key_or_a_config_write_is_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in EVAL_VIA_VARIABLE:
+            for cwd in (self.repo, "/", *OUTSIDE[1:]):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_12b_a_key_read_elsewhere_on_the_line_does_not_make_a_variable_a_refusal(self):
+        asked = 0
+        for command in UNSETTLED_READS:
+            for cwd in ("/", *OUTSIDE[1:]):
+                with self.subTest(command=command, cwd=cwd):
+                    asked += 1
+                    self.assertIsNone(self.ask(command, cwd), f"refused: {command}")
+        print(f"round 12b unsettled reads: {len(UNSETTLED_READS)} commands, {asked} asked, 0 refused", file=sys.stderr)
+
+    def test_round_12b_declare_typeset_and_readonly_set_the_environment_as_export_does(self):
+        for command in DECLARED_ENV:
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command, cwd), f"allowed: {command}")
+
     def real_core_bare(self, command, config, cwd=None):
         """Run a command in bash against the repo, as the person's shell would, and return core.bare read back; the
         repo is put back after."""
@@ -741,7 +782,7 @@ class CoreBare(RepoCase):
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
         open(os.path.join(self.repo, "config"), "w", encoding="utf-8").close()  # a file the glob c?nfig can match
         self.assertEqual(self.real_core_bare("git c?nfig core.bare true", config, self.repo), "true")  # the harness sees a glob
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *KEY_PARTS, *EVAL_SUB, *RUN_TIME_TEXT, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *KEY_PARTS, *EVAL_SUB, *RUN_TIME_TEXT, *EVAL_VIA_VARIABLE, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:
