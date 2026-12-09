@@ -126,35 +126,50 @@ SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop'
                     "by a person")
 
 
-REF_WORDS = ("branch", "checkout", "switch", "symbolic-ref", "update-ref", "worktree", "push", "fetch", "pull")
+REF_WORDS = ("branch", "checkout", "switch", "symbolic-ref", "update-ref", "worktree", "push", "fetch", "pull",
+             "replace", "fast-import")
+
+
+ORIGIN_OK = (  # in a local-path origin: reads, objects and housekeeping that move no branch and no HEAD
+    "log", "show", "diff", "diff-tree", "rev-parse", "rev-list", "cat-file", "ls-tree", "ls-files", "for-each-ref",
+    "show-ref", "status", "describe", "merge-base", "name-rev", "blame", "grep", "shortlog", "count-objects", "fsck",
+    "verify-pack", "ls-remote", "remote", "config", "gc", "pack-refs", "prune", "repack", "maintenance", "tag",
+    "reflog", "cherry", "range-diff", "archive", "bundle", "format-patch", "commit-tree", "hash-object", "mktree",
+    "write-tree", "var", "version", "help", "notes", "verify-commit", "verify-tag", "unpack-objects", "index-pack",
+    "pack-objects", "prune-packed", "update-server-info", "check-ref-format", "mailinfo", "get-tar-commit-id",
+)
 
 
 class JudgeGit:
     """The git rules of the loop gate's judge."""
 
     def origin_refs(self, word, args, where):
-        """Return the refusal for a git command that moves the default branch or HEAD of a repo that a remote of the
-        session's repo names by a local path (the bare repo of a dry-run sandbox): a fetch or set-head -a then moves
-        the base the tests lock is read against. Judged as rewritten_ref judges the local repo, with the default
-        branch's names the session's repo has. Not read: a remote url that git rewrites, a git folder not named .git."""
-        if word not in REF_WORDS or not os.path.isdir(where):
-            return []
+        """Return the refusal for a git command that can move the default branch or HEAD of a repo that a remote of
+        a session repo names by a local path (the bare repo of a dry-run sandbox): a fetch or set-head -a then moves
+        the base the tests lock is read against. A command that names its refs is judged as rewritten_ref judges
+        the session's repo, with that repo's default branch names; of the others only the reads, the object and
+        housekeeping commands pass (ORIGIN_OK), so a reset, merge or rebase there is refused. Not read: a remote url
+        that git rewrites, a git folder not named .git."""
         real = os.path.realpath(where)
-        for mine in dict.fromkeys(os.path.realpath(place) for place in (self.start, *self.visited) if place):
-            if mine == real or not watching(mine):
-                continue
-            if mine not in self.remotes:
-                self.remotes[mine] = local_remotes(mine) if os.path.isdir(mine) else []
-            if any(real == path or real.startswith(path + os.sep) for path in self.remotes[mine]):
-                names = defaults_of(mine)
-                moved = rewritten_ref(word, args, where, names)
-                if moved:
-                    return [f"git {word} rewrites {moved} in {where}, which a remote of {mine} points to: a fetch "
-                            "then moves the base branch there, so it moves only by commits the gate judges. Only a "
-                            "person rewrites or deletes it."]
-                return [f"{line[:-1]} (in {where}, which a remote of {mine} points to)."
-                        for line in fetched_onto(word, args, where, names)]
-        return []
+        if not os.path.isdir(where) or not any(real == path or real.startswith(path + os.sep)
+                                               for path in self.origins()):
+            return []
+        mine = next(top for path, top in self.origins().items() if real == path or real.startswith(path + os.sep))
+        names = defaults_of(mine)
+        if word in REF_WORDS:
+            moved = rewritten_ref(word, args, where, names, guarded=True)
+            if moved:
+                return [f"git {word} rewrites {moved} in {where}, which a remote of {mine} points to: a fetch "
+                        "then moves the base branch there, so it moves only by commits the gate judges. Only a "
+                        "person rewrites or deletes it."]
+            return [f"{line[:-1]} (in {where}, which a remote of {mine} points to)."
+                    for line in fetched_onto(word, args, where, names)]
+        if word in ORIGIN_OK:
+            return []
+        return [f"git {word} in {where}, which a remote of {mine} points to, can move its HEAD or its default branch: "
+                "a fetch then moves the base the tests lock is read against. Only reads, objects and housekeeping "
+                "(log, show, diff, rev-parse, gc, pack-refs, tag, ...) and commands the gate reads by their refs "
+                "pass there."]
 
     def git_rules(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
@@ -258,7 +273,7 @@ class JudgeGit:
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
-            moved = rewritten_ref(word, args, where)
+            moved = rewritten_ref(word, args, where, guarded=os.path.realpath(where) in self.session_roots())
             if moved:
                 found.append(f"git {word} rewrites {moved}: a loop branch and the default branch move only by "
                              "commits the gate judges. Only a person rewrites or deletes them.")
@@ -278,7 +293,7 @@ class JudgeGit:
             found += self.after_switch(word, args, where, folder)
         elif judges_config(where):  # an item session: the commands git -c runs are judged in every repo
             found += self.git_runs(options, word, args, where, depth, hops)
-        if resolved and not known(where):
+        if resolved:
             found += self.origin_refs(word, args, where)
         if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
@@ -416,6 +431,7 @@ class JudgeGit:
                    if program != "chmod" and self.protected_line(folder)]
         found = pending + self.specs_files(paths, folder, how) \
             + gate_trust.protected(paths, folder, how, known, hooks_folders) if program != "chmod" else []
+        found += self.copied_refs(program, args, folder, paths) if program in ("cp", "rsync") else []
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         found += self.link_targets(args, folder) if program == "ln" else []

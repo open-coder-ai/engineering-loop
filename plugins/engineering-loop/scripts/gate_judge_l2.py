@@ -11,6 +11,9 @@ from gate_gitrepo import amends, known, operands, short_flags
 from gate_gitrefs import branch_switch
 
 
+FIND_WRITERS = ("rm", "unlink", "mv", "cp", "truncate", "shred", "tee", "dd", "install", "ln")
+
+
 class JudgeL2:
     """The layout-2 rules of the loop gate's judge."""
 
@@ -54,6 +57,12 @@ class JudgeL2:
                     found.append(refusal.replace("specs repo: ", "driver record: ", 1))
                 found += gate_layout2.specs_git_refusal(place, specs, "find")
                 found += gate_layout2.account_refusal(place, "find")
+            if "-delete" in real or any(token in ("-exec", "-execdir", "-ok", "-okdir") and index + 1 < len(real)
+                                        and program_name(real[index + 1]) in FIND_WRITERS
+                                        for index, token in enumerate(real)):
+                for root in gate_layout2.find_roots(real):  # a find that removes what it finds, in a git folder
+                    place = os.path.realpath(os.path.join(folder, os.path.expanduser(root)))
+                    found += self.specs_files([place], folder, "find", above=True)
             root = gate_layout2.find_reaches_git(real, folder, specs)
             found += [gate_layout2.SPECS_GIT_NAMED.format(word=root, program="find", how="a command")] if root else []
         own = self.feature_session()

@@ -1863,6 +1863,9 @@ def config_signature(top):
     return found
 
 
+NO_REPLACE = {"GIT_NO_REPLACE_OBJECTS": "1"}  # git then reads the real objects: a replace ref swaps none
+
+
 def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
     """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
@@ -1876,7 +1879,7 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
         argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
         try:
-            return subprocess.run(argv, env=full, **options)
+            return subprocess.run(argv, env={**full, **NO_REPLACE}, **options)
         except FileNotFoundError:
             raise loop_md.GitMissing(loop_md.NO_GIT) from None
     started = time.monotonic()
@@ -1890,7 +1893,8 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
         end = ender(made)
         try:
             check_deadline()
-            done = subprocess.run(argv, env=full, timeout=max(until - time.monotonic(), 0.001), **options)
+            done = subprocess.run(argv, env={**full, **NO_REPLACE}, timeout=max(until - time.monotonic(), 0.001),
+                                  **options)
         except FileNotFoundError:
             end(False)
             raise loop_md.GitMissing(loop_md.NO_GIT) from None

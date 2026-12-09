@@ -110,6 +110,7 @@ class JudgeCore:
         self.shadowed = False  # the outer command shadows a name: no substitution in a script it runs is read
         self.modes = {}  # whether a folder's repo has a project (project_mode)
         self.remotes = {}  # the local paths each folder's remotes name, read once (gate_gitrepo.local_remotes)
+        self.roots_seen, self.origin_paths = None, None  # the session's repos and their local-path origins
         self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
         self.session = None  # the checkout of a layout-2 feature session ("" when this is none), read once
@@ -397,7 +398,8 @@ class JudgeCore:
             return self.gh(tokens[1:], folder, text, depth, hops)
         kind = gate_trust.language(program)
         if kind:
-            found = self.inline_writes(source, folder)
+            found = self.inline_writes(source, folder) if kind != "awk" else self.specs_files(
+                gate_trust.awk_targets(source), folder, "awk redirects to it")
             if program in EDITORS or kind == "ruby":
                 return list(dict.fromkeys(found + self.hook_files("ruby" if kind == "ruby" else program,
                                                                   tokens[1:], folder)))

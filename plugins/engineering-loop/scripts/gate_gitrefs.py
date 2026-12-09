@@ -62,29 +62,39 @@ def named_branches(kind, args):
     return found
 
 
-def base_ref_file(inner, repo, above=False):
+def base_ref_file(inner, repo, above=False, into=False):
     """Say whether a path inside a git folder (as ref_file names it: .git/refs/heads/main) is a file that keeps a ref
     the tests lock reads its base from: the default branch's heads ref, a remote's tracking ref of it or its HEAD, and
     packed-refs, which holds any of them. With above (a delete or a move), a folder holding them counts too. A linked
-    worktree's own files are not these."""
+    worktree's own files are not these. With into (a copy), the git folder itself is not one: what is copied into it
+    is judged by its sources."""
     parts = [gate_records.plain(part) for part in re.split(r"[\\/]+", inner) if part][1:]  # past the .git
     if parts[:1] == ["worktrees"]:
         return False
-    if parts[:1] and parts[0].startswith("packed-refs"):
+    if parts[:1] and parts[0].startswith(("packed-refs", "head")) and len(parts) == 1:
+        return True  # HEAD names the branch a bare repo's default is, and the one a commit moves
+    if parts[:2] == ["refs", "replace"]:  # a replace ref swaps a commit for another: the merge base is read through it
         return True
     names = {name.casefold() for name in default_names(repo)}
     for kind, rest in (("heads", parts[2:]), ("remotes", parts[3:])):
         if parts[:2] == ["refs", kind] and rest:
             return re.sub(r"\.lock\Z", "", "/".join(rest)) in (*names, *(("head",) if kind == "remotes" else ()))
-    holders = ([], ["refs"], ["refs", "heads"], ["refs", "remotes"])
-    return above and (parts in holders or parts[:2] == ["refs", "remotes"] and len(parts) == 3)
+    holders = ([], ["refs"], ["refs", "heads"], ["refs", "remotes"], ["refs", "replace"])
+    return above and ((parts in holders and not (into and not parts))
+                      or parts[:2] == ["refs", "remotes"] and len(parts) == 3)
 
 
-def rewritten_ref(word, args, repo, also=()):
+def rewritten_ref(word, args, repo, also=(), guarded=False):
     """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None.
 
-    also: names to count as the default branch besides the repo's own (those of the repo that has it as a remote)."""
+    also: names to count as the default branch besides the repo's own (those of the repo that has it as a remote).
+    guarded: the repo is the session's own or a remote's local path; there a replace ref and git fast-import, whose
+    stdin the gate cannot read, are refused too."""
     given = letters(args)
+    if guarded and word == "fast-import":
+        return "refs through fast-import"
+    if guarded and word == "replace":  # only the listing reads
+        return None if not args or {"-l", "--list"} & set(args) else "refs/replace/*"
     if word == "branch":
         if gate_gitargs.given(word, args, "delete-merged"):  # git 2.56: deletes the branches a pattern matches
             return "the branches --delete-merged matches"
@@ -122,7 +132,7 @@ def rewritten_ref(word, args, repo, also=()):
             return "--stdin"
         if not named:
             return None
-        if tracks_default(named[0], repo, also=also):
+        if tracks_default(named[0], repo, also=also) or guarded and named[0].startswith("refs/replace/"):
             return named[0]
         ref = named[0] if named[0] != "HEAD" else "refs/heads/" + head_branch(repo)
         branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
@@ -139,13 +149,15 @@ def rewritten_ref(word, args, repo, also=()):
             target = (destination if colon else source) if deleting or colon and not source else None
             if target and HEADS.sub("", target).startswith("loop/"):  # any name under loop/, not only a valid one
                 return target
-            if colon and tracks_default(destination, repo, also=also):
+            if colon and (tracks_default(destination, repo, also=also)
+                          or guarded and destination.startswith("refs/replace/")):
                 return destination
     if word in ("fetch", "pull"):
         specs = operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j"))
         for spec in specs:
             source, _, destination = spec.lstrip("+").partition(":")
-            if destination and (LOOP_PREFIX.match(destination) or tracks_default(destination, repo, also=also)
+            if destination and (LOOP_PREFIX.match(destination) or guarded and destination.startswith("refs/replace/")
+                                or tracks_default(destination, repo, also=also)
                                 and not tracking_update(specs[0], source, destination)):
                 return destination
     return None

@@ -383,6 +383,16 @@ class MergeAndRevert(RepoCase):
         paths = {"settings": os.path.join(self.repo, "settings.md")}
         self.assertEqual(loop_gate.base_ref(self.repo, paths), ("refs/remotes/origin/main", main))
 
+    def test_a_replace_ref_does_not_move_the_base_the_lock_is_read_against(self):
+        main = self.git("rev-parse", "main")
+        child = self.git("commit-tree", f"{main}^{{tree}}", "-p", self.tests, "-m", "main's tree under the tests")
+        self.git("replace", main, child)  # replaced, the merge base of HEAD and main is the tests commit
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.commit("001 T02: weaken")
+        paths = {"settings": os.path.join(self.repo, "no-settings.md")}
+        self.assertEqual(loop_gate.base_ref(self.repo, paths)[1], self.git("rev-parse", f"{self.tests}~1"))
+        self.assertEqual(len(self.pushed()), 1)
+
     def test_a_commit_of_the_branch_that_changes_a_locked_test_is_still_refused_after_a_merge(self):
         self.main_changes_the_last_line()
         self.git("merge", "-q", "--no-ff", "--no-edit", "main")

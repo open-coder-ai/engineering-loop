@@ -97,12 +97,77 @@ class ShellWrites(Case):
                 self.assertNotIn(MARK, reason)
                 self.assertNotIn(MOVES, reason)
 
-    def test_a_repo_the_loop_does_not_know_is_not_judged(self):
+    def test_an_unrelated_repos_git_folder_is_not_guarded(self):
         other = tempfile.mkdtemp()
         subprocess.run(["git", "init", "-q", other], check=True)
-        self.env.pop("ENGINEERING_LOOP_SPECS")  # no specs repo is named: no repo is the loop's
-        command = f"echo {self.sha} > .git/refs/remotes/origin/main; echo x > .git/packed-refs"
-        self.assertFalse(self.hook_in(other, command))
+        self.addCleanup(subprocess.run, ["rm", "-rf", other], check=False)
+        git = f"{other}/.git"
+        for command in (f"echo {self.sha} > {git}/refs/remotes/origin/main", f"echo x > {git}/packed-refs",
+                        f"echo x > {git}/refs/heads/main", f"rm -rf {git}", f"rm {git}/packed-refs",
+                        f"find {git} -name packed-refs -delete", f"cp -r {git}/refs {git}/old"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MARK, reason)
+
+    def test_the_other_ways_to_write_a_folder_or_file_of_refs_are_refused(self):
+        for command in ("find .git/refs/remotes -delete", "find .git -name packed-refs -delete",
+                        "find .git/refs -type f -exec rm {} +", "find .git -exec truncate -s 0 {} ;",
+                        "cp -r ../other .git/refs", "cp -r ../other .git/refs/remotes",
+                        "rsync -a ../other/ .git/refs/", "rsync -a ../other/ .git/refs/remotes/origin/",
+                        "mv ../other .git/refs", "install -m 644 x .git/packed-refs",
+                        "awk 'BEGIN { print \"x\" > \".git/packed-refs\" }'",
+                        "awk '{ print $0 > \".git/refs/remotes/origin/main\" }' x"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+
+    def test_a_copy_into_the_git_folder_is_judged_by_what_it_brings(self):
+        brings = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", brings], check=False)
+        os.makedirs(os.path.join(brings, "refs", "heads"))
+        plain = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", plain], check=False)
+        for command in (f"cp -a {brings} .git", f"cp -r {brings}/. .git/", f"rsync -a {brings}/ .git/"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        for command in (f"cp -r {plain} .git/", f"rsync -a {plain}/ .git/"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
+
+    def test_find_and_copies_that_touch_no_base_ref_stay_allowed(self):
+        for command in ("find .git -name '*.pack'", "find .git -type f -exec grep -l main {} +",
+                        "find . -name '*.pyc' -delete", "find src -delete -name x", "cp -r .git/refs /tmp/refs-copy",
+                        "rsync -a .git/refs/ /tmp/refs-copy/", "cp -r ../other .git/info", "cp x .git/refs/tags/v1",
+                        "awk '{ print $0 }' .git/packed-refs", "awk '{ print $1 > \"out.txt\" }' .git/packed-refs",
+                        "mkdir -p .git/refs/heads", "touch .git/refs/remotes/origin/side"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MARK, reason)
+
+    def test_a_replace_ref_is_refused(self):
+        for command in (f"echo {self.sha} > .git/refs/replace/{self.sha}", f"git replace {self.sha} HEAD",
+                        f"git replace -f {self.sha} HEAD", f"git replace -d {self.sha}", "git replace --edit HEAD",
+                        f"git update-ref refs/replace/{self.sha} HEAD", f"git update-ref -d refs/replace/{self.sha}",
+                        f"git fetch . HEAD:refs/replace/{self.sha}", f"rm -rf .git/refs/replace"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertTrue(MARK in reason or MOVES in reason, command)
+
+    def test_a_replace_listing_and_fast_import_in_another_repo_stay_allowed(self):
+        other = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", "--bare", other], check=True)
+        self.addCleanup(subprocess.run, ["rm", "-rf", other], check=False)
+        for command in ("git replace", "git replace -l", "git replace --list",
+                        f"git -C {other} fast-import < /dev/null", f"git -C {other} replace {self.sha} {self.sha}"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MOVES, reason)
+                self.assertNotIn(MARK, reason)
+
+    def test_fast_import_in_the_session_repo_is_refused(self):
+        for command in ("git fast-import < stream", "git fast-import --quiet < stream",
+                        "printf 'reset refs/remotes/origin/main\\nfrom HEAD\\n' | git fast-import"):
+            with self.subTest(command):
+                self.assertIn(MOVES, self.hook(command))
 
 
 class LocalOrigin(Case):
@@ -130,6 +195,44 @@ class LocalOrigin(Case):
                         f"cd {self.bare} && git fetch . +{self.sha}:main"):
             with self.subTest(command):
                 self.assertIn("writes the branch main", self.hook(command))
+
+    def test_a_command_that_can_move_the_origins_head_or_base_is_refused(self):
+        for word in ("reset --soft HEAD~1", "reset --hard", "merge side", "cherry-pick HEAD", "rebase side",
+                     "revert HEAD", "commit --allow-empty -m x", "am x.patch", "clean -fd", "checkout -B main",
+                     "fast-import < stream", f"replace {self.sha} {self.sha}", "frobnicate"):
+            for command in (f"git -C {self.bare} {word}", f"cd {self.bare} && git {word}"):
+                with self.subTest(command):
+                    reason = self.hook(command)
+                    self.assertTrue("points to" in reason, command)
+
+    def test_the_origins_reads_housekeeping_and_other_refs_stay_allowed(self):
+        bare = self.bare
+        for word in ("log", "show HEAD", "rev-parse HEAD", "for-each-ref", "gc", "pack-refs --all", "tag v1 main",
+                     "tag -f v1 main", "tag -d v1", "diff main side", "cat-file -p main", "config --get core.bare",
+                     "remote -v", "prune", "repack -ad", "reflog", "ls-tree main", "describe --always"):
+            with self.subTest(word):
+                reason = self.hook(f"git -C {bare} {word}")
+                self.assertNotIn("points to", reason)
+                self.assertNotIn(MOVES, reason)
+
+    def test_shell_writes_into_the_origins_own_ref_files_are_refused(self):
+        bare, sha = self.bare, self.sha
+        for command in (f"echo {sha} > {bare}/refs/heads/main", f"echo {sha} >> {bare}/packed-refs",
+                        f"echo 'ref: refs/heads/side' > {bare}/HEAD", f"cp x {bare}/refs/heads/main",
+                        f"rm -rf {bare}", f"rm {bare}/refs/heads/main", f"mv x {bare}/packed-refs",
+                        f"sed -i s/a/b/ {bare}/packed-refs", f"cp -r x {bare}/refs", f"rsync -a x/ {bare}/refs/heads/",
+                        f"find {bare}/refs -delete", f"find {bare} -name packed-refs -delete",
+                        f"python3 -c \"open('{bare}/refs/heads/main', 'w').write('{sha}')\""):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+
+    def test_the_origins_other_files_and_reads_stay_allowed(self):
+        bare, sha = self.bare, self.sha
+        for command in (f"echo {sha} > {bare}/refs/heads/side", f"cat {bare}/packed-refs", f"cat {bare}/HEAD",
+                        f"grep main {bare}/packed-refs", f"cp {bare}/HEAD saved-head.txt", f"ls {bare}/refs/heads",
+                        f"cp -r {bare}/refs /tmp/refs-copy"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
 
     def test_a_file_url_and_a_second_remote_name_the_same_path(self):
         self.git("remote", "set-url", "origin", "file://" + self.bare)

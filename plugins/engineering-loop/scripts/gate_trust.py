@@ -70,11 +70,22 @@ def language(program):
         return "python"
     if program in ("node", "nodejs", "bun", "deno"):
         return "node"
+    if re.fullmatch(r"[gmn]?awk", program):
+        return "awk"
     if re.fullmatch(r"perl[\d.]*", program):
         return "perl"
     if re.fullmatch(r"ruby[\d.]*", program):
         return "ruby"
     return None
+
+
+AWK_TARGET = re.compile(r"""print[f]?\b[^;}\n]*?>>?\s*(?:"([^"\n]*)"|'([^'\n]*)')""")
+
+
+def awk_targets(text):
+    """Return the files an awk program names after a > or >> of a print or printf: only those it writes, so a file it
+    reads is not one (best effort: a name built at run time, system() and a pipe to a command are not seen)."""
+    return [os.path.expanduser(double or single) for double, single in AWK_TARGET.findall(text) if double or single]
 
 
 def written_words(text):

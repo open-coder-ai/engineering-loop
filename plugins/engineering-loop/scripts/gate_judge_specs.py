@@ -17,8 +17,8 @@ from gate_base import (
 from gate_shell import split_heredocs
 from gate_gitrefs import base_ref_file
 from gate_gitrepo import (
-    hooks_folders, judges, known, name_in_use, nearest_folder, operands, outside_run, plain_name, read_script,
-    short_flags, specs_projects, state_file,
+    directory_sources, hooks_folders, judges, known, local_remotes, name_in_use, nearest_folder, operands,
+    outside_run, plain_name, read_script, short_flags, specs_projects, state_file, watching,
 )
 
 
@@ -137,6 +137,52 @@ class JudgeSpecs:
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
 
+    def session_roots(self):
+        """Return the real tops of the repos the session works in: those of the folder it started in, each folder the
+        line visits and the project folder of the host, with a linked worktree's main repo; read once."""
+        if self.roots_seen is None:
+            places = (self.start, *self.visited, os.environ.get("CLAUDE_PROJECT_DIR"))
+            self.roots_seen = {os.path.realpath(root) for place in places if place and os.path.isdir(place)
+                               for root in gate_trust.roots_of(place) if watching(root)}
+        return self.roots_seen
+
+    def origins(self):
+        """Return {the real path of a folder a remote of a session repo names, that repo's top}, read once."""
+        if self.origin_paths is None:
+            self.origin_paths = {}
+            for top in sorted(self.session_roots()):
+                if top not in self.remotes:
+                    self.remotes[top] = local_remotes(top)
+                self.origin_paths.update({path: top for path in self.remotes[top] if path != top})
+        return self.origin_paths
+
+    def base_file(self, place, how, above):
+        """Return the name of the base ref file a write to a resolved path reaches, else None: in a session repo's git
+        folder (gate_gitrefs.base_ref_file), and in a local-path origin, whose refs sit beside its HEAD."""
+        folders = above if above is not None else how not in ("touch", "mkdir", "mkfifo", "mknod", "chmod")
+        into = how in ("cp", "rsync", "install", "ln", "dd")  # a copy into the git folder: judged by its sources
+        ref = gate_records.ref_file(place, above=True)
+        if ref and os.path.realpath(ref[0]) in self.session_roots() and base_ref_file(
+                ref[1], ref[0], folders, into):
+            return ref[1]
+        for origin, top in self.origins().items():
+            if place != origin and not place.startswith(origin + os.sep):
+                continue
+            inner = os.path.relpath(place, origin).split(os.sep)
+            inner = inner if inner[0] == ".git" else [".git", *(part for part in inner if part != ".")]
+            if base_ref_file("/".join(inner), top, folders, into):
+                return os.path.relpath(place, os.path.dirname(origin))
+        return None
+
+    def copied_refs(self, program, args, folder, paths):
+        """Return the refusal for a recursive copy or rsync into a session repo's git folder (or a local-path origin)
+        from a folder that holds refs or packed-refs, which it then overwrites."""
+        sources = [source for source in directory_sources(program, args, folder)
+                   if any(os.path.exists(os.path.join(source, name)) for name in ("refs", "packed-refs"))]
+        into = {*(os.path.join(root, ".git") for root in self.session_roots()), *self.origins()}
+        return [BASE_REF_REFUSAL.format(how=program, path=token) for token in paths if sources
+                and os.path.realpath(os.path.join(folder, token)).rstrip(os.sep) in into][:1]
+
     def specs_files(self, paths, folder, how="a shell write", above=None):
         """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files.
 
@@ -153,9 +199,9 @@ class JudgeSpecs:
                 if ref and self.project_mode(ref[0]):
                     found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
-                if ref and known(ref[0]) and base_ref_file(
-                        ref[1], ref[0], how in ("rm", "mv") if above is None else above):
-                    found.append(BASE_REF_REFUSAL.format(how=how, path=ref[1]))
+                held = self.base_file(place, how, above)
+                if held:
+                    found.append(BASE_REF_REFUSAL.format(how=how, path=held))
                     break
             runs = self.specs_runs(where, any_branch=True)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):

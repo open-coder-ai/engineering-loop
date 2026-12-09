@@ -553,13 +553,21 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     `git-<name>` from `PATH` for it, and that program run by its own name is refused too;
   - a write, delete or move, by a file tool or a shell command (as the state files below), of a file git keeps refs
     in: `.git/refs/**`, `packed-refs`, `HEAD`, `reftable/**` and a linked worktree's; a read passes;
-  - in a known repo with or without a project, the same writes, deletes and moves of the files that hold the base the
-    tests lock is read against: `.git/refs/heads/<default>`, `.git/refs/remotes/<remote>/<default>`,
-    `.git/refs/remotes/<remote>/HEAD` and `packed-refs` (with the folders above them), by a path in the common folder
-    of a linked worktree too; other refs, a read, pack-refs, gc and fetch pass. A git command run on the local path a
-    remote's url names (with -C or after a cd) that moves that repo's default branch or HEAD (update-ref,
-    symbolic-ref, branch -f, a fetch onto it) is refused as in the repo itself; its other branches
-    pass. Not read: a url git rewrites (`url.*.insteadOf`), a path through a variable, a git folder not named `.git`;
+  - in the repo the session works in (its worktrees, and the repo a worktree belongs to) and in the local path a
+    remote's url names, with or without a project, the same writes, deletes and moves (also by find -delete, a
+    recursive copy or rsync into the folder, awk's print redirected, and cp, mv or rm of the folder above) of the
+    files that hold the base the tests lock is read against: `.git/refs/heads/<default>`,
+    `.git/refs/remotes/<remote>/<default>`, `.git/refs/remotes/<remote>/HEAD`, `HEAD`, `packed-refs` and
+    `refs/replace/*`, and in a local-path origin the same files by their bare layout (`<path>/refs/heads/<default>`,
+    `<path>/packed-refs`, `<path>/HEAD`, the folder itself). Other repos' git folders, other refs and a read pass;
+  - a git command in the session's repo or in a local-path origin that replaces objects (replace, other than its
+    listing, a ref under refs/replace) or runs fast-import, whose input the gate cannot read; every git the loop
+    runs to judge has replace objects off (GIT_NO_REPLACE_OBJECTS), so a replace ref moves no merge base;
+  - in a local-path origin, a git command that can move its HEAD or default branch: only the reads, object and
+    housekeeping commands (the ORIGIN_OK list: log, show, diff, rev-parse, gc, pack-refs, tag, ...) and the ones the
+    gate reads by their refs (update-ref, symbolic-ref, branch, fetch, push) pass, so a reset, merge, rebase,
+    cherry-pick or commit there is refused. Not read: a url git rewrites (`url.*.insteadOf`), a path built through a
+    variable or by a program's own code, a find that acts on a parent of a git folder, a git folder not named `.git`;
   - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
     which ref a later command writes: `remote.*`, `branch.<name>.*`, `url.*`, `include.*`, `includeIf.*`, `alias.*`,
     `push.default`, `rebase.updateRefs`, `rebase.instructionFormat`, `core.hooksPath`, `init.templateDir`,

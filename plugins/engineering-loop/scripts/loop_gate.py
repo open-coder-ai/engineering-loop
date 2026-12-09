@@ -116,7 +116,8 @@ from gate_judge_core import (  # noqa: F401
     WRITERS, EDITORS, READ_BY_WORDS, STDIN_GIT_REFUSAL, STDIN_CONFIG_REFUSAL, ENV_REFUSAL, PREFLIGHT_REPO_REFUSAL,
 )
 from gate_judge_git import (  # noqa: F401
-    HOME_GIT_REFUSAL, REF_WORDS, LINK_TO_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, FETCH_CONFIG, FETCH_CONFIG_REFUSAL,
+    HOME_GIT_REFUSAL, REF_WORDS, ORIGIN_OK, LINK_TO_REFUSAL,
+    PUSH_CONFIG, PUSH_CONFIG_REFUSAL, FETCH_CONFIG, FETCH_CONFIG_REFUSAL,
     forged_fetch, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
     CONFIG_UNREAD_REFUSAL, CONFIG_ENV_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_IFS_REFUSAL, SUBCOMMAND_REFUSAL,
     NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL,
@@ -133,7 +134,7 @@ from gate_judge_core import JudgeCore
 from gate_judge_git import JudgeGit
 from gate_judge_specs import JudgeSpecs
 from gate_judge_gh import JudgeGh
-from gate_judge_l2 import JudgeL2
+from gate_judge_l2 import FIND_WRITERS, JudgeL2  # noqa: F401
 
 
 class Judge(JudgeCore, JudgeGit, JudgeSpecs, JudgeGh, JudgeL2):
