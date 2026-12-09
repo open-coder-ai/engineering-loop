@@ -56,6 +56,7 @@ test_review3_checks
 test_review3_driver
 test_run_in_checkout
 test_select_tests
+test_skill_commands
 test_specs_hooks
 test_specs_round7
 test_state_integrity

@@ -44,6 +44,8 @@ SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 SCRIPT_IN_SPAN = re.compile(r"(\w+\.py)\"?\s*(.*)$")
 OPTION_LINE = re.compile(r"^ {2}(?:-\w, )?(--[\w-]+)(?: (\S+))?")
 CHOICES_LINE = re.compile(r"^\s+\{([^}]+)\}")
+DRIVER_SCRIPTS = ("project_step.py", "project_run.py", "loop_features.py", "feature_overlap.py")
+RUNNING_TEXT = re.compile(r"(\w+\.py)\"?[ \t\n]+([a-z][\w-]*)((?:[ \t\n]+(?:--[\w-]+|\[[^\]]*\]|<[^>]*>))+)")
 
 
 def read(path):
@@ -123,6 +125,31 @@ def invocations():
     return found
 
 
+def driver_invocations_in_text(text):
+    """Return (script, words) for a driver command written in running text, outside backticks, with its flags or placeholders.
+
+    A word that is no subcommand counts as a misspelt one only when a flag follows it: "project_step.py starts [the
+    split]" is prose and is left alone (a plain-text name with no flag is not checked). A fence of another language is
+    skipped.
+    """
+    text = re.sub(r"```(?!(?:bash|sh|shell|console)?\n).*?```", " ", text, flags=re.DOTALL)
+    found = []
+    for match in RUNNING_TEXT.finditer(text.replace("`", " ")):
+        script, first, rest = match.groups()
+        if script not in DRIVER_SCRIPTS:
+            continue
+        subs = subcommands(script)
+        if subs and first not in subs and "--" not in rest:
+            continue
+        found.append((script, tokens(first + " " + rest)))
+    return found
+
+
+def driver_problems(script, words):
+    """Return what is wrong with a driver command's subcommand and flag names; a flag's value is not checked."""
+    return [problem for problem in problems(script, words) if not problem.endswith("needs a value")]
+
+
 def problems(script, words):
     """Return what is wrong with one invocation's subcommand, flags and fixed words; nothing when it would parse."""
     wrong, subs, accepted = [], subcommands(script), interface(script)
@@ -183,6 +210,30 @@ class ScriptInvocations(unittest.TestCase):
             if script in shipped_scripts():
                 wrong += [f"{path}: {script} {' '.join(words)}: {problem}" for problem in problems(script, words)]
         self.assertEqual(wrong, [])
+
+    def test_every_driver_command_written_in_running_text_names_a_subcommand_and_flags_the_driver_accepts(self):
+        wrong, seen = [], 0
+        for path in instruction_files():
+            for script, words in driver_invocations_in_text(read(path)):
+                seen += 1
+                wrong += [f"{relative(path)}: {script} {' '.join(words)}: {p}" for p in driver_problems(script, words)]
+        self.assertGreater(seen, 3)
+        self.assertEqual(wrong, [])
+
+    def test_the_check_would_catch_a_renamed_driver_subcommand_or_flag_written_outside_backticks(self):
+        text = 'run python "${D}/project_step.py" run --featur [feature] or\nuse project_step.py reopen --splt [split]\n'
+        text += "and loop_features.py shipp [split] --repo [r], but loop_features.py ship [split] --repo [r] is right"
+        bad = [(s, w) for s, w in driver_invocations_in_text(text) if driver_problems(s, w)]
+        self.assertEqual([w[0] for _, w in bad], ["run", "reopen", "shipp"])
+        self.assertEqual(len(driver_invocations_in_text(text)), 4)
+
+    def test_prose_after_a_driver_script_name_is_not_taken_for_a_command(self):
+        for sentence in ("The project_run.py handles [the] merge", "project_step.py owns [state]",
+                         "project_run.py wrapper [deprecated]", "loop_features.py ship it later",
+                         "see project_step.py has [no] preflight", "project_step.py starts [the split] when",
+                         "loop_features.py ships [the feature] after", "project_step.py resumes [split] where"):
+            found = driver_invocations_in_text(sentence)
+            self.assertEqual([(w, driver_problems(s, w)) for s, w in found if driver_problems(s, w)], [], sentence)
 
     def test_the_check_would_catch_an_invented_flag_subcommand_and_value(self):
         self.assertTrue(problems("check_sizing.py", tokens("[spec-folder]/plan.md T[nn] --dry-run")))
