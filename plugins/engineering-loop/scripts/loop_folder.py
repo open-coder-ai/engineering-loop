@@ -18,6 +18,17 @@ UNREAD_NOTE = "unreadable file: its content was not read"
 BINARY = "a binary or large file changed: its content was not read"
 
 
+def in_git(folder):
+    """Say whether a folder is, or is inside, a git work tree: it or an ancestor holds a .git folder or file."""
+    while True:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return True
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return False
+        folder = parent
+
+
 def mode(repo):
     """Return (real folder, state folder) when the folder was chosen for folder mode, else None."""
     if not os.path.exists(os.path.join(loop_paths.home(), loop_paths.FOLDER_MODE)):
@@ -26,7 +37,7 @@ def mode(repo):
     try:
         found = loop_paths.folder_records().get(real)
     except loop_paths.CannotCheck as error:
-        if os.path.exists(os.path.join(real, ".git")):
+        if in_git(real):
             return None
         stop(f"cannot check: {error}")
     return (real, found["state"]) if found else None

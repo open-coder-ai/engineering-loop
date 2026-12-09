@@ -259,7 +259,7 @@
   "test_verify_box": 26.9,
   "test_verify_checkouts_p5c": 4.2,
   "test_yagni_sm2": 34.0,
-  "test_folder_scripts": 5.6
+  "test_folder_scripts": 6.2
  },
  "tests": {
   "test_a2_fail_closed.GitHookScript.test_no_python_refuses_on_a_loop_branch_only": 0.1,
@@ -5800,21 +5800,25 @@
   "test_folder_scripts.ChangeSet.test_a_removed_line_is_seen_as_removed": 0.3,
   "test_folder_scripts.ChangeSet.test_a_signal_in_an_added_line_is_read_from_the_stored_copy_not_the_live_file": 0.3,
   "test_folder_scripts.ChangeSet.test_a_tampered_log_is_one_cannot_check_line": 0.2,
-  "test_folder_scripts.ChangeSet.test_an_area_the_plan_did_not_declare_exits_1_and_dependencies_are_marked_not_checked": 0.3,
   "test_folder_scripts.ChangeSet.test_an_unchanged_folder_selects_nothing": 0.3,
-  "test_folder_scripts.ChangeSet.test_an_unreadable_file_is_changed_and_its_signals_are_assumed": 0.2,
+  "test_folder_scripts.ChangeSet.test_an_unreadable_file_is_changed_and_its_signals_are_assumed": 0.1,
   "test_folder_scripts.ChangeSet.test_no_head_compares_the_live_folder_without_storing_anything": 0.2,
   "test_folder_scripts.ChangeSet.test_the_sizing_check_counts_the_files_between_snapshots": 0.2,
   "test_folder_scripts.GitModeUnchanged.test_a_git_repo_answers_from_git_with_no_record": 0.1,
   "test_folder_scripts.GitModeUnchanged.test_a_record_for_another_folder_changes_nothing": 0.1,
-  "test_folder_scripts.GitModeUnchanged.test_an_unreadable_record_does_not_stop_a_git_repo": 0.2,
+  "test_folder_scripts.GitModeUnchanged.test_an_unreadable_record_does_not_stop_a_git_repo": 0.1,
   "test_folder_scripts.GitModeUnchanged.test_mode_is_none_for_a_git_repo_and_loads_no_state": 0.0,
   "test_folder_scripts.GitModeUnchanged.test_the_head_and_pushed_facts_still_come_from_git": 0.1,
   "test_folder_scripts.Plan.test_check_task_reports_each_check_and_names_the_one_it_cannot_make": 0.5,
   "test_folder_scripts.Plan.test_the_plan_stage_runs_in_a_folder_with_no_git": 0.2,
-  "test_folder_scripts.Plan.test_the_verify_stage_says_the_record_is_not_checked_in_folder_mode": 0.2,
+  "test_folder_scripts.Plan.test_the_verify_stage_says_the_record_is_not_checked_in_folder_mode": 0.3,
   "test_folder_scripts.Progress.test_a_commit_that_is_not_a_snapshot_number_adds_no_counts": 0.2,
   "test_folder_scripts.Progress.test_a_task_recorded_with_a_snapshot_number_gets_its_line_counts": 0.3,
-  "test_folder_scripts.Progress.test_progress_shows_the_log_head_and_no_git_facts_and_compare_matches": 0.4
+  "test_folder_scripts.Progress.test_progress_shows_the_log_head_and_no_git_facts_and_compare_matches": 0.4,
+  "test_folder_scripts.ChangeSet.test_an_undeclared_area_is_still_listed_when_the_dependency_check_cannot_run": 0.3,
+  "test_folder_scripts.ChangeSet.test_with_a_plan_the_dependency_check_cannot_run_so_the_exit_is_2_even_when_nothing_is_undeclared": 0.3,
+  "test_folder_scripts.ChangeSet.test_without_a_plan_the_diff_still_exits_0": 0.3,
+  "test_folder_scripts.GitModeUnchanged.test_an_unreadable_record_does_not_stop_a_run_from_a_subdirectory_of_a_git_repo": 0.2,
+  "test_folder_scripts.GitModeUnchanged.test_mode_is_none_for_a_subdirectory_of_a_git_repo_with_an_unreadable_record": 0.0
  }
 }

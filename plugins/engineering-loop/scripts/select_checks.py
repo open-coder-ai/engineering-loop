@@ -546,9 +546,10 @@ def diff(args):
     undeclared = sorted(set(found) - set(declared))
     files = changed_files(args.repo, args.base, args.head)
     if loop_folder.mode(args.repo):
-        packages, cannot, checked = [], [], []
-        notes = [("dependency manifests are compared with git only; this folder is in folder mode, so no added "
-                  "package was checked against the plan")]
+        packages, checked, notes = [], [], []
+        why = ("compared with git only; this folder is in folder mode, so no added package was checked against "
+               "the plan")
+        cannot = [("(dependency manifests)", why)]
     else:
         packages, cannot, checked, notes = check_dependencies.check_manifests(
             args.repo, args.base, args.head, files, plan_text, args.task)

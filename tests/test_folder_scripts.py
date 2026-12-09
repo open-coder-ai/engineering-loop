@@ -117,14 +117,28 @@ class ChangeSet(Folder):
         self.assertIn("src/rows.py removes: password = 'x'", out)
         self.assertEqual(code, 0, out)
 
-    def test_an_area_the_plan_did_not_declare_exits_1_and_dependencies_are_marked_not_checked(self):
+    def test_with_a_plan_the_dependency_check_cannot_run_so_the_exit_is_2_even_when_nothing_is_undeclared(self):
+        write(self.folder, "package.json", '{"dependencies": {"left-pad": "1.0.0"}}\n')
+        self.snapshot()
+        code, out, _ = self.diff("--base", "1", "--head", "2", "--plan", os.path.join(self.spec, "plan.md"),
+                                 "--task", "T01")
+        self.assertEqual(code, 2, out)
+        self.assertIn("dependency check CANNOT CHECK", out)
+        self.assertIn("folder mode", out)
+
+    def test_an_undeclared_area_is_still_listed_when_the_dependency_check_cannot_run(self):
         write(self.folder, "auth/login.py", "x = 1\n")
         self.snapshot()
         code, out, _ = self.diff("--base", "1", "--head", "2", "--plan", os.path.join(self.spec, "plan.md"),
                                  "--task", "T01")
-        self.assertEqual(code, 1, out)
+        self.assertEqual(code, 2, out)
         self.assertIn("UNDECLARED by the plan for T01: security", out)
-        self.assertIn("not checked: dependency manifests are compared with git only", out)
+        self.assertIn("dependency check CANNOT CHECK", out)
+
+    def test_without_a_plan_the_diff_still_exits_0(self):
+        write(self.folder, "package.json", '{"dependencies": {"left-pad": "1.0.0"}}\n')
+        self.snapshot()
+        self.assertEqual(self.diff("--base", "1", "--head", "2")[0], 0)
 
     def test_the_sizing_check_counts_the_files_between_snapshots(self):
         write(self.folder, "src/rows.py", "rows = [1]\n")
@@ -192,8 +206,10 @@ class Plan(Folder):
         code, out, _ = self.script("check_task.py", self.spec, "--task", "T01", "--base", "1", "--head", "2",
                                    "--repo", self.folder)
         self.assertEqual(code, 2, out)
-        self.assertIn("select_checks: FAILED", out)
+        self.assertIn("select_checks: COULD NOT CHECK", out)
+        self.assertNotIn("select_checks: FAILED", out)
         self.assertIn("UNDECLARED by the plan for T01: security", out)
+        self.assertIn("dependency check CANNOT CHECK", out)
         self.assertIn("tool-configs: COULD NOT CHECK", out)
         self.assertIn("folder mode", out)
         self.assertNotIn("Traceback", out)
@@ -280,6 +296,23 @@ class GitModeUnchanged(RepoCase):
         code, out, err = self.diff(self.home("{not json"))
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("changed file auth/login.py", out)
+
+    def test_an_unreadable_record_does_not_stop_a_run_from_a_subdirectory_of_a_git_repo(self):
+        write(self.repo, "auth/login.py", "x = 1\n")
+        write(self.repo, "sub/deep/keep.txt", "k\n")
+        self.commit("login")
+        deep = os.path.join(self.repo, "sub", "deep")
+        for text in ("{not json", json.dumps({"/x": 5})):
+            code, out, err = run_script("select_checks.py", "diff", "--repo", deep, "--base", self.base,
+                                        "--head", "HEAD", env=self.home(text))
+            self.assertEqual((code, err), (0, ""), out)
+            self.assertIn("changed file auth/login.py", out)
+
+    def test_mode_is_none_for_a_subdirectory_of_a_git_repo_with_an_unreadable_record(self):
+        deep = os.path.join(self.repo, "sub", "deep")
+        os.makedirs(deep)
+        with mock.patch.dict(os.environ, self.home("{not json")):
+            self.assertIsNone(loop_folder.mode(deep))
 
     def test_mode_is_none_for_a_git_repo_and_loads_no_state(self):
         with mock.patch.dict(os.environ, self.home()):
