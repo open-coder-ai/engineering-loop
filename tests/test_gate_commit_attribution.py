@@ -8,7 +8,7 @@ from unittest import mock
 
 from helpers import SCRIPTS
 from test_gate_check_unreadable import gate, git
-from test_pr_text_check import ATTRIBUTION, CAUGHT, model_trailer, session_link
+from test_pr_text_check import ATTRIBUTION, CAUGHT, FOLDED_CAUGHT, FOLDED_PASSING, model_trailer, session_link
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -101,6 +101,21 @@ class CommitAttribution(unittest.TestCase):
         self.assertIn(f"commit message line 1: {ATTRIBUTION}", done.stdout)
         done = self.check(bom + f"{HUMAN}\n".encode(), "bom2.txt")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_trailer_folded_over_lines_is_judged_as_one_line_and_named_by_its_first_line(self):
+        for form in FOLDED_CAUGHT:
+            done = self.check(f"Subject\n\n{form}\n")
+            self.assertEqual(done.returncode, 1, f"{form!r}: {done.stdout}{done.stderr}")
+            self.assertIn(f"commit message line 3: {ATTRIBUTION}", done.stdout)
+
+    def test_a_folded_human_trailer_or_an_unfolded_next_line_passes(self):
+        for form in FOLDED_PASSING:
+            done = self.check(f"Subject\n\n{form}\n")
+            self.assertEqual(done.returncode, 0, f"{form!r}: {done.stdout}{done.stderr}")
+
+    def test_a_latin1_message_is_still_could_not_check(self):
+        done = self.check("Caf\xe9 fix\n\n".encode("latin-1") + HUMAN.encode() + b"\n", "latin1.txt")
+        self.could_not_check(done, "latin-1")
 
     def test_a_directory_as_the_message_file_does_not_crash(self):
         done = gate(self.repo, "commit", "--message-file", self.root)

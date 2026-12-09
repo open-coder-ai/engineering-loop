@@ -10,6 +10,7 @@ import json
 import loop_paths
 import os
 import re
+import stat
 import subprocess
 from gate_base import (
     BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, EXPANSION, GITWORD, NETWORK_WORDS, OutOfTime, SHELLS,
@@ -430,6 +431,80 @@ def amends(args):
     return False
 
 
+NONBLOCK = os.O_NONBLOCK if os.name != "nt" else 0  # reading a message file must never wait
+MESSAGE_BYTES = 65536  # of a commit message file read for its subject
+HEREDOC_OPERATOR = re.compile(r"(?<!<)<<-?\s*(['\"]?)(\w+)\1")
+CAT_HEREDOC = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"]?)(\w+)\1")
+
+
+def heredoc_subject(source, delimiter=None):
+    """Return the first line of the body of the heredoc on the git commit line of a command text, else None."""
+    lines = source.split("\n")
+    for at, line in enumerate(lines):
+        operator = HEREDOC_OPERATOR.search(line) if "commit" in line else None
+        if operator and delimiter in (None, operator.group(2)):
+            for body in lines[at + 1:]:
+                if body.strip() == operator.group(2):
+                    return None
+                if body.strip():
+                    return body.strip()
+    return None
+
+
+def commit_subject(args, source, folder):
+    """Return the subject (first line) of the message the arguments of git commit give, or None when it is not readable.
+
+    It is read from the first -m, a -F file (up to MESSAGE_BYTES, from folder), a heredoc fed to -F -, or the heredoc
+    of a $(cat <<EOF) message. None when git takes the message from an editor, another commit (-C, -c, --fixup), a
+    pipe, a variable or a command, a file the same command writes, or a file that is not there.
+    """
+    index, kind, value = 0, None, None
+    while index < len(args) and kind is None:
+        token = args[index]
+        index += 1
+        if token == "--":
+            break
+        if token.startswith("--"):
+            flag, equals, rest = token.partition("=")
+            if flag in ("--message", "--file"):
+                kind = "m" if flag == "--message" else "F"
+                value = rest if equals else args[index] if index < len(args) else None
+            elif flag in ("--reuse-message", "--reedit-message", "--fixup", "--squash"):
+                return None
+            else:
+                index += 1 if not equals and flag in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            taken = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), None)
+            letter = letters[taken] if taken is not None else ""
+            if letter in ("c", "C"):
+                return None
+            if letter in ("m", "F"):
+                kind, value = letter, letters[taken + 1:] or (args[index] if index < len(args) else None)
+            elif letter:  # -t takes a value this reader does not use
+                index += 1 if taken == len(letters) - 1 else 0
+    if value is None or kind is None:
+        return None
+    if kind == "F" and value == "-":
+        text = heredoc_subject(source)
+    elif kind == "F":
+        if source.count(value) > 1:  # the same command may write the file
+            return None
+        path = os.path.join(folder, os.path.expanduser(value))
+        try:  # a regular file only: a pipe, a device or a socket would block the read
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                return None
+            descriptor = os.open(path, os.O_RDONLY | NONBLOCK)
+            with os.fdopen(descriptor, "rb") as handle:
+                text = handle.read(MESSAGE_BYTES).decode("utf-8", "replace").strip().partition("\n")[0].strip()
+        except OSError:
+            return None
+    else:
+        cat = CAT_HEREDOC.match(value)
+        text = heredoc_subject(source, cat.group(2)) if cat else value.strip().partition("\n")[0].strip()
+    return None if text is None or "$" in text or "`" in text else text
+
+
 def moves_head(args, where):
     """Say whether git reset's arguments move HEAD: no path is named and the target is a commit other than HEAD.
 
@@ -700,10 +775,11 @@ def watching(repo):
 
 
 def watching_command(command, repo):
-    """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out."""
+    """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out, or
+    when the command is too deep to split: one it cannot read."""
     try:
         return any(watching(folder) for _, folder, _ in programs(command, repo))
-    except OutOfTime:
+    except (OutOfTime, RecursionError):
         return True
     except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it
         return False
