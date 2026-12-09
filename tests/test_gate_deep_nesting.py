@@ -15,7 +15,6 @@ from helpers import SCRIPTS, run_script
 
 sys.path.insert(0, SCRIPTS)
 import gate_gitrepo  # noqa: E402
-import gate_shell  # noqa: E402
 
 
 def nested(depth, opener="$("):
@@ -77,18 +76,15 @@ class OrdinaryNesting(unittest.TestCase):
     """What ordinary work nests (the deepest the corpus and fixtures hold is 4 levels) is read as before."""
 
     def test_ordinary_depths_are_allowed_in_a_plain_folder(self):
-        for depth in (1, 2, 4, 20, gate_shell.NEST_LIMIT):
+        for depth in (1, 2, 4, 20, 200):
             self.assertEqual(hook_answer(nested(depth), False), "", depth)
 
-    def test_nesting_depth_counts_the_deepest_open_parenthesis(self):
-        self.assertEqual(gate_shell.nesting_depth("echo hi"), 0)
-        self.assertEqual(gate_shell.nesting_depth("echo $(a) $(b)"), 1)
-        self.assertEqual(gate_shell.nesting_depth(nested(7)), 7)
-        self.assertEqual(gate_shell.nesting_depth("case x in a) echo;; esac"), 0)
-
-    def test_the_limit_is_far_above_ordinary_work_and_below_the_overflow(self):
-        self.assertGreaterEqual(gate_shell.NEST_LIMIT, 50)
-        self.assertLessEqual(gate_shell.NEST_LIMIT, 400)
+    def test_watching_command_counts_only_open_parentheses(self):
+        folder = tempfile.mkdtemp()
+        self.assertFalse(gate_gitrepo.watching_command("echo hi", folder))
+        self.assertFalse(gate_gitrepo.watching_command("case x in a) echo;; esac", folder))
+        self.assertFalse(gate_gitrepo.watching_command("echo " + "$(x)" * 500, folder))
+        self.assertTrue(gate_gitrepo.watching_command(nested(201), folder))
 
 
 if __name__ == "__main__":

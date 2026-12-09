@@ -47,23 +47,6 @@ FIND_RUNS = ("-exec", "-execdir", "-ok", "-okdir")
 KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 
 
-NEST_LIMIT = 200  # parentheses open at once past which a command is not read: ordinary work nests 4 at most, and the
-# judge runs past Python's recursion limit near 500
-
-
-NESTING = re.compile(r"[()]")
-
-
-def nesting_depth(command):
-    """Return the most parentheses a command text holds open at once, quotes not told apart (so a quoted run counts
-    too: the gate would refuse what it over-counts, never allow what it under-counts)."""
-    depth = deepest = 0
-    for mark in NESTING.finditer(command):
-        depth = depth + 1 if mark.group() == "(" else max(depth - 1, 0)
-        deepest = max(deepest, depth)
-    return deepest
-
-
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
 
 

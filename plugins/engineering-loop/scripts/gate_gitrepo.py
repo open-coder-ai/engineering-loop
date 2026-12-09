@@ -17,8 +17,8 @@ from gate_base import (
     names, read, secret_paths, specs_paths,
 )
 from gate_shell import (
-    NEST_LIMIT, carried, drive_path, nesting_depth, option_pairs, program_name, programs, shell_arguments,
-    simple_commands, unwrapped, without_heredocs, words,
+    carried, drive_path, option_pairs, program_name, programs, shell_arguments, simple_commands, unwrapped,
+    without_heredocs, words,
 )
 from gate_gitconfig import abbreviates, builtins, edits_in_place, injects_config, long_flags
 
@@ -701,9 +701,15 @@ def watching(repo):
 
 def watching_command(command, repo):
     """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out, or
-    when the command is nested past what the gate reads (NEST_LIMIT), or too deep to split: one it cannot read."""
+    when the command is nested past what the gate reads (more than 200 parentheses open at once, quotes not told apart,
+    so it over-counts and never under-counts; ordinary work nests 4 at most and the judge overflows near 500), or too
+    deep to split: one it cannot read."""
     try:
-        return nesting_depth(command) > NEST_LIMIT or any(watching(folder) for _, folder, _ in programs(command, repo))
+        depth = deepest = 0
+        for mark in re.finditer(r"[()]", command):
+            depth = depth + 1 if mark.group() == "(" else max(depth - 1, 0)
+            deepest = max(deepest, depth)
+        return deepest > 200 or any(watching(folder) for _, folder, _ in programs(command, repo))
     except (OutOfTime, RecursionError):
         return True
     except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it
