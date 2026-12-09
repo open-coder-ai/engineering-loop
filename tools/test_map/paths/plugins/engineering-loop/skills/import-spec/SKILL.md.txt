@@ -9,6 +9,7 @@ test_check_packs
 test_check_skill_frontmatter
 test_check_tests_locked
 test_ci_and_docs_drift
+test_collect_run_summary
 test_command_census
 test_community_files
 test_dry_run_agent
