@@ -266,6 +266,58 @@ class LockedTask(Folder):
         self.assertIn("- tests/test_rows.py", self.lock_line(out))
         self.assertNotIn("verify-lock: ok", out)
 
+    def edited_in_snapshot(self, change):
+        """Apply change() to the folder, snapshot it as the build, then put tests/test_rows.py back as locked."""
+        change()
+        self.build = self.snapshot()
+        write(self.folder, "tests/test_rows.py", "assert 1\n")
+        for extra in ("tests/test_rows2.py",):
+            path = os.path.join(self.folder, extra)
+            if os.path.exists(path):
+                os.remove(path)
+
+    def failed_naming(self, name):
+        """Run the check with the anchor; assert the lock line FAILED, names the file, and is not ok."""
+        code, out, _ = self.check("--anchor", self.anchor)
+        self.assertEqual(code, 2, out)
+        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn(f"- {name}", self.lock_line(out))
+        self.assertNotIn("verify-lock: tests locked: ok", out)
+
+    def test_a_locked_test_deleted_in_the_snapshot_fails(self):
+        self.edited_in_snapshot(lambda: os.remove(os.path.join(self.folder, "tests", "test_rows.py")))
+        self.failed_naming("tests/test_rows.py")
+
+    def test_a_locked_test_renamed_in_the_snapshot_fails(self):
+        self.edited_in_snapshot(lambda: os.rename(os.path.join(self.folder, "tests", "test_rows.py"),
+                                                  os.path.join(self.folder, "tests", "test_rows2.py")))
+        self.failed_naming("tests/test_rows.py")
+
+    def test_a_lock_path_the_snapshot_manifest_lacks_fails(self):
+        write(self.folder, "tests/test_extra.py", "assert 3\n")
+        code, out, err = self.script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--folder",
+                                     self.folder, "--also", "tests/test_extra.py")
+        self.assertEqual((code, err), (0, ""), out)
+        self.anchor = run_script("folder_backend.py", "--state", self.state, "head")[1].strip()
+        self.failed_naming("tests/test_extra.py")
+
+    def test_a_corrupt_manifest_is_could_not_check(self):
+        manifests = os.path.join(self.state, "manifests")
+        for name in os.listdir(manifests):
+            with open(os.path.join(manifests, name), "w", encoding="utf-8") as out:
+                out.write("{}")
+        code, out, _ = self.check("--anchor", self.anchor)
+        self.assertEqual(code, 2, out)
+        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertNotIn("verify-lock: tests locked: ok", out)
+
+    def test_a_head_naming_a_missing_snapshot_is_could_not_check(self):
+        self.build = 99
+        code, out, _ = self.check("--anchor", self.anchor)
+        self.assertEqual(code, 2, out)
+        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertNotIn("verify-lock: tests locked: ok", out)
+
     def test_an_unchanged_snapshot_reports_the_lock_ok_in_that_snapshot(self):
         code, out, err = self.check("--anchor", self.anchor)
         self.assertIn(f"verify-lock: tests locked: ok (1 locked file(s) unchanged in snapshot {self.build})", out,
