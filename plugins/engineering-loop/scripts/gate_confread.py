@@ -199,6 +199,8 @@ def seen_state(git_dir):
     return "seen"
 
 
+# never follow a link, never block on a pipe (each where the system has the flag)
+OPEN_SAFELY = (os.O_NOFOLLOW if hasattr(os, "O_NOFOLLOW") else 0) | (os.O_NONBLOCK if hasattr(os, "O_NONBLOCK") else 0)
 LOCK_TRIES, LOCK_WAIT = 250, 0.02  # about 5 seconds of waiting for another process that is writing a reading
 
 
@@ -241,7 +243,7 @@ def locked():
         with contextlib.suppress(OSError):
             if stat.S_ISREG(os.lstat(leaked).st_mode):
                 os.remove(leaked)
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = os.O_RDWR | os.O_CREAT | OPEN_SAFELY
     descriptor = None
     for _ in range(LOCK_TRIES):
         try:
