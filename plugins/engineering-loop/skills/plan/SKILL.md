@@ -37,7 +37,9 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    `[spec-folder]/.run/plan-review.json`, and `end` follows. Then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID, changed wording, a task that names no requirement, a test file two tasks share, a plan
-   review that leaves a task out, and every finding the plan reviewer agent wrote are findings for the planner agent.
+   review that leaves a task out, and every finding the plan reviewer agent wrote (an incomplete sizing block, an order with a cycle, a missing
+   Interfaces line, a Checks line or risk that differs from the files, a task flagged data or migration with no
+   `Rollback:` line, a listed file that does not exist) are findings for the planner agent.
    You repeat none of these checks by hand. The packs the challenger gets come from `select_checks.py` (step 5).
 5. **Challenge** (skip for quick work). `begin` with `--findings-file [spec-folder]/.run/handoff/findings-plan.md`
    (`-round2` for a second round), then start `engineering-loop:plan-challenger-agent` with spec.md, plan.md, the path
