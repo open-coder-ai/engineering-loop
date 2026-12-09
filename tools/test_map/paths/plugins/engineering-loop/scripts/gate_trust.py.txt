@@ -1,0 +1,9 @@
+test_branch_grammar_single_source
+test_figure
+test_gate_confirm_refs
+test_gate_git_calls
+test_gate_plugin_reach
+test_gate_plugin_root
+test_gate_review_round2
+test_skill_commands
+test_special_git_files

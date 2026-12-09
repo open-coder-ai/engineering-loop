@@ -1,0 +1,4 @@
+test_figure
+test_gate_a4_words
+test_gate_layout2
+test_skill_commands
