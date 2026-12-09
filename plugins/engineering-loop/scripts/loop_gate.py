@@ -106,8 +106,8 @@ from gate_rules import (  # noqa: F401
     rule_final_pr, check, deny,
 )
 from gate_hooks import (  # noqa: F401
-    HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, hook_environment, HOOK_SCRIPT,
-    HOOK_CHECKS, HOOKS_LIMIT, hooks_folder, hook_state, hook_version,
+    HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, break_stale_lock, hook_environment,
+    HOOK_SCRIPT, HOOK_CHECKS, HOOKS_LIMIT, hooks_folder, hook_state, hook_version,
 )
 from gate_judge_core import (  # noqa: F401
     DEFAULT_REF, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRAPPER_REFUSAL, HIDDEN_PUSH, REF_WRITERS, AFTER_SWITCH, FILTERS,

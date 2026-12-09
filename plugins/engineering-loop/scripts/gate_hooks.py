@@ -1,5 +1,6 @@
 """The loop's git hook files and the record of hook runs."""
 import datetime
+import glob
 import gate_seen
 import gate_unread
 import json
@@ -27,8 +28,9 @@ def mark_hook_seen(repo, session=None):
     hook_event_judged calls it once for every tool call the hook matcher sends whose input it can read, before the
     call is judged. Each count is read and rewritten under hook-seen.json.lock, so calls made at the same time each
     count once. A call waits while the lock changes hands, however long the queue of calls before it: a queue is not a
-    stuck lock. A lock older than 30 seconds is taken over; a call is not counted, and says so on stderr, when one
-    holder keeps the lock 10 seconds, or once it has used a quarter of the hook's time (10 of 40 seconds), which is
+    stuck lock. A lock older than 30 seconds is taken over (break_stale_lock); a call is not counted, and says so
+    on stderr, when one holder keeps the lock 10 seconds (a lock not yet written or just gone is no holder), or once
+    it has used a quarter of the hook's time (10 of 40 seconds), which is
     kept to judge the call. The same counts are kept for the hook input's session_id (gate_seen), beside the totals.
     """
     try:
@@ -49,18 +51,17 @@ def mark_hook_seen(repo, session=None):
                     return
             holder = lock_holder(lock)
             now = time.monotonic()
-            if holder != last_holder:
+            if holder != last_holder or not holder:
                 last_holder, changed = holder, now
             if now - changed > 10 or now > (CLOCK["deadline"] or float("inf")) - HOOK_BUDGET * 3 / 4:
                 print("engineering loop: hook call not counted in hook-seen.json: "
                       + ("the hook's time is needed to judge the call" if now - changed <= 10 else
                          "one holder has kept its lock 10 seconds"), file=sys.stderr)
                 return
-            try:
-                if time.time() - os.path.getmtime(lock) > 30:
-                    os.remove(lock)
-            except OSError:
-                pass
+            if not break_stale_lock(lock):
+                print("engineering loop: hook call not counted in hook-seen.json: a lock could not be put back",
+                      file=sys.stderr)
+                return
             time.sleep(0.02)
         try:
             os.write(handle, owner.encode("ascii"))
@@ -100,6 +101,43 @@ def mark_hook_seen(repo, session=None):
                 pass
     except OSError:
         return
+
+
+def break_stale_lock(lock):
+    """Take a lock older than 30 seconds out of the way; return False when a newer lock could not be put back.
+
+    The lock is renamed first, so one waiter wins, and its age is judged on the file it has: a lock taken since the
+    waiter looked is linked back. Known limit: between the rename and the link the path is free, so a third call can
+    take it and two calls hold the lock at once (a count can be lost); closing that takes an operating system lock.
+    The same limit covers a breaker that stalls over 30 seconds there: the sweep can then remove the displaced lock.
+    A stale file left by a call that stopped mid-break is removed once it is 30 seconds old."""
+    try:
+        for name in glob.glob(glob.escape(lock) + ".*.stale"):
+            try:
+                if time.time() - os.stat(name).st_mtime > 30:
+                    os.remove(name)
+            except OSError:
+                pass
+        if time.time() - os.stat(lock).st_mtime <= 30:
+            return True
+        taken = f"{lock}.{os.urandom(8).hex()}.stale"
+        os.rename(lock, taken)
+    except OSError:
+        return True
+    try:
+        if time.time() - os.stat(taken).st_mtime > 30:
+            os.remove(taken)
+            return True
+        os.link(taken, lock)
+    except FileExistsError:
+        pass
+    except OSError:
+        return not os.path.exists(taken)
+    try:
+        os.remove(taken)
+    except OSError:
+        pass
+    return True
 
 
 def lock_holder(lock):
