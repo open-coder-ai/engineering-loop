@@ -33,7 +33,7 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   row repeats it. `non-blocking:` rows carry no mark. A `[behaviour]` row is reported until a new test is recorded
   red after the return that raised it (`run-log.md`, Behaviour findings).
 - If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
-  "No findings" alone is not a report.
+  "No findings" alone is not a report. A `none:` line says what was counted (forms tried, inputs run), or "unmeasured".
 - Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
   word blocking, or the spec critic agent's one `planner:` line; any other line, a heading or a summary included, makes
   the command refuse the reply.
