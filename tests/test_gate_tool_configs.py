@@ -1,4 +1,5 @@
 """`check commit` on a loop branch refuses a tool config change that no task of plan.md lists, and nothing else."""
+import json
 import os
 import tempfile
 import sys
@@ -59,6 +60,49 @@ class ToolConfigs(RepoCase):
         code, out = self.answer()
         self.assertNotIn("tool configs", out)
         self.assertIn(code, (0, 1), out)
+
+    def committing(self, command):
+        """Return the refusal lines of the tool config rule the commit hook gives for a git commit command."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.repo,
+                   "tool_input": {"command": command}}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        reason = json.loads(out)["permissionDecisionReason"] if out.strip() else ""
+        return [line for line in reason.splitlines() if "tool configs:" in line]
+
+    def stage_export_and_edit_config(self):
+        """Stage src/export.py and leave an edit of ruff.toml unstaged."""
+        self.plan()
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.git("add", "src/export.py")
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+
+    def test_an_unstaged_config_edit_is_not_judged_for_a_commit_of_the_index(self):
+        self.stage_export_and_edit_config()
+        for command in ("git commit -m x", "git commit -s -m x", "git commit --no-edit -m x"):
+            with self.subTest(command=command):
+                self.assertEqual(self.committing(command), [])
+
+    def test_the_same_config_edit_staged_is_refused(self):
+        self.stage_export_and_edit_config()
+        self.git("add", "ruff.toml")
+        for command in ("git commit -m x", "git commit -a -m x"):
+            with self.subTest(command=command):
+                self.assertIn("ruff.toml changed", self.committing(command)[0])
+
+    def test_a_commit_that_takes_the_working_tree_judges_the_unstaged_config_edit(self):
+        self.stage_export_and_edit_config()
+        for command in ("git commit -a -m x", "git commit --all -m x", "git commit -am x", "git commit -sam x",
+                        "git commit -m x ruff.toml", "git commit -m x -- ruff.toml", "git commit -o -m x ruff.toml",
+                        "git commit -i -m x ruff.toml"):
+            with self.subTest(command=command):
+                self.assertIn("ruff.toml changed", self.committing(command)[0])
+
+    def test_a_message_that_reads_like_a_flag_or_path_does_not_widen_the_commit(self):
+        self.stage_export_and_edit_config()
+        for command in ("git commit -m -a", "git commit -m ruff.toml", "git commit -F msg.txt -m x"):
+            with self.subTest(command=command):
+                self.assertEqual(self.committing(command), [])
 
     def test_an_undeclared_edit_of_a_lint_config_is_refused_naming_the_file_and_the_remedy(self):
         self.plan()

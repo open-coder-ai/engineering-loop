@@ -69,10 +69,11 @@ def merged_in(repo, tip, files, source):
     return kept
 
 
-def rule_tool_configs(repo, plan_text, merge=(), tip=None):
+def rule_tool_configs(repo, plan_text, merge=(), tip=None, tree=True):
     """Refuse a staged or working-tree change to a listed tool config file or section that no plan task lists.
 
     The index and the work tree are each judged against HEAD, so a change staged and then reverted in the tree is seen.
+    With tree false (a commit of the index alone) only the index is judged: an unstaged edit is not in the commit.
     plan_text is the plan as committed. With a merge of the base in progress (merge, and the base's tip), a path equal
     to the base tip's version is not judged.
     """
@@ -81,7 +82,7 @@ def rule_tool_configs(repo, plan_text, merge=(), tip=None):
     try:
         names, sections, skipped = tools.load_configs(tools.CONFIGS_FILE)
         notes = tools.declared_matcher(declared, repo)[1]
-        for source in (None, tools.INDEX):
+        for source in (None, tools.INDEX) if tree else (tools.INDEX,):
             files = tools.changes(repo, "HEAD", source)
             if source is None:
                 files = tools.pair_moves(repo, "HEAD", files, lambda path: tools.listed(path, names, sections, skipped))

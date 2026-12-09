@@ -418,6 +418,30 @@ def amends(args):
     return False
 
 
+def records_tree(args):
+    """Say whether git commit's arguments record the working tree too: -a, --all, -i, -o or a path, read up to --."""
+    index = 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            return index < len(args)
+        if token.startswith("--"):
+            flag = token.partition("=")[0]
+            if flag in ("--all", "--include", "--only", "--pathspec-from-file"):
+                return True
+            index += 1 if token in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            taken = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), len(letters))
+            if any(letter in "aio" for letter in letters[:taken]):
+                return True
+            index += 1 if taken == len(letters) - 1 else 0
+        else:
+            return True
+    return False
+
+
 NONBLOCK = os.O_NONBLOCK if os.name != "nt" else 0  # reading a message file must never wait
 MESSAGE_BYTES = 65536  # of a commit message file read for its subject
 HEREDOC_OPERATOR = re.compile(r"(?<!<)<<-?\s*(['\"]?)(\w+)\1")
