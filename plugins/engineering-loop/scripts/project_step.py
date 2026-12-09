@@ -203,8 +203,6 @@ GIT_PATHS = re.compile(r"^(?:logs/.+|refs/.+|objects/[0-9a-f]{2}/[0-9a-f]{38,62}
                        r"|objects/info/(?:packs|commit-graph)"
                        r"|objects/info/commit-graphs/(?:commit-graph-chain|graph-[0-9a-f]{40,64}\.graph)"
                        r"|sharedindex\.[0-9a-f]{40,64})$")
-CACHE_FILES = {".pytest_cache": {"README.md", "CACHEDIR.TAG", ".gitignore", "lastfailed", "nodeids", "stepwise"},
-               ".mypy_cache": {"CACHEDIR.TAG", ".gitignore", "missing_stubs"}}
 SHAS = 200  # the most distinct commits the check will ask the production repo about; more is not provably nothing
 
 
@@ -468,25 +466,7 @@ def make_work(ctx, status, feature):
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
     git_in(folder, "checkout", "--quiet", "--no-track", "-B", f"loop/{feature}", start)
-    note_lfs(folder, feature)
     return folder
-
-
-def note_lfs(folder, feature):
-    """Say once when the checkout holds LFS pointer files (any .gitattributes in it names the lfs filter): the hardened
-    checkout runs no filter, so the session sees pointer text and runs `git lfs pull` itself where the project uses
-    LFS."""
-    code, listed = suite_clone.git(folder, "ls-files", "-z", "--", ":(glob)**/.gitattributes")
-    for name in listed.split("\0") if code == 0 else []:
-        try:
-            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
-                found = "filter=lfs" in handle.read()
-        except OSError:
-            continue
-        if found:
-            print(f"{feature}: the checkout holds LFS pointer files (the driver runs no LFS filter): run `git lfs "
-                  f"pull` in {folder} if the project uses LFS")
-            return
 
 
 def write_item(ctx, status, feature):

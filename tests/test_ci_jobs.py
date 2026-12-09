@@ -263,7 +263,6 @@ class Shards(unittest.TestCase):
     def test_a_module_with_no_measurement_counts_as_the_median_in_the_module_estimate(self):
         times = {"test_a": 100.0, "test_b": 10.0, "test_c": 10.0, "test_d": 10.0}
         self.assertEqual(test_shards.estimates(["test_a", "test_new"], times)["test_new"], 10.0)
-        self.assertEqual(test_shards.shard(0, 2, ["test_a", "test_b", "test_c", "test_d"], times), ["test_a"])
 
     def test_times_are_read_from_the_lines_a_shard_prints(self):
         log = "2026-12-04T12:12:27Z   55.4 s     4 tests  test_dry_run_hook_mark\nnoise\n   0.0 s    1 tests  test_x\n"
@@ -271,8 +270,6 @@ class Shards(unittest.TestCase):
 
     def test_a_shard_outside_the_count_is_refused(self):
         for index, count in ((4, 4), (-1, 4), (0, 0), (1, -1)):
-            with self.assertRaises(ValueError):
-                test_shards.shard(index, count)
             with self.assertRaises(ValueError):
                 test_shards.shard_ids(index, count)
         self.assertEqual(test_shards.main(["4", "4"]), 2)

@@ -1,5 +1,0 @@
-test_deferral_ledger
-test_figure
-test_git_routing
-test_git_routing_main
-test_skill_commands
