@@ -176,12 +176,19 @@ def main(argv=None):
         stop("--allow-unix-sockets is refused here: it needs a preflight line a person approved, and none exists yet")
     if not words:
         parser.error("name the command to run")
-    recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
-    head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
-    if head != recorded:
-        stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): it is not what was verified")
-    if os.path.realpath(checkout) not in verify_checkout.read_record():
-        stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
+    import verify_folder
+    if verify_folder.registered(checkout):  # folder mode: the copy must still be the snapshot it was made from
+        refused = verify_folder.run_folder(verify_folder.refuse_changed, checkout)
+        if refused is not None:
+            return refused
+    else:
+        recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+        head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
+        if head != recorded:
+            stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): "
+                 "it is not what was verified")
+        if os.path.realpath(checkout) not in verify_checkout.read_record():
+            stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
     commands = allowed_commands()
     if not allows(commands, words):
         stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")

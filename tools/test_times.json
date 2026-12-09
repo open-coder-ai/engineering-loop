@@ -203,6 +203,7 @@
   "test_untrusted_request": 0.5,
   "test_verify_checkout": 6.1,
   "test_verify_checkout_windows": 0.2,
+  "test_verify_folder": 14.0,
   "test_verify_record": 26.2,
   "test_verify_statement": 4.5,
   "test_verify_sweep": 0.6,
