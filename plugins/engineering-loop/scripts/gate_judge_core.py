@@ -225,6 +225,33 @@ class JudgeCore:
                 found += self.home_git(tokens[1:], index, folder, target if resolved else folder, word)
         return found
 
+    LEDGER_GIT = ("checkout", "restore", "apply", "checkout-index")  # git forms that write a named file back
+
+    def ledger_git(self, tokens, folder):
+        """Return the refusal for a git checkout, restore, apply or checkout-index, or a patch, that names the retro
+        ledger in a specs repo: it reverts or replaces the file an agent may not edit. A form that names no ledger
+        (the same commands on other files, or on no file) is not read here; a revert that names no file is the
+        append-only check retro_counts.py makes when it reads the ledger."""
+        name, word = program_name(tokens[0]), ""
+        if name == "git":
+            index, word = subcommand(tokens[1:], GIT_VALUE_FLAGS)
+            if word not in self.LEDGER_GIT:
+                return []
+            where, rest = git_folder(folder, tokens[1:][:index])[0], tokens[1:][index + 1:]
+        elif name == "patch":
+            where, rest = folder, tokens[1:]
+        else:
+            return []
+        known_specs = gate_folders.known_specs()
+        words = [part for token in rest for part in (token, token.partition("=")[2]) if part]
+        for token in words:
+            for place in dict.fromkeys((where, folder)):
+                path = os.path.realpath(os.path.join(place, re.sub(r"^:(?:/|\(top\))", "", os.path.expanduser(token))))
+                if gate_records.ledger_file(path, known_specs):
+                    return [f"retro ledger: {os.path.basename(path)} is not reverted or replaced by git "
+                            f"{word or name}: an agent never edits it; a person restores it ({name})."]
+        return []
+
     def named_records(self, command, cwd):
         """Return the refusal for a command line that names a protected file in any word and holds a remover or a
         writer anywhere (gate_records): the driver's records, the session markers and hook-seen.json in the loop's
