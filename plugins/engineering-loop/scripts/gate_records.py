@@ -335,7 +335,7 @@ def named(word, home):
     """Say whether a word or a path may name a protected file or a folder of records, by its text alone."""
     parts = [plain(part) for part in re.split(r"[\\/]+", word.rstrip("\\/")) if part]
     name = parts[-1] if parts else ""
-    return name in SPECS_NAMES or name.removesuffix(".lock") == SEEN or name == BASELINE or name == SEEN_DIR \
+    return name in SPECS_NAMES or name.removesuffix(".lock") in (SEEN, BASELINE) or name == SEEN_DIR \
         or name.endswith((*RECORDS, MARK, "-sessions")) \
         or name in ("project-run", plain(os.path.basename(home.rstrip("\\/")))) \
         or any(GIT_NAME.match(part) for part in parts)

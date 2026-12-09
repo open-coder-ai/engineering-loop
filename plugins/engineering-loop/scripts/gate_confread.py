@@ -27,11 +27,13 @@ at run time, or calls this module, is judged as the gate judges any code, by its
 command that sets a key, runs a git command that uses it and unsets it again within one command the text judge cannot
 resolve: the read-back sees the state before and after a command, not between.
 """
+import contextlib
 import hashlib
 import json
 import os
 import re
 import subprocess
+import time
 
 import gate_commands
 import gate_gitconfig
@@ -182,22 +184,57 @@ def seen_state(git_dir):
     return "seen"
 
 
+@contextlib.contextmanager
+def locked():
+    """Hold the baseline's lock file while one reading is added: two processes that first see two repos at once must
+    not each write the whole record from what they read, or one entry is lost (and its repo then looks read-but-gone).
+    A lock older than 30 seconds is taken over; one that cannot be taken in about 5 seconds is given up on."""
+    path = baseline_path() + ".lock"
+    handle = None
+    for _ in range(250):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) > 30:
+                    os.remove(path)
+            except OSError:
+                pass
+            time.sleep(0.02)
+        except OSError:
+            break
+    try:
+        yield handle is not None
+    finally:
+        if handle is not None:
+            os.close(handle)
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
 def store(git_dir, reading, replace=False):
     """Mark the repo as seen, then keep its reading as the baseline; an unwritable store records nothing (None). The
     marker goes first: a failure after it leaves a repo that is seen with no baseline, which is refused, never one
     that is unseen with a baseline. An unreadable baseline file is replaced only by a person's accept-config
     (replace)."""
-    repos, state = load_baseline()
-    if state == "unreadable" and not replace:
-        return None
-    repos[git_dir] = reading
-    try:
-        os.makedirs(os.path.dirname(marker_path(git_dir)), exist_ok=True)
-        with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
-            handle.write(git_dir + "\n")
-        write_json_atomically(baseline_path(), {"repos": repos})
-    except OSError:
-        return None
+    with locked() as held:
+        if not held:
+            return None
+        repos, state = load_baseline()
+        if state == "unreadable" and not replace:
+            return None
+        repos[git_dir] = reading
+        try:
+            os.makedirs(os.path.dirname(marker_path(git_dir)), exist_ok=True)
+            with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
+                handle.write(git_dir + "\n")
+            write_json_atomically(baseline_path(), {"repos": repos})
+        except OSError:
+            return None
     return True
 
 

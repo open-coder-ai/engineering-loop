@@ -857,6 +857,24 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
 
+class TwoRepoFirstSightsAtOnce(ReadBack):
+    """Processes that first see different repos at the same moment each keep their entry."""
+
+    def test_no_entry_is_lost_to_a_concurrent_first_sight(self):
+        """Eight processes store eight repos together: eight baseline entries and eight markers."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import gate_confread as g; "
+                "assert g.store(sys.argv[2], {'bare': False, 'includes': [], 'keys': {}})")
+        env = {**os.environ, **self.env}
+        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, f"/repos/r{index}"], env=env)
+                 for index in range(8)]
+        self.assertEqual([proc.wait(timeout=60) for proc in procs], [0] * 8)
+        with mock.patch.dict(os.environ, self.env):
+            repos, state = gate_confread.load_baseline()
+        self.assertEqual((state, sorted(repos)), ("ok", sorted(f"/repos/r{index}" for index in range(8))))
+        self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 8)
+        self.assertFalse(os.path.exists(os.path.join(self.home, gate_confread.BASELINE + ".lock")))
+
+
 class PermissionChangesOnTheHome(ReadBack):
     """chmod, chattr, chown, chgrp and setfacl on the loop's home are refused as rm and mv are."""
 
