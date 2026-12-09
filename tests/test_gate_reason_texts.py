@@ -182,19 +182,23 @@ class RemediesWork(unittest.TestCase):
         self.git(origin, "add", "tracked.txt")
         self.git(origin, "commit", "-q", "-m", "i")
         os.makedirs(os.path.join(repo, ".git"))
-        with open(os.path.join(repo, "work.txt"), "w", encoding="utf-8") as handle:
-            handle.write("work")
+        for name, text in (("work.txt", "work"), ("tracked.txt", "edited, never committed")):
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
         why = loop_gate.stuck_repo(repo)
-        steps = re.findall(r"git -C \S+ (?:init|remote add origin <url>|fetch origin|checkout -f <branch>)", why)
-        self.assertEqual(len(steps), 4, why)
+        steps = re.findall(r"git -C \S+ (?:init|remote add origin <url>|fetch origin|reset origin/<branch>|status)",
+                           why)
+        self.assertEqual(len(steps), 5, why)
         os.rmdir(os.path.join(repo, ".git"))  # "delete it"
         for step in steps:  # the printed commands, with the placeholders filled in and nothing preset
-            words = step.replace("<url>", origin).replace("<branch>", "trunk").split()
+            words = step.replace("<url>", origin).replace("<branch>", "trunk").split()  # git -C folder ...
             self.assertEqual(self.git(repo, *words[3:])[0], 0, step)
         self.assertEqual(loop_gate.stuck_repo(repo), "")
         self.assertEqual(self.git(repo, "status", "--short")[0], 0)
-        self.assertTrue(os.path.exists(os.path.join(repo, "work.txt")))
-        self.assertTrue(os.path.exists(os.path.join(repo, "tracked.txt")))
+        for name, text in (("work.txt", "work"), ("tracked.txt", "edited, never committed")):
+            with open(os.path.join(repo, name), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), text, name)  # the untracked file and the edit are exactly as left
+        self.assertIn("tracked.txt", self.git(repo, "status", "--short")[1])
 
     def test_a_worktree_whose_main_repo_is_gone_is_told_it_can_delete_the_file(self):
         repo = self.path("wt")
@@ -203,8 +207,33 @@ class RemediesWork(unittest.TestCase):
         with open(os.path.join(repo, ".git"), "w", encoding="utf-8") as handle:
             handle.write(f"gitdir: {self.path('gone', '.git', 'worktrees', 'wt')}\n")
         why = loop_gate.stuck_repo(repo)
-        self.assertIn("if that repo no longer exists, delete the file", why)
+        self.assertIn("or that repo no longer exists, delete the file", why)
         self.assertIn("keeps its files without history", why)
+
+    def test_a_worktree_whose_admin_folder_was_pruned_is_told_what_to_do_if_repair_cannot_find_it(self):
+        main, wt = self.path("main"), self.path("wt")
+        subprocess.run(["git", "init", "-q", main], check=True)
+        self.git(main, "commit", "-q", "--allow-empty", "-m", "i")
+        self.git(main, "worktree", "add", "-q", wt, "-b", "w")
+        with open(os.path.join(wt, "work.txt"), "w", encoding="utf-8") as handle:
+            handle.write("work")
+        shutil.rmtree(os.path.join(main, ".git", "worktrees"))
+        why = loop_gate.stuck_repo(wt)
+        self.assertIn("if repair says it cannot find the repository", why)
+        self.assertNotEqual(self.git(main, "worktree", "repair", wt)[0] or 1, 0)  # repair cannot help here
+        os.remove(os.path.join(wt, ".git"))  # the text's other way out
+        self.assertEqual(loop_gate.stuck_repo(wt), "")
+        self.assertTrue(os.path.exists(os.path.join(wt, "work.txt")))
+
+    def test_every_format_and_control_character_is_written_out(self):
+        for char in ("\u061c", "\u00ad", "\U000e0041", "\u2029", "\u200b"):
+            folder = self.path(f"a{char}b")
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            shutil.rmtree(os.path.join(folder, ".git"))
+            os.mkdir(os.path.join(folder, ".git"))
+            why = loop_gate.stuck_repo(folder)
+            self.assertNotIn(char, why)
+            self.assertEqual(why.splitlines(), [why])
 
     def test_a_folder_that_needed_escaping_is_not_named_in_a_runnable_command(self):
         folder = self.path("a\nb")

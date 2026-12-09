@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import subprocess
+import unicodedata
 from gate_base import (
     BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, EXPANSION, GITWORD, NETWORK_WORDS, OutOfTime, SHELLS,
     SPECS_FILES, SPEC_STATE_FILES, STATE_FILES, UNREAD_REF, WINDOWS, WRITE_VALUES, git, head_branch, loop_branch,
@@ -243,12 +244,15 @@ def stuck_repo(folder):
         return ""
 
     def shown(value):
-        """Return a value as one visible line: control, line-break and bidi or format characters written as escapes."""
-        def escape(hit):
-            code = ord(hit.group())
-            return "\\x%02x" % code if code < 256 else "\\u%04x" % code
+        """Return a value as one visible line: every control and format character (bidi marks, soft hyphen, tags)
+        and the line and paragraph separators written as escapes."""
+        def escape(char):
+            code = ord(char)
+            if unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp"):
+                return char
+            return "\\x%02x" % code if code < 256 else "\\u%04x" % code if code < 0x10000 else "\\U%08x" % code
 
-        return re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]", escape, str(value))
+        return "".join(escape(char) for char in str(value))
 
     def arg(path):
         """Return a folder as a shell word for a printed command; the folder shown above when it needed escaping."""
@@ -280,8 +284,8 @@ def stuck_repo(folder):
         if worktrees in missing + os.sep:
             main = missing.partition(worktrees)[0]
             fix = (f"a person has to run git worktree repair {arg(top)} from the repo this worktree belongs to (it "
-                   f"was at {shown(main)}); if that repo no longer exists, delete the file {named_git} instead: the "
-                   "folder keeps its files without history")
+                   f"was at {shown(main)}); if repair says it cannot find the repository, or that repo no longer "
+                   f"exists, delete the file {named_git} instead: the folder keeps its files without history")
         elif modules in missing + os.sep:
             fix = (f"a person has to put {where} back; if it is lost, move this folder's files aside, run git "
                    "submodule update --init from the repo that directly contains this folder, and move the files "
@@ -297,8 +301,9 @@ def stuck_repo(folder):
                "has to delete that link and restore the repo there")
     elif empty:
         why = (f"{named_git} is an empty folder ({line}); a person has to delete it, then run git -C {arg(top)} init, "
-               f"git -C {arg(top)} remote add origin <url>, git -C {arg(top)} fetch origin and git -C {arg(top)} "
-               "checkout -f <branch>, or clone the repo elsewhere and move the work in")
+               f"git -C {arg(top)} remote add origin <url>, git -C {arg(top)} fetch origin, git -C {arg(top)} "
+               f"reset origin/<branch> (it keeps every file as it is) and git -C {arg(top)} status to review, or clone "
+               "the repo elsewhere and move the work in")
     elif head_is_folder:
         why = (f"{shown(os.path.join(dot_git, 'HEAD'))} is a folder where git needs a file ({line}); a person has "
                "to delete that folder and write the branch it names in a file of that name (ref: refs/heads/<branch>)")
