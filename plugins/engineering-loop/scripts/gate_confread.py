@@ -159,8 +159,8 @@ def findings(folder, known, tree=False):
         return []
     try:
         found = readback(folder)
-    except Unreadable as error:
-        return [unreadable_finding(folder, error)]
+    except Unreadable as error:  # on the hook the loop's own rule (stuck_repo) already refuses, naming the file
+        return [unreadable_finding(folder, error)] if tree else []
     if not found:
         return []
     git_dir, keys = found

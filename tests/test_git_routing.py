@@ -34,6 +34,8 @@ ALLOWED = {
                                        "(hooks, fsmonitor and the specs repo's own config checked first); it runs nothing",
     ("loop_paths.py", "remote_settings"): "git config --local --get-regexp only reads remote settings from the repo's own "
                                           "config in a cleaned environment; it runs nothing and writes nothing",
+    ("gate_confread.py", "ask"): "git rev-parse and git config --list read the repo's settings with every GIT_* variable "
+                                 "dropped and no system or global file; neither runs a hook or an fsmonitor",
     ("gate_base.py", "<module>"): "binds RUN_PROCESS to the process runner; the hook swaps it for run_in_time",
     ("gate_base.py", "run_in_time"): "the gate's bounded runner: it calls loop_paths.harden on every argv list before "
                                      "RUN_PROCESS (EveryListedStartHolds checks that it does)",
