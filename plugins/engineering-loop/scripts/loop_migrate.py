@@ -1,6 +1,7 @@
 """Move a project folder of a specs repo from layout 1 (project/, NNN-slug/) to layout 2; a dry run unless --apply."""
 import argparse
 import hashlib
+import json
 import os
 import re
 import sys
@@ -18,10 +19,7 @@ HEADING = re.compile(r"^###\s+(\S+?):?(?:\s+(.*))?$")
 MILESTONE = re.compile(r"^##\s+(M\d+)\b")
 BRANCH = re.compile(r"\bProject branch:\s*`?(project/([a-z0-9]+(?:-[a-z0-9]+)*))`?(?=[\s·,;]|$)")
 NO_APPROVAL = "0" * 64  # a legacy feature had no approval of its own; no real hash equals this
-DOCUMENTS = ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md", "design.md")
 RECORD_KINDS = ("lock", "stop")
-KNOWN_FILES = (loop_paths.SETTINGS, loop_paths.CLAIM, "project-verify.md", loop_paths.LOCK, loop_paths.RECORD_LOCK,
-               loop_paths.IGNORE)
 STEPS = ("move the project folder into its split", "move the spec folders into features", "write the layout marker")
 
 
@@ -34,18 +32,6 @@ def sha256_of(path):
     """Return the sha256 of a file's bytes."""
     with open(path, "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
-
-
-def slug(text, longest=40):
-    """Return the words of a Goal as a hyphenated name: its first sentence, whole words, at most longest characters."""
-    sentence = re.split(r"[.!?](?:\s|$)", text.strip())[0]
-    name = ""
-    for word in re.sub(r"[^a-z0-9]+", " ", sentence.lower()).split():
-        longer = f"{name}-{word}" if name else word
-        if len(longer) > longest:
-            break
-        name = longer
-    return name
 
 
 def backlog_items(text):
@@ -71,12 +57,6 @@ def backlog_items(text):
     for each in sorted({one for one in ids if ids.count(one) > 1}):
         raise Failed(f"backlog.md: {each} is used more than once; fix it, then migrate")
     return items
-
-
-def goal_of(item):
-    """Return the text of an item's Goal line, '' when it has none."""
-    found = next((re.match(r"^- Goal:\s*(.*)$", line) for line in item[3] if re.match(r"^- Goal:", line)), None)
-    return found.group(1) if found else ""
 
 
 def rewrite(text, mapping, label, strict):
@@ -243,28 +223,24 @@ def given_names(args):
     return found
 
 
-def plan_names(items, given, accept):
-    """Return [(item, name or None, source, problem)]: the name given, or proposed from the Goal, and what is wrong."""
+def plan_names(items, given):
+    """Return [(item, name or None, problem)]: the name given with --name, and what is wrong with it."""
     for token in given:
         if token not in {item[0] for item in items}:
             raise Failed(f"--name {token}: backlog.md has no such item")
     rows, used = [], {}
     for item in items:
-        if item[0] in given:
-            name, source = given[item[0]], "given"
-        else:
-            name, source = slug(goal_of(item)), "proposed"
-        problem = None
-        if not loop_paths.FEATURE_NAME.match(name):
+        name, problem = given.get(item[0], ""), None
+        if item[0] not in given:
+            problem = f"not chosen: give it with --name {item[0]}=feature-name"
+        elif not loop_paths.FEATURE_NAME.match(name):
             problem = f"{name!r} is not a feature name (3 to 48 lowercase letters, digits, single hyphens)"
         elif loop_paths.reserved_name(name):
             problem = f"{name} is reserved by the layout"
         elif name in used:
             problem = f"{name} is also the name of {used[name]}"
-        elif source == "proposed" and not accept:
-            problem = "not chosen: give it with --name or accept the proposals with --accept-proposed-names"
         used.setdefault(name, item[0])
-        rows.append((item, name, source, problem))
+        rows.append((item, name, problem))
     return rows
 
 
@@ -320,9 +296,9 @@ def plan_unstarted(paths, args, plan, project):
     if not text:
         raise Failed(f"{project} has no backlog.md; it cannot be told which items to migrate")
     items = backlog_items(text)
-    rows = plan_names(items, given_names(args), args.accept_proposed_names)
-    plan["items"] = [{"id": item[0], "title": item[1], "name": name, "source": source, "problem": problem,
-                      "item": item} for item, name, source, problem in rows]
+    rows = plan_names(items, given_names(args))
+    plan["items"] = [{"id": item[0], "title": item[1], "name": name, "problem": problem,
+                      "item": item} for item, name, problem in rows]
     mapping = {row["id"]: row["name"] for row in plan["items"]}
     for name in ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md", "design.md"):
         rewrite(read(os.path.join(project, name)), mapping, name, True)
@@ -385,26 +361,6 @@ def plan_singles(plan, specs, paths):
                          "or the project has not run; nothing says where it belongs")
         plan["singles"].append(name)
     check_legacy_names(plan, plan["singles"])
-
-
-def describe(plan, paths):
-    """Return the lines of the plan, as a dry run prints them."""
-    lines = [f"layout 1 -> layout 2 for {paths['folder']}"]
-    if plan["split"]:
-        lines.append(f"- project/ -> {plan['split']}/  ({plan['kind']} project)")
-    for row in plan["items"]:
-        mark = f"[{row['source']}]" + (f"  <- {row['problem']}" if row["problem"] else "")
-        lines.append(f"- {row['id']} ({row['title']}) -> {plan['split']}/{row['name'] or '?'}/feature.md  {mark}")
-    if plan["items"]:
-        lines.append("- approval: not carried over; backlog.md is gone, so approve the split and its features again")
-    lines += [f"- ids in {name} become feature names" for name in plan["documents"]]
-    lines += [f"- {old} -> {plan['split']}/{old}/  (feature {old}, was {token}; item.json rewritten)"
-              for old, token in plan["legacy"]]
-    lines += [f"- {old} -> single/{old}/  (a single run; feature {old})" for old in plan["singles"]]
-    if plan["kind"] == "finished":
-        lines.append(f"- {plan['split']} is marked 'legacy: yes' in split.md; the driver does not run it again")
-    lines.append("- .layout written last; one commit per step, pushed once at the end")
-    return lines
 
 
 def move(paths, source, target):
@@ -513,8 +469,7 @@ def main(argv=None):
     parser.add_argument("--apply", action="store_true", help="do it; without it the plan is printed, nothing changes")
     parser.add_argument("--name", action="append", metavar="W001=feature-name",
                         help="the name of a backlog item as a feature (repeatable)")
-    parser.add_argument("--accept-proposed-names", action="store_true",
-                        help="use the names proposed from each item's Goal for the items --name does not name")
+    parser.add_argument("--json", action="store_true", help="print the plan as JSON and stop; nothing changes")
     args = parser.parse_args(argv)
     try:
         paths = loop_paths.locate(args.repo, args.specs)
@@ -526,7 +481,13 @@ def main(argv=None):
             print(f"nothing to do: {paths['folder']} holds no project/ or NNN-slug/ folder")
             return 0
         plan = inspect(paths, args)
-        print("\n".join(describe(plan, paths)))
+        if args.json:
+            keep = {"id", "title", "name", "problem"}
+            print(json.dumps({**plan, "items": [{key: row[key] for key in keep} for row in plan["items"]]}, indent=2))
+            return 0
+        print(f"layout 1 -> layout 2 for {paths['folder']}: {plan['split']} ({plan['kind']}); --json prints the plan")
+        print("".join(f"- {row['id']} ({row['title']}): {row['problem']}\n" for row in plan["items"] if row["problem"]),
+              end="")
         if loop_features.in_git(paths) and loop_features.has_upstream(paths):
             print("(git fetch was run on the specs repo to check it is current; nothing else was touched)")
         if not args.apply:
