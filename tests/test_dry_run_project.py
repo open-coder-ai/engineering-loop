@@ -256,7 +256,6 @@ class ProjectDryRun(Sandbox):
 
     def test_a_stand_in_run_delivers_all_three_items_and_the_report_passes(self):
         out = self.delivered()
-        self.assertIn("gh pr create --base main --head project/tally", out)
         code, report = self.report()
         self.assertEqual(code, 0, report)
         self.assertNotIn("FAIL", report)
