@@ -110,7 +110,7 @@ Record an open question once only. Read the one section below for the tool.
 ### OpenSpec (`proposal.md`, `design.md`, `tasks.md`, `specs/`)
 
 - **Name:** the text of the first `# ` heading with a leading `Proposal:` removed; the folder name only when there is no
-  `# ` heading. Source: `OpenSpec change folder [name]`.
+  `# ` heading. Source: `OpenSpec change folder [folder name]` (the folder's own name, not the heading).
 - **Goal:** the first paragraph of the `## Intent` or `## Why` section; none: ask `proposal.md has no Intent or Why
   paragraph: write the brief's Goal`.
 - **Not doing:** bullets after an `Out of scope` line in `## Scope` (until an `In scope` line), and the bullets of an
