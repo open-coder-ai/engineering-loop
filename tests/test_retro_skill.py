@@ -18,6 +18,13 @@ NO_ROW = 'With no row printed, say "no row" and propose nothing'
 LEDGER = ("A person sets `applied` (with the commit) or `rejected` (with the reason) by editing the ledger; you never "
           "write either, and the script refuses to.")
 LOOSE = re.compile(r"even (?:with|when there is) no row|without a row|regardless of|always propose|whether or not", re.IGNORECASE)
+ASKS = re.compile(r"\b(?:propos(?:e|es|ing)|suggest(?:s|ing)?|recommend(?:s|ing)?)\b", re.IGNORECASE)
+NAMES_ROW = re.compile(r"\brows?\b|propos\w* nothing|never propos\w*|only where", re.IGNORECASE)
+
+
+def unbound_asks(text):
+    """Return each sentence that asks for a proposal, suggestion or recommendation and neither names the row it needs nor refuses."""
+    return [part for part in re.split(r"[.!?;:]\s+|\n\s*\n", text) if ASKS.search(part) and not NAMES_ROW.search(part)]
 
 
 def read(path):
@@ -71,6 +78,23 @@ class RetroSkill(unittest.TestCase):
 
     def test_nothing_says_to_propose_without_a_row(self):
         self.assertIsNone(LOOSE.search(self.text))
+
+    def test_every_sentence_that_asks_for_a_proposal_names_the_row_or_refuses(self):
+        self.assertEqual(unbound_asks(read(RETRO)), [])
+
+    def test_a_plain_prose_proposal_without_a_row_would_be_caught(self):
+        sentences = ("Also propose merging any quiet agent.", "Propose a change to the trigger limits.",
+                     "You may suggest dropping the slowest agent.", "Recommend a lower limit for the retry count.",
+                     "When the table looks off, propose a new trigger.", "Suggest merging agents that found nothing.",
+                     "Proposing a limit change is welcome.", "It is fine to recommend removing an agent.")
+        for sentence in sentences:
+            self.assertTrue(unbound_asks(sentence + " The next sentence is fine."), sentence)
+        for sentence in (RULE + ": name the row.", NO_ROW + "; the table is a report.", "Never propose removing the verifier agent."):
+            self.assertEqual(unbound_asks(sentence + " Next one."), [], sentence)
+        text = read(RETRO)
+        body = text.replace("Then, briefly.", "Then, briefly. Also propose merging any quiet agent.")
+        self.assertTrue(unbound_asks(body))
+        self.assertTrue(unbound_asks(text + " Propose a change to the trigger limits."))
 
     def test_the_loose_wordings_would_be_caught(self):
         for mutated in ("Agents that found nothing: merge them, even with no row.", "7. Always propose a change."):

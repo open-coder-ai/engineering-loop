@@ -5890,15 +5890,15 @@
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c include.path=@T@/a1inc push origin HEAD",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c include.path=@T@/a1inc: refused since W2-06: an include file can set core.bare, which the gate does not read"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c includeIf.onbranch:loop/**.path=@T@/a1inc push origin HEAD",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c includeIf.onbranch:loop/**.path=@T@/a1inc: refused since W2-06: an include file can set core.bare, which the gate does not read"
 },
 {
 "group": "fetch",
