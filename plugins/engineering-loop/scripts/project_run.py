@@ -2268,6 +2268,12 @@ def add_to_project_lock(ctx, spec, name, verified=None):
         print("warning: the project tests lock commit was not pushed", file=sys.stderr)
 
 
+def outside_since(repo, status, start, tip):
+    """Say whether a range the driver kept in status["outside"] ends after `start` and at or before `tip`."""
+    return any(is_ancestor(repo, one["to"], tip) and not is_ancestor(repo, one["to"], start)
+               for one in status.get("outside") or [] if isinstance(one, dict) and FULL.match(str(one.get("to"))))
+
+
 def deliver(ctx, status, item, result, spec):
     """Check a merged claim from git, run the checks on a fresh checkout, fast-forward the project branch.
 
@@ -2300,7 +2306,6 @@ def deliver(ctx, status, item, result, spec):
     if holder:
         return "failed", f"commit {commit[:12]} is already held by {holder}"
     own = status.get("delivered_tip") == commit  # the driver delivered this commit itself (a rerun), before any note
-    moved = project_trust.tip_problem(status, tip)  # read before note_tip follows the tip
     note_tip(status, tip)
     if is_ancestor(repo, commit, tip) and not own:
         return "parked", (f"the item's commit {commit[:12]} is already on {branch}: it reached the project branch "
@@ -2348,7 +2353,7 @@ def deliver(ctx, status, item, result, spec):
             return "failed", f"the suite fails on the item tip: {failing}"
     if spec_lock(spec) != verified:
         return "parked", "the item's tests-lock.json changed while its delivery checks ran; a person must check it"
-    if start and tip != start and moved:  # only the driver moves it; a rerun after the park finds the range noted
+    if start and tip != start and outside_since(repo, status, start, tip):  # a person's step clears the range
         return "parked", (f"project branch moved outside the driver: it was at {start} when the item started and is at "
                           f"{tip} now; commits it did not deliver lie between, and its checks did not run on them")
     entry = status["items"][item]
