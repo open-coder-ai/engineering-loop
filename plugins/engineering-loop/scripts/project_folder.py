@@ -10,10 +10,10 @@ import contextlib
 import hashlib
 import io
 import os
-import shutil
 import time
 
 import folder_backend
+import loop_paths
 
 try:
     import fcntl
@@ -174,7 +174,7 @@ def apply(state, tip, changes, dest):
     try:
         overlay(dest, changes)
     except Refused:
-        shutil.rmtree(dest, ignore_errors=True)
+        loop_paths.rmtree(dest, ignore_errors=True)
         raise
     return {"result": "applied", "tree": dest, "tip": name}
 
@@ -218,14 +218,14 @@ def swap(tree, staging):
     """Move a finished tree in as the staging folder, the old one set aside until the new one is in place."""
     spare = staging + SPARE
     if os.path.lexists(spare):
-        shutil.rmtree(spare)
+        loop_paths.rmtree(spare)
     if os.path.lexists(staging):
         os.replace(staging, spare)
     try:
         os.replace(tree, staging)
     except OSError as error:
         raise Refused(f"the tree could not be moved into {staging}: {error.strerror}; call again to recover") from error
-    shutil.rmtree(spare, ignore_errors=True)
+    loop_paths.rmtree(spare, ignore_errors=True)
 
 
 def recover(state, staging):
@@ -235,10 +235,10 @@ def recover(state, staging):
     live = folder_files(state, staging)[0]
     behind = len(found) > 1 and live == files_of(state, found[-2][1])
     if live == files_of(state, tip) and os.path.isdir(staging):
-        shutil.rmtree(staging + SPARE, ignore_errors=True)
+        loop_paths.rmtree(staging + SPARE, ignore_errors=True)
         return False
     if not os.path.isdir(staging) or behind:
-        shutil.rmtree(staging + ".restage", ignore_errors=True)
+        loop_paths.rmtree(staging + ".restage", ignore_errors=True)
         swap(work_copy(state, name, staging + ".restage"), staging)
         return True
     return False
