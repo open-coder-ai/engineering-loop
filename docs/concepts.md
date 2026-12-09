@@ -46,7 +46,7 @@ The loop's own state files are `status.json`, `status.md`, `approval.json`, `tes
 `item.json` and `.run/run-log.jsonl`, the steps' hash record, and the specs repo's `engineering-loop.md` and
 `.production-key`. The gate matches a name by case, with trailing dots and spaces dropped, and through a symbolic
 link or an existing hard link, but not through an 8.3 short name such as `STATUS~1.JSO`. What it does not see, the
-steps' hash record catches as a second layer: `status.json`, `status.md` or the project `tests-lock.json` changed
+steps' hash record catches as a second layer: `status.json` or the project `tests-lock.json` changed
 outside a step stops the project (`project_run.py accept` records a deliberate hand edit). Within one step the
 step compares the files with the hashes it holds in memory, so a record rewritten or deleted under it stops the project
 too; at `resume` a missing record, a lower total or another approval in `status.json` stops it. The record lives in
@@ -101,7 +101,7 @@ The preflight line `Guard scan: report | enforce | off` (`report` when the line 
 One check, `supply-chain/lockfile-without-manifest`, is judged on the whole range, because one commit may hold half of a correct change. Every other check is judged per commit, so a secret added in one commit and removed in the next is
 still found, and each finding names the commit that added it. An empty range is recorded as `guard scan: skipped (no
 commits in range)`. Fixture-marker uses never block; each is listed in the project record under its own heading, and
-the merge of the final pull request is their approval. status.json (`guard_scan` under each item), status.md, each
+the merge of the final pull request is their approval. status.json (`guard_scan` under each item), each
 item's `run-summary.md` and the project record carry the mode, packs, commits scanned, plugin version, index and data
 hashes, counts and findings, and `project_verify.py check` refuses a record or run summary that differs from what
 status.json makes. Its known limits (encoded secrets, a line scan of workflow files) are in

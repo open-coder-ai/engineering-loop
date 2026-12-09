@@ -533,7 +533,7 @@ checks and launches. Its commands are `start`, `tip`, `run --item W[nnn]`, `resu
 refuses where a check fails (exit 0 done, 1 a stop it names, 2 refused, 130 interrupted). `run` is one item: the checks
 before and after its session, its own fresh session, and its delivery; the lead runs it as a background command, one
 item at a time, after you approve the folder at the app's permission prompt. It never opens or merges a pull request,
-never pushes to the default branch, and in the project folder it edits only `status.json` and `status.md`, commits
+never pushes to the default branch, and in the project folder it edits only `status.json`, commits
 the project's `tests-lock.json` as items merge, and writes the final record `project-verify.md` at `finish`. The gate
 refuses the other ways to merge, push or open a pull request for a project branch that it can read, so a step is the
 way it allows (its limits are in `SECURITY.md` and `gate-layers.md`).

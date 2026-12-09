@@ -115,7 +115,7 @@ class NotNow(Refused):
 
 
 class StateChanged(Stopped):
-    """status.json, status.md or the project tests lock differs from what the driver last wrote."""
+    """status.json or the project tests lock differs from what the driver last wrote."""
 
 
 def now():
@@ -975,7 +975,7 @@ def context(args):
         "state": os.path.join(run_dir, f"{key}.state.json"),
         "sessions_dir": os.path.join(run_dir, f"{key}-sessions"),
         "stop_file": os.path.join(run_dir, f"{key}.stop"),
-        "status": os.path.join(folder, "status.json"), "status_md": os.path.join(folder, "status.md"),
+        "status": os.path.join(folder, "status.json"),
     }
 
 
@@ -1073,44 +1073,6 @@ def drop_lock(ctx):
             os.remove(ctx["lock"])
 
 
-def render(status):
-    """Return status.md: one line of totals and a table of the items."""
-    totals = status["totals"]
-    least = "at least " if totals.get("tokens_lower_bound") else ""
-    usd = ""
-    if totals.get("sessions_costed") or totals.get("sessions_recovered"):
-        usd = f" · usd {'at least ' if totals.get('usd_lower_bound') else ''}{totals.get('usd', 0.0):.4f}"
-    modes = "".join(f" · permissions {name} {number}" for name, number in totals.get("modes", {}).items())
-    lines = [f"# Project status: {status['project']}", "",
-             f"Branch: {status['branch']} · started {totals['started_at']} · sessions {totals['sessions']} · tokens "
-             f"{least + str(totals['tokens']) if totals['tokens'] is not None else 'unmeasured'} (cache reads "
-             f"{totals.get('cache_read_tokens', 0)}){usd}{modes} · agent runs "
-             f"{totals['agent_runs']} (self-reported, never a limit)"]
-    if status.get("session"):
-        held = status["session"]
-        lines += ["", f"Session running ({held.get('permissions', 'strict')}): process {held.get('pid')} since "
-                      f"{held.get('started_at')}, last heartbeat {held.get('heartbeat_at') or 'none yet'}, "
-                      f"last progress {held.get('progress_at') or 'none yet'}"]
-    if status["stopped"]:
-        lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
-    if status.get("probe_note"):
-        lines += ["", f"Preflight: {status['probe_note']}"]
-    if status.get("shipped"):
-        lines += ["", f"Shipped at {str(status['shipped'].get('head'))[:12]}: its final pull request merged"]
-    elif status.get("closed"):
-        lines += ["", f"Closed at {str(status['closed'].get('head'))[:12]}: the final record describes that head; "
-                      "a person reopens the split before any run"]
-    if status.get("final_pr"):
-        lines += ["", f"Final pull request: #{status['final_pr']}" + (" (incomplete)" if status["incomplete"] else "")]
-    lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
-              "| --- | --- | --- | --- | --- | --- |"]
-    for name, item in status["items"].items():
-        cells = [name, item["state"], item["spec"], item["commit"], item["agent_runs"], item["reason"]]
-        lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
-    lines += project_guard.section_lines(status)
-    return "\n".join(lines) + "\n"
-
-
 LOCK_NAME = "tests-lock.json"  # the project tests lock: recorded once the driver has committed it
 
 
@@ -1122,8 +1084,8 @@ def synced(ctx, status=None):
 
 
 def tracked(ctx):
-    """Return (name, path) of each file whose hash the driver records: the status files and the project tests lock."""
-    return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
+    """Return (name, path) of each file whose hash the driver records: status.json and the project tests lock."""
+    return [("status.json", ctx["status"]), (LOCK_NAME, lock_path(ctx))]
 
 
 RECORD = "the driver's hash record"
@@ -1216,7 +1178,7 @@ def keep_changed(ctx, names):
 
 
 def check_state(ctx, keep=True):
-    """Raise StateChanged when status.json or status.md was changed by anything but the driver."""
+    """Raise StateChanged when status.json or the project tests lock was changed by anything but the driver."""
     with synced(ctx):
         names = changed_state(ctx)
     if names:
@@ -1295,7 +1257,7 @@ def record_state(ctx, files, replace=False, anchor=None, pending=None):
 
 
 def save(ctx, status, force=False):
-    """Write status.json and status.md in the project folder, and record their hashes outside the specs repo.
+    """Write status.json in the project folder, and record its hash outside the specs repo.
 
     A file changed since the driver's last write raises StateChanged first. With force (a stop or an error is being
     recorded) the driver's own status is written over it anyway, the changed copy is kept, and the stop says so.
@@ -1312,32 +1274,27 @@ def save(ctx, status, force=False):
         totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
             totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
         totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
-        texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
+        texts = {"status.json": json.dumps(status, indent=2) + "\n"}
         hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
         before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
         anchor = project_trust.anchor_of(status)
         record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts},
                      pending={**hashes, "anchor": anchor})  # a save cut off from here on is completed by resume
         write_atomic(ctx["status"], texts["status.json"])
-        write_atomic(ctx["status_md"], texts["status.md"])
         record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=anchor)
 
 
 def finish_save(ctx, status, record):
     """Return the anchor for a status read back: the journalled one when a save was cut off after writing it.
 
-    That save is completed here (status.md rewritten from status.json, both hashes and the anchor recorded), so the
-    driver's own interrupted write never reads as a hand edit. Any other status keeps the recorded anchor.
+    That save is completed here (its hash and the anchor recorded), so the driver's own interrupted write never
+    reads as a hand edit. Any other status keeps the recorded anchor.
     """
     pending = record.get("pending")
     if not isinstance(pending, dict) or ctx.get("written") is not None or \
             pending.get("status.json") != sha256(ctx["status"]):
         return ctx.get("anchor") or record.get("anchor")
-    text = render(status)
-    if hashlib.sha256(text.encode("utf-8")).hexdigest() != pending.get("status.md"):
-        return record.get("anchor")  # not the status that save wrote: judged against the recorded anchor
-    write_atomic(ctx["status_md"], text)
-    record_state(ctx, {name: [pending[name]] for name in ("status.json", "status.md")}, anchor=pending.get("anchor"))
+    record_state(ctx, {"status.json": [pending["status.json"]]}, anchor=pending.get("anchor"))
     return pending.get("anchor")
 
 
@@ -1353,8 +1310,8 @@ def stage(repo, names, what):
 
 
 def publish(ctx, message, extra=()):
-    """Commit and push only the two status files (and any named extra) to the specs repo; a failed push only warns."""
-    names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
+    """Commit and push status.json (and any named extra) to the specs repo; a failed push only warns."""
+    names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], *extra)]
     if not stage(ctx["specs"], names, "the status files"):
         return
     code, output = run_git_waiting(ctx["specs"], "commit", "-m", message, "--", *names)
@@ -3162,13 +3119,6 @@ def reopen_project(ctx, backlog, one_session=True):
     return status
 
 
-def show(args):
-    """Print the status as status.md would show it."""
-    ctx = context(args)
-    print(render(load_status(ctx, guard=False)), end="")
-    return 0
-
-
 def person_check(word, args):
     """Refuse a person's step in an agent's shell unless the person allowed this command line at the app's permission
     prompt (person_step); in a person's own terminal it runs as it always has."""
@@ -3445,8 +3395,7 @@ def main(argv=None):
     for name, function, text in (
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json; a stop a person made is lifted by that person first"),
-        ("status", show, "print the status"),
-        ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
+        ("accept", accept, "accept status.json and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),
         ("unpark", unpark, "accept a parked item's committed tests lock as a person (its tests_accepted in "

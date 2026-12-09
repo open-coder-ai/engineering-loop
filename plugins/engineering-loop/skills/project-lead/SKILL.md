@@ -92,6 +92,18 @@ left a session launch on record, and only the person clears it: say which featur
 for a split `--feature [feature]`) written out the same way, so the person allows it at the prompt. It refuses while that run or
 session is still alive; never delete a file in the loop's home to get past it. Then `resume` again.
 
+## 3a. Showing the status to the person
+The driver no longer writes `status.md`; `status.json` holds the facts. To show the person the project's status,
+dispatch one sub-agent with a fresh context:
+- It reads only the split's `status.json` (layout 1: `project/status.json` in the specs repo).
+- It writes `status-view.md` in your scratch folder, never in either repo: first line
+  `<!-- source: status.json sha256 [HASH] -->`, then a heading `# Project status: [project]`, one totals line (branch,
+  sessions, tokens or "unmeasured", usd, agent runs "self-reported, never a limit"), the stop reason and what is
+  needed when "stopped" is set, a closed or shipped line when set, then one table row per item: item, state, spec,
+  commit, agent runs, reason.
+- It copies values and never infers a state `status.json` does not hold.
+Show the person the file. It decides nothing: the driver reads `status.json` only.
+
 ## 4. Judge and finish
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and do what the idea-to-pr skill's `finish`
    section says with its exit and its record. For a split (P3c) `finish` also closes the split at that head: no feature
