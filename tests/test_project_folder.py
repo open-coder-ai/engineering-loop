@@ -331,6 +331,33 @@ class Apply(Base):
         found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
         self.assertEqual(found, {"result": "moved", "paths": ["b.txt"]})
 
+    def test_merged_names_collide_refused(self):
+        """A change set whose result holds two names that differ only in case is refused, and nothing is built."""
+        _, changes = self.feature("f", {"A.TXT": "upper\n"})
+        dest = os.path.join(self.tmp, "t")
+        with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+            project_folder.apply(self.state, self.start, changes, dest)
+        self.assertFalse(os.path.exists(dest))
+
+    def test_names_that_only_casefold_alike_apply(self):
+        """Distinct names such as Strasse and Straße are not a case pair."""
+        tree = self.tree_for("f", {"Strasse": "a\n", "Stra\u00dfe": "b\n"})
+        self.assertEqual((self.read(tree, "Strasse"), self.read(tree, "Stra\u00dfe")), ("a\n", "b\n"))
+
+    def test_emptied_folder_with_a_sibling_kept(self):
+        """Removing p/q/r.txt prunes p/q but keeps p, which still holds a sibling."""
+        first = self.deliver("one", {"p/q/r.txt": "r\n", "p/s.txt": "s\n"})
+        work, changes = self.feature("f", {"p/q/r.txt": None}, tip=first["hash"])
+        found = project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
+        self.assertEqual(found["result"], "applied")
+        self.assertEqual(sorted(os.listdir(os.path.join(found["tree"], "p"))), ["s.txt"])
+
+    def test_nested_folder_becomes_a_file(self):
+        """Removing a/b/c and adding a file a leaves no empty folder in the way: the nearest folder goes first."""
+        first = self.deliver("one", {"a/b/c": "c\n"})
+        tree = self.tree_for("f", {"a/b/c": None, "a": "now a file\n"}, tip=first["hash"])
+        self.assertEqual(self.read(tree, "a"), "now a file\n")
+
     def test_unsafe_path_refused(self):
         """A change set that names a path climbing out of the tree is refused and the tree is removed."""
         _, changes = self.feature("two", {"a.txt": "TWO\n"})
@@ -400,6 +427,15 @@ class Delivery(Base):
         """A tree that is not a folder is refused."""
         with self.assertRaisesRegex(project_folder.Refused, "is not a folder"):
             project_folder.delivery_snapshot(self.state, self.staging, os.path.join(self.tmp, "no"), self.start, "x")
+
+    def test_tree_with_colliding_names_refused(self):
+        """A tree whose names differ only in case is refused before the snapshot, so the chain is not wedged."""
+        tree = self.tree_for("one", {"a.txt": "ONE\n"})
+        self.put(tree, "A.TXT", "upper\n")
+        with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+            project_folder.delivery_snapshot(self.state, self.staging, tree, self.start, "one")
+        self.assertEqual(self.head(), self.start)
+        project_folder.work_copy(self.state, self.start, os.path.join(self.tmp, "still-works"))
 
     def test_hand_edited_staging_refused(self):
         """A delivery that would overwrite a hand edit is refused, and the edit stays."""

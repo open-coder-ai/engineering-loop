@@ -95,12 +95,12 @@ def ancestors(rel):
 
 
 def check_names(files):
-    """Refuse a manifest that no folder can hold: a NUL, a case-only duplicate, or a file that is also a folder."""
+    """Refuse names no folder can hold: a NUL, two that differ only by lower() case, or a file that is also a folder."""
     seen = {}
     for rel in files:
         if "\0" in rel:
             raise Refused(f"the snapshot holds a path with a NUL byte: {rel!r}")
-        other = seen.setdefault(rel.casefold(), rel)
+        other = seen.setdefault(rel.lower(), rel)
         if other != rel:
             raise Refused(f"the snapshot holds {other!r} and {rel!r}, which differ only in case")
         for above in ancestors(rel):
@@ -203,6 +203,8 @@ def apply(state, tip, changes, dest):
     both = moved_paths(before, current, changes)
     if both:
         return {"result": "moved", "paths": both}
+    check_names({**{rel: info for rel, info in current.items() if rel not in changes["removed"]},
+                 **changes["added"], **changes["modified"]})
     work_copy(state, name, dest)
     try:
         overlay(dest, changes)
@@ -285,6 +287,7 @@ def delivery_snapshot(state, staging, tree, expect_tip, label, wait=WAIT_SECONDS
         if name != expect_tip:
             raise Refused(f"the chain moved: its newest entry is {name[:12]}, not {str(expect_tip)[:12]}, the one "
                           "the tree was built on")
+        check_names(folder_files(state, tree)[0])
         found = outside(state, staging, name)
         paths = sorted({*found["added"], *found["removed"], *found["modified"], *found["unreadable"]})
         if paths:
