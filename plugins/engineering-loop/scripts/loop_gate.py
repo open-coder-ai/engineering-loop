@@ -24,6 +24,7 @@ import gate_config
 import gate_folders
 import gate_gitargs
 import gate_layout2
+import gate_snapshot
 import gate_lines
 import gate_options
 import gate_project_names
@@ -52,7 +53,7 @@ from gate_base import (  # noqa: F401
     SPEC_STATE_FILES, STATE_REFUSAL, HOOK_SECONDS, RUN_PROCESS, SECRET_FILES, GH_VALUE_FLAGS, EDIT_VALUE_FLAGS,
     MERGE_VALUE_FLAGS, CannotCheck, OutOfTime, DryRun, CLOCK, run_in_time, within, git, head_branch, names,
     loop_branch, item_number, spec_folder, specs_paths, read, committed_file, secret_names, secret_paths,
-    secret_refusal, write_json_atomically, subprocess_ok,
+    secret_refusal, write_json_atomically, subprocess_ok, check_clock, tick, TickingText, CHECK_EVERY, WORK,
 )
 from gate_ghwords import (  # noqa: F401
     PULL_URL, GRAPHQL_PATH, gh_repo, api_path, api_method, is_graphql, gh_slug, allowed_ansi, merge_target,
@@ -76,6 +77,8 @@ from gate_gitconfig import (  # noqa: F401
     config_unread_word, bare_write, plain_text, ifs_touched, assigned_names, LITERAL_WORD, literal, known_values,
     not_resolved, config_key_problem, SHELL_NAME, DYNAMIC, DYNAMIC_REFUSAL, dynamic_execution, config_write_in,
     only_held_literals, backstop, bare_option, widens_config, GUARDED_SECTION, GUARDED_KEY, guarded_key,
+    CODE_KEY, CODE_SECTION, SUBMODULE_SECTION, SUBMODULE_UPDATE, CODE_OPTION_REFUSAL, LOCAL_IGNORED,
+    code_key, code_setting,
     guarded_section, edits_in_place, removes_exec, skips_hooks, builtins,
     long_flags, abbreviates, injects_config,
 )
@@ -86,6 +89,7 @@ from gate_gitrepo import (  # noqa: F401
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
     stuck_refusal, stuck_note, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
     alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
+    commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
     named_elsewhere, watching, watching_command, command_folders,
@@ -93,10 +97,13 @@ from gate_gitrepo import (  # noqa: F401
 from gate_gitrefs import (  # noqa: F401
     HEADS, PROJECT_REF, CURRENT_BRANCH, named_branches, rewritten_ref, branch_switch, creates_from, local_branch,
     reads_head, foreign_tree, commit_event, push_config, push_remote, bare_specs, pushed_refs, push_flags,
-    fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes,
+    fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes, REMOTE_TRACKING, SHORT_TRACKING,
+    tracks_default, tracking_update,
 )
 from gate_rules import (  # noqa: F401
-    TESTS_COMMIT, FIXED, working_file, rule_item_approval, rule_project_approved, approval_of, rule_item_approval2,
+    TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
+    working_file, rule_item_approval,
+    rule_project_approved, approval_of, rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
     rule_verified, rule_pushed, default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge,
@@ -104,15 +111,16 @@ from gate_rules import (  # noqa: F401
     rule_final_pr, check, deny,
 )
 from gate_hooks import (  # noqa: F401
-    HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, hook_environment, HOOK_SCRIPT,
-    HOOK_CHECKS, HOOKS_LIMIT, hooks_folder, hook_state, hook_version,
+    HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, break_stale_lock, hook_environment,
+    HOOK_SCRIPT, HOOK_CHECKS, HOOKS_LIMIT, hooks_folder, hook_state, hook_version,
 )
 from gate_judge_core import (  # noqa: F401
     DEFAULT_REF, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRAPPER_REFUSAL, HIDDEN_PUSH, REF_WRITERS, AFTER_SWITCH, FILTERS,
     WRITERS, EDITORS, READ_BY_WORDS, STDIN_GIT_REFUSAL, STDIN_CONFIG_REFUSAL, ENV_REFUSAL, PREFLIGHT_REPO_REFUSAL,
 )
 from gate_judge_git import (  # noqa: F401
-    HOME_GIT_REFUSAL, LINK_TO_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
+    HOME_GIT_REFUSAL, LINK_TO_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, FETCH_CONFIG, FETCH_CONFIG_REFUSAL,
+    forged_fetch, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
     CONFIG_UNREAD_REFUSAL, CONFIG_ENV_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_IFS_REFUSAL, SUBCOMMAND_REFUSAL,
     NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL,
 )
@@ -269,7 +277,8 @@ def hook_event_judged():
                 reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                     if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
-                if tool not in FILE_TOOLS and not (guarded or watching_command(command, repo)):
+                if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
+                                                   or watching_command(command, repo)):
                     return 0
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
@@ -443,7 +452,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
-    chk.add_argument("event", choices=("commit", "pr", "merge", "push"))
+    chk.add_argument("event", choices=("commit", "pr", "merge", "push", "snapshot"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--base", help="with pr or merge in project mode: the branch the pull request goes into")
     chk.add_argument("--tests", action="store_true",
@@ -451,6 +460,8 @@ def main(argv=None):
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
     chk.add_argument("--before-message", action="store_true",
                      help="with commit: the message is not known yet (a pre-commit hook)")
+    chk.add_argument("--folder", help="with snapshot: the folder chosen with loop_paths.py set --folder")
+    chk.add_argument("--anchor", help="with snapshot: the hash `folder_backend.py head` printed, kept elsewhere")
     chk.add_argument("--git-hook", action="store_true",
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
@@ -461,6 +472,8 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.event == "snapshot":
+        return gate_snapshot.run(args)
     if args.git_hook and not known(args.repo):
         return 0
     try:

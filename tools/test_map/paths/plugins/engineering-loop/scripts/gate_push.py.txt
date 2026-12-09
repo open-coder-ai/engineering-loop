@@ -1,3 +1,4 @@
 test_figure
+test_gate_config_write_rules
 test_loop_gate_force
 test_skill_commands

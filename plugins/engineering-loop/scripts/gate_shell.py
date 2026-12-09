@@ -14,6 +14,7 @@ import shlex
 from gate_base import (
     BUILT, CARRIED, COMMAND_ENV, ENV_SET, EXPANSION, GIT_VALUE_FLAGS, POSITIONAL, REDIRECTED, SCRIPT, SHELLS,
     STDIN_CONFIG, STDIN_GIT, STDIN_PUSH, STEP_ENV, UNPARSED, UNREAD_WORD, WINDOWS, WRAPPED, XARGS_SHELL,
+    TickingText, tick,
 )
 from gate_ghwords import gh_repo, only_expansions
 
@@ -66,6 +67,7 @@ PLAIN_ENV = ("GIT_TERMINAL_PROMPT",)
 
 def program_name(token):
     """Return the program a word names: no folders (/ or \\), no .exe, .cmd or .bat; lower case when it had one."""
+    tick()
     name = re.split(r"[/\\]", token)[-1]
     bare = PROGRAM_SUFFIX.sub("", name)
     return bare.lower() if bare != name or WINDOWS else bare
@@ -74,6 +76,7 @@ def program_name(token):
 def windows_word(text, index):
     """Say whether the unquoted word around a backslash looks like a Windows path (bash drops it elsewhere)."""
     start, end = index, index
+    tick()
     while start > 0 and not (text[start - 1].isspace() or text[start - 1] in ";&|()<>"):
         start -= 1
     while end < len(text) and not (text[end].isspace() or text[end] in ";&|()<>"):
@@ -92,6 +95,7 @@ def keep_backslashes(text):
     """
     out, quote, index = [], None, 0
     while index < len(text):
+        tick()
         char = text[index]
         if quote:
             if char == "\\" and quote == '"':
@@ -121,7 +125,9 @@ def split_words(text, windows=None):
     On Windows (or with windows set) a backslash that is part of a path stays in the word.
     """
     windows = gate_readings.keeps_backslashes(WINDOWS) if windows is None else windows
-    return shlex.split(keep_backslashes(text) if windows else text)
+    lexer = shlex.shlex(TickingText(keep_backslashes(text) if windows else text), posix=True)
+    lexer.whitespace_split, lexer.commenters = True, ""  # what shlex.split sets
+    return list(lexer)
 
 
 def words(text, windows=None):
@@ -146,6 +152,7 @@ def uncommented(line):
     """Return a line without its trailing shell comment; a # inside quotes or in the middle of a word is no comment."""
     quote, index = None, 0
     while index < len(line):
+        tick()
         char = line[index]
         if char == "\\" and quote != "'":
             index += 1
@@ -163,6 +170,7 @@ def ansi_quotes(text):
     """Return (start, end, kind) of each unquoted $'...' (ANSI-C) or $"..." (locale) word part in a command fragment."""
     found, quote, index = [], None, 0
     while index < len(text):
+        tick()
         char = text[index]
         if char == "\\" and quote != "'":
             index += 2
@@ -193,6 +201,7 @@ def redirect_end(command, index):
         return found.end()
     quote = None
     while end < len(command):
+        tick()
         char = command[end]
         if quote:
             quote = None if char == quote else quote
@@ -212,6 +221,7 @@ def simple_commands(command):
     """
     pieces, text, quote, index, targets = [], "", None, 0, []
     while index < len(command):
+        tick()
         char = command[index]
         if quote:
             if char == "\\" and quote == '"' and index + 1 < len(command):
@@ -268,6 +278,7 @@ def split_heredocs(command):
     """
     kept, bodies, waiting, runs = [], [], [], []
     for line in command.split("\n"):
+        tick()
         if waiting:
             if line.strip() == waiting[0][0]:
                 waiting.pop(0)
@@ -482,6 +493,7 @@ def closing(text, start):
     """Return where the parenthesis opened just before start closes, quotes respected; the end when it never does."""
     depth, quote, index = 1, None, start
     while index < len(text):
+        tick()
         char = text[index]
         if char == "\\" and quote != "'":
             index += 1
@@ -505,6 +517,7 @@ def substitutions(text):
     """Return the command texts inside $( ) and backticks of a command fragment, except within single quotes."""
     found, index, single, double = [], 0, False, False
     while index < len(text):
+        tick()
         char = text[index]
         if char == "\\" and not single:
             index += 1
@@ -622,6 +635,7 @@ def programs(command, cwd, variables=None, moves=None):
     """
     found, stack = [], []
     variables = {} if variables is None else variables
+    tick()
     command = gate_lines.joined(command)
 
     def add(tokens, folder, text):
@@ -674,6 +688,7 @@ def programs(command, cwd, variables=None, moves=None):
 
     def step(cwd, old, text, written):
         """Judge one simple command run in one folder; return the (folder, previous folder) pairs it leaves behind."""
+        tick()
         if PREVIOUS_FOLDER.search(text) or any(PREVIOUS_FOLDER.search(name) for name in written):
             left = []  # ~-, $OLDPWD, ${OLDPWD} and ${OLDPWD:?}: the folder before (in a redirect's target too)
             for place in previous(old):

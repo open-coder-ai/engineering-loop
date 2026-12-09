@@ -16,10 +16,12 @@ test_gate_check_unreadable
 test_gate_config_write_rules
 test_gate_confirm_refs
 test_gate_core_bare
+test_gate_deep_nesting
 test_gate_dry_run_record
 test_gate_fail_closed
 test_gate_git_calls
 test_gate_git_options
+test_gate_judging_time
 test_gate_layout2
 test_gate_lazy_fetch
 test_gate_literal_depth
@@ -36,6 +38,7 @@ test_gate_records_env
 test_gate_registry
 test_gate_review_round2
 test_gate_round7
+test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
 test_gate_trust
@@ -56,6 +59,7 @@ test_loop_gate_refs
 test_loop_gate_unread
 test_manifests
 test_merge_policy
+test_never_rules
 test_no_git
 test_person_step
 test_preflight
@@ -76,3 +80,5 @@ test_special_git_files
 test_specs_round7
 test_state_gate_branches
 test_state_integrity
+test_tests_commit_message
+test_tests_commit_subject
