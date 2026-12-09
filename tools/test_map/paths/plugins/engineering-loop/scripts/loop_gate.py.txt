@@ -37,6 +37,7 @@ test_gate_records_env
 test_gate_registry
 test_gate_review_round2
 test_gate_round7
+test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
 test_gate_trust

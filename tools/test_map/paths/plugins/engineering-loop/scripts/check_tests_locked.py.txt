@@ -11,6 +11,7 @@ test_dry_run_strict
 test_e2e_run
 test_gate_layout2
 test_gate_own_specs
+test_gate_snapshot
 test_gate_spec_lock
 test_headless_rules
 test_lazy_fetch_direct

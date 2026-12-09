@@ -186,6 +186,17 @@ class Refusals(Ship):
             self.assertIn(word, err)
         self.assertEqual(os.path.exists(self.target), written)
 
+    def test_an_unreadable_file_in_the_newest_snapshot_stops_the_handoff_as_could_not_check(self):
+        if os.name == "nt":
+            self.skipTest("mode 000 is not a read refusal on Windows")
+        put(os.path.join(self.folder, "locked.txt"), "secret\n")
+        os.chmod(os.path.join(self.folder, "locked.txt"), 0)
+        self.snapshot_unprivileged()
+        code, out, err = self.ship()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("locked.txt", err)
+        self.assertFalse(os.path.exists(self.target))
+
     def test_a_missing_verify_record_is_refused(self):
         os.remove(os.path.join(self.spec, "verify.md"))
         self.refused(["verify"])

@@ -24,6 +24,7 @@ import gate_config
 import gate_folders
 import gate_gitargs
 import gate_layout2
+import gate_snapshot
 import gate_lines
 import gate_options
 import gate_project_names
@@ -451,7 +452,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
-    chk.add_argument("event", choices=("commit", "pr", "merge", "push"))
+    chk.add_argument("event", choices=("commit", "pr", "merge", "push", "snapshot"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--base", help="with pr or merge in project mode: the branch the pull request goes into")
     chk.add_argument("--tests", action="store_true",
@@ -459,6 +460,8 @@ def main(argv=None):
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
     chk.add_argument("--before-message", action="store_true",
                      help="with commit: the message is not known yet (a pre-commit hook)")
+    chk.add_argument("--folder", help="with snapshot: the folder chosen with loop_paths.py set --folder")
+    chk.add_argument("--anchor", help="with snapshot: the hash `folder_backend.py head` printed, kept elsewhere")
     chk.add_argument("--git-hook", action="store_true",
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
@@ -469,6 +472,8 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.event == "snapshot":
+        return gate_snapshot.run(args)
     if args.git_hook and not known(args.repo):
         return 0
     try:
