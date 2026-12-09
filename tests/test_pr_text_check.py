@@ -69,12 +69,44 @@ CAUGHT = [
     TRAILER + ": Git" + "Hub Cop" + "ilot <x@example.org>",
     TRAILER + ": GITHUB COP" + "ILOT",
     "https://chat." + "openai" + ".com/share/" + "0" * 24,
+    "https://" + "claude" + ".ai/chat/" + "0123abcd-4567-89ef-0123-456789abcdef",  # a real id is a UUID
+    "https://" + "claude" + ".com/share/" + "0123abcd-4567-89ef-0123-456789abcdef",
+    TRAILER + ": " + "Clau" + "de AI",  # a model named without the vendor's address
+    TRAILER + ": " + "Clau" + "de Agent <x@example.org>",
+    TRAILER + ": " + "Clau" + "de Code Agent",
+    TRAILER + ": " + "Anthro" + "pic Clau" + "de <x@example.org>",
+    TRAILER + ": " + "anthro" + "pic-code-agent[bot]",
+    TRAILER + ": " + "Gemi" + "ni Assistant",
+]
+# A trailer folded over two lines: the value starts on an indented line after the trailer word.
+FOLDED_CAUGHT = [
+    TRAILER + ":\n  " + "Clau" + "de Son" + "net 5 <noreply@" + "anthropic.com>",
+    TRAILER + ": " + "Clau" + "de Son" + "net 5\n\t<noreply@" + "anthropic.com>",
+    TRAILER + ":\n " + "Clau" + "de AI",
+]
+FOLDED_PASSING = [
+    TRAILER + ":\n  Ada Lovelace <ada@example.org>",
+    TRAILER + ": " + "Clau" + "de\n  Monet",
+    TRAILER + ": Ada Lovelace\n  <ada@example.org>",
+    TRAILER + ":\n",  # nothing folded under it
+    TRAILER + ":\nThe model of the order is a state machine.",  # next line is not indented: not a continuation
 ]
 
 
 TRAPS = [f"{TRAILER}: {first} {last}" for first in WORDS for last in ("Monet", "Smith", "3rd", "Team", "Weber", "Park")] + [
     TRAILER + ": Claude 2 Smith", TRAILER + ": Claude Max Weber", TRAILER + ": GitHub", TRAILER + ": GitHub Smith",
-    TRAILER + ": Opus 5 Jones", TRAILER + ": Sonnet", TRAILER + ": Ada Lovelace <ada@" + "claude" + ".example.org>"]
+    TRAILER + ": Opus 5 Jones", TRAILER + ": Sonnet", TRAILER + ": Ada Lovelace <ada@" + "claude" + ".example.org>",
+    TRAILER + ": Clau" + "de Dupont <clau" + "de@example.com>", TRAILER + ": Clau" + "de Monet",
+    TRAILER + ": Anthro" + "pic Smith", TRAILER + ": Agent Smith", TRAILER + ": Clau" + "de Aiello",
+    TRAILER + ": Gemi" + "ni Botha"]
+NOT_SESSIONS = [  # links to the product's chat page, not to a session
+    "https://" + "claude" + ".com/chat/new",
+    "https://" + "claude" + ".ai/chat/new?q=hello",
+    "https://" + "claude" + ".ai/chat/",
+    "https://" + "claude" + ".ai/share/new",
+    "https://" + "claude" + ".ai/chat/recents",
+    "https://" + "claude" + ".ai/session_" + "short",
+]
 HOSTILE = {  # name: line of 100 KB meant to make a pattern or the name parser slow
     "versions after a family word": TRAILER + ": Gemi" + "ni" + " 1.1.1." * 14300,
     "tier words after a family word": TRAILER + ": Gemi" + "ni" + " Pro" * 25000,
@@ -334,6 +366,22 @@ class PrTextCheck(unittest.TestCase):
         self.assertGreaterEqual(len(lines), 70)
         refused = [line for line in lines if pr_text_check.attribution_hit(line)]
         self.assertEqual(refused, [])
+
+    def test_a_link_to_the_chat_page_is_not_a_session_and_passes(self):
+        refused = [line for line in NOT_SESSIONS if pr_text_check.attribution_hit(line)]
+        self.assertEqual(refused, [])
+
+    def test_a_model_trailer_folded_over_two_lines_is_refused_at_the_trailer_line(self):
+        for folded in FOLDED_CAUGHT:
+            with self.subTest(folded=folded):
+                self.assertEqual(pr_text_check.hits(f"intro\n{folded}\ntail\n", 0, clock=lambda: 0), [(2, ATTRIBUTION)])
+                self.assertTrue(pr_text_check.attribution_hit(folded))
+
+    def test_a_human_trailer_folded_over_two_lines_passes(self):
+        for folded in FOLDED_PASSING:
+            with self.subTest(folded=folded):
+                self.assertEqual(pr_text_check.hits(f"intro\n{folded}\ntail\n", 0, clock=lambda: 0), [])
+                self.assertFalse(pr_text_check.attribution_hit(folded))
 
     def test_a_name_that_is_no_model_passes_whatever_words_it_holds(self):
         refused = [line for line in TRAPS if pr_text_check.attribution_hit(line)]

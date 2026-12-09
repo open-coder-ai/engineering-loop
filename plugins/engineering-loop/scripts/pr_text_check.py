@@ -20,10 +20,12 @@ VENDOR_NOREPLY = {"noreply@anthropic.com", "noreply@openai.com"}  # exact addres
 FAMILIES = {"claude", "chatgpt", "gpt", "gemini", "copilot", "codex", "anthropic", "openai"}
 TIER_FIRST = {"opus", "sonnet", "haiku", "fable"}
 TIERS = TIER_FIRST | {"pro", "ultra", "flash", "nano", "mini", "turbo", "code", "codex", "latest", "preview", "max",
-                      "plus"}
+                      "plus", "ai", "agent", "assistant"}
+FOLD_LINES = 4  # a trailer's value may continue on at most this many indented lines
 AGENT_HOST = r"(?<![\w.@-])(?:https?://)?(?:www\.)?"  # a link may lack its scheme or carry www; not a longer host
 SESSION_LINKS = (
-    AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)|(?:session|chat|share)[_/])[\w-]",
+    # a chat or share id is a UUID (36 characters); 16 or more keeps /chat/new and the like out
+    AGENT_HOST + r"claude\.(?:ai|com)/(?:code/(?:session_|cse_)[\w-]|(?:session|chat|share)[_/][\w-]{16})",
     AGENT_HOST + r"claude\.(?:ai|com)/code/[\w-]{16,}",  # a session id without its prefix
     AGENT_HOST + r"(?:chatgpt\.com|chat\.openai\.com)/(?:share|c)/[\w-]",
 )
@@ -59,7 +61,7 @@ def model_name(name):
     if not tokens:
         return False
     if tokens[0] in FAMILIES:
-        return all(token in TIERS or version_token(token) for token in tokens[1:])
+        return all(token in TIERS or token in FAMILIES or version_token(token) for token in tokens[1:])
     return tokens[0] in TIER_FIRST and len(tokens) > 1 and all(version_token(token) for token in tokens[1:])
 
 
@@ -75,11 +77,25 @@ def named_as_a_model(who):
 
 
 def attribution_hit(line):
-    """Say whether a line is a co-author trailer for a model, or holds a link to an agent session."""
-    line = visible(line)
+    """Say whether a line is a co-author trailer for a model, or holds a link to an agent session.
+
+    The line may carry its trailer's folded continuation after a newline (see folded); links are read in the first
+    line only, as the continuation lines are checked as lines of their own.
+    """
+    line, _, rest = visible(line).partition("\n")
     trailer = re.match(CO_AUTHOR, line, re.IGNORECASE)
-    return bool(trailer and named_as_a_model(trailer.group("who").strip())) \
+    who = " ".join([trailer.group("who").strip()] + rest.split("\n")).strip() if trailer else ""
+    return bool(trailer and named_as_a_model(who)) \
         or any(re.search(pattern, line, re.IGNORECASE) for pattern in SESSION_LINKS)
+
+
+def folded(lines, index):
+    """Return the line at index with the indented lines that continue a co-author trailer, joined by newlines."""
+    line, end = lines[index], index + 1
+    if re.match(CO_AUTHOR, visible(line), re.IGNORECASE):
+        while end < len(lines) and end - index <= FOLD_LINES and lines[end][:1] in (" ", "\t") and lines[end].strip():
+            end += 1
+    return "\n".join(lines[index:end])
 
 
 def pieces(lines, size_cap):
@@ -112,7 +128,8 @@ def hits(text, deadline, clock=time.monotonic):
     generic = {name.lower() for name in rules["generic_names"]}
     found.update((number, rules["rule"]) for number, line in enumerate(lines, 1)
                  if home_hit(line, home, generic, route))
-    found.update((number, ATTRIBUTION_RULE) for number, line in enumerate(lines, 1) if attribution_hit(line))
+    found.update((number, ATTRIBUTION_RULE) for number in range(1, len(lines) + 1)
+                 if attribution_hit(folded(lines, number - 1)))
     for first, piece in pieces(lines, data("secret_patterns.json")["max_line"]):
         if clock() > deadline:
             stop(f"cannot check: the scan took over {MAX_SECONDS} s")
