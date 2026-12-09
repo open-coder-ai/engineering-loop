@@ -60,18 +60,3 @@ def on_branch(name, state=None):
         return UNREAD.format(what="on the branch checked out")
     hit = name and (moves_project(name, state) if state else is_project(name))
     return f"on {name}" if hit else None
-
-
-def words(args, values=()):
-    """Return the operands of a command, skipping the value of each option named in values."""
-    found, skip = [], False
-    for at, token in enumerate(args):
-        if skip:
-            skip = False
-        elif token == "--":
-            return found + args[at + 1:]
-        elif token.startswith("-"):
-            skip = token in values
-        else:
-            found.append(token)
-    return found

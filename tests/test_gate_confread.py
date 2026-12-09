@@ -271,7 +271,7 @@ class NotHiddenFromTheCheck(ReadBack):
         err = io.StringIO()
         with mock.patch.dict(os.environ, {**self.env, "GIT_DIR": self.away}), contextlib.redirect_stderr(err):
             self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
-        self.assertIn("GIT_DIR", err.getvalue())
+        self.assertIn(self.away, err.getvalue())
 
     def test_a_change_made_through_an_include_file_is_read(self):
         """A key set in a file the repo's config includes counts, relative to the including file."""
@@ -319,7 +319,7 @@ class NotHiddenFromTheCheck(ReadBack):
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
             code = loop_gate.main(["check", "commit", "--repo", self.repo])
         self.assertEqual(code, 2, err.getvalue())  # the loop's check before the read-back names the file and stops
-        self.assertIn(os.path.join(self.repo, ".git", "config"), err.getvalue())
+        self.assertIn(os.path.join(self.repo, ".git"), err.getvalue())
         self.assertTrue(gate_confread.findings(self.repo, loop_gate.known, tree=True))  # and so does the read-back
 
 

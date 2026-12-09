@@ -24,8 +24,8 @@ If the input is `finish [split]`, run only this. It starts no session, opens not
 3. Tell the person, plainly: what the record proves (the suite on the branch tip, each feature's merged commit, checked
    by script) and what it only asserts (every line a session wrote and nothing ran; the human checks, which only they
    can do); which features are failed, parked or blocked and why.
-4. Print, as text for the person to run, the two commands `finish` printed: the record check command,
-   to run once the record is filled in, and the `gh pr create` command (the gate refuses the pull request without a
+4. Dispatch the project-lead skill's finish-report sub-agent and show the person its report: the record check command,
+   to run once the record is filled in, and the command that opens the pull request (the gate refuses the pull request without a
    current record). Only a person opens and merges the final pull request; you run neither.
 
 ## Intake

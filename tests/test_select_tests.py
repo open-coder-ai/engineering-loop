@@ -193,7 +193,7 @@ class DraftTier(unittest.TestCase):
         self.assertGreater(result["count"], 1)
         self.assertLessEqual(result["count"], len(result["modules"]))
         for number in range(result["count"]):
-            self.assertTrue(test_shards.shard(number, result["count"], result["modules"], TIMES), number)
+            self.assertTrue(test_shards.shard_ids(number, result["count"], result["modules"]), number)
 
     def test_the_core_set_is_small_and_fast(self):
         seconds = sum(TIMES.get(name, 0) for name in MAPPING["core"])

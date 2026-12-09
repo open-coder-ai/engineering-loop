@@ -36,23 +36,19 @@ LIBRARIES = (
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
+    "gate_tool_configs.py",  # the gate's commit-time tool config refusal (W3-05): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
     "gate_rules.py", "gate_hooks.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # the modules loop_gate.py was split into (W3-54): read by it, no CLI
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
-    "check_fix_round.py",  # TEMPORARY: option of check_task.py (W3-06); drawn when the P6 redo names it
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3): a report for a person, not a check
-    "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it; not drawn
-    "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the figure draws it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
     "retro_counts.py",  # the retro skill runs it; it decides nothing, so it is not drawn
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
-    "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run; it decides nothing, so not drawn
-    "run_order_git.py",  # imported by run_order.py; it decides nothing, so not drawn
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
     "diff_evidence.py",  # TEMPORARY (W2-16): lists evidence for a reviewer, decides nothing, not wired; not drawn
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
