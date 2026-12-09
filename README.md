@@ -154,7 +154,7 @@ adds interactive intake, a hashed approval and the guard scan at merge; the tabl
 ## Documentation
 
 [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) ·
-[Architecture](docs/architecture.md) · [Reference](docs/reference.md) · [Comparison](docs/comparison.md) · [Coming from another framework](docs/mapping.md) ·
+[Architecture](docs/architecture.md) · [Reference](docs/reference.md) · [Coming from another framework](docs/mapping.md) ·
 [Compatibility](docs/compatibility.md) · [Roadmap](docs/roadmap.md) · [Decisions](docs/decisions.md) ·
 [Index](docs/README.md)
 
