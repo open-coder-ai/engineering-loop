@@ -81,11 +81,12 @@ RUN_TIME_TEXT = ("printf -v c 'git config --file {F} core.bare true'; eval \"$c\
 # Not refused: an eval of a substitution, or a variable run as a command, that names no protected key it runs.
 EVAL_READS = ('eval "$(ssh-agent -s)"; git config user.name', 'eval "$(pyenv init -)"; git config --get user.name',
               'eval "$(gh completion -s bash)"; git config user.name', 'eval "$(direnv export bash)"; git config --get user.name',
-              'eval "$(ssh-agent -s)"; git config --get core.bare', 'eval "$(git config --get alias.x)"',
-              'eval "$(brew shellenv)"; git config --get core.bare', 'eval $(git config --get core.editor)',
+              'eval "$(git config --get alias.x)"', 'eval $(git config --get core.editor)',
               'c=$(echo ls); eval "$c"', "printf -v c 'git status'; eval \"$c\"",
-              "read -r c <<< 'git config --get core.bare'; eval \"$c\"",
               "printf -v c 'git config user.name x'; bash -c \"$c\"")
+# Moved to MIXED_REFUSED by the third review (a line that runs run-time code and names a protected key, even in a
+# read, is refused): eval "$(ssh-agent -s)"; git config --get core.bare, the same with brew shellenv, and
+# read -r c <<< 'git config --get core.bare'; eval "$c".
 
 
 # Round 12, second review: an eval of a substitution whose words, or the variables it expands, hold a protected key or
@@ -98,11 +99,9 @@ EVAL_VIA_VARIABLE = ("c='git config --file {F} core.bare true'; eval \"$(echo $c
                      "d='git config --file {F} core.bare true'; c=$d; eval \"$(echo $c)\"",
                      "c=$(echo 'git config --file {F} core.bare true'); eval \"$(echo $c)\"")
 # Not refused: a variable run as a command that no command of the line sets to a key or a config write.
-UNSETTLED_READS = ("while read -r l; do bash -c \"$l\"; done < f; git config --get core.bare",
-                   "c=$(cat f); eval \"$c\"; git config --get core.hooksPath",
-                   "CMD=$(grep x file); bash -c \"$CMD\"; echo core.bare",
-                   "printf -v c 'git config user.name x'; eval \"$c\"",
-                   "read -r c <<< 'ls'; eval \"$c\"; git config --get core.bare")
+UNSETTLED_READS = ("printf -v c 'git config user.name x'; eval \"$c\"",)
+# The other four (the review's three lines and `read -r c <<< 'ls'; eval "$c"; git config --get core.bare`) are in
+# MIXED_REFUSED: they name a protected key on a line that runs run-time code.
 DECLARED_ENV = ("declare -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
                 "typeset -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
                 "readonly GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
@@ -761,8 +760,8 @@ class CoreBare(RepoCase):
                         self.assertIsNone(said, f"refused: {command}")
         print(f"round 12 eval reads: {len(EVAL_READS)} commands, {asked} asked, 0 refused", file=sys.stderr)
 
-    def test_round_12_the_six_commands_of_the_review_pass_from_both_folders(self):
-        for command in EVAL_READS[:6]:
+    def test_round_12_the_five_commands_of_the_review_that_name_no_key_pass_from_both_folders(self):
+        for command in EVAL_READS[:5]:
             for cwd in ("/", *OUTSIDE[1:]):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNone(self.ask(command, cwd), command)

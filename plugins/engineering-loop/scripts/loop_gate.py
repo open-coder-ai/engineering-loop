@@ -2606,6 +2606,23 @@ def run_time_bindings(source):
     return found
 
 
+def only_held_literals(line):
+    """Say whether every eval of a line runs one quoted variable that the line sets to a literal text (printf -v, read
+    <<<, NAME=), and the line never names IFS: the text is parsed as a command line, which splitting does not change."""
+    text = plain_text(line)
+    if IFS_WORD.search(text):
+        return False
+    evals = list(re.finditer(r"(?<![\w./$-])eval(?![\w])", line))
+    if not evals or len(evals) != len(EVAL_WORD.findall(text)):
+        return False
+    bound = run_time_bindings(line)
+    for found in evals:
+        held = re.match(r"\s+\"\$\{?([A-Za-z_]\w*)\}?\"\s*(?:[;&|\n]|$)", line[found.end():])
+        if not held or held.group(1) not in bound and known_values(held.group(1), line) is None:
+            return False
+    return True
+
+
 def backstop(source):
     """Say whether a line names a protected git setting (core.bare, include.path, ...) and runs git with a subcommand
     that is not a plain literal word (a variable, a substitution, a glob, an xargs placeholder, a function argument):
@@ -3929,7 +3946,8 @@ class Judge:
                 return [key_problem]
         under_eval = bool(EVAL_WORD.search(plain_text(line)))  # a variable inside an eval is split, quoted or not
         if word == "config" and ifs_touched(line) and not plain_config_read(args, line) and (
-                expanded or any(resolved_word(token, line, under_eval) for token in args)):
+                expanded or any(resolved_word(token, line, under_eval) for token in args)) \
+                and not only_held_literals(line):
             return [CONFIG_IFS_REFUSAL]
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
