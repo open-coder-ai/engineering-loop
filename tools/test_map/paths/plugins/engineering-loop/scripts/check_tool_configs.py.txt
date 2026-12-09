@@ -1,4 +1,3 @@
-test_check_fix_round
 test_check_task
 test_check_tool_configs
 test_figure
