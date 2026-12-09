@@ -705,6 +705,24 @@ def report(args):
     return 1 if failed else 0
 
 
+def notes(args):
+    """Print the notes sub-agent's lead/notes.json as NOTE lines, every string escaped; stop when it is malformed."""
+    path = os.path.join(sandbox_of(args.dir), dry_run_agent.FOLDER, "notes.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise Stop(f"cannot read {path}: {error}") from error
+    shape = {"items": list, "outputs": list, "lead": list, "denied_total": int}
+    if not isinstance(data, dict) or any(type(data.get(key)) is not kind for key, kind in shape.items()):
+        raise Stop(f"{path} does not have the keys {', '.join(shape)} with their types")
+    for key in ("items", "outputs", "lead"):
+        for row in data[key]:
+            print(f"NOTE  {key}: {esc(json.dumps(row, sort_keys=True, ensure_ascii=False))}")
+    print(f"NOTE  denied calls listed: {data['denied_total']}")
+    return 0
+
+
 def clean(args):
     """Remove the sandbox and the saved link to its specs repo."""
     sandbox = sandbox_of(args.dir)
@@ -733,7 +751,7 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, lead, report, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it cannot."""
+    """Run start, lead, report, notes, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it cannot."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -763,6 +781,9 @@ def main(argv=None):
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
     pre.add_argument("folder", help="the project folder in the sandbox's specs repo")
     pre.set_defaults(run=sandbox_preflight)
+    nts = commands.add_parser("notes", help="print the notes sub-agent's lead/notes.json, every string escaped")
+    nts.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    nts.set_defaults(run=notes)
     cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
     cln.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     cln.set_defaults(run=clean)

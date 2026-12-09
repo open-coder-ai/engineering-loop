@@ -127,8 +127,9 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    > `{"items":[{"id","sessions","modes"}],"outputs":[{"file","item","mode","denied":[{"tool","what"}]}],
    > "lead":[{"n","mode","exit","usd","denied"}],"denied_total":N}`. Reply with the denied total only.
 
-   Read `notes.json` back: it must have those keys and types, or say the notes failed. Print every string from it
-   through `guard_checks.report.esc` (or write it in your own words with no control or format characters): it came
-   from a session. Tell the person each item's session count and mode, and every denied call (the tool and the
-   start of its command); a session whose output has no such list is named as unknown, never counted as zero.
+   Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" notes`. It checks the keys and types of
+   `notes.json` and prints each row as a `NOTE` line with every control and format character escaped, because it came
+   from a session; if it stops, say the notes failed. Tell the person each item's session count and mode, and every
+   denied call (the tool and the start of its command); a session whose output has no such list is named as unknown,
+   never counted as zero. The notes never change the verdict.
 4. Tell the person the verdict and where the sandbox is; clean up as in step 7.

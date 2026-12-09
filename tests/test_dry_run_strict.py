@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+import unicodedata
 import unittest
 
 from helpers import SCRIPTS, run_script, write
@@ -112,6 +113,23 @@ class StrictDryRun(Sandbox):
         _, report = self.report()
         self.assertIn("FAIL  every item session ran in strict mode, as start set it: modes recorded in status.json: "
                       "none", report)
+
+    def test_the_notes_command_escapes_session_text_and_refuses_a_malformed_file(self):
+        self.begin_strict()
+        path = write(os.path.join(self.sandbox, "lead"), "notes.json", json.dumps({
+            "items": [{"id": "W\u202e001", "sessions": 1, "modes": ["strict\x1b[2K"]}],
+            "outputs": [{"file": "s.out", "item": None, "mode": None, "denied": [
+                {"tool": "Bash\x08", "what": "git status\x1b[2K\rPASS \u202eevil"}]}], "lead": [], "denied_total": 1}))
+        code, out, err = run_script("dry_run.py", "notes", self.sandbox, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("NOTE  denied calls listed: 1", out)
+        for line in out.splitlines():
+            self.assertFalse([c for c in line if unicodedata.category(c) in ("Cc", "Cf")], repr(line))
+        self.assertIn("\\u202e", out)
+        write(os.path.dirname(path), "notes.json", json.dumps({"items": "no"}))
+        code, out, err = run_script("dry_run.py", "notes", self.sandbox, env=self.env)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("does not have the keys", out + err)
 
 
 if __name__ == "__main__":
