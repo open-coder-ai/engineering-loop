@@ -1,4 +1,4 @@
-"""Tests that a bypass re-review runs variants, a new refusal gets a false-refusal count, and a `none:` line says what was counted."""
+"""Tests that a bypass re-review runs variants, a new refusal gets a false-refusal count, and a `counted:` line says what was counted."""
 import os
 import re
 import unittest

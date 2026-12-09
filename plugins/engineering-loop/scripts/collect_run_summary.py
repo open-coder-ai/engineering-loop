@@ -53,6 +53,8 @@ COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$"
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
 COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
+# a `counted:` line in the shape "N of M refused"; any other shape (forms held, "unmeasured") names no N to enforce
+REFUSED_COUNT = re.compile(r"^counted:\s*(\d+)\s+of\s+\d+\s+refused\b", re.IGNORECASE)
 VERDICT_LINE = re.compile(r"^(fix before merge|leave):\s*\S", re.IGNORECASE)
 WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
 EVIDENCE_MARK = " || evidence: "
@@ -1215,6 +1217,11 @@ def check_findings(text, name):
     if found != said:
         return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "
                       f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+    refused = [line for _, line in numbered[:-1] if (m := REFUSED_COUNT.match(line)) and int(m.group(1)) > 0]
+    if refused and not any((m := MARK.match(line)) and m.group(1).lower().startswith("behavi")
+                           for _, line in numbered[:-1]):
+        return None, (f"findings: REFUSED ({name} counts refused inputs above 0 ({refused[0][:60]!r}) and has no "
+                      f"blocking [behaviour] row naming one; a control that fires on a correct change has failed)")
     return (said["blocking"], said["non-blocking"]), (
         f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 

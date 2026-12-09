@@ -674,6 +674,31 @@ class Findings(unittest.TestCase):
             self.assertEqual(code, 1, line + out)
             self.assertIn("line 2 is not a finding row", out)
 
+    def test_a_counted_line_with_refused_inputs_and_no_blocking_behaviour_row_is_refused(self):
+        """W3-49b: reviewer check 7, N above 0 refused inputs needs a blocking [behaviour] row."""
+        for body in ("counted: 3 of 12 refused\nnone: the tests assert\nfindings: 0 blocking, 0 non-blocking\n",
+                     "counted: 3 of 12 refused\nfindings: 0 blocking, 0 non-blocking\n",
+                     "counted: 1 of 4 refused\nnon-blocking: a.py:1 x\nfindings: 0 blocking, 1 non-blocking\n",
+                     "counted: 1 of 4 refused\nblocking: [other] a.py:1 x\nfindings: 1 blocking, 0 non-blocking\n",
+                     "counted: 1 of 4 refused\nblocking: a.py:1 x\nfindings: 1 blocking, 0 non-blocking\n",
+                     "COUNTED: 10 of 12 refused\nfindings: 0 blocking, 0 non-blocking\n"):
+            code, out = self.check(body)
+            self.assertEqual(code, 1, body + out)
+            self.assertIn("blocking [behaviour] row", out, body)
+
+    def test_a_counted_line_with_refused_inputs_and_a_blocking_behaviour_row_passes(self):
+        for row in ("blocking: [behaviour] a.py:1 refuses ok.txt", "- **blocking**: [Behavior] a.py:1 refuses ok.txt"):
+            code, out = self.check(f"{row}\ncounted: 3 of 12 refused\nfindings: 1 blocking, 0 non-blocking\n")
+            self.assertEqual(code, 0, row + out)
+
+    def test_a_counted_line_of_zero_refused_or_in_another_shape_never_needs_a_row(self):
+        for line in ("counted: 0 of 12 refused", "counted: 0 of 0 refused", "counted: unmeasured",
+                     "counted: 3 of 3 forms held at the fix commit", "counted: 2 of 5 forms tried held",
+                     "counted: some refused", "counted: refused 3 of 12", "counted: 3 of twelve refused",
+                     "counted: 00 of 12 refused", "counted: 3 forms tried / 3 forms held"):
+            code, out = self.check(f"{line}\nfindings: 0 blocking, 0 non-blocking\n")
+            self.assertEqual(code, 0, line + out)
+
     def test_a_finding_hidden_in_a_counted_line_is_refused(self):
         code, out = self.check("counted: blocking: rce in a.py:3\nfindings: 0 blocking, 0 non-blocking\n")
         self.assertEqual(code, 1, out)
