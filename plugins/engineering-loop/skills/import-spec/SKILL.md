@@ -42,23 +42,27 @@ In code (`${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py`):
    file created only if absent, and a failure removes what this import wrote. A lock left by a stopped import is
    refused with the files it may have written; a person checks them and deletes them and the lock. Never delete it
    yourself.
-8. **The destination.** `publish` refuses an `[out]` that is, or lies under, a symbolic link. When the person names the
-   specs repo, pass `--within [specs repo]`: `[out]` must be inside it.
+8. **The destination.** `publish` refuses an `[out]` that is a file, is or lies under a symbolic link, or is not strictly
+   inside a git work tree (the specs repo; the work tree's top is found with git, and `/` is refused). It also refuses
+   a folder inside `[out]` that is a link or leaves it, and creates each file without following a link.
 9. **Exactly the right files.** `publish` takes the staged folder and refuses it unless it holds exactly the six
    project files (layout 1), or exactly the five documents, `split.md` (unless `[out]` has one; it must say
    `kind: project`) and one `[feature]/feature.md` per feature (layout 2).
 10. **Layout 2 names.** `publish` refuses a split name or feature name that fails the layout's grammar or is reserved,
     a feature name already used elsewhere in the project, and a single split.
 
-In this text (nothing checks these; they are yours):
+In this text (nothing checks these, or only in part; they are yours):
 
 11. **The source is the tool it is taken for** (step 1): a Spec Kit folder holds `spec.md`, an OpenSpec folder holds
     `proposal.md`. Stop: `[source] is not a [format] folder: [file] is missing`.
 12. **Never approve.** You write no `approval.json` and no `.approved` or state file of the loop; the person approves.
-13. **Text is cleaned before it goes in a file** (step 6): one line, control characters removed, `|` escaped in a
-    table cell, and nothing from the source can open a comment, a heading or a table the template did not.
-14. **Limits of the draft.** An item holds at most 6 `Must` lines (the backlog check also refuses more): keep the
-    first 6 and ask the person to split it.
+13. **Cleaned text.** In code: `publish` refuses a staged file with a control character, a comment the templates do not
+    hold, a template token left in, or a table row whose cell count differs from its header, and it runs
+    `check_backlog.py check` on the staged files and refuses any finding but the `[to fill in]` ones (so the 6-Must
+    limit and the format are checked). In this text: one line, `**` removed, nothing from the source opens a heading
+    (step 6).
+14. **Limits of the draft.** An item holds at most 6 `Must` lines (`publish` refuses more through the backlog check): keep
+    the first 6 and ask the person to split it.
 
 ## 1. Find the source's tool
 
@@ -233,13 +237,13 @@ Write the files into a staging folder (step 7), never straight into `[out]`, wit
 ## 7. Publish
 
 Stage every file in a scratch folder outside `[out]` and outside the source (`mktemp -d` prints one), with its
-subfolders and exactly the names step 6 gives. Read each staged file back: `publish` checks names, size, encoding and
-that none is empty, not that a file is right. For layout 2, stage in a subfolder named as the split, inside a scratch folder that holds a `.layout` file reading
-`specs-layout: 2` (the check needs it). Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check
-[stage]` on the staged folder: only the findings step 8 lists may remain; fix the files until then. Then run `python
-"${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py" publish [stage] --out [out]` (add `--within [specs repo]` as
-in rule 8). Exit 0 means every file was written and no other; any other exit wrote nothing: show the person its message
-and stop. Then delete your scratch folder.
+subfolders and exactly the names step 6 gives. Write them with a file-writing tool and read them back. Then run
+`python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py" publish [stage] --out [out]`. It checks the staged
+files (rules 4 to 10 and 13) and runs the backlog check on them: it refuses, and writes nothing, on a file that is
+empty, holds a control character, a stray comment or a template token, a table row with the wrong number of cells,
+or any `check_backlog.py` finding other than the `[to fill in]` ones. Exit 0 means every file was written and no
+other. Any other exit wrote nothing: show the person the message, fix the staged file it names (never the checks),
+and run it again, once. Then delete your scratch folder.
 
 ## 8. Report
 

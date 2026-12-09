@@ -1,40 +1,53 @@
 """Tests that import_spec_publish.py refuses what the importer refused and never writes over another writer's file."""
 import json
 import os
+import re
 import unittest
 from unittest import mock
 
 from helpers import SYMLINKS, write
-from import_spec_helpers import DOCUMENTS, PLUGIN, SIX, Case, read
+from import_spec_helpers import DOCUMENTS, EXPECTED, FEATURES, PLUGIN, SIX, Case, read
 
 import import_spec_publish  # noqa: E402
 
 MINE = "# a person's own brief, written while the import ran\n"
 
 
+def tree(folder):
+    """Return {relative name: text} of every file under a folder."""
+    return {os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/"): read(root, name)
+            for root, _, names in os.walk(folder) for name in names}
+
+
 class Writes(Case):
     """What a publish writes."""
 
-    def test_the_six_files_are_written_to_a_new_folder_and_nothing_else(self):
-        out = os.path.join(self.tmp, "new")
-        code, text, error = self.publish(self.stage(), out)
-        self.assertEqual(code, 0, error)
-        self.assertEqual(sorted(os.listdir(out)), sorted(SIX))
-        self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o755")
+    def test_each_sample_is_written_as_the_importer_wrote_it_and_no_lock_is_left(self):
+        for kind in ("speckit", "openspec", "bmad"):
+            with self.subTest(kind):
+                out = os.path.join(self.tmp, f"{kind}-out")
+                code, _, error = self.publish(self.stage(kind), out)
+                self.assertEqual(code, 0, error)
+                self.assertEqual(tree(out), tree(os.path.join(EXPECTED, kind)))
+                self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o755")
 
-    def test_the_six_files_are_written_to_an_existing_folder_and_no_lock_is_left(self):
+    def test_the_six_files_are_written_to_an_existing_folder_and_nothing_else_is_touched(self):
         out = os.path.join(self.tmp, "held")
         write(out, "notes.txt", "mine\n")
         self.assertEqual(self.publish(self.stage(), out)[0], 0)
         self.assertEqual(sorted(os.listdir(out)), sorted([*SIX, "notes.txt"]))
 
     def test_staged_files_that_are_not_exactly_the_six_are_refused(self):
-        for names in (SIX[:5], (*SIX, "approval.json"), (*SIX[:5], "other.md")):
-            with self.subTest(names=names):
-                out = os.path.join(self.tmp, f"o{len(names)}{names[-1]}")
-                code, _, error = self.publish(self.stage(names), out)
-                self.assertEqual(code, 2)
-                self.assertIn("are not the six project files", error)
+        for number, change in enumerate(("remove", "approval", "other")):
+            with self.subTest(change):
+                stage = self.stage()
+                if change == "remove":
+                    os.remove(os.path.join(stage, "rules.md"))
+                else:
+                    write(stage, "approval.json" if change == "approval" else "other.md", "# x\n")
+                out = os.path.join(self.tmp, f"o{number}")
+                code, _, error = self.publish(stage, out)
+                self.assertEqual((code, "are not the six project files" in error), (2, True), error)
                 self.assertFalse(os.path.exists(out))
 
     @SYMLINKS
@@ -46,16 +59,9 @@ class Writes(Case):
         real = os.path.join(self.tmp, "real")
         os.makedirs(real)
         os.symlink(real, os.path.join(self.tmp, "via"))
-        code, _, error = self.publish(self.stage(name="s2"), os.path.join(self.tmp, "via", "out"))
+        code, _, error = self.publish(self.stage(), os.path.join(self.tmp, "via", "out"))
         self.assertEqual((code, "lies under a symbolic link" in error), (2, True))
         self.assertEqual(os.listdir(real), [])
-
-    def test_a_destination_outside_the_specs_repo_is_refused(self):
-        repo = os.path.join(self.tmp, "specs")
-        os.makedirs(repo)
-        code, _, error = self.publish(self.stage(), os.path.join(self.tmp, "elsewhere"), "--within", repo)
-        self.assertEqual((code, "is outside" in error), (2, True))
-        self.assertEqual(self.publish(self.stage(name="s2"), os.path.join(repo, "proj"), "--within", repo)[0], 0)
 
     def test_a_staged_file_over_two_megabytes_or_not_utf8_is_refused(self):
         stage = self.stage()
@@ -66,7 +72,6 @@ class Writes(Case):
         self.assertIn("is not valid UTF-8", self.publish(stage, os.path.join(self.tmp, "a"))[2])
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "a")))
 
-
     def test_an_empty_staged_file_is_refused_and_nothing_is_written(self):
         stage = self.stage()
         write(stage, "preflight.md", "\n")
@@ -74,6 +79,120 @@ class Writes(Case):
         code, _, error = self.publish(stage, out)
         self.assertEqual((code, "preflight.md in the staging folder is empty" in error), (2, True), error)
         self.assertFalse(os.path.exists(out))
+
+
+class Place(Case):
+    """Where a publish may write: inside the specs repo's work tree, never through a link, never over a file."""
+
+    def test_a_destination_outside_any_git_work_tree_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as bare:
+            out = os.path.join(os.path.realpath(bare), "proj")
+            code, _, error = self.publish(self.stage(), out)
+            self.assertEqual((code, "is not inside a git work tree" in error), (2, True), error)
+            self.assertFalse(os.path.exists(out))
+
+    def test_a_work_tree_whose_top_is_the_filesystem_root_is_refused(self):
+        result = mock.Mock(returncode=0, stdout="/\n")
+        with mock.patch.object(import_spec_publish.subprocess, "run", return_value=result), \
+                self.assertRaises(SystemExit) as stopped, mock.patch("sys.stderr") as err:
+            import_spec_publish.publish(self.stage(), os.path.join(self.tmp, "a"))
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("top of the specs repo", "".join(str(call) for call in err.write.call_args_list))
+
+    def test_the_top_of_the_work_tree_itself_is_refused_as_a_destination(self):
+        code, _, error = self.publish(self.stage(), self.tmp)
+        self.assertEqual((code, "inside the specs repo" in error), (2, True), error)
+
+    @SYMLINKS
+    def test_a_linked_feature_folder_inside_a_split_cannot_carry_a_file_out_of_the_repo(self):
+        import tempfile
+        project = os.path.join(self.tmp, "proj")
+        write(project, ".layout", "specs-layout: 2\n")
+        write(project, "sp/split.md", "kind: project\n")
+        stage = self.split_stage("sp")
+        os.remove(os.path.join(stage, "split.md"))  # the split has its own
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        os.symlink(outside.name, os.path.join(project, "sp", FEATURES[1]))
+        code, _, error = self.publish(stage, os.path.join(project, "sp"))
+        self.assertEqual((code, "symbolic link" in error), (2, True), error)
+        self.assertEqual(os.listdir(outside.name), [])
+        self.assertEqual(sorted(os.listdir(os.path.join(project, "sp"))), [FEATURES[1], "split.md"])
+
+    def test_the_out_folder_being_a_file_is_a_clean_refusal(self):
+        out = write(self.tmp, "proj", "a file\n")
+        code, _, error = self.publish(self.stage(), out)
+        self.assertEqual((code, "Traceback" in error, "is not a folder" in error), (2, False, True), error)
+        self.assertEqual(read(self.tmp, "proj"), "a file\n")
+
+    @SYMLINKS
+    def test_a_dangling_link_where_a_file_goes_is_a_clean_refusal_and_writes_nothing(self):
+        out = os.path.join(self.tmp, "held")
+        os.makedirs(out)
+        os.symlink(os.path.join(self.tmp, "nowhere", "x.md"), os.path.join(out, "rules.md"))
+        code, _, error = self.publish(self.stage(), out)
+        self.assertEqual((code, "Traceback" in error, "already holds rules.md" in error), (2, False, True), error)
+        self.assertEqual(sorted(os.listdir(out)), ["rules.md"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "nowhere")))
+
+
+class Cleaning(Case):
+    """The checks the importer made on the text it wrote: now made on the text the skill staged."""
+
+    def refused(self, stage, expect):
+        """Publish a staged folder and assert that it is refused with a message holding expect, and nothing written."""
+        out = os.path.join(self.tmp, "out" + str(self.count))
+        code, _, error = self.publish(stage, out)
+        self.assertEqual((code, expect in error, "Traceback" in error), (2, True, False), error)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_control_character_is_refused(self):
+        for char in ("\x00", "\x07", "\x1b", "\x7f", "\x85", " ", "\r"):
+            with self.subTest(char=repr(char)):
+                stage = self.edit(self.stage(), "brief.md", "People get", f"People{char}get")
+                self.refused(stage, "control character")
+
+    def test_a_tab_and_a_newline_are_not_control_characters(self):
+        stage = self.edit(self.stage(), "brief.md", "People get", "People\tget")
+        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok"))[0], 0)
+
+    def test_a_comment_opener_that_is_not_the_templates_is_refused(self):
+        stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list: ", "Keep a | list <!-- x --> ")
+        self.refused(stage, "comment")
+        stage = self.edit(self.stage(), "brief.md", "- Different hours", "- <!-- Different hours")
+        self.refused(stage, "comment")
+
+    def test_a_template_token_left_in_a_file_is_refused_in_every_file(self):
+        for name in SIX:
+            with self.subTest(name):
+                stage = self.stage()
+                write(stage, name, read(stage, name) + "\n__GOAL__\n")
+                self.refused(stage, "template token")
+
+    def test_a_pipe_that_changes_a_tables_cell_count_is_refused(self):
+        stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list: A person", "Keep a | list: A person")
+        self.refused(stage, "cells")
+        stage = self.edit(self.stage(), "decisions.md", "| Keep times in UTC |", "| Keep | times in UTC |")
+        self.refused(stage, "cells")
+
+    def test_an_escaped_pipe_and_a_pipe_in_text_outside_a_table_are_not_refused(self):
+        stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list: A person", "Keep a \\| list: A person")
+        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok"))[0], 0)
+        stage = self.edit(self.stage(), "brief.md", "- Different hours", "- Hours a | b")
+        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok2"))[0], 0)
+
+    def test_a_staged_folder_the_backlog_check_refuses_beyond_the_to_fill_in_markers_is_refused(self):
+        stage = self.edit(self.stage(), "backlog.md", "- Size: about 2 tasks", "- Size: about 8 tasks")
+        self.refused(stage, "over the limit of 6")
+        stage = self.stage("bmad")
+        write(stage, "backlog.md", read(stage, "backlog.md").replace("- After: W001", "- After: W009"))
+        self.refused(stage, "W009")
+
+    def test_the_findings_the_to_fill_in_markers_cause_are_not_refused(self):
+        for kind in ("speckit", "openspec", "bmad"):
+            with self.subTest(kind):
+                self.assertEqual(self.publish(self.stage(kind), os.path.join(self.tmp, kind))[0], 0)
 
 
 class Refusals(Case):
@@ -85,7 +204,7 @@ class Refusals(Case):
                 out = os.path.join(self.tmp, "approved-" + place.replace(os.sep, "-"))
                 write(out, place, json.dumps({"approved_by": "a person"}))
                 before = sorted(os.listdir(out))
-                code, _, error = self.publish(self.stage(name="s" + str(len(place))), out)
+                code, _, error = self.publish(self.stage(), out)
                 self.assertEqual(code, 2)
                 self.assertIn("already holds approval.json", error)
                 self.assertEqual(sorted(os.listdir(out)), before)
@@ -114,7 +233,7 @@ class Refusals(Case):
 
         with mock.patch.object(import_spec_publish, "refuse_unsafe", racing), self.assertRaises(SystemExit) as stopped, \
                 mock.patch("sys.stderr"):
-            import_spec_publish.publish(self.stage(), out, None)
+            import_spec_publish.publish(self.stage(), out)
         self.assertEqual(stopped.exception.code, 2)
         self.assertEqual(read(out, "brief.md"), MINE)
         self.assertEqual(sorted(os.listdir(out)), ["brief.md", "notes.txt"])
@@ -123,23 +242,24 @@ class Refusals(Case):
         out = os.path.join(self.tmp, "new")
         real = import_spec_publish.tempfile.mkdtemp
 
-        def mkdtemp(**kwargs):
+        def mkdtemp(*args, **kwargs):
             """Stage, after another writer has created out with a file in it."""
-            write(out, "draft.md", MINE)
-            return real(**kwargs)
+            if kwargs.get("prefix") == ".import-spec-":
+                write(out, "draft.md", MINE)
+            return real(*args, **kwargs)
 
         with mock.patch.object(import_spec_publish.tempfile, "mkdtemp", mkdtemp), self.assertRaises(SystemExit) as stopped, \
                 mock.patch("sys.stderr"):
-            import_spec_publish.publish(self.stage(), out, None)
+            import_spec_publish.publish(self.stage(), out)
         self.assertEqual(stopped.exception.code, 2)
         self.assertEqual(os.listdir(out), ["draft.md"])
-        self.assertEqual([name for name in os.listdir(self.tmp) if name.startswith(".")], [])
+        self.assertEqual([name for name in os.listdir(self.tmp) if name.startswith(".import-spec")], [])
 
     def test_the_lock_of_a_running_or_stopped_import_is_refused_and_named(self):
         out = os.path.join(self.tmp, "held")
         write(out, import_spec_publish.LOCK, "brief.md\n")
         with self.assertRaises(SystemExit) as stopped, mock.patch("sys.stderr") as err:
-            import_spec_publish.publish(self.stage(), out, None)
+            import_spec_publish.publish(self.stage(), out)
         self.assertEqual(stopped.exception.code, 2)
         self.assertIn("stopped part way", "".join(str(call) for call in err.write.call_args_list))
         self.assertEqual(os.listdir(out), [import_spec_publish.LOCK])
@@ -158,7 +278,7 @@ class Refusals(Case):
 
 
 class Layout2(Case):
-    """A layout-2 project folder in a scratch folder, and publishes into splits of it."""
+    """A layout-2 project folder in the scratch repo, and publishes into splits of it."""
 
     def setUp(self):
         super().setUp()
@@ -168,21 +288,20 @@ class Layout2(Case):
     def into(self, split, stage=None):
         """Publish a staged split into a split of the project; return (exit code, stdout, stderr, split folder)."""
         out = os.path.join(self.project, split)
-        code, text, error = self.publish(stage or self.split_stage(name="st-" + split), out)
+        code, text, error = self.publish(stage or self.split_stage(split), out)
         return code, text, error, out
 
-    def test_a_split_gets_five_documents_a_split_file_and_a_folder_per_feature_and_no_approval(self):
-        code, text, error, out = self.into("release-1")
+    def test_a_split_gets_five_documents_a_split_file_and_a_folder_per_feature_as_the_importer_wrote_it(self):
+        code, text, error, out = self.into("openspec-split")
         self.assertEqual(code, 0, text + error)
+        self.assertEqual(tree(out), tree(os.path.join(EXPECTED, "openspec-split")))
         names = sorted(name for name in os.listdir(out) if os.path.isfile(os.path.join(out, name)))
         self.assertEqual(names, sorted(DOCUMENTS))
-        self.assertEqual(sorted(name for name in os.listdir(out) if os.path.isdir(os.path.join(out, name))),
-                         ["keep-one-list", "setup"])
         self.assertFalse(os.path.exists(os.path.join(out, "approval.json")))
 
     def test_a_split_made_by_split_add_keeps_its_split_file(self):
         write(self.project, "release-1/split.md", "kind: project\n")
-        stage = self.split_stage()
+        stage = self.split_stage("release-1")
         os.remove(os.path.join(stage, "split.md"))
         code, text, error, out = self.into("release-1", stage)
         self.assertEqual(code, 0, text + error)
@@ -198,7 +317,7 @@ class Layout2(Case):
     def test_a_split_that_holds_an_approval_or_a_document_is_refused_and_left_as_it_was(self):
         write(self.project, "release-1/split.md", "kind: project\n")
         write(self.project, "release-1/approval.json", "{}")
-        stage = self.split_stage()
+        stage = self.split_stage("release-1")
         os.remove(os.path.join(stage, "split.md"))
         code, text, error, out = self.into("release-1", stage)
         self.assertEqual((code, "never written over" in error), (2, True), text + error)
@@ -211,10 +330,10 @@ class Layout2(Case):
 
     def test_a_feature_name_another_split_holds_is_refused_and_nothing_is_written(self):
         write(self.project, "other/split.md", "kind: project\n")
-        write(self.project, "other/setup/feature.md", "# Feature: setup\n")
+        write(self.project, f"other/{FEATURES[1]}/feature.md", "# Feature: x\n")
         code, text, error, out = self.into("release-1")
         self.assertEqual(code, 2, text + error)
-        self.assertIn("the feature name setup is already a feature of this project, in other", error)
+        self.assertIn(f"the feature name {FEATURES[1]} is already a feature of this project, in other", error)
         self.assertFalse(os.path.exists(out))
 
     def test_a_split_name_the_layout_keeps_is_refused(self):
@@ -225,7 +344,9 @@ class Layout2(Case):
     def test_a_feature_name_that_is_not_valid_or_is_reserved_is_refused(self):
         for bad in ("UI", "ab", "design", "repair-1", "a_b"):
             with self.subTest(bad):
-                code, _, error, out = self.into("release-2", self.split_stage((bad,), name="bad" + bad))
+                stage = self.split_stage()
+                os.rename(os.path.join(stage, FEATURES[0]), os.path.join(stage, bad))
+                code, _, error, out = self.into("release-2", stage)
                 self.assertEqual((code, "is not a feature name" in error), (2, True), error)
                 self.assertFalse(os.path.exists(out))
 
@@ -234,7 +355,7 @@ class Layout2(Case):
         os.remove(os.path.join(stage, "rules.md"))
         code, _, error, out = self.into("release-3", stage)
         self.assertEqual((code, "are not a split's" in error), (2, True), error)
-        stage = self.split_stage(name="s2")
+        stage = self.split_stage()
         write(stage, "split.md", "kind: single\n")
         self.assertEqual(self.into("release-3", stage)[0], 2)
         self.assertFalse(os.path.exists(out))

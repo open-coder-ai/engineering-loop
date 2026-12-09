@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from helpers import SYMLINKS, run_script, write
-from import_spec_helpers import Case, FIXTURES, SAMPLES, SIX, read
+from import_spec_helpers import Case, FIXTURES, SAMPLES, read
 
 import import_spec_publish  # noqa: E402
 
@@ -102,49 +102,48 @@ class Whole(Case):
 
     def leftovers(self):
         """Return the hidden names left in the scratch folder."""
-        return [name for name in os.listdir(self.tmp) if name.startswith(".")]
+        return [name for name in os.listdir(self.tmp) if name.startswith(".import-spec")]
 
     def test_a_fault_while_a_new_folder_is_staged_leaves_no_files_and_no_folder(self):
         out = os.path.join(self.tmp, "new")
         with mock.patch.object(import_spec_publish.os, "chmod", side_effect=OSError("disk full")), \
                 self.assertRaises(OSError):
-            import_spec_publish.publish(self.stage(), out, None)
+            import_spec_publish.publish(self.stage(), out)
         self.assertFalse(os.path.exists(out))
         self.assertEqual(self.leftovers(), [])
+
+    def failing_creates(self, out, number, stage):
+        """Publish with the number-th file created in out failing; return the paths it tried to create."""
+        real, calls = os.open, []
+
+        def fail(path, flags, *args, **kwargs):
+            """Fail the file creation that is number-th in out."""
+            if str(path).startswith(out + os.sep) and flags & os.O_EXCL and not str(path).endswith(".lock"):
+                calls.append(path)
+                if len(calls) == number:
+                    raise OSError(28, "No space left on device", path)
+            return real(path, flags, *args, **kwargs)
+
+        with mock.patch.object(import_spec_publish.os, "open", fail), self.assertRaises(SystemExit) as stopped:
+            import_spec_publish.publish(stage, out)
+        self.assertEqual(stopped.exception.code, 2)
+        return calls
 
     def test_a_fault_on_the_third_file_takes_back_the_files_already_written(self):
         out = os.path.join(self.tmp, "held")
         write(out, "notes.txt", "mine\n")
-        real, calls = open, []
-
-        def fail_third(path, mode="r", *args, **kwargs):
-            """Fail the third file written into the folder."""
-            if os.path.dirname(path) == out and "x" in mode:
-                calls.append(path)
-                if len(calls) == 3:
-                    raise OSError("disk full")
-            return real(path, mode, *args, **kwargs)
-
-        with mock.patch("builtins.open", fail_third), self.assertRaises(OSError):
-            import_spec_publish.publish(self.stage(), out, None)
+        with mock.patch("sys.stderr"):
+            calls = self.failing_creates(out, 3, self.stage())
         self.assertEqual(len(calls), 3)
         self.assertEqual(sorted(os.listdir(out)), ["notes.txt"])
         self.assertEqual(self.leftovers(), [])
 
     def test_a_fault_on_a_feature_file_removes_the_feature_folders_it_made(self):
-        out = os.path.join(self.tmp, "proj", "split")
         write(os.path.join(self.tmp, "proj"), ".layout", "specs-layout: 2\n")
+        out = os.path.join(self.tmp, "proj", "release-1")
         write(out, "notes.txt", "mine\n")
-        real = open
-
-        def fail_feature(path, mode="r", *args, **kwargs):
-            """Fail the first feature file."""
-            if path.endswith("feature.md") and "x" in mode:
-                raise OSError("disk full")
-            return real(path, mode, *args, **kwargs)
-
-        with mock.patch("builtins.open", fail_feature), self.assertRaises(OSError):
-            import_spec_publish.publish(self.split_stage(), out, None)
+        with mock.patch("sys.stderr"):
+            self.failing_creates(out, 7, self.split_stage("release-1"))
         self.assertEqual(sorted(os.listdir(out)), ["notes.txt"])
 
 

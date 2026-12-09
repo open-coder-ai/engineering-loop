@@ -2,6 +2,8 @@
 import argparse
 import contextlib
 import os
+import re
+import subprocess
 import sys
 import tempfile
 
@@ -9,9 +11,20 @@ import check_backlog
 import loop_paths
 from loop_md import console_replace, stop
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATES = os.path.join(HERE, "import_spec_templates")
 MAX_BYTES = 2_000_000
 LOCK = ".import-spec.lock"
 SPLIT_DOCS = ("split.md", *check_backlog.SPLIT_FILES)
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
+TOKEN = re.compile(r"__[A-Z][A-Z_]*__")
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+OWN_COMMENT = re.compile(
+    r"<!-- Imported item: [^\n]*?\. Confirm the name: the loop runs by it\. -->|<!-- to fill in -->")
+EXPECTED_FINDINGS = re.compile(
+    r"preflight\.md: (Budget|Per session|Time limit per item) has no positive"
+    r"|(backlog\.md: )?the repo has no working test command"
+    r"|rules\.md: P\d+ names 'to fill in', which is not an enforcement")
 
 
 def linked(path):
@@ -71,9 +84,40 @@ def refuse_unsafe(out, names=check_backlog.FILES):
     for where in (out, os.path.join(out, "project")):
         if os.path.exists(os.path.join(where, check_backlog.APPROVAL)):
             stop(f"{out} already holds {check_backlog.APPROVAL}: an approved project folder is never written over")
-    held = [name for name in names if os.path.exists(os.path.join(out, name))]
+    for name in names:
+        check_components(out, name)
+    held = [name for name in names if os.path.lexists(os.path.join(out, name))]
     if held:
         stop(f"{out} already holds {', '.join(held)}: import into an empty folder, or review and merge by hand")
+
+
+def check_components(out, name):
+    """Stop when a folder on the way from out to the file (out itself excepted) is a link or leaves out."""
+    path, real = out, os.path.realpath(out)
+    for part in name.split("/")[:-1]:
+        path, real = os.path.join(path, part), os.path.join(real, part)
+        if linked(path) or (os.path.lexists(path) and os.path.realpath(path) != real):
+            stop(f"{name}: {part} is a symbolic link or leaves {out}; import into a real folder")
+
+
+def specs_top(out):
+    """Return the top folder of the git work tree out lies in (the specs repo); stop when there is none."""
+    probe = os.path.abspath(out)
+    while not os.path.isdir(probe):
+        probe = os.path.dirname(probe)
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")}
+    try:
+        found = subprocess.run(["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"], cwd=probe,
+                               capture_output=True, text=True, env=env, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        found = None
+    top = os.path.realpath(found.stdout.strip()) if found and found.returncode == 0 and found.stdout.strip() else ""
+    if not top:
+        stop(f"{out} is not inside a git work tree: import into a folder of the specs repo")
+    if top == os.path.dirname(top):
+        stop(f"{top} is the top of the specs repo, which is the filesystem root; refused")
+    return top
 
 
 def staged(stage):
@@ -120,8 +164,10 @@ def check_split(out, split, files):
         stop("the staged files are not a split's: " + ", ".join(sorted(set(files) ^ expected)))
 
 
-def check_destination(out, within):
-    """Stop when out is, or lies under, a link, or leaves the folder given as the specs repo."""
+def check_destination(out):
+    """Stop when out is a file, is or lies under a link, or is not strictly inside the specs repo's work tree."""
+    if os.path.lexists(out) and not os.path.isdir(out):
+        stop(f"{out} exists and is not a folder")
     full = os.path.abspath(out)
     while True:
         if linked(full):
@@ -129,10 +175,66 @@ def check_destination(out, within):
         if os.path.dirname(full) == full:
             break
         full = os.path.dirname(full)
-    if within:
-        top, real = os.path.realpath(within), os.path.realpath(out)
-        if os.path.normcase(os.path.commonpath([top, real])) != os.path.normcase(top):
-            stop(f"{out} is outside {within}")
+    top, real = specs_top(out), os.path.realpath(out)
+    if real == top or os.path.normcase(os.path.commonpath([top, real])) != os.path.normcase(top):
+        stop(f"{out} is not inside the specs repo ({top}): give a folder of it")
+
+
+def check_text(files):
+    """Stop on a staged file holding a control character, a comment the templates do not hold, a template token or a
+    table row whose cells do not match its header."""
+    own = set()
+    for name in os.listdir(TEMPLATES):
+        with open(os.path.join(TEMPLATES, name), encoding="utf-8") as handle:
+            own.update(COMMENT.findall(handle.read()))
+    for name, data in files.items():
+        text = data.decode("utf-8")
+        if CONTROL.search(text):
+            stop(f"{name} holds a control character; the importer wrote one line of plain text")
+        if TOKEN.search(text):
+            stop(f"{name} holds a template token ({TOKEN.search(text).group()}): fill it in")
+        rest = OWN_COMMENT.sub("", COMMENT.sub(lambda found: "" if found.group() in own else found.group(), text))
+        if "<!--" in rest:
+            stop(f"{name} holds a comment the templates do not hold: text from the source cannot open one")
+        check_tables(name, text)
+
+
+def check_tables(name, text):
+    """Stop when a row of a markdown table (outside a code fence) has another number of cells than its header."""
+    header, fence = None, False
+    for line in text.splitlines():
+        row = line.strip()
+        fence = not fence if row.startswith("```") else fence
+        if fence or not row.startswith("|"):
+            header = None
+            continue
+        body = row[1:-1] if row.endswith("|") and not row.endswith("\\|") else row[1:]
+        cells = len(re.split(r"(?<!\\)\|", body))
+        header = header or cells
+        if cells != header:
+            stop(f"{name}: a table row has {cells} cells, its header {header}: {row[:80]}")
+
+
+def judge(files, split):
+    """Stop on any finding of check_backlog on the staged files but the [to fill in] ones a draft is full of."""
+    with tempfile.TemporaryDirectory() as top:
+        folder = os.path.join(top, split or "project")
+        files = dict(files)
+        if split:
+            files[loop_paths.LAYOUT] = (loop_paths.LAYOUT_LINE + "\n").encode("utf-8")
+            files.setdefault(loop_paths.SPLIT_FILE, b"kind: project\n")
+        for name, data in files.items():
+            path = os.path.join(top if name == loop_paths.LAYOUT else folder, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(data)
+        found = subprocess.run([sys.executable, os.path.join(HERE, "check_backlog.py"), "check", folder],
+                               capture_output=True, text=True, check=False, timeout=120)
+    findings = [line[2:] for line in found.stdout.splitlines() if line.startswith("- ")]
+    other = [line for line in findings if not EXPECTED_FINDINGS.match(line)]
+    if found.returncode not in (0, 1) or (found.returncode == 1 and not findings) or other:
+        stop("check_backlog refuses the staged files beyond the [to fill in] markers: "
+             + "; ".join(other or [found.stderr.strip()]))
 
 
 def write_whole(out, files):
@@ -177,19 +279,24 @@ def write_into(out, data):
         refuse_unsafe(out, tuple(data))  # again, under the lock: a file written since is not written over
         for name in data:
             os.write(handle, (name + "\n").encode("utf-8"))
-            if os.path.dirname(name) and not os.path.isdir(os.path.join(out, os.path.dirname(name))):
-                os.makedirs(os.path.join(out, os.path.dirname(name)))
-                made.append(os.path.dirname(name))
-            with open(os.path.join(out, name), "xb") as target:
-                created.append(name)
+            folder = os.path.dirname(name)
+            if folder and not os.path.isdir(os.path.join(out, folder)):
+                os.makedirs(os.path.join(out, folder))
+                made.append(folder)
+            check_components(out, name)  # after each folder is made: none is a link, none leaves out
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            created.append(name)
+            with os.fdopen(os.open(os.path.join(out, name), flags, 0o644), "wb") as target:
                 target.write(data[name])
-    except BaseException:
-        for name in created:  # each was created by this import (mode x), so removing it restores the folder
+    except BaseException as error:
+        for name in created:  # each was created by this import (O_EXCL), so removing it restores the folder
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(out, name))
         for name in made:  # a feature folder this import made, now empty
             with contextlib.suppress(OSError):
                 os.rmdir(os.path.join(out, name))
+        if isinstance(error, OSError):
+            stop(f"{error.filename or out}: {error.strerror}; nothing was written")
         raise
     finally:
         os.close(handle)
@@ -211,9 +318,9 @@ def stale_lock(out, lock):
             f"If none is running, {which}")
 
 
-def publish(stage, out, within):
+def publish(stage, out):
     """Check the staged files and write them into out; return the exit code."""
-    check_destination(out, within)
+    check_destination(out)
     files = staged(stage)
     split = split_of(out)
     if split:
@@ -221,6 +328,8 @@ def publish(stage, out, within):
     elif set(files) != set(check_backlog.FILES):
         odd = sorted(set(files) ^ set(check_backlog.FILES))
         stop("the staged files are not the six project files: " + ", ".join(odd))
+    check_text(files)
+    judge(files, split)
     refuse_unsafe(out, tuple(files))
     write_whole(out, files)
     print(f"import_spec_publish: ok ({len(files)} file(s)) written to {out}")
@@ -238,12 +347,11 @@ def main():
     write = commands.add_parser("publish", help="write the files staged in STAGE into OUT, all or none")
     write.add_argument("stage")
     write.add_argument("--out", required=True)
-    write.add_argument("--within", help="the specs repo: OUT must be inside it")
     args = parser.parse_args()
     if args.command == "source":
         print("\n".join(source_files(args.source, args.architecture)))
         return 0
-    return publish(args.stage, args.out, args.within)
+    return publish(args.stage, args.out)
 
 
 if __name__ == "__main__":
