@@ -452,8 +452,8 @@ GUARDED_SECTION = re.compile(
     r"^(?:core|remote|url|branch|include|includeif|credential|diff|merge|filter|gpg|sequence|difftool|mergetool|"
     r"sendemail|browser|pager|protocol|uploadpack|alias|push|extensions|interactive|gc|ssh|web|help|instaweb|guitool|"
     r"man|trailer|hook|lfs|init|safe)$", re.IGNORECASE)
-# Keys whose value is code git or git-lfs runs (a trailer or hook command, an lfs transfer agent, a template folder whose
-# hooks every new repo copies) or a folder git trusts (safe.directory). Section and key are case-insensitive, the
+# Keys whose value is code git or git-lfs runs (a trailer or hook command, an lfs transfer agent, a template folder
+# whose hooks every new repo copies) or a folder git trusts (safe.directory). Section and key are case-insensitive, the
 # subsection (which may hold dots) is not read as a name.
 CODE_KEY = re.compile(
     r"^(?:trailer\..+\.(?:command|cmd)|hook\..+\.(?:command|event)|lfs\.customtransfer\..+\.path|"
