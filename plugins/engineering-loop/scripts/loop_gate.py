@@ -216,10 +216,6 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
                       "cannot judge this one. Run it with the Bash tool.")
 
 
-# The person's step that records the protected git settings: the one command the read-back lets through, to its prompt.
-ACCEPT_CONFIG = re.compile(r"\s*(?:python[\d.]*\s+)?\S*loop_gate\.py\s+accept-config(?:\s+--repo\s+\S+)?\s*\Z")
-
-
 def hook():
     """Judge a pre-tool hook event read from stdin (hook_judged)."""
     return hook_judged()
@@ -264,10 +260,6 @@ def hook_event_judged():
             moved = gate_trust.moved_top(repo, known)
             if moved:
                 deny(moved)
-                return 0
-            changed = [] if ACCEPT_CONFIG.match(command or "") else gate_confread.findings(repo, known)
-            if changed:  # a protected git setting differs from what the gate first read (gate_confread)
-                deny("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed))
                 return 0
             guarded = watching(repo)
             if tool == "PowerShell":
@@ -462,7 +454,7 @@ def main(argv=None):
                      help="with commit: the message is not known yet (a pre-commit hook)")
     chk.add_argument("--git-hook", action="store_true",
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
-    acc = commands.add_parser("accept-config", help="a person's step: record the repo's protected git settings as they are")
+    acc = commands.add_parser("accept-config", help="a person's step: record the repo's protected git settings")
     acc.add_argument("--repo", default=".", help="the repository (default: current directory)")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
     hooks.add_argument("action", choices=("install", "status"))

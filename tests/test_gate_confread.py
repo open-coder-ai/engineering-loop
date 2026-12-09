@@ -129,30 +129,15 @@ class ChangedByAnAllowedCommand(ReadBack):
                     self.assertIn(self.repo, out)
 
 
-class OnTheHook(ReadBack):
-    """The hook reads the keys back too, so the change is caught at the next command."""
+class NotOnTheHook(ReadBack):
+    """The hook does not read the keys back: a person's own change between two commands must not stop every command."""
 
-    def test_the_next_command_is_refused_after_a_change(self):
-        """After a protected key differs, any command from the repo is refused naming it; before, the hook is silent."""
+    def test_a_person_changing_a_key_does_not_stop_the_hook(self):
+        """core.hooksPath changed in the person's terminal: the hook stays silent for an ordinary command."""
         self.start()
+        self.config("core.hooksPath", "/x")
         self.assertIsNone(self.hook("ls", self.repo))
-        self.config("core.hooksPath", "/x")
-        answer = self.hook("ls", self.repo) or ""
-        self.assertIn("refused", answer)
-        self.assertIn("core.hookspath", answer.lower())
-
-    def test_only_the_recording_step_gets_through_to_the_prompt(self):
-        """The person's step reaches its prompt; the same words with more after them do not skip the read-back."""
-        self.start()
-        self.config("core.hooksPath", "/x")
-        plugin = os.path.join(SCRIPTS, "loop_gate.py")
-        self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
-        self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; ls", self.repo) or "").lower())
-
-    def test_a_bare_repo_is_refused_on_the_hook(self):
-        """A known loop repo that reads bare is refused at the first command, never silence."""
-        self.config("core.bare", "true")
-        self.assertIn("core.bare", self.hook("ls", self.repo) or "")
+        self.assertEqual(self.stage_end()[0], 1)
 
 
 class Unchanged(ReadBack):
