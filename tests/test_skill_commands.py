@@ -1,5 +1,4 @@
 """Tests that what the skills and agent files tell the orchestrator agent to run or start exists and accepts it."""
-import difflib
 import functools
 import glob
 import json
@@ -129,8 +128,9 @@ def invocations():
 def driver_invocations_in_text(text):
     """Return (script, words) for a driver command written in running text, outside backticks, with its flags or placeholders.
 
-    A word that is no subcommand counts as a misspelt one only when a flag follows it or it is a near miss of a real
-    subcommand; "project_run.py handles [the] merge" is prose and is left alone. A fence of another language is skipped.
+    A word that is no subcommand counts as a misspelt one only when a flag follows it: "project_step.py starts [the
+    split]" is prose and is left alone (a plain-text name with no flag is not checked). A fence of another language is
+    skipped.
     """
     text = re.sub(r"```(?!(?:bash|sh|shell|console)?\n).*?```", " ", text, flags=re.DOTALL)
     found = []
@@ -139,7 +139,7 @@ def driver_invocations_in_text(text):
         if script not in DRIVER_SCRIPTS:
             continue
         subs = subcommands(script)
-        if subs and first not in subs and "--" not in rest and not difflib.get_close_matches(first, subs, cutoff=0.75):
+        if subs and first not in subs and "--" not in rest:
             continue
         found.append((script, tokens(first + " " + rest)))
     return found
@@ -230,7 +230,8 @@ class ScriptInvocations(unittest.TestCase):
     def test_prose_after_a_driver_script_name_is_not_taken_for_a_command(self):
         for sentence in ("The project_run.py handles [the] merge", "project_step.py owns [state]",
                          "project_run.py wrapper [deprecated]", "loop_features.py ship it later",
-                         "see project_step.py has [no] preflight"):
+                         "see project_step.py has [no] preflight", "project_step.py starts [the split] when",
+                         "loop_features.py ships [the feature] after", "project_step.py resumes [split] where"):
             found = driver_invocations_in_text(sentence)
             self.assertEqual([(w, driver_problems(s, w)) for s, w in found if driver_problems(s, w)], [], sentence)
 
