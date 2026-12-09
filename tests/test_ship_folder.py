@@ -463,8 +463,9 @@ class Round2(Ship):
         if "diff --git" not in text:  # only notes: there is no patch to apply
             done = subprocess.CompletedProcess([], 0, "", "")
         elif how == "git":
-            done = subprocess.run([shutil.which("git"), "apply", "--unsafe-paths", "--directory", baseline, path],
-                                  capture_output=True, text=True, check=False)
+            flags = ["--unidiff-zero"] if "# note: apply with git apply --unidiff-zero\n" in text else []
+            done = subprocess.run([shutil.which("git"), "apply", *flags, "--unsafe-paths", "--directory", baseline,
+                                   path], capture_output=True, text=True, check=False)
         else:
             with open(path, "rb") as source:
                 done = subprocess.run([shutil.which("patch") or "patch", "-p1", "-d", baseline], stdin=source,
@@ -500,6 +501,7 @@ class Round2(Ship):
         self.assertIn("replace old.txt with files/old.txt", out)
         with open(os.path.join(self.target, "files", "old.txt"), encoding="utf-8") as copy:
             self.assertEqual(copy.read(), "keep\ntail\n")
+        self.assertNotIn(self.FRAGMENT, "".join(data.decode() for data in self.tree(self.target).values()))
         for how in ("git", "patch"):
             self.whole(how)
         self.assertEqual(self.ship()[0], 0)  # a handoff that holds files/ is replaced like any other
@@ -517,12 +519,28 @@ class Round2(Ship):
         for how in ("git", "patch"):
             self.whole(how)
 
-    def test_an_append_directly_beside_an_old_secret_line_ships_with_the_file_copied_whole(self):
+    def test_an_append_directly_beside_an_old_secret_line_ships_with_zero_context_and_a_note(self):
         code, out, err = self.old_file(secret_at=4, change_at=3)  # the line right below the change
         self.assertEqual((code, err), (0, ""), out)
-        self.assertNotIn(self.FRAGMENT, self.outside_files() + out)
+        everything = self.outside_files() + "".join(data.decode() for data in self.tree(self.target).values())
+        self.assertNotIn(self.FRAGMENT, everything + out)
+        self.assertFalse(os.path.exists(os.path.join(self.target, "files")))
+        self.assertIn("# note: apply with git apply --unidiff-zero\n", self.outside_files())
+        self.assertIn("--unidiff-zero", out)
         for how in ("git", "patch"):
             self.whole(how)
+
+    def test_a_removed_old_secret_line_with_another_old_one_kept_is_refused_in_one_line(self):
+        put(os.path.join(self.folder, "old.txt"), self.SECRET + "mid\n" + self.SECRET.replace("aB3", "xY7") + "tail\n")
+        self.snapshot()
+        self.base = str(self.latest())
+        put(os.path.join(self.folder, "old.txt"), "mid\n" + self.SECRET.replace("aB3", "xY7") + "tail\n")
+        code, out, err = self.again()
+        self.assertEqual(code, 2, out)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("old.txt", err)
+        self.assertNotIn(self.FRAGMENT, err)
+        self.assertFalse(os.path.exists(self.target))
 
     def test_a_new_secret_in_a_file_that_is_copied_whole_is_still_refused(self):
         put(os.path.join(self.folder, "old.txt"), "keep\n" + self.SECRET + "tail\n")

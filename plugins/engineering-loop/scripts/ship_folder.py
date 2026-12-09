@@ -5,7 +5,7 @@ summary and the kept run log, and nothing else; it is written under the spec fol
 folder_backend.py is: the verify record is checked against the newest snapshot when ship runs, not at write time.
 A change the diff cannot carry (a symbolic link, a permission other than the executable bit) is listed as a note on
 the diff's first lines, which `git apply` and `patch` skip, and printed. A file whose old text holds a secret-shaped
-line the diff cannot leave out goes under files/ whole (or is named in a delete note) instead of into the diff.
+line is kept clear of it: less context, or none (a note names --unidiff-zero), or the new file whole under files/.
 """
 import difflib
 import glob
@@ -83,12 +83,12 @@ def secret_rows(rel, old):
 
 
 def context_for(old, new, secret):
-    """Return the widest context (3, 2 or 1 lines) under which the diff carries no secret-shaped line, or None when
-    no context does and the file must go whole.
+    """Return the widest context (3, 2, 1 or 0 lines) under which the diff carries no secret-shaped line, or None
+    when a flagged line is removed and so cannot be left out.
 
     A removed line is carried exactly, since `git apply` and `patch` match it, so it cannot be masked or left out; a
-    context line is matched too, but fewer lines of it can be asked for. Each context side must stay at least one
-    line wide, as `git apply` takes a hunk with none to sit at the start or end of its file.
+    context line is matched too, but fewer lines of it can be asked for. With none (0), `git apply` needs
+    --unidiff-zero, which the diff's first lines say.
     """
     matcher = difflib.SequenceMatcher(None, lines(old), lines(new))
     if any(tag in ("replace", "delete") and index in secret
@@ -98,7 +98,7 @@ def context_for(old, new, secret):
         if not any(tag == "equal" and index in secret for group in matcher.get_grouped_opcodes(width)
                    for tag, first, last, _, _ in group for index in range(first, last)):
             return width
-    return None
+    return 0
 
 
 def body(old, new, width=3):
@@ -176,13 +176,14 @@ def diff_of(folder, base, number):
     """Return (the diff text, [(path, old text, new text)], the notes, the baseline manifest, {path under the handoff
     folder: bytes} of the files copied whole) from the baseline to snapshot `number`.
 
-    A file whose old text holds a line the secret check flags, which the diff cannot leave out (a removed line, or one
-    beside a change), is not in the diff: its new text is copied under files/, or a note says to delete it.
+    A file whose old text holds a line the secret check flags is kept clear of it: context is narrowed, down to none
+    (a note then names --unidiff-zero); where the change removes the line the file is not in the diff, its new text
+    is copied under files/ or a note says to delete it (a refusal when the file keeps another such line).
 
     A file whose text cannot be carried (binary, large, unreadable) is a refusal: a diff that left it out would not
     give the shipped tree.
     """
-    out, pairs, lost, whole, gone = {}, [], [], {}, []
+    out, pairs, lost, whole, gone, zero = {}, [], [], {}, [], False
     before, after = loop_folder.sides(folder, base, str(number))[3]
     for rel, left, right in loop_folder.diff_pairs(folder, base, str(number)):
         if left is None:
@@ -192,12 +193,16 @@ def diff_of(folder, base, number):
         pairs.append((rel, old, new))
         secret = secret_rows(rel, old)
         width = context_for(old or "", new or "", secret) if secret else 3
-        if width is None:  # the diff cannot keep an old secret-shaped line out: the new file goes whole, or is deleted
+        if width is None:  # an old secret-shaped line is removed: the new file goes whole, or is deleted
+            if secret_rows(rel, new):
+                refuse(f"cannot hand over: {quoted(rel)} loses one secret-shaped line and keeps another, which the "
+                       "diff or a copy would carry; nothing was written")
             if new is None:
                 gone.append(rel)
             else:
                 whole[rel] = (new, before.get(rel), after.get(rel))
             continue
+        zero = zero or width == 0
         out[rel] = file_diff(rel, old, new, before.get(rel), after.get(rel), width)
     if lost:
         refuse("cannot hand over: a changed file's text cannot be carried in a diff (binary, large or unreadable): "
@@ -206,6 +211,7 @@ def diff_of(folder, base, number):
         if executable(before[rel]) != executable(after[rel]):
             out[rel] = file_diff(rel, "", "", before[rel], after[rel])
     notes = notes_of(folder, before, after)
+    notes += ["note: apply with git apply --unidiff-zero"] * zero
     notes += [f"note: delete {quoted(rel)}" for rel in sorted(gone)]
     notes += [f"note: replace {quoted(rel)} with {quoted('files/' + rel)}"
               + ("" if executable(was) == executable(now) or was is None else
