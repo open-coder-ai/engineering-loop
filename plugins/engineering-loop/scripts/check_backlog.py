@@ -1068,8 +1068,8 @@ def goals_of(brief):
 def coverage_findings(folder, approving=None):
     """Return a finding for each goal no feature of the split names: among all, and among those being approved.
 
-    `approving` is empty or None for the first set only; else the names of the features approved in this step, counted with
-    the ones already approved, so a goal covered only by a draft cannot be approved around.
+    `approving` is empty or None for the first set only; else the names of the features approved in this step,
+    counted with the ones already approved, so a goal covered only by a draft cannot be approved around.
     """
     goals = goals_of(read_text(os.path.join(folder, "brief.md")))
     features = {name: parse_feature(name, body)[2] for name, _, body in read_features(folder)}
