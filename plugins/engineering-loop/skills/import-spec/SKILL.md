@@ -78,7 +78,8 @@ Record an open question once only. Read the one section below for the tool.
 
 ### Spec Kit (`spec.md`, `plan.md`, `tasks.md`)
 
-- **Name:** the first `# ` heading without `Feature Specification:`, else the folder name. Source: `Spec Kit feature
+- **Name:** the text of the first `# ` heading with a leading `Feature Specification:` removed (the heading `# Feature
+  Specification: Shared list` gives `Shared list`); the folder name only when there is no `# ` heading. Source: `Spec Kit feature
   folder [folder name]`.
 - **Stories:** each `###` heading `User Story N - [title] (Priority: Pn)`. Story goal text: its first paragraph.
   `Must`: `Independent test: [text]` from its `**Independent Test**` line, then each numbered `Given ...` scenario,
@@ -108,7 +109,8 @@ Record an open question once only. Read the one section below for the tool.
 
 ### OpenSpec (`proposal.md`, `design.md`, `tasks.md`, `specs/`)
 
-- **Name:** the first `# ` heading without `Proposal:`, else the folder name. Source: `OpenSpec change folder [name]`.
+- **Name:** the text of the first `# ` heading with a leading `Proposal:` removed; the folder name only when there is no
+  `# ` heading. Source: `OpenSpec change folder [name]`.
 - **Goal:** the first paragraph of the `## Intent` or `## Why` section; none: ask `proposal.md has no Intent or Why
   paragraph: write the brief's Goal`.
 - **Not doing:** bullets after an `Out of scope` line in `## Scope` (until an `In scope` line), and the bullets of an
@@ -134,8 +136,8 @@ Record an open question once only. Read the one section below for the tool.
 
 ### BMAD (a PRD, and its architecture file)
 
-- **Name:** the PRD's first `# ` heading without a leading `PRD:` or `Product Requirements Document:` (also with `-` or
-  an en or em dash), else the file name without `.md`. Source: `BMAD PRD [file name]`, then ` and architecture file
+- **Name:** the text of the PRD's first `# ` heading with a leading `PRD:` or `Product Requirements Document:` removed (also
+  with `-` or an en or em dash after it); the file name without `.md` only when there is no `# ` heading. Source: `BMAD PRD [file name]`, then ` and architecture file
   [name]` when there is one.
 - **Goal:** the first paragraph of the first `##` section titled Problem, Goals and Background, Background, Summary or
   Overview; none: ask `prd: no problem statement was found; write the brief's Goal`.
@@ -145,11 +147,15 @@ Record an open question once only. Read the one section below for the tool.
   `FR-n` (or `E1-FR-n`) line, as `[id]: [text]`.
 - **Not doing:** the bullets of `## Scope` that follow a line saying non-goals, out of scope or not doing.
 - **Rules:** each `INV-n` named in the `## Invariants` section, as `INV-n: [text after it]`.
-- **Questions:** each line holding `[ASSUMPTION...]` (`prd: assumption to confirm: [line without the marker]`) or
-  `OQ-n` (`prd: open question: [line]`); each bullet of `## Deferred` (`prd: deferred: [text]`).
+- **Questions**, in this order: for each line of the PRD in file order, one holding `[ASSUMPTION...]` gives `prd: assumption
+  to confirm: [line]` and one holding `OQ-n` gives `prd: open question: [line]`, where `[line]` has the whole
+  `[ASSUMPTION...]` bracket removed (its text too), leading `-`, `*`, `#` and spaces and trailing spaces removed (one line
+  can give both); then each bullet of `## Deferred` gives `prd: deferred: [text]`, even when the same text was asked
+  already as an open question.
 - **Items:** each epic of `## Epic map` or `## Epic list` (table row, bullet or heading starting `E1` or `Epic 1`):
-  title the epic's name, goal `[title]: [first sentence of its description]`, that sentence as the one `Must` line,
-  size 1, proving each `OKR-n` it names. None: ask `prd: no epic map was found; write the backlog items`; otherwise
+  title the epic's name; goal `[title]: [sentence]` and the `Must` line `[sentence]`, where `[sentence]` is the description
+  as written up to its first full stop followed by a space (at most 240 characters), nothing added (no full stop) and
+  nothing removed (keep `(OKR-1)`); size 1, proving each `OKR-n` it names. None: ask `prd: no epic map was found; write the backlog items`; otherwise
   ask `backlog.md: each item's size is its number of Must lines, not an estimate; set it`.
 - **Architecture file:** each `###` heading naming `AD-n` is a decision (the heading's text after the id; why the
   first sentence of its first paragraph, else `to fill in`); an `AD-n` named elsewhere only, a decision with why `to
@@ -165,7 +171,7 @@ traced to no item in the source; it is on the last item only so the check passes
 
 ## 4. Closing questions
 
-Always add, after the draft's own: with rules, `rules.md: each imported rule names no enforcement yet; give each one
+Always add, in this order and after the draft's own (and in layout 2 the feature-names question of step 5 last of all): with rules, `rules.md: each imported rule names no enforcement yet; give each one
 (test, guardrail, sensitive path, check pack or gate)`, without them `rules.md: no standing rule was imported; add the
 rules every item must honour, or leave it empty`; `preflight.md, human-checks.md and the paths in rules.md hold only
 [to fill in] markers; fill them in`; and, when there are reference lines, `brief.md: the requirements under 'Imported
@@ -196,7 +202,8 @@ and skip this step. For a split:
 ## 6. Fill the templates
 
 The templates are `${CLAUDE_SKILL_DIR}/../../scripts/import_spec_templates/*.md`: `brief`, `rules`, `decisions`,
-`backlog` (layout 1 only), `preflight`, `human-checks`, `item` (one per item), `reference`. Read each, and replace
+`backlog` (layout 1 only), `preflight`, `human-checks`, `item` (one per item), `reference`. Layout 1 writes exactly
+`brief.md`, `rules.md`, `decisions.md`, `backlog.md`, `preflight.md` and `human-checks.md`. Read each, and replace
 every `__TOKEN__` by its value. A token left in a file is a fault. Values:
 
 - `NAME` and `MILESTONE` the draft name; `SOURCE` the source; `DATE` today as `YYYY-MM-DD`; `BRANCH` step 5's.
@@ -230,8 +237,8 @@ other; any other exit wrote nothing: show the person its message and stop. Then 
 ## 8. Report
 
 Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [out]`. It refuses an unfilled draft; the only
-findings expected are the `[to fill in]` ones (preflight budget and time limit, each rule's enforcement, and no test
-command). Any other finding is a fault in your draft: fix it before the report. Then tell the person: the tool, the
+findings expected are the `[to fill in]` ones (preflight budget and time limit, each rule's enforcement) and the
+`no working test command ... skeleton` one. Any other finding is a fault in your draft: fix it before the report. Then tell the person: the tool, the
 folder, the number of items, goals and open questions, `Nothing is approved: read the folder, answer the open
 questions at the end of brief.md, fill in preflight.md, then run check_backlog.py check and approve it yourself`, and
 where the source did not fit a mapping. The person approves, not you.
