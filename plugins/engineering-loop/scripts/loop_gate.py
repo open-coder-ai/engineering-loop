@@ -92,6 +92,8 @@ ENV_SET = "<git-env>"
 COMMAND_ENV = "<command-env>"  # a variable that names a command git or a program runs (gate_commands)
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
+STDIN_CONFIG = "<stdin-config>"
+STDIN_GIT = "<stdin-git>"
 POSITIONAL = "<positional>"
 CARRIED = "<carried>"  # a program xargs or parallel runs on words from its input
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
@@ -200,6 +202,40 @@ OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at t
 EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
+BARE_KEY = re.compile(r"core\.bare\Z", re.IGNORECASE)
+BARE_REFUSAL = ("setting core.bare makes git judge a loop repo's folder as a bare repo, which the gate then treats as "
+                "no repo of the loop: only a person sets it.")
+INCLUDE_REFUSAL = ("git -c include.path (or includeIf) reads settings from a file the gate does not read, which can "
+                   "set core.bare: in a loop repo only a person includes a file.")
+CONFIG_UNREAD_REFUSAL = ("git config: the word {word} of its options or key is built at run time (a variable, a "
+                         "substitution, a glob or a brace), so the gate cannot tell which setting it writes, core.bare "
+                         "among them. Write the option and the key out; a variable in the value is fine.")
+CONFIG_ENV_REFUSAL = ("git config {scope} core.bare with {name} set in the same command writes a file the gate does "
+                      "not read, and may set core.bare in a loop repo: only a person sets it.")
+CONFIG_SCOPE_ENV = {"global": "GIT_CONFIG_GLOBAL", "system": "GIT_CONFIG_SYSTEM"}
+UNREAD_WORD = re.compile(r"[$`{*?\[\\]")  # a run-time part or a glob in an option or a key
+CONFIG_IFS_REFUSAL = ("git config could not be read: the command line changes IFS and expands a word without quotes, "
+                      "so bash may split that word anywhere (core.bare among the keys it can name). Quote the "
+                      "expansion or leave IFS alone; a plain read is not refused.")
+SUBCOMMAND_REFUSAL = ("git {word} could not be read: its subcommand is built at run time and IFS is changed, or its "
+                      "words name core.bare, so it may be a config write the gate guards. Write the subcommand out.")
+IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
+PROTECTED_TEXT = re.compile(
+    r"core\.(?:bare|worktree|hookspath|sshcommand|fsmonitor)|include(?:if\.[^\s]*)?\.path|extensions\.refstorage|"
+    r"remote\.[^\s.]*\.(?:push)?url|url\.[^\s]*\.insteadof", re.IGNORECASE)  # keys the gate guards
+KEY_UNRESOLVED_REFUSAL = ("git config {word}: the key of this write is built from a variable the line assigns, and it "
+                          "cannot be settled to something other than core.bare (or it settles to core.bare). Write the "
+                          "key out.")
+BACKSTOP_REFUSAL = ("the line names a git setting the gate guards ({key}) and runs git with a subcommand that is not "
+                    "written out ({word}): the gate cannot tell whether it is config. Write the subcommand out.")
+EVAL_WORD = re.compile(r"(?<![A-Za-z0-9_])eval(?![A-Za-z0-9_])")
+STDIN_GIT_REFUSAL = ("git run by xargs with its subcommand taken from stdin or from a -I placeholder, or with none "
+                     "written out, could be git config, which the gate cannot read: write the subcommand out.")
+NOT_RESOLVED_REFUSAL = ("git {word} could not be read: its subcommand is built from a variable this command line "
+                        "assigns (an operator, an array, $@ or a glob the gate does not resolve), so it may be config. "
+                        "Write the subcommand out.")
+STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
+                        "read them (core.bare is one a loop repo's agent does not set): write the command out.")
 OUTPUT_WORDS = ("diff", "log", "show")
 NETWORK_WORDS = ("fetch", "pull", "push", "ls-remote")
 PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exec runs the program it names."
@@ -1351,7 +1387,8 @@ def expand(word, variables, home=False):
 def assigned(tokens):
     """Return {name: value} when the words only set variables (after an optional export), else None."""
     found = {}
-    for token in tokens[1:] if tokens[:1] == ["export"] else tokens:
+    declared = tokens[:1] and tokens[0] in DECLARING  # all set a variable
+    for token in [word for word in tokens[1:] if not word.startswith("-")] if declared else tokens:
         match = ASSIGN.match(token)
         if not match:
             return None
@@ -1712,6 +1749,10 @@ def programs(command, cwd, variables=None, moves=None):
                     found.append(([CARRIED, *run], folder, text))
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
                     found.append(([STDIN_PUSH], folder, text))
+                if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_config(run):
+                    found.append(([STDIN_CONFIG], folder, text))
+                if run and program_name(tokens[0]) == "xargs" and xargs_git_unreadable(tokens[1:], run):
+                    found.append(([STDIN_GIT], folder, text))
                 if run and program_name(tokens[0]) == "xargs" and gate_unread.runs_shell(run, program_name):
                     found.append(([XARGS_SHELL], folder, text))
                 if run:
@@ -1719,6 +1760,7 @@ def programs(command, cwd, variables=None, moves=None):
         else:
             found.append((tokens, folder, text))
 
+    held_text = run_time_bindings(command)  # the here-string of a read is cut from a simple command's text
     states, seen = {cwd: None}, [cwd]  # folder -> the folder before it (OLDPWD) or None; every folder visited
     cdpath = cd_search_path(command, variables)
 
@@ -1746,6 +1788,8 @@ def programs(command, cwd, variables=None, moves=None):
         except ValueError:
             raw = text.split()
             found.append(([UNPARSED, text], cwd, text))
+        if raw[:1] and raw[0] in DECLARING and any(GIT_CONFIG_VARIABLE.match(word) for word in raw[1:]):
+            found.append(([ENV_SET], cwd, text))  # GIT_CONFIG_* set by export, declare, typeset, readonly or local
         setting = assigned(raw)
         if setting:
             found.extend([([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
@@ -1753,6 +1797,8 @@ def programs(command, cwd, variables=None, moves=None):
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             gate_step_env.noted(variables, setting)
             return [(cwd, old)]
+        if program_name(raw[0] if raw else "") in ("read", "printf"):  # printf -v NAME 'lit', read NAME <<< lit
+            variables.update({name: value for name, value in held_text.items() if re.search(rf"\b{name}\b", text)})
         env = {}
         tokens = settled(raw, variables, env)
         if tokens[:1] == ["unset"]:
@@ -2192,6 +2238,483 @@ def sets_hooks_path(args):
 def writes_config(args):
     """Say whether a git config command writes: a key and a value, or an unset, add, replace, edit or section change."""
     return gate_config.writes(gate_config.parse(args))
+
+
+# The principle of every rule below that reads a git config command: any expansion the reader cannot resolve with
+# certainty is treated as a run-time part, which can be anything, core.bare included. A value known from an assignment
+# in the same line is resolved (and split as bash splits it) only while IFS is untouched; an unknown one, a quoted one
+# in the key place, or any one with IFS changed, is a wildcard (a key) or a refusal (an option or a subcommand).
+RUNTIME_PART = re.compile(r"\\.*|\$\{[^}]*\}?|\$\([^)]*\)?|\$\w+|\$[@*#?!$-]|`[^`]*`?|\[[^\]]*\]?|\{[^}]*\}?|[*?$`{\[]")
+EXPANDED = re.compile(r"\$\{?(\w+)")
+SUBSTITUTED = re.compile(r"\$(?!\w|\{)|`")  # what is left of a $(...) or a backtick once the gate has read the line
+
+
+def unquoted_expansions(text):
+    """Return the names of the variables a command's text expands outside quotes, and "(" for an unquoted $(...) or
+    backtick: the words bash splits at blanks. A $'...' word is quoted (its escapes are not expansions)."""
+    found, at, quote, ansi = set(), 0, "", False
+    while at < len(text):
+        char = text[at]
+        if quote == "'":
+            at += 1 if char == "\\" and ansi else 0
+            quote = "" if char == "'" and not (at and text[at - 1] == "\\" and ansi) else quote
+        elif char == "\\":
+            at += 1
+        elif quote == '"':
+            quote = "" if char == '"' else quote
+        elif char in "'\"":
+            quote, ansi = char, False
+        elif char == "$" and text[at + 1:at + 2] == "'":
+            quote, ansi, at = "'", True, at + 1
+        elif char == "`":
+            found.add("(")
+        elif char == "$":
+            named = re.match(r"\$\{?(\w+)", text[at:])
+            found.add(named.group(1) if named else "(")
+        at += 1
+    return found
+
+
+def resplit(args, text):
+    """Return a git config command's words as bash splits them. A word of the options, an option's value or the key that
+    holds blanks and is not written out in quotes in the text came from an unquoted expansion: it is several words.
+    The values after the key stay as they are."""
+    if not unquoted_expansions(text):
+        return args
+    for _ in range(3):
+        values = list(gate_config.parse(args).names[1:])
+        words, changed = [], False
+        for token in args:
+            if token in values:
+                values.remove(token)
+                words.append(token)
+            elif re.search(r"\s", token) and not re.search(rf"(?<![=\w])([\"']){re.escape(token)}\1", text):
+                words += token.split()
+                changed = True
+            else:
+                words.append(token)
+        args = words
+        if not changed:
+            break
+    return args
+
+
+def could_name(word, whole, expanded=frozenset()):
+    """Say whether a config key or section word names `whole` (core.bare or core), case folded as git does. A word with
+    run-time parts (a variable, a substitution, a glob, a brace, an escape of $'...') is a pattern, each part any text,
+    and an escape ends it (a NUL does): `core.$X`, `$K` and `c${O}re.bare` can name core.bare; `user.${K}` and
+    `submodule.$name.url` cannot. With an unquoted expansion in it (`expanded`: the names unquoted_expansions found)
+    bash may split it, so only the text before its first run-time part must begin `whole`."""
+    word = word.strip()
+    if not UNREAD_WORD.search(word):
+        return re.fullmatch(re.escape(whole), word, re.IGNORECASE) is not None
+    if any(name in expanded for name in EXPANDED.findall(word)) or "(" in expanded and SUBSTITUTED.search(word):
+        first = UNREAD_WORD.search(word)
+        return whole.startswith(word[:first.start()].lower())
+    pattern = ".*".join(re.escape(part) for part in RUNTIME_PART.split(word))
+    return re.fullmatch(pattern, whole, re.IGNORECASE) is not None
+
+
+def standalone(token, text):
+    """Say whether a word is written in a command's text as a word of its own (not in an assignment or in quotes)."""
+    return re.search(rf"(?:^|(?<=[\s;|&(])){re.escape(token)}(?=$|[\s;|&)])", text) is not None
+
+
+def resolved_word(token, text, strict=False):
+    """Say whether a word is in no way written in a command's text (not as a word, not in quotes, no $ left in it): it
+    is what an assignment or an eval's text resolved it to."""
+    if "$" in token or standalone(token, text):
+        return False
+    return strict or not re.search(rf"([\"']){re.escape(token)}\1", text)  # under an eval a quoted value splits too
+
+
+def plain_config_read(args, text=None):
+    """Say whether a git config command only reads: --get*, --list, or one literal key with no value. With the text,
+    every word must be written out in it (a word that came out of an expansion may be several)."""
+    parsed = gate_config.parse(args)
+    return parsed.action in ("get", "list") or (
+        parsed.action is None and len(parsed.names) == 1 and not UNREAD_WORD.search(parsed.names[0])
+        and (text is None or all(standalone(token, text) for token in args)))
+
+
+def config_unread_word(args, expanded=frozenset(), hypothetical=False):
+    """Return the first word of a git config command that is built at run time and can mean what the gate guards, else
+    ''. An option word (--fil$(echo e), $A) is one whatever it holds, and so is the value of an option when it holds an
+    unquoted expansion (bash splits it). A key or a section word is one when, as a pattern, it can name core.bare (or
+    core); a plain read (--get*, --list) is none.
+
+    The value of the key is free: `git config user.name "$NAME"` passes. A quoted option value is free (--file "$F").
+    """
+    parsed = gate_config.parse(args)
+    if parsed.action in ("get", "list"):
+        return ""
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("-") and UNREAD_WORD.search(token.partition("=")[0]):
+            return token
+    odd = "" if hypothetical else next(iter(parsed.unreadable), "")  # judged as config's words, not as config's
+    if parsed.action in ("rename-section", "remove-section"):
+        keys, whole = (parsed.names[:2] if parsed.action == "rename-section" else parsed.names[:1]), "core"
+    else:
+        keys, whole = parsed.names[:1], "core.bare"
+    word = next((name for name in keys if UNREAD_WORD.search(name) and could_name(name, whole, expanded)), "")
+    spare = list(parsed.names)
+    for token in args:  # an option's value (--file F, --type T, --file=F) is split by bash when it is unquoted
+        value = token.partition("=")[2] if token.startswith("--") else token
+        if token in spare:
+            spare.remove(token)
+        elif UNREAD_WORD.search(value) and not word and not odd and (
+                any(name in expanded for name in EXPANDED.findall(value))
+                or "(" in expanded and SUBSTITUTED.search(value)):
+            word = token
+    return odd or word
+
+
+def bare_write(args, expanded=frozenset()):
+    """Return (named, filed) for a git config command that writes what can be core.bare: the key, or a section renamed
+    into or out of core (or removed, with --file), each read as could_name reads it, run-time parts included.
+    filed: --file, -f or --file= is given, so the write may land in any repo's config (a link made by the same command,
+    a glob, a variable, stdin): named and filed together refuse it in any folder."""
+    parsed = gate_config.parse(args)
+    filed = bool(parsed.files)
+    if not gate_config.writes(parsed):
+        return False, filed
+    names = [name.strip() for name in parsed.names]
+    if filed and (parsed.action == "edit" or names and INCLUDE_KEY.match(names[0])):
+        return True, filed  # --edit with a file opens an editor of the agent's choosing; an include may name core.bare
+    if parsed.action == "rename-section":
+        keys, whole = names[:2], "core"
+    elif parsed.action == "remove-section" and filed:
+        keys, whole = names[:1], "core"
+    else:
+        keys, whole = names[:1], "core.bare"
+    return any(could_name(name, whole, expanded) for name in keys), filed
+
+
+def plain_text(source):
+    """Return a command text as bash reads its words: quotes, backslashes and the $ of $'...' dropped, so that a
+    backslash-split, quote-split or ANSI-C-split spelling of IFS all read IFS."""
+    return re.sub(r"\$(?=['\"])|[\\'\"]", "", source)
+
+
+def ifs_touched(source):
+    """Say whether a command line may change IFS, in any spelling, or runs an eval beside a git config (whose
+    expansions are then read at run time): every unquoted expansion in it is a run-time part."""
+    text = plain_text(source)
+    return bool(IFS_WORD.search(text)) or bool(EVAL_WORD.search(text) and re.search(r"config", text))
+
+
+def assigned_names(source):
+    """Return the variable names a command line assigns (NAME=, NAME+=, an array, a declaration, a for or read), and
+    the marks @ and * when it sets the positional words (set -- ...)."""
+    text = plain_text(source)
+    names = set(re.findall(r"(?<![\w$])([A-Za-z_]\w*)\+?=", text))
+    names |= set(re.findall(r"\b(?:declare|local|export|readonly|typeset|for|read)\s+(?:-\w+\s+)*([A-Za-z_]\w*)", text))
+    names |= set(re.findall(r"printf\s+-v\s+([A-Za-z_]\w*)", text))
+    for chunk in re.findall(r"\b(?:read|mapfile|readarray)\b([^;|&\n]*)", text):
+        names |= {word for word in re.findall(r"[A-Za-z_]\w*", chunk) if len(word) > 1 or word.isupper()}
+    return names | ({"@", "*"} if re.search(r"(?<![\w-])set\s+(?:--|[^;|&\n]+)|(?<![\w-])shift\b", text) else set())
+
+
+def placeholders(options):
+    """Return what xargs replaces in its command: -I X, -IX, -i (the {} default), -iX, --replace[=X]."""
+    found, at = set(), 0
+    while at < len(options):
+        token = options[at]
+        if token == "-I" and at + 1 < len(options):
+            found.add(options[at + 1])
+            at += 1
+        elif token.startswith("-I") and len(token) > 2:
+            found.add(token[2:])
+        elif token == "-i" or token == "--replace":
+            found.add("{}")
+        elif token.startswith(("-i", "--replace=")) and len(token) > 2:
+            found.add(token.partition("=")[2] if token.startswith("--") else token[2:])
+        at += 1
+    return found
+
+
+def xargs_git_unreadable(options, run):
+    """Say whether a git that xargs runs has no subcommand written out, or a -I placeholder in (or as) its subcommand
+    word, or sits in a shell -c string whose git subcommand holds the placeholder."""
+    marks = placeholders(options)
+    if program_name(run[0]) in ("sh", "bash", "dash", "zsh", "ksh") and "-c" in run:
+        text = " ".join(run[run.index("-c") + 1:])
+        return any(re.search(rf"\bgit\s+(?:-\S+\s+)*\S*{re.escape(mark)}", text) for mark in marks) or bool(
+            re.search(r"\bgit\s*(?:$|[;|&])", text))
+    if program_name(run[0]) != "git":
+        return False
+    word = subcommand(run[1:], GIT_VALUE_FLAGS)[1]
+    return word is None or any(mark in word for mark in marks)
+
+
+LITERAL_WORD = re.compile(r"[^\s$`*?\[\]{}()<>|&;\\]*\Z")
+
+
+def literal(word):
+    """Say whether a word holds no expansion, glob or brace: it is what it says."""
+    return LITERAL_WORD.match(word) is not None
+
+
+def known_values(name, source):
+    """Return the literal values a variable can have in a command line (a scalar, an array, a for list, `set --`), as
+    a list of its words, or None when any binding of it is not literal (read, printf -v, mapfile, a substitution)."""
+    positional = name in ("@", "*") or name.isdigit()
+    if positional:
+        found = re.findall(r"(?<![\w-])set\s+--\s*([^;|&\n]*)", source)
+        if not found or any(not literal("".join(re.findall(r"[^\s'\"]+", chunk))) for chunk in found):
+            return None
+        return [part for chunk in found for part in shell_words("x " + chunk, 1)] or None
+    if re.search(rf"(?:read|printf\s+-v|mapfile|readarray)\b[^;|&\n]*(?<![\w$]){re.escape(name)}\b", source):
+        return None
+    values = None
+    for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(\+?)=(\([^)]*\)|(?:\"[^\"]*\"|'[^']*'|[^\s;|&\"'])*)|"
+                             rf"\bfor\s+{re.escape(name)}\s+in\s+([^;\n]*)", source):
+        plus, value, loop = match.group(1), match.group(2), match.group(3)
+        if loop is not None:
+            words_ = shell_words("x " + loop, 1)
+            values = words_
+        elif value.startswith("("):
+            words_ = shell_words("x " + value[1:-1], 1)
+            values = [*(values or []), *words_] if plus else words_
+        else:
+            text_ = re.sub(rf"\$\{{{re.escape(name)}\}}|\${re.escape(name)}\b", "\x00", re.sub(r"[\"']", "", value))
+            if "\x00" in text_:  # the variable's own earlier value inside its new one: k="${k}re"
+                words_ = [text_.replace("\x00", old) for old in (values or [""])]
+                values = words_
+            else:
+                words_ = [text_]
+                values = [(old + words_[0]) for old in (values or [""])] if plus else words_
+        if any(not literal(word) for word in words_):
+            return None
+    return values
+
+
+def not_resolved(word, source):
+    """Say whether a subcommand word cannot be settled: it names a variable the line assigns and its literal values
+    are unknown, an operator other than the default (${X:-}, ${X-}) or the element forms is applied, or one of the
+    literal values is or begins with config; or it is a glob that can match config. Plain literal values (a for list,
+    a literal array, X=status, X+=, set -- words) are resolved, and refused only if one of them is config."""
+    if re.search(r"[?*\[]", word) and not re.search(r"\$", word):
+        return fnmatch.fnmatchcase("config", word)
+    referenced = re.findall(r"\$\{?!?([A-Za-z_]\w*|[@*]|\d)", word)
+    if not referenced:
+        return False
+    assigned = assigned_names(source)
+    if re.search(r"\$\{!", word):
+        return bool(assigned)
+    for name in referenced:
+        if name not in assigned and not (name.isdigit() or name in ("@", "*")):
+            continue
+        values = known_values(name, source)
+        plain = re.fullmatch(rf"\$\{{?{re.escape(name)}(?:\[[@*0]\])?(?::?-[^}}]*)?\}}?", word.strip("\"'"))
+        if values is None or not plain:
+            return name in assigned or (name in ("@", "*") and "set" in source)
+        if any((value.split() or [""])[0] == "config" for value in values[:1] if True) or any(
+                (value.split() or [""])[0] == "config" for value in values):
+            return True
+    return False
+
+
+def config_key_problem(source, judged):
+    """Return a refusal text for a `git config` write in a command line whose key word is built from a variable the
+    line assigns and cannot be settled, or settles to core.bare; '' when every such key is plain or resolves to
+    something else. A read (no value, --get*, --list) is never refused here."""
+    assigned = assigned_names(source)
+    for match in re.finditer(r"(?<![\w./$-])git(?=\s)", source):
+        rest = shell_words(source, match.end())
+        at = 0
+        while at < len(rest) and rest[at].startswith("-"):
+            at += 2 if rest[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
+        if rest[at:at + 1] != ["config"]:
+            continue
+        parsed = gate_config.parse(rest[at + 1:])
+        if not gate_config.writes(parsed) or not parsed.names or "$" not in parsed.names[0]:
+            continue
+        key = parsed.names[0]
+        named = [name for name in EXPANDED.findall(key) if name in assigned]
+        if not named:
+            continue  # an unassigned name: the pattern test of could_name judges it
+        candidates = [key]
+        for name in named:
+            values = known_values(name, source)
+            if values is None:
+                return KEY_UNRESOLVED_REFUSAL.format(word=key)
+            candidates = [re.sub(rf"\$\{{{re.escape(name)}\}}|\${re.escape(name)}\b", value, word)
+                          for word in candidates for value in values]
+        if any("$" in word for word in candidates):
+            return KEY_UNRESOLVED_REFUSAL.format(word=key)
+        if any(could_name(word, "core.bare") for word in candidates) and (bool(parsed.files) or judged):
+            return KEY_UNRESOLVED_REFUSAL.format(word=key)
+    return ""
+
+
+SHELL_NAME = r"(?:ba|da|z|k|fi|a|tc|c)?sh"
+DYNAMIC = (
+    EVAL_WORD,
+    re.compile(rf"(?<![\w.-]){SHELL_NAME}(?![\w-])\s+(?:[^;|&\n]*?\s)?-[a-zA-Z]*c(?![\w-])"),  # a shell -c
+    re.compile(rf"\|&?\s*(?:(?:sudo|env|exec|command|nohup)\s+(?:-\S+\s+)*)*(?:\S*/)?{SHELL_NAME}(?![\w.-])"),  # | sh
+    re.compile(rf"(?<![\w.-]){SHELL_NAME}(?![\w-])[^;|&\n]*<<"),  # a here-string or heredoc into a shell
+    re.compile(r"(?<![\w./-])(?:source|\.)\s+(?:<\(|\$\(|`)"),  # source of a substitution or a process substitution
+    re.compile(r"(?<![\w-])set\s+--(?:\s[^;|&\n]*)?\$"),  # set -- followed by an expansion
+    re.compile(r"\$\{![A-Za-z_]"),  # an indirect expansion
+)
+DYNAMIC_REFUSAL = ("the line runs code built at run time ({how}) and names a protected git setting or a git config "
+                   "write anywhere in it ({what}), so the gate cannot tell what it runs. Write the command out, and "
+                   "split a read of the setting into its own command.")
+GIT_CONFIG_VARIABLE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_|VALUE_)")
+DECLARING = ("export", "declare", "typeset", "readonly", "local")
+
+
+def dynamic_execution(text):
+    """Return the first way a command text runs code built at run time: an eval or a shell -c whose text holds an
+    expansion (a literal text is read as it is written), a pipe or a here-string into a shell, a source of a
+    substitution, `set --` followed by an expansion, an indirect expansion; '' if none."""
+    for index, pattern in enumerate(DYNAMIC):
+        for found in pattern.finditer(text):
+            if index > 1 or re.search(r"[$`]|<\(", text[found.end():]):
+                return found.group(0).strip()[:40]
+    return ""
+
+
+def config_write_in(text):
+    """Say whether a text spells a `git ... config` that writes a key that is not a plain literal word: the key built
+    (core.%s, $k) or several words, or a write action. A key that is one literal word that no protected key matches
+    (user.name) cannot set a protected one."""
+    for match in re.finditer(r"\bgit\b[^;|&\n]*?\bconfig\b([^;|&\n)`]*)", text):
+        parsed = gate_config.parse(shell_words("x " + match.group(1), 1))
+        if parsed.action in ("get", "list") or not (gate_config.writes(parsed) or len(parsed.names) > 1):
+            continue
+        key = parsed.names[0] if parsed.names else ""
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", key) or PROTECTED_TEXT.search(key):
+            return True
+    return False
+
+
+def run_time_bindings(source):
+    """Return {name: text} for the variables a command line sets to a literal text with `printf -v NAME 'text'` (a
+    format with no % or backslash) or `read [-r] NAME <<< text`; other forms (stdin, a substitution) are not here."""
+    found = {}
+    word = r"((?:\"[^\"]*\"|'[^']*'|[^\s;|&\"'])+)"
+    for match in re.finditer(rf"(?<![\w./$-])printf\s+-v\s+([A-Za-z_]\w*)\s+{word}\s*(?=[;|&\n]|$)", source):
+        if not re.search(r"[%\\$`]", match.group(2)):
+            found[match.group(1)] = re.sub(r"[\"']", "", match.group(2))
+    for match in re.finditer(rf"(?<![\w./$-])read\s+(?:-[a-zA-Z]+\s+)*([A-Za-z_]\w*)\s*<<<\s*{word}", source):
+        if not re.search(r"[$`\\]", match.group(2)):
+            found[match.group(1)] = re.sub(r"[\"']", "", match.group(2))
+    return found
+
+
+def only_held_literals(line):
+    """Say whether every eval of a line runs one quoted variable that the line sets to a literal text (printf -v, read
+    <<<, NAME=), and the line never names IFS: the text is parsed as a command line, which splitting does not change."""
+    text = plain_text(line)
+    if IFS_WORD.search(text):
+        return False
+    evals = list(re.finditer(r"(?<![\w./$-])eval(?![\w])", line))
+    if not evals or len(evals) != len(EVAL_WORD.findall(text)):
+        return False
+    bound = run_time_bindings(line)
+    for found in evals:
+        held = re.match(r"\s+\"\$\{?([A-Za-z_]\w*)\}?\"\s*(?:[;&|\n]|$)", line[found.end():])
+        if not held or held.group(1) not in bound and known_values(held.group(1), line) is None:
+            return False
+    return True
+
+
+def backstop(source):
+    """Say whether a line names a protected git setting (core.bare, include.path, ...) and runs git with a subcommand
+    that is not a plain literal word (a variable, a substitution, a glob, an xargs placeholder, a function argument):
+    the gate cannot tell whether that is config. Ordinary lines never name these keys. An eval or a shell -c whose
+    text names a key inside a substitution, or whose text is a variable the line cannot settle, is refused too."""
+    text = plain_text(source)
+    key = PROTECTED_TEXT.search(text)
+    how = dynamic_execution(text)
+    if how:  # code built at run time, and a protected key or a config write anywhere in the line: refuse the line
+        what = key.group(0) if key else ("git config" if config_write_in(text) else "")
+        if what:
+            return DYNAMIC_REFUSAL.format(how=how, what=what)
+    if not key:
+        return ""
+    for match in re.finditer(r"(?<![\w./$-])git(?=\s|$)", source):
+        words = shell_words(source, match.end())
+        if {"--get", "--get-all", "--get-regexp", "--list", "-l", "get"} & set(words):
+            continue  # a read is never refused here
+        at = 0
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
+        subcommand_word = words[at] if at < len(words) else None
+        if subcommand_word is None or not re.fullmatch(r"[a-z][a-z0-9-]*", subcommand_word):
+            return BACKSTOP_REFUSAL.format(key=key.group(0), word=subcommand_word or "none")
+    return ""
+
+
+def shell_words(source, at):
+    """Return the words of the simple command that starts at `at` in a command text, up to its ; | & or newline: a
+    $(...) or a backtick span is one `$`, quotes are dropped, a ${...} stays. The words the gate's own reading drops
+    after a substitution are all here."""
+    words, word, started, quote = [], [], False, ""
+    while at < len(source):
+        char = source[at]
+        if quote == "'":
+            quote, word = ("", word) if char == "'" else (quote, [*word, char])
+        elif char == "\\" and at + 1 < len(source):
+            word, started, at = [*word, source[at + 1]], True, at + 1
+        elif char == "$" and source[at + 1:at + 2] == "(" or char == "`":
+            depth, close, end = 0, ")" if char == "$" else "`", len(source) - 1
+            for end in range(at + (2 if char == "$" else 1), len(source)):
+                depth += (source[end] == "(") - (source[end] == ")" and depth > 0)
+                if source[end] == close and (close == "`" or depth == 0 and source[end] == ")"):
+                    break
+            word, started, at = [*word, "$"], True, end
+        elif char == '"':
+            quote, started = ("" if quote == '"' else '"'), True
+        elif char == "'" and quote != '"':
+            quote, started = "'", True
+        elif quote != '"' and char in ";|&\n)":
+            break
+        elif quote != '"' and char.isspace():
+            if started:
+                words.append("".join(word))
+            word, started = [], False
+        else:
+            word, started = [*word, char], True
+        at += 1
+    return [*words, "".join(word)] if started else words
+
+
+def words_after_a_built_subcommand(source):
+    """Return, for each `git` of a command text whose subcommand word is built at run time (a substitution, a variable,
+    a brace), the words that follow that word: the gate reads them as if the subcommand were config."""
+    found = []
+    for match in re.finditer(r"(?<![\w./$-])git(?=\s)", source):
+        words, at = shell_words(source, match.end()), 0
+        while at < len(words) and words[at].startswith("-"):
+            at += 2 if words[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
+        if at < len(words) and UNREAD_WORD.search(words[at]):
+            found.append(words[at + 1:])
+    return found
+
+
+def bare_option(options):
+    """Return the refusal for a -c of git's own options (or GIT_CONFIG_*, which become one) that names core.bare or
+    includes a file, which can set it; [] when there is none."""
+    for flag, setting in option_pairs(options):
+        key = setting.partition("=")[0].strip()
+        if flag == "-c" and BARE_KEY.match(key):
+            return [BARE_REFUSAL]
+        if flag == "-c" and INCLUDE_KEY.match(key):
+            return [INCLUDE_REFUSAL]
+    return []
+
+
+def stdin_config(run):
+    """Say whether a command that xargs or parallel runs is a git config that may write, its words from stdin."""
+    if program_name(run[0]) != "git":
+        return False
+    index, word = subcommand(run[1:], GIT_VALUE_FLAGS)
+    return word == "config" and gate_config.parse(run[2 + index:]).action not in ("get", "list")
 
 
 def widens_config(args):
@@ -3007,6 +3530,8 @@ class Judge:
         command = current_branch_pushes(gate_lines.joined(command))
         first = self.source is None
         self.start = self.start or cwd
+        if first and backstop(command):
+            found.append(backstop(command))
         if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
@@ -3036,6 +3561,10 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
+            elif tokens[0] == STDIN_GIT:
+                found += [STDIN_GIT_REFUSAL]
+            elif tokens[0] == STDIN_CONFIG:
+                found += [STDIN_CONFIG_REFUSAL]
             elif tokens[0] == XARGS_SHELL:
                 found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."] if judges(
                     folder) else []
@@ -3368,6 +3897,7 @@ class Judge:
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
         hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) \
             if judges_config(where, item_branch_known) else []
+        hidden += bare_option(rest[:index]) if judges_config(where) else []
         unread = gate_gitargs.unreadable(word, rest[index + 1:])
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
@@ -3383,10 +3913,42 @@ class Judge:
         target, resolved = git_folder(folder, options)
         if word is None:
             return []
+        expanded = unquoted_expansions(text)
+        loose = [token for token in (*options, word) if re.search(r"\s", token)
+                 and (token == word or re.match(r"--?[a-z][\w-]*\s", token) and not token.startswith(("-c", "-C")))
+                 and not re.search(rf"(?<![=\w])([\"']){re.escape(token)}\1", text)]
+        if loose:  # a variable of several words among git's options or in the subcommand place
+            if ifs_touched(self.source or text):
+                return [SUBCOMMAND_REFUSAL.format(word=loose[0].split()[0])]
+            pieces = [part for token in (*options, word) for part in (token.split() if token in loose else [token])]
+            return self.git(pieces + args, folder, text, depth, hops, trail)
+        if expanded and ifs_touched(self.source or text) and not standalone(word, text):
+            return [SUBCOMMAND_REFUSAL.format(word=word)]  # an expansion in the subcommand place, with IFS changed
+        if (EXPANSION.search(word) or BRACES.search(word) or re.search(r"[?*\[]", word)) and not_resolved(
+                word, self.source or text):
+            return [NOT_RESOLVED_REFUSAL.format(word=word)]
         if EXPANSION.search(word) or BRACES.search(word):
+            for rest_words in [*words_after_a_built_subcommand(self.source or text), args] if could_name(
+                    word, "config", expanded) else ():  # a subcommand that may be config: judge the words as config's
+                found_bare, filed_bare = bare_write(rest_words, expanded)
+                if config_unread_word(rest_words, expanded, hypothetical=True) or found_bare and (
+                        filed_bare or judges_config(target if resolved else folder)) or (
+                        expanded and ifs_touched(self.source or text) and not plain_config_read(rest_words)):
+                    return [SUBCOMMAND_REFUSAL.format(word=word)]
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         sent = word if word in ("send-pack", "http-push") else None
         word = "push" if sent else word
+        args = resplit(args, text) if word == "config" else args
+        line = self.source or text
+        if word == "config":
+            key_problem = config_key_problem(line, judges_config(target if resolved else folder))
+            if key_problem:
+                return [key_problem]
+        under_eval = bool(EVAL_WORD.search(plain_text(line)))  # a variable inside an eval is split, quoted or not
+        if word == "config" and ifs_touched(line) and not plain_config_read(args, line) and (
+                expanded or any(resolved_word(token, line, under_eval) for token in args)) \
+                and not only_held_literals(line):
+            return [CONFIG_IFS_REFUSAL]
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
         if word in ("config", "remote") and judges_config(target if resolved else folder, item_branch_known):
@@ -3394,11 +3956,23 @@ class Judge:
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
+        bare = []
         if word == "config":
+            unread_word = config_unread_word(args, expanded)
+            if unread_word:
+                return [CONFIG_UNREAD_REFUSAL.format(word=unread_word)]
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
+            found_bare, filed_bare = bare_write(args, expanded)
+            if found_bare and (judges_config(target if resolved else folder) or filed_bare):
+                bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
+            set_here = {setting.partition("=")[2] for flag, setting in option_pairs(options)
+                        if flag == "-c" and setting.startswith("engineeringloop.envset=")}
+            for scope in gate_config.parse(args).scopes:  # GIT_CONFIG_GLOBAL=f git config --global core.bare true
+                if found_bare and CONFIG_SCOPE_ENV.get(scope) in set_here:
+                    return [CONFIG_ENV_REFUSAL.format(scope=f"--{scope}", name=CONFIG_SCOPE_ENV[scope])]
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]
@@ -3420,7 +3994,7 @@ class Judge:
             if alias.startswith("!"):
                 return self.run(" ".join([alias[1:], *(shlex.quote(token) for token in args)]), target, depth, hops + 1)
             return self.git(options + words(alias) + args, folder, text, depth, hops + 1, (*trail, word))
-        found = []
+        found = list(bare)
         event = commit_event(word, args)
         where = target if resolved else folder
         if resolved and self.project_mode(where):
