@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
 
 LINES = ("`Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line "
-         "that shows it) and a `Ruled out:` line (what you checked and is not the cause, or `none`)")
+         "that shows it) and a `Not the cause:` line (what you checked and is not the cause, or `none`)")
 
 
 def read(*parts):
@@ -26,7 +26,7 @@ class RootCauseBeforeAFix(unittest.TestCase):
 
     def test_implementer_return_names_the_three_lines(self):
         text = read("build", "agents", "implementer-agent.md")
-        self.assertIn("On a fix round it opens with the `Cause:`, `Evidence:` and `Ruled out:` lines.", text)
+        self.assertIn("On a fix round it opens with the `Cause:`, `Evidence:` and `Not the cause:` lines.", text)
 
     def test_builder_states_a_cause_before_changing_code(self):
         text = read("build", "agents", "builder-agent.md")
@@ -37,8 +37,9 @@ class RootCauseBeforeAFix(unittest.TestCase):
         step = read("build", "SKILL.md")
         step = step[step.index("7. **Fix rounds**"):step.index("8. Run `git status`")]
         self.assertIn("A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it "
-                      "cites, is a wrong report (`end --wrong-report`) and goes back as a fix round (the rules, Never "
-                      "accept a report).", step)
+                      "cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never "
+                      "accept a report); it does not count toward the two wrong reports that send a task's path to "
+                      "the planner as a PLAN GAP (the rules, Sizing).", step)
         self.assertIn("A `Cause:` line is text you read; it proves nothing by itself.", step)
 
     def test_build_names_the_diagnosis_template(self):

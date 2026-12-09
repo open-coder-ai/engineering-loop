@@ -4,6 +4,7 @@ test_check_coverage_rollback
 test_collect_run_summary
 test_collect_run_summary_layout2
 test_e2e_run
+test_evidence_answers
 test_finding_check
 test_folder_scripts
 test_guard_scan

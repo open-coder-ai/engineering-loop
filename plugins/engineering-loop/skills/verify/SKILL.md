@@ -75,6 +75,13 @@ Verification is about one commit. It is run on the final candidate, and run agai
    its failing line in `baseline.md`; any other red test is a regression, and every red test is when `baseline.md` is
    absent. A red suite never passes: the requirement a red test proves is a "fail". Then
    `end` that return (`--wrong-report` as above).
+5a. **Diff evidence.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/diff_evidence.py" [where the branch left the
+   default branch] [commit] --repo [checkout folder] --out [spec-folder]/.run/handoff/branch/yagni-evidence.md`. With
+   `0 items listed` go on to step 6. Otherwise start `engineering-loop:reviewer-agent` (`begin` before and `end` after,
+   `--stage verify`, `--findings-file .run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
+   file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
+   answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
+   reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed

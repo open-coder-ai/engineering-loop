@@ -10,6 +10,7 @@ test_ci_and_docs_drift
 test_command_census
 test_community_files
 test_dry_run_agent
+test_evidence_answers
 test_figure
 test_finding_check
 test_gate_plugin_root

@@ -31,7 +31,6 @@ HELPERS = {
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run
     "run_order_git.py",  # imported by run_order.py; no command of its own
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
-    "diff_evidence.py",  # TEMPORARY (W2-16): not wired; a later item names it in the reviewer step
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
