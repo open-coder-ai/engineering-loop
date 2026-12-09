@@ -488,6 +488,17 @@ def preflight_value(text, label):
     return None
 
 
+def repeat_count(text):
+    """Return (k, finding) for the optional 'Repeat new tests: k' line: k is None when it is absent; else 2 to 20."""
+    value = preflight_value(text, "Repeat new tests")
+    if value is None:
+        return None, None
+    value = value.split("<!--")[0].strip()
+    if re.fullmatch(r"[0-9]{1,3}", value) and 2 <= int(value) <= 20:
+        return int(value), None
+    return None, f"preflight.md: Repeat new tests '{value}' is not a whole number from 2 to 20 (no line is off)"
+
+
 def pack_entries(pack_dir):
     """Return the .md entries of the packs folder; stop (cannot check) past PACK_CAP entries or for a link out."""
     if os.path.islink(pack_dir):
@@ -1114,6 +1125,7 @@ def document_findings(folder, text):
                  if preflight_value(text["preflight.md"], label) is None]
     findings += branch_findings(text["preflight.md"]) + guard_scan_findings(text["preflight.md"])
     findings += command_findings(text["preflight.md"]) + budget_findings(text["preflight.md"])
+    findings += [item for item in repeat_count(text["preflight.md"])[1:] if item]
     merges = preflight_value(text["preflight.md"], "Item merges")
     if merges is not None and merges not in ITEM_MERGES:
         findings.append(f"preflight.md: Item merges '{merges}' is not pr-only or auto")

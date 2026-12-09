@@ -42,6 +42,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff-stat [checkout folder] [base commit] [head commit]` or
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff [checkout folder] [base commit] [head commit]` (the folder is a
    work tree's top). Give it the script's path.
+   When preflight.md has `Repeat new tests: k`, give it k.
    Give it nothing else from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
    clean environment for the language: unset `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and every `GIT_*` variable

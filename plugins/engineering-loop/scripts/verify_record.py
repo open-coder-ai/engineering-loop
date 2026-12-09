@@ -574,13 +574,68 @@ def not_all_pass(spec_dir, cannot_tell=False):
     return found
 
 
+def repeat_setting(spec_dir):
+    """Return (k, finding) from a 'Repeat new tests:' line in the spec folder's or its project's preflight.md."""
+    import check_backlog
+    for folder in (spec_dir, os.path.dirname(os.path.abspath(spec_dir))):
+        path = os.path.join(folder, "preflight.md")
+        refuse_unsafe(path)
+        text = read(path)
+        if text is not None and check_backlog.preflight_value(text, "Repeat new tests") is not None:
+            return check_backlog.repeat_count(text)
+    return None, None
+
+
+def repeat_state(spec_dir, repo):
+    """Return ([why the runs may not stamp], True when k is set and no run names a test).
+
+    Each .run/repeat-N.txt starts with 'commit [sha]' (the commit verified) and holds 'pass|fail|skip [test id]' lines;
+    blank lines are ignored and an empty file means the task added no test. Only a test that both passed and failed
+    is flaky; one skipped in some runs and passing in others is not.
+    """
+    k, problem = repeat_setting(spec_dir)
+    if problem or k is None:
+        return ([problem] if problem else []), False
+    now, seen, runs = head(repo), collections.defaultdict(set), []
+    for number in range(1, k + 1):
+        name = f"repeat-{number}.txt"
+        path = os.path.join(spec_dir, ".run", name)
+        refuse_unsafe(path)
+        text = read(path)
+        if text is None:
+            return [f"Repeat new tests is {k}: .run/{name} is missing; run the tests the task added {k} times"], False
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        runs.append(set())
+        if lines and lines[0] != f"commit {now}":
+            return [f".run/{name} is not about commit {now[:12]}: its first line must be 'commit [sha]'; "
+                    "run the tests again and rewrite every repeat file"], False
+        for line in lines[1:]:
+            result, _, test = line.partition(" ")
+            if result not in ("pass", "fail", "skip") or not test.strip():
+                return [f".run/{name}: '{quoted(line)}' is not 'pass|fail|skip [test id]'"], False
+            seen[test.strip()].add(result)
+            runs[-1].add(test.strip())
+    if not seen:
+        return [], True
+    for number, run in enumerate(runs, 1):
+        if run != set(seen):
+            return [f".run/repeat-{number}.txt does not name the same tests as the other runs"], False
+    flaky = sorted(test for test, results in seen.items() if {"pass", "fail"} <= results)
+    return ([f"flaky: {', '.join(flaky)}; not stamped"] if flaky else []), False
+
+
+def repeat_findings(spec_dir, repo):
+    """Return why the k runs of the new tests may not stamp; see repeat_state."""
+    return repeat_state(spec_dir, repo)[0]
+
+
 def findings(spec_dir, repo, merge=False, pull_request=False):
     """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
     head(repo)
     found = problems(spec_dir, repo)
     if found:
         return found
-    found = stale(spec_dir, repo)
+    found = stale(spec_dir, repo) + repeat_findings(spec_dir, repo)
     if merge or pull_request:
         found += not_all_pass(spec_dir, cannot_tell=not merge)
     return found
@@ -794,6 +849,8 @@ def main(argv=None):
             print(f"- {finding}")
         return 1
     print("verify record: ok" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
+    if repeat_state(args.spec_dir, args.repo)[1]:
+        print("repeat new tests: no new test")
     return 0
 
 
