@@ -21,9 +21,12 @@ import gate_confread
 from gate_gitrepo import default_names, known
 
 
-# '[001] T01 tests:' and '[tag-mgmt] T01 tests:' as the build skill templates them, '006 T05 tests:' as runs write them,
-# and git's own 'fixup! ' and 'squash! ' of any of these
-TESTS_COMMIT = re.compile(r"^(?:(?:fixup|squash|amend)! )*(?:\[[a-z0-9]+(?:-[a-z0-9]+)*\]|\d+) T\d+ tests:")
+# 'test: 006 T05 tests:' as the build skill templates it, and the older '[001] T01 tests:', '[tag-mgmt] T01 tests:' and
+# '006 T05 tests:' (a run begun before the change still resolves), and git's own 'fixup! ' and 'squash! ' of any
+# of these.
+# The 'tests:' marker stays so that a task commit of type test ('test: 006 T05 title') is not a tests commit.
+TESTS_COMMIT = re.compile(
+    r"^(?:(?:fixup|squash|amend)! )*(?:test: )?(?:\[[a-z0-9]+(?:-[a-z0-9]+)*\]|\d+) T\d+ tests:")
 
 
 def commit_message(path):
@@ -245,7 +248,7 @@ def base_commit(repo, paths, head="HEAD", item=None):
 
 
 def tests_locks(repo, base, head="HEAD"):
-    """Return {file: the last '[nnn] T[nn] tests:' commit on the branch that changed it}."""
+    """Return {file: the last 'test: [nnn] T[nn] tests:' commit on the branch that changed it}."""
     locks = {}
     log = git(repo, "log", "--reverse", "--format=%H%x09%s", f"{base}..{head}")
     for line in log.splitlines():
@@ -341,7 +344,7 @@ def rule_tests_locked(repo, base, against_head, head="HEAD", tip=None, merge=())
         if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
-                "Restore it; a test changes only in a new '[nnn] T[nn] tests: ...' commit."
+                "Restore it; a test changes only in a new 'test: [nnn] T[nn] tests: ...' commit."
             )
     return findings
 
