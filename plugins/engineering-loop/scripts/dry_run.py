@@ -781,7 +781,7 @@ def main(argv=None):
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
     pre.add_argument("folder", help="the project folder in the sandbox's specs repo")
     pre.set_defaults(run=sandbox_preflight)
-    nts = commands.add_parser("notes", help="print the notes sub-agent's lead/notes.json, every string escaped")
+    nts = commands.add_parser("notes", help="print the notes sub-agent's lead/notes.json, escaped")
     nts.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     nts.set_defaults(run=notes)
     cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
