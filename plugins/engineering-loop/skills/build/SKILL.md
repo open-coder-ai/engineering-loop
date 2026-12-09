@@ -126,7 +126,9 @@ progress.md that the baseline was red; verify still needs the suite green.
    `[behaviour]` finding that has no red record after its return (`run-log.md`, Behaviour findings); read them. A security finding is routed exactly like the reviewer's; you never
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
-   what changed, from its own earlier findings. A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never
+   what changed, from its own earlier findings. A re-review of a bypass finding runs variants of the original
+   reproduction at the fix commit, not only the one, and gives "forms tried / forms held" or "unmeasured" in a `counted:` line (`findings-format.md`); it applies
+   to bypass findings only. A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never
    accept a report); it does not count toward the two wrong reports that send a task's path to the planner as a PLAN GAP (the rules, Sizing). A `Cause:` line is text
    you read; it proves nothing by itself. A finding that asks for something the plan lacks is a PLAN GAP, not a
    fix round. A finding that a requirement cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP

@@ -3,6 +3,7 @@ test_backlog_pack_listing
 test_bound_pin_test
 test_build_inputs
 test_build_packaging_io
+test_bypass_rereview
 test_check_backlog_layout2
 test_check_packs
 test_check_skill_frontmatter
@@ -44,3 +45,5 @@ test_smallest_change_rule
 test_standards_page
 test_state_integrity
 test_untrusted_request
+test_ship_keeps_log
+test_keep_run_log

@@ -432,7 +432,8 @@ class RulesInASettingsFile(unittest.TestCase):
             # file path, so no command-line limit applies. This does not measure Windows: the Windows rule form waits
             # for the owner's Windows dry run.
             # 45,999 bytes measured after diff_evidence joined the headless list (SM6b); 45,085 before.
-            self.assertLess(os.path.getsize(path), 46500, here)
+            # 46,903 bytes measured after keep_run_log joined the headless list (W3-30); 45,999 before.
+            self.assertLess(os.path.getsize(path), 47500, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

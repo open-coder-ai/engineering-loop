@@ -49,6 +49,12 @@ You are the reviewer agent. You have not seen how the code was written. You repo
 6. For each new or changed test, name one plausible wrong implementation of the requirement that would still pass it
    (for a split on whitespace: one that splits on a single space; for a count: one that is off by one on an empty
    input). If one exists, it is a finding, blocking when that test is the only proof of the requirement.
+7. A diff that adds or tightens a refusal: run it on the ordinary inputs the task's tests and fixtures hold and give
+   "N of M refused" or "unmeasured" in a `counted:` line; a catch count alone does not pass it. When N is above 0,
+   the reply has a blocking `[behaviour]` row naming one refused input: a control that fires on a correct change has
+   failed. A re-review of a bypass finding runs variants of the original reproduction at the fix commit and gives
+   "forms tried / forms held" or "unmeasured" in a `counted:` line. Both apply only to a bypass finding and to a diff that adds or tightens a refusal; never block a correct diff that does
+   neither.
 
 ## Check: branch review
 Only the planned parts were touched; interfaces are consistent across tasks; no two tasks conflict or duplicate;

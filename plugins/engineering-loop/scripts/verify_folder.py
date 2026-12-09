@@ -5,6 +5,7 @@ at write time. The registry of copies is a file in the person's loop home; nothi
 """
 import argparse
 import contextlib
+import fnmatch
 import io
 import json
 import os
@@ -230,7 +231,7 @@ def stamp_line(spec_dir, folder, anchor, ref="latest"):
             f"Tests lock: sha256 {verify_record.lock_hash(spec_dir)} · {verify_record.TEXT_FORM} · {TAIL}")
 
 
-def uncovered(real, state, entry, record):
+def uncovered(real, state, entry, record, skip=()):
     """Return one finding when the live folder is not the stamped snapshot; refuse (Cannot) when a file of either
     could not be read, since that is could-not-check and never clean. Links are skipped, as folder_backend does."""
     lost = folder_backend.unreadable_of(entry)
@@ -245,6 +246,9 @@ def uncovered(real, state, entry, record):
     for name in (record,):  # the record names its own snapshot, so it cannot be part of what it is compared with
         files.pop(name, None)
         was.pop(name, None)
+    for side in (files, was):  # what ship writes after the snapshot: patterns, `*` also matching a /
+        for name in [name for name in side if any(fnmatch.fnmatchcase(name, one) for one in skip)]:
+            del side[name]
     added, removed, modified = folder_backend.compare(was, files)
     names = [f"{word} {name}" for word, group in (("modified", modified), ("added", added), ("removed", removed))
              for name in group]
@@ -255,7 +259,7 @@ def uncovered(real, state, entry, record):
              f"{', '.join(names[:10])}{more}. Snapshot and verify again.")]
 
 
-def findings(spec_dir, folder, merge, anchor=None):
+def findings(spec_dir, folder, merge, anchor=None, skip=()):
     """Return every reason a folder-mode record does not stand: form, staleness, then the merge policy."""
     import verify_record
     real, state = loop_paths.folder_state(folder)
@@ -281,7 +285,7 @@ def findings(spec_dir, folder, merge, anchor=None):
                      "Verify again with a fresh verifier agent; evidence does not carry over to a later snapshot.")
     else:
         record = os.path.relpath(os.path.join(os.path.realpath(spec_dir), "verify.md"), real).replace(os.sep, "/")
-        found += uncovered(real, state, entries[number - 1][1], record)
+        found += uncovered(real, state, entries[number - 1][1], record, skip)
     hashed_text = verify_record.TEXT_MARK.search(line) is not None
     spec_hash, lock = (re.search(rf"{key}:\s*sha256\s*([0-9a-f]{{64}}|none)", line) for key in ("Spec", "Tests lock"))
     if not verify_record.same_text(spec_hash and spec_hash.group(1), os.path.join(spec_dir, "spec.md"), hashed_text):

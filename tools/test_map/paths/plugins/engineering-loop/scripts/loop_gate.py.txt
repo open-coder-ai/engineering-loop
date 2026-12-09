@@ -21,6 +21,7 @@ test_gate_git_options
 test_gate_judging_time
 test_gate_layout2
 test_gate_lazy_fetch
+test_gate_literal_depth
 test_gate_named_records
 test_gate_own_specs
 test_gate_plain_corpus
