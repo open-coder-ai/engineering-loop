@@ -23,6 +23,27 @@ from gate_gitrepo import default_names, known
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 
 
+def commit_message(path):
+    """Return the text of a commit-message file, or None when it cannot be opened; bytes that are not UTF-8 are replaced."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def rule_commit_attribution(message):
+    """Refuse a commit message with a co-author trailer naming a model, or a link to an agent session.
+
+    It uses the pull-request text check's matcher, so the two cannot differ. A finding names the line and the rule,
+    never the text.
+    """
+    import pr_text_check  # here, not at the top: its secret scanner imports loop_gate, which imports this module
+    return [f"commit message line {number}: {pr_text_check.ATTRIBUTION_RULE}: a co-author trailer naming a model, or a "
+            "link to an agent session, does not belong in a commit message"
+            for number, line in enumerate((message or "").split("\n"), 1) if pr_text_check.attribution_hit(line)]
+
+
 FIXED = "item.json may not change after reserve"
 
 
