@@ -37,7 +37,7 @@ class ShipText(unittest.TestCase):
 
     def test_step_one_no_longer_says_the_log_is_never_committed(self):
         self.assertNotIn("it is never committed", self.ship)
-        self.assertIn("step 7 commits a copy of its log", self.ship.split("2. **Push**")[0])
+        self.assertIn("step 8 commits a copy of its log", self.ship.split("2. **Push**")[0])
 
     def test_the_script_runs_then_the_specs_repo_is_committed_then_run_is_deleted_then_push(self):
         call = self.step7.index("scripts/keep_run_log.py\" [spec-folder]")
