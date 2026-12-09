@@ -3044,13 +3044,14 @@ def reopen_project(ctx, backlog, one_session=True):
 
 
 VIEW_LIMIT = 4 * 1024 * 1024  # the most bytes of status.json that `view` reads
+NONBLOCK = 0 if os.name == "nt" else os.O_NONBLOCK  # a FIFO opens at once, and is then refused
 VIEW_ROWS = 50  # the most findings of one item that `view` lists
 
 
 def view_source(path):
     """Return (status, sha256) of a regular status.json of at most VIEW_LIMIT bytes, read without blocking."""
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as handle:
+        with os.fdopen(os.open(path, os.O_RDONLY | NONBLOCK), "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise Refused(f"{path} is not a regular file")
             data = handle.read(VIEW_LIMIT + 1)
