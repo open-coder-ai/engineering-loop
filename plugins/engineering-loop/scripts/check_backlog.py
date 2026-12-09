@@ -242,42 +242,56 @@ def item_hours(value):
 
 
 def budget_tokens(value, unit):
-    """Return each whole token (a bracketed group, else a run without spaces) written before a unit, in linear time.
+    """Return ([the value written before each use of a unit], why): linear, prose that repeats a unit is ignored.
 
-    A word that only starts with the unit (tokens2) makes the result empty: project_run.py reads it as the unit.
+    A value is a bracketed group or a bare run holding a digit, or none. A unit word with no value in front is prose.
+    why names a word glued onto a unit after a value (tokens2): project_run.py reads that as the unit.
     """
-    value = value or ""
-    if len(re.findall(unit, value, re.IGNORECASE)) != len(re.findall(rf"{unit}\b", value, re.IGNORECASE)):
-        return []
-    found = []
-    for match in re.finditer(rf"{unit}\b", value, re.IGNORECASE):
-        head, start = value[:match.start()].rstrip(), 0
+    value, found, why = value or "", [], ""
+    for match in re.finditer(unit, value, re.IGNORECASE):
+        head = value[:match.start()].rstrip()
         if head.endswith("]"):
-            start = head.rfind("[", 0, len(head) - 1)
-            start = 0 if start < 0 else start
+            token = head[max(head.rfind("[", 0, len(head) - 1), 0):].strip("[]").strip()
         else:
             start = len(head)
             while start and not head[start - 1].isspace() and head[start - 1] not in "\u00b7[]":
                 start -= 1
-        found.append(head[start:].strip("[]").strip())
-    return found
+            token = head[start:]
+            glue = max(token.rfind(mark) for mark in ",()/;:")
+            token = token if glue > 0 and token[glue - 1] in "0123456789." else token[glue + 1:]
+            if not (re.search(r"\d", token) or token.lower() == "none"):
+                continue
+        word = re.match(r"\w*", value[match.end():]).group(0)
+        if word and not why:
+            why = f"`{value[match.start():match.end()]}{word}` after a value is not the unit `{unit}`"
+        found.append(token)
+    return found, why
 
 
 def budget_count(value, unit):
     """Return the number before a unit in a budget line, None for 'none', 'absent' unless there is one plain number."""
-    found = budget_tokens(value, unit)
-    if len(found) != 1 or not re.fullmatch(r"\d+(?:\.\d+)?|none", found[0], re.IGNORECASE):
+    found, why = budget_tokens(value, unit)
+    if why or len(found) != 1 or not re.fullmatch(r"\d+(?:\.\d+)?|none", found[0], re.IGNORECASE):
         return "absent"
     return None if found[0].lower() == "none" else float(found[0])
 
 
 def budget_runs(budget):
     """Return the whole, positive number of agent runs per item a Budget line names, None when it names none."""
-    found = budget_tokens(budget, "agent runs")
+    found, why = budget_tokens(budget, "agent runs")
     try:
-        return int(found[0]) if len(found) == 1 and re.fullmatch(r"\d+", found[0]) and int(found[0]) > 0 else None
+        whole = not why and len(found) == 1 and re.fullmatch(r"\d+", found[0])
+        return int(found[0]) if whole and int(found[0]) > 0 else None
     except ValueError:
         return None
+
+
+def budget_note(value, unit):
+    """Return ': <what is wrong>' naming the word or value that budget_count refused, or '' when nothing names it."""
+    found, why = budget_tokens(value, unit)
+    odd = [token for token in found if not re.fullmatch(r"\d+(?:\.\d+)?|none", token, re.IGNORECASE)]
+    why = why or (f"`{odd[0]}` is not a plain number" if odd else "the unit is written twice" if len(found) > 1 else "")
+    return f": {why}" if why else ""
 
 
 def budget_bad(number, whole=False):
@@ -875,7 +889,7 @@ def settings_lines(preflight):
             lines.append((label, value))
         if label == "Project budget" and runs:
             cap = budget_count(found["Project budget"], "tokens")
-            typed = budget_tokens(found["Project budget"], "tokens")
+            typed = budget_tokens(found["Project budget"], "tokens")[0]
             cap = "none" if cap in (None, "absent") else format(decimal.Decimal(typed[0]), "f").split(".")[0]
             lines.append(("Budget per run", f"[{runs}] agent runs \u00b7 [{cap}] tokens"))
     return lines, problems
@@ -1062,21 +1076,24 @@ def budget_findings(text):
             number = budget_count(budget, unit)
             minus = re.search(rf"-\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", budget, re.IGNORECASE)
             if (number is None and not none_ok) or budget_bad(number, unit != "hours") or minus:
-                found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
+                found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}"
+                             + budget_note(budget, unit))
         runs = budget_runs(budget)
         if runs is None:
-            found.append("preflight.md: Budget has no positive whole number of agent runs per item")
+            found.append("preflight.md: Budget has no positive whole number of agent runs per item"
+                         + budget_note(budget, "agent runs"))
     if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
         number = budget_count(budget, "usd")
         if budget_bad(number) or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE):
-            found.append("preflight.md: Budget has a usd cap that is not a positive number or none")
+            found.append("preflight.md: Budget has a usd cap that is not a positive number or none"
+                         + budget_note(budget, "usd"))
     line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
     session = line.group(1).split("<!--")[0].strip() if line else None
     for unit in (("turns", "usd") if session is not None else ()):
         number = budget_count(session, unit)
         if re.search(r"-\s*\d", session) or budget_bad(number, unit == "turns"):
             found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
-                         f"{unit} or none")
+                         f"{unit} or none" + budget_note(session, unit))
     limit = preflight_field(text, "Time limit per item")
     if limit is not None and item_hours(limit) is None:
         found.append("preflight.md: Time limit per item has no positive number of hours")

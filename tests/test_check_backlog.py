@@ -647,6 +647,30 @@ class Approval(Folder):
         self.refuses_budget(PREFLIGHT + "- Per session: [1000] turns2 \u00b7 [5] turns \u00b7 none usd\n",
                             "Per session has no positive whole number of turns", "turns2")
 
+    def test_the_finding_names_the_word_or_value_it_refused(self):
+        for old, text, phrase in (("none tokens", "[1000] tokens2 \u00b7 [5] tokens", "`tokens2` after a value is not the unit"),
+                                  ("none tokens", "~5 tokens", "`~5` is not a plain number"),
+                                  ("none tokens", "[5] tokens [8] tokens", "the unit is written twice"),
+                                  ("project 400 sessions", "project 1,500 sessions", "`1,500` is not a plain number")):
+            self.refuses_budget(edit(PREFLIGHT, old, text), phrase, text)
+        self.refuses_budget(edit(PREFLIGHT, "none hours", "none hours \u00b7 $10 usd"), "`$10` is not a plain number", "$")
+
+    def test_prose_that_repeats_a_unit_name_and_values_glued_to_marks_are_accepted(self):
+        budget = "per item [80] agent runs \u00b7 project "
+        for line in ("[5] sessions \u00b7 [none] tokens \u00b7 [none] hours (sessions are counted per item)",
+                     "[5] sessions \u00b7 [100000] tokens (tokens are counted per run) \u00b7 [2] hours",
+                     "[5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd (no usdc)",
+                     "[5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd.  Sessions are counted per item.",
+                     "5 sessions,100000 tokens,2 hours", "(5 sessions) (100000 tokens) (2 hours)"):
+            folder = self.build(preflight_md=edit(PREFLIGHT, "per item 80 agent runs \u00b7 project 400 sessions \u00b7 none tokens "
+                                                  "\u00b7 none hours", budget + line))
+            code, out = self.approve(folder)
+            self.assertEqual((code, "REFUSED" in out), (0, False), (line, out))
+        for line in ("[none] turns \u00b7 [none] usd (turns and usd left uncapped)", "20 turns/1.5 usd",
+                     "[20] turns \u00b7 [1.5] usd (no usdc, no turns2)"):
+            folder = self.build(preflight_md=PREFLIGHT + f"- Per session: {line}\n")
+            self.assertEqual(self.approve(folder)[0], 0, line)
+
     def test_a_long_unbroken_word_in_a_budget_line_is_read_in_linear_time(self):
         for word in ("a" * 20000, "9" * 20000, "]" * 20000, "[" * 20000):
             start = time.monotonic()
