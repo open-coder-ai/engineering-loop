@@ -416,6 +416,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   with a local origin has no run step standing outside the item session, so nothing compares the bases there; an item
   whose recorded `base` is empty (a `status.json` from before it was kept) is not checked; a commit a driver delivered
   on top of a foreign one counts as delivered with it, because the driver's checks ran on that whole tip.
+- Added packages: a project run lists each package an item's commits added in the final record and never parks for one;
+  a single-item run keeps the call the skill tells (`select_checks.py diff`).
 
 ## The three layers
 

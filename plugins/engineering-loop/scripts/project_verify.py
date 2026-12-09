@@ -8,6 +8,8 @@ import subprocess
 import sys
 
 import check_backlog
+import check_dependencies
+import check_sizing
 import check_tool_configs
 import hidden_text
 import loop_paths
@@ -280,10 +282,21 @@ def tool_configs_changed(repo, base, head):
         {"file": "tool configs", "what": f"could not be read: {reason}"} for reason in unread]
 
 
-def tool_config_rows(status):
-    """Return the rows of every tool config change status.json records: item, file, what changed."""
+def packages_added(repo, base, head):
+    """Return [{file, what}] for each package the commits base..head added; a failed read is a 'not read' row."""
+    try:
+        files = check_sizing.changed_files(repo, base, head)
+        added, cannot, _, _ = check_dependencies.check_manifests(repo, base, head, files)
+    except Exception as error:  # noqa: BLE001 - a fact line never stops a delivery
+        return [{"file": "added packages", "what": f"not read: {error}"}]
+    return [{"file": path, "what": name} for path, name in added] + [
+        {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot]
+
+
+def tool_config_rows(status, key="tool_configs"):
+    """Return the rows of every change status.json records under key: item, file, what changed."""
     return [[name, change.get("file"), change.get("what")] for name, item in status["items"].items()
-            for change in item.get("tool_configs") or []]
+            for change in item.get(key) or []]
 
 
 def tool_config_lines(status):
@@ -303,6 +316,30 @@ def tool_config_problems(text, status):
     if want != have:
         return [f"the section '## {TOOL_CONFIGS}' is not the rows status.json records ({len(want)} change(s)); the "
                 "person who merges reads each one there: copy the driver's rows exactly, once"]
+    return []
+
+
+PACKAGES = "Packages an item added"
+PACKAGES_INTRO = ("A package an item's commits added to a dependency manifest: a fact for the person who merges, who "
+                  "looks at each. Delivery did not stop for it.")
+
+
+def package_lines(status):
+    """Return the record's section listing the added packages, or nothing when there are none."""
+    rows = tool_config_rows(status, "packages")
+    if not rows:
+        return []
+    return ["", f"## {PACKAGES}", "", PACKAGES_INTRO, "",
+            *table(("Item", "Manifest", "Package"), [[plain(value) for value in row] for row in rows])]
+
+
+def package_problems(text, status):
+    """Return what differs between the record's added packages and the ones status.json records."""
+    want = [[cell(plain(value)).replace("\\|", "|") for value in row] for row in tool_config_rows(status, "packages")]
+    have = [[value.replace("\\|", "|") for value in cells] for cells in rows_of(text, PACKAGES)]
+    if want != have:
+        return [f"the section '## {PACKAGES}' is not the rows status.json records ({len(want)} package(s)); copy the "
+                "driver's rows exactly, once"]
     return []
 
 
@@ -326,7 +363,7 @@ def build(path, repo, commands):
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
              *project_guard.section_lines(status), *test_change_lines(status),
-             *tool_config_lines(status),
+             *tool_config_lines(status), *package_lines(status),
              "", "## Scope",
              "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
     return "\n".join(lines)
@@ -625,7 +662,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
-    found += test_change_problems(text, status) + tool_config_problems(text, status)
+    found += test_change_problems(text, status) + tool_config_problems(text, status) + package_problems(text, status)
     return found + (stub_problems(text) if stubs else [])
 
 

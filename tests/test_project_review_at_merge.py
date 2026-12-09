@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, write
 from test_project_deliver_locks import TEST, LockedItem
@@ -66,6 +67,28 @@ class ReviewAtMerge(LockedItem):
         self.verify_again()
         self.assertIsNone(self.deliver())
         self.assertNotIn("tool_configs", self.status["items"]["W001"])
+
+    def test_an_added_package_is_delivered_and_listed_as_a_fact(self):
+        self.session_ended()
+        write(self.repo, "requirements.txt", "requests\n")
+        self.commit(f"[{self.number}] T01: add a package")
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        self.assertEqual(self.project_head(), self.tip)
+        self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "requirements.txt", "what": "requests"}])
+
+    def test_an_item_that_adds_no_package_records_none(self):
+        self.session_ended()
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        self.assertNotIn("packages", self.status["items"]["W001"])
+
+    def test_a_failed_package_read_is_listed_as_not_read_and_delivery_completes(self):
+        self.session_ended()
+        self.verify_again()
+        with mock.patch.object(project_verify.check_dependencies, "check_manifests", side_effect=OSError("boom")):
+            self.assertIsNone(self.deliver())
+        self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: boom"}])
 
     def test_two_agent_approved_changes_in_a_chain_are_delivered_and_both_listed(self):
         self.session_ended()
@@ -209,6 +232,28 @@ class ToolConfigRecord(unittest.TestCase):
         status = {"items": {"W001": {"state": "merged"}}}
         self.assertEqual(project_verify.tool_config_lines(status), [])
         self.assertEqual(project_verify.tool_config_problems("# record\n", status), [])
+
+
+class PackageRecord(unittest.TestCase):
+    """project-verify.md lists each added package status.json records; the check holds it to them."""
+
+    STATUS = {"items": {"W001": {"state": "merged", "packages": [{"file": "package.json", "what": "left|pad"}]},
+                        "W002": {"state": "merged"}}}
+
+    def test_the_driver_section_is_written_and_passes_the_check(self):
+        text = "\n".join(project_verify.package_lines(self.STATUS))
+        self.assertIn(f"## {project_verify.PACKAGES}", text)
+        self.assertEqual(project_verify.package_problems(text, self.STATUS), [])
+
+    def test_a_record_that_leaves_out_or_alters_a_row_is_refused(self):
+        text = "\n".join(project_verify.package_lines(self.STATUS))
+        for bad in ("", text.replace("package.json", "other.json"), text + "\n| W009 | x | y |"):
+            self.assertEqual(len(project_verify.package_problems(bad, self.STATUS)), 1, bad)
+
+    def test_no_package_means_no_section_and_no_finding(self):
+        status = {"items": {"W001": {"state": "merged"}}}
+        self.assertEqual(project_verify.package_lines(status), [])
+        self.assertEqual(project_verify.package_problems("# record\n", status), [])
 
 
 if __name__ == "__main__":
