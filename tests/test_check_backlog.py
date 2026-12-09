@@ -761,7 +761,7 @@ class Approval(Folder):
         self.assertIn("- Budget per run: [80] agent runs \u00b7 [none] tokens", text)
         spec = os.path.join(os.path.dirname(folder), "001-run")
         os.makedirs(spec)
-        code, out, err = run_script("collect_run_summary.py", "begin", spec, "--stage", "spec", "--agent", "x-agent")
+        code, out, err = run_script("collect_run_summary.py", "begin", spec, "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(code, 0, out + err)
         self.assertIn("0 of 80 agent runs", out)
 
