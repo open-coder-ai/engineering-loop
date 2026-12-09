@@ -103,8 +103,9 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
 `SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, `loop_features.py` reserves a
 feature name, `select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
-`check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
-`loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
+`check_coverage.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
+`loop_gate.py` do the checks, and `check_sizing.py` lists a task's changed files for the sizing reviewer agent and
+checks its answer. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
 folder of the `SKILL.md` you are reading.
 - **Folders.** Run every command for the production repo from the production repo's folder, and every command for

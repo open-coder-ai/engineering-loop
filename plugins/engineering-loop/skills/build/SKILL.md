@@ -82,13 +82,17 @@ progress.md that the baseline was red; verify still needs the suite green.
    an agent only what `evidence.md` says. Then run the three scripts in one call and read
    its three lines:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
-   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
+   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `select_checks.py diff` and `check_tool_configs.py` and
    prints one line each, the full text only for one that fails.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
-   - sizing: "EXCEEDED" is a PLAN GAP (below), and so is a public interface changed inside an ordinary source file,
-     which it cannot see. Where the line says more lines are held back, read
-     them with `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
+   - sizing: run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" [spec-folder]/plan.md T[nn] --base [commit
+     the task started from]`: it prints the declared and actual counts and each changed file as `test` or `source`.
+     Start an `engineering-loop:sizing-reviewer-agent` with that output, the task's `Sizing:` line, the settings'
+     `Small-task line:` and `scripts/sizing_patterns.json`; it writes `[spec-folder]/.run/sizing-T[nn].json`. Then run
+     the same command with `--check` and that file: exit 2 says the file misreports a fact the script reads (give
+     the agent the message, once); "EXCEEDED" is a PLAN GAP, and so is a public interface changed inside an ordinary
+     source file, which neither can see.
    - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
 
    Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the

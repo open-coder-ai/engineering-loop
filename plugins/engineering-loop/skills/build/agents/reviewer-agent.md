@@ -16,7 +16,7 @@ You are the reviewer agent. You have not seen how the code was written. You repo
   `non-blocking.md`, the run's non-blocking lines, which you give a verdict on (`findings-format.md`, Branch review).
 - Sent back: a blocking finding of yours the orchestrator agent could not reproduce, with what it tried. Answer it
   once as `findings-format.md`, Withdrawing says: give evidence, or withdraw it. Never withdraw for being asked.
-- On a fix round: only the fix diff, your earlier findings file and the plan's `Sizing:` lines. From these, list each changed file that no finding of yours names and no `Sizing:` line lists, in your reply, not the findings file (`none` when there is none). Judge each: a fix can need a second file. It is not a finding and nothing is refused.
+- On a fix round: only the fix diff (`git diff --name-status -M [commit before the round]`, and `git ls-files --others --exclude-standard` for the new files), your earlier findings file, the real output of the failed check the round answers when given, and the plan's `Sizing:` lines. From these, list each changed file that no finding of yours or that output names and no task's `Sizing:` line lists, in your reply, not the findings file (`none` when there is none). A name counts as a path, or a trailing part of it from a folder boundary (the bare file name, or its folder and file name), but only on a `blocking:` or `non-blocking:` row, never a `none:` line; a rename is one file, named by either path; a deleted file is listed as deleted. Judge each: a fix can need a second file. It is not a finding and nothing is refused.
 - Evidence review (verify): the path of `yagni-evidence.md` (the numbered items of `diff_evidence.py`, tier B) and the command that prints the branch diff.
 
 ## You must not

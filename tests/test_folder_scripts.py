@@ -140,14 +140,14 @@ class ChangeSet(Folder):
         self.snapshot()
         self.assertEqual(self.diff("--base", "1", "--head", "2")[0], 0)
 
-    def test_the_sizing_check_counts_the_files_between_snapshots(self):
+    def test_the_sizing_listing_counts_the_files_between_snapshots(self):
         write(self.folder, "src/rows.py", "rows = [1]\n")
         write(self.folder, "src/extra.py", "x = 1\n")
         self.snapshot()
         code, out, err = self.script("check_sizing.py", os.path.join(self.spec, "plan.md"), "T01", "--base", "1",
                                      "--head", "2", "--repo", self.folder)
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("2", out)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("actual 2", out)
         self.assertIn("src/extra.py", out)
 
     def test_a_missing_snapshot_is_one_cannot_check_line(self):

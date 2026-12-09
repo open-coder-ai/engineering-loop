@@ -25,7 +25,6 @@ HELPERS = {
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
-    "check_fix_round.py",  # TEMPORARY: run by check_task.py (W3-06); no skill names it until the P6 redo
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
     "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
