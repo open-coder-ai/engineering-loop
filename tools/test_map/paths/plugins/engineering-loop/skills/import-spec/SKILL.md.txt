@@ -47,3 +47,4 @@ test_untrusted_request
 test_ship_keeps_log
 test_keep_run_log
 test_never_rules
+test_loop_subject_forms
