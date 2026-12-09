@@ -1856,3 +1856,47 @@ class ToolLine(unittest.TestCase):
         head = self.git(folder, "rev-parse", "HEAD")
         line = self.tool(folder)
         self.assertRegex(line, rf"^- Tool: engineering-loop version \S+ · commit {head}( \(modified\))?$")
+
+
+class RepairEventFields(unittest.TestCase):
+    """A repair event in the run log must carry two counts and a SHA-256; any other shape is not an event."""
+
+    SHA = "0" * 64
+    good = {"kind": "repair", "line": 2, "dropped_bytes": 5, "dropped_sha256": SHA, "time": "t"}
+
+    def setUp(self):
+        """Create a spec folder with a spec."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.spec_dir = os.path.join(folder.name, "001-export")
+        write(self.spec_dir, "spec.md", SPEC)
+        write(folder.name, "engineering-loop.md", NO_LIMIT)
+
+    def script(self, *args):
+        """Run collect_run_summary.py on the spec folder; return (exit code, output)."""
+        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:])
+        return code, out + err
+
+    def test_a_repair_event_with_wrong_field_types_is_refused(self):
+        good = self.good
+        forged = [{**good, "line": "a"}, {**good, "line": True}, {**good, "line": 0}, {**good, "dropped_bytes": -1},
+                  {**good, "dropped_bytes": 1.5}, {**good, "dropped_sha256": "x"}, {**good, "dropped_sha256": 7},
+                  {**good, "dropped_sha256": "G" * 64}, {**good, "dropped_sha256": "A" * 64},
+                  {**good, "line": 10 ** 4000}, {**good, "dropped_bytes": 10 ** 4000},
+                  {**good, "line": 10 ** 9}, {k: v for k, v in good.items() if k != "line"}]
+        for event in forged:
+            with self.subTest(event=event):
+                write(self.spec_dir, ".run/run-log.jsonl", json.dumps({"kind": "stage", "stage": "build", "time": "t"}) + "\n"
+                      + json.dumps(event) + "\n" + json.dumps({"kind": "stage", "stage": "ship"}) + "\n")
+                code, out = self.script("write")
+                self.assertEqual(code, 2, out)
+                self.assertIn("line 2 is not an event", out)
+                self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+
+    def test_a_repair_event_with_the_right_types_is_accepted(self):
+        write(self.spec_dir, ".run/run-log.jsonl", json.dumps({"kind": "stage", "stage": "build", "time": "t"}) + "\n"
+              + json.dumps(self.good) + "\n")
+        code, out = self.script("write")
+        self.assertEqual(code, 0, out)
+
+

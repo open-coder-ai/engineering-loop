@@ -547,23 +547,20 @@ def diff(args):
     files = changed_files(args.repo, args.base, args.head)
     if loop_folder.mode(args.repo):
         packages, checked, notes = [], [], []
-        why = ("compared with git only; this folder is in folder mode, so no added package was checked against "
-               "the plan")
+        why = "compared with git only; this folder is in folder mode, so no added package was listed"
         cannot = [("(dependency manifests)", why)]
     else:
-        packages, cannot, checked, notes = check_dependencies.check_manifests(
-            args.repo, args.base, args.head, files, plan_text, args.task)
+        packages, cannot, checked, notes = check_dependencies.check_manifests(args.repo, args.base, args.head, files)
     for note in notes[:MAX_FINDINGS_SHOWN]:
         print(f"not checked: {note}")
     if len(notes) > MAX_FINDINGS_SHOWN:
         print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
-    if checked and not packages and not cannot:
-        print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
+    if checked and not cannot:
+        print(f"checked: {', '.join(checked)}: read for added packages")
     for path, name in packages[:MAX_FINDINGS_SHOWN]:
-        print(f"UNDECLARED dependency in {path}: {name[:200]} is not named in the plan for {args.task}; "
-              f"write `{name[:200]}` exactly in the task line or its approach")
+        print(f"added dependency in {path}: {name[:200]}")
     if len(packages) > MAX_FINDINGS_SHOWN:
-        print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
+        print(f"added dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
               f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
     for path, reason in cannot:
         print(f"dependency check CANNOT CHECK {path}: {reason}")
@@ -571,7 +568,7 @@ def diff(args):
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
     if cannot:
         return 2
-    return 1 if undeclared or packages else 0
+    return 1 if undeclared else 0
 
 
 def main(argv=None):

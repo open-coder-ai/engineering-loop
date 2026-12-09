@@ -96,14 +96,14 @@ progress.md that the baseline was red; verify still needs the suite green.
      held back, read them with `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
    - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
 
-   Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the
-   plan does not name is a PLAN GAP.
+   Then confirm that every new dependency in the diff resolves and installs. The `added dependency` lines list each
+   package the diff adds; the reviewer judges whether the plan names it (step 6).
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
    the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
    of `findings-format.md`, the real output line of your run of the task's tests in
-   step 5, and one line: "tests and code by: one agent / separate agents".
+   step 5, the `added dependency` lines of the diff selection, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the base commit and that command, the spec's requirements and constraints, the Code and Review sections
    of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
@@ -168,7 +168,7 @@ Write the diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md` in the sh
 | Still failing | Mark failed; dependents are blocked; independent tasks carry on |
 
 ## A PLAN GAP
-An agent returns "PLAN GAP" or "TEST QUESTION", or your reading of the sizing line finds the task exceeded its block, or the check finds UNDECLARED or an unlisted dependency: stop that task and
+An agent returns "PLAN GAP" or "TEST QUESTION", or your reading of the sizing line finds the task exceeded its block, or the check finds UNDECLARED, or the reviewer finds a dependency not named in the plan: stop that task and
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
 step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
 every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").

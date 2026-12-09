@@ -1,4 +1,4 @@
-"""Compare packages added in dependency manifests with the packages a task's plan entry names."""
+"""List the packages a diff adds to dependency manifests, each with its manifest, as facts for the reviewer."""
 import fnmatch
 import json
 import os
@@ -9,8 +9,7 @@ from functools import lru_cache
 
 import loop_md
 import loop_paths
-from check_sizing import is_test, task_id
-from loop_md import section
+from check_sizing import is_test
 
 try:
     import tomllib
@@ -21,9 +20,9 @@ MAX_MANIFEST_BYTES = 1_000_000
 MAX_MANIFESTS_PER_RUN = 200
 MAX_TOTAL_MANIFEST_BYTES = 8 * 1024 * 1024
 MAX_JSON_DEPTH = 64
+MAX_NAME_CHARS = 1024
+MAX_LINE_CHARS = 8192
 MAX_TOML_DEPTH = 128
-NUMBER = r"\d+(?:\.\d+)*"
-SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
 MANIFEST_NAMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dependency_manifests.json")
 
 
@@ -612,210 +611,9 @@ def text_of(data, path):
         raise CannotCheck(f"{path} is not valid UTF-8") from error
 
 
-def task_entry(plan_text, task):
-    """Return the lines of one task's entry under '## Tasks', from its heading to the next one."""
-    lines, inside = [], False
-    for line in section(plan_text, "Tasks"):
-        if task_id(line):
-            inside = task_id(line) == task.upper()
-        if inside:
-            lines.append(line)
-    return lines
-
-
-def approach_text(plan_text, number):
-    """Return the lines of the numbered approach section, its sub-sections included."""
-    lines, inside = [], False
-    for line in section(plan_text, "Approach"):
-        start = SECTION_START.match(line)
-        if start:
-            inside = start.group(1) == number or (inside and start.group(1).startswith(number + "."))
-        if inside:
-            lines.append(line)
-    return lines
-
-
-def plan_text_for(plan_text, task):
-    """Return the task entry plus every approach section it cites."""
-    entry = task_entry(plan_text, task)
-    text = "\n".join(entry)
-    found = re.search(r"Approach sections:\s*([^·\n]*)", text)
-    parts = [text]
-    for number in re.findall(NUMBER, found.group(1) if found else ""):
-        parts += approach_text(plan_text, number)
-    return "\n".join(parts)
-
-
-SCOPE_BEFORE = re.compile(r"@[^\s/@]+/$")
-VERSION_ELEMENT = re.compile(r"v\d+")
-JOINERS = "-_."
-VERSION_AFTER = re.compile(r"/v\d+(?![^\W_])")
-DOTTED_VERSION = re.compile(r"\d+(?:\.\d+)+(?![^\W_])")
-MAX_NAME_CHARS = 1024
-MAX_LINE_CHARS = 8192
-MAX_LOOKUP_WORK = 1_000_000  # candidate matches tried over one check; past it the check cannot finish in time
-LOOKUP_BUDGET = [None]  # set by check_manifests; None means no limit (a direct call)
-
-
-ALNUM_RUN = re.compile(r"[^\W_]+")
-
-
-@lru_cache(maxsize=8)
-def plan_index(text):
-    """Return the lower-cased plan, the start offsets of its letter-and-digit runs by run, and by pair of runs."""
-    text = text.casefold()
-    starts, pairs, previous = {}, {}, None
-    for found in ALNUM_RUN.finditer(text):
-        run = found.group()
-        starts.setdefault(run, []).append(found.start())
-        if previous is not None:
-            pairs.setdefault((previous[0], run), []).append(previous[1])
-        previous = (run, found.start())
-    return text, starts, pairs
-
-
-def is_version(element):
-    """Return whether a Go path element is a major-version suffix such as v2."""
-    return bool(VERSION_ELEMENT.fullmatch(element.casefold()))
-
-
-def left_ok(text, begin):
-    """Return whether a match starting at begin is not joined to a further letter or digit, directly or by - _ ."""
-    if begin and text[begin - 1].isalnum():
-        return False
-    return not (begin >= 2 and text[begin - 1] in JOINERS and text[begin - 2].isalnum())
-
-
-def right_ok(text, end):
-    """Return whether a match ending at end is not joined on; `-` and a dotted version (-2.31.0) is not a join."""
-    following = text[end:end + 2]
-    if following[:1].isalnum():
-        return False
-    if len(following) == 2 and following[0] in JOINERS and following[1].isalnum():
-        return following[0] == "-" and bool(DOTTED_VERSION.match(text, end + 1))
-    return True
-
-
-def match_parts(text, begin, parts, separators):
-    """Return the end of parts matched from begin (joined by any run of the separator characters), or -1."""
-    position = begin
-    for index, part in enumerate(parts):
-        if not text.startswith(part, position):
-            return -1
-        position += len(part)
-        if index < len(parts) - 1:
-            end = position
-            while end < len(text) and text[end] in separators:
-                end += 1
-            if end == position:
-                return -1
-            position = end
-    return position
-
-
-def go_forms(name):
-    """Return the ways a plan may name a Go module as (path text, version, is a tail, is the bare last element).
-
-    The full path (a /vN suffix is handled by the version rule); the tail that starts right after the host
-    (`owner/repo`, `x/sync`); and the last element on its own (`mux`, `pgx`). A tail is not accepted directly after
-    `/` (the tail of another path), a bare last element not beside `/`, and a tail does not start with a host-like
-    element. A tail from the middle of the path (`x/sync` of `attacker/x/sync`) names nothing.
-    """
-    elements = [element for element in name.rstrip("/").split("/") if element]
-    version = ""
-    while len(elements) > 1 and is_version(elements[-1]):
-        version = elements.pop().casefold()
-    if not elements:
-        return []
-    forms = [("/".join(elements), version, False, False)]
-    if len(elements) > 2 and "." not in elements[1]:
-        forms.append(("/".join(elements[1:]), version, True, False))
-    if len(elements) > 1 and not is_version(elements[-1]):
-        forms.append((elements[-1], version, True, True))
-    return forms
-
-
-def go_version_ends(text, end, version):
-    """Return the ends to try after a Go path: past /vN (or /v1 for an unsuffixed module) first, then none."""
-    marker = "/" + (version or "v1")
-    after = text[end + len(marker):end + len(marker) + 1]
-    return ([end + len(marker)] if text.startswith(marker, end) and not after.isalnum() else []) + [end]
-
-
-def another_version_follows(text, end):
-    """Return whether a /vN path element follows (a plan path with another major version)."""
-    return bool(VERSION_AFTER.match(text, end))
-
-
-def forms_for(kind, name):
-    """Return (parts, separators, first run, lead, version, tail, bare) for each way the plan may name this package.
-
-    The rule is the manifest's own name, case-insensitively, and nothing else. Python names also match across '-', '_'
-    and '.' (PEP 503) and Cargo names across '-' and '_'. A Go module is named by its full path or by a tail of it
-    (see go_forms). A plan path without /vN names the module at any major version; a plan path with /vN names only
-    that major version (/v1 is the unsuffixed module). A match must start at a letter-and-digit run, so the plan is
-    looked up by run, not scanned once per package.
-    """
-    name = name.casefold()
-    if kind in ("requirements", "pyproject.toml", "cargo.toml"):
-        separators = "-_" if kind == "cargo.toml" else "-_."
-        parts = [part for part in re.split("[" + re.escape(separators) + "]+", name) if part]
-        literal = [(parts, separators, "", False, False)] if parts else []
-    elif kind == "go.mod":
-        literal = [([path], "", version, tail, bare) for path, version, tail, bare in go_forms(name)]
-    else:
-        literal = [([name], "", "", False, False)] if name else []
-    found = []
-    for parts, separators, version, tail, bare in literal:
-        runs = list(ALNUM_RUN.finditer(parts[0] + "-" + "-".join(parts[1:])))[:2]
-        if runs:
-            key = tuple(found_run.group() for found_run in runs)
-            found.append((parts, separators, key, runs[0].start(), version, tail, bare))
-    return found
-
-
-def bounded_name(text, name, kind="package.json"):
-    """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
-    text, starts, pairs = plan_index(text)
-    unscoped = kind == "package.json" and not name.startswith("@")
-    go = kind == "go.mod"
-    for parts, separators, key, lead, version, tail, bare in forms_for(kind, name):
-        for start in (pairs.get(key, ()) if len(key) == 2 else starts.get(key[0], ())):
-            if LOOKUP_BUDGET[0] is not None:
-                LOOKUP_BUDGET[0] -= 1
-                if LOOKUP_BUDGET[0] < 0:
-                    raise CannotCheck("the plan holds too many candidate matches to check the package names in time")
-            begin = start - lead
-            if begin < 0 or not left_ok(text, begin) or (tail and text[begin - 1:begin] == "/"):
-                continue
-            end = match_parts(text, begin, parts, separators)
-            if end < 0:
-                continue
-            if unscoped and (text.endswith("@", 0, begin)
-                             or SCOPE_BEFORE.search(text[max(0, begin - 220):begin])):  # `@scope/pkg` is not `pkg`
-                continue
-            for stop in (go_version_ends(text, end, version) if go else [end]):
-                if right_ok(text, stop) and not (go and another_version_follows(text, stop)) and not (
-                        bare and text[stop:stop + 1] == "/"):
-                    return True
-    return False
-
-
 def python_name(name):
     """Return the PEP 503 normal form of a Python distribution name without extras."""
     return re.sub(r"[-_.]+", "-", name.split("[", 1)[0]).casefold()
-
-
-def python_plan_names(name, text):
-    """Return whether a Python distribution name is named in the plan text."""
-    return bounded_name(text, python_name(name), "requirements")
-
-
-def plan_names(kind, name, text):
-    """Return whether a package of this manifest kind is named in the task's plan text."""
-    if kind in ("requirements", "pyproject.toml"):
-        return python_plan_names(name, text)
-    return bounded_name(text, name, kind)
 
 
 def manifest_move_info(repo, base, head):
@@ -925,8 +723,8 @@ def special_manifests(repo, files):
     return found
 
 
-def check_manifests(repo, base, head, files, plan_text, task):
-    """Return undeclared packages, failures, checked paths and non-blocking notes for a task diff."""
+def check_manifests(repo, base, head, files):
+    """Return the added packages, failures, checked paths and non-blocking notes for a task diff."""
     def looks_like_manifest(path):
         """Return whether a path is a dependency manifest, read or not."""
         return bool(manifest_kind(path) or unparsed_manifest_reason(path))
@@ -941,9 +739,7 @@ def check_manifests(repo, base, head, files, plan_text, task):
         dropped = sorted(path for path in out.split("\0") if path and path not in files and looks_like_manifest(path))
     if not dependency_files and not dropped and not listing_notes and not special:
         return [], [], [], []
-    text = plan_text_for(plan_text, task)
-    LOOKUP_BUDGET[0] = MAX_LOOKUP_WORK
-    undeclared, cannot, checked = [], [], []
+    added_packages, cannot, checked = [], [], []
     notes = (listing_notes + [f"{path}: in a build-output folder, not read" for path in dropped]
              + [f"{path}: not a regular file" for path in special])
     total_bytes, attempted, limited = 0, 0, False
@@ -991,12 +787,7 @@ def check_manifests(repo, base, head, files, plan_text, task):
         except Exception as error:  # noqa: BLE001 - a checker bug must not read as a verdict on the plan
             cannot.append((path, f"unexpected {type(error).__name__}: {error}"))
             continue
-        kind = manifest_kind(path)
-        try:
-            undeclared += [(path, name) for name in sorted(added) if not plan_names(kind, name, text)]
-        except CannotCheck as error:
-            cannot.append((path, str(error)))
-    LOOKUP_BUDGET[0] = None
+        added_packages += [(path, name) for name in sorted(added)]
     notes = list(dict.fromkeys(notes))
     checked = [path for path in checked if not any(note.startswith(path + ": ") for note in notes)]
-    return undeclared, cannot, checked, notes
+    return added_packages, cannot, checked, notes

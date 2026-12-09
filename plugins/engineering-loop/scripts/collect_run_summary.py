@@ -270,14 +270,24 @@ def open_starts(args):
     return held
 
 
+MAX_NUMBER = 999_999_999
+
+
+def repair_fields_ok(event):
+    """Say whether a repair event's fields have the types repair writes: two counts and a SHA-256."""
+    line, size, digest = event.get("line"), event.get("dropped_bytes"), event.get("dropped_sha256")
+    return (all(type(number) is int for number in (line, size)) and 1 <= line <= MAX_NUMBER and 0 <= size <= MAX_NUMBER
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None)
+
+
 def parse_event(line):
-    """Return the event a run-log line holds, or None when the line is not one."""
+    """Return the event a run-log line holds, or None when the line is not one or a repair with wrong field types."""
     try:
         event = json.loads(line)
         event["kind"]
     except (ValueError, KeyError, TypeError):
         return None
-    return event
+    return None if event["kind"] == "repair" and not repair_fields_ok(event) else event
 
 
 def load(spec_dir):
