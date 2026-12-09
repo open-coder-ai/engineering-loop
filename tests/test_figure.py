@@ -29,7 +29,7 @@ LIBRARIES = (
     "feature_overlap.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P4 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
-    "run_trace.py",  # TEMPORARY: a diagnosis script no figure draws until the retro section of SP4 lands; remove then
+    "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
     "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
@@ -44,7 +44,7 @@ LIBRARIES = (
     "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the figure draws it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
-    "retro_counts.py",  # TEMPORARY until W3-09 wires it into the retro skill; it decides nothing, so not drawn
+    "retro_counts.py",  # the retro skill runs it; it decides nothing, so it is not drawn
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run; it decides nothing, so not drawn
     "run_order_git.py",  # imported by run_order.py; it decides nothing, so not drawn
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout

@@ -5791,6 +5791,16 @@
   "test_loop_paths.SharedIndexAndSparse.test_more_shared_indexes_than_the_limit_are_refused": 0.067,
   "test_loop_paths.SharedIndexAndSparse.test_nothing_but_the_two_sparse_flags_gets_through_of_config_worktree": 0.413,
   "test_loop_paths.SharedIndexAndSparse.test_only_a_name_git_gives_a_shared_index_is_copied": 0.071,
-  "test_loop_paths.SharedIndexAndSparse.test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list": 0.056
+  "test_loop_paths.SharedIndexAndSparse.test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list": 0.056,
+  "test_retro_skill.GateLayers.test_it_states_the_bar_for_a_new_refusal": 0.002,
+  "test_retro_skill.GateLayers.test_the_verify_box_sentence_is_in_it_once": 0.002,
+  "test_retro_skill.Readme.test_run_trace_and_retro_counts_have_a_row_that_names_the_retro_skill": 0.002,
+  "test_retro_skill.RetroSkill.test_a_new_refusal_must_name_the_wrong_action_and_a_correct_near_miss": 0.0,
+  "test_retro_skill.RetroSkill.test_a_proposal_before_the_row_rule_would_be_caught": 0.0,
+  "test_retro_skill.RetroSkill.test_every_proposal_comes_from_a_printed_row": 0.0,
+  "test_retro_skill.RetroSkill.test_it_runs_the_counting_script_and_the_trace_script": 0.0,
+  "test_retro_skill.RetroSkill.test_the_ledger_is_added_to_by_the_script_and_decided_by_a_person": 0.0,
+  "test_retro_skill.RetroSkill.test_the_one_run_mode_stays_and_names_the_ten_line_limit": 0.0,
+  "test_retro_skill.RetroSkill.test_the_unconditional_proposal_line_is_gone": 0.0
  }
 }

@@ -17,6 +17,8 @@ shell variable cannot be matched. A way to evade the gate on purpose is recorded
 shape. A narrow strict allow list, or an OS sandbox, is the path to a stronger guarantee; that is a design change,
 measured by a strict dry run first.
 
+The verifier's runs through `run_in_checkout.py` run in the verify box on Linux with Landlock (network outside the machine, writes outside the checkout and temp folder, reads of the home folder except listed tool caches, new unix sockets and, from ABI 6, signals to other processes are stopped; `/proc/<pid>/cmdline` and `status`, git's config files read-only and, with `--allow-unix-sockets`, pathname unix sockets are not); elsewhere the command runs without it and one line says so; the other places that run approved test commands have no box.
+
 ### Limits
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
@@ -830,3 +832,15 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 
 What the gate does not do: it is a check in this session, on this machine. Nothing on GitHub enforces the
 verification record yet: that is why the merge policy asks for GitHub's own required checks (`merge-policy.md`).
+
+## The bar for a new refusal
+
+A refusal is a gate rule or a blocking check. One that fires on correct work costs more than the mistake it stops, so a
+proposal to add one (from a `retro` row or anywhere else) must:
+- name the wrong action it stops, in one line;
+- add, in its plan item, one case where it fires and one near-identical correct case that passes. For a gate rule the
+  place for both is the differential corpus under `tests/gate_differential`;
+- where the problem is a prose step the agents skip, bring the measured compliance number that justifies moving it into
+  the gate, not a guess.
+
+A proposal that cannot name a near-identical correct case is not ready: it is not built, and the `retro` skill says so.
