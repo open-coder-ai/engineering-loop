@@ -186,6 +186,9 @@ class Swapped(Base):
         code, _, err = self.check(self.snapshot())
         self.assertEqual(code, 2)
         self.assertIn("a.txt", err)
+        self.assertIn("take a new snapshot and verify against it", err)
+        self.assertIn("put the regular file back", err)
+        self.assertEqual(len(err.strip().splitlines()), 1)
 
     def test_a_regular_file_swapped_for_a_fifo_is_could_not_check(self):
         if not hasattr(os, "mkfifo"):

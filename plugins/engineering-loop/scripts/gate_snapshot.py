@@ -39,7 +39,8 @@ def swapped_lines(real, state, entries, number):
             continue
         if not stat.S_ISREG(mode) and not stat.S_ISDIR(mode):
             found.append(f"cannot check: {rel} was a regular file in snapshot {number - 1} and is now a link or a "
-                         "special file, so snapshot " + f"{number} does not hold it")
+                         f"special file, so snapshot {number} does not hold it; if the link was meant, take a new "
+                         "snapshot and verify against it, if not, put the regular file back")
     return found
 
 
