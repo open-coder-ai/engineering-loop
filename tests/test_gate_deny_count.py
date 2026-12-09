@@ -209,6 +209,14 @@ class Ledger(Round3):
             self.denied(command, "retro-ledger-seen.json")
         self.assertIn("retro-ledger-seen.json", self.file_tool("Write", record))
 
+    def test_the_record_of_the_accepted_close_review_rows_is_protected_in_the_loop_home(self):
+        record = os.path.join(self.home, "close-review-accepted.json")
+        write(self.home, "close-review-accepted.json", "{}\n")
+        for command in (f"echo {{}} > {record}", f"rm {record}", f"cp /dev/stdin {record}",
+                        "echo '{}' > $ENGINEERING_LOOP_HOME/close-review-accepted.json"):
+            self.denied(command, "close-review-accepted.json")
+        self.assertIn("close-review-accepted.json", self.file_tool("Write", record))
+
     def test_the_script_and_a_read_are_not_refused(self):
         runs = os.path.join(self.specs, self.name)
         for command in (f"python3 {RETRO} {runs} --ledger {self.ledger}", f"cat {self.ledger}",

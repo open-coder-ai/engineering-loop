@@ -89,9 +89,11 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   or the file no longer matches the count `end` recorded), exit 0 when none is open, exit 2 when it cannot read the
   file. A row is open until the next round no longer carries it or a person accepts it: `close_review.py accept-finding
   [spec-folder] --head [commit] --row [digest check printed] --reason [why]`, one row per call, a person's step at the
-  app's permission prompt (`person_step.STEPS`). The accept is kept in the loop's home with the digest, head and
-  reason, and a different head voids it. A non-blocking row stops nothing. It is a procedural check, not a boundary: an
-  agent in the same session holds the same token (`SECURITY.md`).
+  app's permission prompt (`person_step.STEPS`). The accept is kept in the loop's home (`close-review-accepted.json`, refused to every command
+  and file tool, as `retro-ledger-seen.json` is) with the row's id, head and reason, and a different head voids it; of
+  identical rows each needs its own accept. A non-blocking row stops nothing. It is a procedural check, not a boundary: an
+  agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
+  to the run log and the findings folder, and can unset the agent markers to run `accept-finding` itself.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.

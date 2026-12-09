@@ -8,8 +8,8 @@ import unittest
 from helpers import SCRIPTS, run_script
 
 sys.path.insert(0, SCRIPTS)
-import collect_run_summary  # noqa: E402
-import person_step  # noqa: E402
+import collect_run_summary
+import person_step
 
 AGENT_NAME = "close-security-reviewer-agent"
 HEAD, NEW_HEAD = "a" * 40, "b" * 40
@@ -135,6 +135,31 @@ class Check(CloseCase):
         self.assertEqual(code, 1, out)
         self.assertIn("src/api.py:40", out)
         self.assertNotIn("src/db.py:12", out)
+
+    def test_two_identical_rows_are_two_findings_and_one_accept_covers_one(self):
+        self.review(findings(ROW, ROW))
+        code, out = self.check()
+        self.assertEqual((code, out.count("open blocking close finding")), (1, 2), out)
+        self.assertEqual(self.accept(ROW)[0], 0)
+        code, out = self.check()
+        self.assertEqual((code, out.count("open blocking close finding")), (1, 1), out)
+        self.assertEqual(self.accept(digest=person_step_digest(f"2:{ROW}"))[0], 0)
+        self.assertEqual(self.check()[0], 0)
+
+    def test_a_same_head_return_of_another_agent_or_task_or_one_that_read_nothing_is_not_the_review(self):
+        self.review(findings(ROW))
+        clean = self.file(3)
+        with open(clean, "w", encoding="utf-8") as handle:
+            handle.write("findings: 0 blocking, 0 non-blocking\n")
+        rel = os.path.relpath(clean, self.spec).replace(os.sep, "/")
+        base = {"kind": "agent", "stage": "ship", "agent": AGENT_NAME, "task": "close", "head": HEAD,
+                "time": "2026-12-09 01:02 UTC", "blocking": 0, "non_blocking": 0}
+        for other in ({"agent": "reviewer-agent", "read": rel}, {"task": "T01", "read": rel}, {}):
+            with open(os.path.join(self.spec, ".run", "run-log.jsonl"), "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({**base, **other}, sort_keys=True) + "\n")
+            code, out = self.check()
+            self.assertEqual(code, 1, out)
+            self.assertIn(person_step_digest(ROW), out)
 
     def test_an_unreadable_findings_file_gives_2(self):
         os.remove(self.review(findings(ROW)))

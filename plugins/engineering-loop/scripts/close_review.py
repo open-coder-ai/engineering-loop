@@ -15,12 +15,13 @@ import sys
 
 import check_backlog
 import collect_run_summary as crs
+import gate_records
 import loop_paths
 import person_step
 from loop_md import console_replace, read_text, shown, stop
 
 AGENT, TASK = "close-security-reviewer-agent", "close"
-ACCEPT_NAME = "close-review-accepted.json"  # in the loop's home, where retro-ledger-seen.json is kept
+ACCEPT_NAME = gate_records.ACCEPT_RECORD  # in the loop's home, where retro-ledger-seen.json is kept
 
 
 def accept_path():
@@ -59,8 +60,17 @@ def review(spec_dir, head):
     return read_text(path), path, (event.get("blocking"), event.get("non_blocking"))
 
 
+def row_ids(rows):
+    """Return [(id, row)]: a row's digest, and for the nth identical row (n from 2) the digest of "n:" and the row."""
+    seen, found = {}, []
+    for row in rows:
+        seen[row] = seen.get(row, 0) + 1
+        found.append((crs.digest(row if seen[row] == 1 else f"{seen[row]}:{row}"), row))
+    return found
+
+
 def open_rows(spec_dir, head):
-    """Return (the open blocking rows, why it cannot say or None); a row is open until a person accepts it for head."""
+    """Return ([(id, row)] open, why it cannot say or None); a row is open until a person accepts it for head."""
     found = review(spec_dir, head)
     if found is None:
         return [], f"no close security review is recorded for head {head}"
@@ -71,7 +81,7 @@ def open_rows(spec_dir, head):
     if counts != recorded:
         return [], f"{os.path.basename(path)} no longer matches the count recorded at end; a person reads it"
     taken = accepted_rows(spec_dir)
-    return [row for row in crs.blocking_lines(text) if (head, crs.digest(row)) not in taken], None
+    return [(ident, row) for ident, row in row_ids(crs.blocking_lines(text)) if (head, ident) not in taken], None
 
 
 def check(args):
@@ -80,8 +90,8 @@ def check(args):
     if why:
         print(f"close_review: REFUSED, {why}")
         return 1
-    for row in rows:
-        print(f"close_review: open blocking close finding {crs.digest(row)}: {shown(row)[:200]}")
+    for ident, row in rows:
+        print(f"close_review: open blocking close finding {ident}: {shown(row)[:200]}")
     if rows:
         print(f"close_review: REFUSED, {len(rows)} open; fix them and review again, or a person runs "
               "close_review.py accept-finding for one row at a time")
@@ -102,7 +112,7 @@ def accept(args, argv):
         print("accept-finding: REFUSED, nothing recorded: --reason says why a person accepts this row")
         return 2
     rows, why = open_rows(args.spec_dir, args.head)
-    if why or args.row not in {crs.digest(row) for row in rows}:
+    if why or args.row not in {ident for ident, _ in rows}:
         print(f"accept-finding: REFUSED, nothing recorded: {args.row[:40]!r} is not an open blocking row of head "
               f"{args.head}" + (f" ({why})" if why else ""))
         return 2
@@ -125,7 +135,7 @@ def main(argv=None):
         command.add_argument("spec_dir", help="the spec folder (or project folder) holding .run/")
         command.add_argument("--head", required=True, type=crs.commit_id, help="the commit the review is for")
     person = commands.choices["accept-finding"]
-    person.add_argument("--row", required=True, help="the open row's digest, as check prints")
+    person.add_argument("--row", required=True, help="the open row's id, as check prints")
     person.add_argument("--reason", default="", help="why a person accepts it; accept-finding refuses without")
     args = parser.parse_args(argv)
     return check(args) if args.command == "check" else accept(args, argv)
