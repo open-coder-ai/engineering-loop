@@ -24,10 +24,10 @@ def kept_log_rule():
 
 
 def path_pattern():
-    """Return the rule's path check as a Python regex (the grep -E pattern, its POSIX space class translated)."""
-    found = re.search(r"grep -En -e '([^']+)'", kept_log_rule())
-    assert found, "the Kept log rule gives no grep -En -e '...' path check"
-    return re.compile(found.group(1).replace("[[:space:]]", r"\s"))
+    """Return the rule's path check as a Python regex (the pattern the rule gives)."""
+    found = re.search(r"for the pattern `([^`]+)`", kept_log_rule())
+    assert found, "the Kept log rule gives no 'for the pattern `...`' path check"
+    return re.compile(found.group(1))
 
 
 class ShipText(unittest.TestCase):
@@ -104,7 +104,7 @@ class SampleLog(GitCase):
         """Commit the log text beside verify.md in a spec folder and return the guard scan's (code, stdout)."""
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"specs/001-x/verify.md": "v\n", "specs/001-x/run-log.jsonl": text}, "keep the log")
-        code, out, _ = self.scan(base, head, packs="loop-basics")
+        code, out, _ = self.scan(base, head)
         return code, out
 
     def test_a_persons_guard_scan_passes_a_real_log_and_reports_a_secret_in_a_kept_one(self):

@@ -85,8 +85,8 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
 - **Kept log.** Ship step 7 keeps a finished run's log for grading: copy `[spec-folder]/.run/run-log.jsonl` to
   `[spec-folder]/run-log.jsonl`, beside `verify.md`, and commit it with the specs repo. It is a copy of what the script
   wrote, nothing added by hand, and holds no secret and no absolute local path. Before the commit,
-  `grep -En -e '(^|[^A-Za-z0-9._/-])/[A-Za-z0-9_.~-]+/|(^|[^A-Za-z0-9])[A-Za-z]:[\\/]' [spec-folder]/run-log.jsonl`
-  must print nothing; if it prints a line, remove the copy, keep `.run/` and tell the person. No run scans for
+  search the copy with the Grep tool for the pattern `(^|[^A-Za-z0-9._/-])/[A-Za-z0-9_.~-]+/|(^|[^A-Za-z0-9])[A-Za-z]:[\\/]`
+  (an absolute local path); it must match nothing; if it matches, remove the copy, keep `.run/` and tell the person. No run scans for
   secrets (`guard_scan.py` is run by a person only): never record one, and a person can scan the commit that adds the
   log, which reports a secret-shaped value in it. A run that stopped for any other reason keeps `.run/` and writes no
   copy. Folder mode has no ship step and keeps no copy. Known limit: the path check is a pattern check and best
