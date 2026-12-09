@@ -86,6 +86,7 @@ from gate_gitrepo import (  # noqa: F401
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
     stuck_refusal, stuck_note, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
     alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
+    commit_subject, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
     named_elsewhere, watching, watching_command, command_folders,
@@ -96,7 +97,7 @@ from gate_gitrefs import (  # noqa: F401
     fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes,
 )
 from gate_rules import (  # noqa: F401
-    TESTS_COMMIT, TESTS_IN_COMMAND, FIXED, working_file, rule_item_approval, rule_project_approved, approval_of,
+    TESTS_COMMIT, FIXED, merging, working_file, rule_item_approval, rule_project_approved, approval_of,
     rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,

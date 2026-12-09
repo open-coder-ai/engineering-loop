@@ -28,7 +28,8 @@ from gate_gitconfig import (
     resplit, sets_hooks_path, skips_hooks, standalone, unquoted_expansions, widens_config, writes_config,
 )
 from gate_gitrepo import (
-    alias_of, default_names, directory_sources, dry_run_sandbox, hooks_folders, inside, item_branch_known,
+    alias_of, commit_subject, default_names,
+    directory_sources, dry_run_sandbox, hooks_folders, inside, item_branch_known,
     judges_config, known, nearest_folder, operands, pushed_to, refusable, remote_names, sweep, written_paths,
 )
 from gate_gitrefs import (
@@ -241,6 +242,9 @@ class JudgeGit:
             found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
         found += self.item_rules(word, args, event, where, self.start) if gate_unread.item_session() and resolved \
             else []
+        if event and word == "commit":  # the subject is read from wherever this commit takes its message
+            subject = commit_subject(args, self.source, target)
+            return found + self.verdict("commit", target, subject or "", message_known=subject is not None)
         return found + (self.verdict("commit", target, text) if event else [])
 
     def linked_project(self, words, folder):

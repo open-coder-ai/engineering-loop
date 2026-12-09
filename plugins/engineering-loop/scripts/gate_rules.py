@@ -20,8 +20,9 @@ from gate_base import (
 from gate_gitrepo import default_names, known
 
 
-TESTS_COMMIT = re.compile(r"^(?:\[\d+\]|\d+) T\d+ tests:")  # '[001] T01 tests:' as templated, '006 T05 tests:' as run
-TESTS_IN_COMMAND = re.compile(r"\[\d+\] T\d+ tests:|(?<![\w\[\]])\d+ T\d+ tests:")  # the same, inside a git command
+# '[001] T01 tests:' and '[tag-mgmt] T01 tests:' as the build skill templates them, '006 T05 tests:' as runs write them,
+# and git's own 'fixup! ' and 'squash! ' of any of these
+TESTS_COMMIT = re.compile(r"^(?:(?:fixup|squash|amend)! )*(?:\[[a-z0-9]+(?:-[a-z0-9]+)*\]|\d+) T\d+ tests:")
 
 
 FIXED = "item.json may not change after reserve"
@@ -241,11 +242,19 @@ def has_lock(folder):
     return folder is not None and os.path.exists(check_tests_locked.lock_path(folder))
 
 
+def merging(repo):
+    """Say whether a merge is in progress: the commit that concludes it is not the run editing its tests."""
+    return bool(git(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False))
+
+
 def rule_tests_locked(repo, base, against_head, head="HEAD"):
     """Without a tests lock: a file from a tests commit must still match that commit."""
     findings = []
     for name, commit in sorted(tests_locks(repo, base, head).items()):
         revisions = [commit, head] if against_head else [commit]
+        if against_head and not git(repo, "log", "--first-parent", "--no-merges", "--format=%H", f"{commit}..{head}",
+                                    "--", f":(literal){name}"):
+            continue  # only a merge changed it: a merge of the base is not the run editing its tests
         if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
@@ -542,7 +551,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                 else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
-        elif message_known and not (tests_commit or TESTS_IN_COMMAND.search(command)):
+        elif message_known and not (tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])
+                                    or merging(repo)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))

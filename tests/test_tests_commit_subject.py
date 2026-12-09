@@ -13,6 +13,9 @@ REAL_RUN_SUBJECTS = [  # the build skill's template, the proving runs' form, and
     "006 T05 tests: README mentions tag management",
     "001 T01 tests: export rows",
     "[001] T12 tests: more than two digits of task",
+    "[tag-mgmt] T05 tests: the build skill's template with a feature name",
+    "fixup! 006 T05 tests: README mentions tag management",
+    "squash! [006] T05 tests: README mentions tag management",
 ]
 NOT_TESTS_COMMITS = [
     "006 T05 test fixes: README",
@@ -29,10 +32,13 @@ NOT_TESTS_COMMITS = [
     "[006 T05 tests: README",
     "006] T05 tests: README",
     "x006 T05 tests: README",
-    "[feature] T05 tests: README",
     "[006] T tests: README",
     "[] T05 tests: README",
     " 006 T05 tests: README",
+    "fixup! 006 T05: README documents tag management",
+    "Revert \"006 T05 tests: README mentions tag management\"",
+    "tag-mgmt T05 tests: no brackets and a name: not measured in any run, and ambiguous with prose",
+    "[Tag_Mgmt] T05 tests: not a feature name",
 ]
 
 
@@ -46,22 +52,6 @@ class TestsCommitSubject(unittest.TestCase):
     def test_a_subject_that_is_not_a_tests_commit_is_not_matched(self):
         for subject in NOT_TESTS_COMMITS:
             self.assertFalse(loop_gate.TESTS_COMMIT.match(subject), subject)
-
-
-class TestsCommitInACommand(unittest.TestCase):
-    """The same spellings, found in the text of a `git commit` command."""
-
-    def test_every_real_run_spelling_is_found_in_a_command(self):
-        for subject in REAL_RUN_SUBJECTS:
-            for command in (f'git commit -m "{subject}"', f"git commit -am '{subject}'"):
-                self.assertTrue(loop_gate.TESTS_IN_COMMAND.search(command), command)
-
-    def test_a_command_that_does_not_commit_a_tests_commit_is_not_matched(self):
-        for subject in NOT_TESTS_COMMITS:
-            if subject.startswith((" ", "see ", "fix the ")):
-                continue  # prose and a leading space are the subject pattern's cases, not a command's
-            command = f'git commit -m "{subject}"'
-            self.assertFalse(loop_gate.TESTS_IN_COMMAND.search(command), command)
 
 
 class NoLockFileTestsCommit(RepoCase):
