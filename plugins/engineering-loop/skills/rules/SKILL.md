@@ -291,8 +291,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
   setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
   rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject;
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/commit_subjects.py" [repo] --range [base]..[head]` lists the ones that
-  do not conform and exits 0.
+  `commit_subjects.py` (run by a person, wired into nothing) lists the ones in a range that do not conform and exits 0.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:
