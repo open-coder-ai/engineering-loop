@@ -86,13 +86,12 @@ progress.md that the baseline was red; verify still needs the suite green.
    prints one line each, the full text only for one that fails.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
-   - sizing: run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" [spec-folder]/plan.md T[nn] --base [commit
-     the task started from]`: it prints the declared and actual counts and each changed file as `test` or `source`.
-     Start an `engineering-loop:sizing-reviewer-agent` with that output, the task's `Sizing:` line, the settings'
-     `Small-task line:` and `scripts/sizing_patterns.json`; it writes `[spec-folder]/.run/sizing-T[nn].json`. Then run
-     the same command with `--check` and that file: exit 2 says the file misreports a fact the script reads (give
-     the agent the message, once); "EXCEEDED" is a PLAN GAP, and so is a public interface changed inside an ordinary
-     source file, which neither can see.
+   - sizing: add `--sizing-files` to that call and it also lists the declared and actual counts and each changed
+     file as `test` or `source`. Start an `engineering-loop:sizing-reviewer-agent` with that output, the task's
+     `Sizing:` line, the settings' `Small-task line:` and `scripts/sizing_patterns.json`; it writes
+     `[spec-folder]/.run/sizing-T[nn].json`. Run the call again with `--sizing-answer` and that file: exit 2 says
+     the file misreports a fact the script reads (give the agent the message, once); "EXCEEDED" is a PLAN GAP, and
+     so is a public interface changed inside an ordinary source file, which neither can see.
    - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
 
    Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the

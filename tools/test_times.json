@@ -6449,7 +6449,8 @@
   "test_check_sizing.CheckSizing.test_an_answer_that_is_not_json_or_not_an_object_is_exit_2": 0.191,
   "test_check_sizing.CheckSizing.test_an_answer_that_misreports_a_fact_the_code_reads_is_exit_2_never_a_pass": 0.639,
   "test_check_sizing.CheckSizing.test_the_files_listing_names_each_changed_file_as_test_or_source": 0.12,
-  "test_check_task.CheckTask.test_three_passing_checks_print_one_line_each_and_a_verdict": 0.598,
-  "test_check_tool_configs.ToolConfigs.test_a_long_declared_list_costs_no_more_per_file_than_a_short_one": 0.074
+  "test_check_tool_configs.ToolConfigs.test_a_long_declared_list_costs_no_more_per_file_than_a_short_one": 0.074,
+  "test_check_task.CheckTask.test_passing_checks_print_one_line_each_and_a_verdict": 0.65,
+  "test_check_task.CheckTask.test_the_sizing_listing_and_the_agents_answer_run_through_the_same_call": 2.179
  }
 }

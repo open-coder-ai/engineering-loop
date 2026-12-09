@@ -1,4 +1,4 @@
-"""Run the three hard checks that follow every build task in one call: one line each, full text only on a failure."""
+"""Run the hard checks that follow every build task in one call: one line each, full text only on a failure."""
 import argparse
 import os
 import subprocess
@@ -23,6 +23,8 @@ def run(script, *args, repo):
 
 def one_line(name, lines):
     """Return the single line a passing check shows; a diff check shows its packs and its security answer."""
+    if name == "sizing":
+        return lines[0] if lines else "ok"
     if name != "select_checks":
         rest = [line for line in lines[1:] if not line.strip().startswith("- note:")]
         more = f" (+{len(rest)} line(s): run the script alone to read them)" if rest else ""
@@ -43,6 +45,8 @@ def main(argv=None):
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
+    parser.add_argument("--sizing-files", action="store_true", help="also list the changed files for the sizing agent")
+    parser.add_argument("--sizing-answer", metavar="FILE", help="also verify the sizing agent's answer file")
     parser.add_argument("--tail", type=int, default=0, help="on a failure print only the last N lines of its text")
     args = parser.parse_args(argv)
     repo, spec_dir = os.path.abspath(args.repo), os.path.abspath(args.spec_dir)
@@ -56,6 +60,10 @@ def main(argv=None):
         ("tool-configs", "check_tool_configs.py", [plan, args.task, "--base", args.base, "--repo", repo]
          + (["--head", args.head] if args.head else [])),
     ]
+    if args.sizing_files or args.sizing_answer:
+        checks.insert(1, ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo]
+                          + (["--head", args.head] if args.head else [])
+                          + (["--check", os.path.abspath(args.sizing_answer)] if args.sizing_answer else [])))
     worst = 0
     for name, script, arguments in checks:
         if name == "tool-configs" and loop_folder.mode(repo):
@@ -66,7 +74,7 @@ def main(argv=None):
         if code == 0:
             print(f"{name}: {one_line(name, lines)}")
             for line in lines[1:]:
-                if line.strip().startswith("- note:"):
+                if name == "sizing" or line.strip().startswith("- note:"):
                     print(f"  {line.strip()}")
             continue
         worst = max(worst, 1 if code == 1 else 2)
@@ -76,7 +84,7 @@ def main(argv=None):
             print(f"  ({len(lines) - len(shown)} earlier line(s) left out: run {script} alone to read them)")
         for line in shown:
             print(f"  {line}")
-    print(f"task {args.task}: {'all three checks passed' if not worst else 'not passed; read the lines above'}")
+    print(f"task {args.task}: {'all checks passed' if not worst else 'not passed; read the lines above'}")
     return worst
 
 
