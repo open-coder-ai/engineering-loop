@@ -1023,7 +1023,7 @@ class BeginEndAndSaveFindings(unittest.TestCase):
 
     def test_the_refusal_holds_across_agents_and_across_tasks(self):
         self.given("findings-review.md")
-        for extra in (("--agent", "branch-reviewer-agent"), ("--task", "T02"), ("--stage", "plan")):
+        for extra in (("--agent", "verifier-agent"), ("--task", "T02"), ("--stage", "plan")):
             code, out = self.given("findings-review.md", **{extra[0][2:]: extra[1]})
             self.assertEqual(code, 2, f"{extra} {out}")
             self.assertIn("already named by an open start", out)

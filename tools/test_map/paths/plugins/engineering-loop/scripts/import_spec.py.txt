@@ -1,0 +1,9 @@
+test_dry_run_agent
+test_headless_rules
+test_import_spec
+test_import_spec_bmad
+test_import_spec_layout2
+test_import_spec_openspec
+test_import_spec_publish
+test_import_spec_safety
+test_import_spec_speckit

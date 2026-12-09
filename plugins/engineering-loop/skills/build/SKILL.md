@@ -123,7 +123,9 @@ progress.md that the baseline was red; verify still needs the suite green.
    `[behaviour]` finding that has no red record after its return (`run-log.md`, Behaviour findings); read them. A security finding is routed exactly like the reviewer's; you never
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
-   what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
+   what changed, from its own earlier findings. A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it cites, is a wrong
+   report (`end --wrong-report`) and goes back as a fix round (the rules, Never accept a report). A `Cause:` line is text
+   you read; it proves nothing by itself. A finding that asks for something the plan lacks is a PLAN GAP, not a
    fix round. A finding that a requirement cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP
    (below); never send it to the implementer.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
@@ -140,7 +142,7 @@ to the same agent as a fix round; one that needs a person parks the task (`item.
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
 ## When a task keeps failing
-Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then route once:
+Write the diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md` in the shape of `templates/diagnosis.md`, then route once:
 | Diagnosis | Action |
 | --- | --- |
 | The test is wrong | Back to a test author agent with the diagnosis |

@@ -1,0 +1,9 @@
+test_build_packaging_io
+test_ci_and_docs_drift
+test_community_files
+test_git_routing
+test_manifests
+test_repo_config
+test_select_tests
+test_version_check
+test_windows_audit

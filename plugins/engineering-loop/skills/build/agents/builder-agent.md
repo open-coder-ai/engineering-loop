@@ -25,9 +25,12 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
   or change the approach: its sections are the design. If the work needs more, or the plan is silent, stop and return
   "PLAN GAP" with the one question; never choose
 - Report a result you did not see
+- Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
+  wrapper or code for later that nothing asks for
 
 ## Do
 **Part 1, tests only:** as the test author agent does. Return the tests and
 `[spec-folder]/.run/handoff/T[nn]/test-notes.md` with the failing output. Wait.
 **Part 2, code:** as the implementer agent does. Return the changes and
 `[spec-folder]/.run/handoff/T[nn]/impl-notes.md` with the passing output.
+**On a fix round,** before you change code, run the failing check and keep its output, and write in `impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line that shows it) and a `Ruled out:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.

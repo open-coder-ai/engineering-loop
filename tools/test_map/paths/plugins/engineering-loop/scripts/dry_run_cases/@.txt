@@ -1,0 +1,8 @@
+test_command_census
+test_dry_run
+test_headless_rules
+test_preflight
+test_project_guard_followup
+test_review3_checks
+test_review_fixes_record
+test_untrusted_request

@@ -1,0 +1,7 @@
+test_dry_run_agent
+test_figure
+test_git_routing
+test_lazy_fetch_direct
+test_project_lead
+test_skill_commands
+test_specs_routing

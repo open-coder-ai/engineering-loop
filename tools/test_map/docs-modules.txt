@@ -1,0 +1,8 @@
+test_check_packs
+test_ci_and_docs_drift
+test_community_files
+test_figure
+test_python_version
+test_readme_contracts
+test_skill_commands
+test_standards_page

@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 
+import loop_folder
 from loop_md import console_replace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -81,7 +82,11 @@ def main(argv=None):
     ]
     worst = 0
     for name, script, arguments in checks:
-        code, lines = run(script, *arguments, repo=repo)
+        if name == "tool-configs" and loop_folder.mode(repo):
+            code, lines = 2, [("tool configs are compared with git only; this folder is in folder mode, "
+                               "so none was checked")]
+        else:
+            code, lines = run(script, *arguments, repo=repo)
         if code == 0:
             print(f"{name}: {one_line(name, lines)}")
             for line in lines[1:]:

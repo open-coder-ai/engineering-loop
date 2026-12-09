@@ -1,0 +1,3 @@
+test_figure
+test_gate_project_wired
+test_skill_commands

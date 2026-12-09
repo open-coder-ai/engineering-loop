@@ -11,6 +11,7 @@ import time
 import unicodedata
 
 import check_sizing
+import loop_folder
 import loop_paths
 from loop_md import MAX_BYTES, console_replace, read, read_text, section, stdin_text, stop, table_rows, write_atomic
 
@@ -250,6 +251,8 @@ COMMIT_HASH = re.compile(r"[0-9a-fA-F]{4,64}\Z")
 
 def commit_line_counts(repo, commit):
     """Return code and test lines added and removed in one commit from git diff --numstat, or None."""
+    if loop_folder.mode(repo):
+        return folder_line_counts(repo, commit)
     if not COMMIT_HASH.fullmatch(commit or ""):
         return None
     code, out, _ = loop_paths.run_git(
@@ -264,6 +267,18 @@ def commit_line_counts(repo, commit):
         prefix = "test" if check_sizing.is_test(parts[2]) else "code"
         counts[prefix + "_added"] += int(parts[0])
         counts[prefix + "_removed"] += int(parts[1])
+    return counts
+
+
+def folder_line_counts(repo, number):
+    """Return a snapshot's code and test lines added and removed against the one before it, or None."""
+    if not (number or "").isdigit() or int(number) < 1:
+        return None
+    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+    for added, removed, path in loop_folder.numstat(repo, str(int(number) - 1), number):
+        prefix = "test" if check_sizing.is_test(path) else "code"
+        counts[prefix + "_added"] += added
+        counts[prefix + "_removed"] += removed
     return counts
 
 
@@ -915,8 +930,19 @@ def plan_template_version():
     return found.group(1) if found else None
 
 
+def agent_name_refusal(name):
+    """Return why begin refuses an agent name, or '' for a name the plugin ships (MODEL_GROUPS names them all)."""
+    known = sorted(agent for agents in MODEL_GROUPS.values() for agent in agents)
+    if name in known:
+        return ""
+    return f"begin: unknown agent name {name!r}; accepted: {', '.join(known)}"
+
+
 def begin(args):
     """Check the budget and, only when there is room, record the start of one agent run: one call, one line."""
+    refusal = agent_name_refusal(args.agent)
+    if refusal:
+        stop(refusal)
     with budget_lock(args.spec_dir):
         return begin_locked(args)
 
@@ -979,6 +1005,12 @@ def amend(args):
         event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
     if not mine:
         print(f"end: REFUSED, no recorded return of {where(args)} to amend")
+        return 1
+    rows = mine[-1].get("behaviour_text") or []
+    if (args.agent == "security-reviewer-agent" and mine[-1].get("behaviour")) \
+            or any(SECURITY_WORD.search(row) for row in rows):
+        print(f"end: REFUSED, nothing amended ({where(args)} carries a behaviour finding; a security finding is never "
+              "closed by amend; amend closes a general reviewer's wrong report only)")
         return 1
     mine[-1]["wrong_report"] = True
     write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
@@ -1207,14 +1239,15 @@ def digest(line):
 def open_behaviour(events, task):
     """Return (agent, row) for each behaviour finding of a task that is open. A row is judged at the first return that
     carried it: it is closed by a red record of the task after that return, a withdrawal by its reviewer, an overrule,
-    a later clean return of the same agent from a saved file, or because that return was amended as a wrong report."""
+    or because that return was amended as a wrong report; a later clean return of the reviewer releases nothing."""
     replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
     gone = {line for event in events if event.get("task") == task and event["kind"] in ("recheck", "overrule")
             for line in event.get("withdrawn_lines" if event["kind"] == "recheck" else "lines", [])}
     paired = list(enumerate(begin_files(events)))
     returns = [(i, event, named) for i, (event, named) in paired if event["kind"] == "agent"
                and event.get("task") == task and (named or "") not in replies and not event.get("wrong_report")
-               and "-recheck" not in os.path.basename(named or "")]
+               and ("-recheck" not in os.path.basename(named or "")
+                    or event.get("agent") == "security-reviewer-agent")]
     first = {}
     for i, event, _ in returns:
         for line in event.get("behaviour_lines", []):
@@ -1223,11 +1256,9 @@ def open_behaviour(events, task):
     for i, event, _ in returns:
         if any(later["kind"] == "red" and later.get("task") == task for later in events[i + 1:]):
             continue
-        clean = any(j > i and later.get("agent") == event.get("agent") and named and later.get("blocking") == 0
-                    for j, later, named in returns)
         texts = event.get("behaviour_text") or event.get("behaviour_lines", [])
         held += [(event.get("agent"), text) for line, text in zip(event.get("behaviour_lines", []), texts)
-                 if first[line] == i and line not in gone and not clean]
+                 if first[line] == i and line not in gone]
     return held
 
 
@@ -1509,6 +1540,8 @@ def ruled_out_block(spec_dir, events, args):
 
 def live_facts(repo):
     """Return the production key, branch, short head commit and whether the head is pushed, as git says now."""
+    if loop_folder.mode(repo):
+        return loop_folder.facts(repo)
     root = loop_paths.production_root(repo)
     if root is None:
         stop(f"{os.path.abspath(repo)} is not inside a git repository")

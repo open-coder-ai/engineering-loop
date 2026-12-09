@@ -1,5 +1,6 @@
 """Tests for testing a blocking finding before routing it: collect_run_summary.py recheck and finding-check."""
 import contextlib
+import glob
 import io
 import json
 import os
@@ -370,6 +371,7 @@ class BehaviourFindings(unittest.TestCase):
             "findings-review-round2.md": f"{ROW}\nfindings: 1 blocking, 0 non-blocking\n",
             "findings-review-round3.md": f"{OTHER_ROW}\nfindings: 1 blocking, 0 non-blocking\n",
             "findings-review-round4.md": CLEAN,
+            "findings-security-round2.md": CLEAN,
             "findings-security.md": "blocking: [behaviour] src/c.py:1 the token is written to the log\n"
                                     "findings: 1 blocking, 0 non-blocking\n"}
 
@@ -518,10 +520,105 @@ class BehaviourFindings(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.enforced_task()[0], 0)
 
-    def test_with_the_refusal_on_a_later_clean_return_of_the_same_reviewer_releases_the_row(self):
+    def test_with_the_refusal_on_a_later_clean_return_of_the_same_reviewer_does_not_release_the_row(self):
         self.review()
         self.assertEqual(self.enforced_task()[0], 2)
         self.review("findings-review-round4.md")
+        code, out = self.enforced_task()
+        self.assertEqual(code, 2, out)
+        self.assertIn("1 behaviour finding(s) of T01 have no red record", out)
+
+    def test_a_later_clean_return_does_not_release_a_security_reviewers_row_either(self):
+        self.review("findings-security.md", "security-reviewer-agent")
+        self.review("findings-security-round2.md", "security-reviewer-agent", text=CLEAN)
+        code, out = self.enforced_task()
+        self.assertEqual(code, 2, out)
+        self.assertIn("open behaviour finding of T01 (security-reviewer-agent)", self.task()[1])
+
+    def test_a_clean_return_after_an_overrule_stays_silent(self):
+        self.review()
+        self.review("findings-review-round4.md")
+        self.assertEqual(self.enforced_task()[0], 2)
+        self.assertEqual(self.overrule()[0], 0)
+        self.assertEqual(self.enforced_task()[0], 0)
+
+    def test_a_correct_run_red_fix_green_clean_re_review_stays_silent(self):
+        self.review()
+        self.assertEqual(self.red()[0], 0)
+        self.review("findings-review-round4.md")
+        code, out = self.enforced_task()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("behaviour finding", out)
+        self.assertNotIn("behaviour finding", self.script("write")[1])
+
+    def begin(self, agent):
+        """Run begin for a build-stage agent of the given name; return (code, output)."""
+        return self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01")
+
+    def test_begin_refuses_every_name_the_plugin_does_not_ship_with_one_line_naming_the_accepted_set(self):
+        for name in ("", " ", "security-reviewer", "Security-Reviewer-Agent", "security-reviewer-agent-2",
+                     "security-reviewer-agent ", "Reviewer-Agent", "reviewer-agent-2", "sec-reviewer-agent",
+                     "\u0455ecurity-reviewer-agent", "s\u00e9curity-reviewer-agent", "secur1ty-reviewer-agent",
+                     "the-reviewer-agent", "code-reviewer-agent", "re-viewer-agent", "reviewer agent",
+                     "branch-reviewer-agent", "x-agent"):
+            with self.subTest(name=name):
+                code, out = self.begin(name)
+                self.assertEqual(code, 2, out)
+                self.assertIn("begin: unknown agent name", out)
+                self.assertIn("security-reviewer-agent", out)
+                self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertNotIn("start", self.kinds() if os.path.exists(os.path.join(self.spec_dir, ".run")) else [])
+
+    def test_begin_accepts_every_shipped_agent_and_the_set_is_the_shipped_agent_files(self):
+        shipped = {os.path.basename(path)[:-3] for path in glob.glob(
+            os.path.join(collect_run_summary.PLUGIN_DIR, "skills", "*", "agents", "*-agent.md"))}
+        self.assertEqual(shipped, {agent for agents in collect_run_summary.MODEL_GROUPS.values() for agent in agents})
+        for name in sorted(shipped):
+            with self.subTest(name=name):
+                self.assertEqual(self.begin(name)[0], 0)
+
+    def test_a_correct_run_with_each_shipped_reviewer_name_stays_silent(self):
+        for agent, name in (("reviewer-agent", "findings-review.md"),
+                            ("security-reviewer-agent", "findings-security.md")):
+            with self.subTest(agent=agent):
+                self.setUp()
+                self.review(name, agent)
+                self.assertEqual(self.red()[0], 0)
+                self.review("findings-review-round4.md" if agent == "reviewer-agent" else "findings-security-round2.md",
+                            agent, text=CLEAN)
+                code, out = self.enforced_task()
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("behaviour finding", out)
+
+    def amend(self, agent):
+        """Mark the latest return of a build-stage agent of this task a wrong report."""
+        return self.script("end", "--stage", "build", "--agent", agent, "--task", "T01", "--amend", "--wrong-report")
+
+    def test_amend_refuses_to_close_a_security_reviewers_row_and_the_row_stays_open(self):
+        self.review("findings-security.md", "security-reviewer-agent")
+        code, out = self.amend("security-reviewer-agent")
+        self.assertEqual(code, 1, out)
+        self.assertIn("a security finding is never closed", out)
+        self.assertEqual(self.enforced_task()[0], 2)
+        self.assertNotIn("wrong_report", {key for event in self.events() for key in event})
+
+    def test_amend_refuses_a_general_reviewers_row_that_names_security(self):
+        text = "blocking: [behaviour] src/c.py:1 the security token is written to the log\nfindings: 1 blocking, 0 non-blocking\n"
+        self.review(text=text)
+        self.assertEqual(self.amend("reviewer-agent")[0], 1)
+        self.assertEqual(self.enforced_task()[0], 2)
+
+    def test_amend_still_closes_a_general_reviewers_wrong_report(self):
+        self.review()
+        self.assertEqual(self.amend("reviewer-agent")[0], 0)
+        self.assertEqual(self.enforced_task()[0], 0)
+
+    def test_a_security_behaviour_row_saved_to_a_recheck_named_file_is_tracked(self):
+        self.review("findings-security-recheck.md", "security-reviewer-agent", text=self.texts["findings-security.md"])
+        code, out = self.enforced_task()
+        self.assertEqual(code, 2, out)
+        self.assertIn("1 behaviour finding(s) of T01 have no red record", out)
+        self.assertEqual(self.red()[0], 0)
         self.assertEqual(self.enforced_task()[0], 0)
 
     def test_with_the_refusal_on_a_clean_return_of_another_reviewer_releases_nothing(self):
