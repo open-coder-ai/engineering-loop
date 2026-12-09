@@ -66,7 +66,7 @@ LABELS = ("item approval", "project approval", "split approval", "feature approv
           "loop files", "spec first", "verified", "remote", "base", "item base", "default-merge", "final pull request",
           "specs repo", "loop settings", "protected record", "driver record", "commit message", "git identity",
           "account git config", "split", "feature folder", "project mode", "retro ledger", "person step",
-          "tool configs", "feature checkout", "verify checkout", "git config", "git config could not be read",
+          "feature checkout", "verify checkout", "git config", "git config could not be read",
           "git config --global or --system", "git config --global, --system or an include path", "gh api write",
           "cannot check", "loop state", "not on a loop branch", "the gate cannot read this command",
           "the gate could not check this commit", "the gate could not check this push")

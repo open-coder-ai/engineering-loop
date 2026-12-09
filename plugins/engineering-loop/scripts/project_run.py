@@ -2357,6 +2357,10 @@ def deliver(ctx, status, item, result, spec):
     entry.pop("test_changes", None)
     if listed and listed[0] == item and listed[1]:
         entry["test_changes"] = [{key: change[key] for key in TEST_CHANGE} for change in listed[1]]
+    found = project_verify.tool_configs_changed(repo, tip, commit)  # a fact for the person who merges
+    entry.pop("tool_configs", None)
+    if found:
+        entry["tool_configs"] = found
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
     entry["lock_pending"] = True  # the branch has moved; merged once its lock is in
     add_to_project_lock(ctx, spec, name, verified)

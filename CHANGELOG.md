@@ -87,6 +87,9 @@ Version 0.1.0.
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
   `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused
   anything.
+- The gate's commit-time refusal of an undeclared lint, formatter, type-checker or test-runner config
+  change. The implementer and builder agents are told to name any such config file they changed, and a project
+  delivery lists each tool config setting an item changed in `project-verify.md` for the person who merges.
 - Preflight check 5 no longer parses `.github/workflows`. It asks GitHub whether the default branch requires a
   status check (`PASS`, else `SKIP` with the reason) and never fails; the `idea-to-pr` skill has the agent read the
   workflow files and tell the person.

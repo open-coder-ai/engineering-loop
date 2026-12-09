@@ -43,6 +43,6 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
 
 ## Return
 The code changes, uncommitted, and `[spec-folder]/.run/handoff/T[nn]/impl-notes.md`: files changed, dependencies
-added (none beyond the plan's), the test output, and any TEST DISPUTE or PLAN GAP lines.
+added (none beyond the plan's), the test output, and any TEST DISPUTE or PLAN GAP lines. Name any lint, test-runner, type-check or formatter config file you changed.
 On a fix round it opens with the `Cause:`, `Evidence:` and `Not the cause:` lines.
 Evidence follows `evidence.md` (the orchestrator agent gives you its path).

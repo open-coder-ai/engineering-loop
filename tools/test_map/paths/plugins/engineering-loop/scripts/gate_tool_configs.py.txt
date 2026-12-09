@@ -1,3 +1,0 @@
-test_figure
-test_gate_tool_configs
-test_skill_commands

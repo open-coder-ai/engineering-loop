@@ -52,6 +52,21 @@ class ReviewAtMerge(LockedItem):
         self.assertEqual(listed, [{"file": TEST, "reason": REASON, "approved_by": "reviewer-agent", "from": first,
                                    "to": self.held()}])
 
+    def test_a_changed_tool_config_is_delivered_and_listed_as_a_fact(self):
+        self.session_ended()
+        write(self.repo, ".flake8", "[flake8]\nmax-line-length = 400\n")
+        self.commit(f"[{self.number}] T01: loosen the lint")
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        self.assertEqual(self.project_head(), self.tip)
+        self.assertEqual(self.status["items"]["W001"]["tool_configs"][0]["file"], ".flake8")
+
+    def test_an_item_that_changes_no_tool_config_records_none(self):
+        self.session_ended()
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        self.assertNotIn("tool_configs", self.status["items"]["W001"])
+
     def test_two_agent_approved_changes_in_a_chain_are_delivered_and_both_listed(self):
         self.session_ended()
         first = self.held()
@@ -171,6 +186,29 @@ class Record(unittest.TestCase):
         status = {"items": {"W001": {"state": "merged"}}}
         self.assertEqual(project_verify.test_change_lines(status), [])
         self.assertEqual(project_verify.test_change_problems("# record\n", status), [])
+
+
+class ToolConfigRecord(unittest.TestCase):
+    """project-verify.md lists each tool config change status.json records; the check holds it to them."""
+
+    STATUS = {"items": {"W001": {"state": "merged", "tool_configs": [{"file": ".flake8", "what": "a | <b>"}]},
+                        "W002": {"state": "merged"}}}
+
+    def test_the_driver_section_is_written_and_passes_the_check(self):
+        text = "\n".join(project_verify.tool_config_lines(self.STATUS))
+        self.assertIn(f"## {project_verify.TOOL_CONFIGS}", text)
+        self.assertEqual(project_verify.hidden_text.hiding(text), [])
+        self.assertEqual(project_verify.tool_config_problems(text, self.STATUS), [])
+
+    def test_a_record_that_leaves_out_or_alters_a_row_is_refused(self):
+        text = "\n".join(project_verify.tool_config_lines(self.STATUS))
+        for bad in ("", text.replace(".flake8", ".other"), text + "\n| W009 | x | y |"):
+            self.assertEqual(len(project_verify.tool_config_problems(bad, self.STATUS)), 1, bad)
+
+    def test_no_change_means_no_section_and_no_finding(self):
+        status = {"items": {"W001": {"state": "merged"}}}
+        self.assertEqual(project_verify.tool_config_lines(status), [])
+        self.assertEqual(project_verify.tool_config_problems("# record\n", status), [])
 
 
 if __name__ == "__main__":

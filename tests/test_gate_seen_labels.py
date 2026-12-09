@@ -46,7 +46,7 @@ class Labels(unittest.TestCase):
         self.assertEqual(missing, {}, "add each to gate_seen.LABELS, or to NOT_REFUSALS if it is no refusal line")
 
     def test_the_labels_that_once_fell_under_other_are_counted_under_their_own_name(self):
-        for label in ("tool configs", "feature checkout", "verify checkout", "git config",
+        for label in ("feature checkout", "verify checkout", "git config",
                       "git config could not be read", "git config --global or --system", "git config --global, --system or an include path",
                       "gh api write",
                       "cannot check", "loop state", "not on a loop branch", "the gate cannot read this command",
