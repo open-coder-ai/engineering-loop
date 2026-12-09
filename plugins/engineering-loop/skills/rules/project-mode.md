@@ -19,9 +19,10 @@ that needs a person ends as `parked`; a failed task, a hard stop or a reached bu
 
 A split is started from the production repo by the project lead (its skill, through `project_step.py`), or with the
 driver's own loop, `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` with `--split [split]`, which a
-person runs in their own terminal; when a background command ends before the driver, `status` then `resume` carries
+person runs in their own terminal; when a background command ends before the driver, `resume` carries
 on. The driver starts one fresh session per feature and judges each from its `result.json`; the other commands are
-`resume`, `status`, `stop` and `finish`, each with `--split [split]`. A layout-1 folder (items `W00N`, `--item`)
+`resume`, `view` (the status, for the project-lead skill's status view), `stop` and `finish`, each with
+`--split [split]`. A layout-1 folder (items `W00N`, `--item`)
 runs the same way without `--split` until P8 migrates it. The driver
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
 settings file, and judges an item only by the one spec folder made during its session, confirmed with git and `result.json`; the driver asks GitHub nothing about an item.
@@ -127,8 +128,8 @@ What these do and do not prove, plainly:
   write access to the specs repo can rewrite both. The gate's rule 5 (wave 2) adds the history check; the control is
   the final pull request to the default branch, opened and merged by a person.
 - Both hash the files of what they approve (hidden ones included, line endings read as LF): the split's documents
-  except the feature folders and the files the run writes (`approval.json`, `status.json`, `status.md`, `tests-lock.json`,
-  `project-verify.md`); a feature's `feature.md`, `spec.md` and `ref/`. A symbolic link anywhere is refused, and so is
+  except the feature folders and the files the run writes (`approval.json`, `status.json`, `tests-lock.json`,
+  `project-verify.md`, and `status.md` of an older run); a feature's `feature.md`, `spec.md` and `ref/`. A symbolic link anywhere is refused, and so is
   a file added after approval.
 - `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.

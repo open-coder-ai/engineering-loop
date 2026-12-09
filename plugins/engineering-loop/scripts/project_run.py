@@ -3042,6 +3042,31 @@ def reopen_project(ctx, backlog, one_session=True):
     return status
 
 
+def view(args):
+    """Print status.json as data lines for the status view's sub-agent: each string is escaped as a code span."""
+    ctx = context(args)
+    status = load_status(ctx, guard=False)
+
+    def val(value):
+        return str(value) if value is None or isinstance(value, (int, float)) else project_guard.code(str(value))
+
+    def pairs(row, keys):
+        return " | ".join(f"{key} {val(row.get(key))}" for key in keys)
+
+    print(f"source: status.json sha256 {sha256(ctx['status'])}")
+    print(pairs(status, ("project", "branch")))
+    totals = status["totals"]
+    print("totals: " + pairs(totals, [key for key, value in totals.items() if not isinstance(value, (dict, list))]))
+    print("modes: " + " | ".join(f"{val(name)} {val(number)}" for name, number in totals.get("modes", {}).items()))
+    for name in ("stopped", "closed", "shipped"):
+        if status.get(name):
+            print(f"{name}: " + pairs(status[name], status[name]))
+    for name, item in status["items"].items():
+        print(f"item {val(name)}: " + pairs(item, ("state", "spec", "commit", "agent_runs", "reason")))
+    print("\n".join(project_guard.section_lines(status)))
+    return 0
+
+
 def person_check(word, args):
     """Refuse a person's step in an agent's shell unless the person allowed this command line at the app's permission
     prompt (person_step); in a person's own terminal it runs as it always has."""
@@ -3319,6 +3344,7 @@ def main(argv=None):
     for name, function, text in (
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json; a stop a person made is lifted by that person first"),
+        ("view", view, "print status.json as escaped data lines, for the status view"),
         ("accept", accept, "accept status.json and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),

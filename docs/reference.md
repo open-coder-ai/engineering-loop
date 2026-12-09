@@ -61,7 +61,7 @@ the permission prompt; you can run each in your own terminal instead.
 | --- | --- |
 | `start` | The older way: cut the project branch and run every item in one process. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
 | `resume` | The older way's carry-on from `status.json`. `resume --lift-stop` lifts a stop a person made, and runs no item; the steps refuse until a person has run it |
-| `status` | Print the status: items, spend, last progress |
+| `view` | Print `status.json` as escaped data lines (items, spend, permission modes, guard scan); the project-lead skill's status view reads it. There is no `status.md` |
 | `accept` | Accept `status.json` and the project `tests-lock.json` as they are after a hand edit; without it a step (or the driver) stops on a change it did not make. A person's step |
 | `unpark --item W<nnn>` | Accept a parked item's committed tests lock as a person, so the item is delivered after every check runs again. A person's step |
 | `clear-session --item W<nnn>` | Close the session launch a killed `run` left on record, once that run and its session have ended. A person's step |
