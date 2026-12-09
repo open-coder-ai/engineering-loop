@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, run_script, write
 
@@ -37,6 +38,9 @@ class Case(unittest.TestCase):
         self.tmp = os.path.realpath(folder.name)
         subprocess.run(["git", "init", "-q", self.tmp], check=True)
         self.count = 0
+        known = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": self.tmp})  # the specs repo the loop knows
+        known.start()
+        self.addCleanup(known.stop)
 
     def stage(self, kind="openspec"):
         """Copy what the importer wrote for one sample into a new staging folder; return it."""
@@ -62,3 +66,10 @@ class Case(unittest.TestCase):
     def publish(self, stage, out, *extra):
         """Run the publisher; return (exit code, stdout, stderr)."""
         return run_script("import_spec_publish.py", "publish", stage, "--out", out, *extra, cwd=self.tmp)
+
+    def other_repo(self):
+        """Return a second git work tree the loop does not know as a specs repo."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        subprocess.run(["git", "init", "-q", folder.name], check=True)
+        return os.path.realpath(folder.name)

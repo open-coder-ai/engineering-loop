@@ -118,7 +118,7 @@ class Whole(Case):
 
         def fail(path, flags, *args, **kwargs):
             """Fail the file creation that is number-th in out."""
-            if str(path).startswith(out + os.sep) and flags & os.O_EXCL and not str(path).endswith(".lock"):
+            if flags & os.O_EXCL and not str(path).endswith(".lock"):
                 calls.append(path)
                 if len(calls) == number:
                     raise OSError(28, "No space left on device", path)

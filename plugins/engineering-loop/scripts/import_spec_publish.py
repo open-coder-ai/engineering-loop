@@ -16,17 +16,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "import_spec_templates")
 MAX_BYTES = 2_000_000
 LOCK = ".import-spec.lock"
-CREATE_FLAGS = os.O_BINARY if sys.platform == "win32" else os.O_NOFOLLOW  # a file is never created through a link
 SPLIT_DOCS = ("split.md", *check_backlog.SPLIT_FILES)
-CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
+CREATE_FLAGS = os.O_BINARY if sys.platform == "win32" else os.O_NOFOLLOW  # a file is never created through a link
+DIR_FD = os.open in os.supports_dir_fd  # decided at import: a test may swap os.open later
+DIR_FLAGS = os.O_RDONLY | (0 if sys.platform == "win32" else os.O_DIRECTORY | os.O_NOFOLLOW)
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200d\u2060]")
 TOKEN = re.compile(r"__[A-Z][A-Z_]*__")
-COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-OWN_COMMENT = re.compile(
-    r"<!-- Imported item: [^\n]*?\. Confirm the name: the loop runs by it\. -->|<!-- to fill in -->")
+FEATURE_COMMENT = re.compile(
+    r"<!-- Imported item: (?:(?!<!--|-->).)*\. Confirm the name: the loop runs by it\. -->")
+TEMPLATES_OF = {"brief.md": ("brief.md", "reference.md"), "backlog.md": ("backlog.md", "item.md"),
+                "rules.md": ("rules.md",), "decisions.md": ("decisions.md",), "preflight.md": ("preflight.md",),
+                "human-checks.md": ("human-checks.md",)}
+OWN_LINES = {"decisions.md": ("none   <!-- to fill in -->",)}
 EXPECTED_FINDINGS = re.compile(
-    r"preflight\.md: (Budget|Per session|Time limit per item) has no positive"
-    r"|(backlog\.md: )?the repo has no working test command"
-    r"|rules\.md: P\d+ names 'to fill in', which is not an enforcement")
+    r"preflight\.md: Budget has no positive (?:number of sessions|number of tokens or none|number of hours or none"
+    r"|whole number of agent runs per item)"
+    r"|preflight\.md: Per session has no positive (?:whole number of turns or none|number of usd or none)"
+    r"|preflight\.md: Time limit per item has no positive number of hours"
+    r"|(?:backlog\.md: )?the repo has no working test command, so (?:the first item must be a 'skeleton' item"
+    r"|one feature must be a 'skeleton') with 'After: none'"
+    r"|rules\.md: P\d+ names 'to fill in', which is not an enforcement "
+    r"\(test, guardrail, sensitive path, check pack, gate\)")
 
 
 def linked(path):
@@ -178,41 +188,75 @@ def check_destination(out):
     top, real = repo_top(out), os.path.realpath(out)
     if real == top or os.path.normcase(os.path.commonpath([top, real])) != os.path.normcase(top):
         stop(f"{out} is not inside the specs repo ({top}): give a folder of it")
+    if loop_paths.specs_top(out) is None:
+        stop(f"{out} is not in a specs repo the loop knows (set one with loop_paths.py set): refused")
+    for part in os.path.relpath(real, top).split(os.sep):
+        if part in (".claude", ".agents"):
+            stop(f"{out} is under {part}, an agent configuration folder: refused")
+
+
+def template_lines(name):
+    """Return the lines (trailing space removed) of the templates the staged file of this name is written from."""
+    found = set(OWN_LINES.get(name, ()))
+    for each in TEMPLATES_OF.get(name, ()):
+        with open(os.path.join(TEMPLATES, each), encoding="utf-8") as handle:
+            found.update(line.rstrip() for line in handle.read().splitlines())
+    return found
+
+
+def check_comments(name, text):
+    """Stop on a line in or opening a comment that is not, whole, a line of the file's own templates (or, in a
+    feature file, the one item comment): text from the source cannot open a comment, nor hide in one."""
+    allowed, feature, inside = template_lines(name), name.endswith("feature.md"), False
+    for line in text.splitlines():
+        row, opens = line.rstrip(), line.count("<!--")
+        if opens > 1 or (not opens and not inside and "-->" in row):
+            stop(f"{name} holds a comment the templates do not hold: {row[:60]}")
+        if (opens or inside) and row not in allowed and not (feature and FEATURE_COMMENT.fullmatch(row)):
+            stop(f"{name} holds a comment the templates do not hold: {row[:60]}")
+        inside = "-->" not in row.split("<!--", 1)[-1] if opens else inside and "-->" not in row
 
 
 def check_text(files):
     """Stop on a staged file holding a control character, a comment the templates do not hold, a template token or a
     table row whose cells do not match its header."""
-    own = set()
-    for name in os.listdir(TEMPLATES):
-        with open(os.path.join(TEMPLATES, name), encoding="utf-8") as handle:
-            own.update(COMMENT.findall(handle.read()))
     for name, data in files.items():
         text = data.decode("utf-8")
-        if CONTROL.search(text):
+        if CONTROL.search(text) or "\ufeff" in text[1:]:
             stop(f"{name} holds a control character; the importer wrote one line of plain text")
         if TOKEN.search(text):
             stop(f"{name} holds a template token ({TOKEN.search(text).group()}): fill it in")
-        rest = OWN_COMMENT.sub("", COMMENT.sub(lambda found: "" if found.group() in own else found.group(), text))
-        if "<!--" in rest:
-            stop(f"{name} holds a comment the templates do not hold: text from the source cannot open one")
+        check_comments(name, text)
         check_tables(name, text)
+
+
+def cell_count(row):
+    """Return the number of cells of a table row: a pipe counts unless a backslash before it is itself unescaped."""
+    pipes, escaped = [], False
+    for index, char in enumerate(row):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == "|":
+            pipes.append(index)
+    return len(pipes) - 1 if pipes[-1] == len(row) - 1 and len(pipes) > 1 else len(pipes)
 
 
 def check_tables(name, text):
     """Stop when a row of a markdown table (outside a code fence) has another number of cells than its header."""
-    header, fence = None, False
+    header, fence = None, None
     for line in text.splitlines():
+        marker = loop_md.fence_marker(line, fence)
+        if marker:
+            fence = None if fence else marker
         row = line.strip()
-        fence = not fence if row.startswith("```") else fence
-        if fence or not row.startswith("|"):
+        if fence or marker or not row.startswith("|"):
             header = None
             continue
-        body = row[1:-1] if row.endswith("|") and not row.endswith("\\|") else row[1:]
-        cells = len(re.split(r"(?<!\\)\|", body))
-        header = header or cells
-        if cells != header:
-            stop(f"{name}: a table row has {cells} cells, its header {header}: {row[:80]}")
+        header = header or cell_count(row)
+        if cell_count(row) != header:
+            stop(f"{name}: a table row has {cell_count(row)} cells, its header {header}: {row[:80]}")
 
 
 def judge(files, split):
@@ -264,6 +308,65 @@ def write_whole(out, files):
         loop_paths.rmtree(stage, ignore_errors=True)
 
 
+def folder_fd(out, folder, made=None):
+    """Return a descriptor of out/folder, opened one component at a time without following a link; a folder that is
+    missing is made when `made` is a list (its path is added to it), else the missing one raises."""
+    fd, path = os.open(out, DIR_FLAGS), ""
+    try:
+        for part in [part for part in folder.split("/") if part]:
+            path = f"{path}/{part}" if path else part
+            try:
+                step = os.open(part, DIR_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                if made is None:
+                    raise
+                os.mkdir(part, 0o755, dir_fd=fd)
+                made.append(path)
+                step = os.open(part, DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = step
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def create_file(out, name, content, created, made):
+    """Create out/name that did not exist and write it; the name goes in `created` once its creation succeeded."""
+    folder, base = os.path.split(name)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS
+    if DIR_FD:  # every folder and the file are opened relative to the one before: a swap for a link is refused
+        parent = folder_fd(out, folder, made)
+        try:
+            target = os.open(base, flags, 0o644, dir_fd=parent)
+        finally:
+            os.close(parent)
+    else:  # no descriptors on this system: the path checks stand in
+        if folder and not os.path.isdir(os.path.join(out, folder)):
+            os.makedirs(os.path.join(out, folder))
+            made.append(folder)
+        check_components(out, name)
+        target = os.open(os.path.join(out, name), flags, 0o644)
+    created.append(name)
+    with os.fdopen(target, "wb") as handle:
+        handle.write(content)
+
+
+def take_back(out, created, made):
+    """Remove the files this import created and the folders it made, never following a link."""
+    for name in [*created, *sorted(made, reverse=True)]:
+        folder, base = os.path.split(name)
+        with contextlib.suppress(OSError):
+            if DIR_FD:
+                parent = folder_fd(out, folder)
+                try:
+                    (os.rmdir if name in made else os.remove)(base, dir_fd=parent)
+                finally:
+                    os.close(parent)
+            elif not linked(os.path.join(out, folder)):
+                (os.rmdir if name in made else os.remove)(os.path.join(out, name))
+
+
 def write_into(out, data):
     """Write the files into an existing folder: serialised by a lock, each created only if absent, all or none.
 
@@ -272,7 +375,7 @@ def write_into(out, data):
     """
     lock = os.path.join(out, LOCK)
     try:
-        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS, 0o644)
     except FileExistsError:
         stop(stale_lock(out, lock))
     created, made = [], []
@@ -280,22 +383,9 @@ def write_into(out, data):
         refuse_unsafe(out, tuple(data))  # again, under the lock: a file written since is not written over
         for name in data:
             os.write(handle, (name + "\n").encode("utf-8"))
-            folder = os.path.dirname(name)
-            if folder and not os.path.isdir(os.path.join(out, folder)):
-                os.makedirs(os.path.join(out, folder))
-                made.append(folder)
-            check_components(out, name)  # after each folder is made: none is a link, none leaves out
-            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS
-            created.append(name)
-            with os.fdopen(os.open(os.path.join(out, name), flags, 0o644), "wb") as target:
-                target.write(data[name])
+            create_file(out, name, data[name], created, made)
     except BaseException as error:
-        for name in created:  # each was created by this import (O_EXCL), so removing it restores the folder
-            with contextlib.suppress(OSError):
-                os.remove(os.path.join(out, name))
-        for name in made:  # a feature folder this import made, now empty
-            with contextlib.suppress(OSError):
-                os.rmdir(os.path.join(out, name))
+        take_back(out, created, made)
         if isinstance(error, OSError):
             stop(f"{error.filename or out}: {error.strerror}; nothing was written")
         raise

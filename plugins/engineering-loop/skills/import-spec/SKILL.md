@@ -43,8 +43,9 @@ In code (`${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py`):
    refused with the files it may have written; a person checks them and deletes them and the lock. Never delete it
    yourself.
 8. **The destination.** `publish` refuses an `[out]` that is a file, is or lies under a symbolic link, or is not strictly
-   inside a git work tree (the specs repo; the work tree's top is found with git, and `/` is refused). It also refuses
-   a folder inside `[out]` that is a link or leaves it, and creates each file without following a link.
+   inside a git work tree that the loop knows as the specs repo (`loop_paths.py set`; `/` is refused), or that lies under
+   `.claude` or `.agents`. Every folder and file below `[out]` is opened relative to the one before without following a
+   link, so a folder swapped for a link meanwhile is refused; a file that is already there is never removed by a rollback.
 9. **Exactly the right files.** `publish` takes the staged folder and refuses it unless it holds exactly the six
    project files (layout 1), or exactly the five documents, `split.md` (unless `[out]` has one; it must say
    `kind: project`) and one `[feature]/feature.md` per feature (layout 2).
@@ -56,8 +57,8 @@ In this text (nothing checks these, or only in part; they are yours):
 11. **The source is the tool it is taken for** (step 1): a Spec Kit folder holds `spec.md`, an OpenSpec folder holds
     `proposal.md`. Stop: `[source] is not a [format] folder: [file] is missing`.
 12. **Never approve.** You write no `approval.json` and no `.approved` or state file of the loop; the person approves.
-13. **Cleaned text.** In code: `publish` refuses a staged file with a control character, a comment the templates do not
-    hold, a template token left in, or a table row whose cell count differs from its header, and it runs
+13. **Cleaned text.** In code: `publish` refuses a staged file with a control character (bidi, zero-width and a mid-text byte order mark too), a
+    comment line that is not, whole, a line of the file's own template (a feature file: its one item comment), a template token left in, or a table row whose cell count differs from its header, and it runs
     `check_backlog.py check` on the staged files and refuses any finding but the `[to fill in]` ones (so the 6-Must
     limit and the format are checked). In this text: one line, `**` removed, nothing from the source opens a heading
     (step 6).

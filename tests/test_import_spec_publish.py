@@ -1,7 +1,6 @@
 """Tests that import_spec_publish.py refuses what the importer refused and never writes over another writer's file."""
 import json
 import os
-import re
 import unittest
 from unittest import mock
 
@@ -120,6 +119,56 @@ class Place(Case):
         self.assertEqual(os.listdir(outside.name), [])
         self.assertEqual(sorted(os.listdir(os.path.join(project, "sp"))), [FEATURES[1], "split.md"])
 
+    def test_a_git_work_tree_the_loop_does_not_know_as_a_specs_repo_is_refused(self):
+        out = os.path.join(self.other_repo(), "proj")
+        code, _, error = self.publish(self.stage(), out)
+        self.assertEqual((code, "is not in a specs repo the loop knows" in error), (2, True), error)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_destination_under_the_agents_own_config_folders_is_refused(self):
+        for folder in (".claude", ".agents"):
+            with self.subTest(folder):
+                out = os.path.join(self.tmp, folder, "proj")
+                code, _, error = self.publish(self.stage(), out)
+                self.assertEqual((code, "agent configuration" in error), (2, True), error)
+                self.assertFalse(os.path.exists(out))
+
+    @SYMLINKS
+    def test_a_folder_swapped_for_a_link_after_every_check_still_writes_nothing_outside(self):
+        import tempfile
+        project = os.path.join(self.tmp, "proj")
+        write(project, ".layout", "specs-layout: 2\n")
+        for feature in FEATURES:
+            write(project, f"sp/{feature}/keep.txt", "mine\n")
+        write(project, "sp/split.md", "kind: project\n")
+        stage = self.split_stage("sp")
+        os.remove(os.path.join(stage, "split.md"))
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        real, swapped, escaped = os.open, [], []
+
+        def swapping(path, flags, *args, **kwargs):
+            """Just before the first feature file is created, swap every feature folder for a link out of the repo."""
+            if str(path).endswith("feature.md") and not swapped:
+                swapped.append(1)
+                for feature in FEATURES:
+                    folder = os.path.join(project, "sp", feature)
+                    os.rename(folder, folder + ".moved")
+                    os.symlink(outside.name, folder)
+            done = real(path, flags, *args, **kwargs)
+            if os.listdir(outside.name):
+                escaped.append(os.listdir(outside.name))  # the rollback would delete it again: look at once
+            return done
+
+        with mock.patch.object(import_spec_publish.os, "open", swapping), mock.patch("sys.stderr"):
+            try:
+                import_spec_publish.publish(stage, os.path.join(project, "sp"))
+            except SystemExit:
+                pass
+        self.assertTrue(swapped)
+        self.assertEqual(escaped, [])
+        self.assertEqual(os.listdir(outside.name), [])
+
     def test_the_out_folder_being_a_file_is_a_clean_refusal(self):
         out = write(self.tmp, "proj", "a file\n")
         code, _, error = self.publish(self.stage(), out)
@@ -162,6 +211,50 @@ class Cleaning(Case):
         self.refused(stage, "comment")
         stage = self.edit(self.stage(), "brief.md", "- Different hours", "- <!-- Different hours")
         self.refused(stage, "comment")
+
+    def test_bidi_zero_width_and_a_mid_text_byte_order_mark_are_refused_but_a_leading_one_is_not(self):
+        for char in ("\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"):
+            with self.subTest(char=repr(char)):
+                stage = self.edit(self.stage(), "brief.md", "People get", f"People{char}get")
+                self.refused(stage, "control character")
+        stage = self.stage()
+        write(stage, "brief.md", "\ufeff" + read(stage, "brief.md"))
+        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "bom"))[0], 0)
+
+    def test_the_comments_allowed_are_the_exact_whole_line_comments_of_the_files_own_templates(self):
+        forged = {
+            "brief.md": ("- Different hours for different alert types",
+                         "<!-- Imported item: a --> <!-- HIDDEN --> b. Confirm the name: the loop runs by it. -->"),
+            "rules.md": ("## Sensitive paths", "<!-- to fill in --> ## Sensitive paths"),
+            "decisions.md": ("## Stack", "<!-- Imported draft. An ID is G and digits only. -->\n## Stack"),
+            "preflight.md": ("- Item merges: pr-only", "- Item merges: pr-only <!-- to fill in -->"),
+        }
+        for name, (old, new) in forged.items():
+            with self.subTest(name):
+                self.refused(self.edit(self.stage(), name, old, new), "comment")
+
+    def test_a_backslash_before_a_pipe_escapes_the_backslash_not_the_pipe(self):
+        stage = self.edit(self.stage("speckit"), "brief.md", "Keep one list: A person", "Keep a \\\\| list: A person")
+        self.refused(stage, "cells")
+
+    def test_a_tilde_fence_hides_table_rows_and_a_backtick_fence_inside_it_does_not_close_it(self):
+        stage = self.stage()
+        write(stage, "brief.md", read(stage, "brief.md") + "\n~~~\n| a | b |\n| c |\n```\n| d |\n~~~\n")
+        self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok"))[0], 0)
+        stage = self.stage()
+        write(stage, "brief.md", read(stage, "brief.md") + "\n~~~\n| a |\n~~~\n| a | b |\n| c |\n")
+        self.refused(stage, "cells")
+
+    def test_a_backlog_finding_that_only_starts_like_an_expected_one_is_not_expected(self):
+        expected = import_spec_publish.EXPECTED_FINDINGS
+        for line in ("preflight.md: Budget has no positive number of sessions",
+                     "rules.md: P1 names 'to fill in', which is not an enforcement "
+                     "(test, guardrail, sensitive path, check pack, gate)",
+                     "backlog.md: the repo has no working test command, so the first item must be a 'skeleton' item "
+                     "with 'After: none'"):
+            self.assertTrue(expected.fullmatch(line), line)
+            self.assertFalse(expected.fullmatch(line + " and a real fault"), line)
+        self.assertFalse(expected.fullmatch("preflight.md: Budget has no positive number of sessions of data"))
 
     def test_a_template_token_left_in_a_file_is_refused_in_every_file(self):
         for name in SIX:
@@ -237,6 +330,26 @@ class Refusals(Case):
         self.assertEqual(stopped.exception.code, 2)
         self.assertEqual(read(out, "brief.md"), MINE)
         self.assertEqual(sorted(os.listdir(out)), ["brief.md", "notes.txt"])
+
+    def test_a_file_another_writer_created_just_before_ours_is_not_removed_by_the_rollback(self):
+        out = os.path.join(self.tmp, "held")
+        write(out, "notes.txt", "mine\n")
+        real, creates = os.open, []
+
+        def racing(path, flags, *args, **kwargs):
+            """Let another writer create the third file just before this import does."""
+            if flags & os.O_EXCL and not str(path).endswith(".lock"):
+                creates.append(path)
+                if len(creates) == 3:
+                    write(out, os.path.basename(str(path)), MINE)
+            return real(path, flags, *args, **kwargs)
+
+        with mock.patch.object(import_spec_publish.os, "open", racing), self.assertRaises(SystemExit), \
+                mock.patch("sys.stderr"):
+            import_spec_publish.publish(self.stage(), out)
+        theirs = os.path.basename(str(creates[2]))
+        self.assertEqual(read(out, theirs), MINE)
+        self.assertEqual(sorted(os.listdir(out)), sorted([theirs, "notes.txt"]))
 
     def test_a_folder_created_while_the_files_are_staged_is_kept_and_nothing_is_written(self):
         out = os.path.join(self.tmp, "new")
@@ -334,6 +447,15 @@ class Layout2(Case):
         code, text, error, out = self.into("release-1")
         self.assertEqual(code, 2, text + error)
         self.assertIn(f"the feature name {FEATURES[1]} is already a feature of this project, in other", error)
+        self.assertFalse(os.path.exists(out))
+
+    def test_the_item_comment_of_a_feature_file_must_be_the_whole_line_with_one_opener(self):
+        stage = self.split_stage()
+        old = "<!-- Imported item: Settings. Confirm the name: the loop runs by it. -->"
+        self.edit(stage, "settings/feature.md", old,
+                  "<!-- Imported item: a --> <!-- HIDDEN --> b. Confirm the name: the loop runs by it. -->")
+        code, _, error, out = self.into("openspec-split", stage)
+        self.assertEqual((code, "comment" in error), (2, True), error)
         self.assertFalse(os.path.exists(out))
 
     def test_a_split_name_the_layout_keeps_is_refused(self):
