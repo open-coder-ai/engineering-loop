@@ -71,6 +71,26 @@ def git_folder_file(path):
     return None if at is None else (os.sep.join(parts[:at]) or os.sep, "/".join(parts[at:]))
 
 
+def gitfile_dir(folder):
+    """Return the git folder a gitfile (a file named .git holding `gitdir: <path>`) at or above a folder names, read as
+    git reads it and without running git; None when the nearest .git is a folder, or there is none."""
+    top = os.path.realpath(folder)
+    for _ in range(64):
+        entry = os.path.join(top, ".git")
+        if os.path.isfile(entry):
+            try:
+                with open(entry, encoding="utf-8", errors="replace") as handle:
+                    first = handle.readline(4096)
+            except OSError:
+                return None
+            named = first[len("gitdir:"):].strip() if first.startswith("gitdir:") else ""
+            return os.path.realpath(os.path.join(top, os.path.expanduser(named))) if named else None
+        if os.path.lexists(entry) or os.path.dirname(top) == top:
+            return None
+        top = os.path.dirname(top)
+    return None
+
+
 def base_ref_file(inner, repo, above=False, into=False):
     """Say whether a path inside a git folder (as ref_file names it: .git/refs/heads/main) is a file that keeps a ref
     the tests lock reads its base from: the default branch's heads ref, a remote's tracking ref of it or its HEAD, and
@@ -83,6 +103,8 @@ def base_ref_file(inner, repo, above=False, into=False):
     parts = [re.sub(r"\.(?:lock|new)\Z", "", part) for part in parts]
     if len(parts) == 1 and parts[0] in ("packed-refs", "head", "shallow") or parts == ["info", "grafts"]:
         return True  # HEAD names the default branch of a bare repo; shallow and grafts cut or swap a commit's parents
+    if parts[:2] == ["objects", "info"] and parts[2:3] in (["alternates"], ["http-alternates"]):
+        return True  # another object folder: git reads the commits and trees found there
     if parts[:2] == ["refs", "replace"]:  # a replace ref swaps a commit for another: the merge base is read through it
         return True
     names = {name.casefold() for name in default_names(repo)}

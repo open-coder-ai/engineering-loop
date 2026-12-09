@@ -95,13 +95,13 @@ from gate_gitrepo import (  # noqa: F401
     commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
-    named_elsewhere, watching, watching_command, command_folders, local_remotes,
+    named_elsewhere, watching, watching_command, command_folders, local_remotes, copy_sources,
 )
 from gate_gitrefs import (  # noqa: F401
     HEADS, PROJECT_REF, CURRENT_BRANCH, named_branches, rewritten_ref, branch_switch, creates_from, local_branch,
     reads_head, foreign_tree, commit_event, push_config, push_remote, bare_specs, pushed_refs, push_flags,
     fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes, REMOTE_TRACKING, SHORT_TRACKING,
-    tracks_default, tracking_update, defaults_of, base_ref_file, git_folder_file,
+    tracks_default, tracking_update, defaults_of, base_ref_file, git_folder_file, gitfile_dir,
 )
 from gate_rules import (  # noqa: F401
     TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
@@ -129,7 +129,7 @@ from gate_judge_git import (  # noqa: F401
     NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL, PERMISSION_PROGRAMS, HOME_PERMISSION_REFUSAL,
 )
 from gate_judge_specs import (  # noqa: F401
-    SLUG, BASE_REF_REFUSAL, HOLDS, MAX_ARCHIVE, MAX_ENTRIES, holds_refs, tar_words, extraction, EXCLUDING,
+    SLUG, BASE_REF_REFUSAL, HOLDS, MAX_ARCHIVE, MAX_ENTRIES, holds_refs, names_refs, tar_words, extraction, EXCLUDING,
     PYTHON_WRITE, PYTHON_STRING,
 )
 from gate_judge_gh import (  # noqa: F401

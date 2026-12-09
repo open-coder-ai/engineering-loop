@@ -206,6 +206,53 @@ class ShellWrites(Case):
             with self.subTest(command):
                 self.assertNotIn(MARK, self.hook(command))
 
+    def test_a_source_that_is_itself_a_ref_file_or_folder_is_refused_into_a_git_folder(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", folder], check=False)
+        os.makedirs(os.path.join(folder, "refs", "heads"))
+        for name in ("packed-refs", "HEAD", "shallow", "note.txt"):
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write("x\n")
+        os.makedirs(os.path.join(folder, "info"))
+        with open(os.path.join(folder, "info", "grafts"), "w", encoding="utf-8") as handle:
+            handle.write("x\n")
+        for command in (f"cp {folder}/packed-refs .git/", f"cp {folder}/HEAD .git/", f"cp {folder}/shallow .git/",
+                        f"cp -a {folder}/refs .git/", f"cp -r {folder}/refs .git/", f"cp -r {folder}/info .git",
+                        f"rsync -a {folder}/packed-refs .git/", f"install {folder}/packed-refs .git/",
+                        f"cp -t .git/ {folder}/packed-refs", f"cp {folder}/info/grafts .git/"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        for command in (f"cp {folder}/note.txt .git/", f"cp {folder}/note.txt .git/info/",
+                        f"cp -r {folder}/note.txt .git/",
+                        f"cp {folder}/packed-refs {folder}/copy", f"cp {folder}/packed-refs /tmp/scratch-copy"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
+
+    def test_a_link_into_a_git_folder_and_a_gitfile_are_refused(self):
+        git = os.path.join(self.repo, ".git")
+        for command in (f"ln -s {git} lnk", "ln -s .git lnk", "ln -s .git/refs lnk", "ln -s .git/refs/remotes lnk",
+                        f"ln {git}/packed-refs lnk", f"ln -sf {git}/refs lnk",
+                        f"mkdir w && echo 'gitdir: {git}' > w/.git", f"echo 'gitdir: {git}' > w/.git",
+                        f"printf 'gitdir: {git}' | tee w/.git", "cp ../gitfile w/.git", "touch w/.git",
+                        f"python3 -c \"open('w/.git', 'w').write('gitdir: {git}')\""):
+            with self.subTest(command):
+                self.assertTrue(self.hook(command), command)
+        for command in ("ln -s src/export.py lnk", "ln -s ../scratch lnk", "ln -s tests lnk", "echo x > notes.git",
+                        "echo x > w/.gitignore", "cp -r .git/hooks ../hooks-copy", "ln -s .git/hooks lnk"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MARK, reason)
+                self.assertNotIn("gitfile", reason)
+
+    def test_alternates_are_refused_like_refs(self):
+        for command in (f"echo {self.repo} > .git/objects/info/alternates", f"cp ../x .git/objects/info/alternates",
+                        f"echo x >> .git/objects/info/http-alternates"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        for command in ("cat .git/objects/info/alternates", "echo x > .git/objects/info/packs"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
+
     def test_a_replace_ref_is_refused(self):
         for command in (f"echo {self.sha} > .git/refs/replace/{self.sha}", f"git replace {self.sha} HEAD",
                         f"git replace -f {self.sha} HEAD", f"git replace -d {self.sha}", "git replace --edit HEAD",
@@ -348,6 +395,45 @@ class LocalOrigin(Case):
                         f"rsync -a {folder}/plain/ {bare}/", f"cp -r {folder}/plain {bare}"):
             with self.subTest(command):
                 self.assertNotIn(MARK, self.hook(command))
+
+    def test_a_source_that_is_a_ref_file_is_refused_into_the_origin_and_links_and_gitfiles_are_judged(self):
+        bare, sha = self.bare, self.sha
+        folder = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", folder], check=False)
+        os.makedirs(os.path.join(folder, "refs"))
+        with open(os.path.join(folder, "packed-refs"), "w", encoding="utf-8") as handle:
+            handle.write("x\n")
+        for command in (f"cp {folder}/packed-refs {bare}/", f"cp -a {folder}/refs {bare}/",
+                        f"cp -r {folder}/refs {bare}/",
+                        f"rsync -a {folder}/packed-refs {bare}/", f"ln -s {bare} lnk",
+                        f"ln -s {bare} lnk && echo {sha} > lnk/refs/heads/main",
+                        f"ln -s {bare} lnk && cp {folder}/packed-refs lnk/packed-refs", f"ln -s {bare}/refs lnk",
+                        f"mkdir w && echo 'gitdir: {bare}' > w/.git && git -C w update-ref refs/heads/main {sha}",
+                        f"echo 'gitdir: {bare}' > w/.git", f"echo x > {bare}/objects/info/alternates"):
+            with self.subTest(command):
+                self.assertTrue(self.hook(command), command)
+
+    def test_a_git_command_through_a_gitfile_or_a_link_is_judged_on_the_origin(self):
+        bare, sha = self.bare, self.sha
+        work = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", work], check=False)
+        os.makedirs(os.path.join(work, "w"))
+        with open(os.path.join(work, "w", ".git"), "w", encoding="utf-8") as handle:
+            handle.write(f"gitdir: {bare}\n")
+        os.symlink(bare, os.path.join(work, "lnk"))
+        for command in (f"git -C {work}/w update-ref refs/heads/main {sha}", f"cd {work}/w && git fast-import < x",
+                        f"git -C {work}/w symbolic-ref HEAD refs/heads/side", f"git -C {work}/w reset --soft HEAD",
+                        f"git -C {work}/lnk update-ref refs/heads/main {sha}",
+                        f"cd {work}/lnk && git reset --soft HEAD",
+                        f"echo {sha} > {work}/lnk/refs/heads/main", f"cp x {work}/lnk/packed-refs"):
+            with self.subTest(command):
+                self.assertTrue(self.hook(command), command)
+        for command in (f"git -C {work}/w update-ref refs/heads/side {sha}", f"git -C {work}/w log --oneline",
+                        f"git -C {work}/lnk for-each-ref", f"echo {sha} > {work}/lnk/refs/heads/side"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MOVES, reason)
+                self.assertNotIn(MARK, reason)
 
     def test_a_file_url_and_a_second_remote_name_the_same_path(self):
         self.git("remote", "set-url", "origin", "file://" + self.bare)

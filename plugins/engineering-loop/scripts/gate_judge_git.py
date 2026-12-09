@@ -36,8 +36,8 @@ from gate_gitrepo import (
 )
 from gate_gitrepo import MODE_WORD
 from gate_gitrefs import (
-    bare_specs, commit_event, defaults_of, fetched_onto, foreign_tree, named_specs, push_operands, pushed_refs,
-    reaches_default, reads_head, rewritten_ref,
+    bare_specs, commit_event, defaults_of, fetched_onto, gitfile_dir, foreign_tree, named_specs, push_operands,
+    pushed_refs, reaches_default, reads_head, rewritten_ref,
 )
 from gate_rules import check
 
@@ -276,12 +276,14 @@ class JudgeGit:
         if resolved and self.project_mode(where):
             found += gate_project_wire.git_found(sent or word, args, options, where, self.project, self.switched,
                                                  builtins, lambda parsed: gate_trust.other_file(parsed, where))
-        inside = self.inside_git(where) if resolved else None  # cd .git, or a folder in it: a command there is on it
-        if inside:
-            moved = rewritten_ref(word, args, inside, guarded=True)
+        named = gitfile_dir(where) if resolved else None  # a gitfile above: git runs on the folder it names
+        for place in dict.fromkeys([where, named] if named else [where]):
+            inside = self.inside_git(place) if resolved else None  # cd .git, or a folder in it: it is on the repo
+            moved = rewritten_ref(word, args, inside, guarded=True) if inside else None
             found += [f"git {word} rewrites {moved} from inside the git folder of {inside}: a loop branch, the default "
                       "branch and the history the tests lock is read from move only by commits the gate judges."
                       ] if moved else []
+            found += self.origin_refs(word, args, place) if place is named else []
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
@@ -417,7 +419,7 @@ class JudgeGit:
                 what = "the loop's home or a folder of the driver's records" \
                     if gate_records.record_folder(real, home) else "a project's folder in the specs repo" \
                     if gate_records.project_folder(real, gate_folders.known_specs()) else "a file the loop protects" \
-                    if self.specs_files([path], folder, "ln", above=True) else None
+                    if self.specs_files([path], folder, "a link to it", above=True) else None
                 found += [LINK_TO_REFUSAL.format(name=token, what=what)] if what else []
         return list(dict.fromkeys(found))
 
@@ -499,7 +501,8 @@ class JudgeGit:
                    if program != "chmod" and self.protected_line(folder)]
         found = pending + self.specs_files(paths, folder, how) \
             + gate_trust.protected(paths, folder, how, known, hooks_folders) if program != "chmod" else []
-        found += self.copied_refs(program, args, folder, paths) if program in ("cp", "rsync") else []
+        found += self.copied_refs(program, args, folder, paths) if program in ("cp", "rsync", "install") else []
+        found += self.gitfile_writes(program, args, folder, paths)
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         found += self.link_targets(args, folder) if program == "ln" else []

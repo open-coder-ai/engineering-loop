@@ -19,7 +19,7 @@ from gate_base import (
 from gate_shell import split_heredocs
 from gate_gitrefs import base_ref_file, git_folder_file
 from gate_gitrepo import (
-    directory_sources, hooks_folders, judges, known, local_remotes, name_in_use, nearest_folder, operands,
+    copy_sources, directory_sources, hooks_folders, judges, known, local_remotes, name_in_use, nearest_folder, operands,
     outside_run, plain_name, read_script, short_flags, specs_projects, state_file, watching,
 )
 
@@ -56,6 +56,13 @@ def tar_words(args):
                     archive, dest = (args[index], dest) if letter == "f" else (archive, args[index])
         index += 1
     return extracts, archive, dest
+
+
+def names_refs(path):
+    """Say whether a path to copy is itself what holds refs: it is named, or sits in a folder named, refs, packed-refs,
+    HEAD, shallow, info, grafts or alternates."""
+    parts = {part.casefold() for part in re.split(r"[\\/]+", path) if part}
+    return bool(parts & {"refs", "packed-refs", "head", "shallow", "info", "grafts", "alternates"})
 
 
 def extraction(program, args, folder):
@@ -259,11 +266,27 @@ class JudgeSpecs:
         found = git_folder_file(os.path.realpath(where))
         return found[0] if found and os.path.realpath(found[0]) in self.session_roots() else None
 
+    def gitfile_writes(self, program, args, folder, paths):
+        """Return the refusal for a write of a file named .git (a gitfile): git then runs on the folder it names, which
+        may be a session repo's git folder or a local-path origin, and the loop judges neither by the folder git is
+        run in. A copy of a folder (a repo, `cp -r build .git/`) and a .git folder that exists are not it."""
+        if program in ("chmod", "rm", "unlink") or any(
+                os.path.isdir(source) for source in (copy_sources(program, args, folder) if args else [])):
+            return []
+        found = []
+        for token in paths:
+            place = os.path.abspath(os.path.join(folder, os.path.expanduser(token)))
+            if os.path.basename(place).casefold() == ".git" and not os.path.isdir(place):
+                found.append(f"{program} writes {token}, a gitfile: git then runs on the git folder it names, which "
+                             "the loop judges only when it is written as the folder to run in. Use git worktree add.")
+        return found[:1]
+
     def copied_refs(self, program, args, folder, paths):
         """Return the refusal for a recursive copy or rsync into the git folder of a session repo or into a local-path
         origin from a folder that holds refs, packed-refs, HEAD, shallow or info/grafts, which it then overwrites."""
         brought = [source for source in directory_sources(program, args, folder)
                    if any(os.path.exists(os.path.join(source, name)) for name in HOLDS)]
+        brought += [source for source in copy_sources(program, args, folder) if names_refs(source)]
         return [BASE_REF_REFUSAL.format(how=program, path=token) for token in paths if brought
                 and os.path.realpath(os.path.join(folder, token)).rstrip(os.sep) in self.git_roots()][:1]
 
@@ -366,7 +389,8 @@ class JudgeSpecs:
         how = "an interpreter's code writes it"
         reached = [path for path in (os.path.realpath(os.path.join(folder, literal)) for literal in literals)
                    if path != os.sep and gate_trust.in_plugin(path, above=True)]
-        return list(dict.fromkeys(self.specs_files(literals, folder, how)
+        return list(dict.fromkeys(self.specs_files(literals, folder, how) + self.gitfile_writes(
+                                      "an interpreter", [], folder, literals)
                                   + gate_trust.protected(literals, folder, how, known, hooks_folders)
                                   + gate_trust.plugin_refusal(reached, folder, how)))
 

@@ -636,6 +636,14 @@ def directory_sources(program, args, folder):
     return [path for path in paths if os.path.isdir(path)]
 
 
+def copy_sources(program, args, folder):
+    """Return the real paths a cp, rsync or install copies from (all but the destination, or all with a -t folder)."""
+    given = operands(args, *WRITE_VALUES[program]) if program in WRITE_VALUES else operands(args)
+    flags = ("--target-directory", "--target-directory=", "-t")
+    sources = given if any(token.startswith(flags) for token in args) else given[:-1]
+    return [os.path.realpath(os.path.join(folder, os.path.expanduser(token))) for token in sources]
+
+
 def sweep(args, where):
     """Return the untracked secret-named files a git add would stage: those -A or --all, a folder or a glob picks up."""
     read = gate_gitargs.read("add", args)

@@ -586,7 +586,13 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     is judged as on the repo; tar, unzip and ditto extracting into a session repo's git folder or a local-path
     origin, and cp, rsync or ditto copying into them, are refused when what they bring holds refs, packed-refs, HEAD,
     shallow or info/grafts (an archive is listed here; one the gate cannot read counts as holding them), so a copy
-    of a build folder into .git, and an extraction into a scratch folder, pass;
+    of a build folder into .git, and an extraction into a scratch folder, pass. A copy whose source is itself named, or
+    sits in a folder named, refs, packed-refs, HEAD, shallow, info, grafts or alternates is refused into them too;
+    so is a link (ln, symbolic or hard) whose target is a session repo's git folder, a local-path origin or a folder
+    or file in them, and a write of a file named .git (a gitfile) that is not a copy of a folder. A git command run
+    in a folder whose gitfile names such a git folder, or through a symbolic link to it, is judged on that folder
+    (the gitfile is read as text, git is not run); objects/info/alternates is guarded like the refs. Not allowed
+    either: GIT_DIR=<folder> git status, as any git command with a variable assignment before it;
   - in a local-path origin, a git command that can move its HEAD or default branch: only the reads, object and
     housekeeping commands (the ORIGIN_OK list: log, show, diff, rev-parse, gc, pack-refs, tag, ...) and the ones the
     gate reads by their refs (update-ref, symbolic-ref, branch, fetch, push) pass, so a reset, merge, rebase,
