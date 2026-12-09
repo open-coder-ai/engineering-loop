@@ -1811,7 +1811,7 @@ class KnownFailsClosed(RepoCase):
         shutil.rmtree(os.path.join(self.repo, ".git"))
         with open(os.path.join(self.repo, ".git"), "w", encoding="utf-8") as handle:
             handle.write("gitdir: /no/such/folder/worktrees/w\n")
-        self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "/no/such/folder/worktrees/w"])
+        self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to repair it"])
         self.assert_plain_work_passes()
 
     def test_dubious_ownership_refuses_git_and_names_safe_directory_as_the_person_to_set(self):
