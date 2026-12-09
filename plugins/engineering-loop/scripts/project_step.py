@@ -28,7 +28,6 @@ import traceback
 
 import check_backlog
 import dry_run_agent
-import feature_overlap
 import loop_paths
 import person_step
 import project_run as run
@@ -107,59 +106,9 @@ def resumed(ctx, status):
     return 0
 
 
-DELIVERY_SECONDS = 30  # the whole overlap report before a delivery, which holds the project lock meanwhile
-
-
-def overlaps(ctx, status=None, seconds=None):
-    """Return the printed lines of the overlap report (none when there are none), after setting `overlaps` in status.
-
-    Detected, never a stop: only a layout-2 split is checked, a feature with no pushed branch or a check that cannot
-    read says nothing, and any other failure of the check is one line "overlap: could not check (...)". Whatever
-    happens here, the step goes on as it would without the check. It never saves: the caller does.
-    """
-    if not run.layout2(ctx):
-        return []
-    try:
-        found = feature_overlap.compute(ctx, ctx["production"], only_split=ctx.get("split"), seconds=seconds)
-        found.pop(feature_overlap.UNREADABLE_KEY, None)  # a feature with no branch yet is not an overlap
-        if status is not None:
-            trial = copy.deepcopy(status)
-            feature_overlap.apply(trial, found)
-            status.clear()
-            status.update(trial)
-        return [f"overlap: {line}" for line in feature_overlap.report_lines(found)] if any(found.values()) else []
-    except feature_overlap.Expired:
-        return ["overlap: could not check (it ran out of time)"]
-    except (feature_overlap.Unreadable, run.Refused):
-        return []
-    except Exception as error:  # noqa: BLE001 the check never changes a delivery, an exit code or the record
-        return [f"overlap: could not check ({type(error).__name__}: {str(error)[:200]})"]
-
-
-def before_delivery(ctx):
-    """Return run.deliver and a wrapper of it that prints the overlap report, bounded in time, before each delivery."""
-    delivering = run.deliver
-
-    def deliver(*args):
-        """Print the overlaps (it writes nothing), then deliver as run.deliver does."""
-        lines = overlaps(ctx, seconds=DELIVERY_SECONDS)
-        if lines:
-            print("\n".join(lines))
-        return delivering(*args)
-
-    return delivering, deliver
-
-
 def finish(ctx, backlog, args):
     """Write the final record as project_run.py finish does, once no item runs; it starts no session."""
     with run.synced(ctx):
-        status = run.load_status(ctx)
-        before = copy.deepcopy(status)
-        lines = overlaps(ctx, status)
-        if status != before:
-            run.save(ctx, status)  # the record is built from the saved status
-        if lines:
-            print("\n".join(lines))
         return run.close_project(ctx)  # refuses while any run or session of the project lives
 
 
@@ -178,10 +127,6 @@ def tipped(ctx, status, backlog):
         raise NotNow(f"the repair item {repair} has not run yet: project_step.py run {run.item_words(ctx, repair)}")
     run.check_project(ctx, status["approval"])
     name = run.check_tip(ctx, status)
-    if not name:
-        lines = overlaps(ctx, status)  # saved with the green tip below
-        if lines:
-            print("\n".join(lines))
     if name:
         status["items"][name]["state"] = "ready"
         run.save(ctx, status)
@@ -703,11 +648,7 @@ def claimed(ctx, status, backlog, item):
 
 def drive(ctx, status, item):
     """Drive the item through the driver's own path (drive_item); a green delivery leaves its tip checked."""
-    original, run.deliver = before_delivery(ctx)
-    try:
-        run.drive_item(ctx, status, item, run.item_prompt(status, item))
-    finally:
-        run.deliver = original
+    run.drive_item(ctx, status, item, run.item_prompt(status, item))
     entry = status["items"][item]
     entry.pop("catch_up", None)
     if entry["state"] == "merged" and ctx.get("suite_green"):

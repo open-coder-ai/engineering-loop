@@ -13,7 +13,6 @@ import sys
 import unicodedata
 from html.parser import HTMLParser
 
-import backlog_design
 import backlog_runs_on
 import loop_paths
 import person_step
@@ -1720,14 +1719,7 @@ def main(argv=None):
                                               "not named is not approved)")
     commands.add_parser("verify-approval", help="refuse a folder edited after approval").add_argument(
         "project", help="the project folder in the specs repo (or its project/ folder)")
-    designed = commands.add_parser("design", help="print what an item is handed from design.md (read-only)")
-    designed.add_argument("project", help="the project folder in the specs repo (or its project/ folder)")
-    wanted = designed.add_mutually_exclusive_group(required=True)
-    wanted.add_argument("--item", help="the backlog item, W012 style (layout 1)")
-    wanted.add_argument("--feature", help="the feature of the split named (layout 2)")
     args = parser.parse_args(argv)
-    if args.command == "design":
-        return backlog_design.show(sys.modules[__name__], args.project, args.item, args.feature)
     if args.command == "check":
         return run_check(args.project)[0]
     if args.command == "approve":
