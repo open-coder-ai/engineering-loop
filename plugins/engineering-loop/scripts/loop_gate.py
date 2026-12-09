@@ -86,7 +86,7 @@ from gate_gitrepo import (  # noqa: F401
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
     stuck_refusal, stuck_note, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
     alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
-    commit_subject, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
+    commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
     named_elsewhere, watching, watching_command, command_folders,

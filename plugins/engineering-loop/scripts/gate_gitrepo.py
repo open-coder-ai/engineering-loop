@@ -431,6 +431,7 @@ def amends(args):
     return False
 
 
+NONBLOCK = os.O_NONBLOCK if os.name != "nt" else 0  # reading a message file must never wait
 MESSAGE_BYTES = 65536  # of a commit message file read for its subject
 HEREDOC_OPERATOR = re.compile(r"(?<!<)<<-?\s*(['\"]?)(\w+)\1")
 CAT_HEREDOC = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"]?)(\w+)\1")
@@ -493,7 +494,7 @@ def commit_subject(args, source, folder):
         try:  # a regular file only: a pipe, a device or a socket would block the read
             if not stat.S_ISREG(os.stat(path).st_mode):
                 return None
-            descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+            descriptor = os.open(path, os.O_RDONLY | NONBLOCK)
             with os.fdopen(descriptor, "rb") as handle:
                 text = handle.read(MESSAGE_BYTES).decode("utf-8", "replace").strip().partition("\n")[0].strip()
         except OSError:
