@@ -1,0 +1,6 @@
+test_figure
+test_project_run_layout2
+test_project_step
+test_project_sync_layout2
+test_project_sync_slot
+test_skill_commands

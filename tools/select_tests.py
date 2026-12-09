@@ -11,16 +11,42 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import test_shards  # noqa: E402  (the shard tool beside this one: module names and measured seconds)
-MAP = os.path.join(HERE, "test_map.json")
+MAP = os.path.join(HERE, "test_map")  # a folder of small text files, one module per line (see load_map)
 FULL_SHARDS = 16  # the whole suite is always this many shards
 SECONDS_PER_SHARD = 120  # a subset gets one shard per this many estimated seconds, so start-up is not most of a job
 MAPPED_ROOTS = ("plugins/engineering-loop/scripts", "tools", ".github/workflows")
 
 
+def read_lines(path):
+    """Return the non-empty lines of a text file, in file order."""
+    with open(path, encoding="utf-8", newline="") as handle:
+        return [line for line in handle.read().split("\n") if line]
+
+
+def source_key(name):
+    """Return the glob a file under paths/ stands for: `<glob>.txt`, and `<folder>/@.txt` for `<folder>/**`."""
+    stem = name[:-4]
+    return stem[:-1] + "**" if stem.endswith("/@") else stem
+
+
 def load_map(path=MAP):
-    """Return the committed mapping: {"core", "whole", "docs": {"paths", "modules"}, "paths": {glob: [modules]}}."""
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
+    """Return the committed mapping: {"core", "whole", "docs": {"paths", "modules"}, "paths": {glob: [modules]}}.
+
+    tools/test_map/ holds core.txt, whole.txt, docs-paths.txt and docs-modules.txt, and for each source a file
+    paths/<source>.txt (paths/<folder>/@.txt for a folder glob). Every file lists one module or glob a line, so
+    two pull requests that add different modules, or different sources, merge without a conflict in git.
+    """
+    found = {}
+    top = os.path.join(path, "paths")
+    for base, _, names in os.walk(top):
+        for name in names:
+            if name.endswith(".txt"):
+                relative = os.path.relpath(os.path.join(base, name), top).replace(os.sep, "/")
+                found[source_key(relative)] = read_lines(os.path.join(base, name))
+    return {"core": read_lines(os.path.join(path, "core.txt")), "whole": read_lines(os.path.join(path, "whole.txt")),
+            "docs": {"paths": read_lines(os.path.join(path, "docs-paths.txt")),
+                     "modules": read_lines(os.path.join(path, "docs-modules.txt"))},
+            "paths": dict(sorted(found.items(), key=lambda item: (item[0].startswith("."), item[0])))}
 
 
 def matches(pattern, path):
@@ -199,13 +225,29 @@ def derive(root=ROOT):
 
 
 def render(mapping):
-    """Return the mapping as the text of tools/test_map.json: one line for each list, one for each path."""
-    paths = [f"  {json.dumps(key)}: {json.dumps(mapping['paths'][key])}" for key in mapping["paths"]]
-    docs = mapping["docs"]
-    return "\n".join([
-        "{", f' "core": {json.dumps(mapping["core"])},', f' "whole": {json.dumps(mapping["whole"])},', ' "docs": {',
-        f'  "paths": {json.dumps(docs["paths"])},', f'  "modules": {json.dumps(docs["modules"])}', " },",
-        ' "paths": {', ",\n".join(paths), " }", "}", ""])
+    """Return {path under tools/test_map/: text} for the mapping: one module or glob for each line."""
+    def text(lines):
+        return "".join(f"{line}\n" for line in lines)
+    files = {"core.txt": text(mapping["core"]), "whole.txt": text(mapping["whole"]),
+             "docs-paths.txt": text(mapping["docs"]["paths"]), "docs-modules.txt": text(mapping["docs"]["modules"])}
+    for key, modules in mapping["paths"].items():
+        files[f"paths/{key[:-2] + '@' if key.endswith('/**') else key}.txt"] = text(modules)
+    return files
+
+
+def write_map(mapping, path=MAP):
+    """Write the mapping as the files of tools/test_map/, and remove the source files that it no longer holds."""
+    files = render(mapping)
+    for name, text in files.items():
+        target = os.path.join(path, *name.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    for base, _, names in os.walk(os.path.join(path, "paths")):
+        for name in names:
+            relative = os.path.relpath(os.path.join(base, name), path).replace(os.sep, "/")
+            if relative not in files:
+                os.remove(os.path.join(base, name))
 
 
 def updated(mapping, derived):
@@ -225,15 +267,13 @@ def main(argv):
     parser.add_argument("--changed", help="NUL-separated changed paths (git diff -z); absent: unknown")
     parser.add_argument("--derive", action="store_true", help="print the modules that name each mapped file, as JSON")
     parser.add_argument("--update-map", action="store_true",
-                        help="add to tools/test_map.json the modules that name each file")
+                        help="add to tools/test_map/ the modules that name each file")
     args = parser.parse_args(argv)
     if args.derive:
         print(json.dumps(derive(), indent=1))
         return 0
     if args.update_map:
-        text = render(updated(load_map(), derive()))
-        with open(MAP, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        write_map(updated(load_map(), derive()))
         return 0
     if not args.event:
         parser.error("--event is required")

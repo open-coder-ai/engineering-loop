@@ -1,0 +1,5 @@
+test_check_task
+test_figure
+test_git_routing
+test_select_tests
+test_skill_commands

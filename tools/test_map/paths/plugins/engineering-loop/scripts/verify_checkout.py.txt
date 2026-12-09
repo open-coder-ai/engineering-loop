@@ -1,0 +1,15 @@
+test_checkout_registry
+test_confirmation2_driver
+test_e2e_run
+test_final_round
+test_gate_verify_checkouts
+test_hostile_home
+test_junit_report
+test_lazy_fetch_stripped
+test_run_in_checkout
+test_special_git_files
+test_specs_hooks
+test_verify_checkout
+test_verify_checkout_windows
+test_verify_checkouts_p5c
+test_verify_sweep

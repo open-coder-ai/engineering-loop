@@ -1,0 +1,4 @@
+test_figure
+test_gate_project_active
+test_gate_records_env
+test_skill_commands

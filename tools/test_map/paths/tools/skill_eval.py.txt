@@ -1,0 +1,3 @@
+test_git_routing
+test_readme_contracts
+test_skill_eval

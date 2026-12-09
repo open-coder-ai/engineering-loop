@@ -1,0 +1,14 @@
+test_command_census
+test_dry_run_strict
+test_git_routing
+test_guard_safety
+test_headless_rules
+test_lazy_fetch_followups
+test_lazy_fetch_harden
+test_lazy_fetch_stripped
+test_loop_git
+test_loop_md_no_filters
+test_no_git
+test_skill_commands
+test_special_git_files
+test_specs_hooks

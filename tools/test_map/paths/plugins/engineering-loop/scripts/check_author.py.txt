@@ -1,0 +1,6 @@
+test_check_author
+test_git_routing
+test_ship_after_open
+test_untrusted_request
+test_windows_gh
+test_windows_portability

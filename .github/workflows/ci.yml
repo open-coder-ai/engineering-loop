@@ -5,7 +5,7 @@ name: CI
 #
 # What runs depends on the tier tools/select_tests.py picks (the plan job):
 #   draft  a push to a pull request that is still a draft: the fast core set and the test modules mapped to the
-#          changed files (tools/test_map.json); a changed path with no mapping runs the whole suite
+#          changed files (tools/test_map/); a changed path with no mapping runs the whole suite
 #   docs   a draft that changes only docs, Markdown or figure files: the figure and docs tests
 #   full   a pull request marked ready for review and every later push to it, every push to main and a run by hand:
 #          the whole suite

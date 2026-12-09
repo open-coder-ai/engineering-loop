@@ -1,0 +1,5 @@
+test_check_sizing
+test_e2e_run
+test_loop_md_bounded
+test_skill_commands
+test_specs_routing

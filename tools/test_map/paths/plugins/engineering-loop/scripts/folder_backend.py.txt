@@ -1,0 +1,5 @@
+test_check_tests_locked_folder
+test_figure
+test_folder_backend
+test_loop_paths_folder
+test_skill_commands
