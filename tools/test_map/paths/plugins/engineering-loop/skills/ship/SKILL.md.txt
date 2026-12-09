@@ -29,6 +29,7 @@ test_project_lead
 test_project_run
 test_python_version
 test_readme_contracts
+test_retro_skill
 test_review3_driver
 test_root_cause
 test_run_in_checkout

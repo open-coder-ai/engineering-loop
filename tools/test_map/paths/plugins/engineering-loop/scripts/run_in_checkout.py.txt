@@ -3,6 +3,7 @@ test_final_round
 test_git_routing
 test_headless_rules
 test_readme_contracts
+test_retro_skill
 test_review3_driver
 test_run_in_checkout
 test_skill_commands

@@ -5899,6 +5899,23 @@
   "test_folder_scripts.ChangeSet.test_with_a_plan_the_dependency_check_cannot_run_so_the_exit_is_2_even_when_nothing_is_undeclared": 0.3,
   "test_folder_scripts.ChangeSet.test_without_a_plan_the_diff_still_exits_0": 0.3,
   "test_folder_scripts.GitModeUnchanged.test_an_unreadable_record_does_not_stop_a_run_from_a_subdirectory_of_a_git_repo": 0.2,
-  "test_folder_scripts.GitModeUnchanged.test_mode_is_none_for_a_subdirectory_of_a_git_repo_with_an_unreadable_record": 0.0
+  "test_folder_scripts.GitModeUnchanged.test_mode_is_none_for_a_subdirectory_of_a_git_repo_with_an_unreadable_record": 0.0,
+  "test_retro_skill.GateLayers.test_it_states_the_bar_for_a_new_refusal": 0.003,
+  "test_retro_skill.RetroSkill.test_a_new_refusal_must_name_the_wrong_action_and_a_correct_near_miss": 0.0,
+  "test_retro_skill.RetroSkill.test_it_runs_the_counting_script_and_the_trace_script": 0.0,
+  "test_retro_skill.RetroSkill.test_the_ledger_is_added_to_by_the_script_and_decided_by_a_person": 0.001,
+  "test_retro_skill.RetroSkill.test_with_no_row_the_skill_says_no_row_and_proposes_nothing": 0.0,
+  "test_retro_skill.GateLayers.test_the_sentence_names_no_flag_the_verifier_cannot_pass": 0.003,
+  "test_retro_skill.RetroSkill.test_a_script_that_cannot_count_or_report_is_reported_and_proposes_nothing": 0.001,
+  "test_retro_skill.RetroSkill.test_nothing_says_to_propose_without_a_row": 0.0,
+  "test_retro_skill.RetroSkill.test_the_loose_wordings_would_be_caught": 0.0,
+  "test_retro_skill.GateLayers.test_the_verify_box_sentence_is_in_it_once": 0.003,
+  "test_retro_skill.RetroSkill.test_an_observation_is_not_a_proposal": 0.001,
+  "test_retro_skill.RetroSkill.test_the_count_window_is_stated": 0.0,
+  "test_retro_skill.RetroSkill.test_the_one_run_mode_stays_and_names_the_ten_line_limit": 0.0,
+  "test_retro_skill.Readme.test_run_trace_and_retro_counts_have_a_row_that_names_the_retro_skill": 0.005,
+  "test_retro_skill.RetroSkill.test_every_numbered_proposal_is_tied_to_a_row": 0.001,
+  "test_retro_skill.RetroSkill.test_the_description_names_what_the_skill_now_does": 0.0,
+  "test_retro_skill.RetroSkill.test_the_row_rule_comes_before_any_other_instruction_to_propose": 0.001
  }
 }

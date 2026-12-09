@@ -1,4 +1,5 @@
 test_figure
 test_git_routing
 test_retro_counts
+test_retro_skill
 test_skill_commands
