@@ -24,7 +24,7 @@ class TaskRequirementIds(unittest.TestCase):
 
     def test_the_plan_stage_reads_a_reversed_range_and_a_prefixed_id_the_same_way(self):
         plan = TASK_PLAN.replace("Requirements: R1 ·", "Requirements: R3-R1, PR7 ·")
-        findings, _ = check_coverage.task_findings(plan, ".")
+        findings = check_coverage.task_findings(plan)
         self.assertFalse([line for line in findings if line.startswith("T01") and "Requirements" in line], findings)
 
     def test_digits_that_are_not_ascii_name_nothing(self):

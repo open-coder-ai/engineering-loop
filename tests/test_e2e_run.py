@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -215,6 +215,8 @@ class Run:
     def plan(self, text=PLAN):
         """Plan stage: plan.md, the coverage check, the check packs each task declares."""
         write(self.folder, "plan.md", text)
+        if self.checked:
+            review_plan(self.folder)
         self.check("check_coverage.py", self.folder, "--stage", "plan")
         picked = self.check("select_checks.py", "plan", self.plan_path)
         if self.checked:

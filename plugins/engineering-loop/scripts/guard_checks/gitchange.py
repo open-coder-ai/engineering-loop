@@ -139,35 +139,3 @@ def _strict(raw):
     except UnicodeDecodeError:
         return False
     return True
-
-
-def head_files(repo, head, names, limit, total):
-    """Return ((path, text) read, (path, why) not read) for the files at head named in names; no object is fetched."""
-    done = run_git(repo, "ls-tree", "-r", "-z", "--full-tree", resolve(repo, head), check=False)
-    if done.returncode != 0:
-        raise OSError(f"git ls-tree: {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
-    env = loop_git.stripped_env(("cat-file",))  # a blob a partial clone lacks stays absent
-    found, skipped, held, blobs = [], [], 0, None
-    try:
-        for row in done.stdout.split(b"\0"):
-            info, _, path = row.partition(b"\t")
-            words = info.split()
-            name = path.decode("utf-8", "surrogateescape")
-            if len(words) != 3 or words[1] != b"blob" or os.path.basename(name) not in names:
-                continue
-            blobs = blobs or Blobs(HARDENED, repo, env)
-            raw, why = blobs.get(words[2].decode("ascii", "replace"), limit)
-            if why == "unreadable":
-                blobs.close()
-                blobs = None  # a missing object can end the batch process: start a new one for the next file
-            if raw is not None and held + len(raw) > total:
-                raw, why = None, "past-the-total"
-            if raw is None:
-                skipped.append((name, why))
-                continue
-            held += len(raw)
-            found.append((name, raw.decode("utf-8", errors="replace")))
-    finally:
-        if blobs:
-            blobs.close()
-    return found, skipped
