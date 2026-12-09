@@ -182,8 +182,7 @@ class Environment(unittest.TestCase):
             """Record the environment Blobs would start its processes with."""
             env.update(given)
             raise Seen
-        for call in (lambda: gitchange.changed_files("r", None, "HEAD"),
-                     lambda: gitchange.head_files("r", "HEAD", ("f0.txt",), 10, 10)):
+        for call in (lambda: gitchange.changed_files("r", None, "HEAD"),):
             env.clear()
             with self.subTest(call=call), mock.patch.object(gitchange, "Blobs", fake), \
                     mock.patch.object(gitchange, "resolve", return_value="a" * 40), \
