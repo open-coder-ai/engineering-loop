@@ -1,0 +1,2 @@
+test_keep_run_log
+test_ship_keeps_log
