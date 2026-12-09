@@ -50,7 +50,7 @@ class RootCauseBeforeAFix(unittest.TestCase):
 
     def test_template_has_the_six_parts_in_order(self):
         text = read("rules", "templates", "diagnosis.md")
-        parts = ("Symptom", "Reproduced", "Cause", "Evidence", "Ruled out", "Routes to")
+        parts = ("Symptom", "Reproduced", "Cause", "Evidence", "Not the cause", "Routes to")
         positions = [text.index("## " + part) for part in parts]
         self.assertEqual(positions, sorted(positions))
         self.assertIn("## Symptom [the tail and the path of the full log, as `evidence.md` says]", text)
