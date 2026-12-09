@@ -86,9 +86,6 @@ class Shown(unittest.TestCase):
               "totals": {"started_at": "t", "sessions": 3, "tokens": None, "agent_runs": 0,
                          "modes": {"auto": 2, "strict": 1}}}
 
-    def test_status_text_shows_the_modes(self):
-        self.assertIn("permissions auto 2 · permissions strict 1", project_run.render(self.STATUS))
-
     def test_the_record_header_names_the_modes(self):
         self.assertEqual(project_verify.permissions_line(self.STATUS),
                          "- Permissions: auto (2 sessions), strict (1 sessions)")

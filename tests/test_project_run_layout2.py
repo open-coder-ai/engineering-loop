@@ -117,7 +117,6 @@ class Context(Layout2Case):
         self.assertEqual(ctx["project_dir"], folder)
         self.assertEqual((ctx["layout"], ctx["split"], ctx["key"]), (2, "release-1", key))
         self.assertEqual(ctx["status"], os.path.join(folder, "status.json"))
-        self.assertEqual(ctx["status_md"], os.path.join(folder, "status.md"))
         for name in ("lock", "state", "sessions_dir", "stop_file"):
             self.assertIn(key, os.path.basename(ctx[name]))
 
@@ -125,7 +124,7 @@ class Context(Layout2Case):
         self.split("release-1")
         self.split("bugs-2027-01")
         first, second = self.ctx("release-1"), self.ctx("bugs-2027-01")
-        for name in ("lock", "state", "sessions_dir", "stop_file", "status", "status_md", "project_dir"):
+        for name in ("lock", "state", "sessions_dir", "stop_file", "status", "project_dir"):
             self.assertNotEqual(first[name], second[name], name)
 
     def test_the_locks_of_two_splits_are_held_at_once_and_one_split_has_one_driver(self):
@@ -209,7 +208,7 @@ class Backlog(Layout2Case):
     def test_a_legacy_split_refuses_every_command_that_reads_its_state(self):
         folder = self.split("release-1", features=("alpha",), approved=("alpha",))
         write(folder, "split.md", "kind: project\nlegacy: yes\n")
-        for words in (("reopen",), ("ship",), ("unpark", "--feature", "alpha"), ("accept",), ("status",),
+        for words in (("reopen",), ("ship",), ("unpark", "--feature", "alpha"), ("accept",),
                       ("clear-session", "--feature", "alpha")):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -537,16 +536,6 @@ class SplitState(Layout2Case):
         with self.assertRaises(project_run.Refused):
             project_sync.claim(status, "alpha")
         self.assertEqual(status["runs"], {})
-
-    def test_status_md_says_when_the_split_is_closed_or_shipped(self):
-        status = self.driver_status(self.ctx1)
-        self.assertNotIn("Closed", project_run.render(status))
-        status["closed"] = {"head": "a" * 40, "at": "then"}
-        self.assertIn("Closed at aaaaaaaaaaaa", project_run.render(status))
-        status["shipped"] = {"head": "a" * 40, "at": "later"}
-        text = project_run.render(status)
-        self.assertIn("Shipped at aaaaaaaaaaaa", text)
-        self.assertNotIn("Closed at", text)
 
     def test_reopen_clears_the_close_and_keeps_its_history(self):
         status = self.status(closed={"head": "a" * 40, "at": "then"})

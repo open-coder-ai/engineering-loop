@@ -172,20 +172,8 @@ class Counting(Layout):
         ctx = {"status": os.path.join(folder, "status.json"), "status_md": os.path.join(folder, "status.md")}
         project_run.save(ctx, status)
         self.assertEqual((status["totals"]["tokens_lower_bound"], status["totals"]["usd_lower_bound"]), (True, True))
-        with open(ctx["status_md"], encoding="utf-8") as handle:
-            text = handle.read()
-        self.assertIn("tokens at least 700", text)
-        self.assertIn("usd at least 0.5000", text)
         with open(ctx["status"], encoding="utf-8") as handle:
             self.assertTrue(json.load(handle)["totals"]["tokens_lower_bound"])
-
-    def test_the_status_shows_exact_totals_when_every_session_reported(self):
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
-                  "totals": self.totals(sessions_measured=2, sessions_costed=2, tokens=700, usd=0.5)}
-        text = project_run.render({**status, "totals": {**status["totals"], "tokens_lower_bound": False,
-                                                       "usd_lower_bound": False}})
-        self.assertIn("tokens 700", text)
-        self.assertNotIn("at least", text)
 
 
 class Command(unittest.TestCase):

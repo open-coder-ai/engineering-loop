@@ -136,15 +136,15 @@ class Saved(unittest.TestCase):
         self.assertEqual((saved["totals"]["sessions"], saved["totals"]["usd"]), (1, 0.42))
         self.assertEqual(os.listdir(self.ctx["sessions_dir"]), ["preflight-probe-1.counted"])
 
-    def test_a_crash_between_the_two_status_files_completes_on_resume(self):
+    def test_a_crash_after_status_json_and_before_its_hash_is_recorded_completes_on_resume(self):
         self.status["items"]["W001"]["state"] = "running"
         real = project_run.write_atomic
 
         def cut(path, text):
-            """Write status.json, then end the process before status.md."""
-            if path == self.ctx["status_md"]:
-                raise KeyboardInterrupt
+            """Write status.json, then end the process before its hash is recorded."""
             real(path, text)
+            if path == self.ctx["status"]:
+                raise KeyboardInterrupt
 
         with mock.patch.object(project_run, "write_atomic", side_effect=cut):
             with self.assertRaises(KeyboardInterrupt):
@@ -152,8 +152,6 @@ class Saved(unittest.TestCase):
         ctx = self.fresh()
         saved = project_run.load_status(ctx)
         self.assertEqual(saved["items"]["W001"]["state"], "running")
-        with open(self.ctx["status_md"], encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), project_run.render(saved))
         self.assertEqual(project_run.changed_state(ctx), [])
         self.assertNotIn("pending", project_run.read_json(self.ctx["state"]))
 

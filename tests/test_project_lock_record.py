@@ -63,7 +63,7 @@ class LockRecord(ProjectCase):
                   "totals": {"agent_runs": 0, "tokens": None, "started_at": "t", "sessions": 0}, "stopped": None,
                   "session": None, "incomplete": False, "final_pr": None, "streak": 0, "repair": None}
         project_run.save(self.ctx, status)
-        self.assertEqual(sorted(self.recorded()), ["status.json", "status.md", "tests-lock.json"])
+        self.assertEqual(sorted(self.recorded()), ["status.json", "tests-lock.json"])
         with open(self.lock_file, "a", encoding="utf-8") as handle:
             handle.write(" ")
         with self.assertRaises(project_run.StateChanged):

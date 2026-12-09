@@ -152,9 +152,6 @@ class KeyAdded(Base):
         self.assertIn("- Result: merged", summary)
         self.assertIn("would block in enforce mode: [secrets/credential-pattern] `config.py:1` (commit ", summary)
         self.assertIn(os.path.join(self.spec, "run-summary.md"), publish.call_args.args[2])
-        status = {"project": "p", "branch": "b", "stopped": None, "items": self.status["items"], "totals": {
-            "started_at": "t", "sessions": 0, "tokens": None, "agent_runs": 0}}
-        self.assertIn("- W001: guard scan: report, fail;", project_run.render(status))
         json.dumps(self.entry())
 
     def test_enforce_parks_the_item_with_the_finding_and_moves_nothing(self):

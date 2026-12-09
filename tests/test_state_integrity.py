@@ -316,9 +316,8 @@ class StateGate(StateGateBase):
             ctx = {"status": os.path.join(root, "status.json"), "status_md": os.path.join(root, "status.md"),
                    "state": os.path.join(root, "project-run", "demo-abc.state.json"), "sessions_dir": root}
             status = {"items": {}, "totals": {"sessions": 0}, "stopped": None, "project": "demo"}
-            with mock.patch.object(project_run, "render", return_value="md\n"):
-                project_run.save(ctx, status)
-                project_run.save(ctx, status)
+            project_run.save(ctx, status)
+            project_run.save(ctx, status)
             self.assertTrue(os.path.exists(ctx["state"]))
 
     def test_C2_the_loops_own_scripts_write_the_run_log_through_a_shell_command_no_gate_refuses(self):
@@ -355,7 +354,7 @@ class DriverRecord(unittest.TestCase):
 
     def test_C2_a_changed_file_stops_the_next_save_and_the_next_read(self):
         project_run.save(self.ctx, self.status)
-        for name in ("status", "status_md"):
+        for name in ("status",):
             with open(self.ctx[name], "a", encoding="utf-8") as handle:
                 handle.write(" ")
             for call in (lambda: project_run.save(self.ctx, self.status), lambda: project_run.load_status(self.ctx),

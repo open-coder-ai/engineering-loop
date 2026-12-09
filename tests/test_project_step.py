@@ -1058,9 +1058,6 @@ class RecordChain(unittest.TestCase):
         self.status = {"items": {"W001": {"state": "running", "agent_runs": 0}}, "approval": "a",
                        "totals": {"sessions": 1, "started_at": "t"}}
         self.one, self.two = self.step(), self.step()
-        patch = mock.patch.object(project_run, "render", lambda status: "status\n")  # status.md is not under test
-        patch.start()
-        self.addCleanup(patch.stop)
         project_run.save(self.one, self.status)
 
     def step(self):

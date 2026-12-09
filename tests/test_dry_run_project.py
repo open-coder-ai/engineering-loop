@@ -280,8 +280,6 @@ class ProjectDryRun(Sandbox):
         status = load(os.path.join(self.inner, "status.json"))
         self.assertEqual(status["totals"]["modes"], {"auto": 3})
         self.assertEqual([status["items"][name]["session_modes"] for name in ITEMS], [["auto"]] * 3)
-        with open(os.path.join(self.inner, "status.md"), encoding="utf-8") as handle:
-            self.assertIn("permissions auto 3", handle.read())
         with open(os.path.join(self.folder, project_verify.RECORD), encoding="utf-8") as handle:
             self.assertIn("- Permissions: auto (3 sessions)", handle.read())
 

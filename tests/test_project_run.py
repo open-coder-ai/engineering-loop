@@ -415,14 +415,6 @@ class Unit(unittest.TestCase):
         usage = '{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 100}}'
         self.assertEqual(project_run.usage_of(usage), (107, 100))
 
-    def test_the_render_has_no_pull_request_column(self):
-        status = {"project": "demo", "branch": "project/demo", "stopped": None, "final_pr": None, "incomplete": False,
-                  "totals": {"started_at": "x", "sessions": 1, "tokens": None, "agent_runs": 0},
-                  "items": {"W001": {**project_run.new_item(), "state": "merged", "commit": "a" * 40}}}
-        shown = project_run.render(status)
-        self.assertIn("| Item | State | Spec | Commit |", shown)
-        self.assertNotIn("Pull request |", shown)
-
     def test_a_project_branch_the_item_sessions_refuse_is_refused_before_any_session(self):
         for branch in ("project/Demo", "project/my_app", "project/v1.2", "project/a--b", "project/-a"):
             with self.assertRaises(project_run.Refused, msg=branch):
@@ -1114,7 +1106,6 @@ class Projects(ProjectHarness):
         self.assertEqual(self.events_seen().count("final"), 0)
         self.assertEqual(self.gh_state()["prs"], [])
         self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")))
-        self.assertIn("| W003 | blocked |", pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8"))
 
     def tamper_case(self, how, name):
         """Run a project whose first item's session edits one status file; check the stop and what it records."""
@@ -1137,9 +1128,6 @@ class Projects(ProjectHarness):
     def test_C2_a_session_that_edits_status_json_stops_the_project_and_names_the_session(self):
         self.tamper_case("tamper_json", "status.json")
 
-    def test_C2_a_session_that_edits_status_md_stops_the_project_and_names_the_session(self):
-        self.tamper_case("tamper_md", "status.md")
-
     def test_C2_resume_and_finish_refuse_status_files_changed_since_the_driver_last_wrote_them(self):
         self.assertEqual(self.driver("start")[0], 0)
         for command in ("resume", "finish"):
@@ -1153,7 +1141,6 @@ class Projects(ProjectHarness):
             self.assertEqual(code, 0, out + err)
             self.assertIn("status.json changed since the driver wrote it", out)
             self.assertIn("project_run.py resume", out)
-            self.assertNotIn("changed outside the driver", "".join(self.driver("status")[1:]))
             self.assertEqual(self.driver("resume")[0], 0)
 
     def test_C2_the_drivers_own_writes_pass_and_the_record_lives_outside_the_specs_repo(self):
@@ -1162,10 +1149,10 @@ class Projects(ProjectHarness):
         self.assertFalse(state.startswith(self.specs))
         with open(state, encoding="utf-8") as handle:
             files = json.load(handle)["files"]
-        for name in ("status.json", "status.md"):
-            with open(os.path.join(self.project, name), "rb") as handle:
-                self.assertEqual(files[name], [hashlib.sha256(handle.read()).hexdigest()])
-        self.assertEqual(self.driver("status")[0], 0)
+        with open(os.path.join(self.project, "status.json"), "rb") as handle:
+            self.assertEqual(files["status.json"], [hashlib.sha256(handle.read()).hexdigest()])
+        self.assertNotIn("status.md", files)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "status.md")))
         self.assertEqual(self.driver("resume")[0], 0)
 
     def test_status_is_committed_to_the_specs_repo_without_touching_the_project_files(self):
@@ -1174,7 +1161,9 @@ class Projects(ProjectHarness):
         self.assertIn("project status: W001 merged", log)
         committed = set(self.run_git(self.specs, "ls-files").splitlines())
         self.assertTrue({os.path.relpath(os.path.join(self.project, name), self.specs).replace(os.sep, "/")
-                         for name in ("status.json", "status.md")} <= committed)
+                         for name in ("status.json",)} <= committed)
+        self.assertNotIn(os.path.relpath(os.path.join(self.project, "status.md"), self.specs).replace(os.sep, "/"),
+                         committed)
         self.assertFalse([name for name in committed if name.endswith(("backlog.md", "approval.json"))])
 
     def test_every_item_merged_ends_complete_and_prints_the_pull_request_command_for_a_person(self):
@@ -1647,8 +1636,6 @@ class Projects(ProjectHarness):
         code, out, err = self.driver("start")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.status()["items"]["W001"]["agent_runs"], 5000)
-        self.assertIn("agent runs 5", pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8"))
-        self.assertIn("self-reported", pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8"))
 
     def test_sessions_tokens_and_cache_reads_are_what_the_driver_saw(self):
         self.driver("start")
@@ -1778,8 +1765,6 @@ class Projects(ProjectHarness):
         self.assertEqual(self.states()["W002"], "blocked")
         self.assertNotIn("session W002", self.events_seen())
         self.assertFalse(self.on_project_branch(first["commit"]))
-        shown = pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8")
-        self.assertIn("| W001 | parked |", shown)
 
     def test_the_status_carries_the_attempts_and_the_time_an_item_used(self):
         self.set_plan({"W001": "crash"})
@@ -1787,12 +1772,6 @@ class Projects(ProjectHarness):
         item = self.status()["items"]["W001"]
         self.assertEqual((item["state"], item["attempts"]), ("failed", 2))
         self.assertGreater(item["elapsed"], 0)
-
-    def test_status_prints_the_item_table(self):
-        self.driver("start")
-        code, out, _ = self.driver("status")
-        self.assertEqual(code, 0)
-        self.assertIn("| W005 | merged |", out)
 
 
 if __name__ == "__main__":

@@ -100,7 +100,8 @@ dispatch one sub-agent with a fresh context:
 - It reads only the split's `status.json` (layout 1: `project/status.json` in the specs repo).
 - It writes `status-view.md` in your scratch folder, never in either repo: first line
   `<!-- source: status.json sha256 [HASH] -->`, then a heading `# Project status: [project]`, one totals line (branch,
-  sessions, tokens or "unmeasured", usd, agent runs "self-reported, never a limit"), the stop reason and what is
+  sessions, tokens or "unmeasured", usd, permissions counts when listed, agent runs "self-reported, never a limit";
+  "at least" before a total whose lower-bound flag is set), the stop reason and what is
   needed when "stopped" is set, a closed or shipped line when set, then one table row per item: item, state, spec,
   commit, agent runs, reason.
 - It copies values and never infers a state `status.json` does not hold.

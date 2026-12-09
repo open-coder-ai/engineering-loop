@@ -71,7 +71,7 @@ class Section(unittest.TestCase):
         self.assertTrue(project_guard.lines(skipped)[0].startswith("guard scan: skipped (no commits in range);"))
 
     def test_status_text_names_the_section_and_every_fixture_marker_has_its_own_heading(self):
-        text = project_run.render(status_of())
+        text = "\n".join(project_guard.section_lines(status_of()))
         self.assertIn("## Guard scan", text)
         self.assertIn("- W001: guard scan: enforce, fail;", text)
         heading = "### Fixture markers used (approved by the merge of this pull request)"
