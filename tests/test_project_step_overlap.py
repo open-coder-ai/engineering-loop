@@ -5,7 +5,6 @@ import sys
 import unittest
 
 from helpers import SCRIPTS, write
-from test_project_step import WRAPPER
 from step_layout2 import StepLayout2
 
 

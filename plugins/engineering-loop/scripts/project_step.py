@@ -132,7 +132,7 @@ def overlaps(ctx, status=None, seconds=None):
         return ["overlap: could not check (it ran out of time)"]
     except (feature_overlap.Unreadable, run.Refused):
         return []
-    except Exception as error:  # the check never changes a delivery, an exit code or the record
+    except Exception as error:  # noqa: BLE001 the check never changes a delivery, an exit code or the record
         return [f"overlap: could not check ({type(error).__name__}: {str(error)[:200]})"]
 
 
