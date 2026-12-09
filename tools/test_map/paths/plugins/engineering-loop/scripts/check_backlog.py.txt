@@ -15,12 +15,6 @@ test_figure
 test_gate_layout2
 test_git_routing
 test_headless_rules
-test_import_spec
-test_import_spec_bmad
-test_import_spec_openspec
-test_import_spec_publish
-test_import_spec_safety
-test_import_spec_speckit
 test_loop_migrate
 test_person_step
 test_preflight

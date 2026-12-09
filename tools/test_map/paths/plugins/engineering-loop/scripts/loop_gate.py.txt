@@ -52,7 +52,6 @@ test_gate_wrappers
 test_git_routing
 test_hook_seen_count
 test_hook_seen_env
-test_import_spec
 test_lazy_fetch_paths
 test_lock_strict
 test_loop_gate

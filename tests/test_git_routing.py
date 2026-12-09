@@ -56,6 +56,8 @@ ALLOWED = {
     ("gate_project_options.py", "main"): "git --version names no repository",
     ("merge_policy.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
     ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
+    ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
+                                         "staged files in a temporary folder; no git, no repository folder",
     ("dry_run.py", "script"): "starts one of this plugin's own python scripts (no git itself) in a dry run's sandbox",
     ("dry_run.py", "cli_run"): "starts python on a case's own step in the sandbox's production folder",
     ("dry_run.py", "checks"): "the case's own test command in the sandbox's production folder",
