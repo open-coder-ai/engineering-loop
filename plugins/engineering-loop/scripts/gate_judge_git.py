@@ -270,6 +270,12 @@ class JudgeGit:
         if resolved and self.project_mode(where):
             found += gate_project_wire.git_found(sent or word, args, options, where, self.project, self.switched,
                                                  builtins, lambda parsed: gate_trust.other_file(parsed, where))
+        inside = self.inside_git(where) if resolved else None  # cd .git, or a folder in it: a command there is on it
+        if inside:
+            moved = rewritten_ref(word, args, inside, guarded=True)
+            found += [f"git {word} rewrites {moved} from inside the git folder of {inside}: a loop branch, the default "
+                      "branch and the history the tests lock is read from move only by commits the gate judges."
+                      ] if moved else []
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []

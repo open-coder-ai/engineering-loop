@@ -405,6 +405,8 @@ class JudgeCore:
                                                                   tokens[1:], folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
+        if program in ("tar", "bsdtar", "unzip", "ditto") and self.extracted_refs(program, tokens[1:], folder):
+            return self.extracted_refs(program, tokens[1:], folder)
         if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):

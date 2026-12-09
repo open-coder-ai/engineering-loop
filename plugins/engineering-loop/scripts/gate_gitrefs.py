@@ -62,6 +62,15 @@ def named_branches(kind, args):
     return found
 
 
+def git_folder_file(path):
+    """Return (the top the git folder sits in, the path from the .git part on) for a path in a git folder named .git
+    (in any case), as gate_records.ref_file names it but for any file in it; None when the path is in none."""
+    parts = re.split(r"[\\/]+", path.rstrip("\\/"))
+    at = next((index for index, part in enumerate(parts)
+               if gate_records.GIT_NAME.match(gate_records.plain(part))), None)
+    return None if at is None else (os.sep.join(parts[:at]) or os.sep, "/".join(parts[at:]))
+
+
 def base_ref_file(inner, repo, above=False, into=False):
     """Say whether a path inside a git folder (as ref_file names it: .git/refs/heads/main) is a file that keeps a ref
     the tests lock reads its base from: the default branch's heads ref, a remote's tracking ref of it or its HEAD, and
@@ -71,8 +80,9 @@ def base_ref_file(inner, repo, above=False, into=False):
     parts = [gate_records.plain(part) for part in re.split(r"[\\/]+", inner) if part][1:]  # past the .git
     if parts[:1] == ["worktrees"]:
         return False
-    if parts[:1] and parts[0].startswith(("packed-refs", "head")) and len(parts) == 1:
-        return True  # HEAD names the branch a bare repo's default is, and the one a commit moves
+    parts = [re.sub(r"\.(?:lock|new)\Z", "", part) for part in parts]
+    if len(parts) == 1 and parts[0] in ("packed-refs", "head", "shallow") or parts == ["info", "grafts"]:
+        return True  # HEAD names the default branch of a bare repo; shallow and grafts cut or swap a commit's parents
     if parts[:2] == ["refs", "replace"]:  # a replace ref swaps a commit for another: the merge base is read through it
         return True
     names = {name.casefold() for name in default_names(repo)}

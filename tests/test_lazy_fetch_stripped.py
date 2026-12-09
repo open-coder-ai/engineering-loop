@@ -167,7 +167,7 @@ class Environment(unittest.TestCase):
                 # reaches git
                 loops_own = ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM",
                              "GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS",
-                             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT")
+                             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_GRAFT_FILE")  # W2-41: info/grafts is off
                 self.assertFalse([key for key in env if key.startswith("GIT_") and key not in loops_own
                                   and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))])
                 self.assertNotIn(env.get("GIT_DIR"), ("x",))

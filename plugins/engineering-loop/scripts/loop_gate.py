@@ -98,7 +98,7 @@ from gate_gitrefs import (  # noqa: F401
     HEADS, PROJECT_REF, CURRENT_BRANCH, named_branches, rewritten_ref, branch_switch, creates_from, local_branch,
     reads_head, foreign_tree, commit_event, push_config, push_remote, bare_specs, pushed_refs, push_flags,
     fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes, REMOTE_TRACKING, SHORT_TRACKING,
-    tracks_default, tracking_update, defaults_of, base_ref_file,
+    tracks_default, tracking_update, defaults_of, base_ref_file, git_folder_file,
 )
 from gate_rules import (  # noqa: F401
     TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
@@ -126,7 +126,8 @@ from gate_judge_git import (  # noqa: F401
     NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL,
 )
 from gate_judge_specs import (  # noqa: F401
-    SLUG, BASE_REF_REFUSAL, EXCLUDING, PYTHON_WRITE, PYTHON_STRING,
+    SLUG, BASE_REF_REFUSAL, HOLDS, MAX_ARCHIVE, MAX_ENTRIES, holds_refs, tar_words, extraction, EXCLUDING,
+    PYTHON_WRITE, PYTHON_STRING,
 )
 from gate_judge_gh import (  # noqa: F401
     REVIEW_ENDPOINT, GRAPHQL_REVIEW, MERGE_ENDPOINT, PULL_ENDPOINT, PULL_CREATE, PULL_EDIT, GRAPHQL_UPDATE,

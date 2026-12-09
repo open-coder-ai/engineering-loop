@@ -4,6 +4,7 @@ test_deferral_ledger
 test_diff_text_hardened
 test_figure
 test_folder_backend
+test_gate_base_ref_writes
 test_git_routing
 test_git_routing_main
 test_input_limits

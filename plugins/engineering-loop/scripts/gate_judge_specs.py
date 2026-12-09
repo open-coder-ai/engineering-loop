@@ -10,21 +10,97 @@ import os
 import person_step
 import re
 import shlex
+import tarfile
+import zipfile
 from gate_base import (
     BRANCH, COMMIT_LONG_VALUES, COMMIT_VALUES, EXPANSION, GITWORD, Named, PR_LINK, SCRIPT_DEPTH, SPECS_FILES,
     STATE_FILES, STATE_REFUSAL, UNREADABLE, git, head_branch, names,
 )
 from gate_shell import split_heredocs
-from gate_gitrefs import base_ref_file
+from gate_gitrefs import base_ref_file, git_folder_file
 from gate_gitrepo import (
     directory_sources, hooks_folders, judges, known, local_remotes, name_in_use, nearest_folder, operands,
     outside_run, plain_name, read_script, short_flags, specs_projects, state_file, watching,
 )
 
 
+HOLDS = ("refs", "packed-refs", "HEAD", "shallow", os.path.join("info", "grafts"))
+
+
+def holds_refs(name):
+    """Say whether an archive entry is a ref file, packed-refs, HEAD, shallow or info/grafts at a git folder's top."""
+    parts = [part for part in re.split(r"[\\/]+", name) if part not in ("", ".")]
+    return bool(parts) and (parts[0] in ("refs", "packed-refs", "HEAD", "shallow") or parts[:2] == ["info", "grafts"])
+
+
+def tar_words(args):
+    """Return (whether tar extracts, the archive it reads, the folder it puts files in) from its words, as git-style
+    bundles read them: -xf a -C d, xf a, --extract --file=a --directory d."""
+    extracts, archive, dest, index = False, None, ".", 0
+    while index < len(args):
+        token = args[index]
+        value = args[index + 1] if index + 1 < len(args) else None
+        if token in ("--extract", "--get"):
+            extracts = True
+        elif token in ("--file", "--directory"):
+            archive, dest, index = (value, dest, index + 1) if token == "--file" else (archive, value, index + 1)
+        elif token.startswith(("--file=", "--directory=")):
+            name, _, text = token.partition("=")
+            archive, dest = (text, dest) if name == "--file" else (archive, text)
+        elif not token.startswith("--") and (token.startswith("-") or index == 0 and token.isalpha()):
+            for letter in token.lstrip("-"):
+                if letter == "x":
+                    extracts = True
+                elif letter in "fC" and index + 1 < len(args):
+                    index += 1
+                    archive, dest = (args[index], dest) if letter == "f" else (archive, args[index])
+        index += 1
+    return extracts, archive, dest
+
+
+def extraction(program, args, folder):
+    """Return (the folder tar, unzip or ditto puts files in, the entry names it brings: None for one it cannot read),
+    or None for a command that extracts nothing. An archive is read here (tar, zip) up to MAX_ARCHIVE; a folder ditto
+    copies is judged by what it holds."""
+    archive, dest = None, "."
+    if program in ("tar", "bsdtar"):
+        extracts, archive, dest = tar_words(args)
+        if not extracts:
+            return None
+    elif program == "unzip":
+        taken = {index + 1 for index, token in enumerate(args) if token == "-d"}
+        operands = [token for index, token in enumerate(args) if not token.startswith("-") and index not in taken]
+        archive = operands[0] if operands else None
+        dest = next((args[i + 1] for i, token in enumerate(args[:-1]) if token == "-d"), ".")
+    elif program == "ditto":
+        operands = [token for token in args if not token.startswith("-")]
+        if len(operands) < 2:
+            return None
+        archive, dest = operands[-2], operands[-1]
+        source = os.path.join(folder, os.path.expanduser(archive))
+        if os.path.isdir(source):
+            return dest, [name for name in HOLDS if os.path.exists(os.path.join(source, name))]
+    else:
+        return None
+    path = os.path.join(folder, os.path.expanduser(archive)) if archive else None
+    try:
+        if path is None or os.path.getsize(path) > MAX_ARCHIVE:
+            return dest, [None]
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as opened:
+                return dest, opened.namelist()[:MAX_ENTRIES]
+        with tarfile.open(path, "r:*") as opened:
+            return dest, opened.getnames()[:MAX_ENTRIES]
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, EOFError, ValueError):
+        return dest, [None]
+
+
 BASE_REF_REFUSAL = ("{how} on {path}: git keeps the base branch's ref there (the default branch, a remote's copy of "
                     "it, its HEAD, or packed-refs), and a write moves the base the tests lock is read against. Only "
                     "git commands the gate judges, and a person, move it.")
+
+
+MAX_ARCHIVE, MAX_ENTRIES = 64 * 1024 * 1024, 100000
 
 
 SLUG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/(?!\.+$)[A-Za-z0-9_.-]+$")
@@ -161,7 +237,7 @@ class JudgeSpecs:
         folder (gate_gitrefs.base_ref_file), and in a local-path origin, whose refs sit beside its HEAD."""
         folders = above if above is not None else how not in ("touch", "mkdir", "mkfifo", "mknod", "chmod")
         into = how in ("cp", "rsync", "install", "ln", "dd")  # a copy into the git folder: judged by its sources
-        ref = gate_records.ref_file(place, above=True)
+        ref = git_folder_file(place)
         if ref and os.path.realpath(ref[0]) in self.session_roots() and base_ref_file(
                 ref[1], ref[0], folders, into):
             return ref[1]
@@ -174,14 +250,34 @@ class JudgeSpecs:
                 return os.path.relpath(place, os.path.dirname(origin))
         return None
 
+    def git_roots(self):
+        """Return the real paths of the git folder of each session repo and of each local-path origin."""
+        return {*(os.path.join(root, ".git") for root in self.session_roots()), *self.origins()}
+
+    def inside_git(self, where):
+        """Return the top of the session repo whose git folder (or a folder in it) a command runs in, else None."""
+        found = git_folder_file(os.path.realpath(where))
+        return found[0] if found and os.path.realpath(found[0]) in self.session_roots() else None
+
     def copied_refs(self, program, args, folder, paths):
-        """Return the refusal for a recursive copy or rsync into a session repo's git folder (or a local-path origin)
-        from a folder that holds refs or packed-refs, which it then overwrites."""
-        sources = [source for source in directory_sources(program, args, folder)
-                   if any(os.path.exists(os.path.join(source, name)) for name in ("refs", "packed-refs"))]
-        into = {*(os.path.join(root, ".git") for root in self.session_roots()), *self.origins()}
-        return [BASE_REF_REFUSAL.format(how=program, path=token) for token in paths if sources
-                and os.path.realpath(os.path.join(folder, token)).rstrip(os.sep) in into][:1]
+        """Return the refusal for a recursive copy or rsync into the git folder of a session repo or into a local-path
+        origin from a folder that holds refs, packed-refs, HEAD, shallow or info/grafts, which it then overwrites."""
+        brought = [source for source in directory_sources(program, args, folder)
+                   if any(os.path.exists(os.path.join(source, name)) for name in HOLDS)]
+        return [BASE_REF_REFUSAL.format(how=program, path=token) for token in paths if brought
+                and os.path.realpath(os.path.join(folder, token)).rstrip(os.sep) in self.git_roots()][:1]
+
+    def extracted_refs(self, program, args, folder):
+        """Return the refusal for tar, unzip or ditto putting files into the git folder of a session repo or into a
+        local-path origin when what they bring holds ref files (copied_refs), or an archive the gate cannot read."""
+        found = extraction(program, args, folder)
+        if not found:
+            return []
+        dest, names = found
+        place = os.path.realpath(os.path.join(folder, os.path.expanduser(dest))).rstrip(os.sep)
+        held = [name for name in names if name is None or holds_refs(name)]
+        return [BASE_REF_REFUSAL.format(how=program, path=dest)] if held and (
+            place in self.git_roots() or self.base_file(place, program, True)) else []
 
     def specs_files(self, paths, folder, how="a shell write", above=None):
         """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files.

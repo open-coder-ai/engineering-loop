@@ -4,13 +4,16 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
+import zipfile
 from unittest import mock
 
 from helpers import SCRIPTS, run_script
 from test_tests_commit_message import Run
 
 sys.path.insert(0, SCRIPTS)
+import loop_md  # noqa: E402
 import loop_paths  # noqa: E402
 
 MARK = "keeps the base"
@@ -143,6 +146,66 @@ class ShellWrites(Case):
                 reason = self.hook(command)
                 self.assertNotIn(MARK, reason)
 
+    def test_history_files_and_the_git_folders_cwd_forms_are_refused(self):
+        for command in (f"echo {self.sha} > .git/info/grafts", f"echo {self.sha} >> .git/info/grafts",
+                        f"cp ../x .git/info/grafts", f"tee .git/shallow < ../x", f"echo {self.sha} > .git/shallow",
+                        f"mv ../x .git/info/grafts", f"sed -i s/a/b/ .git/info/grafts", "rm .git/shallow",
+                        f"python3 -c \"open('.git/info/grafts', 'w').write('{self.sha}')\"",
+                        f"echo {self.sha} > {os.path.join(self.repo, '.git', 'info', 'grafts')}"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        for command in ("cd .git && git fast-import < ../stream", "cd .git/ && git fast-import < ../stream",
+                        "pushd .git && git fast-import < ../stream", "(cd .git; git fast-import < ../stream)",
+                        f"cd .git && git update-ref refs/heads/main {self.sha}", "cd .git/refs && git fast-import < x",
+                        f"cd .git && git update-ref refs/replace/{self.sha} HEAD",
+                        "cd .git && git replace HEAD HEAD~1"):
+            with self.subTest(command):
+                self.assertIn(MOVES, self.hook(command))
+
+    def test_reads_and_git_in_the_git_folder_stay_allowed(self):
+        for command in ("cat .git/info/grafts", "cat .git/shallow", "echo x > .git/info/exclude",
+                        "cd .git && git log --oneline", "cd .git && git rev-parse HEAD", "cd .git && cat packed-refs",
+                        "cd .git && git config --get core.bare", "git fetch --depth=1", "git clone --depth 1 . ../c",
+                        "git checkout -b feature/x", "git worktree add ../wt2", "rm -rf ../scratch-clone"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MARK, reason)
+                self.assertNotIn(MOVES, reason)
+
+    def archives(self):
+        """Return (a tar and a zip that bring refs/heads/main, a tar and a zip that bring only a note), as paths."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", folder], check=False)
+        note = os.path.join(folder, "note.txt")
+        with open(note, "w", encoding="utf-8") as handle:
+            handle.write("x\n")
+        made = {}
+        for name, entry in (("refs", "refs/heads/main"), ("plain", "note.txt")):
+            with tarfile.open(os.path.join(folder, name + ".tar"), "w") as archive:
+                archive.add(note, arcname=entry)
+            with zipfile.ZipFile(os.path.join(folder, name + ".zip"), "w") as archive:
+                archive.write(note, arcname=entry)
+            made[name] = (os.path.join(folder, name + ".tar"), os.path.join(folder, name + ".zip"))
+        return made["refs"], made["plain"], folder
+
+    def test_an_extraction_that_brings_ref_files_into_a_git_folder_is_refused(self):
+        (refs_tar, refs_zip), (plain_tar, plain_zip), folder = self.archives()
+        scratch = os.path.join(folder, "scratch")
+        os.makedirs(scratch)
+        git = os.path.join(self.repo, ".git")
+        for command in (f"tar -xf {refs_tar} -C .git", f"tar xf {refs_tar} -C {git}",
+                        f"tar --extract --file={refs_tar} "
+                        f"--directory={git}", f"unzip {refs_zip} -d .git", f"unzip -o -d {git} {refs_zip}",
+                        f"ditto -x -k {refs_zip} .git", f"cd .git && tar -xf {refs_tar}",
+                        "tar -xf missing.tar -C .git"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        for command in (f"tar -xf {refs_tar} -C {scratch}", f"unzip {refs_zip} -d {scratch}",
+                        f"tar -xf {plain_tar} -C .git",
+                        f"unzip {plain_zip} -d .git", f"tar -tf {refs_tar}", f"cd {scratch} && tar -xf {refs_tar}"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
+
     def test_a_replace_ref_is_refused(self):
         for command in (f"echo {self.sha} > .git/refs/replace/{self.sha}", f"git replace {self.sha} HEAD",
                         f"git replace -f {self.sha} HEAD", f"git replace -d {self.sha}", "git replace --edit HEAD",
@@ -168,6 +231,38 @@ class ShellWrites(Case):
                         "printf 'reset refs/remotes/origin/main\\nfrom HEAD\\n' | git fast-import"):
             with self.subTest(command):
                 self.assertIn(MOVES, self.hook(command))
+
+
+class History(Case):
+    """Every git the loop runs reads the real history: a replace ref or info/grafts swaps none of it."""
+
+    def real(self, *args):
+        """Return the output of a plain git command of the repo, with the repo's own grafts and replace refs read."""
+        done = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def test_a_replace_ref_does_not_change_what_loop_md_git_reads(self):
+        with mock.patch.dict(os.environ, self.env):
+            before = loop_md.git(self.repo, "ls-tree", "-r", "--name-only", "-z", "HEAD")
+            empty = self.git("mktree", input_text="")
+            swapped = self.git("commit-tree", empty, "-m", "an empty tree")
+            self.git("replace", "HEAD", swapped)
+            self.assertEqual(self.real("ls-tree", "-r", "--name-only", "HEAD"), "")  # a plain git is fooled
+            self.assertEqual(loop_md.git(self.repo, "ls-tree", "-r", "--name-only", "-z", "HEAD"), before)
+        self.assertIn("src/export.py", before)
+
+    def test_info_grafts_does_not_change_what_the_loops_git_reads(self):
+        count = self.real("rev-list", "--count", "HEAD")
+        self.assertGreater(int(count), 1)
+        with open(os.path.join(self.repo, ".git", "info", "grafts"), "w", encoding="utf-8") as handle:
+            handle.write(self.git("rev-parse", "HEAD") + "\n")  # a commit with no parents
+        self.assertEqual(self.real("rev-list", "--count", "HEAD"), "1")  # a plain git reads the graft
+        with mock.patch.dict(os.environ, self.env):
+            done = loop_paths.run_in(self.repo, ["rev-list", "--count", "HEAD"], capture_output=True, text=True,
+                                     check=False)
+            self.assertEqual(done.stdout.strip(), count)
+            listed = "".join(loop_md.git(self.repo, "rev-list", "HEAD")).split()
+            self.assertEqual(len(listed), int(count))
 
 
 class LocalOrigin(Case):
@@ -231,6 +326,26 @@ class LocalOrigin(Case):
         for command in (f"echo {sha} > {bare}/refs/heads/side", f"cat {bare}/packed-refs", f"cat {bare}/HEAD",
                         f"grep main {bare}/packed-refs", f"cp {bare}/HEAD saved-head.txt", f"ls {bare}/refs/heads",
                         f"cp -r {bare}/refs /tmp/refs-copy"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
+
+    def test_an_extraction_or_copy_that_brings_ref_files_into_the_origin_is_refused(self):
+        (refs_tar, refs_zip), (plain_tar, plain_zip), folder = ShellWrites.archives(self)
+        scratch = os.path.join(folder, "scratch")
+        os.makedirs(os.path.join(folder, "withrefs", "refs", "heads"))
+        os.makedirs(os.path.join(folder, "plain"))
+        bare = self.bare
+        for command in (f"tar -xf {refs_tar} -C {bare}", f"unzip {refs_zip} -d {bare}",
+                        f"ditto -x -k {refs_zip} {bare}",
+                        f"rsync -a {folder}/withrefs/ {bare}/", f"cp -r {folder}/withrefs/. {bare}",
+                        f"cd {bare} && tar -xf {refs_tar}", f"tar -xf missing.tar -C {bare}",
+                        f"ditto {folder}/withrefs {bare}"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        os.makedirs(scratch)
+        for command in (f"tar -xf {refs_tar} -C {scratch}", f"rsync -a {folder}/withrefs/ {scratch}/",
+                        f"tar -xf {plain_tar} -C {bare}", f"unzip {plain_zip} -d {bare}",
+                        f"rsync -a {folder}/plain/ {bare}/", f"cp -r {folder}/plain {bare}"):
             with self.subTest(command):
                 self.assertNotIn(MARK, self.hook(command))
 

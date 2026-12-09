@@ -558,11 +558,17 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     recursive copy or rsync into the folder, awk's print redirected, and cp, mv or rm of the folder above) of the
     files that hold the base the tests lock is read against: `.git/refs/heads/<default>`,
     `.git/refs/remotes/<remote>/<default>`, `.git/refs/remotes/<remote>/HEAD`, `HEAD`, `packed-refs` and
-    `refs/replace/*`, and in a local-path origin the same files by their bare layout (`<path>/refs/heads/<default>`,
+    `refs/replace/*`, `info/grafts` and `shallow` (git 2.43 still reads grafts), and in a local-path origin the same files by their bare layout (`<path>/refs/heads/<default>`,
     `<path>/packed-refs`, `<path>/HEAD`, the folder itself). Other repos' git folders, other refs and a read pass;
   - a git command in the session's repo or in a local-path origin that replaces objects (replace, other than its
     listing, a ref under refs/replace) or runs fast-import, whose input the gate cannot read; every git the loop
-    runs to judge has replace objects off (GIT_NO_REPLACE_OBJECTS), so a replace ref moves no merge base;
+    runs to judge has replace objects off (the `--no-replace-objects` option, put on by loop_paths.harden, which the
+    loop_md and run_in callers share) and `GIT_GRAFT_FILE` at the null device, so neither a replace ref nor
+    info/grafts moves a merge base or hides a diff; a command run from inside a session repo's git folder (cd .git)
+    is judged as on the repo; tar, unzip and ditto extracting into a session repo's git folder or a local-path
+    origin, and cp, rsync or ditto copying into them, are refused when what they bring holds refs, packed-refs, HEAD,
+    shallow or info/grafts (an archive is listed here; one the gate cannot read counts as holding them), so a copy
+    of a build folder into .git, and an extraction into a scratch folder, pass;
   - in a local-path origin, a git command that can move its HEAD or default branch: only the reads, object and
     housekeeping commands (the ORIGIN_OK list: log, show, diff, rev-parse, gc, pack-refs, tag, ...) and the ones the
     gate reads by their refs (update-ref, symbolic-ref, branch, fetch, push) pass, so a reset, merge, rebase,
