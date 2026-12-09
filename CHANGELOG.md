@@ -49,8 +49,8 @@ Version 0.1.0.
   runs, and a backlog checked by `check_backlog.py` before approval.
 - Eight check packs chosen by what a task touches: `api`, `ui`, `data`, `security`, `dependencies`, `docs`, `infra` and
   `ai`, each a list of specific checks with its sources.
-- An experimental spec importer, `import_spec.py`, that reads a Spec Kit feature folder, an OpenSpec change folder or a
-  BMAD PRD as project intake.
+- An experimental `import-spec` skill that reads a Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD as
+  project intake and drafts the project files; a person reviews the draft.
 - Manifests for Claude Code and for Cursor, Codex, Devin, Factory Droid and Kimi Code generated from one source by
   `tools/build_packaging.py`, a build for Antigravity and Goose, and a packaging check that the manifests are current
   and the version is the frozen one.

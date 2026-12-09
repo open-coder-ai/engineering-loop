@@ -11,8 +11,6 @@ test_gate_git_calls
 test_gate_unread_item
 test_git_routing
 test_headless_rules
-test_import_spec
-test_import_spec_layout2
 test_lazy_fetch_paths
 test_loop_migrate
 test_preflight

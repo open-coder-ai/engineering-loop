@@ -37,15 +37,14 @@ followed by `--name [split]`. Write into `[specs repo]/[project]/[split]/` from 
 the templates'. Ask in batches, one recommendation with every question; an answer that settles a choice goes into
 `decisions.md` with its reason. Existing documents are the person's input, not the folder: convert, do not copy.
 
-A Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD can start intake with `import_spec.py`, which is
-experimental: its output is a draft a person must review and approve, and its parsers follow each tool's documented
-layout as read on 2026-11-26 and may lag those tools. Run
-`python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec.py" [source] --out [project]/[split]` (BMAD: `--architecture
-[file]` when the architecture file is not beside the PRD). It only drafts the split documents and feature files: every
-gap is an open question at the end of `brief.md`, and what it cannot know is marked `[to fill in]` in `preflight.md`,
-`rules.md` and `human-checks.md`. It never writes `approval.json` and refuses a folder that holds one or any of the
-documents. The draft is the person's input: go through the steps below with them, answer each open question, delete
-it, and fill in what is marked, so that `check` and the challenger judge the finished folder.
+A Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD can start intake with the `import-spec` skill
+(`/engineering-loop:import-spec [source] --out [project]/[split]`; BMAD: `--architecture [file]` when the architecture
+file is not beside the PRD). It is experimental: its output is a draft a person must review and approve. It only
+drafts the split documents and feature files: every gap is an open question at the end of `brief.md`, and what it
+cannot know is marked `[to fill in]` in `preflight.md`, `rules.md` and `human-checks.md`. It never writes
+`approval.json` and refuses a folder that holds one or any of the documents. The draft is the person's input: go
+through the steps below with them, answer each open question, delete it, and fill in what is marked, so that `check`
+and the challenger judge the finished folder.
 
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result

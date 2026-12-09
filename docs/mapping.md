@@ -48,6 +48,6 @@ Read on 2026-11-27 from [bmad-code-org/BMAD-METHOD](https://github.com/bmad-code
 
 ## Your existing documents
 
-The experimental importer, `import_spec.py`, reads a Spec Kit feature folder, an OpenSpec change folder or a BMAD
-PRD and drafts the intake folder from it. Its parsers follow each tool's documented layout as read on 2026-11-26.
+The experimental `import-spec` skill reads a Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD and
+drafts the intake folder from it. Its mappings follow each tool's documented layout as read on 2026-11-26.
 The draft is only your input: you review it, answer its open questions and approve it as for any intake.
