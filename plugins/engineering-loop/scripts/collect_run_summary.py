@@ -1441,7 +1441,12 @@ BACKUP_LIMIT = 64 * 1024
 def backup_lines(spec_dir):
     """Return the lines of the copy; stop (exit 2) when it is no regular file or over 64 KB; a missing one is empty."""
     path = backup_path(spec_dir)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    except AttributeError:  # no such flags (Windows): refuse a symbolic link by hand
+        flags = os.O_RDONLY | os.O_BINARY
+        if os.path.islink(path):
+            stop(f"{path} is a symbolic link; remove it, progress writes it again")
     try:
         descriptor = os.open(path, flags)
     except FileNotFoundError:
