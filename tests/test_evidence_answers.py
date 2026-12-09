@@ -221,6 +221,41 @@ class AnswersAreChecked(RepoCase):
         self.assertEqual(code, 1, out)
         self.assertIn("evidence 1", out)
 
+    def rounds(self, first, second, second_name="findings-evidence-round2.md"):
+        """Write yagni-evidence.md with 3 items, then the two round files; return refusal text for the second."""
+        spec = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(spec, ignore_errors=True))
+        folder = os.path.join(spec, ".run", "handoff", "branch")
+        write(spec, ".run/handoff/branch/yagni-evidence.md", "# E\n\n1. a.py:1 x\n2. a.py:2 x\n3. a.py:3 x\n")
+        if first is not None:
+            write(spec, ".run/handoff/branch/findings-evidence.md", first)
+        path = os.path.join(folder, second_name)
+        return collect_run_summary.evidence_refusal(second, path)
+
+    def test_a_round_answering_only_the_sent_back_item_is_accepted_with_round_one(self):
+        first = "".join(f"non-blocking: a.py:1 evidence {n}: keep: needed\n" for n in (1, 2, 3))
+        second = "non-blocking: a.py:2 evidence 2: keep: still needed\n"
+        self.assertEqual(self.rounds(first, second), "")
+
+    def test_a_round_that_blanks_an_earlier_answer_is_refused(self):
+        first = "".join(f"non-blocking: a.py:1 evidence {n}: keep: needed\n" for n in (1, 2, 3))
+        self.assertIn("evidence 1", self.rounds(first, "non-blocking: a.py:1 evidence 1: keep:\n"))
+
+    def test_a_round_with_no_round_one_file_is_refused_for_the_missing_items(self):
+        self.assertIn("evidence 1", self.rounds(None, "non-blocking: a.py:2 evidence 2: keep: needed\n"))
+
+    def test_a_keep_reason_of_only_punctuation_is_refused(self):
+        for reason in ("-", "**", ".", "` `"):
+            rows = "".join(f"non-blocking: a.py:1 evidence {n}: keep: {reason if n == 2 else 'needed'}\n"
+                           for n in (1, 2, 3))
+            self.assertIn("evidence 2", self.rounds(None, rows, "findings-evidence.md"), reason)
+
+    def test_one_item_answered_twice_in_a_file_is_refused(self):
+        rows = "".join(f"non-blocking: a.py:1 evidence {n}: keep: needed\n" for n in (1, 2, 3, 2))
+        message = self.rounds(None, rows, "findings-evidence.md")
+        self.assertIn("evidence 2", message)
+        self.assertIn("twice", message)
+
     def test_a_reviewer_file_with_no_evidence_list_is_unchanged(self):
         with tempfile.TemporaryDirectory() as spec:
             path = os.path.join(spec, FINDINGS)

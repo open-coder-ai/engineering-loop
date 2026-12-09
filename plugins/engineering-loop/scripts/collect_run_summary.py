@@ -1217,6 +1217,7 @@ def check_findings(text, name):
 
 
 EVIDENCE_FILE = re.compile(r"findings-evidence(?:-round(\d+))?\.md$")
+REPEATED = "\0repeated"
 EVIDENCE_ANSWER = re.compile(r"\bevidence (\d+):\s*(fix\b|keep:(.*))", re.IGNORECASE)
 
 
@@ -1226,7 +1227,11 @@ def evidence_answers(text):
     for line in file_lines(text):
         answer = EVIDENCE_ANSWER.search(line)
         if answer:
-            found[int(answer.group(1))] = (answer.group(3) or "").strip() if answer.group(3) is not None else None
+            number = int(answer.group(1))
+            if number in found:
+                found[number] = REPEATED
+            else:
+                found[number] = None if answer.group(3) is None else answer.group(3).strip()
     return found
 
 
@@ -1252,7 +1257,9 @@ def evidence_refusal(text, path):
     for number in sorted(items):
         if number not in answers:
             return f"findings: REFUSED ({name} has no answer for evidence {number}; answer `fix` or `keep: <reason>`)"
-        if answers[number] is not None and not answers[number]:
+        if answers[number] == REPEATED:
+            return f"findings: REFUSED ({name} answers evidence {number} twice; one row per item)"
+        if answers[number] is not None and not re.search(r"[^\W_]", answers[number]):
             return f"findings: REFUSED ({name} answers evidence {number} with `keep:` and no reason)"
     return ""
 
