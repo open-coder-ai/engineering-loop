@@ -18,6 +18,7 @@ test_lazy_fetch_direct
 test_person_step
 test_preflight
 test_project_accept
+test_project_base_moved
 test_project_children
 test_project_deliver
 test_project_deliver_locks
@@ -25,6 +26,7 @@ test_project_desktop_run
 test_project_driver_fixes
 test_project_driver_recover
 test_project_final
+test_project_foreign_range
 test_project_guard
 test_project_guard_deliver
 test_project_guard_followup
