@@ -31,7 +31,11 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
 3a. **Architectural questions.** If the planner agent marked any decision "architectural impact: yes", ask the user
    once, in one batch, with its recommendation (or assume, with `--no-questions`). With `item.json`: no question; the
    inputs and park conditions are in "Stages in item mode" in `project-mode.md`.
-4. **Check it yourself, with one call.** Run
+4. **Check it yourself.** First `begin` (`--stage plan --agent plan-reviewer-agent`) and start
+   `engineering-loop:plan-reviewer-agent` with spec.md, plan.md, `scripts/check_areas.json`, the Sensitive paths line of
+   the settings file and the Plan section of each check pack, nothing else: it writes
+   `[spec-folder]/.run/plan-review.json`, and `end` follows. Its findings add to the script's, never clear one: the
+   script reads the file by default. Then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID, changed wording, an incomplete sizing block, a task order with a cycle, a test file two
    tasks share, a missing Interfaces line, a task flagged data or migration with no `Rollback:` line (or `none` with

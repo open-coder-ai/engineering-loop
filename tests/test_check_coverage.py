@@ -1,4 +1,5 @@
 """Tests for check_coverage.py."""
+import json
 import os
 import subprocess
 import tempfile
@@ -313,62 +314,6 @@ Unrelated text that a task must not receive.
 """
 
 
-class ShowOneTask(unittest.TestCase):
-    """check_coverage.py --task prints one task's entry, approach sections and coverage rows, and no more of the plan."""
-
-    def show(self, task, plan=TASK_PLAN):
-        """Run --task over a spec folder holding only plan.md."""
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        write(folder.name, "plan.md", plan)
-        return cover(folder.name, "--task", task)
-
-    def test_it_prints_the_entry_its_approach_section_and_its_coverage_row_only(self):
-        code, out, _ = self.show("T01")
-        self.assertEqual(code, 0, out)
-        self.assertIn("### T01: export", out)
-        self.assertIn("Stream the rows, never buffer them.", out)
-        self.assertIn("| R1 | When a user clicks Export, the system returns a CSV within 2 s | export.py | unit: normal |", out)
-        for left_out in ("T02", "Return the header row only", "Unrelated text", "R2 ", "R3"):
-            self.assertNotIn(left_out, out)
-
-    def test_a_section_includes_its_sub_sections_but_not_the_next_one(self):
-        code, out, _ = self.show("T02")
-        self.assertEqual(code, 0, out)
-        self.assertIn("Return the header row only.", out)
-        self.assertIn("The header is fixed.", out)
-        self.assertNotIn("Stream the rows", out)
-        self.assertNotIn("Unrelated text", out)
-
-    def test_a_requirement_with_no_coverage_row_and_a_missing_section_are_findings(self):
-        plan = TASK_PLAN.replace("Requirements: R2 · Approach sections: 2.2", "Requirements: R2, R7 · Approach sections: 2.2, 8")
-        code, out, _ = self.show("T02", plan)
-        self.assertEqual(code, 1)
-        self.assertIn("- missing: R7 has no coverage row", out)
-        self.assertIn("- missing: approach section 8 is not in plan.md", out)
-
-    def test_a_task_the_plan_does_not_have_is_an_input_error_and_a_task_without_requirements_fails(self):
-        code, _, err = self.show("T09")
-        self.assertEqual(code, 2)
-        self.assertIn("no task T09", err)
-        code, out, _ = self.show("T01", TASK_PLAN.replace("Requirements: R1", "Requirements: none"))
-        self.assertEqual(code, 1)
-        self.assertIn("lists no requirements", out)
-
-    def test_a_character_the_console_cannot_encode_is_printed_as_a_question_mark_not_a_crash(self):
-        plan = TASK_PLAN.replace("Stream the rows, never buffer them.", "Stream the rows \u2192 never buffer them.")
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        write(folder.name, "plan.md", plan)
-        code, out, err = cover(folder.name, "--task", "T01", env={"PYTHONIOENCODING": "cp1252"})
-        self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("Stream the rows ? never buffer them.", out)
-
-    def test_the_task_view_needs_no_spec_md(self):
-        code, out, err = self.show("T01")
-        self.assertEqual((code, err), (0, ""), out)
-
-
 class PlanTasks(unittest.TestCase):
     """check_coverage.py --stage plan checks the tasks the orchestrator agent used to check by hand."""
 
@@ -455,21 +400,94 @@ class PlanTasks(unittest.TestCase):
         out = self.plan_check(self.two([("Risk: normal · Checks: none\n\n###", "Risk: high · Checks: none\n\n###")]))[1]
         self.assertIn("T01: Risk is high, so the path must be full, not small", out)
 
-    def test_task_prints_the_packs_the_plan_lists_and_whether_a_security_reviewer_runs(self):
-        plan = TASKS.replace("Checks: none", "Checks: api, security")
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        write(folder.name, "plan.md", PLAN + plan)
-        code, out, _ = cover(folder.name, "--task", "T01")
-        self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"check packs \(as planned\): .*api\.md, .*security\.md")
-        self.assertIn("security reviewer agent: yes", out)
-
-
 TODAY = """
 ## How it works today
 {lines}
 """
+
+
+class PlanReview(unittest.TestCase):
+    """check_coverage.py --stage plan reads the plan reviewer agent's file by default; it can add findings only."""
+
+    def run_review(self, review):
+        """Write a spec folder (and the review text when given), run the plan stage; return (code, out)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "spec.md", SPEC)
+        write(folder.name, "plan.md", PLAN + TASKS)
+        if review is not None:
+            write(folder.name, ".run/plan-review.json", review)
+        code, out, _ = run_script("check_coverage.py", folder.name, "--stage", "plan", cwd=folder.name)
+        return code, out
+
+    def test_a_review_that_lists_the_tasks_and_no_finding_changes_nothing(self):
+        code, out = self.run_review('{"tasks": [{"id": "T01"}], "findings": [], "verdict": "ok"}')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("plan review", out)
+
+    def test_no_review_prints_one_line_and_does_not_refuse(self):
+        code, out = self.run_review(None)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan review: none read", out)
+
+    def test_a_finding_the_reviewer_adds_refuses_and_ok_with_findings_is_refused_too(self):
+        said = '{"tasks": [{"id": "T01"}], "findings": [{"where": "T01", "text": "Do names no file"}], "verdict": "%s"}'
+        code, out = self.run_review(said % "gaps")
+        self.assertEqual(code, 1, out)
+        self.assertIn("- T01: Do names no file", out)
+        self.assertIn("says ok but lists findings", self.run_review(said % "ok")[1])
+
+    def test_a_review_that_leaves_a_task_out_or_is_not_a_review_is_refused(self):
+        code, out = self.run_review('{"tasks": [], "findings": [], "verdict": "ok"}')
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not list task T01", out)
+        code, out = self.run_review("not json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not a plan review", out)
+
+
+    def test_a_review_nested_deeper_than_the_parser_allows_is_one_finding_not_a_traceback(self):
+        code, out = self.run_review("[" * 100000)
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not a plan review", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_the_reviewers_text_is_printed_with_control_characters_and_markup_neutralised(self):
+        said = json.dumps({"tasks": [{"id": "T01"}], "verdict": "gaps", "findings": [
+            {"where": "T01\x1b[31m", "text": "bell\x07 <!-- hide --> a | b __T01__ **x**"}]})
+        code, out = self.run_review(said)
+        self.assertEqual(code, 1, out)
+        for raw in ("\x1b", "\x07", "<!--", "__T01__", "**"):
+            self.assertNotIn(raw, out)
+        self.assertIn("a \\| b", out)
+
+class PlanTaskFindings(unittest.TestCase):
+    """check_coverage.py --stage plan: findings that compare a task entry with the plan's own text."""
+
+    def plan_stage(self, plan):
+        """Write a spec folder with this plan and run the plan stage; return (code, out)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "spec.md", SPEC)
+        write(folder.name, "plan.md", plan)
+        code, out, _ = run_script("check_coverage.py", folder.name, "--stage", "plan", cwd=folder.name)
+        return code, out
+
+    def test_a_task_citing_an_approach_section_the_plan_does_not_have_is_refused(self):
+        approach = "\n## Approach\n### 2.1 Stream\nStream the rows.\n"
+        code, out = self.plan_stage(PLAN + approach + TASKS.replace("Approach sections: none", "Approach sections: 2.1"))
+        self.assertEqual(code, 0, out)
+        code, out = self.plan_stage(PLAN + approach + TASKS.replace("Approach sections: none",
+                                                                    "Approach sections: 2.1, 8"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("T01: approach section 8 is not in plan.md", out)
+        self.assertNotIn("approach section 2.1", out)
+
+    def test_a_range_whose_end_is_not_a_whole_id_is_a_finding(self):
+        for span in ("R1-R3a", "R1-Rx"):
+            code, out = self.plan_stage(PLAN + TASKS.replace("Requirements: R1, R2", f"Requirements: R1, R2, {span}"))
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"T01: Requirements names {span}, a range whose end is not a requirement ID", out)
 
 
 class ListedFilesExist(unittest.TestCase):

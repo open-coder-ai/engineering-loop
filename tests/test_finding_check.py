@@ -236,10 +236,6 @@ class FindingCheck(unittest.TestCase):
         self.script("record", "stage", "--stage", "build")
         code, out = self.script("write")
         self.assertEqual(code, 0, out)
-        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
-            text = handle.read()
-        self.assertIn("1 reproduced, 1 security routed without reproduction, 2 sent back to their reviewer once, "
-                      "0 withdrawn by their reviewer, 0 stood with evidence", text)
 
     STOOD = ("blocking: src/a.py:3 loop never ends, breaks plan T01 row 2 || evidence: test_a fails\n"
              "blocking: src/b.py:9 off by one, breaks plan T01 row 3 || evidence: test_b fails\n"

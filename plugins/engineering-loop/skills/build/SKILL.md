@@ -27,11 +27,12 @@ progress.md that the baseline was red; verify still needs the suite green.
 ## For each task whose "After" tasks are done
 `begin` before every agent and `end` after each return and your own check of it, as the rules say (Run log;
 `--stage build --task T[nn]`; the small path's builder and reviewer agents included).
-1. **Check the task against the plan.** Read the task with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py"
-   [spec-folder] --task T[nn]`: it prints the task, its approach sections and its coverage rows, and no more of the
-   plan. Hand each agent the plan path and the task ID with that command, never the plan's text; it reads only the
-   files the task names, the tests and the pack files. Where they differ, the plan's approach and coverage rows win;
-   correct the hand-off and note it.
+1. **Check the task against the plan.** Write `[spec-folder]/.run/task-T[nn].md`: the task's entry from plan.md word for
+   word (from its `### T[nn]` heading to the next one), each Approach section it cites with its sub-sections, the coverage
+   rows of the requirements it names, and the check pack paths of its `Checks:` line. List under a last heading `Missing`
+   each cited section or row plan.md does not have ("none" when none); any entry there is a PLAN GAP. Hand each agent
+   the plan path, the task ID and this file, never the plan's text; it reads only the files the task names, the tests and
+   the pack files. Where they differ, the plan's approach and coverage rows win; correct the hand-off and note it.
 2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the packs that command printed. You derive
    neither. Each agent is handed only the section it applies, printed by `python
    "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn] --section [Tests, Code
