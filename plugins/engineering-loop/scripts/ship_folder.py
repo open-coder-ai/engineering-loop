@@ -3,14 +3,18 @@
 The folder holds the spec, the plan, the diff from a baseline snapshot to the verified one, the verify record, the run
 summary and the kept run log, and nothing else; it is written under the spec folder, nowhere else. Best-effort, as
 folder_backend.py is: the verify record is checked against the newest snapshot when ship runs, not at write time.
+A change the diff cannot carry (a symbolic link, a permission other than the executable bit) is listed as a note on
+the diff's first lines, which `git apply` and `patch` skip, and printed.
 """
 import difflib
+import glob
 import os
 import re
 import sys
 import tempfile
 
 import folder_backend
+import guard_scan
 import loop_folder
 import loop_paths
 import verify_folder
@@ -19,14 +23,35 @@ NAME = "handoff"
 DIFF = "change.diff"
 COPIED = ("spec.md", "plan.md", "verify.md", "run-summary.md", "run-log.jsonl")
 FILES = COPIED[:2] + (DIFF,) + COPIED[2:]
-GENERATED = ("run-summary.md", "run-log.jsonl", "progress.md", ".run/", NAME + "/")  # written by ship, after verify
+GENERATED = ("run-summary.md", "run-log.jsonl", "progress.md", ".run/*", NAME + "/*", ".tmp-handoff-*")  # after verify
 NO_EOL = "\\ No newline at end of file\n"
 LINES = re.compile(r"[^\n]*\n|[^\n]+")
+MAX_LINKS = 100000
 
 
 def refuse(message):
     """Refuse with one line."""
     raise verify_folder.Cannot(message)
+
+
+def quoted(name):
+    """Return a path as git writes it in a header: in quotes with C escapes when it holds a tab, quote, backslash,
+    control character or a byte outside ASCII."""
+    out, plain = [], True
+    for byte in name.encode("utf-8"):
+        char = chr(byte)
+        if char in '"\\':
+            out.append("\\" + char)
+        elif char in "\t\n":
+            out.append("\\" + ("t" if char == "\t" else "n"))
+        elif byte < 32 or byte >= 127:
+            out.append(f"\\{byte:03o}")
+        else:
+            out.append(char)
+            continue
+        plain = False
+    text = "".join(out)
+    return text if plain else f'"{text}"'
 
 
 def lines(text):
@@ -42,40 +67,92 @@ def body(old, new):
     return out[2:]  # the ---/+++ lines are written by the caller, with /dev/null for an absent side
 
 
-def file_diff(rel, old, new):
-    """Return the diff of one text file as git writes it: new file, deleted file, or modified."""
-    head = [f"diff --git a/{rel} b/{rel}\n"]
+def executable(info):
+    """Return whether a manifest entry has an executable bit, the one permission git (and so `git apply`) keeps."""
+    return bool(info and info.get("mode", 0) & 0o111)
+
+
+def mode_code(info):
+    """Return the git mode word of a manifest entry."""
+    return "100755" if executable(info) else "100644"
+
+
+def file_diff(rel, old, new, was=None, now=None):
+    """Return the diff of one file as git writes it: new file, deleted file, mode change, or modified.
+
+    `old` and `new` are the texts (None when absent; the same text for a mode-only change); `was` and `now` are the
+    manifest entries, for the executable bit.
+    """
+    head = [f"diff --git {quoted('a/' + rel)} {quoted('b/' + rel)}\n"]
     if old is None:
-        head.append("new file mode 100644\n")
+        head.append(f"new file mode {mode_code(now)}\n")
     elif new is None:
-        head.append("deleted file mode 100644\n")
+        head.append(f"deleted file mode {mode_code(was)}\n")
+    elif executable(was) != executable(now):
+        head += [f"old mode {mode_code(was)}\n", f"new mode {mode_code(now)}\n"]
     hunks = body(old or "", new or "")
     if hunks:
-        was, now = ("/dev/null" if old is None else f"a/{rel}"), ("/dev/null" if new is None else f"b/{rel}")
-        head += [f"--- {was}\n", f"+++ {now}\n"]
+        left = "/dev/null" if old is None else quoted("a/" + rel)
+        right = "/dev/null" if new is None else quoted("b/" + rel)
+        head += [f"--- {left}\n", f"+++ {right}\n"]
     return "".join(head + hunks)
 
 
+def links(root):
+    """Return (the first symbolic links under a folder, relative; how many in all), following none."""
+    found, total, seen = [], 0, 0
+    for top, folders, names in os.walk(root):
+        for name in folders + names:
+            seen += 1
+            path = os.path.join(top, name)
+            if os.path.islink(path):
+                total += 1
+                if len(found) < 10:
+                    found.append(os.path.relpath(path, root).replace(os.sep, "/"))
+        if seen > MAX_LINKS:
+            break
+    return sorted(found), total
+
+
+def notes_of(real, before, after):
+    """Return the lines that name what the diff cannot carry: other permission changes, and symbolic links."""
+    odd = sorted(rel for rel in before.keys() & after.keys()
+                 if before[rel]["mode"] != after[rel]["mode"] and executable(before[rel]) == executable(after[rel]))
+    found = []
+    if odd:
+        found.append("note: a permission other than the executable bit changed, and is not in this diff: "
+                     + ", ".join(odd[:10]) + (f" and {len(odd) - 10} more" if len(odd) > 10 else ""))
+    names, total = links(real)
+    if total:
+        found.append("note: symbolic links are not tracked, so a change to one is not in this diff; the folder holds "
+                     + ", ".join(names) + (f" and {total - len(names)} more" if total > len(names) else ""))
+    return found
+
+
 def diff_of(folder, base, number):
-    """Return (the diff text, [ChangedFile-like (path, old, new)]) from the baseline to snapshot `number`.
+    """Return (the diff text, [(path, old text, new text)], the notes, the baseline manifest) from the baseline to
+    snapshot `number`.
 
     A file whose text cannot be carried (binary, large, unreadable) is a refusal: a diff that left it out would not
     give the shipped tree.
     """
-    out, pairs, lost = [], [], []
+    out, pairs, lost = {}, [], []
     before, after = loop_folder.sides(folder, base, str(number))[3]
     for rel, left, right in loop_folder.diff_pairs(folder, base, str(number)):
         if left is None:
             lost.append(rel)
             continue
-        old = left if rel in before else None
-        new = right if rel in after else None
-        out.append(file_diff(rel, old, new))
+        old, new = (left if rel in before else None), (right if rel in after else None)
+        out[rel] = file_diff(rel, old, new, before.get(rel), after.get(rel))
         pairs.append((rel, old, new))
     if lost:
         refuse("cannot hand over: a changed file's text cannot be carried in a diff (binary, large or unreadable): "
                + ", ".join(lost[:10]))
-    return "".join(out), pairs
+    for rel in sorted(before.keys() & after.keys() - out.keys()):  # same content, other mode: diff_pairs skips these
+        if executable(before[rel]) != executable(after[rel]):
+            out[rel] = file_diff(rel, "", "", before[rel], after[rel])
+    notes = notes_of(folder, before, after)
+    return "".join(f"# {line}\n" for line in notes) + "".join(out[rel] for rel in sorted(out)), pairs, notes, before
 
 
 def read_all(spec_dir):
@@ -91,74 +168,92 @@ def read_all(spec_dir):
     return found
 
 
-def scrub(pairs, copied, diff):
-    """Refuse when the repo's secret checks find a secret-named file or a secret-shaped value in what is written."""
+def spec_rel(spec_dir, folder):
+    """Return the spec folder's path relative to the project folder, or None when it is outside it."""
+    rel = os.path.relpath(os.path.realpath(spec_dir), folder).replace(os.sep, "/")
+    return None if rel == ".." or rel.startswith("../") or os.path.isabs(rel) else rel
+
+
+def scrub(pairs, copied, before, where):
+    """Refuse when the repo's secret checks find a secret-named file added, or a secret-shaped value that the change
+    adds (as guard_scan reports it: what the baseline text already held is not new)."""
     from guard_checks import secrets
     from guard_checks.base import ChangedFile
-    names = [ChangedFile(rel, None, new, "added") for rel, old, new in pairs if old is None and new is not None]
-    texts = [ChangedFile(rel, old, new, "modified" if old is not None else "added") for rel, old, new in pairs
-             if new is not None]
-    texts += [ChangedFile(f"{NAME}/{name}", None, data.decode("utf-8", "replace"), "added")
-              for name, data in copied.items()]
-    texts.append(ChangedFile(f"{NAME}/{DIFF}", None, diff, "added"))
-    found = secrets.secret_file_name(names) + secrets.secret_pattern(texts)
+    change = [ChangedFile(rel, old, new, "added" if old is None else "deleted" if new is None else "modified")
+              for rel, old, new in pairs]
+    prefix = f"{where}/" if where else f"{NAME}/"
+    change += [ChangedFile(prefix + name, None, data.decode("utf-8", "replace"), "added")
+               for name, data in copied.items() if where is None or prefix + name not in before]
+    found = secrets.secret_file_name(change)
+    found += guard_scan.added_findings(secrets.secret_pattern, change, guard_scan.baseline(change))
     if found:
         first = found[0]
         refuse(f"cannot hand over: {len(found)} secret finding(s), first {first.check} in {first.file}"
                + (f" line {first.line}" if first.line else "") + "; nothing was written")
 
 
-def clear(target):
-    """Remove an earlier handoff folder if it holds only the files this writes; refuse any other."""
+def check_old(target):
+    """Refuse when an earlier handoff folder holds a folder or a link: plain files in it are replaced."""
     if not os.path.lexists(target):
         return
-    if os.path.islink(target) or not os.path.isdir(target) or set(os.listdir(target)) - set(FILES):
-        refuse(f"{target} exists and holds something other than a handoff; move it away first")
-    loop_paths.rmtree(target)
+    if os.path.islink(target) or not os.path.isdir(target) or any(
+            os.path.islink(os.path.join(target, name)) or not os.path.isfile(os.path.join(target, name))
+            for name in os.listdir(target)):
+        refuse(f"{target} exists and is not a folder of plain files; move it away first")
 
 
 def write(spec_dir, diff, copied):
-    """Write the handoff folder under the spec folder, all or nothing."""
+    """Write the handoff folder under the spec folder, all or nothing: the old one stays until the new one is whole."""
     target = os.path.join(spec_dir, NAME)
-    clear(target)
+    check_old(target)
     staging = tempfile.mkdtemp(dir=spec_dir, prefix=".tmp-handoff-")
+    backup = staging + ".old"
     try:
         for name, data in {**copied, DIFF: diff.encode("utf-8")}.items():
             with open(os.path.join(staging, name), "wb") as out:
                 out.write(data)
-        os.replace(staging, target)
+        if os.path.lexists(target):
+            os.replace(target, backup)
+        try:
+            os.replace(staging, target)
+        except OSError:
+            if os.path.lexists(backup):
+                os.replace(backup, target)
+            raise
     except OSError:
         loop_paths.rmtree(staging, True)
-        refuse("the handoff folder cannot be written; nothing was kept")
+        refuse("the handoff folder cannot be written; any earlier handoff was kept")
+    loop_paths.rmtree(backup, True)
     return target
 
 
 def skipped(spec_dir, folder):
-    """Return the paths, relative to the project folder, ship writes after verify: the spec folder's own outputs."""
-    rel = os.path.relpath(os.path.realpath(spec_dir), folder).replace(os.sep, "/")
-    if rel == ".." or rel.startswith("../") or os.path.isabs(rel):
-        return ()
-    return tuple(f"{rel}/{name}" for name in GENERATED)
+    """Return the patterns, relative to the project folder, of what ship writes after verify in the spec folder."""
+    rel = spec_rel(spec_dir, folder)
+    return () if rel is None else tuple(f"{glob.escape(rel)}/{name}" for name in GENERATED)
 
 
 def handoff(spec_dir, folder, anchor, base):
-    """Check the verify record against the newest snapshot, then write the handoff folder; return its path."""
+    """Check the verify record against the newest snapshot, then write the handoff folder; return (path, notes)."""
     real, state = loop_paths.folder_state(folder)
     found = verify_folder.findings(spec_dir, real, False, anchor, skipped(spec_dir, real))
     if found:
         refuse("cannot hand over: the verify record does not stand: " + found[0])
     number = verify_folder.covered(state, anchor)[1]
     copied = read_all(spec_dir)
-    diff, pairs = diff_of(real, base, number)
-    scrub(pairs, copied, diff)
-    return write(spec_dir, diff, copied)
+    diff, pairs, notes, before = diff_of(real, base, number)
+    scrub(pairs, copied, before, spec_rel(spec_dir, real))
+    return write(spec_dir, diff, copied), notes
 
 
 def run(spec_dir, folder, anchor, base):
-    """Run handoff; a refusal is one line on stderr, exit 2; success prints the folder."""
+    """Run handoff; a refusal is one line on stderr, exit 2; success prints the folder and any notes."""
     try:
-        print(f"handoff: {handoff(spec_dir, folder, anchor, base)}")
-        return 0
+        path, notes = handoff(spec_dir, folder, anchor, base)
     except (verify_folder.Cannot, loop_paths.CannotCheck, folder_backend.Stop) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    print(f"handoff: {path}")
+    for line in notes:
+        print(line)
+    return 0

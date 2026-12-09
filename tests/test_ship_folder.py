@@ -4,13 +4,18 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
+import helpers
 import test_verify_folder as folder_tests
-from helpers import run_script
+from helpers import SCRIPTS, run_script
 from test_verify_folder import put
 
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
 LOG = '{"kind": "stage", "stage": "ship"}\n'
 KEPT = '{"kind": "stage", "stage": "ship"}\n'
 PLAN = "# Plan\n\nR1 is covered by tests/check.txt.\n"
@@ -20,6 +25,8 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 def apply_diff(text, root):
     """Apply a git-style diff of whole text files to a folder, as `git apply` or `patch -p1` would."""
     rows, at = text.splitlines(True), 0
+    while at < len(rows) and not rows[at].startswith("diff --git"):
+        at += 1  # a note before the first file, which `git apply` and `patch` skip too
     while at < len(rows):
         rel = re.match(r"diff --git a/(.+) b/\1\n", rows[at]).group(1)
         at += 1
@@ -116,9 +123,7 @@ class Handoff(Ship):
     def test_the_copies_are_the_spec_folders_files(self):
         self.assertEqual(self.ship()[0], 0)
         for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "run-log.jsonl"):
-            with open(os.path.join(self.spec, name), "rb") as source:
-                with open(os.path.join(self.target, name), "rb") as got:
-                    self.assertEqual(got.read(), source.read(), name)
+            self.assertEqual(self.tree(self.target)[name], self.tree(self.spec)[name], name)
 
     def test_the_diff_applied_to_the_baseline_gives_the_shipped_tree(self):
         self.assertEqual(self.ship()[0], 0)
@@ -246,10 +251,135 @@ class Refusals(Ship):
         self.write_record()
         self.refused(["secret", "notes.txt"])
 
-    def test_a_folder_that_holds_something_else_at_the_handoff_name_is_not_overwritten(self):
-        put(os.path.join(self.target, "mine.txt"), "keep\n")
+    def test_a_folder_inside_the_handoff_name_is_not_overwritten(self):
+        put(os.path.join(self.target, "mine", "keep.txt"), "keep\n")
         self.refused(["handoff"], written=True)
-        self.assertTrue(os.path.exists(os.path.join(self.target, "mine.txt")))
+        self.assertTrue(os.path.exists(os.path.join(self.target, "mine", "keep.txt")))
+
+
+class Round2(Ship):
+    """Review of PR 319: no false refusal on an old secret-shaped line, nothing omitted unseen, a safe write."""
+
+    SECRET = "token = 'gh" + "p_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5'\n"
+    OTHER = "token = 'gh" + "p_" + "zY9xW7vU5tS3rQ1pO9nM7lK5jI3hG1fE9dC7'\n"
+
+    def again(self):
+        """Snapshot, stamp and run ship once more; return (code, out, err)."""
+        self.snapshot()
+        self.write_record()
+        return self.ship()
+
+    def apply_with_git(self):
+        """Apply the handoff diff to a copy of snapshot 1 with git; return the copy and the shipped copy."""
+        git = shutil.which("git")
+        self.assertIsNotNone(git, "git is needed to apply the diff")
+        baseline, shipped = self.copy_of(1), self.copy_of(self.latest())
+        done = subprocess.run([git, "apply", "--unsafe-paths", "--directory", baseline,
+                               os.path.join(self.target, "change.diff")], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return baseline, shipped
+
+    def modes(self, root):
+        """Return {path: executable?} of the files under a folder."""
+        return {name: os.access(os.path.join(root, name), os.X_OK) for name in self.tree(root)}
+
+    def latest(self):
+        """Return the newest snapshot number."""
+        with open(os.path.join(self.state, "log.jsonl"), encoding="utf-8") as log:
+            return len(log.read().splitlines())
+
+    def test_a_secret_shaped_line_the_baseline_already_held_is_not_new(self):
+        put(os.path.join(self.folder, "old.txt"), self.SECRET)
+        self.snapshot()
+        self.base = str(self.latest())
+        put(os.path.join(self.folder, "old.txt"), self.SECRET + "an innocent line\n")
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+
+    def test_a_secret_shaped_line_added_beside_an_old_one_is_refused(self):
+        put(os.path.join(self.folder, "old.txt"), self.SECRET)
+        self.snapshot()
+        self.base = str(self.latest())
+        put(os.path.join(self.folder, "old.txt"), self.SECRET + self.OTHER)
+        code, _, err = self.again()
+        self.assertEqual(code, 2)
+        self.assertIn("secret", err)
+        self.assertFalse(os.path.exists(self.target))
+
+    def test_a_mode_only_change_is_in_the_diff_and_applies(self):
+        os.chmod(os.path.join(self.folder, "tests", "check.txt"), 0o755)
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        with open(os.path.join(self.target, "change.diff"), encoding="utf-8") as source:
+            self.assertIn("old mode 100644\nnew mode 100755\n", source.read())
+        baseline, shipped = self.apply_with_git()
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+        self.assertEqual(self.modes(baseline), self.modes(shipped))
+
+    def test_a_permission_the_diff_cannot_carry_is_named_in_the_diff_and_the_output(self):
+        os.chmod(os.path.join(self.folder, "tests", "check.txt"), 0o600)
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("tests/check.txt", out)
+        with open(os.path.join(self.target, "change.diff"), encoding="utf-8") as source:
+            self.assertTrue(source.read().startswith("# note: a permission other than the executable bit"))
+
+    @unittest.skipUnless(helpers.can_symlink(), "this process cannot create symbolic links")
+    def test_a_symbolic_link_is_named_and_the_diff_still_applies(self):
+        os.symlink("a.txt", os.path.join(self.folder, "alias"))
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("alias", out)
+        with open(os.path.join(self.target, "change.diff"), encoding="utf-8") as source:
+            self.assertIn("# note: symbolic links are not tracked", source.read())
+        baseline, shipped = self.apply_with_git()
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+
+    def test_a_name_outside_ascii_is_quoted_as_git_does_and_applies(self):
+        put(os.path.join(self.folder, "caf\u00e9.txt"), "milk\n")
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        baseline, shipped = self.apply_with_git()
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+
+    def test_names_are_quoted_as_git_quotes_them(self):
+        import ship_folder
+        self.assertEqual(ship_folder.quoted("a/plain name.txt"), "a/plain name.txt")
+        self.assertEqual(ship_folder.quoted("a/tab\there"), '"a/tab\\there"')
+        self.assertEqual(ship_folder.quoted('a/q"uote'), '"a/q\\"uote"')
+        self.assertEqual(ship_folder.quoted("a/back\\slash"), '"a/back\\\\slash"')
+        self.assertEqual(ship_folder.quoted("a/\u00e9"), '"a/\\303\\251"')
+
+    def test_a_failed_write_keeps_the_earlier_handoff(self):
+        import ship_folder
+        self.assertEqual(self.ship()[0], 0)
+        with open(os.path.join(self.target, "spec.md"), "rb") as source:
+            first = source.read()
+        real = os.replace
+        calls = []
+
+        def failing(source, dest):
+            """Fail the move of the new folder into place, as a full disk or a lock would."""
+            calls.append(dest)
+            if len(calls) == 2:
+                raise OSError("no space")
+            return real(source, dest)
+
+        with mock.patch.object(ship_folder.os, "replace", failing), self.assertRaises(ship_folder.verify_folder.Cannot):
+            ship_folder.write(self.spec, "changed\n", {name: b"new\n" for name in ship_folder.COPIED})
+        with open(os.path.join(self.target, "spec.md"), "rb") as source:
+            self.assertEqual(source.read(), first)
+        self.assertEqual([name for name in os.listdir(self.spec) if name.startswith(".tmp-handoff")], [])
+
+    def test_a_stray_file_in_the_handoff_folder_is_replaced(self):
+        put(os.path.join(self.target, ".DS_Store"), "junk\n")
+        self.assertEqual(self.ship()[0], 0)
+        self.assertEqual(len(os.listdir(self.target)), 6)
+
+    def test_a_leftover_staging_folder_is_not_drift(self):
+        put(os.path.join(self.spec, ".tmp-handoff-abc123", "spec.md"), "half written\n")
+        code, out, err = self.ship()
+        self.assertEqual((code, err), (0, ""), out)
 
 
 class GitMode(unittest.TestCase):

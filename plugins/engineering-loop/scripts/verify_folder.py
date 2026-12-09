@@ -5,6 +5,7 @@ at write time. The registry of copies is a file in the person's loop home; nothi
 """
 import argparse
 import contextlib
+import fnmatch
 import io
 import json
 import os
@@ -245,9 +246,8 @@ def uncovered(real, state, entry, record, skip=()):
     for name in (record,):  # the record names its own snapshot, so it cannot be part of what it is compared with
         files.pop(name, None)
         was.pop(name, None)
-    for side in (files, was):  # what ship writes after the snapshot: a name, or a folder (a name ending in /)
-        for name in [name for name in side if any(name == one or one.endswith("/") and name.startswith(one)
-                                                  for one in skip)]:
+    for side in (files, was):  # what ship writes after the snapshot: patterns, `*` also matching a /
+        for name in [name for name in side if any(fnmatch.fnmatchcase(name, one) for one in skip)]:
             del side[name]
     added, removed, modified = folder_backend.compare(was, files)
     names = [f"{word} {name}" for word, group in (("modified", modified), ("added", added), ("removed", removed))
