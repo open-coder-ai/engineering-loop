@@ -198,6 +198,7 @@
   "test_ship_after_open": 0.0,
   "test_keep_run_log": 0.0,
   "test_ship_keeps_log": 0.0,
+  "test_ship_folder": 13.0,
   "test_skill_commands": 9.1,
   "test_skill_eval": 14.8,
   "test_standards_page": 0.0,
