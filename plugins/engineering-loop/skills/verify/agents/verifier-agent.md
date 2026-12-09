@@ -29,6 +29,9 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git rev-parse HEAD` run in the checkout folder, as you run its tests, before you start, and stop if they differ)
 
+## Red flags
+"`git -C` on that folder is the quick way to see its status" → never run git on a folder other than the one you were started in → run `loop_git.py` with `status`
+
 ## Do
 1. In the checkout folder, run every command in the settings file for real: install, unit, integration,
    end-to-end, lint, type check, and the local run for a smoke check where there is one. Record the real results,

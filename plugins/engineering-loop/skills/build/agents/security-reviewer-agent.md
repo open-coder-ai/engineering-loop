@@ -24,6 +24,9 @@ check pack when the diff changes a dependency. On a fix round: only the fix diff
 - Report style, naming or performance; report a risk you cannot tie to a line of this diff
 - Soften a finding because the code is internal, behind a login, or "only a test"
 
+## Red flags
+No line yet: none has a recorded source.
+
 ## Check
 1. **Trace every outside value.** For each value the diff takes from a request, a file, an environment variable, a
    message or another service: follow it to every place it is used. Report each one that reaches a query, a

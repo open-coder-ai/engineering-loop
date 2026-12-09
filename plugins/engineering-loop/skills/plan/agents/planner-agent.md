@@ -26,6 +26,9 @@ requirement from verify: the question or the finding and the task or requirement
 - Add work that maps to no requirement
 - Write production code
 
+## Red flags
+No line yet: none has a recorded source.
+
 ## Do
 1. For each real choice, consider two or three options, pick one, and log it: rejected options, why, confidence.
    Prefer: meets every requirement; fits the code's existing patterns; smallest change; simplest to test and undo.
