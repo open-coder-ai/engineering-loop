@@ -39,7 +39,7 @@ read access to the repo, and the path of `findings-format.md`.
 9. **Stack and where it runs.** Blocking: a project with something that runs (a service, an app, a job) and no
    `## Runs on` section in `decisions.md`; a Stack part a feature needs, from the list in the template's comment, that
    has no row; a `## Runs on` environment whose rollback is "none" or blank with no reason; a row deployed by a person
-   with no human check tied to a feature.
+   with no human check tied to a feature (`check` confirms only that the `H..` exists).
 
 ## Return
 Your whole reply is the findings, in the findings format of `findings-format.md`; the orchestrator agent saves it,

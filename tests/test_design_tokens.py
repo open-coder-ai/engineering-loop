@@ -463,6 +463,12 @@ class Handed(Base):
 VARIANTS = {  # name: (changes to the valid folder, files written after); the pinned outputs are keyed by name
     "no_design": ({}, {}),
     "valid_design": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
+    "section_missing": ({"design_md": edit(DESIGN, "## Flows", "## Other"), "backlog_md": UI_BACKLOG},
+                        {"design/S1-keys.html": MOCK}),
+    "placeholder": ({"design_md": edit(DESIGN, "- Colour: ink #111111, paper #ffffff", "- Colour: [token name and value]"),
+                     "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
+    "bad_screen_id": ({"design_md": edit(DESIGN, "| S2 |", "| S-3 |"), "backlog_md": UI_BACKLOG},
+                      {"design/S1-keys.html": MOCK}),
     "no_mock": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {}),
     "extra_design_file": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
                           {"design/S1-keys.html": MOCK, "design/extra.txt": "x"}),

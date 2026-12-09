@@ -230,6 +230,20 @@ class Check(Layout2):
         self.refused("a single split holds no project documents and takes no approval",
                      os.path.join(self.project, "solo"))
 
+    def test_an_empty_spec_is_refused_and_a_written_one_is_not(self):
+        write(self.split, "lock-key/spec.md", "\n")
+        code, out = run("check", self.feature("lock-key"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("feature lock-key: spec.md is empty", out)
+        write(self.split, "lock-key/spec.md", "# Spec\nIt locks.\n")
+        self.assertEqual(run("check", self.feature("lock-key"))[0], 0)
+
+    def test_screens_are_read_against_the_splits_design(self):
+        write(self.split, "lock-key/feature.md", edit(LOCK, "- Size:", "- Screens: S1\n- Size:"))
+        code, out = run("check", self.feature("lock-key"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("feature lock-key names Screens 'S1' but the folder has no design.md", out)
+
     def test_the_templates_hold_what_the_check_requires(self):
         base = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "templates")
         with open(os.path.join(base, "feature.md"), encoding="utf-8") as handle:
@@ -468,6 +482,20 @@ class Approve(Layout2):
 
 class Review(Layout2):
     """What the orchestrator's review of the first version found: each case fails on that version."""
+
+    def test_every_approve_path_refuses_the_input_check_refuses(self):
+        write(self.split, "lock-key/spec.md", "  \n")
+        code, out = run("check", self.feature("lock-key"))
+        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+        for args in (("--features", "project-skeleton,lock-key"), ()):
+            code, out = self.approve(*args)
+            if args:
+                self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+                self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+            else:
+                self.assertEqual(code, 0, out)
+        code, out = run("approve", self.feature("lock-key"), "--by", "Pat")
+        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
 
     def test_a_copied_feature_folder_is_not_approved(self):
         self.only("lock-key")

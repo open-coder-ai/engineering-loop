@@ -466,6 +466,40 @@ class DesignChecks(Folder):
         code, out = self.check(self.design())
         self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
 
+    def test_the_template_is_refused_for_its_placeholders_and_names_them(self):
+        template = read_template("design")
+        self.refused("the template's placeholder [name] is still there", design_md=template)
+        self.refused("the template's placeholder [what they do there] is still there", design_md=template)
+
+    def test_a_missing_section(self):
+        self.refused("design.md: section '## Flows' is missing", design_md=edit(DESIGN, "## Flows", "## Other"))
+        for title in ("Screens", "Visual language", "Components"):
+            self.refused(f"design.md: section '## {title}' is missing", design_md=DESIGN.replace(f"## {title}\n", "## X\n", 1))
+
+    def test_screen_ids_are_s_and_digits_and_unique(self):
+        self.refused("'S-3' is not a S ID", design_md=edit(DESIGN, "| S2 |", "| S-3 |"))
+        self.refused("design.md: S1 is used more than once", design_md=edit(DESIGN, "| S2 |", "| S1 |"))
+
+    def test_a_row_without_a_section_and_a_section_without_a_row(self):
+        self.refused("design.md: S3 has a row in '## Screens' but no '## S3' section",
+                     design_md=edit(DESIGN, "| S2 | Help |", "| S3 | Help |"), backlog_md=UI_BACKLOG.replace("S2", "S3"))
+        self.refused("design.md: '## S2' has no row in '## Screens'",
+                     design_md=edit(DESIGN, "| S2 | Help | A person | reads how it works |\n", ""))
+
+    def test_a_screen_section_missing_a_part_or_holding_nothing_in_it(self):
+        for part in ("Purpose", "Layout", "Controls", "States", "Wording", "Mock"):
+            self.refused(f"design.md: S1 has no {part}", design_md=edit(DESIGN, f"### {part}\n", f"### X{part}\n"))
+        self.refused("design.md: S2 has no Layout", design_md=edit(DESIGN, "One column of text.\n", ""))
+        self.refused("design.md: S1 has no Controls", design_md=edit(DESIGN, "| Lock | locks the key |\n", ""))
+
+    def test_a_flow_names_only_known_screens_and_a_known_goal(self):
+        self.refused("design.md: flow F1 names screen S9, which does not exist",
+                     design_md=edit(DESIGN, "2. S2:", "2. S9:"))
+        self.refused("design.md: flow F1 names goal G9, which does not exist", design_md=edit(DESIGN, "Goal: G2", "Goal: G9"))
+        self.refused("design.md: flow F1 names no goal", design_md=edit(DESIGN, "- Goal: G2\n", ""))
+        self.refused("design.md: flow F1 has no numbered step naming a screen",
+                     design_md=edit(edit(DESIGN, "1. S1:", "1. Open:"), "2. S2:", "2. Read:"))
+
     def test_a_mock_path_that_is_missing_outside_design_or_not_html(self):
         self.refused("design.md: S1 Mock 'design/S1-keys.html' is not a file", mock=None)
         for bad in ("../brief.md", "S1-keys.html", "design/../brief.md", "/etc/passwd", "design/S1-keys.txt"):
@@ -593,10 +627,48 @@ class DesignChecks(Folder):
         self.refused("design: symbolic links are not allowed in the project folder", folder)
         self.refused("S1 Mock 'design/S1-keys.html' is not a file", folder)
 
+    def test_a_placeholder_is_refused_only_as_the_whole_of_a_cell_or_a_line(self):
+        for old, new in (("Heading, then the phrase box, then the Lock button.", "[regions from top to bottom, as text]"),
+                         ("| Lock | locks the key |", "| Lock | [what it does] |"),
+                         ("- Radius: 4 px", "- Radius: [token name and value]"),
+                         ("### Purpose\nLock one key with a phrase.", "### Purpose\n[why the screen exists, in one sentence]"),
+                         ("## S2: Help", "## S2: [name]")):
+            self.refused("the template's placeholder", design_md=edit(DESIGN, old, new))
+
+    def test_wording_that_holds_a_template_placeholder_is_not_a_placeholder(self):
+        text = edit(DESIGN, 'Heading "Keys"; button "Lock";', 'Heading "Hello, [name]"; button "[label]" next to [S1];')
+        text = edit(text, "- Radius: 4 px", "- Radius: 4 px, as in [project] and [G1] notes")
+        text = edit(text, "| Lock | locks the key |", "| Lock [label] | locks the key for [name] |")
+        self.assertEqual(self.check(self.design(design_md=text))[0], 0)
+
     def test_design_without_design_md_is_refused(self):
         folder = self.build()
         write(folder, "design/S1-keys.html", MOCK)
         self.refused("design/ is there but design.md is not", folder)
+
+    def test_a_screens_value_without_design_md_is_refused_unless_none(self):
+        line = "- Areas: security, model-gate\n- Screens: S1\n"
+        self.refused("W002 names Screens 'S1' but the folder has no design.md",
+                     self.build(backlog_md=edit(BACKLOG, "- Areas: security, model-gate\n", line)))
+        for ok in ("none", "None", ""):
+            line = f"- Areas: security, model-gate\n- Screens: {ok}\n"
+            self.assertEqual(self.check(self.build(backlog_md=edit(BACKLOG, "- Areas: security, model-gate\n", line)))[0], 0, ok)
+
+    def test_an_item_names_only_known_screens(self):
+        self.refused("backlog.md: W002 names screen S7, which does not exist",
+                     backlog_md=edit(UI_BACKLOG, "Screens: S1", "Screens: S1, S7"))
+
+    def test_a_ui_item_needs_a_screens_field_but_none_is_allowed(self):
+        self.refused("backlog.md: W002 has Areas ui but no 'Screens' field", backlog_md=edit(UI_BACKLOG, "- Screens: S1\n", ""))
+        text = edit(edit(UI_BACKLOG, "- Screens: S1\n", "- Screens: none\n"), "- Screens: S2\n", "- Screens: S1, S2\n")
+        self.assertEqual(self.check(self.design(backlog_md=text))[0], 0)
+
+    def test_the_screens_placeholder_of_the_template_is_refused(self):
+        self.refused("W002 'Screens' is still the template's placeholder",
+                     backlog_md=edit(UI_BACKLOG, "Screens: S1", "Screens: [S1, S2, or none]"))
+
+    def test_every_screen_is_named_by_an_item(self):
+        self.refused("design.md: screen S2 is named by no item", backlog_md=edit(UI_BACKLOG, "- Screens: S2\n", "- Screens: none\n"))
 
     def test_an_edited_mock_fails_verify_approval(self):
         folder = self.design()
@@ -609,6 +681,7 @@ class DesignChecks(Folder):
         code, out, err = run_script("check_backlog.py", "verify-approval", folder, env=PERSON)
         self.assertEqual(code, 1)
         self.assertIn("- design/S1-keys.html was changed after approval", out + err)
+
 
 class Approval(Folder):
     """approve writes approval.json; verify-approval refuses what changed after."""
