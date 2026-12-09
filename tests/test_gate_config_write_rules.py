@@ -106,11 +106,12 @@ CODE_KEYS = ("trailer.sign.command", "trailer.sign.cmd", "trailer.a.b.command", 
              "hook.a.b.command", "Hook.Pre.Command", "hook.pre.event", "lfs.customtransfer.agent.path",
              "lfs.customTransfer.a.b.path", "LFS.CustomTransfer.x.PATH", "lfs.standalonetransferagent",
              "LFS.StandaloneTransferAgent", "init.templateDir", "init.templatedir", "Init.TemplateDir", "safe.directory",
-             "SAFE.Directory")
+             "SAFE.Directory", "tar.x.command", "tar.a.b.command", "Tar.X.Command", "imap.tunnel", "IMAP.Tunnel")
 # What is not one: a neighbouring key of each section.
 OTHER_KEYS = ("trailer.where", "trailer.sign.key", "trailer.sign.ifexists", "hook.pre.enabled", "lfs.url",
               "lfs.customtransfer.agent.args", "lfs.activitytimeout", "init.defaultBranch", "safe.bareRepository",
-              "trailers.x.command", "hooks.x.command", "xlfs.standalonetransferagent")
+              "trailers.x.command", "hooks.x.command", "xlfs.standalonetransferagent", "tar.x.umask", "imap.host",
+              "submodule.x.url", "submodule.x.update")
 # A write in each scope (apart from the key): none, --local, --global, --system, and the subcommand forms.
 SCOPE_FORMS = ("git config {k} v", "git config --local {k} v", "git config --global {k} v", "git config --system {k} v",
                "git config --add {k} v", "git config --global --add {k} v", "git config --system --add {k} v",
@@ -126,6 +127,22 @@ def widening_forms(key):
     return [form for form in SCOPE_FORMS if not ignored or "--global" in form or "--system" in form]
 
 
+# A section a key is renamed into: a rename moves a key written to a harmless section into one that runs it.
+RENAME_TARGETS = ("trailer.x", "hook.x", "lfs.customtransfer.x", "lfs", "init", "safe", "tar.x", "imap", "remote.x",
+                  "alias", "TRAILER.X", "$T", "trailer.$n")
+RENAME_FORMS = ("git config --rename-section tmp {t}", "git config rename-section tmp {t}",
+                "git config --system --rename-section tmp {t}", "git config --global --rename-section tmp {t}",
+                "git config --file .git/config --rename-section tmp {t}", "git config --local --rename-section tmp {t}")
+# Options of git itself: a -c or --config-env key is read like a write of it.
+OPTION_FIRE = ("git -c trailer.x.command=y commit --trailer x=1", "git -c init.templateDir=/x init",
+               "git -c hook.x.command=y hook run x", "git -c hook.x.event=y status", "git -c lfs.customtransfer.x.path=y status",
+               "git -c lfs.standalonetransferagent=x status", "git -c tar.x.command=y archive HEAD",
+               "git -c imap.tunnel=y imap-send", "git -c safe.directory=/x status", "git -c TRAILER.x.COMMAND=y status",
+               "git --config-env=trailer.x.command=VAR commit --trailer x=1", "git -ctrailer.x.command=y status",
+               "git -c 'submodule.x.update=!y' submodule update", "git -c submodule.x.update=!y status")
+OPTION_PASS = ("git -c trailer.where=after status", "git -c init.defaultBranch=main init", "git -c hook.x.enabled=false status",
+               "git -c submodule.x.update=rebase status", "git -c lfs.url=x status", "git -c color.ui=auto status",
+               "git -c tar.x.umask=0 status", "git -c imap.host=x status")
 # Reads of the same keys.
 READ_FORMS = ("git config --get {k}", "git config --get-all {k}", "git config --system --get {k}",
               "git config --global --get {k}", "git config {k}", "git config get {k}", "git config get --system {k}",
@@ -248,6 +265,39 @@ class ConfigWriteRules(RepoCase):
                       "git config --unset safe.directory"))
         self.assertFalse(gate_gitconfig.widens_config(loop_gate.words('git config --add safe.directory "$PWD"')[2:]))
         self.assertTrue(gate_gitconfig.widens_config(loop_gate.words("git config --file /x safe.directory y")[2:]))
+
+    def test_a_section_rename_into_one_that_runs_code_is_widening_and_refused(self):
+        for target in RENAME_TARGETS:
+            for form in RENAME_FORMS:
+                command = form.format(t=target)
+                with self.subTest(command=command):
+                    self.assertTrue(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
+        self.refused([form.format(t=target) for target in RENAME_TARGETS for form in RENAME_FORMS])
+
+    def test_a_section_rename_away_from_one_or_into_a_harmless_one_passes(self):
+        # Removing or renaming a section away only narrows what the section holds.
+        passing = ("git config --system --rename-section lfs user.x", "git config --rename-section lfs user.x",
+                   "git config --system --rename-section init user.x", "git config --rename-section user.x user.y",
+                   "git config --system --remove-section init", "git config --system --remove-section lfs",
+                   "git config --system --remove-section safe", "git config --system --remove-section trailer.x",
+                   "git config remove-section hook.x", "git config --remove-section tar.x")
+        for command in passing:
+            with self.subTest(command=command):
+                self.assertFalse(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
+        self.allowed(passing)
+
+    def test_a_submodule_update_command_is_widening_and_a_mode_is_not(self):
+        for command in ("git config submodule.x.update '!sh -c y'", "git config --system submodule.x.update '!y'",
+                        "git config --global submodule.x.update '!y'", "git config --add submodule.x.update '!y'"):
+            with self.subTest(command=command):
+                self.assertTrue(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
+        self.refused(("git config submodule.x.update '!sh -c y'", "git config --system submodule.x.update '!y'"))
+        self.allowed(("git config submodule.x.update rebase", "git config submodule.$name.update rebase",
+                      "git config --system submodule.x.update merge", "git config --unset submodule.x.update"))
+
+    def test_git_options_naming_a_code_key_are_refused_and_others_pass(self):
+        self.refused(OPTION_FIRE)
+        self.allowed(OPTION_PASS)
 
     def test_reads_of_the_code_keys_pass_the_hook(self):
         self.allowed([form.format(k=key) for key in CODE_KEYS for form in READ_FORMS])

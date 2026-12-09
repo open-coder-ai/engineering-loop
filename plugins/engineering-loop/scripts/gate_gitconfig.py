@@ -23,6 +23,10 @@ INCLUDE_REFUSAL = ("git -c include.path (or includeIf) reads settings from a fil
                    "set core.bare: in a loop repo only a person includes a file.")
 
 
+CODE_OPTION_REFUSAL = ("git -c {key} (or --config-env) sets a key that runs a command or widens what git trusts, from "
+                       "outside the files the gate reads: in a loop repo only a person sets it.")
+
+
 IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
 
 
@@ -443,6 +447,9 @@ def bare_option(options):
             return [BARE_REFUSAL]
         if flag == "-c" and INCLUDE_KEY.match(key):
             return [INCLUDE_REFUSAL]
+        value = setting.partition("=")[2] if "=" in setting else None
+        if flag == "-c" and code_setting(key, value) or flag == "--config-env" and code_key(key):
+            return [CODE_OPTION_REFUSAL.format(key=key)]
     return []
 
 
@@ -451,13 +458,16 @@ def bare_option(options):
 GUARDED_SECTION = re.compile(
     r"^(?:core|remote|url|branch|include|includeif|credential|diff|merge|filter|gpg|sequence|difftool|mergetool|"
     r"sendemail|browser|pager|protocol|uploadpack|alias|push|extensions|interactive|gc|ssh|web|help|instaweb|guitool|"
-    r"man|trailer|hook|lfs|init|safe)$", re.IGNORECASE)
+    r"man|trailer|hook|lfs|init|safe|tar|imap)$", re.IGNORECASE)
 # Keys whose value is code git or git-lfs runs (a trailer or hook command, an lfs transfer agent, a template folder
 # whose hooks every new repo copies) or a folder git trusts (safe.directory). Section and key are case-insensitive, the
 # subsection (which may hold dots) is not read as a name.
 CODE_KEY = re.compile(
     r"^(?:trailer\..+\.(?:command|cmd)|hook\..+\.(?:command|event)|lfs\.customtransfer\..+\.path|"
-    r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory)$", re.IGNORECASE)
+    r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory|tar\..+\.command|imap\.tunnel)$", re.IGNORECASE)
+SUBMODULE_UPDATE = re.compile(r"^submodule\..+\.update$", re.IGNORECASE)  # a value starting with ! is a command
+# The sections only the new keys put in GUARDED_SECTION: removing or renaming one away only narrows it.
+CODE_SECTION = re.compile(r"^(?:trailer|hook|lfs|init|safe|tar|imap)$", re.IGNORECASE)
 LOCAL_IGNORED = re.compile(r"^safe\.directory$", re.IGNORECASE)
 GUARDED_KEY = re.compile(
     r"^(?:core\.(?:bare|hookspath|worktree)|extensions\..+|remote\..+\.(?:push|mirror)|push\.default)$|"
@@ -488,10 +498,21 @@ def code_key(key):
     return bool(CODE_KEY.match(RUNTIME_PART.sub("x", key) if UNREAD_WORD.search(key) else key))
 
 
-def guarded_section(name):
-    """Say whether renaming or removing a section of the global or system config can touch a guarded setting."""
+def code_setting(key, value):
+    """Say whether setting a key to a value runs code or widens trust: a CODE_KEY, or a submodule update that begins
+    with ! (a command; a mode like rebase is not one). No value (an unset, a -c without =) is no command."""
+    key = key.strip()
+    if code_key(key):
+        return True
+    plain = RUNTIME_PART.sub("x", key) if UNREAD_WORD.search(key) else key
+    return bool(SUBMODULE_UPDATE.match(plain)) and value is not None and value.lstrip().startswith("!")
+
+
+def guarded_section(name, away=False):
+    """Say whether renaming or removing a section of the global or system config can touch a guarded setting. away: the
+    name is only removed or renamed away from, which cannot add a code key, so the sections of CODE_SECTION pass."""
     first = name.strip().partition(".")[0]
-    return bool(UNREAD_WORD.search(first) or GUARDED_SECTION.match(first))
+    return bool(UNREAD_WORD.search(first) or GUARDED_SECTION.match(first) and not (away and CODE_SECTION.match(first)))
 
 
 def widens_config(args):
@@ -504,7 +525,11 @@ def widens_config(args):
         return False
     if INCLUDE_KEY.match(gate_config.key(parsed)):
         return True
-    if code_key(gate_config.key(parsed)) and not (
+    if parsed.action == "rename-section":
+        if len(parsed.names) > 1 and guarded_section(parsed.names[1]) \
+                and not re.fullmatch(r"core(?:\..*)?", parsed.names[1].strip(), re.IGNORECASE):
+            return True  # a key written to a harmless section moves into one that runs it (core: bare_write's)
+    elif code_setting(gate_config.key(parsed), parsed.names[1] if len(parsed.names) > 1 else None) and not (
             LOCAL_IGNORED.match(gate_config.key(parsed).strip()) and not {"global", "system"} & set(parsed.scopes)
             and not parsed.files):
         return True  # git ignores safe.directory in a repo's own config, so only a wider write of it is refused
@@ -513,7 +538,7 @@ def widens_config(args):
     if parsed.action == "edit" or parsed.unreadable or parsed.files or not parsed.names:
         return True
     if parsed.action in ("rename-section", "remove-section"):
-        return any(guarded_section(name) for name in parsed.names[:2])
+        return any(guarded_section(name, away=True) for name in parsed.names[:2])
     return guarded_key(parsed.names[0])
 
 
