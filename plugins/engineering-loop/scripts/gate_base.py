@@ -1,6 +1,7 @@
 """Shared constants, errors, the clock and the git and file readers of the loop gate."""
 import fnmatch
 import gate_folders
+import io
 import json
 import loop_paths
 import os
@@ -231,6 +232,30 @@ def check_clock():
     if deadline is not None and time.monotonic() >= deadline:
         CLOCK["expired"] = True
         raise OutOfTime("the hook's time is used up while the command was being read")
+
+
+CHECK_EVERY = 256  # units of work (a character, a piece of a command) between two looks at the hook's clock
+
+
+WORK = [0]
+
+
+def tick(weight=1):
+    """Count units of reading work; every CHECK_EVERY of them look at the hook's clock, which raises OutOfTime when the
+    time is spent (the command is then one the gate cannot read)."""
+    WORK[0] += weight
+    if WORK[0] >= CHECK_EVERY:
+        WORK[0] = 0
+        check_clock()
+
+
+class TickingText(io.StringIO):
+    """The text a shell lexer reads, one character at a time, counting each read against the hook's clock."""
+
+    def read(self, size=-1):
+        """Return the next characters, as StringIO does, after counting the read."""
+        tick()
+        return super().read(size)
 
 
 def run_in_time(*args, **kwargs):

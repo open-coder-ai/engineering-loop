@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
+from gate_patch import patch_gate
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
@@ -73,9 +74,9 @@ class SlowToRead(unittest.TestCase):
 
     def test_the_splitter_counts_its_work_in_a_word_it_cannot_cut(self):
         looks = []
-        with mock.patch.object(gate_base, "check_clock", lambda: looks.append(1)):
+        with patch_gate("check_clock", lambda: looks.append(1)):
             gate_shell.split_words("echo " + "a" * 100_000)
-        self.assertGreaterEqual(len(looks), 100_000 // gate_shell.CHECK_EVERY)
+        self.assertGreaterEqual(len(looks), 100_000 // gate_base.CHECK_EVERY)
 
 
 class ReadInTime(unittest.TestCase):

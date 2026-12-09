@@ -1,5 +1,4 @@
 """Split a shell command line into words and commands for the loop gate."""
-import gate_base
 import gate_commands
 import gate_config
 import gate_layout2
@@ -9,13 +8,12 @@ import gate_step_env
 import gate_unread
 import gate_wrappers
 import glob
-import io
 import os
 import re
 import shlex
 from gate_base import (
     BUILT, CARRIED, COMMAND_ENV, ENV_SET, EXPANSION, GIT_VALUE_FLAGS, POSITIONAL, REDIRECTED, SCRIPT, SHELLS,
-    STDIN_CONFIG, STDIN_GIT, STDIN_PUSH, STEP_ENV, UNPARSED, UNREAD_WORD, WINDOWS, WRAPPED, XARGS_SHELL,
+    STDIN_CONFIG, STDIN_GIT, STDIN_PUSH, STEP_ENV, UNPARSED, UNREAD_WORD, WINDOWS, WRAPPED, XARGS_SHELL, TickingText, tick,
 )
 from gate_ghwords import gh_repo, only_expansions
 
@@ -64,30 +62,6 @@ PROCESS_FILE = "/dev/fd/63"  # the file bash gives a <(...) or >(...) word
 
 
 PLAIN_ENV = ("GIT_TERMINAL_PROMPT",)
-
-
-CHECK_EVERY = 256  # units of work (a character, a piece of a command) between two looks at the hook's clock
-
-
-WORK = [0]
-
-
-def tick(weight=1):
-    """Count units of reading work; every CHECK_EVERY of them look at the hook's clock, which raises OutOfTime when the
-    time is spent (the command is then one the gate cannot read)."""
-    WORK[0] += weight
-    if WORK[0] >= CHECK_EVERY:
-        WORK[0] = 0
-        gate_base.check_clock()
-
-
-class TickingText(io.StringIO):
-    """The text a shell lexer reads, one character at a time, counting each read against the hook's clock."""
-
-    def read(self, size=-1):
-        """Return the next characters, as StringIO does, after counting the read."""
-        tick()
-        return super().read(size)
 
 
 def program_name(token):

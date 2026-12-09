@@ -52,7 +52,7 @@ from gate_base import (  # noqa: F401
     SPEC_STATE_FILES, STATE_REFUSAL, HOOK_SECONDS, RUN_PROCESS, SECRET_FILES, GH_VALUE_FLAGS, EDIT_VALUE_FLAGS,
     MERGE_VALUE_FLAGS, CannotCheck, OutOfTime, DryRun, CLOCK, run_in_time, within, git, head_branch, names,
     loop_branch, item_number, spec_folder, specs_paths, read, committed_file, secret_names, secret_paths,
-    secret_refusal, write_json_atomically, subprocess_ok,
+    secret_refusal, write_json_atomically, subprocess_ok, check_clock, tick, TickingText, CHECK_EVERY, WORK,
 )
 from gate_ghwords import (  # noqa: F401
     PULL_URL, GRAPHQL_PATH, gh_repo, api_path, api_method, is_graphql, gh_slug, allowed_ansi, merge_target,

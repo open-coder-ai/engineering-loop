@@ -44,6 +44,7 @@ test_review3_records
 test_review_fixes_record
 test_run_in_checkout
 test_select_checks_layout2
+test_skill_commands
 test_special_git_files
 test_specs_routing
 test_suite_clone
