@@ -12,14 +12,6 @@ non-blocking lines, not the line `save-findings` prints (with no roll-up lines, 
 Your whole reply is one line per roll-up line, in its order: `fix before merge: [the line]` or `leave: [the line]`,
 and nothing else; the text after the colon is the roll-up line itself, unchanged and at the same position. The orchestrator agent saves it to `.run/handoff/branch/triage.md`; `triage` in `run-log.md` checks it.
 
-## Evidence answers (the reviewer's reply to the diff-evidence listing)
-The reply is saved as `findings-evidence.md` (a later round, `findings-evidence-round2.md`, ...) and answers each numbered
-item of `yagni-evidence.md` in one row: `evidence N: fix` or `evidence N: keep: [reason in words]`. An earlier round's
-answer stands unless a later round answers that item again; a round may answer only the items still open. Before you
-accept a reply, check all rounds together: every item is answered, none twice in one file, none for a number the
-list lacks, no `keep:` without a reason (letters or digits, not punctuation). A reply that fails goes back to the
-same reviewer agent as a fix round. With no items listed, nothing is checked.
-
 ## Findings (spec critic, plan challenger, reviewer and security reviewer agents)
 - One line per finding, starting with `blocking:` or `non-blocking:`, then what your agent file says it carries. A
   finding is never split over lines or put in a table.
@@ -56,3 +48,11 @@ same reviewer agent as a fix round. With no items listed, nothing is checked.
   nothing after it, plain text with no backticks or other markup around it: findings: N blocking, M non-blocking
   (findings: 0 blocking, 0 non-blocking when there are none). The orchestrator agent, or the command, checks the saved
   file against it.
+
+## Evidence answers (the reviewer's reply to the diff-evidence listing)
+The reply is saved as `findings-evidence.md` (a later round, `findings-evidence-round2.md`, ...) and answers each numbered
+item of `yagni-evidence.md` in one row: `evidence N: fix` or `evidence N: keep: [reason in words]`. An earlier round's
+answer stands unless a later round answers that item again; a round may answer only the items still open. Before you
+accept a reply, check all rounds together: every item is answered, none twice in one file, none for a number the
+list lacks, no `keep:` without a reason (letters or digits, not punctuation). A reply that fails goes back to the
+same reviewer agent as a fix round. With no items listed, nothing is checked.
