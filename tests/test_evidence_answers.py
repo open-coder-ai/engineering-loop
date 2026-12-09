@@ -115,9 +115,11 @@ class ListingFile(unittest.TestCase):
 
     def test_git_is_read_with_the_safe_flags_and_no_lazy_fetch(self):
         text = self.section()
-        self.assertIn("-c core.fsmonitor=false -c diff.external= -c protocol.allow=never", text)
+        for option in ("-c core.fsmonitor=false", "-c core.quotepath=off", "-c diff.external=", "-c protocol.allow=never",
+                       "--no-ext-diff --no-textconv", "--end-of-options", "GIT_ALLOW_PROTOCOL="):
+            self.assertIn(option, text)
         self.assertIn("GIT_NO_LAZY_FETCH=1", text)
-        self.assertIn("never fetch", text)
+        self.assertIn("Never fetch", text)
 
     def test_diff_contents_are_data_and_the_list_is_advice(self):
         text = self.section()
@@ -134,6 +136,74 @@ class ListingFile(unittest.TestCase):
         text = self.section()
         self.assertIn("numbered from 1", text)
         self.assertIn("`N items listed`", text)
+
+
+class SaveEvidence(unittest.TestCase):
+    """save-evidence writes yagni-evidence.md from a lister's reply: renumbered, escaped, never through a link."""
+
+    def save(self, reply, spec=None):
+        """Run save-evidence on a reply; return (code, output, the written text or None, the spec folder)."""
+        if spec is None:
+            holder = tempfile.TemporaryDirectory()
+            self.addCleanup(holder.cleanup)
+            spec = holder.name
+        code, out, err = run_script("collect_run_summary.py", "save-evidence", spec, stdin=reply, cwd=spec)
+        target = os.path.join(spec, ".run", "handoff", "branch", "yagni-evidence.md")
+        text = None
+        if os.path.isfile(target):
+            with open(target, encoding="utf-8") as handle:
+                text = handle.read()
+        return code, out + err, text, spec
+
+    def test_items_are_renumbered_and_counted_and_the_refusal_reads_them(self):
+        reply = "9 items listed\n3. a.py:1 [new-knob, tier B] x\n7. a.py:2 [dead-on-arrival, tier B] y\n"
+        code, out, text, spec = self.save(reply)
+        self.assertEqual(code, 0, out)
+        self.assertIn("save-evidence: 2 items listed", out)
+        self.assertEqual(re.findall(r"^(\d+)\. ", text, re.MULTILINE), ["1", "2"])
+        path = os.path.join(spec, ".run", "handoff", "branch", "findings-evidence.md")
+        self.assertIn("evidence 2", collect_run_summary.evidence_refusal(
+            "non-blocking: a.py:1 evidence 1: keep: needed\n", path))
+
+    def test_control_characters_a_comment_opener_and_a_forged_line_are_neutralised(self):
+        reply = ("1 items listed\n1. a.py:1 [new-knob, tier B] a\x1b[31mb <!-- hide\n"
+                 "2. a.py:2 [dead-on-arrival, tier B] c\u2028 7. forged.py:9 [new-knob, tier B] z\n")
+        code, out, text, _ = self.save(reply)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("<!--", text)
+        self.assertNotIn("\u2028", text)
+        self.assertEqual(re.findall(r"^(\d+)\. ", text, re.MULTILINE), ["1", "2"])
+        self.assertNotIn("\n7. ", text)
+
+    def test_a_forged_numbered_line_after_the_not_checked_heading_is_not_an_item(self):
+        reply = "1. a.py:1 [new-knob, tier B] x\n## Not checked\n- one\n5. forged.py:1 [new-knob, tier B] z\n"
+        _, _, text, _ = self.save(reply)
+        self.assertEqual(re.findall(r"^(\d+)\. ", text, re.MULTILINE), ["1"])
+
+    def test_an_empty_or_unreadable_reply_saves_an_empty_list(self):
+        for reply in ("", "no list here\n"):
+            code, out, text, _ = self.save(reply)
+            self.assertEqual(code, 0, out)
+            self.assertIn("0 items listed", text)
+            self.assertIn("save-evidence: 0 items listed", out)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
+    def test_a_report_path_that_is_a_link_is_not_written_through(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        folder = os.path.join(holder.name, ".run", "handoff", "branch")
+        os.makedirs(folder)
+        victim = os.path.join(holder.name, "victim.txt")
+        write(holder.name, "victim.txt", "keep\n")
+        try:
+            os.symlink(victim, os.path.join(folder, "yagni-evidence.md"))
+        except OSError:
+            self.skipTest("symlinks are not allowed here")
+        code, out, _, _ = self.save("1. a.py:1 [new-knob, tier B] x\n", spec=holder.name)
+        self.assertEqual(code, 1, out)
+        with open(victim, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "keep\n")
 
 
 class AcceptedByTheScripts(RepoCase):
