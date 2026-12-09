@@ -28,6 +28,7 @@ import traceback
 
 import check_backlog
 import dry_run_agent
+import feature_overlap
 import loop_paths
 import person_step
 import project_run as run
@@ -106,9 +107,42 @@ def resumed(ctx, status):
     return 0
 
 
+def overlaps(ctx, status):
+    """Report running features that changed the same files (detected, never a stop); silent when there are none.
+
+    Only a layout-2 split is checked. A feature with no pushed branch yet, or a check that cannot read, says nothing.
+    """
+    if not run.layout2(ctx):
+        return
+    before = copy.deepcopy(status)
+    try:
+        found = feature_overlap.compute(ctx, ctx["production"], only_split=ctx.get("split"))
+    except (feature_overlap.Unreadable, run.Refused):
+        return
+    found.pop(feature_overlap.UNREADABLE_KEY, None)  # a feature with no branch yet is not an overlap
+    feature_overlap.apply(status, found)
+    if status != before:
+        run.save(ctx, status)
+    if any(found.values()):
+        print("\n".join(f"overlap: {line}" for line in feature_overlap.report_lines(found)))
+
+
+def before_delivery(ctx, status):
+    """Return run.deliver wrapped so the overlap report is made just before each delivery it makes."""
+    delivering = run.deliver
+
+    def deliver(*args):
+        """Report the overlaps, then deliver as run.deliver does."""
+        overlaps(ctx, status)
+        return delivering(*args)
+
+    return delivering, deliver
+
+
 def finish(ctx, backlog, args):
     """Write the final record as project_run.py finish does, once no item runs; it starts no session."""
     with run.synced(ctx):
+        overlaps(ctx, run.load_status(ctx))
         return run.close_project(ctx)  # refuses while any run or session of the project lives
 
 
@@ -127,6 +161,8 @@ def tipped(ctx, status, backlog):
         raise NotNow(f"the repair item {repair} has not run yet: project_step.py run {run.item_words(ctx, repair)}")
     run.check_project(ctx, status["approval"])
     name = run.check_tip(ctx, status)
+    if not name:
+        overlaps(ctx, status)
     if name:
         status["items"][name]["state"] = "ready"
         run.save(ctx, status)
@@ -648,7 +684,11 @@ def claimed(ctx, status, backlog, item):
 
 def drive(ctx, status, item):
     """Drive the item through the driver's own path (drive_item); a green delivery leaves its tip checked."""
-    run.drive_item(ctx, status, item, run.item_prompt(status, item))
+    original, run.deliver = before_delivery(ctx, status)
+    try:
+        run.drive_item(ctx, status, item, run.item_prompt(status, item))
+    finally:
+        run.deliver = original
     entry = status["items"][item]
     entry.pop("catch_up", None)
     if entry["state"] == "merged" and ctx.get("suite_green"):
