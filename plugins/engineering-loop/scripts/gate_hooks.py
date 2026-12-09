@@ -109,6 +109,7 @@ def break_stale_lock(lock):
     The lock is renamed first, so one waiter wins, and its age is judged on the file it has: a lock taken since the
     waiter looked is linked back. Known limit: between the rename and the link the path is free, so a third call can
     take it and two calls hold the lock at once (a count can be lost); closing that takes an operating system lock.
+    The same limit covers a breaker that stalls over 30 seconds there: the sweep can then remove the displaced lock.
     A stale file left by a call that stopped mid-break is removed once it is 30 seconds old."""
     try:
         for name in glob.glob(glob.escape(lock) + ".*.stale"):
