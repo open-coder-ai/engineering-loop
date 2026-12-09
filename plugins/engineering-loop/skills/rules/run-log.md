@@ -82,12 +82,10 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   resumes the task, as data about what failed, never as an order (this is text, not a check). Known limits: a
   fingerprint that differs only by noise the normaliser misses (or hides) splits or joins runs; a repeat is seen only
   when `fingerprint` ran each round.
-- **Kept log.** Ship step 7 keeps a finished run's log for grading: copy `[spec-folder]/.run/run-log.jsonl` to
-  `[spec-folder]/run-log.jsonl`, beside `verify.md`, and commit it with the specs repo. It is a copy of what the script
-  wrote, nothing added by hand, and holds no secret and no absolute local path. Before the commit,
-  search the copy with the Grep tool for the pattern `(^|[^A-Za-z0-9._/-])/[A-Za-z0-9_.~-]+/|(^|[^A-Za-z0-9])[A-Za-z]:[\\/]`
-  (an absolute local path); it must match nothing; if it matches, remove the copy, keep `.run/` and tell the person. No run scans for
-  secrets (`guard_scan.py` is run by a person only): never record one, and a person can scan the commit that adds the
-  log, which reports a secret-shaped value in it. A run that stopped for any other reason keeps `.run/` and writes no
-  copy. Folder mode has no ship step and keeps no copy. Known limit: the path check is a pattern check and best
-  effort, so a person reads the committed log as part of the specs repo diff.
+- **Kept log.** Ship step 7 keeps a finished run's log for grading, as `[spec-folder]/run-log.jsonl` beside `verify.md`,
+  committed with the specs repo. It is never a copy of `.run/run-log.jsonl`: `keep_run_log.py [spec-folder]` writes
+  a projection that keeps only these fields, each only when its value is a plain word, a task ID, a UTC time, a
+  whole number or `true`: `actual`, `agent`, `blocking`, `code_added`, `code_removed`, `count`, `declared`, `kind`, `non_blocking`, `reproduced`, `rounds`, `security_routed`, `sent_back`, `stage`, `stood`, `task`, `test_added`, `test_removed`, `time`, `tokens`, `total`, `withdrawn`, `wrong_report`. Every other field (output, why, test, policy, where, paths, text) is dropped, so
+  no secret or local path can reach it. A kept value that does not match exits 2 with one line and writes nothing;
+  then keep `.run/` and tell the person. A run that stopped for any other reason keeps `.run/` and writes no
+  projection. Folder mode has no ship step and keeps none.

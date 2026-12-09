@@ -309,7 +309,8 @@ class SpecsRepoAndBudget(unittest.TestCase):
         for stage in os.listdir(SKILLS):
             text = self.text(stage)
             self.assertNotRegex(text, r"[Cc]ommit them as you go|remove `\.run/`", stage)
-        self.assertIn("Never committed", self.text("rules"))
+        self.assertIn("except the kept log, are deleted", self.text("rules"))
+        self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
         self.assertIn("delete `.run/` from disk", self.text("ship"))
