@@ -33,3 +33,4 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 `[spec-folder]/.run/handoff/T[nn]/test-notes.md` with the failing output. Wait.
 **Part 2, code:** as the implementer agent does. Return the changes and
 `[spec-folder]/.run/handoff/T[nn]/impl-notes.md` with the passing output.
+**On a fix round,** before you change code, run the failing check and keep its output, and write in `impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line that shows it) and a `Ruled out:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.

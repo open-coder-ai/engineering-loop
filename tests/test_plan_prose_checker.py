@@ -2,10 +2,14 @@
 import os
 import re
 import tempfile
+import sys
 import unittest
 
 from helpers import SCRIPTS, run_script, write
 from test_check_coverage import PLAN, SPEC, TASKS
+
+sys.path.insert(0, SCRIPTS)
+import check_coverage
 
 RULES = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules")
 
@@ -57,6 +61,13 @@ class ProseAndCheckerAgree(unittest.TestCase):
     def test_the_template_and_the_prose_name_the_same_marker(self):
         self.assertEqual(marker(read("templates", "plan.md")), marker(quick_work()))
         self.assertIn("`check_coverage.py --stage plan`", read("templates", "plan.md"))
+
+    def test_the_template_says_a_listed_file_must_exist(self):
+        self.assertIn("Each file listed here must exist", read("templates", "plan.md"))
+
+    def test_the_marker_is_a_word_the_checker_treats_as_absent_and_new_is_not(self):
+        self.assertIn(marker(quick_work()).split()[0], check_coverage.ABSENT)
+        self.assertNotIn("new", check_coverage.ABSENT)
 
     def test_a_listed_missing_file_is_refused(self):
         code, out = self.run_plan("- `src/export.py` writes rows\n- `src/new_report.py` reads them")
