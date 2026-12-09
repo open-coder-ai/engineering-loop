@@ -420,6 +420,16 @@ class Review(Layout2):
         self.assertEqual((code, "lock-key: feature.md is empty" in out), (1, True), out)
         self.assertEqual(run("approve", self.feature("lock-key"), "--by", "Pat")[0], 1)
 
+    def test_a_brief_with_no_goal_rows_is_never_approved(self):
+        brief = DOCUMENTS["brief.md"]
+        rows = [line for line in brief.splitlines(True) if line.startswith(("| G1 |", "| G2 |"))]
+        self.assertEqual(len(rows), 2)
+        self.fresh(**{"brief.md": "".join(line for line in brief.splitlines(True) if line not in rows)})
+        for args in ((), ("--features", "project-skeleton,lock-key")):
+            code, out = self.approve(*args)
+            self.assertEqual((code, "brief.md: no goal rows" in out), (1, True), (args, out))
+            self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+
     def test_no_time_limit_or_budget_line_is_approved(self):
         for label in ("Budget", "Time limit per item"):
             kept = [line for line in PREFLIGHT.replace("project/demo", "project/release-1").splitlines(True)
