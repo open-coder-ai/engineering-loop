@@ -81,9 +81,11 @@ A plan with no task under `## Tasks` (headed `### T01: title`, any case, ASCII d
     finding saying the files cannot be checked. Otherwise a plan with no such section has nothing to check. Task lines are not read.
 13. **Approach sections.** Each number on a task's `Approach sections:` line is a numbered section under
     `## Approach` of plan.md; `none` cites nothing.
-14. **Open markers.** A `[NEEDS CLARIFICATION: ...]` marker (any letter case) in spec.md or plan.md is a finding (`spec` or `plan` in
-    `where`, with its line and words): a question nobody answered is not an approved plan. A marker inside a code fence, or a
-    code span shown as an example of the marker, is not one.
+14. **Open markers.** A `[NEEDS CLARIFICATION: x]` marker (that exact spelling, as the import-spec skill writes it) that stands as
+    spec.md's or plan.md's own unanswered question is a finding (`spec` or `plan` in `where`, with its line and words): a
+    question nobody answered is not an approved plan. An answered question has its marker replaced by the answer, so a marker
+    left beside its answer still fires. A marker quoted, cited or described as an example, in any form (a code fence or
+    span, a blockquote, a table cell, or prose naming the syntax), is not one.
 
 ## Return
 Write `[spec-folder]/.run/plan-review.json`, valid JSON, and nothing else:
