@@ -163,6 +163,15 @@ class Unchanged(ReadBack):
                 refused.append((key, out))
         self.assertEqual(refused, [])
 
+    def test_a_value_only_removed_is_not_refused(self):
+        """Unsetting a protected key is correct work (a fixture, a person): the stage end stays silent."""
+        self.config("push.default", "simple")
+        self.config("core.hooksPath", ".husky")
+        self.start()
+        self.config("push.default", unset=True)
+        self.config("core.hooksPath", unset=True)
+        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+
     def test_a_hooks_path_set_before_the_first_look_is_the_baseline(self):
         """A tool like husky sets core.hooksPath in a correct repo: it is not refused for being there."""
         self.config("core.hooksPath", ".husky")

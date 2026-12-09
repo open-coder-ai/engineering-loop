@@ -4,7 +4,9 @@ The gate judges command text. A command whose text it cannot resolve (a script f
 assembly) can still set core.bare, core.hooksPath or core.fsmonitor. This module reads the protected keys from the
 repo's own config files (the repo's config, config.worktree, and every file they include), never through git and never
 through the agent's environment (GIT_DIR, GIT_CONFIG_* and HOME are not read), keeps what it read the first time the
-gate saw the repo, and refuses a later reading that differs. The key list is gate_gitconfig's (GUARDED_KEY), plus
+gate saw the repo, and refuses a later reading that adds or changes a value (a value only removed is not refused:
+a test or a person unsetting push.default is correct work, and an unset key falls back to git's default).
+The key list is gate_gitconfig's (GUARDED_KEY), plus
 core.fsmonitor; this module holds no list of its own.
 
 The first reading is the baseline: a change made before the gate first saw the repo is not found (the limit), and
@@ -237,7 +239,7 @@ def findings(folder, known, record=True):
         return out
     for key in sorted(set(old) | set(keys)):
         before, after = old.get(key, []), keys.get(key, [])
-        if before != after and not (key == "core.bare" and bare):
+        if set(after) - set(before) and not (key == "core.bare" and bare):  # a value added or changed, not one removed
             out.append(f"{top}: {key} changed since the loop first saw this repo (was {shown(before)}, now "
                        f"{shown(after)}). A command the gate could not read may have set it. A person who made the "
                        f"change on purpose records it with: python loop_gate.py accept-config --repo {top}")
