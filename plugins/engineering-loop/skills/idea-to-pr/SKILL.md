@@ -94,8 +94,19 @@ it, and fill in what is marked, so that `check` and the challenger judge the fin
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/[split]/findings-backlog.md`
    (outside `[split]/`, so it is not hashed) and check its count line with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings [project]/.intake/[split]/findings-backlog.md`.
-   Fix each blocking finding at the folder, rerun `check`, and start the agent again once more at most
-   (`findings-backlog-round2.md`): two fix rounds. A blocking finding left after round two goes to the person with
+   Two more reviewers read parts of the folder with nothing else in their context; start each, save its whole reply
+   unchanged and check its count line with `collect_run_summary.py findings` as above:
+   - `engineering-loop:design-reviewer-agent`, when `[split]/design.md` exists or a feature's `Screens:` names a
+     screen: give it design.md, the names in `design/`, each feature's `Areas:` and `Screens:` lines, the brief's Goals
+     table, each `spec.md`, `skills/rules/templates/project-design.md` and the path of `findings-format.md`. Save to
+     `[project]/.intake/[split]/findings-design.md`.
+   - `engineering-loop:runs-on-reviewer-agent`, when `decisions.md` has a `## Runs on` section: give it that section,
+     the ID column of `human-checks.md`, the section's template comment and the path of `findings-format.md`. Save to
+     `[project]/.intake/[split]/findings-runs-on.md`.
+
+   The code keeps only the hard design checks (mock scan, links, tokens); these two replace the prose checks.
+   Fix each blocking finding of the three agents at the folder, rerun `check`, and start the agents again once more at
+   most (`findings-backlog-round2.md`, `findings-design-round2.md`, `findings-runs-on-round2.md`): two fix rounds. A blocking finding left after round two goes to the person with
    the file, not around it.
 10. **Approval, at two levels.** Commit the folder by file, as the rules say ("Committing the specs repo" in
    `rules/SKILL.md`): `git add -- ` each split document and each feature file, never `add [project]` or `add -A`. Also
