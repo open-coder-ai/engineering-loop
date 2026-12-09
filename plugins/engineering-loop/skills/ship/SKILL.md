@@ -40,9 +40,9 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    - Models: `- Models: explore <m> · write <m> · review <m>` for the agents explorer-agent; builder-agent,
      implementer-agent, test-author-agent; reviewer-agent, security-reviewer-agent. <m> is the one model on their
      `agent` and `start` events, `mixed (a, b)` in first-seen order for several, `not recorded` for none.
-   - Task rows: the last `task` event of each task, sorted by task: `path`, `declared / actual`, `code_added /
-     code_removed` and `test_added / test_removed` (the one word `unmeasured` in place of the pair when either number is absent), the task's `fix-round` count, its
-     commits comma-separated.
+   - Task rows: the last `task` event of each task, sorted by task: `path`, `declared / actual`, lines added and
+     removed in code and in tests (from `git diff --numstat` over the task's `commit` hashes; the one word `unmeasured`
+     when you could not run it), the task's `fix-round` count, its commits comma-separated.
    - Guardrails: `- Guardrails: ` and the `policies` text of the last `guardrails` event, else `not recorded`. One row
      per distinct (policy, agent, where) of `refusal` events: refusals = their count, fixed in rounds = the sum of
      `rounds`, needed a person = `yes (n)` for n events with `needed_person`, else `no`.

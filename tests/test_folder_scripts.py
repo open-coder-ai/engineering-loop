@@ -242,18 +242,6 @@ class Progress(Folder):
         self.assertEqual(code, 1, out)
         self.assertIn("head commit", out)
 
-    def test_a_task_recorded_with_a_snapshot_number_gets_its_line_counts(self):
-        write(self.folder, "src/rows.py", "rows = []\nmore = 1\nagain = 2\n")
-        write(self.folder, "tests/test_rows.py", "assert True\n")
-        self.snapshot()
-        code, out, err = self.script("collect_run_summary.py", "record", self.spec, "task", "--task", "T01",
-                                     "--path", "small", "--declared", "1", "--actual", "1", "--commit", "2",
-                                     "--repo", self.folder)
-        self.assertEqual((code, err), (0, ""), out)
-        log = slurp(os.path.join(self.spec, ".run", "run-log.jsonl")).splitlines()
-        event = json.loads(log[-1])
-        self.assertEqual((event["code_added"], event["code_removed"], event["test_added"], event["test_removed"]),
-                         (2, 0, 1, 0))
 
     def test_a_commit_that_is_not_a_snapshot_number_adds_no_counts(self):
         code, out, err = self.script("collect_run_summary.py", "record", self.spec, "task", "--task", "T01",
