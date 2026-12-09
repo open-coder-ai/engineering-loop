@@ -3,7 +3,6 @@ import datetime
 import json
 import os
 import subprocess
-import sys
 import uuid
 
 import gate_seen
@@ -11,7 +10,7 @@ import gate_unread
 import loop_paths
 import project_run
 from guard_checks.report import esc
-from loop_md import command_value, shell_command, split_command
+from loop_md import command_value, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEADS = ("driver", "agent")
@@ -93,21 +92,6 @@ def step_preflight(folder, production):
 def carries_cap(agent_command, usd):
     """Say whether the lead's command line carries the budget cap: claude's own does, a custom one where it asks."""
     return usd is not None and (not agent_command or "__USD__" in agent_command)
-
-
-def notice(case, folder, production):
-    """Return what the person sees about an agent-led project: the self-approval, and the lead command to run."""
-    command = shell_command([sys.executable, os.path.join(HERE, "dry_run.py"), "lead"])
-    return "\n".join((
-        f"project folder: {os.path.join(folder, 'project')}",
-        "APPROVAL: this script approved the project folder (sandbox only): a real project is approved by a person in",
-        "their own terminal (check_backlog.py approve), never by a script or an agent.",
-        f"The project branch {case['branch']} does not exist yet. This dry run is led by an agent: one claude -p",
-        f"session runs the {SKILL} skill, which moves the project branch only through {STEP} steps (start, run,",
-        "resume, tip, finish); each item still runs as its own session. It spends real agent time. Run the lead",
-        "session from a terminal:",
-        f"  {command}",
-        "Then run: dry_run.py report"))
 
 
 def record_path(sandbox):
@@ -312,27 +296,3 @@ def session_marks(add, entry, status, sandbox, finished=()):
         f"lead sessions: {by_lead} call(s) without the mark"
         + (f"; {cut} item session(s) ended with no result and no counted call" if cut else "")
         + "".join(f"; {problem}" for problem in problems)))
-
-
-def lead_notes(sandbox, denied_call):
-    """Return note lines on each lead session: its mode, exit, cost and every call its result lists as denied."""
-    sessions, lines, total = load_record(sandbox)["sessions"], [], 0
-    for number, entry in enumerate(sessions, 1):
-        entry = entry if isinstance(entry, dict) else {}
-        output = project_run.output_of(os.path.join(sandbox, FOLDER, str(entry.get("output"))))
-        result = project_run.result_of_output(output) or {}
-        cost = project_run.cost_of(output)
-        found = result.get("permission_denials")
-        lines.append(esc(f"lead session {number}: {entry.get('mode')} mode, exit {entry.get('exit')}, usd "
-                         + ("unmeasured" if cost is None else f"{cost:.4f}")
-                         + " (whether that includes its sub-agents: unmeasured)"
-                         + f"; limits: usd cap {entry.get('usd_cap', 'unset')}, {entry.get('hours', 'no')} hour(s)"
-                         + (", ended at the time limit" if entry.get("timed_out") else "")))
-        if not isinstance(found, list):
-            lines.append(f"lead session {number}: denied calls unknown, its output has no permission_denials list")
-            continue
-        total += len(found)
-        lines += [f"  denied {denied_call(one)}" for one in found]
-    lines.append(f"denied calls listed by {len(sessions)} lead session(s): {total}; a sub-agent's: unmeasured"
-                 if sessions else "no lead session has run in this sandbox")
-    return lines
