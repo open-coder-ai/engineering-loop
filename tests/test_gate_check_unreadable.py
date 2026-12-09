@@ -22,7 +22,8 @@ def gate(folder, event, *extra, env=None):
     environment = {**os.environ, **(env or {})}
     environment.pop("GIT_DIR", None)
     return subprocess.run([sys.executable, GATE, "check", event, "--repo", folder, *extra],
-                          capture_output=True, text=True, env=environment, cwd=folder if os.path.isdir(folder) else None)
+                          capture_output=True, text=True, env=environment,
+                          cwd=folder if os.path.isdir(folder) else None)
 
 
 class Unreadable(unittest.TestCase):

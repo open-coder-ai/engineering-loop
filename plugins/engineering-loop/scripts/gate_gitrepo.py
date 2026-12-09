@@ -10,8 +10,10 @@ import json
 import loop_paths
 import os
 import re
+import shlex
 import stat
 import subprocess
+import unicodedata
 from gate_base import (
     BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, EXPANSION, GITWORD, NETWORK_WORDS, OutOfTime, SHELLS,
     SPECS_FILES, SPEC_STATE_FILES, STATE_FILES, UNREAD_REF, WINDOWS, WRITE_VALUES, git, head_branch, loop_branch,
@@ -242,25 +244,79 @@ def stuck_repo(folder):
         code, error = 1, f"git cannot be run ({type(failure).__name__}: {failure})"
     if code == 0:
         return ""
-    line = (error.splitlines() or ["git failed"])[0]
+
+    def shown(value):
+        """Return a value as one visible line: every control and format character (bidi marks, soft hyphen, tags)
+        and the line and paragraph separators written as escapes."""
+        def escape(char):
+            code = ord(char)
+            if unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp"):
+                return char
+            return "\\x%02x" % code if code < 256 else "\\u%04x" % code if code < 0x10000 else "\\U%08x" % code
+
+        return "".join(escape(char) for char in str(value))
+
+    def arg(path):
+        """Return a folder as a shell word for a printed command; the folder shown above when it needed escaping."""
+        return "the folder shown above" if shown(path) != path else shlex.quote(path)
+
+    line = shown((error.splitlines() or ["git failed"])[0])
     pointed = None
-    if os.path.isfile(dot_git):
+    if os.path.isfile(dot_git):  # as on the base, a .git file that cannot be read is not caught: the gate fails shut
         with open(dot_git, encoding="utf-8", errors="replace") as handle:
             pointed = handle.read(4096).strip().partition("gitdir:")[2].strip() or None
+    try:  # these looks only pick the words: an entry that cannot be read falls back to the generic text, as on base
+        loops = os.path.islink(dot_git) and not os.path.exists(dot_git)
+        empty = os.path.isdir(dot_git) and not os.listdir(dot_git)
+        head_is_folder = os.path.isdir(os.path.join(dot_git, "HEAD"))
+    except OSError:
+        loops = empty = head_is_folder = False
+    try:
+        leads_to = os.readlink(dot_git) if loops else ""
+    except OSError:
+        leads_to = ""
+    named_top, named_git = shown(top), shown(dot_git)
     if "dubious ownership" in error:
-        why = (f"git refuses {top}, which another user owns (dubious ownership); a person has to mark it with "
-               f"safe.directory ({line})")
+        why = (f"git refuses {named_top}, which another user owns (dubious ownership); a person who trusts that "
+               f"folder has to run git config --global --add safe.directory {arg(top)} ({line})")
     elif pointed and not os.path.exists(os.path.join(top, pointed)):
-        why = f"{dot_git} points to {os.path.join(top, pointed)}, which does not exist; a person has to repair it"
+        missing = os.path.normpath(os.path.join(top, pointed))
+        where = shown(missing)
+        worktrees, modules = (os.sep + os.path.join(".git", name) + os.sep for name in ("worktrees", "modules"))
+        if worktrees in missing + os.sep:
+            main = missing.partition(worktrees)[0]
+            fix = (f"a person has to run git worktree repair {arg(top)} from the repo this worktree belongs to (it "
+                   f"was at {shown(main)}); if repair says it cannot find the repository, or that repo no longer "
+                   f"exists, delete the file {named_git} instead: the folder keeps its files without history")
+        elif modules in missing + os.sep:
+            fix = (f"a person has to put {where} back; if it is lost, move this folder's files aside, run git "
+                   "submodule update --init from the repo that directly contains this folder, and move the files "
+                   "back (commits of this submodule that were never pushed are lost)")
+        else:
+            fix = f"a person has to restore that folder or delete the file {named_git}"
+        why = f"{named_git} points to {where}, which does not exist ({line}); {fix}"
     elif os.environ.get("GIT_DIR"):
-        why = (f"the GIT_DIR variable names {dot_git}, which git cannot read ({line}); a person has to unset or "
-               "repair it")
+        why = (f"the GIT_DIR environment variable names {shown(dot_git)}, which git cannot read ({line}); a person "
+               "has to unset GIT_DIR or set it to the .git folder of a repo")
+    elif loops:
+        why = (f"{named_git} is a link to {shown(leads_to)}, which leads nowhere or back to itself ({line}); a person "
+               "has to delete that link and restore the repo there")
+    elif empty:
+        why = (f"{named_git} is an empty folder ({line}); a person has to delete it, then run "
+               f"git -C {arg(top)} init -b <branch>, git -C {arg(top)} remote add origin <url>, "
+               f"git -C {arg(top)} fetch origin, git -C {arg(top)} reset origin/<branch> (it keeps "
+               f"every file as it is) and git -C {arg(top)} status to review, or "
+               "clone the repo elsewhere and move the work in")
+    elif head_is_folder:
+        why = (f"{shown(os.path.join(dot_git, 'HEAD'))} is a folder where git needs a file ({line}); a person has "
+               "to delete that folder and write the branch it names in a file of that name (ref: refs/heads/<branch>)")
     elif re.search(r"config", line):
         file = re.search(r"in file (\S+)|access '([^']+)'", error)
-        why = (f"git cannot read the config file {os.path.join(top, ''.join(file.groups(''))) if file else dot_git}"
-               f" ({line}); a person has to repair it")
+        named = shown(os.path.join(top, ''.join(file.groups(''))) if file else dot_git)
+        why = (f"git cannot read the config file {named} ({line}); a person has to repair it: fix or remove the line "
+               "git names")
     else:
-        why = f"git cannot read the repo at {dot_git} ({line}); a person has to repair it"
+        why = f"git cannot read the repo at {named_git} ({line}); a person has to repair it or clone the repo again"
     return why
 
 
