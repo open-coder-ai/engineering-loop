@@ -251,9 +251,11 @@ class RecordBase(FolderCase):
         self.assertEqual((code, err), (0, ""), out)
         return out.strip()
 
-    def write_record(self, line=None, row=ROW):
-        """Write verify.md with the stamp line and one requirement row."""
+    def write_record(self, line=None, row=ROW, sealed=True):
+        """Write verify.md with the stamp line and one requirement row, then seal it as the loop does."""
         put(os.path.join(self.spec, "verify.md"), f"# Verify\n\n{line or self.stamp()}\n\n{TABLE}{row}")
+        if sealed:
+            self.assertEqual(run_script("verify_record.py", "seal", self.spec)[0], 0)
 
     def snapshot_unprivileged(self):
         """Take a snapshot as a user that mode 000 binds (nobody, when running as root)."""
@@ -293,6 +295,20 @@ class Record(RecordBase):
         line = self.stamp()
         self.assertIn("local run", line)
         self.assertNotRegex(line, r"\bCI\b")
+
+    def test_a_sealed_record_edited_afterwards_or_never_sealed_is_refused(self):
+        self.write_record(row=ROW.replace("| pass |", "| fail |").replace("| |", "| broke |"))
+        self.assertEqual(self.check("--merge")[0], 1)
+        with open(os.path.join(self.spec, "verify.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        put(os.path.join(self.spec, "verify.md"), text.replace("| fail |", "| pass |"))
+        code, out, _ = self.check("--merge")
+        self.assertEqual(code, 1)
+        self.assertIn("verify.md row 1 (R1) is not the row that was sealed", out)
+        self.write_record(sealed=False)
+        code, out, _ = self.check("--merge")
+        self.assertEqual(code, 1)
+        self.assertIn("carries no results seal", out)
 
     def test_a_matching_record_is_ok(self):
         self.write_record()

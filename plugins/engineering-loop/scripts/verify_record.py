@@ -68,6 +68,11 @@ COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
 SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
 TEXT_FORM = "Hashed: text, LF line endings"
+SEALED = re.compile(r"·\s*Results:\s*sha256\s+([0-9a-f]{64})\s+rows((?:\s+[0-9a-f]{10})*)\s*(?:·|$)")
+SEAL_FIELD = re.compile(r"\s*·\s*Results:.*$")
+STAMP_LINE = re.compile(r"^.*(?:Commit|Snapshot) verified:.*$", re.MULTILINE)
+STAMP_ORDER = ("verified:", "Spec:", "Tests lock:", "Results:")
+RESEAL = "Verify again with a fresh verifier agent, then run verify_record.py seal [spec-folder]."
 TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
 BRANCH_NAME = loop_paths.FEATURE_BRANCH
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
@@ -193,6 +198,57 @@ def header(text):
 def rows(text):
     """Return every body row of the 'Every requirement' table, padded to its seven columns."""
     return [cells + [""] * (7 - len(cells)) for cells in table_rows(section(text, "Every requirement")) if cells[0]]
+
+
+def row_digests(text):
+    """Return one short digest per body row of the 'Every requirement' table, in order, over its normalised cells."""
+    return [hashlib.sha256("\x1f".join(" ".join(cell.split()) for cell in cells).encode()).hexdigest()[:10]
+            for cells in rows(text)]
+
+
+def results_digest(digests):
+    """Return the sha256 of the ordered row digests."""
+    return hashlib.sha256("\n".join(digests).encode()).hexdigest()
+
+
+def results_findings(text):
+    """Return why the table is not the one the loop sealed: a missing seal, or each row added, gone or changed."""
+    lines = [found.group(0) for found in STAMP_LINE.finditer(text)]
+    if len(lines) > 1:
+        return [f"verify.md has {len(lines)} stamp lines; it must carry exactly the one the loop printed. {RESEAL}"]
+    sealed = SEALED.search(lines[0]) if lines else None
+    where = [lines[0].find(word) for word in STAMP_ORDER] if lines else []
+    if sealed is not None and (min(where) < 0 or where != sorted(where)):
+        return [f"verify.md stamp line has its fields out of order or missing. {RESEAL}"]
+    if sealed is None:
+        return ["verify.md carries no results seal (an older stamp, or the record was never sealed), so the table "
+                f"cannot be trusted as written. Re-verify: {RESEAL}"]
+    stamped, now = sealed.group(2).split(), row_digests(text)
+    if stamped == now and sealed.group(1) == results_digest(now):
+        return []
+    named = [row[0] for row in rows(text)]
+    found = [f"verify.md row {n} ({quoted(named[n - 1])}) is not the row that was sealed; the verifier's table was "
+             f"edited. {RESEAL}" for n in range(1, min(len(now), len(stamped)) + 1) if now[n - 1] != stamped[n - 1]]
+    found += [f"verify.md row {n} ({quoted(name)}) was added after the table was sealed. {RESEAL}"
+              for n, name in enumerate(named[len(stamped):], len(stamped) + 1)]
+    found += [f"verify.md row {n} was deleted after the table was sealed. {RESEAL}"
+              for n in range(len(now) + 1, len(stamped) + 1)]
+    return found or [f"verify.md results do not match their seal. {RESEAL}"]
+
+
+def seal(spec_dir):
+    """Write the results seal onto the stamp line of verify.md; CannotJudge when it has no stamp line or no rows."""
+    path = os.path.join(spec_dir, "verify.md")
+    refuse_unsafe(path)
+    text = read(path)
+    line = STAMP_LINE.search(text or "")
+    digests = row_digests(text or "")
+    if line is None or not digests:
+        raise CannotJudge("verify.md needs its stamp line and its 'Every requirement' rows before it can be sealed")
+    stamp = SEAL_FIELD.sub("", line.group(0)).rstrip()
+    sealed = f"{stamp} · Results: sha256 {results_digest(digests)} rows {' '.join(digests)}"
+    loop_paths.write_atomic(path, text[:line.start()] + sealed + text[line.end():])
+    return sealed
 
 
 def tracked(repo, rev="HEAD"):
@@ -550,7 +606,7 @@ def stale(spec_dir, repo, rev="HEAD"):
         found.append(
             "tests-lock.json is not the one that was verified. Verify again against the tests as they are now."
         )
-    return found
+    return found + results_findings(verify)
 
 
 def not_all_pass(spec_dir, cannot_tell=False):
@@ -797,6 +853,8 @@ def main(argv=None):
     chk = commands.add_parser("check", help="is verify.md well formed and about the current commit, spec and tests")
     chk.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     chk.add_argument("--pr", action="store_true", help="also refuse a fail; cannot tell may open a pull request")
+    sel = commands.add_parser("seal", help="after the verifier wrote verify.md: bind its table into the stamp line")
+    sel.add_argument("spec_dir", help="the spec folder in the specs repo")
     stp = commands.add_parser("stamp", help="print the header line verify.md must carry for the current candidate")
     cis = commands.add_parser("ci", help="judge a pull request from a specs checkout and a production clone, in CI")
     cis.add_argument("--specs", required=True, help="a checkout of the specs repo")
@@ -830,11 +888,14 @@ def main(argv=None):
         import verify_folder
         return verify_folder.run(args)
     try:
+        if args.command == "seal":
+            print(seal(args.spec_dir))
+            return 0
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
             return 0
         found = findings(args.spec_dir, args.repo, args.merge, args.pr)
-    except CannotCheck as error:
+    except (CannotCheck, CannotJudge) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     if found:
