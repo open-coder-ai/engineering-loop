@@ -119,11 +119,66 @@ class ToolConfigs(RepoCase):
             with self.assertRaises(gate_tool_configs.CannotCheck):
                 gate_tool_configs.rule_tool_configs(self.repo, PLAN)
 
+    def test_a_staged_change_with_the_tree_reverted_is_refused(self):
+        self.plan()
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        self.git("add", "ruff.toml")
+        write(self.repo, "ruff.toml", RUFF)
+        self.assertIn("ruff.toml changed", self.refused()[0])
+
+    def test_a_staged_change_that_is_declared_passes_and_a_staged_new_file_is_judged(self):
+        self.plan(first="ruff.toml")
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        self.git("add", "ruff.toml")
+        write(self.repo, "ruff.toml", RUFF)
+        self.silent()
+        write(self.repo, ".flake8", "[flake8]\nmax-line-length = 1\n")
+        self.git("add", ".flake8")
+        os.remove(os.path.join(self.repo, ".flake8"))
+        self.assertIn(".flake8 added", self.refused()[0])
+
+    def test_a_merge_of_the_base_is_not_refused_for_a_config_the_other_side_changed(self):
+        self.plan()
+        self.git("checkout", "-q", "main")
+        write(self.repo, "ruff.toml", "line-length = 90\n")
+        self.commit("main changes the lint config")
+        self.git("checkout", "-q", "loop/001-export")
+        self.git("merge", "--no-commit", "--no-ff", "main")
+        self.silent()
+        write(self.repo, "ruff.toml", "line-length = 1\n")  # an edit made in the merge itself is still judged
+        self.assertIn("ruff.toml changed", self.refused()[0])
+
+    def test_an_uncommitted_plan_edit_declares_nothing(self):
+        self.plan()
+        write(self.spec, "plan.md", PLAN.replace("{files}", "ruff.toml").replace("{n}", "1"))
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        self.assertIn("ruff.toml changed", self.refused()[0])
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "plan declares it", repo=self.specs)
+        self.silent()
+
+    def test_annotated_sizing_entries_declare_the_file(self):
+        for entry in ("ruff.toml (new)", "`ruff.toml` (lint)", "ruff.toml full (edited)", "full (a.py, ruff.toml)"):
+            self.plan(first=entry)
+            write(self.repo, "ruff.toml", f"line-length = {len(entry)}\n")
+            self.silent()
+
+    def test_an_entry_that_names_no_file_is_passed_on_in_the_refusal(self):
+        self.plan(first="**")
+        write(self.repo, "ruff.toml", "line-length = 1\n")
+        self.assertIn("names no file", self.refused()[0])
+
     def test_declared_files_reads_every_task_and_survives_a_malformed_block(self):
         import gate_tool_configs
         text = PLAN.replace("{n}", "2").replace("{files}", "`a.py`, b.py", 1).replace("{files}", "c.py", 1)
         self.assertEqual(gate_tool_configs.declared_files(text), ["a.py", "b.py", "c.py"])
         self.assertEqual(gate_tool_configs.declared_files("### T01\n- Sizing: nonsense\n"), [])
+        one = "### T01\n- Sizing: files [{}] · module [x] → [small]\n"
+        self.assertEqual(gate_tool_configs.declared_files(one.format("2: ruff.toml (new), `a.py` (lint)")),
+                         ["ruff.toml", "a.py"])
+        self.assertEqual(gate_tool_configs.declared_files(one.format("1: ruff.toml full (edited)")), ["ruff.toml"])
+        self.assertEqual(gate_tool_configs.declared_files(one.format("2: full (a.py, ruff.toml)")),
+                         ["a.py", "ruff.toml"])
 
 
 if __name__ == "__main__":
