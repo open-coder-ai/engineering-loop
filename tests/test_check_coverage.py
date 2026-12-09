@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 
-from helpers import RepoCase, can_symlink, run_script, write
+from helpers import RepoCase, can_symlink, review_plan, run_script, write
 
 
 _REPO = []
@@ -25,9 +25,11 @@ def fixture_repo():
     return _REPO[0].name
 
 
-def cover(folder, *args, env=None):
+def cover(folder, *args, env=None, review=True):
     """Run check_coverage.py from the spec folder; a verify-stage run is given a repo, which it now requires."""
     repo = [] if "plan" in args or "--repo" in args else ["--repo", fixture_repo()]
+    if "plan" in args and review is not False and os.path.exists(os.path.join(folder, "plan.md")):
+        review_plan(folder)
     return run_script("check_coverage.py", folder, *args, *repo, cwd=folder, env=env)
 
 SPEC = """# Spec 001: Export
@@ -356,14 +358,18 @@ TODAY = """
 class PlanReview(unittest.TestCase):
     """check_coverage.py --stage plan reads the plan reviewer agent's file by default; it can add findings only."""
 
-    def run_review(self, review):
-        """Write a spec folder (and the review text when given), run the plan stage; return (code, out)."""
+    def run_review(self, review, sealed=True, edit=None):
+        """Write a spec folder (and the review text when given, sealed as the stage seals it), run the plan stage."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         write(folder.name, "spec.md", SPEC)
         write(folder.name, "plan.md", PLAN + TASKS)
         if review is not None:
             write(folder.name, ".run/plan-review.json", review)
+            if sealed:
+                run_script("check_coverage.py", folder.name, "--seal", cwd=folder.name)
+        if edit:
+            write(folder.name, "plan.md", PLAN + TASKS + edit)
         code, out, _ = run_script("check_coverage.py", folder.name, "--stage", "plan", cwd=folder.name)
         return code, out
 
@@ -372,10 +378,11 @@ class PlanReview(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("plan review", out)
 
-    def test_no_review_prints_one_line_and_does_not_refuse(self):
-        code, out = self.run_review(None)
-        self.assertEqual(code, 0, out)
-        self.assertIn("plan review: none read", out)
+    def test_no_review_is_refused_and_so_is_a_review_made_for_other_plan_text(self):
+        ok = '{"tasks": [{"id": "T01"}], "findings": [], "verdict": "ok"}'
+        for code, out in (self.run_review(None), self.run_review(ok, sealed=False), self.run_review(ok, edit="\nmore\n")):
+            self.assertEqual(code, 1, out)
+            self.assertIn("the plan reviewer has not reviewed this plan", out)
 
     def test_a_finding_the_reviewer_adds_refuses_and_ok_with_findings_is_refused_too(self):
         said = '{"tasks": [{"id": "T01"}], "findings": [{"where": "T01", "text": "Do names no file"}], "verdict": "%s"}'

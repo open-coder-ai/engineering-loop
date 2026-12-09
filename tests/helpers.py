@@ -2,6 +2,7 @@
 import atexit
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -55,6 +56,15 @@ def run_script(name, *args, cwd=None, env=None, stdin=None):
         env={**os.environ, **(env or {})}, input=stdin,
     )
     return result.returncode, result.stdout, result.stderr
+
+
+def review_plan(folder):
+    """Do what the plan stage does after the plan reviewer agent returns: a review that lists plan.md's tasks, sealed."""
+    with open(os.path.join(folder, "plan.md"), encoding="utf-8") as handle:
+        tasks = re.findall(r"^### (T[0-9]+)", handle.read(), re.MULTILINE | re.IGNORECASE)
+    write(folder, ".run/plan-review.json", json.dumps({"tasks": [{"id": task} for task in tasks], "findings": [],
+                                                       "verdict": "ok"}))
+    run_script("check_coverage.py", folder, "--seal")
 
 
 def accept_config(repo, env=None):

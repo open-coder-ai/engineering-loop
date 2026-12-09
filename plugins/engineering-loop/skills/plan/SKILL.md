@@ -34,7 +34,10 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
 4. **Check it yourself.** First `begin` (`--stage plan --agent plan-reviewer-agent`) and start
    `engineering-loop:plan-reviewer-agent` with spec.md, plan.md, `scripts/check_areas.json`, the Sensitive paths line of
    the settings file, the Plan section of each check pack and read access to the checkout, nothing else: it writes
-   `[spec-folder]/.run/plan-review.json`, and `end` follows. Then run
+   `[spec-folder]/.run/plan-review.json`, and `end` follows. Run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --seal` at once, which binds the review to
+   this plan.md; a plan with no review, or edited after the review, is refused ("the plan reviewer has not reviewed this
+   plan": start the reviewer again). Then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID, changed wording, a task that names no requirement, a test file two tasks share, a plan
    review that leaves a task out, and every finding the plan reviewer agent wrote (an incomplete sizing block, an order with a cycle, a missing

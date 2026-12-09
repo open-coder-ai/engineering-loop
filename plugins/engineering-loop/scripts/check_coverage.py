@@ -1,5 +1,6 @@
 """Check that every requirement in spec.md is covered in plan.md and verified in verify.md."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -143,18 +144,37 @@ def task_entry(plan_text, task):
     return lines
 
 
+NOT_REVIEWED = "the plan reviewer has not reviewed this plan"
+
+
+def seal(spec_dir):
+    """Bind .run/plan-review.json to the plan.md it was written for: add the plan's sha256 to the review."""
+    path = os.path.join(spec_dir, ".run", "plan-review.json")
+    try:
+        review = json.loads(read_text(path))
+        review["plan_sha256"] = hashlib.sha256(read_text(os.path.join(spec_dir, "plan.md")).encode()).hexdigest()
+    except (ValueError, TypeError, RecursionError):
+        stop(f"{path} is not a plan review; nothing was sealed")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(review, handle)
+
+
 def review_findings(spec_dir, plan_text):
-    """Return the plan reviewer agent's findings from .run/plan-review.json: it can add findings, never clear one."""
+    """Return the plan reviewer agent's findings from .run/plan-review.json: it can add findings, never clear one.
+
+    A plan with no review, or a review sealed for other plan text, is refused.
+    """
     path = os.path.join(spec_dir, ".run", "plan-review.json")
     if not os.path.exists(path):
-        print("plan review: none read (.run/plan-review.json is written by the plan reviewer agent)")
-        return []
+        return [NOT_REVIEWED]
     try:
         review = json.loads(read_text(path))
         listed = [task["id"].upper() for task in review["tasks"]]
         said = [shown(f"{item['where']}: {item['text']}") for item in review["findings"]]
         if review["verdict"] not in ("ok", "gaps"):
             raise ValueError("verdict is ok or gaps")
+        if review.get("plan_sha256") != hashlib.sha256(plan_text.encode()).hexdigest():
+            return [NOT_REVIEWED]
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         return [f"{path} is not a plan review ({type(error).__name__}: {shown(error)})"]
     missing = [f"the plan review does not list task {task}" for task in map(task_id, section(plan_text, "Tasks"))
@@ -174,8 +194,13 @@ def main(argv=None):
         default="verify",
         help="plan: spec.md against plan.md only; verify (default): verify.md as well",
     )
+    parser.add_argument("--seal", action="store_true",
+                        help="after the plan reviewer agent returns: bind its .run/plan-review.json to this plan.md")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     args = parser.parse_args(argv)
+    if args.seal:
+        seal(args.spec_dir)
+        return 0
     if args.stage == "verify" and loop_folder.mode(args.repo):
         stop(f"--repo {args.repo} is in folder mode: the verify record is not checked in folder mode yet, "
              "so the evidence was not checked; use --stage plan")
