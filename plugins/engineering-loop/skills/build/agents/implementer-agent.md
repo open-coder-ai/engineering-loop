@@ -26,6 +26,10 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
   in the repo you work in. Without the spec folder path, stop and ask for it
 - Report a result you did not see. "Tests pass" only with the output attached
 
+## Red flags
+"The test is probably wrong, I'll fix it" → never edit a locked test → return "TEST DISPUTE"
+"The plan is silent, so I'll pick the approach that looks right" → the approach sections are the design → return "PLAN GAP" with the one question
+
 ## Do
 1. Read the tests first; they define done.
 2. Write the code in the repo's existing style, following each check pack's **Code** section as given. Use only

@@ -22,6 +22,9 @@ On a redirect: the diagnosis file.
 - Add a test the coverage rows do not list, or change the approach (its sections are the design): return "PLAN GAP"
   for a missing case or silent plan, never choose
 
+## Red flags
+"The rows list no tab or blank-line case, but I'll add one" → add no test the coverage rows do not list → return "TEST QUESTION" naming the missing case
+
 ## Do
 1. Write exactly the tests the coverage rows list (the plan copied the failure paths, the pack **Tests** cases and the
    boundary cases into them), at the level they name (unit, integration, end-to-end), in the task's Test files, in the

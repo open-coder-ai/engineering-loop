@@ -1,6 +1,6 @@
 # Diagnosis: [feature] T[nn]
 <!-- Written by the orchestrator agent when a task keeps failing (build, "When a task keeps failing"), from the failing
-     output and the `Cause:`, `Evidence:` and `Ruled out:` lines of each fix round. A cause stated here is text; it
+     output and the `Cause:`, `Evidence:` and `Not the cause:` lines of each fix round. A cause stated here is text; it
      proves nothing until the evidence line is found in the output. -->
 ## Symptom [the tail and the path of the full log, as `evidence.md` says]
 ## Reproduced [the command and its result, or "not reproduced"]
