@@ -13,6 +13,7 @@ test_e2e_run
 test_feature_overlap
 test_figure
 test_folder_scripts
+test_gate_base_ref_writes
 test_gate_confirm_refs
 test_gate_git_calls
 test_gate_git_options

@@ -109,6 +109,7 @@ class JudgeCore:
         self.source, self.unseen_files, self.feeds = None, [], False
         self.shadowed = False  # the outer command shadows a name: no substitution in a script it runs is read
         self.modes = {}  # whether a folder's repo has a project (project_mode)
+        self.remotes = {}  # the local paths each folder's remotes name, read once (gate_gitrepo.local_remotes)
         self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
         self.session = None  # the checkout of a layout-2 feature session ("" when this is none), read once

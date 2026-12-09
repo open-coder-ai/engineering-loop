@@ -753,6 +753,19 @@ def inside(sandbox, url):
     return (path + os.sep).startswith(os.path.realpath(sandbox) + os.sep)
 
 
+def local_remotes(repo):
+    """Return the real paths of the folders on this machine that a repo's remotes (url and pushurl) name: a path or
+    a file:// address, a relative one read from the repo. A url git rewrites (url.*.insteadOf) is read as written."""
+    found = []
+    for line in (git(repo, "config", "--get-regexp", r"^remote\..*\.(push)?url$", check=False) or "").splitlines():
+        url = line.partition(" ")[2].strip()
+        if not url or re.match(r"^[\w+.-]+://", url) and not url.startswith("file://") or re.match(
+                r"^[^/\\]+@[^/]+:|^[\w.-]+:[^/\\]", url):
+            continue
+        found.append(os.path.realpath(os.path.join(repo, url[len("file://"):] if url.startswith("file://") else url)))
+    return [path for path in dict.fromkeys(found) if path != os.sep]
+
+
 def pushed_to(folder, args, options=()):
     """Return the addresses a git push would send to, as git resolves them under the command's own -c options."""
     given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]

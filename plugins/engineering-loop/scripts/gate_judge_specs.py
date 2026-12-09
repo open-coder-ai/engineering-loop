@@ -15,10 +15,16 @@ from gate_base import (
     STATE_FILES, STATE_REFUSAL, UNREADABLE, git, head_branch, names,
 )
 from gate_shell import split_heredocs
+from gate_gitrefs import base_ref_file
 from gate_gitrepo import (
     hooks_folders, judges, known, name_in_use, nearest_folder, operands, outside_run, plain_name, read_script,
     short_flags, specs_projects, state_file,
 )
+
+
+BASE_REF_REFUSAL = ("{how} on {path}: git keeps the base branch's ref there (the default branch, a remote's copy of "
+                    "it, its HEAD, or packed-refs), and a write moves the base the tests lock is read against. Only "
+                    "git commands the gate judges, and a person, move it.")
 
 
 SLUG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/(?!\.+$)[A-Za-z0-9_.-]+$")
@@ -146,6 +152,10 @@ class JudgeSpecs:
                 ref = gate_records.ref_file(place, above=how in ("rm", "mv") if above is None else above)
                 if ref and self.project_mode(ref[0]):
                     found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
+                    break
+                if ref and known(ref[0]) and base_ref_file(
+                        ref[1], ref[0], how in ("rm", "mv") if above is None else above):
+                    found.append(BASE_REF_REFUSAL.format(how=how, path=ref[1]))
                     break
             runs = self.specs_runs(where, any_branch=True)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):

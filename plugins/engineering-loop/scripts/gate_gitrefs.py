@@ -2,6 +2,7 @@
 import fnmatch
 import gate_gitargs
 import gate_options
+import gate_records
 import os
 import re
 from gate_base import (
@@ -19,11 +20,16 @@ REMOTE_TRACKING = re.compile(r"^(?:refs/)?remotes/([^/]+)/(.+)$")  # the full na
 SHORT_TRACKING = re.compile(r"^[^/]+/(.+)$")  # as git branch -r names it: origin/main
 
 
-def tracks_default(name, repo, short=False):
+def defaults_of(repo, also=()):
+    """Return the names the default branch goes by in a repo, with those the repo that has it as a remote adds."""
+    return {*default_names(repo), *also}
+
+
+def tracks_default(name, repo, short=False, also=()):
     """Say whether a ref name is the remote-tracking ref of a default branch or of a remote's HEAD (a run's base)."""
     found = (SHORT_TRACKING if short else REMOTE_TRACKING).match(name)
     name = found.group(found.lastindex) if found else None
-    return bool(found) and (name == "HEAD" or name in default_names(repo))
+    return bool(found) and (name == "HEAD" or name in defaults_of(repo, also))
 
 
 def tracking_update(remote, source, destination):
@@ -56,8 +62,28 @@ def named_branches(kind, args):
     return found
 
 
-def rewritten_ref(word, args, repo):
-    """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None."""
+def base_ref_file(inner, repo, above=False):
+    """Say whether a path inside a git folder (as ref_file names it: .git/refs/heads/main) is a file that keeps a ref
+    the tests lock reads its base from: the default branch's heads ref, a remote's tracking ref of it or its HEAD, and
+    packed-refs, which holds any of them. With above (a delete or a move), a folder holding them counts too. A linked
+    worktree's own files are not these."""
+    parts = [gate_records.plain(part) for part in re.split(r"[\\/]+", inner) if part][1:]  # past the .git
+    if parts[:1] == ["worktrees"]:
+        return False
+    if parts[:1] and parts[0].startswith("packed-refs"):
+        return True
+    names = {name.casefold() for name in default_names(repo)}
+    for kind, rest in (("heads", parts[2:]), ("remotes", parts[3:])):
+        if parts[:2] == ["refs", kind] and rest:
+            return re.sub(r"\.lock\Z", "", "/".join(rest)) in (*names, *(("head",) if kind == "remotes" else ()))
+    holders = ([], ["refs"], ["refs", "heads"], ["refs", "remotes"])
+    return above and (parts in holders or parts[:2] == ["refs", "remotes"] and len(parts) == 3)
+
+
+def rewritten_ref(word, args, repo, also=()):
+    """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None.
+
+    also: names to count as the default branch besides the repo's own (those of the repo that has it as a remote)."""
     given = letters(args)
     if word == "branch":
         if gate_gitargs.given(word, args, "delete-merged"):  # git 2.56: deletes the branches a pattern matches
@@ -68,22 +94,22 @@ def rewritten_ref(word, args, repo):
         if moving and len(named) == 1:  # git branch -m <new> renames the branch checked out
             picked = [head_branch(repo), *named]
         onto = named[-1:] if moving or copying else named[:1] if gate_gitargs.given(word, args, "force") else []
-        defaults = default_names(repo) if picked or onto else ()
+        defaults = defaults_of(repo, also) if picked or onto else ()
         remote = gate_gitargs.given(word, args, "remotes", "r")
         return next((name for name in picked + onto if LOOP_PREFIX.match(name)), None) or next(
             (name for name in onto + picked if HEADS.sub("", name) in defaults), None) or next(
-            (name for name in picked + onto if tracks_default(name, repo, remote)), None)
+            (name for name in picked + onto if tracks_default(name, repo, remote, also)), None)
     if word in ("checkout", "switch"):
         names = gate_gitargs.values(word, args, "B", "force-create")
-        existing, defaults = loop_refs(repo), default_names(repo) if names else ()
+        existing, defaults = loop_refs(repo), defaults_of(repo, also) if names else ()
         return next((name for name in names if LOOP_PREFIX.match(name) and HEADS.sub("", name) in existing
                      or HEADS.sub("", name) in defaults), None)
     if word == "symbolic-ref":
         named = operands(args, "m", ("-m",))
         deleting = bool(given & set("d") or "--delete" in args)
-        default = bool(named) and named[0].startswith("refs/heads/") and HEADS.sub("", named[0]) in default_names(
-            repo)
-        default = default or bool(named) and tracks_default(named[0], repo)
+        default = bool(named) and named[0].startswith("refs/heads/") and HEADS.sub(
+            "", named[0]) in defaults_of(repo, also)
+        default = default or bool(named) and tracks_default(named[0], repo, also=also)
         if named and (named[0] == "HEAD" or LOOP_PREFIX.match(named[0]) or default) and (len(named) > 1 or deleting):
             return named[0]
     if word == "remote" and args[:1] == ["set-head"]:  # -a only mirrors the real remote's own HEAD: allowed
@@ -96,14 +122,14 @@ def rewritten_ref(word, args, repo):
             return "--stdin"
         if not named:
             return None
-        if tracks_default(named[0], repo):
+        if tracks_default(named[0], repo, also=also):
             return named[0]
         ref = named[0] if named[0] != "HEAD" else "refs/heads/" + head_branch(repo)
         branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
-        return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in default_names(repo)) else None
+        return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in defaults_of(repo, also)) else None
     if word == "worktree" and args[:1] == ["add"]:
         reset = gate_gitargs.values(word, args, "B")
-        defaults = default_names(repo) if reset else ()
+        defaults = defaults_of(repo, also) if reset else ()
         return next((name for name in gate_gitargs.values(word, args, "b") + reset if LOOP_PREFIX.match(name)), None) \
             or next((name for name in reset if HEADS.sub("", name) in defaults), None)
     if word == "push":
@@ -113,13 +139,13 @@ def rewritten_ref(word, args, repo):
             target = (destination if colon else source) if deleting or colon and not source else None
             if target and HEADS.sub("", target).startswith("loop/"):  # any name under loop/, not only a valid one
                 return target
-            if colon and tracks_default(destination, repo):
+            if colon and tracks_default(destination, repo, also=also):
                 return destination
     if word in ("fetch", "pull"):
         specs = operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j"))
         for spec in specs:
             source, _, destination = spec.lstrip("+").partition(":")
-            if destination and (LOOP_PREFIX.match(destination) or tracks_default(destination, repo)
+            if destination and (LOOP_PREFIX.match(destination) or tracks_default(destination, repo, also=also)
                                 and not tracking_update(specs[0], source, destination)):
                 return destination
     return None
@@ -291,7 +317,7 @@ def push_flags(args):
     return found
 
 
-def fetched_onto(word, args, where):
+def fetched_onto(word, args, where, also=()):
     """Return the refusal for a git fetch or pull whose refspec writes the default branch, or a loop branch, here.
 
     Fetching a remote's own default branch onto it (origin main:main) only fast-forwards it and passes; from this
@@ -302,7 +328,7 @@ def fetched_onto(word, args, where):
     for spec in operands[1:]:
         source, _, destination = spec.lstrip("+").partition(":")
         source, destination = (HEADS.sub("", name) for name in (source, destination))
-        moved = destination in default_names(where) and (
+        moved = destination in defaults_of(where, also) and (
             operands[0] == "." or spec.startswith("+") or source != destination)
         if destination and (moved or LOOP_PREFIX.match(destination)):
             found.append(f"git {word} {spec} writes the branch {destination} here: the default branch and a loop "
