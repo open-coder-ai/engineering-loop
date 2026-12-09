@@ -37,6 +37,9 @@ progress.md that the baseline was red; verify still needs the suite green.
    exception is a pin test, the test of a requirement the spec marks as unchanged behaviour (`templates/spec.md`): it is
    written against the original code and must pass before any change; run it and then lock it as below. A pin test
    that fails on the original code is a test question for the test author agent, not a task for the implementer.
+   A pin test that asserts a time, size or memory bound is locked only with a recorded failing run on a deliberately
+   broken variant, and never compares an absolute wall-clock bound (relative or counted bounds only); every other pin
+   test is unchanged.
    Then lock them, and note the commit the task started from. The lock is the kept file
    `[spec-folder]/tests-lock.json`; it lasts to the merge, and the gate and the verification record both read it.
    - Small: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit`, commit the tests,
