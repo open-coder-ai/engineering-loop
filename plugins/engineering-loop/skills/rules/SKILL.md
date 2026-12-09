@@ -231,7 +231,7 @@ enforces the verification record yet: that is why the merge policy asks for GitH
 ## Files: nothing of the loop goes into the production repo
 Two repos, never mixed:
 - The **production repo** is the one being built. It receives code and tests on one feature branch,
-  `loop/[feature]`: one commit per task ("[feature] T[nn]: title"); small tasks have a tests commit first. Never
+  `loop/[feature]`: one commit per task ("[type]: [nnn] T[nn] title", see "Commit subjects"); small tasks have a tests commit first. Never
   write a spec, plan, verify record, run summary, settings file or working file into it; the gate refuses it.
   Documentation, README and changelog changes the work calls for are tasks in the plan, built in the build stage:
   nothing is added to the production repo after verify, and never in ship.
@@ -271,6 +271,20 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     tell the person to run `loop_migrate.py --repo [production repo]` (it prints its plan and changes nothing; with
     `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
     numbered spec folders and their branches; a line marked layout 1 applies only there.
+  - Naming a layout-1 project's items for the migration: when the dry run of `loop_migrate.py` says "not chosen"
+    for an item, dispatch one sub-agent with only `[project]/project/backlog.md`. It writes
+    `~/.engineering-loop/migrate/[project]-names.json`: {"names": {"W001": "name"}, "from": {"W001": "the line"}}
+    with one name per item from its Goal or title: 3 to 48 lowercase letters, digits and single hyphens, no
+    reserved word, none twice, never the split's name. Show the person the names and the line each came from;
+    they change any they want. Then run the dry run again with one `--name W001=name` per item. The script
+    refuses a bad or taken name; take another from the person, never add a suffix yourself.
+  - Showing the migration plan: run `loop_migrate.py --repo [production repo] --json` (with the `--name` options),
+    save its output to `~/.engineering-loop/migrate/[project]-plan.json`, and dispatch one sub-agent with only that
+    file. It writes `[project]-plan.md` beside it, one line per move: `- project/ -> [split]/ ([kind] project)`,
+    `- W001 (title) -> [split]/[name]/feature.md` for each item, `- ids in [document] become feature names` for each
+    document listed, `- [old] -> [split]/[old]/` for each legacy folder, `- [old] -> single/[old]/` for each single
+    folder, and, when there are items, `- approval: not carried over; approve the split and its features again`.
+    Show the person that text and the JSON path. Run `--apply` only when the person says so.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Git-ignore it in the specs
     repo, stage only the files above and the kept log (`run-log.md`). It is deleted at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
@@ -280,13 +294,25 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     fills it from the run log, git and its last version, and prints one line. A path an agent file writes as `.run/…` is
     inside the spec folder: give each agent the full path, and the spec folder path for every agent that writes notes:
     nothing the loop writes goes into the production repo.
+- **Commit subjects.** The loop writes Conventional Commits 1.0.0 subjects, `type: description`, and keeps its ids in
+  the description, never in a scope or a footer. `type` is one of `feat fix build chore ci docs style refactor perf
+  test revert`. In the production repo: a task commit is `[type]: [nnn] T[nn] title`, where `[type]` is the task's
+  `Type:` line in plan.md (`feat` when a task has none); a tests commit is `test: [nnn] T[nn] tests: title`, and its
+  `tests:` marker stays so the gate can tell it from a task of type `test`; a pull request title is `[type]: [nnn]
+  [title]`, with the one type of its tasks, or `feat` when they differ. In the specs repo the subject is `chore: notes
+  [project] [nnn] [stage word]`, and `[stage word]` is one of: `spec`, `plan`, `T[nn] tests locked`, `verify`, `run
+  summary`, `settings`, `progress`, `approval`; use no other word. The older `[nnn] T[nn] tests: title` still counts as a
+  tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
+  setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
+  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject;
+  `commit_subjects.py` (run by a person, wired into nothing) lists the ones in a range that do not conform and exits 0.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:
   `git -C [specs repo] add -- [spec-folder]/spec.md [spec-folder]/plan.md [spec-folder]/tests-lock.json
   [spec-folder]/verify.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; never
   `[project]/.production-key`), then
-  `git -C [specs repo] commit -m "[project] [feature]: [stage]" -- [the same files]`, `push`. Never `commit` without
+  `git -C [specs repo] commit -m "chore: notes [project] [nnn] [stage word]" -- [the same files]`, `push`. Never `commit` without
   the `--` and the files, never `commit -a` or `--amend`. Never `add [project]` or `add -A`, and never stage `.run/`;
   also never `add .`, never `stash` or `reset` in the specs repo, and never write or stage a file outside `[spec-folder]`.
   If the push is refused because the remote moved,

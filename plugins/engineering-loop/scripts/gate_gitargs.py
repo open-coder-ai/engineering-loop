@@ -78,7 +78,6 @@ NEWER = {"rebase": ("trailer",), "worktree add": ("relative-paths",),  # git 2.4
          "checkout": ("unified", "inter-hunk-context", "auto-advance"), "restore": ("unified", "inter-hunk-context"),
          "branch": ("delete-merged", "dry-run", "forked"),
          "add": ("unified", "inter-hunk-context", "auto-advance", "resolved")}
-KEEPS_UNKNOWN = ("difftool",)
 # The commands whose rules read their operands: an option the reader does not know might take the next word, so in a
 # repo the loop judges it is refused, not guessed (git itself refuses an option it does not have).
 STRICT = ("checkout", "switch", "restore", "branch", "worktree add", "rebase")
