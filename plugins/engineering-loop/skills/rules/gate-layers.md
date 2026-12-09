@@ -556,9 +556,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   - in a known repo with or without a project, the same writes, deletes and moves of the files that hold the base the
     tests lock is read against: `.git/refs/heads/<default>`, `.git/refs/remotes/<remote>/<default>`,
     `.git/refs/remotes/<remote>/HEAD` and `packed-refs` (with the folders above them), by a path in the common folder
-    of a linked worktree too; other refs, a read, `git pack-refs`, `git gc` and `git fetch` pass. A git command run on
-    the local path a remote's url names (`git -C <path>`, `cd <path>`) that moves that repo's default branch or HEAD
-    is refused as in the repo itself (`update-ref`, `symbolic-ref`, `branch -f`, a fetch onto it); its other branches
+    of a linked worktree too; other refs, a read, pack-refs, gc and fetch pass. A git command run on the local path a
+    remote's url names (with -C or after a cd) that moves that repo's default branch or HEAD (update-ref,
+    symbolic-ref, branch -f, a fetch onto it) is refused as in the repo itself; its other branches
     pass. Not read: a url git rewrites (`url.*.insteadOf`), a path through a variable, a git folder not named `.git`;
   - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
     which ref a later command writes: `remote.*`, `branch.<name>.*`, `url.*`, `include.*`, `includeIf.*`, `alias.*`,
