@@ -1,0 +1,214 @@
+"""SM6b: verify answers every diff-evidence item with `fix` or `keep: <reason>`; the reviewer file says how."""
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+from helpers import SCRIPTS, RepoCase, run_script, write
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+sys.path.insert(0, SCRIPTS)
+import collect_run_summary  # noqa: E402
+
+FINDINGS = ".run/handoff/branch/findings-evidence.md"
+
+
+def read(*parts):
+    """Return the text of a file under the skills folder, line breaks folded to single spaces."""
+    with open(os.path.join(SKILLS, *parts), encoding="utf-8") as handle:
+        return re.sub(r"\s+", " ", handle.read())
+
+
+def step(text, start, end):
+    """Return the part of the text from the start marker up to the end marker."""
+    return text[text.index(start):text.index(end)]
+
+
+class VerifyStep(unittest.TestCase):
+    """The verify skill runs the script, hands the list to the reviewer and refuses an unanswered item."""
+
+    def text(self):
+        """Return verify step 5a."""
+        return step(read("verify", "SKILL.md"), "5a. **Diff evidence.**", "6. **Decide by the result")
+
+    def test_it_runs_the_script_on_the_branch_diff_into_the_branch_handoff_folder(self):
+        self.assertIn("Run `python \"${CLAUDE_SKILL_DIR}/../../scripts/diff_evidence.py\" [where the branch left the "
+                      "default branch] [commit] --repo [checkout folder] "
+                      "--out [spec-folder]/.run/handoff/branch/yagni-evidence.md`.", self.text())
+
+    def test_no_items_needs_no_reviewer(self):
+        self.assertIn("With `0 items listed` go on to step 6.", self.text())
+
+    def test_the_reviewer_is_started_with_the_list_and_a_findings_file(self):
+        self.assertIn("Otherwise start `engineering-loop:reviewer-agent` (`begin` before and `end` after, `--stage "
+                      "verify`, `--findings-file .run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) "
+                      "with that file and the branch diff command.", self.text())
+
+    def test_every_item_needs_one_answer_fix_or_keep_with_a_reason(self):
+        self.assertIn("Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of answers must "
+                      "equal the count of items.", self.text())
+
+    def test_an_unanswered_item_or_an_empty_reason_goes_back(self):
+        self.assertIn("An item with no answer, or `keep:` with no reason, goes back to the same reviewer agent as a "
+                      "fix round.", self.text())
+
+    def test_a_fix_answer_is_a_scope_finding(self):
+        self.assertIn("An item answered `fix` is a scope finding (step 6).", self.text())
+
+    def test_the_step_sits_between_the_record_check_and_the_decision(self):
+        text = read("verify", "SKILL.md")
+        self.assertLess(text.index("5. **Check it yourself.**"), text.index("5a. **Diff evidence.**"))
+        self.assertLess(text.index("5a. **Diff evidence.**"), text.index("6. **Decide by the result"))
+
+    def test_the_verifier_is_still_given_nothing_from_the_build(self):
+        self.assertNotIn("yagni-evidence", step(read("verify", "SKILL.md"), "4. **Verify.**", "5. **Check it yourself.**"))
+
+
+class ReviewerFile(unittest.TestCase):
+    """The reviewer agent file says what it is given and how each item is answered."""
+
+    def test_it_is_given_the_list_and_the_diff_command(self):
+        self.assertIn("- Evidence review (verify): the path of `yagni-evidence.md` (the numbered items of "
+                      "`diff_evidence.py`, tier B) and the command that prints the branch diff.",
+                      read("build", "agents", "reviewer-agent.md"))
+
+    def _section(self):
+        text = read("build", "agents", "reviewer-agent.md")
+        return text[text.index("## Check: evidence review"):text.index("## Return")]
+
+    def test_the_list_decides_nothing_and_every_item_gets_one_row_in_order(self):
+        text = self._section()
+        self.assertIn("The list decides nothing; you decide each item.", text)
+        self.assertIn("Answer every numbered item, in order, with one row each.", text)
+        self.assertIn("Never skip an item and never answer two in one row.", text)
+
+    def test_the_two_row_shapes(self):
+        text = self._section()
+        self.assertIn("`blocking: [other] [file]:[line] evidence [n]: fix: [what to change]` when the code is not "
+                      "needed", text)
+        self.assertIn("`non-blocking: [file]:[line] evidence [n]: keep: [reason]`, the reason naming the requirement, "
+                      "test or trust boundary that needs the code", text)
+
+    def test_needed_or_by_design_is_no_reason(self):
+        self.assertIn("\"Needed\" or \"by design\" is no reason.", self._section())
+
+    def test_the_exemptions_of_the_excess_class_apply(self):
+        self.assertIn("An item on code that `excess:` is never raised against (`findings-format.md`) is answered "
+                      "`keep:`, naming which exemption.", self._section())
+
+    def test_the_section_is_before_the_return_section(self):
+        text = read("build", "agents", "reviewer-agent.md")
+        self.assertLess(text.index("## Check: branch review"), text.index("## Check: evidence review"))
+
+
+class AcceptedByTheScripts(RepoCase):
+    """A list written by the script and answers written as the reviewer file says are accepted by the scripts."""
+
+    def evidence(self):
+        """Commit a wrapper and return (the folder holding the spec, the list's text, the item count)."""
+        write(self.repo, "lib.py", "def other(a, b):\n    return a + b\n")
+        base = self.commit("base")
+        write(self.repo, "lib.py", "def other(a, b):\n    return a + b\n\n\ndef thin(a, b):\n    return other(a, b)\n"
+                                   "\n\ndef thin2(a, b):\n    return other(a, b)\n")
+        head = self.commit("head")
+        spec = tempfile.TemporaryDirectory()
+        self.addCleanup(spec.cleanup)
+        os.makedirs(os.path.join(spec.name, ".run", "handoff", "branch"))
+        out = os.path.join(spec.name, ".run", "handoff", "branch", "yagni-evidence.md")
+        code, _, err = run_script("diff_evidence.py", base, head, "--repo", self.repo, "--out", out)
+        self.assertEqual(code, 0, err)
+        with open(out, encoding="utf-8") as handle:
+            text = handle.read()
+        return spec.name, text, len(re.findall(r"^\d+\. ", text, re.MULTILINE))
+
+    def save(self, spec, rows):
+        """Run begin, save-findings and end as the verify step tells the orchestrator agent to; return save's output."""
+        settings = write(spec, "settings.md", "- Budget per run: [none] agent runs · [none] tokens\n")
+        base = ["--stage", "verify", "--agent", "reviewer-agent", "--findings-file", FINDINGS]
+        code, out, err = run_script("collect_run_summary.py", "begin", spec, *base, "--settings", settings, cwd=spec)
+        self.assertEqual(code, 0, out + err)
+        target = os.path.join(spec, FINDINGS)
+        code, saved, err = run_script("collect_run_summary.py", "save-findings", spec, target, stdin=rows, cwd=spec)
+        return code, saved + err, base
+
+    def test_the_list_numbers_each_item_and_the_answers_as_written_are_saved_and_ended(self):
+        spec, text, count = self.evidence()
+        self.assertEqual(count, 4, text)
+        rows = "blocking: [other] lib.py:5 evidence 1: fix: delete thin, call other directly\n" + "".join(
+            f"non-blocking: lib.py:9 evidence {n}: keep: thin2 is the public name test_lib imports\n"
+            for n in range(2, count + 1)) + f"findings: 1 blocking, {count - 1} non-blocking\n"
+        code, out, base = self.save(spec, rows)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(os.path.isfile(os.path.join(spec, FINDINGS)))
+        code, out, err = run_script("collect_run_summary.py", "end", spec, *base[:4], "--findings-file", FINDINGS,
+                                    cwd=spec)
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(spec, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            ends = [json.loads(line) for line in handle if '"end"' in line or '"agent"' in line]
+        self.assertTrue(ends)
+
+    def test_a_miscounted_answer_file_is_refused_and_writes_nothing(self):
+        spec, _, _ = self.evidence()
+        rows = "blocking: [other] lib.py:5 evidence 1: fix: delete thin\nfindings: 0 blocking, 1 non-blocking\n"
+        code, out, _ = self.save(spec, rows)
+        self.assertEqual(code, 1, out)
+        self.assertFalse(os.path.exists(os.path.join(spec, FINDINGS)))
+
+    def test_the_list_says_what_the_reviewer_answers_with(self):
+        _, text, _ = self.evidence()
+        self.assertIn("a reviewer answers each item with `fix` or `keep: <reason>`", text)
+
+
+class RuledOutNames(unittest.TestCase):
+    """The impl-notes line is renamed; the Ruled out: block of progress.md is read as before."""
+
+    def test_the_fix_round_agents_write_not_the_cause_in_impl_notes(self):
+        lines = ("`Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code "
+                 "line that shows it) and a `Not the cause:` line (what you checked and is not the cause, or `none`)")
+        self.assertIn("write in `impl-notes.md` a " + lines + ". Then change only what the cause needs.",
+                      read("build", "agents", "implementer-agent.md"))
+        self.assertIn("write in `impl-notes.md` a " + lines + ". Then change only what the cause needs.",
+                      read("build", "agents", "builder-agent.md"))
+
+    def test_the_implementer_return_names_the_renamed_line(self):
+        self.assertIn("On a fix round it opens with the `Cause:`, `Evidence:` and `Not the cause:` lines.",
+                      read("build", "agents", "implementer-agent.md"))
+
+    def test_no_fix_round_agent_file_tells_it_to_write_a_ruled_out_line_into_impl_notes(self):
+        for name in ("implementer-agent.md", "builder-agent.md"):
+            text = read("build", "agents", name)
+            self.assertNotIn("impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` "
+                             "line (the output line or code line that shows it) and a `Ruled out:`", text, name)
+
+    def test_the_agent_still_receives_the_progress_ruled_out_lines(self):
+        self.assertIn("The task's `Ruled out:` lines when it has any", read("build", "agents", "implementer-agent.md"))
+
+    def test_collect_run_summary_still_reads_the_progress_block_unchanged(self):
+        with tempfile.TemporaryDirectory() as spec:
+            write(spec, ".run/progress.md", "# Progress\n\n- Stage: build\n\nRuled out:\n"
+                                            "- T01 | none | tried a cache, same failure\n")
+            self.assertEqual(collect_run_summary.read_ruled_out(spec), ["- T01 | none | tried a cache, same failure"])
+
+    def test_an_impl_notes_line_is_not_a_progress_block(self):
+        with tempfile.TemporaryDirectory() as spec:
+            write(spec, ".run/progress.md", "# Progress\n\nNot the cause: the config\n")
+            self.assertEqual(collect_run_summary.read_ruled_out(spec), [])
+
+
+class BuildStepSeven(unittest.TestCase):
+    """A fix-round return with no Cause: goes back to the same agent and is not counted toward the PLAN GAP route."""
+
+    def test_the_return_without_a_cause_does_not_count_toward_the_plan_gap_route(self):
+        text = step(read("build", "SKILL.md"), "7. **Fix rounds**", "8. Run `git status`")
+        self.assertIn("A fix round's return with no `Cause:` line, or whose `Evidence:` line is not in the output it "
+                      "cites, goes back to the same agent as a fix round (`end --wrong-report`, the rules, Never "
+                      "accept a report); it does not count toward the two wrong reports that send a task's path to "
+                      "the planner as a PLAN GAP (the rules, Sizing).", text)
+        self.assertIn("A `Cause:` line is text you read; it proves nothing by itself.", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
