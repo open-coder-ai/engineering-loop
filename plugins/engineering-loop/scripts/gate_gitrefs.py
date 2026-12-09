@@ -86,6 +86,10 @@ def rewritten_ref(word, args, repo):
         default = default or bool(named) and tracks_default(named[0], repo)
         if named and (named[0] == "HEAD" or LOOP_PREFIX.match(named[0]) or default) and (len(named) > 1 or deleting):
             return named[0]
+    if word == "remote" and args[:1] == ["set-head"]:  # -a only mirrors the real remote's own HEAD: allowed
+        rest = [token for token in args[1:] if not token.startswith("-")]
+        deleting = any(token in ("-d", "--delete") for token in args[1:])
+        return f"refs/remotes/{rest[0]}/HEAD" if rest and (deleting or len(rest) > 1) else None
     if word == "update-ref":
         named = operands(args, "m", ("-m",))
         if "--stdin" in args:

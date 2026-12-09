@@ -192,7 +192,7 @@ def item_of(folder, paths, history=None):
 def base_ref(repo, paths, head="HEAD", item=None):
     """Return (the base branch, the commit where the branch at head left it): the project branch, else the default."""
     if item:
-        for ref in (f"origin/{item['base']}", item["base"]):
+        for ref in (f"refs/remotes/origin/{item['base']}", f"refs/heads/{item['base']}"):
             base = git(repo, "merge-base", head, ref, check=False)
             if base:
                 return ref, base.strip()
@@ -200,11 +200,12 @@ def base_ref(repo, paths, head="HEAD", item=None):
     candidates = []
     found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
     if found:
-        candidates += [f"origin/{found.group(1)}", found.group(1)]
-    remote_head = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
+        candidates += [f"refs/remotes/origin/{found.group(1)}", f"refs/heads/{found.group(1)}"]
+    remote_head = git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", check=False)
     if remote_head:
-        candidates.append(remote_head.strip())
-    for ref in [*candidates, "origin/main", "main", "origin/master", "master"]:
+        candidates.append(remote_head.strip())  # full names: a local branch named origin/main must not stand for it
+    for ref in [*candidates, "refs/remotes/origin/main", "refs/heads/main", "refs/remotes/origin/master",
+                "refs/heads/master"]:
         base = git(repo, "merge-base", head, ref, check=False)
         if base:
             return ref, base.strip()

@@ -126,6 +126,39 @@ class SecondTestsCommit(Run):
             with self.subTest(command):
                 self.assertIn("rewrites", self.hook(command))
 
+    def test_the_remote_head_and_the_fetch_refspec_cannot_be_moved(self):
+        refspec = "+refs/heads/side:refs/remotes/origin/main"
+        for command in ("git remote set-head origin side", "git remote set-head origin -d",
+                        "git remote set-head origin --delete",
+                        f"git config remote.origin.fetch '{refspec}'",
+                        f"git config --add remote.origin.fetch '{refspec}'",
+                        f"git config --replace-all remote.origin.fetch '{refspec}'",
+                        f"git -c remote.origin.fetch={refspec} fetch origin",
+                        f"git -c remote.origin.fetch={refspec} pull",
+                        f"git -c remote.origin.fetch={refspec} remote update",
+                        "git --config-env=remote.origin.fetch=REFSPEC fetch origin",
+                        "git config remote.origin.fetch '+refs/heads/z*:refs/remotes/origin/*'",
+                        "git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/main'",
+                        "git config remote.o.fetch '+refs/heads/*:refs/remotes/origin/*'"):
+            with self.subTest(command):
+                self.assertIn("remote", self.hook(command))
+                self.assertTrue(self.hook(command), command)
+
+    def test_set_head_auto_and_the_other_remote_and_fetch_commands_stay_allowed(self):
+        for command in ("git remote set-head origin -a", "git remote set-head origin --auto", "git remote -v",
+                        "git remote show origin", "git remote update", "git remote prune origin", "git fetch --all",
+                        "git fetch --prune", "git config --get remote.origin.fetch",
+                        "git config --get-all remote.origin.fetch", "git config remote.origin.fetch",
+                        "git config remote.origin.fetch x",
+                        "git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'",
+                        "git config --add remote.origin.fetch '+refs/heads/main:refs/remotes/origin/main'",
+                        "git config --add remote.origin.fetch '+refs/tags/*:refs/tags/*'",
+                        "git -c remote.origin.fetch=+refs/heads/*:refs/remotes/origin/* fetch origin"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn("rewrites", reason)
+                self.assertNotIn("remote.<name>.fetch", reason)
+
     def test_an_ordinary_fetch_pull_and_listing_stay_allowed(self):
         for command in ("git fetch", "git fetch origin", "git fetch origin main", "git pull", "git branch -r",
                         "git branch -r --list 'origin/*'", "git symbolic-ref refs/remotes/origin/HEAD",
@@ -337,6 +370,18 @@ class MergeAndRevert(RepoCase):
         self.assertEqual(self.locked(loop_gate.check(self.repo, "commit", "Merge branch 'main'", asked=True)), [])
         self.git("commit", "-q", "--no-edit")
         self.assertEqual(self.pushed(), [])
+
+    def test_a_local_branch_named_like_the_remote_tracking_ref_is_not_the_base(self):
+        main = self.git("rev-parse", "main")
+        self.git("update-ref", "refs/remotes/origin/main", main)
+        self.git("branch", "origin/main", "HEAD")  # refs/heads/origin/main shadows the short name origin/main
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.git("rev-parse", "HEAD"))
+        paths = {"settings": os.path.join(self.repo, "no-settings.md")}
+        ref, base = loop_gate.base_ref(self.repo, paths)
+        self.assertEqual((ref, base), ("refs/remotes/origin/main", main))
+        write(self.repo, "settings.md", "Default branch: [main]\n")
+        paths = {"settings": os.path.join(self.repo, "settings.md")}
+        self.assertEqual(loop_gate.base_ref(self.repo, paths), ("refs/remotes/origin/main", main))
 
     def test_a_commit_of_the_branch_that_changes_a_locked_test_is_still_refused_after_a_merge(self):
         self.main_changes_the_last_line()

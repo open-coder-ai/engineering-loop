@@ -6039,6 +6039,9 @@
   "test_tests_commit_message.MergeAndRevert.test_a_weakening_resolved_inside_a_merge_of_the_base_is_refused_at_commit_and_push": 0.293,
   "test_tests_commit_message.SecondTestsCommit.test_a_commit_that_concludes_a_merge_of_the_base_is_judged_only_for_hand_edits": 0.579,
   "test_tests_commit_message.SecondTestsCommit.test_an_ordinary_fetch_pull_and_listing_stay_allowed": 1.054,
-  "test_tests_commit_message.SecondTestsCommit.test_the_base_branchs_remote_tracking_ref_cannot_be_moved": 1.348
+  "test_tests_commit_message.SecondTestsCommit.test_the_base_branchs_remote_tracking_ref_cannot_be_moved": 1.348,
+  "test_tests_commit_message.MergeAndRevert.test_a_local_branch_named_like_the_remote_tracking_ref_is_not_the_base": 0.06,
+  "test_tests_commit_message.SecondTestsCommit.test_set_head_auto_and_the_other_remote_and_fetch_commands_stay_allowed": 1.141,
+  "test_tests_commit_message.SecondTestsCommit.test_the_remote_head_and_the_fetch_refspec_cannot_be_moved": 2.089
  }
 }

@@ -78,7 +78,8 @@ class NoLockFileTestsCommit(RepoCase):
         self.assertIn(commit[:7], findings[0])
 
     def test_a_commit_that_is_not_a_tests_commit_locks_nothing(self):
-        for number, subject in enumerate(("006 T05 test fixes: export", "notes 006: T05 tests lock", "006 T05: export")):
+        subjects = ("006 T05 test fixes: export", "notes 006: T05 tests lock", "006 T05: export")
+        for number, subject in enumerate(subjects):
             with self.subTest(subject):
                 _, findings = self.lock_of(subject, f"test_{number}")
                 self.assertEqual(findings, [])
