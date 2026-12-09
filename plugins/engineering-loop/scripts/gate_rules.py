@@ -189,13 +189,13 @@ def item_of(folder, paths, history=None):
     return first, found + (rule_item_approval2(folder, first) if layout2 else rule_item_approval(paths, first))
 
 
-def base_commit(repo, paths, head="HEAD", item=None):
-    """Return the commit where the branch (at head) left its base: the item's project branch, else the default."""
+def base_ref(repo, paths, head="HEAD", item=None):
+    """Return (the base branch, the commit where the branch at head left it): the project branch, else the default."""
     if item:
         for ref in (f"origin/{item['base']}", item["base"]):
             base = git(repo, "merge-base", head, ref, check=False)
             if base:
-                return base.strip()
+                return ref, base.strip()
         raise CannotCheck(f"cannot find the project branch {item['base']} to compare with; fetch it")
     candidates = []
     found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
@@ -207,8 +207,13 @@ def base_commit(repo, paths, head="HEAD", item=None):
     for ref in [*candidates, "origin/main", "main", "origin/master", "master"]:
         base = git(repo, "merge-base", head, ref, check=False)
         if base:
-            return base.strip()
+            return ref, base.strip()
     raise CannotCheck(f"cannot find the default branch to compare with (set 'Default branch' in {paths['settings']})")
+
+
+def base_commit(repo, paths, head="HEAD", item=None):
+    """Return the commit where the branch (at head) left its base: the item's project branch, else the default."""
+    return base_ref(repo, paths, head, item)[1]
 
 
 def tests_locks(repo, base, head="HEAD"):
@@ -242,19 +247,35 @@ def has_lock(folder):
     return folder is not None and os.path.exists(check_tests_locked.lock_path(folder))
 
 
-def merging(repo):
-    """Say whether a merge is in progress: the commit that concludes it is not the run editing its tests."""
-    return bool(git(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False))
+def foreign_merge(repo, parents, tip):
+    """Say whether a merge has a parent beyond the first that the run's base branch (tip) does not hold."""
+    return tip is None or any(git(repo, "merge-base", "--is-ancestor", parent, tip, check=False) is None
+                              for parent in parents[1:])
 
 
-def rule_tests_locked(repo, base, against_head, head="HEAD"):
+def merging(repo, tip):
+    """Say whether a merge of the run's base branch is in progress: its commit is not the run editing its tests."""
+    path = git(repo, "rev-parse", "--git-path", "MERGE_HEAD", check=False)
+    heads = (working_file(os.path.join(repo, path.strip())) or b"").decode("ascii", "replace").split() if path else []
+    return bool(heads) and not foreign_merge(repo, ["", *heads], tip)
+
+
+def edited_by_run(repo, commit, head, name, tip):
+    """Say whether a commit on the branch's own line changed the file since the tests commit.
+
+    A merge counts when a parent beyond the first is not in the run's base branch (tip), judged on its first-parent
+    diff; a merge of the base branch is not the run editing its tests."""
+    log = git(repo, "log", "--first-parent", "--format=%H %P", f"{commit}..{head}", "--", f":(literal){name}")
+    return any(len(line.split()) < 3 or foreign_merge(repo, line.split()[1:], tip) for line in log.splitlines())
+
+
+def rule_tests_locked(repo, base, against_head, head="HEAD", tip=None):
     """Without a tests lock: a file from a tests commit must still match that commit."""
     findings = []
     for name, commit in sorted(tests_locks(repo, base, head).items()):
         revisions = [commit, head] if against_head else [commit]
-        if against_head and not git(repo, "log", "--first-parent", "--no-merges", "--format=%H", f"{commit}..{head}",
-                                    "--", f":(literal){name}"):
-            continue  # only a merge changed it: a merge of the base is not the run editing its tests
+        if against_head and not edited_by_run(repo, commit, head, name, tip):
+            continue  # only a merge of the base branch changed it
         if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
@@ -539,7 +560,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     if event == "base":
         ref = default_remote_ref(repo, paths)
         return fixed + rule_base_change(item, target, ref.split("/", 1)[1] if ref else None)
-    base = base_commit(repo, paths, head, item)
+    tip, base = base_ref(repo, paths, head, item)
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
@@ -552,13 +573,13 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or TESTS_COMMIT.match(command.lstrip().partition("\n")[0])
-                                    or merging(repo)):
+                                    or merging(repo, tip)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))
     findings = fixed + rule_lock_kept(folder, history, repo=repo)
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
-                 else rule_tests_locked(repo, base, True, head))
+                 else rule_tests_locked(repo, base, True, head, tip))
     findings += rule_no_loop_files(changed, paths)
     findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)

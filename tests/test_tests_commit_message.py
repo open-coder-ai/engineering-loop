@@ -3,7 +3,9 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
 from test_loop_gate import SPEC
@@ -96,9 +98,16 @@ class SecondTestsCommit(Run):
         self.commit("main moves")
         self.git("checkout", "-q", "loop/001-export")
         self.git("merge", "-q", "--no-commit", "--no-ff", "main")
-        self.assertTrue(loop_gate.merging(self.repo))
+        self.assertTrue(loop_gate.merging(self.repo, "main"))
         self.git("stash", "pop", "-q")
         self.assertFalse(self.refused("git commit -am \"Merge branch 'main' into loop/001-export\""))
+
+    @unittest.skipIf(os.name == "nt", "needs a FIFO")
+    def test_a_message_file_that_is_a_fifo_is_not_read_and_does_not_hang_the_hook(self):
+        os.mkfifo(os.path.join(self.repo, "fifo"))
+        started = time.monotonic()
+        self.assertFalse(self.refused("git commit -a -F fifo"))
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_fixup_of_a_tests_commit_is_that_tests_commit(self):
         self.assertFalse(self.refused('git commit -am "fixup! 001 T01 tests: export"'))
@@ -146,49 +155,123 @@ class SubjectReader(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertIsNone(self.read(args, source))
 
+    @unittest.skipIf(os.name == "nt", "needs a FIFO")
+    def test_a_file_that_is_not_a_regular_file_is_not_read(self):
+        os.mkfifo(os.path.join(self.folder, "fifo"))
+        os.mkdir(os.path.join(self.folder, "folder"))
+        for name in ("fifo", "folder", "/dev/null"):
+            with self.subTest(name):
+                self.assertIsNone(self.read(["-F", name]))
+
     def test_a_file_the_same_command_writes_is_not_read(self):
         write(self.folder, "msg.txt", "stale subject\n")
         self.assertIsNone(self.read(["-F", "msg.txt"], "echo new > msg.txt && git commit -F msg.txt"))
 
 
 class MergeAndRevert(RepoCase):
-    """Without a tests lock, a merge of the base is not the run editing its tests; a revert of a tests commit is."""
+    """Without a tests lock, a merge of the base branch is not the run editing its tests; any other merge is judged."""
+
+    BRANCH = "loop/001-export"
 
     def setUp(self):
-        """Make main hold a test file, then a loop branch that changes it in a tests commit."""
+        """Put a five-line test on main, then cut a loop branch whose tests commit changes its first line."""
         super().setUp()
-        write(self.repo, "tests/test_export.py", "assert export() == 0\n")
-        self.main = self.commit("add the export test")
-        self.git("checkout", "-q", "-b", "loop/001-export")
-        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
-        self.tests = self.commit("001 T01 tests: export")
+        self.specs, self.project = self.specs_repo()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name})
+        env.start()
+        self.addCleanup(env.stop)
+        spec = os.path.join(self.project, "001-export")
+        write(spec, "spec.md", SPEC)
+        write(spec, "plan.md", "# Plan 001: Export\n")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "001 spec and plan", repo=self.specs)
+        self.lines = ["a = 1", "", "", "", "e = 5"]
+        write(self.repo, "tests/test_export.py", "\n".join(self.lines) + "\n")
+        self.commit("add the export test")
+        self.git("checkout", "-q", "-b", self.BRANCH)
+        write(self.repo, "tests/test_export.py", "\n".join(["a = 10", *self.lines[1:]]) + "\n")
+        self.tests = self.commit("[001] T01 tests: export")
 
-    def merge_base_change(self):
-        """Change the test on main in a commit that touches another line, and merge main into the branch."""
+    def locked(self, findings):
+        """Return the tests-locked findings."""
+        return [finding for finding in findings if "tests locked" in finding]
+
+    def pushed(self):
+        """Return the tests-locked findings of a push check of the branch."""
+        return self.locked(loop_gate.check(self.repo, "push", head="HEAD", branch=self.BRANCH))
+
+    def main_changes_the_last_line(self):
+        """Commit a change of the test's last line on main, and come back to the loop branch."""
         self.git("checkout", "-q", "main")
-        write(self.repo, "tests/test_other.py", "assert other()\n")
-        self.commit("main gains a test")
-        write(self.repo, "tests/test_export.py", "assert export() == 0  # reformatted on main\n")
-        self.commit("main reformats the export test")
-        self.git("checkout", "-q", "loop/001-export")
-        self.git("merge", "-q", "--no-edit", "-X", "theirs", "main")
+        write(self.repo, "tests/test_export.py", "\n".join([*self.lines[:4], "e = 50"]) + "\n")
+        tip = self.commit("main changes the export test")
+        self.git("checkout", "-q", self.BRANCH)
+        return tip
 
-    def test_a_merge_of_the_base_that_changes_a_locked_test_is_not_refused(self):
-        self.merge_base_change()
-        self.assertNotEqual(self.git("show", "HEAD:tests/test_export.py"), "assert export() == 1")
-        base = self.git("merge-base", "HEAD", "main")
-        self.assertEqual(loop_gate.rule_tests_locked(self.repo, base, True), [])
+    def side_branch_weakens_the_test(self):
+        """Commit a weakened test on a side branch of the loop branch, and come back to the loop branch."""
+        self.git("checkout", "-q", "-b", "side")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        weak = self.commit("weaken the export test")
+        self.git("checkout", "-q", self.BRANCH)
+        return weak
+
+    def test_a_merge_of_the_base_that_changes_a_locked_test_is_allowed_at_push(self):
+        self.main_changes_the_last_line()
+        self.git("merge", "-q", "--no-ff", "--no-edit", "main")
+        self.assertIn("e = 50", self.git("show", "HEAD:tests/test_export.py"))
+        self.assertEqual(self.pushed(), [])
+
+    def test_a_merge_of_the_base_in_progress_is_allowed_at_commit(self):
+        self.main_changes_the_last_line()
+        self.git("merge", "-q", "--no-commit", "--no-ff", "main")
+        self.assertTrue(loop_gate.merging(self.repo, "main"))
+        self.assertEqual(self.locked(loop_gate.check(self.repo, "commit", "Merge branch 'main'", asked=True)), [])
+
+    def test_a_weakening_merged_from_a_side_branch_is_refused_at_push(self):
+        self.side_branch_weakens_the_test()
+        write(self.repo, "src/other.py", "x = 1\n")
+        self.commit("001 T01: more code")
+        self.git("merge", "-q", "--no-ff", "--no-edit", "side")
+        self.assertEqual(len(self.pushed()), 1)
+
+    def test_a_merge_in_progress_of_a_side_branch_is_refused_at_commit(self):
+        self.side_branch_weakens_the_test()
+        write(self.repo, "src/other.py", "x = 1\n")
+        self.commit("001 T01: more code")
+        self.git("merge", "-q", "--no-commit", "--no-ff", "side")
+        self.assertFalse(loop_gate.merging(self.repo, "main"))
+        self.assertEqual(len(self.locked(loop_gate.check(self.repo, "commit", "Merge branch 'side'", asked=True))), 1)
+
+    def test_a_forged_merge_head_does_not_exempt_a_commit(self):
+        weak = self.side_branch_weakens_the_test()
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        write(os.path.join(self.repo, ".git"), "MERGE_HEAD", weak + "\n")
+        self.assertFalse(loop_gate.merging(self.repo, "main"))
+        self.assertEqual(len(self.locked(loop_gate.check(self.repo, "commit", "weaken it", asked=True))), 1)
 
     def test_a_commit_of_the_branch_that_changes_a_locked_test_is_still_refused_after_a_merge(self):
-        self.merge_base_change()
+        self.main_changes_the_last_line()
+        self.git("merge", "-q", "--no-ff", "--no-edit", "main")
         write(self.repo, "tests/test_export.py", "assert True\n")
         self.commit("001 T02: weaken")
-        base = self.git("merge-base", "HEAD", "main")
-        self.assertEqual(len(loop_gate.rule_tests_locked(self.repo, base, True)), 1)
+        self.assertEqual(len(self.pushed()), 1)
 
     def test_a_revert_of_a_tests_commit_is_refused(self):
         self.git("revert", "--no-edit", self.tests)
-        self.assertEqual(len(loop_gate.rule_tests_locked(self.repo, self.base, True)), 1)
+        self.assertEqual(len(self.pushed()), 1)
+
+    def test_a_weakening_in_a_commit_whose_message_is_unreadable_is_caught_at_push(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.commit("001 T01: export")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.git("commit", "-q", "-a", "--amend", "--no-edit")  # --amend --no-edit: the hook reads no message
+        self.assertEqual(len(self.pushed()), 1)
+        write(self.repo, "tests/test_export.py", "assert False\n")
+        self.git("commit", "-q", "-a", "-m", "001 T02: weaken again")  # -m "$MSG": the hook reads no subject
+        self.assertEqual(len(self.pushed()), 1)
 
 
 if __name__ == "__main__":

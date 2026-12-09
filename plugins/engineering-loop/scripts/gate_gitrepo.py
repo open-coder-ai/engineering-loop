@@ -10,6 +10,7 @@ import json
 import loop_paths
 import os
 import re
+import stat
 import subprocess
 from gate_base import (
     BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, EXPANSION, GITWORD, NETWORK_WORDS, OutOfTime, SHELLS,
@@ -488,8 +489,12 @@ def commit_subject(args, source, folder):
     elif kind == "F":
         if source.count(value) > 1:  # the same command may write the file
             return None
-        try:
-            with open(os.path.join(folder, os.path.expanduser(value)), "rb") as handle:
+        path = os.path.join(folder, os.path.expanduser(value))
+        try:  # a regular file only: a pipe, a device or a socket would block the read
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                return None
+            descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(descriptor, "rb") as handle:
                 text = handle.read(MESSAGE_BYTES).decode("utf-8", "replace").strip().partition("\n")[0].strip()
         except OSError:
             return None
