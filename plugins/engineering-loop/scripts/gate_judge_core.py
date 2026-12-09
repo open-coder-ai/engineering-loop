@@ -122,6 +122,8 @@ class JudgeCore:
         command = current_branch_pushes(gate_lines.joined(command))
         first = self.source is None
         self.start = self.start or cwd
+        if first:
+            found += gate_step_env.clearing(command)
         if first and backstop(command):
             found.append(backstop(command))
         if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
@@ -275,9 +277,10 @@ class JudgeCore:
         given = bool(after) or word != "checkout" and any(not token.startswith("-") for token in rest)
         flagged = any(token.partition("=")[0] == "--pathspec-from-file" for token in rest) \
             or not given and any(token in self.WHOLE_TREE for token in rest)
-        if flagged and any(self.near_specs(os.path.realpath(where), [top], above=False)
-                           and self.covers_ledger(top, known_specs) for top in known_specs):
-            return refusal
+        holds = any(self.near_specs(os.path.realpath(where), [top], above=False)
+                    and self.covers_ledger(top, known_specs) for top in known_specs)
+        if holds and (flagged or any(token.startswith(":") for token in rest)):
+            return refusal  # a pathspec with magic (:(glob), :(top), :(icase), :!) is not read: fail closed
         words = [part for token in rest if not token.startswith("-") or "=" in token
                  for part in (token, token.partition("=")[2]) if part]
         for token in words:

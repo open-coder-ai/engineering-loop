@@ -178,13 +178,29 @@ class Ledger(Round3):
                      f"restore {self.name}/retro-led*", "restore --pathspec-from-file=paths.txt",
                      "checkout-index -a -f", f"checkout {self.name}"):
             self.denied(base + form, "retro ledger")
+        for form in ("checkout HEAD~1 -- ':(glob)**'", "restore ':(glob)**'", "restore ':(top,glob)**'",
+                     "restore ':(icase)RETRO-LEDGER.json'", "restore ':!other'", "checkout -- ':/'"):
+            self.denied(base + form, "retro ledger")
         self.denied(f"cd {folder} && git restore .", "retro ledger")
         self.denied(f"cd {folder} && git checkout -- .", "retro ledger")
         for form in ("restore other", "restore other/keep.md", "restore empty.txt", "checkout -- other", "status",
                      "diff HEAD", "checkout -b side"):
             self.silent(base + form)
+        self.silent("git restore ':(glob)**'", cwd=self.repo)  # magic in the production repo is not read
         self.silent("git restore notes.txt")  # elsewhere: the production repo
         self.silent("git checkout -f", cwd=self.repo)
+
+    def test_clearing_an_agent_marker_for_a_person_step_is_refused_whatever_runs_it(self):
+        step = f"python3 {RETRO} accept-ledger {self.ledger}"
+        for command in (f"(sleep 1; echo 4) | env -u CLAUDECODE -u AI_AGENT -u CHOCK_AGENT_COMMIT script -qec '{step}' "
+                        "/dev/null", f"env -i {step}", f"CLAUDECODE= {step}", f"unset CLAUDECODE; {step}",
+                        f"env --unset=AI_AGENT {step}", f"AI_AGENT='' {step}", f"CHOCK_AGENT_COMMIT=0 {step}",
+                        "env -u CLAUDECODE python3 project_run.py accept --repo .",
+                        f"export CLAUDECODE=; bash -c '{step}'"):
+            self.denied(command, "person step")
+        for command in (f"env -u FOO python3 {RETRO} --help", "env -u CLAUDECODE python3 other.py",
+                        f"CLAUDECODE=1 python3 {RETRO} --help", f"python3 {RETRO} --help", "unset FOO"):
+            self.silent(command)
 
     def test_the_record_of_what_the_script_wrote_is_protected_in_the_loop_home(self):
         record = os.path.join(self.home, "retro-ledger-seen.json")

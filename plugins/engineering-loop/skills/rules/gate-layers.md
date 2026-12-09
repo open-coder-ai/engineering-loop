@@ -126,7 +126,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   every command and file tool, as `hook-seen.json` is) and refuses (exit 2) a ledger that is shorter or whose earlier
   entries differ. A person who edits the ledger runs `retro_counts.py accept-ledger`, which needs a person in the
   code: it reads the ledger's entry count from the controlling terminal and refuses with none (the gate's
-  person-step prompt is a second layer). Still holds: a wrong edit a person accepts; code that runs in the script's
+  person-step prompt is a second layer; a command that clears or sets `CLAUDECODE`, `AI_AGENT` or
+  `CHOCK_AGENT_COMMIT` (`env -u`, `env -i`, `NAME=`, `unset`) and names a person's step script anywhere in its text, a
+  `script -c` string included, is refused, as a text reading). Still holds: a wrong edit a person accepts; code that runs in the script's
   own process.
   Still holds: the driver's checks; the person.
 - **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it

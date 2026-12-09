@@ -65,7 +65,7 @@ def by_session(previous, session, seen_now):
 LABELS = ("item approval", "project approval", "split approval", "feature approval", "tests locked", "secret files",
           "loop files", "spec first", "verified", "remote", "base", "item base", "default-merge", "final pull request",
           "specs repo", "loop settings", "protected record", "driver record", "commit message", "git identity",
-          "account git config", "split", "feature folder", "project mode", "retro ledger")
+          "account git config", "split", "feature folder", "project mode", "retro ledger", "person step")
 OTHER = "other"
 DENIES = "denies"  # in a session's entry: {rule id: count}, never a command, a path or an argument
 
