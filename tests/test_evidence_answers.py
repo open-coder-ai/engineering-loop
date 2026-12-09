@@ -115,7 +115,7 @@ class ListingFile(unittest.TestCase):
 
     def test_git_is_read_with_the_safe_flags_and_no_lazy_fetch(self):
         text = self.section()
-        self.assertIn("git -c core.fsmonitor=false -c diff.external= -c protocol.allow=never", text)
+        self.assertIn("-c core.fsmonitor=false -c diff.external= -c protocol.allow=never", text)
         self.assertIn("GIT_NO_LAZY_FETCH=1", text)
         self.assertIn("never fetch", text)
 
