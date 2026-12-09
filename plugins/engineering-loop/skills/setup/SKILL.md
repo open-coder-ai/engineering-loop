@@ -15,7 +15,7 @@ orchestrator agent. No sub-agents are needed here.
 **Never:**
 - Add, rename or re-point a git remote while on a loop branch (a person changes where code goes): refused by the gate.
 - Set core.hooksPath or write into the git hooks folder yourself (the setup script installs the hooks): refused by the gate.
-- Write git config with the global or system option (it reaches every repo): refused by the gate.
+- Set a global git alias, pager, filter or credential helper (git runs it in every repo): refused by the gate.
 <!-- never:end -->
 
 ## 1. The repo

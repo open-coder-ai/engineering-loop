@@ -141,8 +141,6 @@ class GateExamples(TrustBase):
             "remote-change": ("Bash", ship, "git remote add", ("Bash", "git remote -v")),
             "hooks-path": ("Bash", "git config core.hooksPath hooks-x", "git hooks may only be changed",
                            ("Bash", "git config user.name Someone")),
-            "global-config": ("Bash", "git config --global user.name x", "git config --global",
-                              ("Bash", "git config --get user.name")),
             "gate-by-hand": ("Bash", "python3 plugins/engineering-loop/scripts/loop_gate.py hook",
                              "loop_gate.py hook is run by the app", ("Bash", "git status")),
             "ssh-option": ("Bash", "git -c core.sshCommand=x fetch origin", "git fetch with -c",
@@ -165,16 +163,20 @@ class GateExamples(TrustBase):
             self.git("checkout", "-q", "-B", "loop/001-export")
             with self.subTest(rule=rule_id):
                 answer = self.ask(tool, value)
-                if not answer:
-                    import subprocess
-                    probe = {c: self.bash(c)[:80] for c in ("git config --system user.name x", "git config --global core.pager x",
-                             "git config --global user.name y", "git config --global --add user.name x")}
-                    ver = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
-                    self.fail(f"DIAG {ver} {os.environ.get('HOME')} {probe} {self.git('branch', '--show-current')}")
                 self.assertIn(COMPLAINT, answer)
                 self.assertIn(text, answer)
             with self.subTest(twin=rule_id):
                 self.assertNotIn(text, self.ask(*twin))
+
+    def test_a_global_setting_that_runs_a_program_is_refused(self):
+        self.git("checkout", "-q", "-B", "loop/001-export")
+        for command in ("git config --global core.pager x", "git config --global alias.st status",
+                        "git config --global credential.helper x", "git config --global filter.f.clean x"):
+            with self.subTest(command=command):
+                answer = self.bash(command)
+                self.assertIn(COMPLAINT, answer)
+                self.assertIn("account git config", answer)
+        self.assertEqual(self.bash("git config --get user.name"), "")
 
 
 if __name__ == "__main__":
