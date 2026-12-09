@@ -144,9 +144,9 @@ Record an open question once only. Read the one section below for the tool.
 - **Name:** the text of the PRD's first `# ` heading with a leading `PRD:` or `Product Requirements Document:` removed (also
   with `-` or an en or em dash after it); the file name without `.md` only when there is no `# ` heading. Source: `BMAD PRD [file name]`, then ` and architecture file
   [name]` when there is one.
-- **Goal:** the first paragraph of the first `##` section titled Problem, Goals and Background, Background, Summary or
-  Overview; none: ask `prd: no problem statement was found; write the brief's Goal`.
-- **Users:** the rows of the first table in that section or in `## Users`, header row skipped: (first cell, second
+- **Goal:** the first paragraph of the first `##` section whose title starts with Problem, Goals and Background,
+  Background, Summary or Overview (`## Problem and users` starts with Problem); none: ask `prd: no problem statement was found; write the brief's Goal`.
+- **Users:** the rows of the first table in that section, else in a section whose title starts with Users, header row skipped: (first cell, second
   cell). None: ask `brief.md: Users is empty; the PRD names no user table`.
 - **Goals:** each `OKR-n` named in the `##` section whose title holds `OKR`, as `OKR-n: [text after it]` with the text
   exactly as written (an `[ASSUMPTION...]` bracket in it stays); none: each
