@@ -98,12 +98,17 @@ session is still alive; never delete a file in the loop's home to get past it. T
 The driver no longer writes `status.md`; `status.json` holds the facts. To show the person the project's status,
 dispatch one sub-agent with a fresh context:
 - It reads only the split's `status.json` (layout 1: `project/status.json` in the specs repo).
-- It writes `status-view.md` in your scratch folder, never in either repo: first line
-  `<!-- source: status.json sha256 [HASH] -->`, then a heading `# Project status: [project]`, one totals line (branch,
-  sessions, tokens or "unmeasured", usd, permissions counts when listed, agent runs "self-reported, never a limit";
-  "at least" before a total whose lower-bound flag is set), the stop reason and what is
-  needed when "stopped" is set, a closed or shipped line when set, then one table row per item: item, state, spec,
-  commit, agent runs, reason.
+- It writes `status-view.md` in your scratch folder, never in either repo, in this form:
+  - first line `<!-- source: status.json sha256 [HASH] -->`, then `# Project status: [project]`;
+  - one totals line: `Branch: [branch] · sessions [n] · tokens [n or unmeasured] · usd [n] · agent runs [n]
+    (self-reported, never a limit)`, with `at least ` before the tokens or usd number when `tokens_lower_bound` or
+    `usd_lower_bound` is set, usd to four decimals and left out when no session was costed, and
+    `permissions [name] [n]` after the usd for each of `totals.modes`, joined with ` · `;
+  - `Stopped: [reason]. Needed: [needs]` when `stopped` is set;
+  - `Closed at [first 12 characters of head]` when `closed` is set and `shipped` is not, and
+    `Shipped at [first 12 characters of head]` when `shipped` is set;
+  - the table `| Item | State | Spec | Commit | Agent runs | Reason |`, one row per item, an empty cell for a null,
+    `/` for a `|` inside a cell.
 - It copies values and never infers a state `status.json` does not hold.
 Show the person the file. It decides nothing: the driver reads `status.json` only.
 
