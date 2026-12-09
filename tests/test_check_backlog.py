@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -631,6 +632,41 @@ class Approval(Folder):
                         f"{hours} hours \u00b7 {usd} usd")
             code, out = self.approve(self.build(preflight_md=text + "- Per session: [20] turns \u00b7 [0.50] usd\n"))
             self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
+
+    def test_approve_refuses_a_word_that_only_starts_with_a_unit(self):
+        """project_run.py reads `[1000] tokens2` as 1000 tokens, so approve must not pass what it reads otherwise."""
+        for old, unit in (("project 400 sessions", "sessions"), ("none tokens", "tokens"), ("none hours", "hours")):
+            for word in (unit + "2", unit + "x", unit + "_"):
+                self.refuses_budget(edit(PREFLIGHT, old, f"[1000] {word} \u00b7 [5] {unit}"),
+                                    f"Budget has no positive number of {unit}", word)
+        for word in ("usd2", "usdx"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 [1000] {word} \u00b7 [5] usd"),
+                                "Budget has a usd cap", word)
+            self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 [1000] {word} \u00b7 [5] usd\n",
+                                "Per session has no positive number of usd", word)
+        self.refuses_budget(PREFLIGHT + "- Per session: [1000] turns2 \u00b7 [5] turns \u00b7 none usd\n",
+                            "Per session has no positive whole number of turns", "turns2")
+
+    def test_a_long_unbroken_word_in_a_budget_line_is_read_in_linear_time(self):
+        for word in ("a" * 20000, "9" * 20000, "]" * 20000, "[" * 20000):
+            start = time.monotonic()
+            found = check_backlog.budget_findings(
+                f"- Budget: per item [80] agent runs \u00b7 project {word} sessions \u00b7 {word} tokens \u00b7 none hours"
+                f"\n- Per session: {word} turns \u00b7 {word} usd\n")
+            self.assertLess(time.monotonic() - start, 1.0, word[:3])
+            self.assertTrue(found, word[:3])
+
+    def test_a_number_approve_accepts_is_the_number_project_run_reads(self):
+        for unit in ("sessions", "tokens", "hours", "usd", "turns"):
+            for text in (f"[200000] {unit}", f"10.5 {unit}", f"[0.50] {unit}", f"none {unit}", f"x [7] {unit} \u00b7 y"):
+                self.assertEqual(check_backlog.budget_count(text, unit), project_run.count(text, unit), text)
+
+    def test_the_settings_file_gets_the_token_cap_as_it_was_typed(self):
+        base = "- Budget: per item [80] agent runs \u00b7 project [5] sessions \u00b7 {} tokens \u00b7 none hours\n"
+        for typed, written in (("[9007199254740993]", "9007199254740993"), ("[500.0]", "500"), ("[none]", "none"),
+                               ("[" + "9" * 5000 + "]", "9" * 5000)):
+            lines, problems = check_backlog.settings_lines(base.format(typed))
+            self.assertEqual(lines[-1], ("Budget per run", f"[80] agent runs \u00b7 [{written}] tokens"), typed[:20])
 
     def test_approve_refuses_a_run_count_too_long_to_read_as_a_number(self):
         self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "9" * 5000 + " agent runs"),

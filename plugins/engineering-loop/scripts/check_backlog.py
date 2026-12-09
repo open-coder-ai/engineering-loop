@@ -1,6 +1,7 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
 import datetime
+import decimal
 import errno
 import hashlib
 import json
@@ -241,9 +242,25 @@ def item_hours(value):
 
 
 def budget_tokens(value, unit):
-    """Return each whole token (a bracketed group, else a run without spaces) written before a unit."""
-    found = re.findall(rf"(\[[^\]]*\]|[^\s\u00b7\[\]]+)\s*{unit}\b", value or "", re.IGNORECASE)
-    return [token.strip("[]").strip() for token in found]
+    """Return each whole token (a bracketed group, else a run without spaces) written before a unit, in linear time.
+
+    A word that only starts with the unit (tokens2) makes the result empty: project_run.py reads it as the unit.
+    """
+    value = value or ""
+    if len(re.findall(unit, value, re.IGNORECASE)) != len(re.findall(rf"{unit}\b", value, re.IGNORECASE)):
+        return []
+    found = []
+    for match in re.finditer(rf"{unit}\b", value, re.IGNORECASE):
+        head, start = value[:match.start()].rstrip(), 0
+        if head.endswith("]"):
+            start = head.rfind("[", 0, len(head) - 1)
+            start = 0 if start < 0 else start
+        else:
+            start = len(head)
+            while start and not head[start - 1].isspace() and head[start - 1] not in "\u00b7[]":
+                start -= 1
+        found.append(head[start:].strip("[]").strip())
+    return found
 
 
 def budget_count(value, unit):
@@ -858,7 +875,8 @@ def settings_lines(preflight):
             lines.append((label, value))
         if label == "Project budget" and runs:
             cap = budget_count(found["Project budget"], "tokens")
-            cap = "none" if cap in (None, "absent") else int(cap)
+            typed = budget_tokens(found["Project budget"], "tokens")
+            cap = "none" if cap in (None, "absent") else format(decimal.Decimal(typed[0]), "f").split(".")[0]
             lines.append(("Budget per run", f"[{runs}] agent runs \u00b7 [{cap}] tokens"))
     return lines, problems
 
