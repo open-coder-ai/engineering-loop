@@ -32,7 +32,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   ordinary tool writes are not kept (push.default, extensions.*, remote.*.push and mirror, branch.*.remote,
   safe.directory): a tool that sets one is allowed by the read-back, and the text judge still refuses an agent's
   command that writes it. `filter.*.clean`, `smudge` and `process` are kept, except the exact values
-  `git lfs install --local` writes. A repo the gate has read has a second record (`config-seen/` in the loop home, beside
+  that the local install of git-lfs writes. A repo the gate has read has a second record (`config-seen/` in the loop home, beside
   `config-baseline.json`, both refused to every command and file tool): a baseline that is missing or unreadable for such a
   repo is refused until a person runs `accept-config`, never re-recorded. A command that deletes both through a form
   the judge cannot read still resets it (the same limit as `hook-seen.json`). An include file whose content changes while
