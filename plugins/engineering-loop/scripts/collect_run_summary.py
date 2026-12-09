@@ -961,7 +961,7 @@ def begin_locked(args):
     values = given(args)
     values["tokens"] = None
     if args.stage == "plan":
-        values["plan_template"] = plan_template_version()  # the plan reviewer agent refuses a plan that lost this marker
+        values["plan_template"] = plan_template_version()  # the plan check refuses a plan that lost this marker
     if args.findings_file:
         target = findings_target(args.spec_dir, args.findings_file)
         if os.path.exists(target):

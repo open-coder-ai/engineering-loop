@@ -65,9 +65,9 @@ A plan with no task under `## Tasks` (headed `### T01: title`, any case, digits 
 Write `[spec-folder]/.run/plan-review.json`, valid JSON, and nothing else:
 ```json
 {"stage": "plan", "requirements": ["R1", "R2"],
- "tasks": [{"id": "T01", "requirements": ["R1"], "after": [], "test_files": ["tests/test_a.py"],
+ "tasks": [{"id": "T01", "requirements": ["R1"], "after": [], "test_files": ["tests/csv_checks"],
             "interfaces": "none", "risk": "low", "path": "small", "checks": ["docs"]}],
- "findings": [{"where": "T01", "text": "Checks lacks security (declared file auth/login.py)"}],
+ "findings": [{"where": "T01", "text": "Checks lacks security (declared file auth/login)"}],
  "notes": [],
  "verdict": "ok"}
 ```

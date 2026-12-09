@@ -467,7 +467,8 @@ def review_findings(spec_dir, plan_text):
         return [f"{path} is not a plan review ({type(error).__name__}: {error})"]
     missing = [f"the plan review does not list task {task}" for task in map(task_id, section(plan_text, "Tasks"))
                if task and task not in listed]
-    return missing + said + (["the plan review says ok but lists findings"] if said and review["verdict"] == "ok" else [])
+    liar = ["the plan review says ok but lists findings"] if said and review["verdict"] == "ok" else []
+    return missing + said + liar
 
 
 def main(argv=None):
