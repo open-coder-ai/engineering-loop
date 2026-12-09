@@ -4,6 +4,7 @@ import check_tests_locked
 import gate_folders
 import gate_layout2
 import gate_project_wire
+import gate_tool_configs
 import hashlib
 import json
 import loop_paths
@@ -385,6 +386,12 @@ def rule_spec_first(folder, number, changed):
     return []
 
 
+def rule_tool_configs(repo, folder):
+    """A lint, formatter, type-checker or test-runner config no task of plan.md lists is not changed at commit."""
+    plan = read(os.path.join(folder, "plan.md")) if folder else None
+    return [] if plan is None else gate_tool_configs.rule_tool_configs(repo, plan)
+
+
 def rule_verified(repo, folder, changed, merge):
     """Verified: verify.md is well formed, is about this commit, spec and tests, and to merge is all pass."""
     if not changed:
@@ -632,6 +639,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
+        findings += rule_tool_configs(repo, folder)
         if item:
             findings += rule_project_lock2(repo, paths, folder, name, pending) if layout2 \
                 else rule_project_lock(repo, folder, item_number(name), pending)

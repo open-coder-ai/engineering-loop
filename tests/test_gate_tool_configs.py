@@ -1,0 +1,130 @@
+"""`check commit` on a loop branch refuses a tool config change that no task of plan.md lists, and nothing else."""
+import os
+import tempfile
+import sys
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+
+SIZING = ("- Sizing: files [{n}: {files}] · module [src] · public interface [no] · data or migration [no] · "
+          "config or CI [no] → [small]")
+PLAN = "# Plan 001: Export\n\n### T01 Export\n" + SIZING + "\n\n### T02 Lint\n" + SIZING + "\n"
+RUFF = "line-length = 100\n"
+PYPROJECT = '[project]\nname = "x"\n\n[tool.ruff]\nline-length = 100\n'
+
+
+class ToolConfigs(RepoCase):
+    """A repository on a loop branch with a spec and a plan, and a lint config already committed."""
+
+    def setUp(self):
+        """Commit ruff.toml and pyproject.toml on main, then branch for spec 001 with its spec folder."""
+        super().setUp()
+        write(self.repo, "ruff.toml", RUFF)
+        write(self.repo, "pyproject.toml", PYPROJECT)
+        self.commit("config")
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        self.specs, self.project = self.specs_repo()
+        self.spec = os.path.join(self.project, "001-export")
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
+        fake_gh(self, self.env)
+
+    def plan(self, first="src/export.py", second="tests/test_export.py"):
+        """Write and commit spec.md and a plan whose two tasks list the given files."""
+        write(self.spec, "spec.md", "# Spec 001: Export\n")
+        text = PLAN.replace("{n}", "1").replace("{files}", first, 1).replace("{files}", second, 1)
+        write(self.spec, "plan.md", text)
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "001 spec and plan", repo=self.specs)
+
+    def answer(self):
+        """Return (exit code, output) of `check commit`."""
+        code, out, err = run_script("loop_gate.py", "check", "commit", "--repo", self.repo, env=self.env)
+        return code, out + err
+
+    def refused(self):
+        """Assert the tool config rule refuses and return its lines."""
+        code, out = self.answer()
+        self.assertEqual(code, 1, out)
+        lines = [line for line in out.splitlines() if "tool configs:" in line]
+        self.assertTrue(lines, out)
+        return lines
+
+    def silent(self):
+        """Assert the output never mentions the tool config rule."""
+        code, out = self.answer()
+        self.assertNotIn("tool configs", out)
+        self.assertIn(code, (0, 1), out)
+
+    def test_an_undeclared_edit_of_a_lint_config_is_refused_naming_the_file_and_the_remedy(self):
+        self.plan()
+        write(self.repo, "ruff.toml", "line-length = 100\nignore = ['E501']\n")
+        lines = self.refused()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("ruff.toml changed", lines[0])
+        self.assertIn("Add it to a plan task, or leave it.", lines[0])
+
+    def test_a_declared_edit_passes_whichever_task_declares_it(self):
+        self.plan(second="ruff.toml")
+        write(self.repo, "ruff.toml", "line-length = 100\nignore = ['E501']\n")
+        self.silent()
+
+    def test_a_new_config_file_is_refused_undeclared_and_passes_declared(self):
+        self.plan()
+        write(self.repo, ".flake8", "[flake8]\nmax-line-length = 100\n")
+        self.assertIn(".flake8 added", self.refused()[0])
+        self.plan(first=".flake8")
+        self.silent()
+
+    def test_a_pyproject_edit_outside_the_listed_sections_passes_and_inside_one_is_refused(self):
+        self.plan()
+        write(self.repo, "pyproject.toml", PYPROJECT.replace('name = "x"', 'name = "y"'))
+        self.silent()
+        write(self.repo, "pyproject.toml", PYPROJECT.replace("100", "300"))
+        self.assertIn("pyproject.toml changed tool.ruff", self.refused()[0])
+
+    def test_a_format_only_edit_of_a_config_passes(self):
+        self.plan()
+        write(self.repo, "ruff.toml", "# a note\nline-length = 100\n\n")
+        self.silent()
+
+    def test_a_change_to_an_ordinary_file_passes(self):
+        self.plan()
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.silent()
+
+    def test_a_repo_with_no_plan_is_left_to_the_spec_first_rule(self):
+        write(self.repo, "ruff.toml", "line-length = 80\n")
+        code, out = self.answer()
+        self.assertEqual(code, 1, out)
+        self.assertIn("spec first", out)
+        self.assertNotIn("tool configs", out)
+
+    def test_a_rename_refuses_once_and_a_declared_rename_passes(self):
+        self.plan()
+        self.git("mv", "ruff.toml", ".ruff.toml")
+        self.assertEqual(len(self.refused()), 1)
+        self.plan(first=".ruff.toml, ruff.toml")
+        self.silent()
+
+    def test_a_list_that_cannot_be_read_is_could_not_check_never_a_pass(self):
+        self.plan()
+        write(self.repo, "ruff.toml", "line-length = 80\n")
+        import gate_tool_configs
+        with mock.patch.object(gate_tool_configs.tools, "CONFIGS_FILE", os.path.join(self.repo, "none")):
+            with self.assertRaises(gate_tool_configs.CannotCheck):
+                gate_tool_configs.rule_tool_configs(self.repo, PLAN)
+
+    def test_declared_files_reads_every_task_and_survives_a_malformed_block(self):
+        import gate_tool_configs
+        text = PLAN.replace("{n}", "2").replace("{files}", "`a.py`, b.py", 1).replace("{files}", "c.py", 1)
+        self.assertEqual(gate_tool_configs.declared_files(text), ["a.py", "b.py", "c.py"])
+        self.assertEqual(gate_tool_configs.declared_files("### T01\n- Sizing: nonsense\n"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
