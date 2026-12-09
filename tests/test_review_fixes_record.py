@@ -68,27 +68,3 @@ class CommittedByIdentity(unittest.TestCase):
                 handle.write(b"edited\r\n")
             self.assertFalse(project_verify.is_committed(folder, "record.md"))
             self.assertFalse(project_verify.is_committed(folder, "missing.md"))
-
-
-class PullRequestTypes(unittest.TestCase):
-    """Finding 10: the CI check reads pull_request types."""
-
-    def verdict(self, on):
-        """Return the types problem of a workflow with the given on: block."""
-        return preflight.types_problem(f"name: ci\non:\n{on}jobs: {{}}\n")
-
-    def test_closed_only_fails(self):
-        self.assertIn("closed", self.verdict("  pull_request:\n    types: [closed]\n"))
-
-    def test_opened_and_synchronize_passes(self):
-        self.assertIsNone(self.verdict("  pull_request:\n    types: [opened, synchronize]\n"))
-
-    def test_no_types_passes(self):
-        self.assertIsNone(self.verdict("  pull_request:\n    branches: [main]\n"))
-
-    def test_block_list_and_target_event(self):
-        self.assertIsNone(self.verdict("  pull_request_target:\n    types:\n      - reopened\n"))
-        self.assertIn("labeled", self.verdict("  pull_request_target:\n    types:\n      - labeled\n"))
-
-    def test_unreadable_types_are_not_a_pass(self):
-        self.assertEqual(self.verdict("  pull_request:\n    types: ${{ vars.T }}\n"), "unreadable")

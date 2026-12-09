@@ -90,7 +90,7 @@ merge that pull request. Two more exist only for a fault, as the `project-lead` 
  A new project first needs a one-time setup by you,
 before the backlog is written so that you approve the folder once: the production repo on its remote with the default
 branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the default
-branch, and the preflight's commands passing on the default branch. The session checks each with `preflight.py repo`;
+branch (the session reads the workflow files and tells you; `preflight.py` asks GitHub about required checks), and the preflight's commands passing on the default branch. The session checks each with `preflight.py repo`;
 for a new repository it drafts that bootstrap (the workflow, the test folders, one passing test) and you commit and
 push it.
 
