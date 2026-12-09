@@ -12,9 +12,11 @@ import loop_folder
 import select_checks
 import verify_record
 from check_sizing import parse_block, task_id
-from loop_md import (console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section, stop,
-                     table_rows)
+from loop_md import (clean_text, console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section,
+                     stop, table_rows)
 
+NUMBER = r"\d+(?:\.\d+)*"
+SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
 MAX_RANGE = 500  # a Requirements range wider than this is a finding, not expanded
 FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
 
@@ -334,6 +336,25 @@ def begun_from_marked_template(spec_dir):
         return False
 
 
+def approach_text(plan_text, number):
+    """Return the lines of the numbered approach section, its sub-sections included; empty when it is not there."""
+    lines, inside = [], False
+    for line in section(plan_text, "Approach"):
+        start = SECTION_START.match(line)
+        if start:
+            inside = start.group(1) == number or (inside and start.group(1).startswith(number + "."))
+        if inside:
+            lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def shown(text):
+    """Return untrusted text with control characters, comment openers, emphasis and table bars made harmless."""
+    return clean_text(text).replace("**", "").replace("__", "").replace("<!--", "< !--").replace("|", "\\|")
+
+
 def task_findings(plan_text, repo, notes=None, spec_dir=None):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks.
 
@@ -367,6 +388,9 @@ def task_findings(plan_text, repo, notes=None, spec_dir=None):
             if ref not in known:
                 findings.append(f"{task}: Requirements names {ref}, which is not in the coverage table")
         named.update(cited)
+        for number in re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1]):
+            if not approach_text(plan_text, number):
+                findings.append(f"{task}: approach section {number} is not in plan.md")
         why = io.StringIO()
         try:
             with contextlib.redirect_stderr(why):
@@ -460,11 +484,11 @@ def review_findings(spec_dir, plan_text):
     try:
         review = json.loads(read_text(path))
         listed = [task["id"].upper() for task in review["tasks"]]
-        said = [f"{item['where']}: {item['text']}" for item in review["findings"]]
+        said = [shown(f"{item['where']}: {item['text']}") for item in review["findings"]]
         if review["verdict"] not in ("ok", "gaps"):
             raise ValueError("verdict is ok or gaps")
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        return [f"{path} is not a plan review ({type(error).__name__}: {error})"]
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        return [f"{path} is not a plan review ({type(error).__name__}: {shown(error)})"]
     missing = [f"the plan review does not list task {task}" for task in map(task_id, section(plan_text, "Tasks"))
                if task and task not in listed]
     liar = ["the plan review says ok but lists findings"] if said and review["verdict"] == "ok" else []

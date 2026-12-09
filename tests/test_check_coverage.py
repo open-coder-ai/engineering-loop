@@ -1,4 +1,5 @@
 """Tests for check_coverage.py."""
+import json
 import os
 import subprocess
 import tempfile
@@ -443,6 +444,50 @@ class PlanReview(unittest.TestCase):
         code, out = self.run_review("not json")
         self.assertEqual(code, 1, out)
         self.assertIn("is not a plan review", out)
+
+
+    def test_a_review_nested_deeper_than_the_parser_allows_is_one_finding_not_a_traceback(self):
+        code, out = self.run_review("[" * 100000)
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not a plan review", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_the_reviewers_text_is_printed_with_control_characters_and_markup_neutralised(self):
+        said = json.dumps({"tasks": [{"id": "T01"}], "verdict": "gaps", "findings": [
+            {"where": "T01\x1b[31m", "text": "bell\x07 <!-- hide --> a | b __T01__ **x**"}]})
+        code, out = self.run_review(said)
+        self.assertEqual(code, 1, out)
+        for raw in ("\x1b", "\x07", "<!--", "__T01__", "**"):
+            self.assertNotIn(raw, out)
+        self.assertIn("a \\| b", out)
+
+class PlanTaskFindings(unittest.TestCase):
+    """check_coverage.py --stage plan: findings that compare a task entry with the plan's own text."""
+
+    def plan_stage(self, plan):
+        """Write a spec folder with this plan and run the plan stage; return (code, out)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "spec.md", SPEC)
+        write(folder.name, "plan.md", plan)
+        code, out, _ = run_script("check_coverage.py", folder.name, "--stage", "plan", cwd=folder.name)
+        return code, out
+
+    def test_a_task_citing_an_approach_section_the_plan_does_not_have_is_refused(self):
+        approach = "\n## Approach\n### 2.1 Stream\nStream the rows.\n"
+        code, out = self.plan_stage(PLAN + approach + TASKS.replace("Approach sections: none", "Approach sections: 2.1"))
+        self.assertEqual(code, 0, out)
+        code, out = self.plan_stage(PLAN + approach + TASKS.replace("Approach sections: none",
+                                                                    "Approach sections: 2.1, 8"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("T01: approach section 8 is not in plan.md", out)
+        self.assertNotIn("approach section 2.1", out)
+
+    def test_a_range_whose_end_is_not_a_whole_id_is_a_finding(self):
+        for span in ("R1-R3a", "R1-Rx"):
+            code, out = self.plan_stage(PLAN + TASKS.replace("Requirements: R1, R2", f"Requirements: R1, R2, {span}"))
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"T01: Requirements names {span}, a range whose end is not a requirement ID", out)
 
 
 class ListedFilesExist(unittest.TestCase):
