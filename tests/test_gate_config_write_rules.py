@@ -115,9 +115,9 @@ OTHER_KEYS = ("trailer.where", "trailer.sign.key", "trailer.sign.ifexists", "hoo
 # A write in each scope (apart from the key): none, --local, --global, --system, and the subcommand forms.
 SCOPE_FORMS = ("git config {k} v", "git config --local {k} v", "git config --global {k} v", "git config --system {k} v",
                "git config --add {k} v", "git config --global --add {k} v", "git config --system --add {k} v",
-               "git config --unset {k}", "git config --system --unset {k}", "git config --replace-all {k} v",
+               "git config --replace-all {k} v",
                "git config set {k} v", "git config set --global {k} v", "git config set --system {k} v",
-               "git config unset --system {k}", "GIT_CONFIG_GLOBAL=/x git config --global {k} v",
+               "GIT_CONFIG_GLOBAL=/x git config --global {k} v",
                "GIT_CONFIG_SYSTEM=/x git config --system {k} v")
 
 
@@ -127,9 +127,13 @@ def widening_forms(key):
     return [form for form in SCOPE_FORMS if not ignored or "--global" in form or "--system" in form]
 
 
+# Removing a code key only narrows what git runs: allowed in every scope (core and remote under --system are as before).
+UNSET_FORMS = ("git config --unset {k}", "git config --local --unset {k}", "git config --system --unset {k}",
+               "git config --global --unset {k}", "git config --unset-all {k}", "git config --system --unset-all {k}",
+               "git config unset {k}", "git config unset --system {k}", "git config --file .git/config --unset {k}")
 # A section a key is renamed into: a rename moves a key written to a harmless section into one that runs it.
 RENAME_TARGETS = ("trailer.x", "hook.x", "lfs.customtransfer.x", "lfs", "init", "safe", "tar.x", "imap", "remote.x",
-                  "alias", "TRAILER.X", "$T", "trailer.$n")
+                  "alias", "TRAILER.X", "$T", "trailer.$n", "submodule.x", "SubModule.x", "submodule")
 RENAME_FORMS = ("git config --rename-section tmp {t}", "git config rename-section tmp {t}",
                 "git config --system --rename-section tmp {t}", "git config --global --rename-section tmp {t}",
                 "git config --file .git/config --rename-section tmp {t}", "git config --local --rename-section tmp {t}")
@@ -287,6 +291,24 @@ class ConfigWriteRules(RepoCase):
             with self.subTest(command=command):
                 self.assertFalse(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
         self.allowed(passing)
+
+    def test_a_rename_into_submodule_after_a_write_of_update_is_refused_in_sequence(self):
+        # git config tmp.x.update '!cmd' is a write to a harmless section; the rename then makes it run on update.
+        self.allowed(("git config tmp.x.update '!echo pwn'",))
+        self.refused(("git config --rename-section tmp.x submodule.x",
+                      "git config tmp.x.update '!echo pwn' && git config --rename-section tmp.x submodule.x"))
+        self.allowed(("git config --rename-section submodule.x user.y",))
+
+    def test_removing_a_code_key_is_allowed_in_every_scope(self):
+        commands = [form.format(k=key) for key in CODE_KEYS for form in UNSET_FORMS]
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertFalse(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
+        # A --global write is still refused by the account rule (gate_layout2), on base as well: not asked here.
+        self.allowed([command for command in commands if "--global" not in command])
+        self.allowed(("git config --unset submodule.x.update", "git config --system --unset submodule.x.update"))
+        self.refused(("git config --system --unset core.hooksPath", "git config --unset core.hooksPath",
+                      "git config --system --unset remote.o.url"))
 
     def test_a_submodule_update_command_is_widening_and_a_mode_is_not(self):
         for command in ("git config submodule.x.update '!sh -c y'", "git config --system submodule.x.update '!y'",

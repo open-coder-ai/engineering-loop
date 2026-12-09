@@ -467,6 +467,7 @@ GUARDED_SECTION = re.compile(
 CODE_KEY = re.compile(
     r"^(?:trailer\..+\.(?:command|cmd)|hook\..+\.(?:command|event)|lfs\.customtransfer\..+\.path|"
     r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory|tar\..+\.command|imap\.tunnel)$", re.IGNORECASE)
+SUBMODULE_SECTION = re.compile(r"^submodule(?:\..*)?$", re.IGNORECASE)  # a rename into it can carry an update command
 SUBMODULE_UPDATE = re.compile(r"^submodule\..+\.update$", re.IGNORECASE)  # a value starting with ! is a command
 # The sections only the new keys put in GUARDED_SECTION: removing or renaming one away only narrows it.
 CODE_SECTION = re.compile(r"^(?:trailer|hook|lfs|init|safe|tar|imap)$", re.IGNORECASE)
@@ -527,13 +528,16 @@ def widens_config(args):
         return False
     if INCLUDE_KEY.match(gate_config.key(parsed)):
         return True
+    key = gate_config.key(parsed)
     if parsed.action == "rename-section":
-        if len(parsed.names) > 1 and guarded_section(parsed.names[1]) \
-                and not re.fullmatch(r"core(?:\..*)?", parsed.names[1].strip(), re.IGNORECASE):
+        target = parsed.names[1].strip() if len(parsed.names) > 1 else ""
+        into_core = re.fullmatch(r"core(?:\..*)?", target, re.IGNORECASE)
+        if (guarded_section(target) or SUBMODULE_SECTION.match(target)) and not into_core:
             return True  # a key written to a harmless section moves into one that runs it (core: bare_write's)
-    elif code_setting(gate_config.key(parsed), parsed.names[1] if len(parsed.names) > 1 else None) and not (
-            LOCAL_IGNORED.match(gate_config.key(parsed).strip()) and not {"global", "system"} & set(parsed.scopes)
-            and not parsed.files):
+    elif parsed.action == "unset" and code_key(key) and not parsed.unreadable:
+        return False  # removing a code key only narrows what git runs
+    elif code_setting(key, parsed.names[1] if len(parsed.names) > 1 else None) and not (
+            LOCAL_IGNORED.match(key.strip()) and not {"global", "system"} & set(parsed.scopes) and not parsed.files):
         return True  # git ignores safe.directory in a repo's own config, so only a wider write of it is refused
     if not {"global", "system"} & set(parsed.scopes):
         return False
