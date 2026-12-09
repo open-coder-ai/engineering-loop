@@ -13,6 +13,7 @@ from helpers import SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 
 UNREADABLE = base.UNREADABLE
 
@@ -507,7 +508,7 @@ class Parsing(base.Blind):
         self.assertEqual(win(r"--git-dir=C:\r\.git"), ["--git-dir=C:\\r\\.git"])
         self.assertEqual(win(r'"C:\Program Files\Git\bin\git.exe" commit'),
                          ["C:\\Program Files\\Git\\bin\\git.exe", "commit"])
-        with mock.patch.object(loop_gate, "WINDOWS", True):
+        with patch_gate("WINDOWS", True):
             for command in (r"g\it commit --no-verify -m x", r"git comm\it --no-verify -m x"):
                 found = loop_gate.programs(command, "/work")
                 self.assertEqual(found[0][0][:2], ["git", "commit"], command)
@@ -515,7 +516,7 @@ class Parsing(base.Blind):
                 r'"C:\Program Files\Git\bin\git.exe" commit', "/work")[0][0][0]), "git")
 
     def test_B2_a_windows_path_in_a_command_reaches_the_folder_the_gate_looks_in(self):
-        with mock.patch.object(loop_gate, "WINDOWS", True):
+        with patch_gate("WINDOWS", True):
             found = loop_gate.programs(r"cd C:\sandbox\production && git push upstream main", "/work")
             self.assertEqual(found[0][0], ["git", "push", "upstream", "main"])
             self.assertTrue(found[0][1].endswith("C:\\sandbox\\production"), found[0][1])
@@ -535,7 +536,7 @@ class Parsing(base.Blind):
 
         expected = "C:\\repo\\.git\\hooks"
         for given in (".git/hooks", "C:/repo/.git/hooks", ".git\\hooks"):
-            with mock.patch.object(loop_gate, "git", answer(given)), mock.patch.object(loop_gate.os, "path", ntpath):
+            with patch_gate("git", answer(given)), mock.patch.object(loop_gate.os, "path", ntpath):
                 self.assertEqual(loop_gate.hooks_folder("C:\\repo"), expected, given)
         folder = loop_gate.hooks_folder(self.repo)
         self.assertEqual(folder, os.path.normpath(folder))
@@ -704,7 +705,7 @@ class DrivePaths(base.Blind):
         mapped = {"/c/Work/production": real, "C:/Work/production": real, "C:\\Work\\production": real}
         for form in mapped:
             command = f"git -C {form} diff --stat 895f12a af267dc"
-            with mock.patch.object(loop_gate, "drive_path", side_effect=lambda value: mapped.get(value, value)):
+            with patch_gate("drive_path", side_effect=lambda value: mapped.get(value, value)):
                 self.assertIsNone(self.hook_in_process(command), command)
                 outside = self.hook_in_process(f"git -C {form} diff -- /etc/passwd")
             self.assertIn("reads a file git does not track", outside or "", command)

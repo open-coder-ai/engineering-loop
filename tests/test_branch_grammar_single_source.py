@@ -84,8 +84,8 @@ def prefix_tests(path):
 # every place a script tests a loop/ prefix by hand, instead of through the one grammar; a new one fails the test
 PREFIX_TESTS = {
     "gate_trust.py": ['name.startswith(("loop/", "project/"))'],
-    "loop_gate.py": ['HEADS.sub("", target).startswith("loop/")', 'ref.startswith("refs/heads/loop/")',
-                     'rest.startswith("loop/")'],
+    "gate_gitrefs.py": ['HEADS.sub("", target).startswith("loop/")', 'ref.startswith("refs/heads/loop/")'],
+    "gate_base.py": ['rest.startswith("loop/")'],
     "dry_run.py": ['name.startswith("loop/")'],
 }
 
@@ -112,7 +112,7 @@ class OneDefinition(unittest.TestCase):
             for line, text in patterns_in(path):
                 if name == "loop_paths.py" and text == loop_paths.FEATURE_BRANCH.pattern:
                     continue
-                if name == "loop_gate.py" and case_patterns(text):
+                if name == "gate_hooks.py" and case_patterns(text):
                     continue  # the installed git hook's template: its case pattern is checked below
                 own.append(f"{name}:{line}: {text[:80]!r}")
         self.maxDiff = None

@@ -16,6 +16,7 @@ from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 
 HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
@@ -353,9 +354,9 @@ class LoopGate(RepoCase):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as folder:
                 path = os.path.join(folder, "secret_files.json")
                 write(folder, "secret_files.json", text)
-                with mock.patch.object(loop_gate, "SECRET_FILES", path), self.assertRaises(loop_gate.CannotCheck):
+                with patch_gate("SECRET_FILES", path), self.assertRaises(loop_gate.CannotCheck):
                     loop_gate.check(self.repo, "commit")
-        with mock.patch.object(loop_gate, "SECRET_FILES", os.path.join(self.home, "missing.json")):
+        with patch_gate("SECRET_FILES", os.path.join(self.home, "missing.json")):
             with self.assertRaises(loop_gate.CannotCheck):
                 loop_gate.check(self.repo, "commit")
 
@@ -1456,7 +1457,7 @@ class LoopGate(RepoCase):
             seen.append(kwargs.get("timeout"))
             return subprocess.CompletedProcess(args, 0, "", "")
 
-        with mock.patch.object(loop_gate, "RUN_PROCESS", fake), loop_gate.within(10):
+        with patch_gate("RUN_PROCESS", fake), loop_gate.within(10):
             subprocess.run(["git", "status"], timeout=120, check=False)
             subprocess.run(["git", "status"], check=False)
         self.assertEqual(len(seen), 2)
@@ -1469,12 +1470,12 @@ class LoopGate(RepoCase):
             return subprocess.run([sys.executable, "-c", "import time; time.sleep(60)"], timeout=120, check=False)
 
         started = time.monotonic()
-        with mock.patch.object(loop_gate, "HOOK_BUDGET", 4), mock.patch.object(loop_gate, "judge", side_effect=slow):
+        with patch_gate("HOOK_BUDGET", 4), mock.patch.object(loop_gate, "judge", side_effect=slow):
             code, answer = self.in_process_hook("git status")
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))
         self.assertIn("TimeoutExpired", answer["permissionDecisionReason"])
-        with mock.patch.object(loop_gate, "HOOK_BUDGET", 0):
+        with patch_gate("HOOK_BUDGET", 0):
             code, answer = self.in_process_hook("git status")
         self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))
         self.assertEqual(self.in_process_hook("git status"), (0, None))
