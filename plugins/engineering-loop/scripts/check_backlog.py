@@ -240,19 +240,25 @@ def item_hours(value):
     return hours if hours is not None and math.isfinite(hours) and hours > 0 else None
 
 
+def budget_tokens(value, unit):
+    """Return each whole token (a bracketed group, else a run without spaces) written before a unit."""
+    found = re.findall(rf"(\[[^\]]*\]|[^\s\u00b7\[\]]+)\s*{unit}\b", value or "", re.IGNORECASE)
+    return [token.strip("[]").strip() for token in found]
+
+
 def budget_count(value, unit):
-    """Return the number before a unit in a budget line, None for 'none', 'absent' when there is no such number."""
-    found = re.search(rf"\[?\s*(?<![\w.])(\d+(?:\.\d+)?|none)\s*\]?\s*{unit}", value or "", re.IGNORECASE)
-    if not found:
+    """Return the number before a unit in a budget line, None for 'none', 'absent' unless there is one plain number."""
+    found = budget_tokens(value, unit)
+    if len(found) != 1 or not re.fullmatch(r"\d+(?:\.\d+)?|none", found[0], re.IGNORECASE):
         return "absent"
-    return None if found.group(1).lower() == "none" else float(found.group(1))
+    return None if found[0].lower() == "none" else float(found[0])
 
 
 def budget_runs(budget):
     """Return the whole, positive number of agent runs per item a Budget line names, None when it names none."""
-    found = re.search(r"(?<![\w.\-])\[?\s*(\d+)\s*\]?\s*agent runs", budget, re.IGNORECASE)
+    found = budget_tokens(budget, "agent runs")
     try:
-        return int(found.group(1)) if found and int(found.group(1)) > 0 else None
+        return int(found[0]) if len(found) == 1 and re.fullmatch(r"\d+", found[0]) and int(found[0]) > 0 else None
     except ValueError:
         return None
 

@@ -606,6 +606,32 @@ class Approval(Folder):
             self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 {value} usd\n",
                                 "Per session has no positive number of usd", ("session usd", value[:8]))
 
+    def test_approve_refuses_a_number_read_as_another_than_the_one_written(self):
+        sessions = "project 400 sessions"
+        for bad in ("[1/2] sessions", "[1,500] sessions", "[\u22125] sessions", "[5] sessions [8] sessions"):
+            self.refuses_budget(edit(PREFLIGHT, sessions, "project " + bad), "Budget has no positive number of sessions",
+                                bad)
+        for bad in ("[1,500] tokens", "[1/2] tokens", "[5] tokens [8] tokens"):
+            self.refuses_budget(edit(PREFLIGHT, "none tokens", bad), "Budget has no positive number of tokens", bad)
+        for bad in ("[5] hours [8] hours", "[1,5] hours"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", bad), "Budget has no positive number of hours", bad)
+        for bad in ("[1/2] usd", "[1,5] usd", "[\u22125] usd", "[5] usd [8] usd"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {bad}"), "Budget has a usd cap", bad)
+        for bad in ("[1,5] agent runs", "[5] agent runs [8] agent runs"):
+            self.refuses_budget(edit(PREFLIGHT, "80 agent runs", bad), "positive whole number of agent runs", bad)
+        for bad in ("[1/2] turns \u00b7 none usd", "[1,5] turns \u00b7 none usd", "5 turns \u00b7 [1/2] usd",
+                    "5 turns \u00b7 [\u22125] usd", "[5] turns [8] turns \u00b7 none usd"):
+            self.refuses_budget(PREFLIGHT + f"- Per session: {bad}\n", "Per session has no positive", bad)
+
+    def test_approve_accepts_plain_bracketed_and_unbracketed_budget_numbers(self):
+        for sessions, tokens, hours, usd in (("[200000]", "[200000]", "[10.5]", "[0.50]"), ("200000", "none", "none", "1"),
+                                             ("[400]", "[none]", "[none]", "[none]")):
+            text = edit(PREFLIGHT, "per item 80 agent runs \u00b7 project 400 sessions \u00b7 none tokens \u00b7 none hours",
+                        f"per item [80] agent runs \u00b7 project {sessions} sessions \u00b7 {tokens} tokens \u00b7 "
+                        f"{hours} hours \u00b7 {usd} usd")
+            code, out = self.approve(self.build(preflight_md=text + "- Per session: [20] turns \u00b7 [0.50] usd\n"))
+            self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
+
     def test_approve_refuses_a_run_count_too_long_to_read_as_a_number(self):
         self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "9" * 5000 + " agent runs"),
                             "positive whole number of agent runs", "5000 digits")
