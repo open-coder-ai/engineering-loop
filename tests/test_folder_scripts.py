@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, write
 from test_check_coverage import PLAN as COVERAGE_PLAN
 from test_check_coverage import SPEC as COVERAGE_SPEC
 from test_check_coverage import TASKS as COVERAGE_TASKS
@@ -193,6 +193,7 @@ class Plan(Folder):
         title, rest = COVERAGE_PLAN.split("\n", 1)
         write(specs, "plan.md", title + "\n\n## How it works today\n- `src/rows.py` writes rows\n" + rest
               + COVERAGE_TASKS)
+        review_plan(specs)
         code, out, err = self.script("check_coverage.py", specs, "--stage", "plan", "--repo", self.folder)
         self.assertEqual((code, err), (0, ""), out)
 
