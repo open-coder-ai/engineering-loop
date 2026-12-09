@@ -1,4 +1,5 @@
 test_figure
+test_folder_mode_e2e
 test_headless_rules
 test_keep_run_log
 test_ship_folder

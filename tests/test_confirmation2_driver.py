@@ -128,9 +128,10 @@ class InheritedGitDir(RepoCase):
         # P5c round 4: git runs on a private copy of the git folder, so the loop sets GIT_DIR, GIT_WORK_TREE,
         # GIT_OBJECT_DIRECTORY and GIT_OPTIONAL_LOCKS itself; nothing inherited ("x", "y") reaches git
         # W2-44e: GIT_NO_LAZY_FETCH on every git; no transport at all for a command that contacts no remote
+        # W2-41: GIT_GRAFT_FILE is the null device on every git, so info/grafts swaps no commit's parents
         loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_WORK_TREE",
                      "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                     "GIT_CONFIG_COUNT", "GIT_NO_LAZY_FETCH")
+                     "GIT_CONFIG_COUNT", "GIT_NO_LAZY_FETCH", "GIT_GRAFT_FILE")
         self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
                           and name not in loops_own and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))],
                          [])

@@ -10,6 +10,7 @@ test_dry_run
 test_dry_run_hook_mark
 test_e2e_run
 test_figure
+test_folder_mode_e2e
 test_folder_scripts
 test_gate_confirm_refs
 test_gate_deny_count
@@ -50,6 +51,7 @@ test_loop_paths_folder
 test_loop_paths_init
 test_merge_policy
 test_no_git
+test_project_base_moved
 test_project_children
 test_project_deliver
 test_project_item
