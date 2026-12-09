@@ -1,2 +1,0 @@
-test_figure
-test_skill_commands

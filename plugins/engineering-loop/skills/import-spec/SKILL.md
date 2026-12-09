@@ -107,7 +107,7 @@ Record an open question once only. Read the one section below for the tool.
 - **Decisions:** each `###` heading `Decision: x` in `design.md`: decision `x`, why the first sentence (at most 240
   characters) of its first paragraph, else `to fill in`. No `design.md`: ask `design.md is missing: record the
   technical choices in decisions.md`.
-- **Requirements:** in each `specs/<domain>/spec.md` (do not enter a linked `specs`), under `## ADDED Requirements`,
+- **Requirements:** in each `[domain]/spec.md` of the `specs` folder inside the change (do not enter a linked one), under `## ADDED Requirements`,
   `## MODIFIED Requirements` or `## Requirements`, each `###` heading `Requirement: [name]` with its first paragraph and
   its `####` scenarios (`[Scenario title]: [steps joined by ", "]`, steps being the scenario's bullets). A requirement
   under `## REMOVED Requirements` gets no item: ask `specs/[domain]: requirement '[name]' is removed; no item is
