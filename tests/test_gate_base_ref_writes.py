@@ -166,7 +166,9 @@ class ShellWrites(Case):
         for command in ("cat .git/info/grafts", "cat .git/shallow", "echo x > .git/info/exclude",
                         "cd .git && git log --oneline", "cd .git && git rev-parse HEAD", "cd .git && cat packed-refs",
                         "cd .git && git config --get core.bare", "git fetch --depth=1", "git clone --depth 1 . ../c",
-                        "git checkout -b feature/x", "git worktree add ../wt2", "rm -rf ../scratch-clone"):
+                        "git checkout -b feature/x", "git worktree add ../wt2", "rm -rf ../scratch-clone",
+                        "git stash", "git stash pop", "cp tests/test_export.py src/export_copy.py", "ln -s src lnk2",
+                        "git push origin feature/x", "git update-ref refs/heads/side HEAD"):
             with self.subTest(command):
                 reason = self.hook(command)
                 self.assertNotIn(MARK, reason)
@@ -252,6 +254,37 @@ class ShellWrites(Case):
         for command in ("cat .git/objects/info/alternates", "echo x > .git/objects/info/packs"):
             with self.subTest(command):
                 self.assertNotIn(MARK, self.hook(command))
+
+    def test_other_writers_of_a_ref_file_are_refused(self):
+        for command in ("sed -n 'w .git/packed-refs' x", "sed 's/a/b/w .git/refs/heads/main' x",
+                        "sed -n '1w .git/refs/remotes/origin/main' x", "cat x | sponge .git/packed-refs",
+                        "ed .git/refs/heads/main", "ex -s .git/packed-refs", "vim -es .git/refs/heads/main",
+                        "nvim -es .git/packed-refs", "sed -n 'w .git/info/grafts' x"):
+            with self.subTest(command):
+                self.assertIn(MARK, self.hook(command))
+        for command in ("sed -n 'w out.txt' x", "sed 's/a/b/w note.txt' .git/packed-refs", "sponge out.txt",
+                        "sed -n 1p .git/packed-refs", "ed notes.txt", "vim -es notes.txt", "sed -i s/a/b/ notes.txt"):
+            with self.subTest(command):
+                self.assertNotIn(MARK, self.hook(command))
+
+    def test_history_rewriting_settings_and_expiry_are_refused_in_the_session_repo(self):
+        for command in ("git config receive.denyNonFastForwards false", "git config receive.denyDeletes false",
+                        "git config --local receive.denyCurrentBranch ignore",
+                        "git -c receive.denyNonFastForwards=false push origin feature/x",
+                        "git reflog expire --expire=now --all", "git reflog delete HEAD@{1}", "git gc --prune=now",
+                        "git gc --prune=all", "git prune --expire=now"):
+            with self.subTest(command):
+                self.assertTrue(self.hook(command), command)
+        other = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", "--bare", other], check=True)
+        self.addCleanup(subprocess.run, ["rm", "-rf", other], check=False)
+        for command in ("git gc", "git gc --auto", "git prune", "git reflog", "git reflog show HEAD", "git stash list",
+                        "git config receive.fsckObjects true", "git config --get receive.denyDeletes",
+                        f"git -C {other} gc --prune=now", f"git -C {other} config receive.denyDeletes false"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn("reflogs", reason)
+                self.assertNotIn("rewrite or delete", reason)
 
     def test_a_replace_ref_is_refused(self):
         for command in (f"echo {self.sha} > .git/refs/replace/{self.sha}", f"git replace {self.sha} HEAD",
@@ -434,6 +467,58 @@ class LocalOrigin(Case):
                 reason = self.hook(command)
                 self.assertNotIn(MOVES, reason)
                 self.assertNotIn(MARK, reason)
+
+    def test_a_clone_or_worktree_made_in_the_line_is_judged_as_the_repo_it_stands_for(self):
+        bare, sha = self.bare, self.sha
+        for command in (f"git clone {bare} X && cd X && git reset --hard HEAD~1 && git push -f origin HEAD:main",
+                        f"git clone {bare} X && cd X && git push origin :main",
+                        f"git clone {bare} X && cd X && git push --delete origin main",
+                        f"git clone {bare} X && git -C X push -f origin HEAD:main",
+                        "git worktree add --detach W && cd W && git update-ref refs/heads/main HEAD",
+                        "git worktree add W main && cd W && git reset --hard HEAD~1",
+                        "git worktree add ../W2 main && git -C ../W2 reset --hard HEAD~1",
+                        f"git worktree add --detach W && cd W && git fast-import < x"):
+            with self.subTest(command):
+                self.assertTrue(self.hook(command), command)
+        other = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", "--bare", other], check=True)
+        self.addCleanup(subprocess.run, ["rm", "-rf", other], check=False)
+        for command in (f"git clone {other} X && cd X && git reset --hard HEAD~1",
+                        "git worktree add ../W3 feature",
+                        "git worktree add --detach W && cd W && git log --oneline",
+                        "git worktree add W && cd W && git status",
+                        f"git clone {bare} X && cd X && git log --oneline", f"git clone {bare} X && cd X && git status",
+                        "git worktree add -b side W && cd W && git update-ref refs/heads/side HEAD"):
+            with self.subTest(command):
+                reason = self.hook(command)
+                self.assertNotIn(MOVES, reason)
+                self.assertNotIn("default branch moves", reason)
+
+    def test_an_origin_defined_through_an_include_is_still_guarded(self):
+        bare, sha = self.bare, self.sha
+        config = os.path.join(self.repo, ".git", "config")
+        include = os.path.join(self.repo, ".git", "origin.cfg")
+        self.git("config", "--unset", "remote.origin.url")
+        with open(include, "w", encoding="utf-8") as handle:
+            handle.write(f'[remote "origin"]\n\turl = {bare}\n')
+        with open(config, "a", encoding="utf-8") as handle:
+            handle.write("[include]\n\tpath = origin.cfg\n")
+        for command in (f"git -C {bare} update-ref refs/heads/main {sha}", f"git -C {bare} branch -f main {sha}",
+                        f"git -C {bare} reset --soft HEAD", f"git -C {bare} symbolic-ref HEAD refs/heads/side",
+                        f"git -C {bare} fast-import < x", f"echo {sha} > {bare}/refs/heads/main",
+                        f"cp f {bare}/packed-refs"):
+            with self.subTest(command):
+                self.assertTrue(self.hook(command), command)
+        for command in (f"git -C {bare} update-ref refs/heads/side {sha}", f"git -C {bare} log --oneline"):
+            with self.subTest(command):
+                self.assertNotIn(MOVES, self.hook(command))
+
+    def test_an_include_git_cannot_read_stops_the_check(self):
+        with open(os.path.join(self.repo, ".git", "bad.cfg"), "w", encoding="utf-8") as handle:
+            handle.write('[remote "origin"\n\turl = x\n')
+        with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write("[include]\n\tpath = bad.cfg\n")
+        self.assertIn("could not", self.hook(f"echo x > {self.bare}/refs/heads/side"))
 
     def test_a_file_url_and_a_second_remote_name_the_same_path(self):
         self.git("remote", "set-url", "origin", "file://" + self.bare)

@@ -593,6 +593,15 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     in a folder whose gitfile names such a git folder, or through a symbolic link to it, is judged on that folder
     (the gitfile is read as text, git is not run); objects/info/alternates is guarded like the refs. Not allowed
     either: GIT_DIR=<folder> git status, as any git command with a variable assignment before it;
+  - a clone of a session repo or of a local-path origin, and a worktree added in a session repo, that the same command
+    line makes: a later command in it (cd or -C) is judged as the session repo, and any commit, reset, merge or rebase
+    in a worktree made on the default branch is refused; the writers sed (a w command or s///w flag), sponge, ed, ex
+    and vi or vim named on a ref file are refused like a redirect; so are changes of receive.deny* in a session repo or
+    a local-path origin (also given with -c), reflog expire and delete, and gc or prune with --prune=now or
+    --expire=now. A remote defined through an [include] or [includeIf] in .git/config is read with one git config
+    call (when git cannot read it, the check stops), any other config is read as text. Known limits: a path a
+    program builds by string concatenation (python, perl), chmod, mount, and a clone made by an earlier command line
+    are not read;
   - in a local-path origin, a git command that can move its HEAD or default branch: only the reads, object and
     housekeeping commands (the ORIGIN_OK list: log, show, diff, rev-parse, gc, pack-refs, tag, ...) and the ones the
     gate reads by their refs (update-ref, symbolic-ref, branch, fetch, push) pass, so a reset, merge, rebase,

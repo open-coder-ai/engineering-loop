@@ -4,6 +4,7 @@ import gate_address
 import gate_commands
 import gate_config
 import gate_folders
+import gate_gitargs
 import gate_layout2
 import gate_options
 import gate_project_wire
@@ -132,6 +133,13 @@ SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop'
                     "by a person")
 
 
+MOVES_BRANCH = ("reset", "rebase", "merge", "cherry-pick", "revert", "commit", "am", "pull")
+
+
+CLONE_VALUES = ("--branch", "--depth", "--origin", "--reference", "--separate-git-dir", "--config", "--template",
+                "--jobs", "--upload-pack", "--filter", "--shallow-since", "--shallow-exclude", "--reference-if-able")
+
+
 REF_WORDS = ("branch", "checkout", "switch", "symbolic-ref", "update-ref", "worktree", "push", "fetch", "pull",
              "replace", "fast-import")
 
@@ -177,6 +185,45 @@ class JudgeGit:
                 "(log, show, diff, rev-parse, gc, pack-refs, tag, ...) and commands the gate reads by their refs "
                 "pass there."]
 
+    def history_commands(self, word, args, options, where):
+        """Return the refusal for a command that lets a push rewrite or delete history, or drops what a repo's reflogs
+        and unreachable objects keep, in a session repo or a local-path origin: receive.deny* changes (also given
+        with -c), reflog expire and delete, gc and prune with --prune=now or all."""
+        if not self.protected(where):
+            return []
+        keys = [value.partition("=")[0].lower() for flag, value in option_pairs(options) if flag == "-c"]
+        if word == "config" and writes_config(args):
+            keys += [key.lower() for key in config_pairs(args)[:1]]
+        denies = [key for key in keys if key.startswith("receive.deny")]
+        now = any(token in ("--prune=now", "--prune=all", "--expire=now", "--expire=all") for token in args)
+        if denies:
+            return [f"{denies[0]} in {where}: it lets a push rewrite or delete history. Only a person changes it."]
+        if word in ("gc", "prune") and now or word == "reflog" and args[:1] in (["expire"], ["delete"]):
+            return [f"git {word} {' '.join(args[:2])} in {where} drops what the reflogs and unreachable objects keep. "
+                    "Only a person does this."]
+        return []
+
+    def made_here(self, word, args, folder):
+        """Note the folder a git clone of a session repo or of a local-path origin, or a git worktree add in a session
+        repo, makes in this line: a later command in it is judged as the repo it stands for (git_rules)."""
+        if word == "clone":
+            named = operands(args, "bocju", CLONE_VALUES)
+            source = os.path.realpath(os.path.join(folder, os.path.expanduser(named[0]))) if named else None
+            top = self.origins().get(source) or (source if source in self.session_roots() else None)
+            where = named[1] if len(named) > 1 else re.sub(r"\.git\Z", "", os.path.basename(named[0].rstrip("/"))) \
+                if named else None
+        elif word == "worktree" and args[:1] == ["add"]:
+            made = gate_gitargs.operands(word, args)
+            top = next((root for root in self.session_roots() if os.path.realpath(folder) == root
+                        or os.path.realpath(folder).startswith(root + os.sep)), None)
+            where = made[0] if made else None
+        else:
+            return
+        if top and where:
+            commitish = gate_gitargs.operands(word, args)[1:2] if word == "worktree" else []
+            self.made[os.path.realpath(os.path.join(folder, os.path.expanduser(where)))] = (
+                top, bool(commitish) and commitish[0] in defaults_of(top))  # whether it is on the default branch
+
     def git_rules(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
@@ -184,6 +231,20 @@ class JudgeGit:
         target, resolved = git_folder(folder, options)
         if word is None:
             return []
+        self.made_here(word, args, target if resolved else folder)
+        real = os.path.realpath(target if resolved else folder)
+        stands, on_default = next((made for path, made in self.made.items()
+                                   if real == path or real.startswith(path + os.sep)), (None, False))
+        if stands and on_default and word in MOVES_BRANCH:
+            return [f"git {word} in a worktree of {stands} made in this command on its default branch moves that "
+                    "branch: it moves only by commits the gate judges. Only a person does that."]
+        if stands and not self.standing:  # in a clone or worktree this line made: judged as the repo it stands for
+            self.standing = True
+            try:
+                kept = [token for flag, value in option_pairs(options) if flag == "-c" for token in (flag, value)]
+                return self.git_rules(["-C", stands, *kept, word, *args], folder, text, depth, hops, trail)
+            finally:
+                self.standing = False
         expanded = unquoted_expansions(text)
         loose = [token for token in (*options, word) if re.search(r"\s", token)
                  and (token == word or re.match(r"--?[a-z][\w-]*\s", token) and not token.startswith(("-c", "-C")))
@@ -276,6 +337,7 @@ class JudgeGit:
         if resolved and self.project_mode(where):
             found += gate_project_wire.git_found(sent or word, args, options, where, self.project, self.switched,
                                                  builtins, lambda parsed: gate_trust.other_file(parsed, where))
+        found += self.history_commands(word, args, options, where) if resolved else []
         named = gitfile_dir(where) if resolved else None  # a gitfile above: git runs on the folder it names
         for place in dict.fromkeys([where, named] if named else [where]):
             inside = self.inside_git(place) if resolved else None  # cd .git, or a folder in it: it is on the repo

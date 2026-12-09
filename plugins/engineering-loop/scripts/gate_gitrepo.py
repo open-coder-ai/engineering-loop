@@ -873,14 +873,25 @@ def local_remotes(repo):
             lines = handle.read().splitlines()
     except OSError:
         return []
+    pairs = []
     for line in lines:
         text = line.strip()
         if text.startswith("["):
             section = text.lower()
+            if section.startswith(("[include]", "[includeif ")):  # a remote may be defined in the file it names
+                listed = git(main, "config", "--get-regexp", r"^remote\..*\.(push)?url$", check=False)
+                if listed is None and git(main, "config", "--list", check=False) is None:
+                    raise CannotCheck(f"git config could not be read in {main}, whose config includes other files, "
+                                      "so the remotes it names are not known")
+                pairs = [(row.partition(" ")[0].rpartition(".")[2], row.partition(" ")[2]) for row in
+                         (listed or "").splitlines()]
+                break
             continue
         key, _, url = text.partition("=")
-        url = url.strip().strip('"')
-        if not section.startswith("[remote ") or key.strip().lower() not in ("url", "pushurl") or not url:
+        if section.startswith("[remote ") and key.strip().lower() in ("url", "pushurl") and url.strip():
+            pairs.append((key.strip().lower(), url.strip().strip('"')))
+    for key, url in pairs:
+        if not url:
             continue
         if re.match(r"^[\w+.-]+://", url) and not url.startswith("file://") or re.match(
                 r"^[^/\\]+@[^/]+:|^[\w.-]+:[^/\\]", url):

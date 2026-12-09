@@ -24,6 +24,9 @@ from gate_gitrepo import (
 )
 
 
+SED_WRITES = (re.compile(r"(?<![A-Za-z])w\s+([^\s;}]+)"), re.compile(r"/[0-9gIiMmpe]*w\s+([^\s;}]+)"))
+
+
 HOLDS = ("refs", "packed-refs", "HEAD", "shallow", os.path.join("info", "grafts"))
 
 
@@ -256,6 +259,25 @@ class JudgeSpecs:
             if base_ref_file("/".join(inner), top, folders, into):
                 return os.path.relpath(place, os.path.dirname(origin))
         return None
+
+    def protected(self, where):
+        """Say whether a folder is a session repo, a local-path origin, or a folder in one's git folder."""
+        real = os.path.realpath(where)
+        return real in self.session_roots() or bool(self.inside_git(where)) or any(
+            real == path or real.startswith(path + os.sep) for path in self.origins())
+
+    def edit_targets(self, program, args, folder):
+        """Return the refusal for sed's w command or s///w flag, sponge, ed, ex or vi(m) writing a file the loop guards:
+        the file sed names after w, and the files the others are given."""
+        if program == "sed":
+            targets = [match for token in args if not token.startswith("-") for pattern in SED_WRITES
+                       for match in pattern.findall(token)]
+        elif program in ("sponge", "ed", "ex", "vi", "vim", "nvim", "view", "rvim"):
+            targets = [token for token in args if not token.startswith(("-", "+"))]
+        else:
+            return []
+        return list(dict.fromkeys(self.specs_files(targets, folder, f"{program} writes it") + self.gitfile_writes(
+            program, [], folder, targets))) if targets else []
 
     def git_roots(self):
         """Return the real paths of the git folder of each session repo and of each local-path origin."""

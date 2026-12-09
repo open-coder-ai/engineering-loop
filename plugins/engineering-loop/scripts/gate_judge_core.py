@@ -112,6 +112,7 @@ class JudgeCore:
         self.modes = {}  # whether a folder's repo has a project (project_mode)
         self.remotes = {}  # the local paths each folder's remotes name, read once (gate_gitrepo.local_remotes)
         self.roots_seen, self.origin_paths = None, None  # the session's repos and their local-path origins
+        self.made, self.standing = {}, False  # folders a clone or worktree add of the line makes, and the repo each is
         self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
         self.session = None  # the checkout of a layout-2 feature session ("" when this is none), read once
@@ -406,6 +407,8 @@ class JudgeCore:
                                                                   tokens[1:], folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
+        if self.edit_targets(program, tokens[1:], folder):
+            return self.edit_targets(program, tokens[1:], folder)
         if program in ("tar", "bsdtar", "unzip", "ditto") and self.extracted_refs(program, tokens[1:], folder):
             return self.extracted_refs(program, tokens[1:], folder)
         if program in ("rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS, *EDITORS):
