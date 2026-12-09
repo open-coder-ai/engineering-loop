@@ -128,7 +128,6 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 
 | Command | Does |
 | --- | --- |
-| `packs` | List the pack index |
 | `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only, so it reports and blocks nothing |
 
 ### Guard scan at merge (the run step)
