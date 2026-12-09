@@ -78,8 +78,9 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
 - **Findings-file binding.** When a `begin` named a findings file, record that run's return only with `end` and `--findings-file` naming that
   file, for the same stage, agent and task, and with no `--blocking` or `--non-blocking` flag: the counts come from the
   file, never from flags. A return with no file closes a start that named none; a task whose start named
-  a file is never recorded without it. Check this before you run `end` or `record agent`; if the agent never returned,
-  record `cancelled`.
+  a file is never recorded without it. A `findings-*-roundN.md` of the named file's family, saved after the named file
+  was cut short, counts as the named file. A return for a task that has no start of its own closes a start that named no file; when every open start of that stage and agent named a file, it is not recorded. The rule does not apply to `end --amend`.
+  Check this before you run `end` or `record agent`; if the agent never returned, record `cancelled`.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.

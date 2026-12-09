@@ -243,7 +243,7 @@ def record(args):
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
-    if args.kind == "agent":
+    if args.kind in ("agent", "task"):
         load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
     add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")

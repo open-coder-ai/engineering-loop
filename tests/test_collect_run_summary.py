@@ -1,4 +1,5 @@
 """Tests for collect_run_summary.py."""
+import glob
 import hashlib
 import json
 import os
@@ -243,6 +244,12 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.budget("--runs", "2")[0], 1)
         self.summary("--result", "stopped: budget reached")
 
+
+    def test_a_cancelled_start_pairs_with_its_start_and_write_goes_on(self):
+        self.ran("--stage", "build", "--agent", "implementer-agent")
+        self.record("start", "--stage", "build", "--agent", "reviewer-agent")
+        self.record("cancelled", "--stage", "build", "--agent", "reviewer-agent")
+        self.summary("--result", "stopped: interrupted")
 
     def test_a_cancelled_start_does_not_count_as_an_agent_run_in_the_budget(self):
         self.record("start", "--stage", "build", "--agent", "reviewer-agent")
@@ -609,6 +616,47 @@ class BeginEndAndSaveFindings(unittest.TestCase):
     def file(self, name):
         """Return the full path of a findings file for task T01."""
         return os.path.join(self.handoff, name)
+
+    def begin_named(self, agent):
+        """Run begin for a build-stage agent of the given name; return (code, output)."""
+        return self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01")
+
+    def test_begin_refuses_every_name_the_plugin_does_not_ship_with_one_line_naming_the_accepted_set(self):
+        for name in ("", " ", "security-reviewer", "Security-Reviewer-Agent", "security-reviewer-agent-2",
+                     "security-reviewer-agent ", "Reviewer-Agent", "reviewer-agent-2", "sec-reviewer-agent",
+                     "\u0455ecurity-reviewer-agent", "s\u00e9curity-reviewer-agent", "secur1ty-reviewer-agent",
+                     "the-reviewer-agent", "code-reviewer-agent", "re-viewer-agent", "reviewer agent",
+                     "branch-reviewer-agent", "x-agent"):
+            with self.subTest(name=name):
+                code, out = self.begin_named(name)
+                self.assertEqual(code, 2, out)
+                self.assertIn("begin: unknown agent name", out)
+                self.assertIn("security-reviewer-agent", out)
+                self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertEqual(self.events(), [])
+
+    def test_begin_accepts_every_shipped_agent_and_the_set_is_the_shipped_agent_files(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import collect_run_summary
+        shipped = {os.path.basename(path)[:-3] for path in glob.glob(
+            os.path.join(collect_run_summary.PLUGIN_DIR, "skills", "*", "agents", "*-agent.md"))}
+        self.assertEqual(shipped, {agent for agents in collect_run_summary.MODEL_GROUPS.values() for agent in agents})
+        for name in sorted(shipped):
+            with self.subTest(name=name):
+                self.assertEqual(self.begin_named(name)[0], 0)
+
+    def test_each_shipped_reviewer_name_begins_and_ends_with_its_findings_file(self):
+        for agent, name in (("reviewer-agent", "findings-review.md"), ("security-reviewer-agent", "findings-security.md")):
+            with self.subTest(agent=agent):
+                self.setUp()
+                self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01", "--findings-file",
+                            self.file(name))
+                write(self.handoff, name, self.CLEAN)
+                code, out = self.script("end", "--stage", "build", "--agent", agent, "--task", "T01",
+                                        "--findings-file", self.file(name))
+                self.assertEqual(code, 0, out)
+                self.assertEqual([e["kind"] for e in self.events()], ["start", "agent"])
 
     def test_begin_records_the_start_and_prints_one_line(self):
         code, out = self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
@@ -1499,6 +1547,14 @@ class CutRecords(unittest.TestCase):
         self.assertEqual(events[1]["dropped_sha256"], hashlib.sha256(self.CUT.encode()).hexdigest())
         self.assertTrue(self.read(self.log()).startswith(before))
         self.assertEqual(self.script("end", "--stage", "build", "--agent", "builder-agent")[0], 0)
+
+    def test_a_task_record_on_a_cut_log_stops_with_the_repair_hint_and_writes_nothing(self):
+        self.logged(self.CUT)
+        size = os.path.getsize(self.log())
+        code, out = self.script("record", "task", "--task", "T01", "--path", "small", "--declared", "1", "--actual", "1")
+        self.assertEqual(code, 2, out)
+        self.assertIn("'repair'", out)
+        self.assertEqual(os.path.getsize(self.log()), size)
 
     def test_a_last_line_cut_inside_a_multibyte_character_is_dropped_too(self):
         before = self.logged()
