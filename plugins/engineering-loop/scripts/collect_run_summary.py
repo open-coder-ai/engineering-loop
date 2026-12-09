@@ -931,15 +931,11 @@ def plan_template_version():
 
 
 def agent_name_refusal(name):
-    """Return why begin refuses an agent name that imitates a known one (a security return under another name
-    carries no rows), or '' for a known name and for any name unlike them."""
-    known = {agent for agents in MODEL_GROUPS.values() for agent in agents}
-    like = (name or "").strip().lower().replace("_", "-")
-    if name in known or not like:
+    """Return why begin refuses an agent name, or '' for a name the plugin ships (MODEL_GROUPS names them all)."""
+    known = sorted(agent for agents in MODEL_GROUPS.values() for agent in agents)
+    if name in known:
         return ""
-    if "security" in like or any(like.startswith(agent) for agent in known) or like in ("reviewer", "review"):
-        return f"begin: unknown agent name {name!r}; a name that imitates {', '.join(sorted(REVIEWERS))} is refused"
-    return ""
+    return f"begin: unknown agent name {name!r}; accepted: {', '.join(known)}"
 
 
 def begin(args):
@@ -1009,6 +1005,12 @@ def amend(args):
         event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
     if not mine:
         print(f"end: REFUSED, no recorded return of {where(args)} to amend")
+        return 1
+    rows = mine[-1].get("behaviour_text") or []
+    if (args.agent == "security-reviewer-agent" and mine[-1].get("behaviour")) \
+            or any(SECURITY_WORD.search(row) for row in rows):
+        print(f"end: REFUSED, nothing amended ({where(args)} carries a behaviour finding; a security finding is never "
+              "closed by amend; amend closes a general reviewer's wrong report only)")
         return 1
     mine[-1]["wrong_report"] = True
     write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
@@ -1244,7 +1246,8 @@ def open_behaviour(events, task):
     paired = list(enumerate(begin_files(events)))
     returns = [(i, event, named) for i, (event, named) in paired if event["kind"] == "agent"
                and event.get("task") == task and (named or "") not in replies and not event.get("wrong_report")
-               and "-recheck" not in os.path.basename(named or "")]
+               and ("-recheck" not in os.path.basename(named or "")
+                    or event.get("agent") == "security-reviewer-agent")]
     first = {}
     for i, event, _ in returns:
         for line in event.get("behaviour_lines", []):
