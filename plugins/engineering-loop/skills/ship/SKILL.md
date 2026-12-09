@@ -53,6 +53,13 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
      their reviewer, <sum stood> stood with evidence`; `none recorded` when no finding-check, recheck or send-back
      event exists.
    - `- PLAN GAPs: ` the `plan-gap` events' tasks as `T01 ×2, T02 ×1`, else `none recorded`.
+   - `- Run log repairs: ` one `line <line>, <dropped_bytes> bytes dropped (sha256 <first 12 characters of dropped_sha256>)` per `repair` event, `; `-separated, else `Run log repairs: none recorded`.
+   - Duplicate findings: read each findings file a `start` event names (`findings_file`), only when it is a regular file
+     under the spec folder's `.run/handoff`, else skip it. A row there is `blocking: path:line ...` or
+     `non-blocking: path:line ...`; take `path` without a leading `./` and with `/` for `\`. When two or more different
+     agents raised a row on the same path and line, write one row for it, `path:line: agent + agent`; with none, write
+     `- Duplicate findings: none`. Otherwise write `- Duplicate findings (one row per file and line; the counts above stay per agent):`
+     and the rows, each indented as `  - `. The per-agent counts in the stage table stay as they are.
    - Result, CI and Left open are the values the orchestrator gives it, else the template's brackets. The Tool line is
      copied as the template has it.
    (b) run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: exit 1 means the

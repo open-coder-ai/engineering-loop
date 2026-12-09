@@ -25,4 +25,6 @@
 - Non-blocking findings: [n] returned · branch review verdicts on [n]: [n] fix before merge, [n] leave (or: verdicts: none recorded)
 - Blocking findings tested: [n] reproduced, [n] security routed without reproduction, [n] sent back to their reviewer once, [n] withdrawn by their reviewer, [n] stood with evidence (or: none recorded)
 - PLAN GAPs: [task ×n, ...] (or: none recorded)
+- Run log repairs: [line n, n bytes dropped (sha256 first 12)] (or: none recorded)
+- Duplicate findings: [none] (or, one row per file and line two agents both raised: [path:line: agent + agent])
 - CI: [runs, failures fixed] · Left open (non-blocking): [list]
