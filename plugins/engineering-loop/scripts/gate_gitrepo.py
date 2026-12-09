@@ -701,15 +701,9 @@ def watching(repo):
 
 def watching_command(command, repo):
     """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out, or
-    when the command is nested past what the gate reads (more than 200 parentheses open at once, quotes not told apart,
-    so it over-counts and never under-counts; ordinary work nests 4 at most and the judge overflows near 500), or too
-    deep to split: one it cannot read."""
+    when the command is too deep to split: one it cannot read."""
     try:
-        depth = deepest = 0
-        for mark in re.finditer(r"[()]", command):
-            depth = depth + 1 if mark.group() == "(" else max(depth - 1, 0)
-            deepest = max(deepest, depth)
-        return deepest > 200 or any(watching(folder) for _, folder, _ in programs(command, repo))
+        return any(watching(folder) for _, folder, _ in programs(command, repo))
     except (OutOfTime, RecursionError):
         return True
     except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it

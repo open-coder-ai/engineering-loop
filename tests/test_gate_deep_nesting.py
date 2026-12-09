@@ -63,9 +63,20 @@ class TooDeepToRead(unittest.TestCase):
     def test_nested_process_substitutions_are_refused(self):
         self.refused("cat " + "<(" * 1500 + "x" + ")" * 1500, False)
 
-    def test_watching_command_is_true_for_a_deep_command_in_any_folder(self):
+    def test_a_quoted_close_does_not_hide_the_depth(self):
         for depth in (1500, 5000):
-            self.assertTrue(gate_gitrepo.watching_command(nested(depth), tempfile.mkdtemp()), depth)
+            self.refused("echo " + "$(echo ')' " * depth + "x" + ")" * depth, False)
+
+    def test_an_escaped_close_does_not_hide_the_depth(self):
+        for depth in (1500, 5000):
+            self.refused("echo " + "$(echo \\) " * depth + "x" + ")" * depth, False)
+
+    def test_a_sequence_with_a_quoted_close_does_not_hide_the_depth(self):
+        for depth in (1500, 5000):
+            self.refused("echo " + "$(true; echo ')' " * depth + "x" + ")" * depth, False)
+
+    def test_a_quoted_close_in_a_watched_folder_is_refused(self):
+        self.refused("echo " + "$(echo ')' " * 1500 + "x" + ")" * 1500, True)
 
     def test_watching_command_is_true_when_reading_overflows(self):
         with patch_gate("programs", mock.Mock(side_effect=RecursionError)):
@@ -79,12 +90,12 @@ class OrdinaryNesting(unittest.TestCase):
         for depth in (1, 2, 4, 20, 200):
             self.assertEqual(hook_answer(nested(depth), False), "", depth)
 
-    def test_watching_command_counts_only_open_parentheses(self):
-        folder = tempfile.mkdtemp()
-        self.assertFalse(gate_gitrepo.watching_command("echo hi", folder))
-        self.assertFalse(gate_gitrepo.watching_command("case x in a) echo;; esac", folder))
-        self.assertFalse(gate_gitrepo.watching_command("echo " + "$(x)" * 500, folder))
-        self.assertTrue(gate_gitrepo.watching_command(nested(201), folder))
+    def test_a_heredoc_commit_message_with_unbalanced_parentheses_is_allowed(self):
+        command = "git commit -F - <<EOF\nsubject\n\n`echo hi`\n" + "(a\n" * 201 + "EOF"
+        self.assertEqual(hook_answer(command, False), "")
+
+    def test_many_unbalanced_open_parentheses_in_quotes_are_allowed(self):
+        self.assertEqual(hook_answer("echo '" + "(" * 500 + "'", False), "")
 
 
 if __name__ == "__main__":
