@@ -1,7 +1,9 @@
 """Read git configuration words and options on a command line for the loop gate."""
 import fnmatch
 import functools
+import gate_commands
 import gate_config
+import gate_trust
 import re
 import subprocess
 from gate_base import BARE_REFUSAL, COMMIT_VALUES, EVAL_WORD, UNREAD_WORD
@@ -444,12 +446,55 @@ def bare_option(options):
     return []
 
 
+# The sections that hold a setting the loop guards (a remote, a command git runs, an include, an alias, the push
+# settings, core): in --global or --system they reach every repo, the loop repo's own included.
+GUARDED_SECTION = re.compile(
+    r"^(?:core|remote|url|branch|include|includeif|credential|diff|merge|filter|gpg|sequence|difftool|mergetool|"
+    r"sendemail|browser|pager|protocol|uploadpack|alias|push|extensions|interactive|gc|ssh|web|help|instaweb|guitool|"
+    r"man)$", re.IGNORECASE)
+GUARDED_KEY = re.compile(
+    r"^(?:core\.(?:bare|hookspath|worktree)|extensions\..+|remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
+
+
+def guarded_key(key):
+    """Say whether a key written to the person's global or system config can change what the loop guards in a repo:
+    core.bare, a hooks path, an include, a remote or url rewrite, a command git runs, an alias, the push settings. A
+    key with run-time parts is one when its section is guarded and its last word is built, or the key with each part
+    read as a plain name is; `user.${K}` and `branch.$b.rebase` are not."""
+    key = key.strip()
+    section = key.partition(".")[0]
+    if "." not in key or UNREAD_WORD.search(section):
+        return True
+    if UNREAD_WORD.search(key):
+        if GUARDED_SECTION.match(section) and UNREAD_WORD.search(key.rpartition(".")[2]):
+            return True
+        key = RUNTIME_PART.sub("x", key)
+    return bool(GUARDED_KEY.match(key) or INCLUDE_KEY.match(key) or gate_trust.IDENTITY_KEY.match(key)
+                or gate_trust.RUNS_KEY.match(key) or gate_commands.runs(key, None))
+
+
+def guarded_section(name):
+    """Say whether renaming or removing a section of the global or system config can touch a guarded setting."""
+    first = name.strip().partition(".")[0]
+    return bool(UNREAD_WORD.search(first) or GUARDED_SECTION.match(first))
+
+
 def widens_config(args):
-    """Say whether a git config command writes the person's global or system settings, or an include path."""
+    """Say whether a git config command writes an include path, or writes the person's global or system settings in a
+    way that can reach what the loop guards in a repo: a guarded key, a section that holds one, an edit of the file, a
+    word the gate cannot read. Another key (user.name, color.ui) there cannot change what the loop guards."""
     parsed = gate_config.parse(args)
-    if not gate_config.writes(parsed):
+    if not gate_config.writes(parsed) and parsed.action != "edit":
         return False
-    return bool({"global", "system"} & set(parsed.scopes)) or bool(INCLUDE_KEY.match(gate_config.key(parsed)))
+    if INCLUDE_KEY.match(gate_config.key(parsed)):
+        return True
+    if not {"global", "system"} & set(parsed.scopes):
+        return False
+    if parsed.action == "edit" or parsed.unreadable or parsed.files or not parsed.names:
+        return True
+    if parsed.action in ("rename-section", "remove-section"):
+        return any(guarded_section(name) for name in parsed.names[:2])
+    return guarded_key(parsed.names[0])
 
 
 def edits_in_place(program, args):
