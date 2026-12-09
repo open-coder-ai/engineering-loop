@@ -370,6 +370,7 @@ class BehaviourFindings(unittest.TestCase):
             "findings-review-round2.md": f"{ROW}\nfindings: 1 blocking, 0 non-blocking\n",
             "findings-review-round3.md": f"{OTHER_ROW}\nfindings: 1 blocking, 0 non-blocking\n",
             "findings-review-round4.md": CLEAN,
+            "findings-security-round2.md": CLEAN,
             "findings-security.md": "blocking: [behaviour] src/c.py:1 the token is written to the log\n"
                                     "findings: 1 blocking, 0 non-blocking\n"}
 
@@ -518,11 +519,54 @@ class BehaviourFindings(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.enforced_task()[0], 0)
 
-    def test_with_the_refusal_on_a_later_clean_return_of_the_same_reviewer_releases_the_row(self):
+    def test_with_the_refusal_on_a_later_clean_return_of_the_same_reviewer_does_not_release_the_row(self):
         self.review()
         self.assertEqual(self.enforced_task()[0], 2)
         self.review("findings-review-round4.md")
+        code, out = self.enforced_task()
+        self.assertEqual(code, 2, out)
+        self.assertIn("1 behaviour finding(s) of T01 have no red record", out)
+
+    def test_a_later_clean_return_does_not_release_a_security_reviewers_row_either(self):
+        self.review("findings-security.md", "security-reviewer-agent")
+        self.review("findings-security-round2.md", "security-reviewer-agent", text=CLEAN)
+        code, out = self.enforced_task()
+        self.assertEqual(code, 2, out)
+        self.assertIn("open behaviour finding of T01 (security-reviewer-agent)", self.task()[1])
+
+    def test_a_clean_return_after_an_overrule_stays_silent(self):
+        self.review()
+        self.review("findings-review-round4.md")
+        self.assertEqual(self.enforced_task()[0], 2)
+        self.assertEqual(self.overrule()[0], 0)
         self.assertEqual(self.enforced_task()[0], 0)
+
+    def test_a_correct_run_red_fix_green_clean_re_review_stays_silent(self):
+        self.review()
+        self.assertEqual(self.red()[0], 0)
+        self.review("findings-review-round4.md")
+        code, out = self.enforced_task()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("behaviour finding", out)
+        self.assertNotIn("behaviour finding", self.script("write")[1])
+
+    def begin(self, agent):
+        """Run begin for a build-stage agent of the given name; return (code, output)."""
+        return self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01")
+
+    def test_begin_refuses_a_lookalike_of_a_reviewer_name_and_records_no_start(self):
+        for name in ("security-reviewer", "Security-Reviewer-Agent", "security-reviewer-agent-2",
+                     "security-reviewer-agent ", "Reviewer-Agent", "reviewer-agent-2"):
+            with self.subTest(name=name):
+                code, out = self.begin(name)
+                self.assertEqual(code, 2, out)
+                self.assertIn("begin: unknown agent name", out)
+        self.assertNotIn("start", self.kinds() if os.path.exists(os.path.join(self.spec_dir, ".run")) else [])
+
+    def test_begin_still_accepts_the_known_agent_names_and_unrelated_names(self):
+        for name in ("reviewer-agent", "security-reviewer-agent", "builder-agent", "x-agent", "branch-reviewer-agent"):
+            with self.subTest(name=name):
+                self.assertEqual(self.begin(name)[0], 0)
 
     def test_with_the_refusal_on_a_clean_return_of_another_reviewer_releases_nothing(self):
         self.review()

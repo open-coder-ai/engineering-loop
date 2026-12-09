@@ -930,8 +930,23 @@ def plan_template_version():
     return found.group(1) if found else None
 
 
+def agent_name_refusal(name):
+    """Return why begin refuses an agent name that imitates a known one (a security return under another name
+    carries no rows), or '' for a known name and for any name unlike them."""
+    known = {agent for agents in MODEL_GROUPS.values() for agent in agents}
+    like = (name or "").strip().lower().replace("_", "-")
+    if name in known or not like:
+        return ""
+    if "security" in like or any(like.startswith(agent) for agent in known) or like in ("reviewer", "review"):
+        return f"begin: unknown agent name {name!r}; a name that imitates {', '.join(sorted(REVIEWERS))} is refused"
+    return ""
+
+
 def begin(args):
     """Check the budget and, only when there is room, record the start of one agent run: one call, one line."""
+    refusal = agent_name_refusal(args.agent)
+    if refusal:
+        stop(refusal)
     with budget_lock(args.spec_dir):
         return begin_locked(args)
 
@@ -1222,7 +1237,7 @@ def digest(line):
 def open_behaviour(events, task):
     """Return (agent, row) for each behaviour finding of a task that is open. A row is judged at the first return that
     carried it: it is closed by a red record of the task after that return, a withdrawal by its reviewer, an overrule,
-    a later clean return of the same agent from a saved file, or because that return was amended as a wrong report."""
+    or because that return was amended as a wrong report; a later clean return of the reviewer releases nothing."""
     replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
     gone = {line for event in events if event.get("task") == task and event["kind"] in ("recheck", "overrule")
             for line in event.get("withdrawn_lines" if event["kind"] == "recheck" else "lines", [])}
@@ -1238,11 +1253,9 @@ def open_behaviour(events, task):
     for i, event, _ in returns:
         if any(later["kind"] == "red" and later.get("task") == task for later in events[i + 1:]):
             continue
-        clean = any(j > i and later.get("agent") == event.get("agent") and named and later.get("blocking") == 0
-                    for j, later, named in returns)
         texts = event.get("behaviour_text") or event.get("behaviour_lines", [])
         held += [(event.get("agent"), text) for line, text in zip(event.get("behaviour_lines", []), texts)
-                 if first[line] == i and line not in gone and not clean]
+                 if first[line] == i and line not in gone]
     return held
 
 
