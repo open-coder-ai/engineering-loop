@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import time
 
@@ -41,7 +42,7 @@ import gate_records
 import gate_trust
 import loop_paths
 import person_step
-from gate_base import read, write_json_atomically
+from gate_base import CannotCheck, read, write_json_atomically
 
 BASELINE = gate_records.BASELINE  # in the loop's home, keyed by the repo's resolved git folder
 SCOPES = ("local", "worktree")
@@ -123,6 +124,10 @@ def readback(folder):
     scopes. Raises Unreadable when git cannot answer for the repo (a config it cannot read, a folder it will not open).
     """
     code, out, error = ask(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code != 0 and ("path-format" in error or code == 129):  # git before 2.31: no such option; resolve it here
+        code, out, error = ask(folder, "rev-parse", "--git-common-dir")
+        if code == 0:  # a relative answer is relative to the folder git ran in
+            out = os.path.join(os.path.realpath(folder), out.strip())
     if code != 0:
         if "not a git repository" in error:
             return None
@@ -184,25 +189,42 @@ def seen_state(git_dir):
     return "seen"
 
 
+LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 250, 0.02, 30  # about 5 seconds of waiting; a lock file older than 30 s is stale
+
+
 @contextlib.contextmanager
 def locked():
     """Hold the baseline's lock file while one reading is added: two processes that first see two repos at once must
     not each write the whole record from what they read, or one entry is lost (and its repo then looks read-but-gone).
-    A lock older than 30 seconds is taken over; one that cannot be taken in about 5 seconds is given up on."""
+    A stale lock is taken over only when it is a regular file; a folder, a pipe or a link at that name, a live lock held
+    past about 5 seconds, or a folder that cannot be made all yield False, which the caller refuses."""
     path = baseline_path() + ".lock"
     handle = None
-    for _ in range(250):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    except OSError:
+        yield False
+        return
+    for _ in range(LOCK_TRIES):
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except FileExistsError:
             try:
-                if time.time() - os.path.getmtime(path) > 30:
-                    os.remove(path)
+                info = os.lstat(path)
+            except FileNotFoundError:
+                continue
             except OSError:
-                pass
-            time.sleep(0.02)
+                break
+            if not stat.S_ISREG(info.st_mode):
+                break  # not a lock this module made: never taken over, never waited for
+            if time.time() - info.st_mtime > LOCK_STALE:
+                try:
+                    os.remove(path)
+                except OSError:
+                    break
+                continue
+            time.sleep(LOCK_WAIT)
         except OSError:
             break
     try:
@@ -285,7 +307,10 @@ def findings(folder, known, tree=False):
         # Only a clean "never read" (no marker, and no unreadable record) is a first sight. A baseline that is gone or
         # unreadable, or a marker that cannot be checked, is a repo that may have been read: refused, never re-recorded.
         if state != "unreadable" and seen_state(git_dir) == "unseen":
-            store(git_dir, now)
+            if not store(git_dir, now):  # a first sight that cannot be recorded is not one that can be passed
+                raise CannotCheck(f"{git_dir}: the gate could not record this repo's protected settings (the baseline "
+                                  f"or its lock in {loop_paths.home()} cannot be written); nothing is checked until it "
+                                  "can")
             return []
         return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, and its baseline "
                 f"is missing or unreadable; a person who has checked them runs `python loop_gate.py accept-config "

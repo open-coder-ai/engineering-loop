@@ -840,7 +840,8 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         """A failure between the two leaves a repo that is seen with no baseline, which is refused."""
         with mock.patch.dict(os.environ, self.env), \
                 mock.patch.object(gate_confread, "write_json_atomically", side_effect=OSError("disk")):
-            self.assertEqual(gate_confread.findings(self.repo, lambda folder: True), [])
+            with self.assertRaises(gate_confread.CannotCheck):
+                gate_confread.findings(self.repo, lambda folder: True)
         git_dir = os.path.join(self.repo, ".git")
         with mock.patch.dict(os.environ, self.env):
             self.assertEqual(gate_confread.seen_state(git_dir), "seen")
@@ -860,19 +861,105 @@ class WhenTheRecordsCannotBeRead(ReadBack):
 class TwoRepoFirstSightsAtOnce(ReadBack):
     """Processes that first see different repos at the same moment each keep their entry."""
 
-    def test_no_entry_is_lost_to_a_concurrent_first_sight(self):
-        """Eight processes store eight repos together: eight baseline entries and eight markers."""
+    def test_sixteen_first_sights_at_once_refuse_nothing_and_lose_nothing(self):
+        """Sixteen processes read sixteen real repos together: 0 refusals, sixteen entries and markers, no deadlock."""
+        folders = []
+        for index in range(16):
+            folder = os.path.realpath(tempfile.mkdtemp(prefix=f"first-sight-{index}-"))
+            self.addCleanup(lambda path=folder: __import__("shutil").rmtree(path, ignore_errors=True))
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            folders.append(folder)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import gate_confread as g; "
-                "assert g.store(sys.argv[2], {'bare': False, 'includes': [], 'keys': {}})")
+                "found = g.findings(sys.argv[2], lambda folder: True); print(len(found)); sys.exit(1 if found else 0)")
         env = {**os.environ, **self.env}
-        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, f"/repos/r{index}"], env=env)
-                 for index in range(8)]
-        self.assertEqual([proc.wait(timeout=60) for proc in procs], [0] * 8)
+        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, folder], env=env, stdout=subprocess.PIPE)
+                 for folder in folders]
+        self.assertEqual([proc.wait(timeout=120) for proc in procs], [0] * 16)
         with mock.patch.dict(os.environ, self.env):
             repos, state = gate_confread.load_baseline()
-        self.assertEqual((state, sorted(repos)), ("ok", sorted(f"/repos/r{index}" for index in range(8))))
-        self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 8)
+        self.assertEqual((state, len(repos)), ("ok", 16))
+        self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 16)
         self.assertFalse(os.path.exists(os.path.join(self.home, gate_confread.BASELINE + ".lock")))
+
+
+class WhenTheFirstSightCannotBeRecorded(ReadBack):
+    """A first sight that cannot be recorded is never one that passes: the lock is a folder, a pipe, or held too long."""
+
+    def lock(self):
+        """Return where the baseline's lock file would be."""
+        return os.path.join(self.home, gate_confread.BASELINE + ".lock")
+
+    def refused_as_could_not_check(self):
+        """Assert the stage end exits 2 and the hook refuses, naming that nothing is checked."""
+        code, _ = self.stage_end()
+        self.assertEqual(code, 2)
+        answer = self.hook("ls", self.repo) or ""
+        self.assertIn("refused", answer)
+        self.assertFalse(os.path.exists(os.path.join(self.home, gate_confread.BASELINE)))
+
+    def test_a_folder_at_the_lock_name_refuses(self):
+        """mkdir <home>/config-baseline.json.lock: refused at once, never waited for, never taken over."""
+        os.makedirs(self.lock())
+        self.refused_as_could_not_check()
+        self.assertTrue(os.path.isdir(self.lock()))
+
+    def test_a_pipe_at_the_lock_name_refuses_and_does_not_hang(self):
+        """mkfifo <home>/config-baseline.json.lock: opening it would block; it is not opened."""
+        os.makedirs(self.home, exist_ok=True)
+        os.mkfifo(self.lock())
+        started = __import__("time").time()
+        self.refused_as_could_not_check()
+        self.assertLess(__import__("time").time() - started, 10)
+
+    def test_a_live_lock_held_past_the_timeout_refuses(self):
+        """A regular lock file that is fresh and never released: the wait ends and the first sight is refused."""
+        open(self.lock(), "w", encoding="utf-8").close()
+        with mock.patch.object(gate_confread, "LOCK_TRIES", 5), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+            self.refused_as_could_not_check()
+        self.assertTrue(os.path.exists(self.lock()))
+
+    def test_a_stale_regular_lock_is_taken_over(self):
+        """An old lock file left by a killed process does not stop the first sight."""
+        open(self.lock(), "w", encoding="utf-8").close()
+        old = __import__("time").time() - 3600
+        os.utime(self.lock(), (old, old))
+        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertFalse(os.path.exists(self.lock()))
+
+    def test_the_hook_refuses_to_make_or_remove_the_lock_name(self):
+        """mkdir, mkfifo, touch, rm, mv and a redirect on the lock name are refused as for the baseline."""
+        self.start()
+        lock = self.lock()
+        for command in (f"mkdir {lock}", f"mkfifo {lock}", f"touch {lock}", f"rm -rf {lock}", f"mv {lock} /tmp/x",
+                        f"echo x > {lock}", f"cd {self.home} && mkdir config-baseline.json.lock"):
+            with self.subTest(command=command):
+                self.assertIn("refused", self.hook(command, self.repo) or "allowed")
+
+
+class GitWithoutPathFormat(ReadBack):
+    """git before 2.31 has no --path-format: the common folder is resolved here, not failed open."""
+
+    def test_the_fallback_resolves_the_common_folder_itself(self):
+        """The first answer is the old git's usage error; the second, a relative path, is joined to the folder."""
+        real = gate_confread.ask
+
+        def old_git(folder, *args):
+            if "--path-format=absolute" in args:
+                return 129, "", "error: unknown option `path-format=absolute'"
+            return real(folder, *args)
+
+        sub = os.path.join(self.repo, "sub")
+        os.makedirs(sub)
+        with mock.patch.object(gate_confread, "ask", old_git):
+            self.assertEqual(gate_confread.readback(self.repo)[0], os.path.join(self.repo, ".git"))
+            self.assertEqual(gate_confread.readback(sub)[0], os.path.join(self.repo, ".git"))
+
+    def test_a_failure_that_is_not_the_missing_option_still_fails_closed(self):
+        """Any other answer from the old git is an unreadable repo, refused at the stage end."""
+        with mock.patch.object(gate_confread, "ask", return_value=(128, "", "fatal: something broke")):
+            with self.assertRaises(gate_confread.Unreadable):
+                gate_confread.readback(self.repo)
+            self.assertTrue(gate_confread.findings(self.repo, lambda folder: True, tree=True))
 
 
 class PermissionChangesOnTheHome(ReadBack):

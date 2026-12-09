@@ -178,7 +178,8 @@ class JudgeSpecs:
                 elif os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), gate_records.SEEN_DIR)):
                     found.append(f"loop settings: {gate_records.SEEN_DIR}/ marks the repos whose git settings the gate "
                                  f"has read, so a deleted baseline is not a first sight; no session writes it ({how}).")
-                elif name == gate_records.BASELINE and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                elif name.removesuffix(".lock") == gate_records.BASELINE \
+                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} holds the protected git settings the gate first saw in each "
                                  f"repo; only a person's accept-config step writes it, no session does ({how}).")
                 elif name in person_step.GRANT_NAMES \
