@@ -45,7 +45,7 @@ LIBRARIES = (
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
     "retro_counts.py",  # the retro skill runs it; it decides nothing, so it is not drawn
-    "keep_run_log.py",  # the ship skill runs it; it writes a whitelisted projection of the run log, decides nothing
+    "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run; it decides nothing, so not drawn
     "run_order_git.py",  # imported by run_order.py; it decides nothing, so not drawn
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout

@@ -1,12 +1,21 @@
 """keep_run_log.py: the kept run log is a projection of fixed, strictly matched fields; free text never reaches it."""
+import glob
 import json
 import os
+import re
 import shutil
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from guard_fixtures import AWS, GITHUB
-from helpers import run_script
+from helpers import SCRIPTS, run_script
+
+sys.path.insert(0, SCRIPTS)
+import keep_run_log  # noqa: E402
+
+PLUGIN = os.path.dirname(SCRIPTS)
 
 URL = "post" + "gres://admin:" + "hunter2" + "@db.internal/prod"
 HOME = "/home/someone/work/secret-project"
@@ -90,6 +99,25 @@ class Projection(Case):
             self.assertEqual(handle.read(), before)
 
 
+class EveryShippedAgent(Case):
+    """Every agent a real run records is kept: the shipped agent files are the source."""
+
+    def test_a_log_with_each_shipped_agent_name_is_kept_whole(self):
+        names = sorted(re.sub(r"\.md$", "", os.path.basename(path)) for path in glob.glob(
+            os.path.join(PLUGIN, "skills", "*", "agents", "*.md")))
+        self.assertGreaterEqual(len(names), 11)
+        self.write(*[{"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": name}
+                     for name in names])
+        code, out, err = self.keep()
+        self.assertEqual(code, 0, err)
+        self.assertEqual([json.loads(line)["agent"] for line in self.kept().splitlines()], names)
+
+    def test_the_allowed_names_are_exactly_the_shipped_agent_files(self):
+        names = {re.sub(r"\.md$", "", os.path.basename(path)) for path in glob.glob(
+            os.path.join(PLUGIN, "skills", "*", "agents", "*.md"))}
+        self.assertEqual(set(keep_run_log.AGENTS), names)
+
+
 class Refusals(Case):
     """A kept field that does not match its pattern stops the script with exit 2 and one line, and writes nothing."""
 
@@ -107,6 +135,44 @@ class Refusals(Case):
             err = self.refused({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC", field: GITHUB})
             self.assertNotIn(GITHUB, err)
             self.assertIn(field, err)
+
+    def test_an_agent_that_is_not_a_shipped_agent_name_is_refused_with_both_repros_and_never_printed(self):
+        for phrase in ("my-password-is-hunter", "password-is-correct-horsebattery", "builder", "Builder-Agent", "x"):
+            err = self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": phrase})
+            self.assertNotIn(phrase, err)
+            self.assertIn("agent", err)
+
+    def test_a_recorder_written_agent_phrase_is_refused(self):
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec, "start", "--stage", "build",
+                                  "--agent", "my-password-is-hunter", "--model", "inherit")
+        self.assertEqual(code, 0, err)
+        code, out, err = self.keep()
+        self.assertEqual(code, 2, (out, err))
+        self.assertNotIn("hunter", out + err)
+        self.assertIsNone(self.kept())
+
+    def test_a_stage_or_kind_outside_the_closed_sets_is_refused(self):
+        self.refused({"kind": "agent", "stage": "my-secret-phrase", "agent": "builder-agent"})
+        self.refused({"kind": "my-secret-phrase", "stage": "build"})
+
+    def test_wrong_report_must_be_exactly_true(self):
+        for value in ("yes", 1, "true", False, None, [True]):
+            self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "wrong_report": value})
+
+    def test_unicode_digits_are_not_digits_in_a_task_a_time_or_a_count(self):
+        for field, value in (("task", "T\u0967\u0968"), ("time", "\u0662026-12-09 01:02 UTC"), ("tokens", "\u0661")):
+            self.refused({"kind": "stage", "stage": "ship", field: value})
+
+    def test_a_spec_folder_that_cannot_be_written_stops_with_one_line_not_a_traceback(self):
+        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"})
+        with mock.patch("tempfile.mkstemp", side_effect=PermissionError("denied")):
+            with self.assertRaises(SystemExit) as stopped:
+                keep_run_log.keep(self.spec)
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIsNone(self.kept())
+        missing = os.path.join(self.spec, "nowhere")
+        self.assertEqual(run_script("keep_run_log.py", missing)[0], 2)
+        self.assertEqual(run_script("keep_run_log.py", os.path.join(self.spec, ".run", "run-log.jsonl"))[0], 2)
 
     def test_a_count_that_is_not_a_plain_number_is_refused(self):
         for value in ("5", -1, 1.5, True, [1], 10 ** 12):

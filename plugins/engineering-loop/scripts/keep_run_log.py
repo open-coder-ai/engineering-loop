@@ -6,17 +6,18 @@ import re
 import sys
 import tempfile
 
+from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
 from loop_md import stop
 
-WORD = re.compile(r"[a-z]{2,20}(?:-[a-z]{2,20}){0,3}\Z")
-TIME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\Z")
-TASK = re.compile(r"T\d{1,3}\Z")
-COUNT = re.compile(r"(?:0|[1-9]\d{0,8})\Z")
-WORDS = ("kind", "stage", "agent")
+TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\Z")
+TASK = re.compile(r"T[0-9]{1,3}\Z")
+COUNT = re.compile(r"(?:0|[1-9][0-9]{0,8})\Z")
+AGENTS = frozenset(agent for agents in MODEL_GROUPS.values() for agent in agents)  # the shipped agent names
+NAMES = {"agent": AGENTS, "kind": frozenset(REQUIRED), "stage": frozenset(STAGES)}  # each a closed set
 COUNTS = ("actual", "blocking", "code_added", "code_removed", "count", "declared", "non_blocking", "reproduced",
           "rounds", "security_routed", "sent_back", "stood", "test_added", "test_removed", "tokens", "total",
           "withdrawn")
-KEPT = tuple(sorted(WORDS + COUNTS + ("task", "time", "wrong_report")))
+KEPT = tuple(sorted(tuple(NAMES) + COUNTS + ("task", "time", "wrong_report")))
 
 
 def refused(number, field):
@@ -30,8 +31,9 @@ def fits(field, value):
         return value is True
     if field in COUNTS:
         return isinstance(value, int) and not isinstance(value, bool) and COUNT.match(str(value)) is not None
-    pattern = TIME if field == "time" else TASK if field == "task" else WORD
-    return isinstance(value, str) and pattern.match(value) is not None
+    if field in NAMES:
+        return isinstance(value, str) and value in NAMES[field]
+    return isinstance(value, str) and (TIME if field == "time" else TASK).match(value) is not None
 
 
 def project(number, event):
@@ -62,13 +64,14 @@ def keep(spec_dir):
         except ValueError:
             stop(f"run-log.jsonl line {number} is not JSON; the log was not kept")
         rows.append(json.dumps(project(number, event), sort_keys=True) + "\n")
-    handle, temporary = tempfile.mkstemp(dir=spec_dir, prefix=".tmp-keep-")
+    temporary = None
     try:
+        handle, temporary = tempfile.mkstemp(dir=spec_dir, prefix=".tmp-keep-")
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             out.write("".join(rows))
         os.replace(temporary, os.path.join(spec_dir, "run-log.jsonl"))
     except OSError:
-        if os.path.exists(temporary):
+        if temporary and os.path.exists(temporary):
             os.remove(temporary)
         stop("the kept log cannot be written; it was not kept")
     return len(rows)
