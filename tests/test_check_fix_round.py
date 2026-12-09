@@ -241,3 +241,27 @@ class FixRoundFiles(RepoCase):
     def test_named_paths_drops_markup_and_line_numbers(self):
         words = check_fix_round.named_paths("see `./src/a.py:12`, (src/b.py#L3-L9) and src\\c.py: done.")
         self.assertLessEqual({"src/a.py", "src/b.py", "src/c.py"}, words)
+
+    # Plans written by real runs annotate the sizing block; the line must not fire or fail on a correct round.
+    def check_sizing_line(self, sizing):
+        """Run the check with a plan whose T01 sizing line is the one given; return (code, output)."""
+        with open(self.plan, "w", encoding="utf-8") as handle:
+            handle.write(f"# Plan\n### T01: x\n- Sizing: {sizing}\n")
+        with open(self.findings, "w", encoding="utf-8") as handle:
+            handle.write("blocking: nothing here names a file\n")
+        code, out, err = run_script("check_fix_round.py", self.plan, "T01", "--base", self.base, "--repo", self.repo,
+                                    "--findings", self.findings)
+        return code, out + err
+
+    def test_a_path_word_with_a_note_does_not_stop_the_check(self):
+        write(self.repo, "src/report.py", "x = 2\n")
+        code, out = self.check_sizing_line("files [1: src/report.py] · module [src] · public interface [no] "
+                                           "· data or migration [no] · config or CI [no] → full (risk is high, never small)")
+        self.assertEqual((code, out), (0, ""))
+
+    def test_a_note_after_a_semicolon_in_the_file_list_is_not_a_file_name(self):
+        write(self.repo, "src/report.py", "x = 2\n")
+        write(self.repo, "docs/notes.md", "n2\n")
+        code, out = self.check_sizing_line("files [2: src/report.py, docs/notes.md; other.py unchanged] · module [src] "
+                                           "· public interface [no] · data or migration [no] · config or CI [no] → full")
+        self.assertEqual((code, out), (0, ""))
