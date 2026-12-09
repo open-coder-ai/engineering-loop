@@ -210,19 +210,19 @@ class Ledger(Round3):
         self.assertIn("retro-ledger-seen.json", self.file_tool("Write", record))
 
     def test_the_script_and_a_read_are_not_refused(self):
-        runs = os.path.join(self.specs, self.name)
-        for command in (f"python3 {RETRO} {runs} --ledger {self.ledger}", f"cat {self.ledger}",
-                        f"grep proposed {self.ledger}", f"python3 {RETRO} {runs} --ledger {self.ledger} --threshold 2",
+        rows = os.path.join(self.specs, self.name, ".retro", "rows.json")
+        for command in (f"python3 {RETRO} ledger {self.ledger} --rows {rows}", f"cat {self.ledger}",
+                        f"grep proposed {self.ledger}", f"python3 {RETRO} ledger {self.ledger} --rows {rows} --seconds 2",
                         f"python3 {RETRO} --help"):
             self.silent(command)
 
     def test_the_retro_skill_command_and_ordinary_neighbours_are_not_refused(self):
         folder = os.path.join(self.specs, self.name)
-        skill = (f'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/retro_counts.py" {folder} '
-                 f"--ledger {folder}/retro-ledger.json")
+        skill = (f'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/retro_counts.py" ledger {folder}/retro-ledger.json '
+                 f"--rows {folder}/.retro/rows.json")
         notes = os.path.join(self.repo, "notes.txt")
         for command in (skill, f"{skill} | tee {notes}", f"{skill} > {notes}", f"{skill} && rm -f {notes}",
-                        f"cd {folder} && python3 {RETRO} . --ledger retro-ledger.json",
+                        f"cd {folder} && python3 {RETRO} ledger retro-ledger.json --rows .retro/rows.json",
                         f"cp {self.ledger} {notes}", f"diff {self.ledger} {notes}"):
             self.silent(command, env={**self.env, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS)})
 

@@ -13,7 +13,7 @@ SENTENCE = ("The verifier's runs through `run_in_checkout.py` run in the verify 
             "tool caches, new unix sockets and, from ABI 6, signals to other processes are stopped; "
             "`/proc/<pid>/cmdline` and `status` are not, and git's config files are read-only); elsewhere the command "
             "runs without it and one line says so; the other places that run approved test commands have no box.")
-RULE = "Propose a change only from a row `retro_counts.py` printed"
+RULE = "Propose a change only from a row `retro_counts.py ledger` printed"
 NO_ROW = 'With no row printed, say "no row" and propose nothing'
 LEDGER = ("A person sets `applied` (with the commit) or `rejected` (with the reason) by editing the ledger; you never "
           "write either, and the script refuses to.")
@@ -54,7 +54,8 @@ class RetroSkill(unittest.TestCase):
         self.observations = [item for item in lines(RETRO) if item.startswith("- ")]
 
     def test_it_runs_the_counting_script_and_the_trace_script(self):
-        self.assertRegex(self.text, r"retro_counts\.py\" \[project folder\] --ledger \[project folder\]/retro-ledger")
+        self.assertRegex(self.text, r"retro_counts\.py\" ledger\s+\[project folder\]/retro-ledger\.json\s+"
+                                    r"--rows \[project folder\]/\.retro/rows\.json")
         self.assertRegex(self.text, r"run_trace\.py\"? summary --item")
 
     def test_the_row_rule_comes_before_any_other_instruction_to_propose(self):
@@ -103,16 +104,17 @@ class RetroSkill(unittest.TestCase):
     def test_the_ledger_is_added_to_by_the_script_and_decided_by_a_person(self):
         self.assertIn(LEDGER, self.text)
         self.assertIn("the script only adds `proposed` entries", self.text)
-        self.assertIn("--ledger", self.text)
+        self.assertIn("ledger [project folder]/retro-ledger.json", self.text)
 
     def test_a_script_that_cannot_count_or_report_is_reported_and_proposes_nothing(self):
-        self.assertIn("Exit 2 means it could not count", self.text)
+        self.assertIn("Exit 2 means it could not check", self.text)
         self.assertIn("report that line, propose nothing", self.text)
         self.assertIn("Exit 2 means it could not report", self.text)
         self.assertNotIn("exit 2 means no transcript was found", self.text)
 
     def test_the_count_window_is_stated(self):
-        self.assertIn("It counts every run log under the folder", self.text)
+        self.assertIn("List every file named `run-log.jsonl` under the project folder, at any depth", self.text)
+        self.assertIn("The number of recent runs above sets the table below, not this count", self.text)
 
     def test_a_new_refusal_must_name_the_wrong_action_and_a_correct_near_miss(self):
         self.assertIn("gate-layers.md", self.text)
