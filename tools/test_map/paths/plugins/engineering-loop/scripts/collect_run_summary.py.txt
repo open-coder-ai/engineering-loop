@@ -1,6 +1,7 @@
 test_build_inputs
 test_check_backlog
 test_check_coverage_rollback
+test_close_review
 test_collect_run_summary
 test_collect_run_summary_layout2
 test_e2e_run

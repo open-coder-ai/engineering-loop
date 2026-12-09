@@ -1,0 +1,236 @@
+"""SEC-1c: close_review.py check names each open blocking close finding for a head; accept-finding is a person's step."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+from helpers import SCRIPTS, run_script
+
+sys.path.insert(0, SCRIPTS)
+import person_step  # noqa: E402
+
+AGENT_NAME = "close-security-reviewer-agent"
+HEAD, NEW_HEAD = "a" * 40, "b" * 40
+ROW = "blocking: [behaviour] src/db.py:12 the query is built by string concatenation from a request value"
+OTHER = "non-blocking: src/log.py:3 a debug line prints the request"
+PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+AGENT = {**PERSON, "CLAUDECODE": "1"}
+
+
+def findings(*rows):
+    """Return a findings file's text: the rows, then the count line."""
+    blocking = sum(1 for row in rows if row.startswith("blocking"))
+    return "\n".join([*rows, f"findings: {blocking} blocking, {len(rows) - blocking} non-blocking"]) + "\n"
+
+
+class CloseCase(unittest.TestCase):
+    """A spec folder with a run log, and a loop home of its own."""
+
+    def setUp(self):
+        """Make the spec folder and the loop home."""
+        folder, home = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(home.cleanup)
+        self.spec, self.home = os.path.realpath(folder.name), os.path.realpath(home.name)
+        self.settings = os.path.join(self.home, "engineering-loop.md")
+        with open(self.settings, "w", encoding="utf-8") as handle:
+            handle.write("Budget per run: 50 agent runs · none tokens\n")
+        self.env = {"ENGINEERING_LOOP_HOME": self.home, **PERSON}
+
+    def file(self, round_=1):
+        """Return the path of a round's findings file."""
+        suffix = "" if round_ == 1 else f"-round{round_}"
+        return os.path.join(self.spec, ".run", "handoff", "close", f"findings-close-security{suffix}.md")
+
+    def review(self, text, head=HEAD, round_=1):
+        """Run begin, save-findings and end for one close review of a head; return the findings file's path."""
+        path = self.file(round_)
+        common = [self.spec, "--stage", "ship", "--agent", AGENT_NAME, "--task", "close", "--head", head]
+        for step, extra, stdin in (("begin", ["--findings-file", path, "--settings", self.settings], None), ("save-findings", [path], text),
+                                   ("end", ["--findings-file", path], None)):
+            args = [self.spec, path] if step == "save-findings" else common + extra
+            code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env, stdin=stdin)
+            self.assertEqual(code, 0, out + err)
+        return path
+
+    def check(self, head=HEAD):
+        """Run check for a head; return (exit code, output)."""
+        code, out, err = run_script("close_review.py", "check", self.spec, "--head", head, env=self.env)
+        return code, out + err
+
+    def accept(self, row_text=ROW, head=HEAD, reason="a person read it", env=None, digest=None, cwd=None):
+        """Run accept-finding for a row; return (exit code, output)."""
+        words = ["accept-finding", self.spec, "--head", head, "--row", digest or person_step_digest(row_text)]
+        if reason is not None:
+            words += ["--reason", reason]
+        code, out, err = run_script("close_review.py", *words, env=env or self.env, cwd=cwd)
+        return code, out + err
+
+    def accepted_file(self):
+        """Return the accept record's path in the loop home."""
+        return os.path.join(self.home, "close-review-accepted.json")
+
+
+def person_step_digest(row):
+    """Return the digest check prints for a row."""
+    import collect_run_summary
+    return collect_run_summary.digest(row)
+
+
+class Check(CloseCase):
+    """check: exit 1 naming each open blocking row, 0 when none is open, 2 when it cannot read the findings."""
+
+    def test_an_open_blocking_row_gives_1_and_names_it(self):
+        self.review(findings(ROW, OTHER))
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(person_step_digest(ROW), out)
+        self.assertIn("src/db.py:12", out)
+
+    def test_each_open_row_is_named(self):
+        second = "blocking: [other] src/api.py:40 the key is logged"
+        self.review(findings(ROW, second))
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/db.py:12", out)
+        self.assertIn("src/api.py:40", out)
+
+    def test_a_row_the_next_round_no_longer_carries_is_fixed(self):
+        self.review(findings(ROW))
+        self.assertEqual(self.check()[0], 1)
+        self.review("findings: 0 blocking, 0 non-blocking\n", round_=2)
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_a_non_blocking_row_stops_nothing(self):
+        self.review(findings(OTHER))
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_a_row_accepted_for_this_head_gives_0(self):
+        self.review(findings(ROW))
+        self.assertEqual(self.accept()[0], 0)
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_a_row_accepted_for_an_older_head_gives_1(self):
+        self.review(findings(ROW))
+        self.assertEqual(self.accept()[0], 0)
+        self.review(findings(ROW), head=NEW_HEAD, round_=2)
+        code, out = self.check(NEW_HEAD)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.check(HEAD)[0], 0)
+
+    def test_accepting_one_row_leaves_the_other_open(self):
+        second = "blocking: [other] src/api.py:40 the key is logged"
+        self.review(findings(ROW, second))
+        self.assertEqual(self.accept(ROW)[0], 0)
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/api.py:40", out)
+        self.assertNotIn("src/db.py:12", out)
+
+    def test_an_unreadable_findings_file_gives_2(self):
+        os.remove(self.review(findings(ROW)))
+        self.assertEqual(self.check()[0], 2)
+
+    def test_a_findings_file_that_is_not_findings_gives_2(self):
+        path = self.review(findings(ROW))
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("looks fine\n")
+        self.assertEqual(self.check()[0], 2)
+
+    def test_a_file_edited_after_end_so_its_count_differs_gives_1(self):
+        path = self.review(findings(ROW))
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("findings: 0 blocking, 0 non-blocking\n")
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("no longer matches", out)
+
+    def test_no_review_recorded_for_the_head_gives_1(self):
+        self.review(findings(OTHER))
+        code, out = self.check(NEW_HEAD)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no close security review", out)
+
+    def test_the_run_summary_counts_the_agent_as_a_reviewer_and_in_the_review_group(self):
+        import collect_run_summary
+        self.assertIn(AGENT_NAME, collect_run_summary.REVIEWERS)
+        self.assertIn(AGENT_NAME, collect_run_summary.MODEL_GROUPS["review"])
+
+    def test_the_head_is_recorded_on_the_run_log(self):
+        self.review(findings(OTHER))
+        with open(os.path.join(self.spec, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle]
+        self.assertEqual({event["head"] for event in events}, {HEAD})
+
+
+class Accept(CloseCase):
+    """accept-finding: a person's step, one row at a time, with a reason."""
+
+    def test_it_is_refused_in_an_agent_shell_without_a_grant(self):
+        self.review(findings(ROW))
+        code, out = self.accept(env={**self.env, **AGENT})
+        self.assertEqual(code, 1, out)
+        self.assertIn("permission prompt", out)
+        self.assertFalse(os.path.exists(self.accepted_file()))
+        self.assertEqual(self.check()[0], 1)
+
+    def test_it_runs_in_an_agent_shell_on_the_prompts_grant_once(self):
+        self.review(findings(ROW))
+        env = {**self.env, **AGENT, person_step.SESSION_ENV: "s-1"}
+        words = ["accept-finding", self.spec, "--head", HEAD, "--row", person_step_digest(ROW), "--reason", "ok"]
+        old = os.environ.get("ENGINEERING_LOOP_HOME")
+        os.environ["ENGINEERING_LOOP_HOME"] = self.home
+        self.addCleanup(lambda: os.environ.pop("ENGINEERING_LOOP_HOME") if old is None
+                        else os.environ.__setitem__("ENGINEERING_LOOP_HOME", old))
+        person_step.write_grant("close_review.py", words, self.spec, "x", "toolu_1", "s-1")
+        self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 0)
+        self.assertEqual(self.accept(env=env, reason="ok", cwd=self.spec)[0], 1)  # the grant served once
+
+    def test_it_is_refused_without_a_reason(self):
+        self.review(findings(ROW))
+        for reason in (None, "", "   "):
+            code, out = self.accept(reason=reason)
+            self.assertEqual(code, 2, out)
+        self.assertFalse(os.path.exists(self.accepted_file()))
+        self.assertEqual(self.check()[0], 1)
+
+    def test_it_is_refused_for_a_row_that_is_not_open(self):
+        self.review(findings(ROW, OTHER))
+        for digest in ("0" * 40, person_step_digest(OTHER)):  # an unknown row; a non-blocking row
+            code, out = self.accept(digest=digest)
+            self.assertEqual(code, 2, out)
+        self.assertFalse(os.path.exists(self.accepted_file()))
+
+    def test_it_is_refused_for_a_head_with_no_review(self):
+        self.review(findings(ROW))
+        self.assertEqual(self.accept(head=NEW_HEAD)[0], 2)
+
+    def test_the_record_holds_the_digest_the_head_and_the_reason_in_the_loop_home_only(self):
+        self.review(findings(ROW))
+        self.assertEqual(self.accept(reason="the key is a test fixture")[0], 0)
+        with open(self.accepted_file(), encoding="utf-8") as handle:
+            held = json.load(handle)
+        self.assertEqual(held[self.spec], [{"head": HEAD, "digest": person_step_digest(ROW),
+                                            "reason": "the key is a test fixture"}])
+        self.assertFalse(os.path.exists(os.path.join(self.spec, ".run", "close-review-accepted.json")))
+
+    def test_the_hook_sends_it_to_the_prompt_and_names_the_row_and_reason(self):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.spec, "session_id": "s-1",
+                   "tool_use_id": "toolu_1", "permission_mode": "default", "tool_input": {
+                       "command": f"python3 close_review.py accept-finding {self.spec} --head {HEAD} "
+                                  f"--row {'c' * 40} --reason because"}}
+        code, out, err = run_script("loop_gate.py", "hook", env={**self.env, "ENGINEERING_LOOP_SPECS": ""},
+                                    stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        answer = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(answer["permissionDecision"], "ask")
+        self.assertIn("c" * 40, answer["permissionDecisionReason"])
+        self.assertIn("because", answer["permissionDecisionReason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
