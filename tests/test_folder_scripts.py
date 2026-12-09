@@ -244,7 +244,7 @@ class LockedTask(Folder):
 
     def test_an_unchanged_lock_passes_with_the_snapshot_and_the_anchor(self):
         code, out, err = self.check("--anchor", self.anchor)
-        self.assertIn("verify-lock: ok: ", out + err)
+        self.assertIn("verify-lock: tests locked: ok", out + err)
         self.assertNotIn("verify-lock: FAILED", out)
         self.assertNotIn("Traceback", out + err)
 
@@ -254,6 +254,22 @@ class LockedTask(Folder):
         self.assertEqual(code, 2, out)  # the lock check's own exit is 1; the folder-mode checks that cannot run make 2
         self.assertIn("verify-lock: FAILED (exit 1)", out)
         self.assertIn("tests/test_rows.py", self.lock_line(out))
+
+    def test_a_locked_test_edited_in_the_snapshot_but_restored_live_is_not_ok(self):
+        write(self.folder, "tests/test_rows.py", "assert 2\n")
+        edited = self.snapshot()
+        write(self.folder, "tests/test_rows.py", "assert 1\n")
+        self.build = edited
+        code, out, _ = self.check("--anchor", self.anchor)
+        self.assertEqual(code, 2, out)
+        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn("- tests/test_rows.py", self.lock_line(out))
+        self.assertNotIn("verify-lock: ok", out)
+
+    def test_an_unchanged_snapshot_reports_the_lock_ok_in_that_snapshot(self):
+        code, out, err = self.check("--anchor", self.anchor)
+        self.assertIn(f"verify-lock: tests locked: ok (1 locked file(s) unchanged in snapshot {self.build})", out,
+                      out + err)
 
     def test_no_anchor_is_could_not_check_never_ok(self):
         code, out, _ = self.check()

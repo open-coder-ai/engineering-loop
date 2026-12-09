@@ -21,6 +21,21 @@ def run(script, *args, repo):
     return result.returncode, (result.stdout + result.stderr).splitlines()
 
 
+def snapshot_lock(spec_dir, repo, snapshot):
+    """Return (exit code, lines) for the locked files as the named snapshot holds them; the live folder is not read."""
+    import check_tests_locked
+    try:
+        held = check_tests_locked.locked_files(check_tests_locked.load_lock(spec_dir))
+        files = loop_folder.stored(loop_folder.mode(repo)[1], snapshot)[1]
+    except SystemExit:
+        return 2, [f"cannot read snapshot {snapshot} or the lock, so the locked files were not checked in it"]
+    bad = sorted(name for name, value in held.items() if (files.get(name) or {}).get("sha256") != value)
+    if not bad:
+        return 0, [f"tests locked: ok ({len(held)} locked file(s) unchanged in snapshot {snapshot})"]
+    return 1, [f"tests locked: CHANGED ({len(bad)} of {len(held)} locked file(s) differ in snapshot {snapshot})"] + [
+        f"- {name}" for name in bad]
+
+
 def one_line(name, lines):
     """Return the single line a passing check shows; a diff check shows its packs and its security answer."""
     if name != "select_checks":
@@ -67,6 +82,8 @@ def main(argv=None):
                                "so none was checked")]
         else:
             code, lines = run(script, *arguments, repo=repo)
+            if name == "verify-lock" and folder and args.head and code == 0:
+                code, lines = snapshot_lock(spec_dir, repo, args.head)
         if code == 0:
             print(f"{name}: {one_line(name, lines)}")
             for line in lines[1:]:
