@@ -15,6 +15,7 @@ test_project_permissions
 test_project_review_at_merge
 test_project_run
 test_project_run_layout2
+test_project_step_overlap
 test_project_trust
 test_project_trust_site
 test_project_verify_layout2

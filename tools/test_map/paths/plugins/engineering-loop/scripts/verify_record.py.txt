@@ -4,6 +4,7 @@ test_check_tests_locked
 test_ci_verify
 test_dry_run
 test_e2e_run
+test_figure
 test_headless_rules
 test_input_limits
 test_junit_report
@@ -14,5 +15,6 @@ test_project_deliver
 test_project_item
 test_skill_commands
 test_specs_routing
+test_verify_folder
 test_verify_record
 test_verify_statement

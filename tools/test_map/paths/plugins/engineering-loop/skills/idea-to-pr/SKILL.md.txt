@@ -11,6 +11,7 @@ test_command_census
 test_community_files
 test_dry_run_agent
 test_figure
+test_finding_check
 test_gate_plugin_root
 test_gate_unread_item
 test_git_routing
@@ -21,6 +22,7 @@ test_loop_gate_refs
 test_loop_md_bounded
 test_manifests
 test_plan_pack_lines
+test_plan_prose_checker
 test_preflight
 test_project_desktop_run
 test_project_lead
@@ -28,12 +30,14 @@ test_project_run
 test_python_version
 test_readme_contracts
 test_review3_driver
+test_root_cause
 test_run_in_checkout
 test_run_trace
 test_select_tests
 test_ship_after_open
 test_skill_commands
 test_skill_eval
+test_smallest_change_rule
 test_standards_page
 test_state_integrity
 test_untrusted_request

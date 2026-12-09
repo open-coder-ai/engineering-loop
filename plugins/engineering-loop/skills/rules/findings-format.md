@@ -19,6 +19,13 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   `non-blocking:`, whatever the rest of the spec or diff gets right; it goes back to the spec, not to a fix round.
   "Cannot be met" needs evidence in the finding: a test that shows it, or a platform or language limit it cites from
   documentation. Without that, it is an ordinary finding.
+- Reviewer agent, an `excess:` finding: `non-blocking: excess: [file]:[line] ...`, for code no requirement or test
+  needs: an option, flag, config key, parameter or branch; an abstraction with one caller (interface, base class,
+  factory or wrapper); a helper that re-implements one in the repo or the standard library; an error path for a failure
+  that cannot happen inside the trust boundary. It names the concrete case and the code to delete. Never raised
+  against: validation at a trust boundary, security controls, data loss handling, accessibility, or a small test for
+  logic with a branch, loop, parser, money or security. It is non-blocking until a measured run shows it does not
+  fire on correct work.
 - Reviewer and security reviewer agents only: a `blocking:` row starts with its mark, `[behaviour]` when the code
   does the wrong thing for some input a test can run (the row names that input), or `[other]` for naming, comments,
   documents and anything else no test can show: `blocking: [behaviour] [file]:[line] ...`. A row with no mark is not

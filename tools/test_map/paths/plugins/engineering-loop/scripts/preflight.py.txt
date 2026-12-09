@@ -46,4 +46,5 @@ test_select_checks_layout2
 test_special_git_files
 test_specs_routing
 test_suite_clone
+test_verify_folder
 test_windows_portability
