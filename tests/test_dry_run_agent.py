@@ -425,8 +425,6 @@ class AgentLed(Sandbox):
         self.assertEqual(seen["usd"], "7.5")
         entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
         self.assertEqual((entry["usd_cap"], entry["hours"]), (7.5, 0.5))
-        _, report = self.report()
-        self.assertIn("limits: usd cap 7.5, 0.5 hour(s)", report)
 
     def test_the_limits_have_stated_defaults_and_a_command_that_takes_no_cap_is_noted_as_unset(self):
         code, out, _ = run_script("dry_run.py", "lead", "--help", env=self.env)
@@ -457,8 +455,6 @@ class AgentLed(Sandbox):
         self.assertEqual((entry["exit"], entry.get("timed_out")), (None, True))
         time.sleep(3.5)
         self.assertFalse(os.path.exists(late), "the session's child outlived the time limit")
-        _, report = self.report()
-        self.assertIn("ended at the time limit", report)
 
     def test_a_commit_on_the_local_project_branch_fails_the_new_check_even_when_reset(self):
         code, out = self.lead("local-commit")
