@@ -81,6 +81,8 @@ from gate_gitconfig import (  # noqa: F401
     code_key, code_setting,
     guarded_section, edits_in_place, removes_exec, skips_hooks, builtins,
     long_flags, abbreviates, injects_config,
+    NEW_REPO_WORDS, NEW_REPO_SHORT, NEW_REPO_LONG, NEW_REPO_CONFIG_REFUSAL, NEW_REPO_TEMPLATE_REFUSAL,
+    new_repo_options, code_pair, new_repo_refusals,
 )
 from gate_gitrepo import (  # noqa: F401
     SHELL_SHEBANG, SUBSTITUTION, MODE_WORD, SCRIPT_LIMIT, OUTPUT_REFUSAL, EXTERNAL_REFUSAL, CONFIG_OPTION_REFUSAL,

@@ -628,3 +628,80 @@ def injects_config(options):
     """Say whether git's own options carry -c (apart or attached), --config-env or --exec-path beside a -C."""
     return any(token.startswith("-C") for token in options) and any(
         token.startswith("-c") or token.startswith(("--config-env", "--exec-path")) for token in options)
+
+
+NEW_REPO_WORDS = ("clone", "init")
+# What git clone and git init take a value for: the short letters (-c is clone's --config) and the long names. A long
+# flag may be shortened to a few letters that name it alone, as git itself reads it.
+NEW_REPO_SHORT = {"clone": "bocuj", "init": "b"}
+NEW_REPO_LONG = {
+    "clone": ("--config", "--template", "--branch", "--origin", "--upload-pack", "--depth", "--reference",
+              "--reference-if-able", "--separate-git-dir", "--jobs", "--filter", "--shallow-since", "--shallow-exclude",
+              "--server-option", "--bundle-uri", "--ref-format", "--revision"),
+    "init": ("--template", "--separate-git-dir", "--initial-branch", "--object-format", "--ref-format", "--shared")}
+NEW_REPO_CONFIG_REFUSAL = ("git {word} sets {key}, a key that runs a command or widens what git trusts, in the new "
+                           "repo before anything else runs there. Clone without it and set what you need after.")
+NEW_REPO_TEMPLATE_REFUSAL = ("git {word} --template copies a folder into the new repo, hooks and config included, "
+                             "which run code the gate does not read. Run it without --template.")
+
+
+def new_repo_options(word, args):
+    """Return (settings, templates) a git clone or git init is given: each -c, --config key=value and each --template
+    folder, in the separated and attached forms, read before any -- and past the value of another option."""
+    settings, templates, index = [], [], 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            break
+        if token.startswith("--"):
+            flag, equals, value = token.partition("=")
+            name = next((name for name in NEW_REPO_LONG[word] if abbreviates(flag, name, 4)), None)
+            if name is None:
+                continue
+            if not equals and name != "--shared" and index < len(args):
+                value, index = args[index], index + 1
+            elif not equals:
+                continue
+            if name == "--config":
+                settings.append(value)
+            elif name == "--template":
+                templates.append(value)
+        elif token.startswith("-") and len(token) > 1:
+            for position, letter in enumerate(token[1:], 2):
+                if letter not in NEW_REPO_SHORT[word]:
+                    continue
+                value = token[position:]
+                if not value and index < len(args):
+                    value, index = args[index], index + 1
+                if letter == "c" and word == "clone":
+                    settings.append(value)
+                break
+    return settings, templates
+
+
+def code_pair(flag, setting):
+    """Say whether a -c (or --config-env) setting of a new repo runs code or widens trust: a key of the code-key list
+    (code_setting), a command key the gate refuses to set (gate_commands.runs), or an include. safe.directory is ignored
+    in a repo's own config, as bare_option reads it."""
+    key, equals, value = setting.partition("=")
+    key = key.strip()
+    if LOCAL_IGNORED.match(key):
+        return False
+    return bool(INCLUDE_KEY.match(key) or code_setting(key, value if equals and flag == "-c" else None)
+                or gate_commands.setting_refusals([(flag, setting)]))
+
+
+def new_repo_refusals(word, options, args):
+    """Return the refusals for a git clone or git init that puts code in the new repo: a -c or --config of a code key
+    (on the command or before it, init.templateDir included) or a --template folder. Read with the same code-key list as
+    the config write rules; a plain clone, --depth, --branch, a -c of another key and a plain init pass."""
+    if word not in NEW_REPO_WORDS:
+        return []
+    settings, templates = new_repo_options(word, args)
+    given = [("-c", setting) for setting in settings] + [(flag, setting) for flag, setting in option_pairs(options)
+                                                           if flag in ("-c", "--config-env")]
+    for flag, setting in given:
+        if code_pair(flag, setting):
+            return [NEW_REPO_CONFIG_REFUSAL.format(word=word, key=setting.partition("=")[0].strip())]
+    return [NEW_REPO_TEMPLATE_REFUSAL.format(word=word)] if any(templates) else []
