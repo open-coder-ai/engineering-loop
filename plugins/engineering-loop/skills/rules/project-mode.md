@@ -57,7 +57,8 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no
   `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split; it prints only
   which screens the item names). The command refuses, it does not hand the design over: read `design.md` yourself and
-  keep, for the item's screens in the order it names them, each screen's `## S..` section (up to the next `#` or `##`
+  keep, for the item's screens in the order it names them (a screen named twice once; leave out `<!-- -->`
+  comments), each screen's `## S..` section (up to the next `#` or `##`
   heading), the Components rows whose "Where used" cell names one of them (a row of `S10` is not a row of `S1`), the
   Visual language and the mock path of each screen under `design/`. When `design.tokens.json` sits beside `design.md`
   (a split: `[split]/design.tokens.json`), read it too and keep a `## Tokens` block: the file's path and the tokens the
