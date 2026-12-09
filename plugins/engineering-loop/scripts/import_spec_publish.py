@@ -109,7 +109,8 @@ def specs_top(out):
            if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")}
     try:
         found = subprocess.run(["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"], cwd=probe,
-                               capture_output=True, text=True, env=env, timeout=30, check=False)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30,
+                               check=False)
     except (OSError, subprocess.SubprocessError):
         found = None
     top = os.path.realpath(found.stdout.strip()) if found and found.returncode == 0 and found.stdout.strip() else ""
@@ -229,7 +230,8 @@ def judge(files, split):
             with open(path, "wb") as handle:
                 handle.write(data)
         found = subprocess.run([sys.executable, os.path.join(HERE, "check_backlog.py"), "check", folder],
-                               capture_output=True, text=True, check=False, timeout=120)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                               timeout=120)
     findings = [line[2:] for line in found.stdout.splitlines() if line.startswith("- ")]
     other = [line for line in findings if not EXPECTED_FINDINGS.match(line)]
     if found.returncode not in (0, 1) or (found.returncode == 1 and not findings) or other:
