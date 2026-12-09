@@ -2305,6 +2305,9 @@ def deliver(ctx, status, item, result, spec):
         return "parked", (f"the item's commit {commit[:12]} is already on {branch}: it reached the project branch "
                           "without the driver, so none of the driver's checks ran on it")
     start = status["items"][item].get("base")
+    if start and is_ancestor(repo, start, commit) and not is_ancestor(repo, start, tip):  # a branch only moves forward
+        return "parked", (f"the project branch was at {start} when the item started and is at {tip} now, which does "
+                          "not contain it: the base ref moved by something other than a delivery")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
         return "parked", "project branch moved"
     ctx.pop("test_changes", None)  # set by tests_lock_park below for this delivery only

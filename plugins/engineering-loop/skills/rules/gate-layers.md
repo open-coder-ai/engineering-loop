@@ -402,6 +402,15 @@ Each class of evasion found in the review rounds that is still open, once, with 
     `pushd` and `popd` is not tracked (any folder the line visited is judged).
   - Still holds: the driver's checks; the person's review at merge.
 
+- **Nothing in the item session stops it moving the base ref the tests lock is read against.** The gate does not read
+  every way a program with no git writes a ref (a file into `.git/refs`, an edit of `packed-refs`, a replace ref); a way
+  to do that on purpose is a limit, not closed shape by shape. What holds is a state check outside the session: the run
+  step records the project branch's commit when an item starts (`base` in `status.json`, under the driver's hash
+  record) and, at delivery, reads the branch again from origin. A base that no longer contains the recorded one parks
+  the item, with both commits named, whatever wrote the ref; a base that did not move, or only moved forward, parks
+  nothing. Every git the loop runs to judge has replace objects off and no graft file. The limit: a single-item run with
+  a local origin has no run step standing outside the item session, so nothing compares the bases there.
+
 ## The three layers
 
 Read this when a gate call refuses, or when installing git hooks (setup). `loop_gate.py check commit`, `check pr` and
