@@ -1,11 +1,13 @@
 """Add the retro's proposed rows to a retro ledger, keeping the ledger append-only. The skill counts; this checks."""
 import argparse
+import codecs
 import contextlib
 import datetime
 import hashlib
 import json
 import math
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -17,29 +19,58 @@ except ImportError:  # Windows: msvcrt locks a byte instead; either lock goes wh
     fcntl = None
     import msvcrt
 
+from collect_run_summary import REQUIRED
 import loop_paths
 import person_step
 from loop_md import MAX_BYTES, READ_SECONDS, console_replace, read_bounded, stop
 
+LOG_NAME = "run-log.jsonl"
 STATUSES = ("proposed", "applied", "rejected")
+SHOWN_UNREAD = 20  # unread lines printed per log; the rest of that log's unread lines are counted on one line
 LOCK_SECONDS = 30  # how long the record of known ledgers waits for another run
 TERMINAL = "CON" if os.name == "nt" else "/dev/tty"  # a person at a terminal answers accept-ledger
 KNOWN_NAME = "retro-ledger-seen.json"  # in the loop's home: each ledger's entry count and digest, last written
 TIME_FORMAT = "%Y-%m-%d %H:%M UTC"
 WRITE_TRIES = 3
+NOT_COUNTED = ("not counted: the same check-pack item with a blocking finding, and the pack item of a withdrawal: "
+               "the run log records no check-pack item (collect_run_summary.py has no field for one)")
 MAX_TEXT = 200  # the most characters in a row's key or a run id
+# a whole folder name that holds copies of runs, never a run itself: checked only between the folder given and a spec
+# folder, never on the spec folder (an item's slug such as 002-fix-copy or 011-copy) nor above the folder given
+CONTAINER = re.compile(r"(?i)^(?:backups?|bak|bkp|copies|snapshots?|copy(?:[ _-]?\d+)?|backup[ _-]\d[\w.-]*)$")
+# an ending a copy tool adds to a folder's name; a copy only when the name without it is a sibling run folder
+COPY_ENDING = re.compile(r"(?i)^(?P<base>.+?)(?:\.(?:bak|old|orig)|~| copy(?: \d+)?| - copy(?: \(\d+\))?| \(\d+\))$")
+STRINGS = ("fingerprint", "policy", "agent", "reply", "findings_file", "time")
+TIME_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$")  # no double space, no one-digit day
 EXIT_CODES = """exit codes:
-  0  counted: the rows were checked against the ledger and the new ones added as proposed
+  0  counted: the rows were checked against the run logs and the ledger, and the new ones added as proposed
   1  refused: --status other than proposed; nothing written
-  2  cannot check: the rows file or the ledger cannot be read or trusted, the time limit passed (waiting for the
-     ledger's lock included), or the ledger cannot be written; the ledger is then left as it was. Also 2 when an
-     entry written is not found in the ledger read back after the write.
+  2  cannot check: no folder, no run log under it, a log or the ledger cannot be read or trusted, a row is not in
+     the form below, names a run that is not a run here, has a time the log does not give, or has fewer runs than
+     --threshold, the time limit passed (waiting for the ledger's lock included), or the ledger cannot be written; the
+     ledger is then left as it was. Also 2 when an entry written is not found in the ledger read back after the write.
 
-The rows file is a JSON list of {"key": text, "runs": {run id: the time of that run's latest event}}: a key of 1 to 200
-printable characters, once; run ids of 1 to 200 printable characters; times written YYYY-MM-DD HH:MM UTC. The skill
-counts the rows; this script adds the ones the ledger does not hold. A ledger date is UTC: YYYY-MM-DD means the end of
-that day, or give YYYY-MM-DD HH:MM UTC. A rejected row is printed again only for a run with an event strictly later
-than the rejection. A person edits the ledger, then runs `retro_counts.py accept-ledger LEDGER` in their own
+The skill reads the logs and chooses which lines are one problem (the key); this script decides everything else.
+A run is one run log at [spec folder]/.run/run-log.jsonl, the one place collect_run_summary.py writes it. A log is
+not counted, and is named on a not a run: line, when it is told apart as a copy by its path, never by its events:
+  - it is not in a folder named .run (a log copied beside .run or into .run/backup);
+  - a folder between the folder given and its spec folder has, as its whole name, one of backup, backups, bak,
+    bkp, copies, snapshot, snapshots, copy, copy N or backup-[date] (never a spec folder's own name: 002-fix-copy is
+    a run);
+  - its spec folder's name is a sibling run folder's name plus a copy ending (.bak, .old, .orig, ~, " copy",
+    " copy N", " - Copy", " - Copy (N)" or " (N)"): 001-a.bak beside 001-a is a copy, 020-tests.bak alone is a run;
+  - its spec folder is inside another counted run's spec folder;
+  - it is the same file as a log counted before it (a hard link).
+Two runs whose logs hold the same events are two runs. A line whose time is not in the writer's form is unread. A log
+over 2 MB or not a regular file cannot be checked: nothing is written. Each counted run is printed as a run: line
+with its latest event time.
+
+The rows file is a JSON list of {"key": text, "runs": {run id: that run's latest event time}}: a key of 1 to 200
+printable characters, once, not holding "(ledger:"; run ids as the run: lines print them, none holding a comma;
+times written like 2026-12-01 10:00 UTC (year-month-day hour:minute, two digits each, then UTC) that the log gives.
+A row needs --threshold distinct runs (default 3, at least 1). A ledger date is UTC: YYYY-MM-DD means the end of that
+day, or give YYYY-MM-DD HH:MM UTC. A rejected row is printed again only for a run with an event strictly later than
+the rejection. A person edits the ledger, then runs `retro_counts.py accept-ledger LEDGER` in their own
 terminal."""
 
 
@@ -84,6 +115,147 @@ def when(text, end_of_day=False):
         return moment
     return None
 
+
+
+class OutOfTime(Exception):
+    """The run passed its deadline."""
+
+
+
+def find_logs(folder, deadline):
+    """Return the path of every file named run-log.jsonl under the folder, at any depth, in sorted order."""
+    found = []
+    for root, dirs, files in os.walk(folder):
+        if time.monotonic() > deadline:
+            raise OutOfTime
+        dirs.sort()
+        found.extend(os.path.join(root, name) for name in sorted(files) if name == LOG_NAME)
+    return found
+
+
+def folder_id(folder, path):
+    """Return a log's place: its spec folder (the folder holding .run) relative to the folder given, escaped."""
+    parent = os.path.dirname(path)
+    if os.path.basename(parent) == ".run":
+        parent = os.path.dirname(parent)
+    relative = os.path.relpath(parent, folder).replace(os.sep, "/")
+    return clean(relative if relative != "." else os.path.basename(os.path.abspath(folder)) or ".")
+
+
+
+def event_or_why(raw):
+    """Return (event, '') for a line written by collect_run_summary.py, or (None, why it cannot be read)."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, "not UTF-8"
+    try:
+        event = json.loads(text)
+    except (ValueError, RecursionError):
+        return None, "not JSON (a cut line or another writer)"
+    if not isinstance(event, dict):
+        return None, "not a JSON object"
+    kind = event.get("kind")
+    if not isinstance(kind, str) or kind not in REQUIRED:
+        return None, "no kind that collect_run_summary.py records"
+    missing = [name for name in REQUIRED[kind] if event.get(name) is None]
+    if missing:
+        return None, f"{kind} without {', '.join(missing)}"
+    wrong = [name for name in STRINGS if name in event and not isinstance(event[name], str)]
+    if "withdrawn" in event and (not isinstance(event["withdrawn"], int) or isinstance(event["withdrawn"], bool)):
+        wrong.append("withdrawn")
+    if wrong:
+        return None, f"{kind} with {', '.join(wrong)} of the wrong type"
+    if event.get("time") is None or len(event["time"]) != 20 or when(event["time"]) is None:
+        return None, f"{kind} without a time in the writer's form ({TIME_FORMAT})"
+    return event, ""
+
+
+def parse_log(data, deadline):
+    """Return (events, the first SHOWN_UNREAD unread lines as (number, why), unread count) for a log's bytes."""
+    events, unread, total = [], [], 0
+    if data.startswith(codecs.BOM_UTF8):
+        data = data[len(codecs.BOM_UTF8):]
+    lines = data.split(b"\n")
+    for number, raw in enumerate(lines, 1):
+        if time.monotonic() > deadline:
+            raise OutOfTime
+        raw = raw.rstrip(b"\r")
+        if not raw.strip():
+            continue
+        event, why = event_or_why(raw)
+        if event is not None:
+            events.append(event)
+            continue
+        total += 1
+        if number == len(lines):
+            why += "; the last line has no line end: the writer may have stopped mid-line"
+        if len(unread) < SHOWN_UNREAD:
+            unread.append((number, why))
+    return events, unread, total
+
+
+def copy_by_name(folder, spec):
+    """Return why a spec folder is a copy by its path's names (the rules in the usage text), or ''."""
+    names = os.path.relpath(spec, folder).replace(os.sep, "/").split("/")
+    held = [name for name in names[:-1] if CONTAINER.match(name)]
+    if held:
+        return f"inside a folder of copies, {clean(held[0])!r}"
+    ending = COPY_ENDING.match(names[-1])
+    if ending and os.path.isfile(os.path.join(os.path.dirname(spec), ending.group("base"), ".run", LOG_NAME)):
+        return f"a copy of the run folder beside it, {clean(ending.group('base'))!r}, by its name {clean(names[-1])!r}"
+    return ""
+
+
+def copy_reasons(folder, paths):
+    """Return {path: why it is a copy, not a run} for the logs the path rules (in the usage text) set aside."""
+    why, specs, files = {}, {}, {}
+    for path in paths:
+        parent = os.path.dirname(path)
+        if os.path.basename(parent) != ".run":
+            why[path] = "not in a .run folder, where the writer keeps a live run's log"
+            continue
+        spec = os.path.dirname(parent)
+        named = copy_by_name(folder, spec)
+        if named:
+            why[path] = named
+        else:
+            specs[path] = os.path.normcase(os.path.abspath(spec))
+    for path, spec in specs.items():
+        inside = [other for other in specs.values() if spec.startswith(other + os.sep)]
+        if inside:
+            why[path] = f"inside the run folder {folder_id(folder, os.path.join(min(inside), '.run', LOG_NAME))}"
+            continue
+        with contextlib.suppress(OSError):
+            node = os.lstat(path)
+            if node.st_ino == 0:
+                continue  # a file system with no inode numbers: no hard link can be told
+            first = files.setdefault((node.st_dev, node.st_ino), path)
+            if first != path:
+                why[path] = f"the same file as {folder_id(folder, first)} (a hard link)"
+    return why
+
+
+def count(folder, deadline):
+    """Read the run logs under the folder; return what was read, what was not, and each run's latest event time."""
+    seen = {"logs": find_logs(folder, deadline), "failed": [], "unread": [], "unread_total": 0, "copies": [],
+            "runs": {}}
+    copies = copy_reasons(folder, seen["logs"])
+    for path in seen["logs"]:
+        place = folder_id(folder, path)
+        if path in copies:
+            seen["copies"].append((place, copies[path]))
+            continue
+        data, why = read_log(path)
+        if data is None:
+            seen["failed"].append((place, why))
+            continue
+        events, unread, total = parse_log(data, deadline)
+        seen["unread"].append((place, unread, total))
+        seen["unread_total"] += total
+        if events:
+            seen["runs"][place] = max((event["time"] for event in events), key=when)
+    return seen
 
 
 def check_ledger_path(path):
@@ -397,14 +569,15 @@ def write_ledger(path, rows, deadline):
     stop(f"cannot write {clean(path)}: it changed during each of {WRITE_TRIES} tries; nothing written")
 
 
-def printable(text):
-    """Return whether a value is a string of 1 to MAX_TEXT printable characters."""
-    return isinstance(text, str) and 0 < len(text) <= MAX_TEXT and text.isprintable()
+def printable(text, separators=False):
+    """Return whether a value is a string of 1 to MAX_TEXT printable characters (and, for a run id, with no comma)."""
+    return isinstance(text, str) and 0 < len(text) <= MAX_TEXT and text.isprintable() and not (
+        separators and "," in text)
 
 
 def load_rows(path):
     """Return [(key, {run id: time})] from the skill's rows file, largest first; stop (cannot check) when any part of
-    it is not in the form the usage text gives. The rows are the skill's count; their form is checked here."""
+    it is not in the form the usage text gives. Which lines are one problem is the skill's choice; the form is not."""
     data, why = read_log(path)
     if data is None:
         stop(f"cannot check {clean(path)}: {why}")
@@ -419,20 +592,59 @@ def load_rows(path):
         where = f"cannot check {clean(path)}: row {number}"
         if not isinstance(row, dict) or set(row) != {"key", "runs"}:
             stop(f"{where} is not an object with key and runs")
-        if not printable(row["key"]):
-            stop(f"{where}: key is not 1 to {MAX_TEXT} printable characters")
+        if not printable(row["key"]) or "(ledger:" in row["key"]:
+            stop(f"{where}: key is not 1 to {MAX_TEXT} printable characters, or it holds \"(ledger:\"")
         if row["key"] in found:
             stop(f"{where}: key {clean(row['key'])!r} is listed twice")
         runs = row["runs"]
         if not isinstance(runs, dict) or not runs:
             stop(f"{where}: runs is not a non-empty object of run id and time")
         for run, moment in runs.items():
-            if not printable(run):
-                stop(f"{where}: a run id is not 1 to {MAX_TEXT} printable characters")
-            if not isinstance(moment, str) or len(moment) != 20 or when(moment) is None:
-                stop(f"{where}: the time of run {clean(run)!r} is not written {TIME_FORMAT}")
+            if not printable(run, separators=True):
+                stop(f"{where}: a run id is not 1 to {MAX_TEXT} printable characters without a comma")
+            if not isinstance(moment, str) or not TIME_SHAPE.match(moment) or when(moment) is None:
+                stop(f"{where}: the time of run {clean(run)!r} is not written like 2026-12-01 10:00 UTC "
+                     "(year-month-day hour:minute, two digits each, then UTC)")
         found[row["key"]] = runs
     return sorted(found.items(), key=lambda row: (-len(row[1]), row[0]))
+
+
+def check_rows(path, rows, seen, threshold):
+    """Stop unless every row has threshold distinct runs, each a counted run here, with the time its log gives."""
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    aside = dict(seen["copies"])
+    for key, runs in rows:
+        where = f"cannot check {clean(path)}: row {clean(key)!r}"
+        if len(runs) < threshold:
+            stop(f"{where} has {len(runs)} run(s), fewer than --threshold {threshold}")
+        for run, moment in runs.items():
+            if run in aside:
+                stop(f"{where}: {clean(run)!r} is not a run: {aside[run]}")
+            if run not in seen["runs"]:
+                stop(f"{where}: {clean(run)!r} is not a run with a log read here")
+            if moment != seen["runs"][run]:
+                stop(f"{where}: the time of run {clean(run)!r} is {clean(moment)}, but its log's latest event is "
+                     f"{seen['runs'][run]}")
+            if when(moment) > now:
+                stop(f"{where}: the time of run {clean(run)!r} is in the future")
+
+
+def report(seen, threshold):
+    """Print what was read, what was not, the copies, the unread lines and each run with its latest event time."""
+    print(f"retro counts: {len(seen['logs']) - len(seen['failed']) - len(seen['copies'])} run log(s) read, "
+          f"{len(seen['copies'])} log(s) set aside as copies by their path, {seen['unread_total']} unread line(s), "
+          f"a row needs {threshold} run(s) or more")
+    for place, why in seen["failed"]:
+        print(f"cannot check: {place}: {why}")
+    for place, why in seen["copies"]:
+        print(f"not a run: {place}: {why}")
+    for place, unread, total in seen["unread"]:
+        for number, why in unread:
+            print(f"unread: {place} line {number}: {why}")
+        if total > len(unread):
+            print(f"unread: {place}: {total - len(unread)} more unread line(s), not shown")
+    for place, moment in sorted(seen["runs"].items()):
+        print(f"run: {place} {moment}")
 
 
 def parser_for():
@@ -440,10 +652,12 @@ def parser_for():
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXIT_CODES,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    ledger = sub.add_parser("ledger", help="add the rows not in a ledger as proposed", epilog=EXIT_CODES,
-                            formatter_class=argparse.RawDescriptionHelpFormatter)
+    ledger = sub.add_parser("ledger", help="check rows against the run logs; add the new ones as proposed",
+                            epilog=EXIT_CODES, formatter_class=argparse.RawDescriptionHelpFormatter)
     ledger.add_argument("ledger", help="a JSON ledger file (a regular file, not a link)")
-    ledger.add_argument("--rows", required=True, help="the rows file the skill wrote (form below)")
+    ledger.add_argument("--rows", required=True, help="the rows file the skill wrote ([] lists the runs only)")
+    ledger.add_argument("--logs", required=True, help="the folder to search for run logs (run-log.jsonl), any depth")
+    ledger.add_argument("--threshold", type=int, default=3, help="the fewest runs a row needs (default 3)")
     ledger.add_argument("--status", default="proposed",
                         help="the status of the entries added: only proposed; a person writes applied and rejected")
     ledger.add_argument("--seconds", type=float, default=60, help="the time limit for the whole run (default 60)")
@@ -454,7 +668,7 @@ def parser_for():
 
 
 def main(argv=None):
-    """Check the rows file; add the rows the ledger lacks as proposed; print each row with what the ledger says."""
+    """Read the run logs, check the rows against them, add the rows the ledger lacks as proposed, print each row."""
     console_replace()
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["accept-ledger"] and not {"-h", "--help"} & set(argv):
@@ -464,18 +678,34 @@ def main(argv=None):
         print(f"retro counts: REFUSED, nothing written (status {clean(args.status)!r}: the script adds proposed "
               "entries only; a person writes applied, with the commit, and rejected, with the date and the reason)")
         return 1
-    if not math.isfinite(args.seconds) or args.seconds < 0:
-        stop("cannot check: give --seconds a finite number, 0 or more")
+    if args.threshold < 1 or not math.isfinite(args.seconds) or args.seconds < 0:
+        stop("--threshold is at least 1 and --seconds a finite number, 0 or more")
+    if not os.path.isdir(args.logs):
+        stop(f"cannot check: {clean(args.logs)} is not a folder")
     deadline = time.monotonic() + args.seconds
     check_ledger_path(args.ledger)
     parse_ledger(args.ledger, ledger_bytes(args.ledger))  # an untrusted ledger stops before anything is written
     rows = load_rows(args.rows)
+    try:
+        seen = count(args.logs, deadline)
+    except OutOfTime:
+        stop(f"cannot check {clean(args.logs)}: over the time limit of {args.seconds:g} s; nothing counted or written")
+    if not seen["logs"]:
+        stop(f"cannot check {clean(args.logs)}: no {LOG_NAME} under it, so there is nothing to count")
+    report(seen, args.threshold)
+    if seen["failed"]:
+        with ledger_lock(args.ledger, deadline):  # the ledger is checked wherever it is read
+            check_append_only(args.ledger, parse_ledger(args.ledger, ledger_bytes(args.ledger))[1])
+        print(f"retro counts: {len(seen['failed'])} run log(s) could not be checked; nothing is written")
+        return 2
+    check_rows(args.rows, rows, seen, args.threshold)
     lines, added, confirmed = write_ledger(args.ledger, rows, deadline)
     for line, show in lines:
         if show:
             print(line)
     if not rows:
-        print("no row: the rows file holds none, nothing to add")
+        print(f"no row: nothing repeated in {args.threshold} or more runs")
+    print(NOT_COUNTED)
     held = sum(1 for _, show in lines if not show)
     if held:
         print(f"ledger: {held} row(s) not printed: rejected, and no run newer than the rejection")

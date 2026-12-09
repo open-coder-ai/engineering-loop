@@ -55,7 +55,7 @@ class RetroSkill(unittest.TestCase):
 
     def test_it_runs_the_counting_script_and_the_trace_script(self):
         self.assertRegex(self.text, r"retro_counts\.py\" ledger\s+\[project folder\]/retro-ledger\.json\s+"
-                                    r"--rows \[project folder\]/\.retro/rows\.json")
+                                    r"--rows \[project folder\]/\.retro/rows\.json --logs \[project folder\]")
         self.assertRegex(self.text, r"run_trace\.py\"? summary --item")
 
     def test_the_row_rule_comes_before_any_other_instruction_to_propose(self):
@@ -113,7 +113,7 @@ class RetroSkill(unittest.TestCase):
         self.assertNotIn("exit 2 means no transcript was found", self.text)
 
     def test_the_count_window_is_stated(self):
-        self.assertIn("List every file named `run-log.jsonl` under the project folder, at any depth", self.text)
+        self.assertIn("`run:` line is a run with its latest event time", self.text)
         self.assertIn("The number of recent runs above sets the table below, not this count", self.text)
 
     def test_a_new_refusal_must_name_the_wrong_action_and_a_correct_near_miss(self):

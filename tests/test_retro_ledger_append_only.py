@@ -27,12 +27,11 @@ class AppendOnly(RetroCase):
     def add_run(self):
         """Add one run with a fingerprint of its own and run the script; return (exit code, out, err)."""
         self.count += 1
-        self.set_rows([self.row(f"failure fingerprint {FP[:-1]}{self.count}", [f"00{self.count}-x"])])
-        return self.retro()
+        self.run_log(f"00{self.count}-x", [("fingerprint", {"task": "T01", "fingerprint": f"{FP[:-1]}{self.count}"})])
+        return self.retro("--threshold", "1", "--ledger", self.ledger)
 
     def retro(self, *args, env=None):
-        return run_script("retro_counts.py", "ledger", self.ledger, "--rows", self.rows_file, *args,
-                          env={**self.env, **(env or {})})
+        return run_script("retro_counts.py", *self.argv(args), env={**self.env, **(env or {})})
 
     def three(self):
         for _ in range(3):
@@ -152,7 +151,10 @@ class AppendOnly(RetroCase):
     def test_a_ledger_is_checked_where_it_is_read_even_when_a_log_could_not_be_checked(self):
         self.three()
         self.write_ledger(self.entries()[:2])
-        code, _, err = self.retro()
+        os.makedirs(os.path.join(self.folder, "009-bad", ".run"))
+        with open(os.path.join(self.folder, "009-bad", ".run", "run-log.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write("not json\n")
+        code, _, err = self.retro("--threshold", "1", "--ledger", self.ledger)
         self.assertEqual(code, 2)
         self.assertIn("ledger shortened", err)
 
@@ -161,11 +163,11 @@ class AppendOnly(RetroCase):
         folders = []
         for number in range(6):
             folder = tempfile.mkdtemp()
-            self.folder, self.rows_file = folder, os.path.join(folder, "rows.json")
-            self.set_rows([self.row(f"failure fingerprint {FP[:-1]}{number}", ["001-a"])])
+            self.folder = folder
+            self.run_log("001-a", [("fingerprint", {"task": "T01", "fingerprint": f"{FP[:-1]}{number}"})])
             folders.append(folder)
-        runs = [subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "retro_counts.py"), "ledger", ledger,
-                                  "--rows", os.path.join(folder, "rows.json")],
+        runs = [subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "retro_counts.py"),
+                                  *self.argv(["--threshold", "1", "--ledger", ledger], folder)],
                                  env={**os.environ, **self.env}, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True)
                 for index, folder in enumerate(folders) for ledger in [self.ledger if index % 2 else other]]
