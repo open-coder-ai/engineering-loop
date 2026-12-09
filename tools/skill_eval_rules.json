@@ -20,7 +20,7 @@
   6
  ],
  "case_count": {
-  "build": 8,
+  "build": 7,
   "rules": 9
  },
  "samples": {
@@ -121,6 +121,10 @@
   "plugin_flag": [
    "--plugin-dir",
    "__PLUGIN__"
+  ],
+  "model_flag": [
+   "--model",
+   "__MODEL__"
   ]
  },
  "redact": [

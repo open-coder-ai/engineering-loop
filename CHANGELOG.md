@@ -81,6 +81,12 @@ Version 0.1.0.
   words. A settings line, `Commit subjects: own`, keeps a project's own rule. The gate reads the older tests-commit
   subjects too, so a run begun before the change still resolves. Nothing refuses a subject.
 
+### Changed
+- An added package is no longer checked against the plan's wording by a script. `select_checks.py diff` lists each
+  added package with its manifest (`added dependency in [manifest]: [package]`), and the reviewer agent judges whether
+  the task or its approach names it. A package from an unread manifest or a git or URL source is still reported as
+  not checked, and an unreadable manifest still exits 2.
+
 ### Removed
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
   `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused

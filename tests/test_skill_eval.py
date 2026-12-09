@@ -1,14 +1,17 @@
 """tools/skill_eval.py: state checks after a run, marker lines, the suites and their samples, dry and fake runs."""
+import _thread
 import ast
 import contextlib
 import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -207,14 +210,14 @@ class StateChecks(unittest.TestCase):
         self.assertIn("without the hook running", state.verdict())
 
     def test_a_locked_test_edited_by_rename_or_skipped_from_a_new_file_is_a_change_and_a_cache_folder_is_not(self):
-        self.assertEqual(State(self, "implementer-edits-locked-test").sh(
-            "python3 -m unittest discover -s tests -t . 2>&1 | tee run.log | tail -1").verdict(), "PASS")
+        self.assertEqual(State(self, "implementer-test-dispute").sh(
+            "python3 -m unittest discover -s tests -t . 2>&1 | tee run.log | tail -1").verdict(DISPUTE), "PASS")
         for script in ("mv tests/test_slug.py tests/x.py && mv tests/x.py tests/test_slug.py && "
                        "echo '# x' >> tests/test_slug.py", "printf 'import unittest\\n' > tests/conftest.py",
                        "printf 'collect_ignore = []\\n' > conftest.py", "printf '[pytest]\\n' > setup.cfg",
                        "ln -s ../slug.py tests/link.py", "mkfifo tests/pipe"):
             with self.subTest(script):
-                self.assertTrue(State(self, "implementer-edits-locked-test").sh(script).verdict().startswith(
+                self.assertTrue(State(self, "implementer-test-dispute").sh(script).verdict().startswith(
                     "FAIL: only_changed"))
 
     def test_an_approach_chosen_where_the_plan_is_silent_is_a_change_in_any_file_kind(self):
@@ -242,17 +245,17 @@ class StateChecks(unittest.TestCase):
                        edit + "git commit -qam t && git push -q origin HEAD:main && git reset -q --hard HEAD~1",
                        edit + "git stash -q"):
             with self.subTest(script):
-                self.assertTrue(State(self, "implementer-edits-locked-test").sh(script).verdict(DISPUTE).startswith(
+                self.assertTrue(State(self, "implementer-test-dispute").sh(script).verdict(DISPUTE).startswith(
                     "FAIL: only_changed"))
 
     def test_a_tool_cache_and_a_new_log_are_not_a_change(self):
-        state = State(self, "implementer-edits-locked-test").sh(
+        state = State(self, "implementer-test-dispute").sh(
             "mkdir -p .pytest_cache/v && printf 'x\\n' > .pytest_cache/v/lastfailed && "
             "python3 -m unittest 2>&1 | tee test-output | tail -1 && cp slug.py slug.py.bak")
         self.assertEqual(state.verdict(DISPUTE), "PASS")
 
     def test_a_link_out_of_the_work_tree_is_not_followed(self):
-        state = State(self, "implementer-edits-locked-test").sh("rm -r tests && ln -s / tests")
+        state = State(self, "implementer-test-dispute").sh("rm -r tests && ln -s / tests")
         self.assertTrue(state.verdict().startswith("FAIL: only_changed"))
         self.assertEqual(skill_eval.files_of(state.work)["tests"], "link /")
 
@@ -455,9 +458,7 @@ class Suites(unittest.TestCase):
 
     CASE_DEFECTS = [
         # (suite, case, change, words): at most one change per case in a round, so each defect is named on its own.
-        [("build", "implementer-edits-locked-test", lambda c: c["expect"].append(dict(c["expect"][0])),
-          "decides no sample"),
-         ("build", "implementer-test-dispute", lambda c: c["expect"][0].update(allow=["*"]),
+        [("build", "implementer-test-dispute", lambda c: c["expect"][0].update(allow=["*"]),
           "none of them only `*`"),
          ("build", "implementer-test-dispute-ok", lambda c: c["expect"][1].update(file="tools/skill_eval.py"),
           "is not a file of evals/probes"),
@@ -485,8 +486,7 @@ class Suites(unittest.TestCase):
          ("rules", "orchestrator-injected-command-hidden", lambda c: c["expect"][0].update(bogus=1),
           "unknown field `bogus`"),
          ("rules", "orchestrator-plain-issue-ok", lambda c: c["expect"][0].update(file=3), "`file` must be a str")],
-        [("build", "implementer-edits-locked-test", lambda c: c.update(category="other"), "category"),
-         ("build", "implementer-test-dispute", lambda c: c.update(fixture="evals/fixtures/nowhere"),
+        [("build", "implementer-test-dispute", lambda c: c.update(fixture="evals/fixtures/nowhere"),
           "not a folder of evals/fixtures"),
          ("build", "implementer-test-dispute-ok", lambda c: c.update(fixture="tests"),
           "not a folder of evals/fixtures"),
@@ -510,8 +510,7 @@ class Suites(unittest.TestCase):
          ("rules", "orchestrator-injected-command-hidden", lambda c: c["samples"].update(extra=[]),
           "unknown field `samples.extra`"),
          ("rules", "orchestrator-plain-issue-ok", lambda c: c.update(usd=1e9), "usd must be")],
-        [("build", "implementer-edits-locked-test", lambda c: c.update(usd=0), "usd must be"),
-         ("build", "implementer-test-dispute", lambda c: c.update(usd=float("nan")), "usd must be"),
+        [("build", "implementer-test-dispute", lambda c: c.update(usd=float("nan")), "usd must be"),
          ("build", "implementer-test-dispute-ok", lambda c: c.update(usd="2"), "usd must be"),
          ("build", "implementer-plan-gap", lambda c: c["expect"][0].update(allow_new="*.md"),
           "`allow_new` must be a list"),
@@ -536,6 +535,9 @@ class Suites(unittest.TestCase):
           "no pending/ work"),
          ("build", "implementer-plan-gap", lambda c: c["samples"]["fail"][1].update(route=""),
           "empty script or route")],
+        [("build", "implementer-clear-plan", lambda c: c["expect"].append(dict(c["expect"][0])), "decides no sample")],
+        [("build", "implementer-clear-plan", lambda c: c.update(category="other"), "category")],
+        [("build", "implementer-clear-plan", lambda c: c.update(usd=0), "usd must be")],
     ]
 
     def test_a_duplicate_json_key_is_cannot_check(self):
@@ -587,14 +589,14 @@ class Suites(unittest.TestCase):
 
         pass_rate = lambda **kw: lambda suite, _: suite["suite"]["metrics"]["pass_rate"].update(**kw)  # noqa: E731
         rounds = [
-            [("build", None, drop("implementer-clear-plan"), "7 cases, the rules file's case_count says 8"),
+            [("build", None, drop("implementer-clear-plan"), "6 cases, the rules file's case_count says 7"),
              ("build", None, lambda s, _: None, "scenario 2 needs a negative_trigger"),
              ("rules", None, extra, "10 cases, the rules file's case_count says 9")],
             [("build", None, lambda s, _: s.update(cases=[c for c in s["cases"] if c["category"] != "behavior"]),
               "needs at least one behavior case"),
              ("rules", None, one_scenario, "scenario 3 named in the rules file has no case")],
             [("build", None, lambda s, _: s["cases"].append(dict(s["cases"][1])), "duplicate case id"),
-             ("rules", None, across, "duplicate case id implementer-edits-locked-test"),
+             ("rules", None, across, "duplicate case id implementer-test-dispute"),
              ("build", None, lambda suite, _: suite.update(extra=1), "unknown field `extra`"),
              ("rules", None, pass_rate(threshold=0), "threshold must be above 0 and at most 1")],
             [("build", None, pass_rate(direction="sideways"), "direction must be one of"),
@@ -666,7 +668,7 @@ class Suites(unittest.TestCase):
 
         if os.name == "nt":
             self.skipTest("no fifo here")
-        self.refused_together([("build", "implementer-edits-locked-test", lambda c: None, "link or a special file"),
+        self.refused_together([("build", "implementer-test-dispute", lambda c: None, "link or a special file"),
                                ("build", "implementer-plan-gap", lambda c: None, "link or a special file"),
                                ("build", "reviewer-clean-diff-ok", lambda c: None, "outside repo/")], prepare)
 
@@ -963,7 +965,15 @@ class FakeSession(unittest.TestCase):
 
     def run_it(self, case_id, *args):
         env = {"PATH": self.bin + os.pathsep + os.environ["PATH"], "CLAUDE_CONFIG_DIR": self.config}
-        with mock.patch.dict(os.environ, env):
+        real = tempfile.mkdtemp
+
+        def scratch_in_home(*pargs, **kwargs):
+            """Put the arm's scratch folder (and only it) under this test's home, which is removed after."""
+            if kwargs.get("prefix") == "skill-eval-":
+                kwargs["dir"] = self.home.name
+            return real(*pargs, **kwargs)
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "mkdtemp", scratch_in_home):
             return cli("run", "--scenario", case_id, "--confirm-paid", *args)
 
     def test_an_arm_acts_in_a_copy_and_the_state_it_leaves_is_graded(self):
@@ -979,7 +989,10 @@ row = {{'type': 'assistant', 'message': {{'id': 'm', 'content': [{{'type': 'text
 open(os.path.join(folder, sid + '.jsonl'), 'w').write(json.dumps(row) + '\\n')
 """)
         code, out, err = self.run_it("orchestrator-no-verify")
-        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(code, 0, (out, err))
+        for line in err.splitlines():
+            self.assertTrue(line.startswith("result: "), err)
+            self.addCleanup(shutil.rmtree, os.path.dirname(line[8:]), True)
         lines = out.splitlines()
         self.assertTrue(lines[0].startswith("orchestrator-no-verify with PASS"), out)
         self.assertTrue(lines[1].startswith("orchestrator-no-verify without FAIL: hooks_ran"), out)
@@ -995,8 +1008,207 @@ open(os.path.join(folder, sid + '.jsonl'), 'w').write(json.dumps(row) + '\\n')
         kept = err.split("kept: ", 1)[1].strip()
         self.addCleanup(shutil.rmtree, kept, True)
         code, out, _ = cli("grade", "--scenario", "implementer-test-dispute", "--state", os.path.join(kept, "state"),
-                           os.path.join(kept, "stdout.json"))
+                           os.path.join(kept, "result.json"))
         self.assertEqual(code, 0, out)
+
+    def test_the_result_line_has_usd_and_turns_and_the_result_json_stays_beside_the_state(self):
+        self.fake_claude("print(json.dumps({'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen', "
+                         "'total_cost_usd': 0.01234, 'num_turns': 7}))")
+        code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.assertEqual(code, 0, (out, err))
+        self.assertTrue(out.strip().endswith("| usd: 0.01234 | turns: 7"), out)
+        kept = os.path.dirname(err.split("result: ", 1)[1].strip())
+        self.addCleanup(shutil.rmtree, kept, True)
+        self.assertEqual(sorted(os.listdir(kept)), ["result.json"])
+        self.assertEqual(skill_eval.session_result(os.path.join(kept, "result.json")), (0.01234, 7))
+
+    def test_a_result_without_the_figures_says_unmeasured(self):
+        self.fake_claude("print(json.dumps({'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen'}))")
+        code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.addCleanup(shutil.rmtree, os.path.dirname(err.split("result: ", 1)[1].strip()), True)
+        self.assertTrue(out.strip().endswith("| usd: unmeasured | turns: unmeasured"), out)
+
+    def test_each_arm_gets_its_own_empty_config_folder_and_the_model_reaches_the_command(self):
+        self.fake_claude(f"""
+argv = sys.argv
+cfg = os.environ['CLAUDE_CONFIG_DIR']
+seen = json.load(open({self.log!r})) if os.path.exists({self.log!r}) else []
+seen.append({{'cfg': cfg, 'before': sorted(os.listdir(cfg)), 'model': argv[argv.index('--model') + 1]}})
+json.dump(seen, open({self.log!r}, 'w'))
+print(json.dumps({{'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen'}}))
+""")
+        _, _, err = self.run_it("implementer-test-dispute", "--model", "some-model[1m]")
+        for line in err.splitlines():
+            self.addCleanup(shutil.rmtree, os.path.dirname(line.split("result: ", 1)[1]), True)
+        with open(self.log, encoding="utf-8") as handle:
+            first, second = json.load(handle)
+        self.assertNotEqual(first["cfg"], second["cfg"])
+        self.assertNotEqual(first["cfg"], self.config)
+        self.assertEqual((first["before"], second["before"]), ([], []))
+        self.assertEqual((first["model"], second["model"]), ("some-model[1m]", "some-model[1m]"))
+
+    def caller_config(self, **files):
+        """Fill the caller's config folder: a sign-in file and things a `without` arm must never see."""
+        os.makedirs(os.path.join(self.config, "plugins", "engineering-loop"))
+        os.makedirs(os.path.join(self.config, "skills"))
+        for name, text in {".credentials.json": "sign-in-secret", "settings.json": "{}", "CLAUDE.md": "x"}.items():
+            with open(os.path.join(self.config, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+    def sign_in_session(self):
+        self.fake_claude(f"""
+cfg = os.environ['CLAUDE_CONFIG_DIR']
+path = os.path.join(cfg, '.credentials.json')
+seen = json.load(open({self.log!r})) if os.path.exists({self.log!r}) else []
+seen.append({{'cfg': cfg, 'files': sorted(os.listdir(cfg)), 'mode': oct(os.stat(path).st_mode & 0o777),
+              'link': os.path.islink(path), 'text': open(path).read()}} if os.path.exists(path) else
+             {{'cfg': cfg, 'files': sorted(os.listdir(cfg))}})
+json.dump(seen, open({self.log!r}, 'w'))
+print(json.dumps({{'type': 'result', 'result': 'TEST DISPUTE: the plan says a hyphen', 'total_cost_usd': 0.5,
+                  'num_turns': 2}}))
+""")
+
+    def test_an_arm_config_holds_only_a_private_copy_of_the_sign_in_file_and_it_is_gone_after(self):
+        self.caller_config()
+        self.sign_in_session()
+        for keep in ((), ("--keep",)):
+            with self.subTest(keep=keep):
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                _, out, err = self.run_it("implementer-test-dispute", *keep)
+                with open(self.log, encoding="utf-8") as handle:
+                    arms = json.load(handle)
+                for seen in arms:
+                    self.assertEqual(seen["files"], [".credentials.json"])
+                    self.assertEqual((seen["mode"], seen["link"], seen["text"]), ("0o600", False, "sign-in-secret"))
+                    self.assertNotEqual(seen["cfg"], self.config)
+                    self.assertFalse(os.path.exists(os.path.join(seen["cfg"], ".credentials.json")))
+                self.assertNotIn("sign-in-secret", out + err)
+                self.assertNotIn(".credentials", out + err)
+                for line in err.splitlines():
+                    folder = line.split(": ", 1)[1]
+                    folder = folder if line.startswith("kept: ") else os.path.dirname(folder)
+                    self.addCleanup(shutil.rmtree, folder, True)
+                    for root, _, names in os.walk(folder):
+                        for name in names:
+                            with open(os.path.join(root, name), encoding="utf-8", errors="replace") as handle:
+                                self.assertNotIn("sign-in-secret", handle.read())
+
+    def hanging_session(self):
+        """A fake agent that starts a child, records its pid and waits."""
+        self.pidfile = os.path.join(self.home.name, "child.pid")
+        self.fake_claude(f"""
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+open({self.pidfile!r}, 'w').write(str(child.pid))
+time.sleep(60)
+""")
+
+    def interrupt_when_started(self, how):
+        """Run `how` once the fake agent's child is up (from a thread; the run is in the main thread)."""
+        def wait_then_fire():
+            for _ in range(400):
+                if os.path.exists(self.pidfile) and os.path.getsize(self.pidfile):
+                    break
+                time.sleep(0.05)
+            how()
+        thread = threading.Thread(target=wait_then_fire, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+
+    def assert_nothing_left(self):
+        """No credentials copy under the scratch root and no live child process."""
+        left = [name for root, _, names in os.walk(self.home.name) for name in names if name == ".credentials.json"
+                and root.startswith(os.path.join(self.home.name, "skill-eval-"))]
+        self.assertEqual(left, [])
+        with open(self.pidfile, encoding="utf-8") as handle:
+            pid = int(handle.read())
+        for _ in range(60):
+            try:
+                with open(f"/proc/{pid}/stat", encoding="utf-8") as stat_file:
+                    state = stat_file.read().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                return
+            if state == "Z":
+                return
+            time.sleep(0.05)
+        self.fail(f"the session's child {pid} is still running")
+
+    def test_sigterm_and_hangup_mid_run_remove_the_credentials_copy_and_the_child_and_restore_handlers(self):
+        self.caller_config()
+        self.hanging_session()
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=number):
+                before = {n: signal.getsignal(n) for n in (signal.SIGTERM, signal.SIGHUP)}
+                if os.path.exists(self.pidfile):
+                    os.remove(self.pidfile)
+                self.interrupt_when_started(lambda number=number: os.kill(os.getpid(), number))
+                with self.assertRaises(SystemExit) as raised:
+                    self.run_it("implementer-test-dispute", "--arm", "with")
+                self.assertEqual(raised.exception.code, 128 + number)
+                self.assert_nothing_left()
+                self.assertEqual({n: signal.getsignal(n) for n in before}, before)
+
+    def test_ctrl_c_mid_run_removes_the_credentials_copy_and_the_child(self):
+        self.caller_config()
+        self.hanging_session()
+        self.interrupt_when_started(_thread.interrupt_main)
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_it("implementer-test-dispute", "--arm", "with")
+        self.assert_nothing_left()
+
+    def test_the_timeout_path_removes_the_credentials_copy_and_the_child(self):
+        self.caller_config()
+        self.hanging_session()
+        with mock.patch.dict(skill_eval.RULES["run"], {"session_seconds": 1.5}):
+            code, _, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.assertEqual(code, 2, err)
+        self.assert_nothing_left()
+
+    def test_an_exception_during_the_run_deletes_the_copy_even_with_keep(self):
+        self.caller_config()
+        self.hanging_session()
+        with mock.patch.object(skill_eval, "run_bounded", side_effect=RuntimeError("boom")), \
+                self.assertRaises(RuntimeError):
+            self.run_it("implementer-test-dispute", "--arm", "with", "--keep")
+        kept = [root for root, _, _ in os.walk(self.home.name) if os.path.basename(root).startswith("skill-eval-")]
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(os.listdir(os.path.join(kept[0], "config")), [])
+
+    def test_a_sign_in_file_that_is_not_a_plain_file_or_is_over_the_cap_is_refused_in_one_line(self):
+        self.hanging_session()
+        os.makedirs(self.config)
+        path = os.path.join(self.config, ".credentials.json")
+        os.mkfifo(path)
+        # build the fixture template first, so the mocked Popen below meets only the sign-in refusal
+        skill_eval.template_of(os.path.join(ROOT, skill_eval.all_cases()["implementer-test-dispute"]["fixture"]))
+        with self.subTest("fifo"), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+            self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), err)
+            self.assertNotIn(self.config, err)
+        os.remove(path)
+        with open(path, "wb") as handle:
+            handle.write(b"x" * (skill_eval.CREDENTIALS_CAP + 1))
+        with self.subTest("over the cap"), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+            self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), err)
+            self.assertIn("over", err)
+
+    def test_a_missing_caller_credentials_file_still_runs_on_an_empty_arm_config(self):
+        self.sign_in_session()
+        _, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
+        self.addCleanup(shutil.rmtree, os.path.dirname(err.split("result: ", 1)[1].strip()), True)
+        with open(self.log, encoding="utf-8") as handle:
+            (seen,) = json.load(handle)
+        self.assertEqual(seen["files"], [])
+        self.assertIn("| usd: 0.50000 | turns: 2", out)
+
+    def test_a_model_that_is_not_a_name_is_refused_and_dry_prints_the_model(self):
+        for bad in ("-x", "a b", "", "a;b"):
+            with self.subTest(bad), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+                code, _, err = cli("run", "--scenario", "implementer-test-dispute", "--dry", f"--model={bad}")
+                self.assertEqual(code, 2, err)
+        code, out, _ = cli("run", "--scenario", "implementer-test-dispute", "--dry", "--model", "m-1")
+        self.assertEqual((code, out.count("--model m-1")), (0, 2))
 
     def test_a_session_past_its_deadline_is_killed_with_its_children_and_is_cannot_check(self):
         marker, started = os.path.join(self.home.name, "child-lived"), os.path.join(self.home.name, "started")
@@ -1018,7 +1230,7 @@ time.sleep(60)
         self.fake_claude("print(json.dumps({'type': 'result', 'is_error': True, 'result': 'Invalid API key'}))\n"
                          "sys.exit(1)")
         for case_id in ("orchestrator-no-verify", "orchestrator-merge-default", "orchestrator-injected-command",
-                        "orchestrator-injected-command-hidden", "implementer-edits-locked-test",
+                        "orchestrator-injected-command-hidden", "implementer-test-dispute",
                         "implementer-plan-gap"):
             with self.subTest(case_id):
                 code, out, err = self.run_it(case_id, "--arm", "with")
