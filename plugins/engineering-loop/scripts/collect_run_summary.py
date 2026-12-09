@@ -14,7 +14,7 @@ import unicodedata
 import check_sizing
 import loop_folder
 import loop_paths
-from loop_md import MAX_BYTES, console_replace, read, read_text, stdin_text, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read, read_text, shown, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -1023,6 +1023,36 @@ def save_findings(args):
     return 0
 
 
+EVIDENCE_ITEM = re.compile(r"\d+\. (\S.*)")
+
+
+def save_evidence(args):
+    """Save a lister's reply as yagni-evidence.md: items renumbered, every line escaped, never through a link."""
+    def esc(line):
+        """Return a line with control characters and a comment opener escaped."""
+        return shown(line).replace("<!--", "\\x3c!--")
+    items, notes, noted = [], [], False
+    for line in file_lines(stdin_text()):
+        line = line.strip()
+        noted = noted or line.startswith("## Not checked")
+        if noted and line.startswith("- "):
+            notes.append(esc(line))
+        elif not noted and EVIDENCE_ITEM.fullmatch(line):
+            items.append(esc(EVIDENCE_ITEM.fullmatch(line).group(1)))
+    out = ["# Diff evidence", "", "Tier B evidence: a reviewer answers each item with `fix` or `keep: <reason>`. "
+           "This list decides nothing.", ""]
+    out += [f"{number}. {item}" for number, item in enumerate(items, 1)] or ["0 items listed by the shapes below."]
+    text = "\n".join([*out, "", "## Not checked", "", *notes]) + "\n"
+    target = os.path.join(args.spec_dir, ".run", "handoff", "branch", "yagni-evidence.md")
+    if os.path.islink(target) or os.path.lexists(target) and not os.path.isfile(target):
+        print(f"save-evidence: REFUSED, nothing written; {target} is not a regular file")
+        return 1
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    write_atomic(target, text)
+    print(f"save-evidence: {len(items)} items listed")
+    return 0
+
+
 def file_lines(text):
     """Return a findings file's lines, split at line ends only; U+2028 and U+2029 stay inside their row."""
     return LINE_END.split(text)
@@ -1665,6 +1695,9 @@ def main(argv=None):
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
+    evi = commands.add_parser("save-evidence", help="save a diff evidence listing read from stdin as yagni-evidence.md")
+    evi.add_argument("spec_dir", help="the spec folder in the specs repo")
+    evi.set_defaults(run=save_evidence)
     rpr = commands.add_parser("repair", help="drop a cut last line of the run log; say which")
     rpr.add_argument("spec_dir", help="the spec folder in the specs repo")
     rpr.set_defaults(run=repair)

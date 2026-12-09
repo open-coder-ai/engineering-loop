@@ -4,7 +4,6 @@ test_check_tests_locked_folder
 test_check_tests_locked_layout2
 test_checkout_registry
 test_confirmation2_driver
-test_diff_evidence
 test_diff_text_hardened
 test_driver_cleanup
 test_dry_run

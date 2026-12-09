@@ -83,9 +83,14 @@ Verification is about one commit. It is run on the final candidate, and run agai
    its failing line in `baseline.md`; any other red test is a regression, and every red test is when `baseline.md` is
    absent. A red suite never passes: the requirement a red test proves is a "fail". Then
    `end` that return (`--wrong-report` as above).
-5a. **Diff evidence.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/diff_evidence.py" [where the branch left the
-   default branch] [commit] --repo [checkout folder] --out [spec-folder]/.run/handoff/branch/yagni-evidence.md`. With
-   `0 items listed` go on to step 6. Otherwise start `engineering-loop:reviewer-agent` (`begin` before and `end` after,
+5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (`begin` before and `end` after,
+   `--stage verify`, no findings file, `end --blocking 0 --non-blocking 0`; Run log, `run-log.md`) with the commit where the branch left the default branch,
+   the head commit and the checkout folder. Give its reply on stdin (a here-document with a quoted marker) to
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder]`, which renumbers and
+   escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
+   missing or unreadable is saved as an empty one (`0 items listed`) and noted in the run summary, and an item the
+   lister left out is not refused. With `0 items listed` go on to step 6. Otherwise start a
+   second `engineering-loop:reviewer-agent` (`begin` before and `end` after,
    `--stage verify`, `--findings-file .run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
    file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
    answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
