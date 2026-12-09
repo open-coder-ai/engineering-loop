@@ -23,6 +23,10 @@ INCLUDE_REFUSAL = ("git -c include.path (or includeIf) reads settings from a fil
                    "set core.bare: in a loop repo only a person includes a file.")
 
 
+CODE_OPTION_REFUSAL = ("git -c {key} (or --config-env) sets a key that runs a command or widens what git trusts, from "
+                       "outside the files the gate reads: in a loop repo only a person sets it.")
+
+
 IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
 
 
@@ -443,6 +447,11 @@ def bare_option(options):
             return [BARE_REFUSAL]
         if flag == "-c" and INCLUDE_KEY.match(key):
             return [INCLUDE_REFUSAL]
+        value = setting.partition("=")[2] if "=" in setting else None
+        if LOCAL_IGNORED.match(key):
+            continue  # a -c safe.directory is a common CI command: git then reads a repo another user owns (a limit)
+        if flag == "-c" and code_setting(key, value) or flag == "--config-env" and code_key(key):
+            return [CODE_OPTION_REFUSAL.format(key=key)]
     return []
 
 
@@ -451,9 +460,21 @@ def bare_option(options):
 GUARDED_SECTION = re.compile(
     r"^(?:core|remote|url|branch|include|includeif|credential|diff|merge|filter|gpg|sequence|difftool|mergetool|"
     r"sendemail|browser|pager|protocol|uploadpack|alias|push|extensions|interactive|gc|ssh|web|help|instaweb|guitool|"
-    r"man)$", re.IGNORECASE)
+    r"man|trailer|hook|lfs|init|safe|tar|imap)$", re.IGNORECASE)
+# Keys whose value is code git or git-lfs runs (a trailer or hook command, an lfs transfer agent, a template folder
+# whose hooks every new repo copies) or a folder git trusts (safe.directory). Section and key are case-insensitive, the
+# subsection (which may hold dots) is not read as a name.
+CODE_KEY = re.compile(
+    r"^(?:trailer\..+\.(?:command|cmd)|hook\..+\.(?:command|event)|lfs\.customtransfer\..+\.path|"
+    r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory|tar\..+\.command|imap\.tunnel)$", re.IGNORECASE)
+SUBMODULE_SECTION = re.compile(r"^submodule(?:\..*)?$", re.IGNORECASE)  # a rename into it can carry an update command
+SUBMODULE_UPDATE = re.compile(r"^submodule\..+\.update$", re.IGNORECASE)  # a value starting with ! is a command
+# The sections only the new keys put in GUARDED_SECTION: removing or renaming one away only narrows it.
+CODE_SECTION = re.compile(r"^(?:trailer|hook|lfs|init|safe|tar|imap)$", re.IGNORECASE)
+LOCAL_IGNORED = re.compile(r"^safe\.directory$", re.IGNORECASE)
 GUARDED_KEY = re.compile(
-    r"^(?:core\.(?:bare|hookspath|worktree)|extensions\..+|remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
+    r"^(?:core\.(?:bare|hookspath|worktree)|extensions\..+|remote\..+\.(?:push|mirror)|push\.default)$|"
+    + CODE_KEY.pattern, re.IGNORECASE)
 
 
 def guarded_key(key):
@@ -473,14 +494,33 @@ def guarded_key(key):
                 or gate_trust.RUNS_KEY.match(key) or gate_commands.runs(key, None))
 
 
-def guarded_section(name):
-    """Say whether renaming or removing a section of the global or system config can touch a guarded setting."""
+def code_key(key):
+    """Say whether a key is one that runs code or widens trust (CODE_KEY), in any scope. A run-time part of the key is
+    read as a plain name: `trailer.$n.command` is one, `user.${K}` is not."""
+    key = key.strip()
+    return bool(CODE_KEY.match(RUNTIME_PART.sub("x", key) if UNREAD_WORD.search(key) else key))
+
+
+def code_setting(key, value):
+    """Say whether setting a key to a value runs code or widens trust: a CODE_KEY, or a submodule update that begins
+    with ! (a command; a mode like rebase is not one). No value (an unset, a -c without =) is no command."""
+    key = key.strip()
+    if code_key(key):
+        return True
+    plain = RUNTIME_PART.sub("x", key) if UNREAD_WORD.search(key) else key
+    return bool(SUBMODULE_UPDATE.match(plain)) and value is not None and value.lstrip().startswith("!")
+
+
+def guarded_section(name, away=False):
+    """Say whether renaming or removing a section of the global or system config can touch a guarded setting. away: the
+    name is only removed or renamed away from, which cannot add a code key, so the sections of CODE_SECTION pass."""
     first = name.strip().partition(".")[0]
-    return bool(UNREAD_WORD.search(first) or GUARDED_SECTION.match(first))
+    return bool(UNREAD_WORD.search(first) or GUARDED_SECTION.match(first) and not (away and CODE_SECTION.match(first)))
 
 
 def widens_config(args):
-    """Say whether a git config command writes an include path, or writes the person's global or system settings in a
+    """Say whether a git config command writes an include path or a key that runs code or widens trust (CODE_KEY, in any
+    scope), or writes the person's global or system settings in a
     way that can reach what the loop guards in a repo: a guarded key, a section that holds one, an edit of the file, a
     word the gate cannot read. Another key (user.name, color.ui) there cannot change what the loop guards."""
     parsed = gate_config.parse(args)
@@ -488,12 +528,23 @@ def widens_config(args):
         return False
     if INCLUDE_KEY.match(gate_config.key(parsed)):
         return True
+    key = gate_config.key(parsed)
+    if parsed.action == "rename-section":
+        target = parsed.names[1].strip() if len(parsed.names) > 1 else ""
+        into_core = re.fullmatch(r"core(?:\..*)?", target, re.IGNORECASE)
+        if (guarded_section(target) or SUBMODULE_SECTION.match(target)) and not into_core:
+            return True  # a key written to a harmless section moves into one that runs it (core: bare_write's)
+    elif parsed.action == "unset" and code_key(key) and not parsed.unreadable:
+        return False  # removing a code key only narrows what git runs
+    elif code_setting(key, parsed.names[1] if len(parsed.names) > 1 else None) and not (
+            LOCAL_IGNORED.match(key.strip()) and not {"global", "system"} & set(parsed.scopes) and not parsed.files):
+        return True  # git ignores safe.directory in a repo's own config, so only a wider write of it is refused
     if not {"global", "system"} & set(parsed.scopes):
         return False
     if parsed.action == "edit" or parsed.unreadable or parsed.files or not parsed.names:
         return True
     if parsed.action in ("rename-section", "remove-section"):
-        return any(guarded_section(name) for name in parsed.names[:2])
+        return any(guarded_section(name, away=True) for name in parsed.names[:2])
     return guarded_key(parsed.names[0])
 
 

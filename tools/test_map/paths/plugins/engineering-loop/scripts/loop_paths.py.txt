@@ -24,6 +24,7 @@ test_gate_plain_corpus
 test_gate_plain_work
 test_gate_project_active
 test_gate_registry
+test_gate_snapshot
 test_gate_trust
 test_gate_unread_item
 test_gate_unread_round1

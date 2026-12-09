@@ -1,8 +1,10 @@
 """Tests for diff_evidence.py: five detectors, each with a hit fixture and non-hit fixtures that look like it."""
+import ast
 import os
 import sys
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -533,8 +535,21 @@ class Hardening(Evidence):
         self.assertIn("`continue` and `sys.exit()`", text)
 
 
+class Ticks:
+    """A fake clock: each read moves it one second on, so the time box ends after a fixed number of checks."""
+
+    def __init__(self):
+        """Start at zero with no reads."""
+        self.reads = 0
+
+    def __call__(self):
+        """Return the next second and count the read."""
+        self.reads += 1
+        return float(self.reads)
+
+
 class Bounds(Evidence):
-    """The size cap and the time box."""
+    """The size cap and the time box; both are judged by the work done, never by the wall clock."""
 
     def functions_text(self, count, start=0):
         """Return module text of `count` unused functions of five lines each."""
@@ -582,11 +597,13 @@ class Bounds(Evidence):
         self.assertFalse([note for note in notes if "time limit" in note], notes)
         self.assertEqual(len(items), 20 * 84)
 
-    def test_time_grows_with_the_diff_not_faster_than_the_diff(self):
-        """4x the lines costs under 8x the CPU time (a growth bound, never a wall-clock assertion)."""
-        small = self.measure(5)
-        large = self.measure(20)
-        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+    def test_work_grows_with_the_diff_not_faster_than_the_diff(self):
+        """4x the lines costs under 8x the time-box checks (a count of work done, never a clock)."""
+        small = self.checks(5)
+        large = self.checks(20)
+        self.assertGreater(small, 0)
+        self.assertGreater(large, small)
+        self.assertLess(large, 8 * small, (small, large))
 
     def test_deeply_nested_functions_with_a_changed_test_grow_linearly(self):
         """The shape that was 4.8x for 4x: 60 nested defs, a long innermost body, one changed test file."""
@@ -600,20 +617,39 @@ class Bounds(Evidence):
             write(self.repo, "test_m.py", "def test_a():\n    assert 1 == 1\n    assert f0(1) == f0(1)\n")
             return first, self.commit("after")
 
-        def cpu(statements):
-            """Return the least CPU seconds of three runs, and the number of items listed."""
+        def nodes(statements):
+            """Return the syntax nodes read and the items listed; a counted read stands in for a CPU second."""
             first, last = build(statements)
-            best = 1e9
-            for _ in range(3):
-                start = time.process_time()
-                items, _ = diff_evidence.analyse(self.repo, first, last)
-                best = min(best, time.process_time() - start)
-            return best, items
+            read = [0]
 
-        small, items = cpu(1000)
-        large, _ = cpu(4000)
+            def walk(node):
+                """Yield what `ast.walk` yields and count it."""
+                for part in ast.walk(node):
+                    read[0] += 1
+                    yield part
+
+            def children(node):
+                """Yield what `ast.iter_child_nodes` yields and count it."""
+                for part in ast.iter_child_nodes(node):
+                    read[0] += 1
+                    yield part
+
+            def dump(node, *args, **kwargs):
+                """Return `ast.dump` and count its characters."""
+                text = ast.dump(node, *args, **kwargs)
+                read[0] += len(text)
+                return text
+
+            counting = types.SimpleNamespace(**{**vars(ast), "walk": walk, "iter_child_nodes": children, "dump": dump})
+            with mock.patch.object(diff_evidence, "ast", counting):
+                items, _ = diff_evidence.analyse(self.repo, first, last)
+            return read[0], items
+
+        small, items = nodes(900)  # 3,600 statements is 4x and still under the 256 KiB parse cap (4,000 is over it)
+        large, more = nodes(3600)
         self.assertEqual([item[2] for item in items], ["test-recomputes-expected"])
-        self.assertLess(large, 8 * max(small, 0.05), (small, large))
+        self.assertEqual([item[2] for item in more], ["test-recomputes-expected"])
+        self.assertLess(large, 8 * small, (small, large))
 
     def test_the_parsed_trees_kept_stay_under_the_source_cap(self):
         names = {}
@@ -736,36 +772,50 @@ class Bounds(Evidence):
 
     def test_the_time_box_is_checked_per_file_so_many_changed_files_stop_early(self):
         base = self.git("rev-parse", "HEAD")
-        for number in range(300):
+        for number in range(100):
             write(self.repo, f"d/m{number}.py", "x = 1\n")
         first = self.commit("many")
-        for number in range(300):
+        for number in range(100):
             write(self.repo, f"d/m{number}.py", "x = 1\n\n\ndef spare():\n    return 1\n")
         last = self.commit("more")
-        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.05):
-            items, notes = diff_evidence.analyse(self.repo, first, last)
-        self.assertLess(len(items), 300)
-        self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
+        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 1e9):
+            every, notes = diff_evidence.analyse(self.repo, first, last, Ticks())
+        self.assertEqual(len(every), 100)
+        self.assertFalse([note for note in notes if "time limit" in note], notes)
+        listed = [f"time limit: {detector.__name__.replace('_', '-')} was not run"
+                  for detector in diff_evidence.DETECTORS]
+        stopped = {}
+        for limit in (50.0, 500.0):  # in checks: the fake clock moves one second per check
+            ticks = Ticks()
+            with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", limit):
+                items, notes = diff_evidence.analyse(self.repo, first, last, ticks)
+            self.assertLess(len(items), 100)
+            self.assertLessEqual(ticks.reads, limit + 20, "the run went on past its limit")
+            self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
+            missed = [text for text in listed if text in notes]
+            # every detector after the stop is named, and only those
+            self.assertEqual(missed, listed[len(listed) - len(missed):], notes)
+            stopped[limit] = (len(items), len(missed))
+        self.assertEqual(stopped[50.0], (0, 4))  # the stop came inside the first detector: the other four are named
+        self.assertEqual(stopped[500.0], (50, 3))  # more work allowed, more of the diff read
         self.assertEqual(base, self.git("rev-parse", "HEAD~2"))
 
-    def measure(self, files):
-        """Return the least CPU seconds of three analyses of a diff of `files` modules, 84 functions each."""
+    def checks(self, files):
+        """Return how many times the time box was asked in an analysis of `files` modules, 84 functions each."""
         base, head = self.many(files, 84)
-        best = None
-        for _ in range(3):
-            start = time.process_time()
-            diff_evidence.analyse(self.repo, base, head)
-            best = min(best or 1e9, time.process_time() - start)
+        ticks = Ticks()
+        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 1e9):  # out of reach: count, never stop
+            diff_evidence.analyse(self.repo, base, head, ticks)
         self.git("reset", "-q", "--hard", base)
-        return best
+        return ticks.reads
 
     def test_when_the_time_is_up_the_rest_is_named_as_not_checked(self):
         write(self.repo, "lib.py", "x = 1\n")
         base = self.commit("one")
         write(self.repo, "lib.py", "x = 1\n\n\ndef spare():\n    return 2\n")
         head = self.commit("two")
-        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.0):
-            items, notes = diff_evidence.analyse(self.repo, base, head)
+        with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 0.0):  # the first check after the start is late
+            items, notes = diff_evidence.analyse(self.repo, base, head, Ticks())
         self.assertEqual(items, [])
         self.assertTrue(any("time limit" in note for note in notes), notes)
 

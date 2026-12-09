@@ -255,6 +255,25 @@ class RecordBase(FolderCase):
         """Write verify.md with the stamp line and one requirement row."""
         put(os.path.join(self.spec, "verify.md"), f"# Verify\n\n{line or self.stamp()}\n\n{TABLE}{row}")
 
+    def snapshot_unprivileged(self):
+        """Take a snapshot as a user that mode 000 binds (nobody, when running as root)."""
+        drop = None
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            def drop():
+                """Give up root in the child."""
+                os.setgroups([])
+                os.setgid(65534)
+                os.setuid(65534)
+            for top, folders, names in os.walk(self.tmp):
+                for one in [top] + [os.path.join(top, name) for name in folders + names
+                                   if name != "locked.txt"]:
+                    os.chmod(one, 0o777)
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "folder_backend.py"), "--state", self.state,
+                               "snapshot", self.folder], capture_output=True, text=True, check=False, preexec_fn=drop)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        locked = os.path.join(self.folder, "locked.txt")
+        self.addCleanup(os.chmod, locked, 0o644)
+
     def check(self, *extra):
         """Run check-folder; return (code, out, err)."""
         return run_script("verify_record.py", "check-folder", self.spec, "--folder", self.folder,
@@ -399,6 +418,19 @@ class LiveFolder(RecordBase):
         done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "verify_record.py"), *args], capture_output=True,
                               text=True, check=False, preexec_fn=drop, env={**os.environ, **self.env})
         return done.returncode, done.stdout, done.stderr
+
+
+    def test_an_unreadable_file_in_the_newest_snapshot_is_could_not_check_even_for_a_stale_record(self):
+        if os.name == "nt":
+            self.skipTest("mode 000 is not a read refusal on Windows")
+        self.write_record()
+        put(os.path.join(self.folder, "locked.txt"), "secret\n")
+        os.chmod(os.path.join(self.folder, "locked.txt"), 0)
+        self.snapshot_unprivileged()
+        code, out, err = self.check()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("locked.txt", err)
+        self.assertNotIn("ok", out)
 
     def test_a_live_edit_with_no_new_snapshot_is_not_covered(self):
         self.write_record()

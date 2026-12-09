@@ -2337,7 +2337,11 @@ FOLDER_NOTICE = (
     "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "
     "prints somewhere the writer of this folder cannot write (a note on paper, another machine), and pass it to "
     "`loop_paths.py folder-check --folder {folder} --anchor <hash>`. With no anchor, or a wrong one, "
-    "folder-check refuses: it exits 2.")
+    "folder-check refuses: it exits 2.\n"
+    "Limit: a snapshot labelled \"tests lock\" is only a label. The tests lock cannot tell one written by "
+    "`check_tests_locked.py lock` from one taken by hand with `folder_backend.py snapshot --label`, so a copied spec "
+    "folder whose lock and test were edited, then snapshotted with that label, verifies ok at the copy's path. "
+    "The anchor does not catch it: the log was extended, not rewritten.")
 
 
 class CannotCheck(Exception):

@@ -1,1 +1,2 @@
 test_commit_hygiene
+test_never_rules

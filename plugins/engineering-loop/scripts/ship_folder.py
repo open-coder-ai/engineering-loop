@@ -5,7 +5,8 @@ summary and the kept run log, and nothing else; it is written under the spec fol
 folder_backend.py is: the verify record is checked against the newest snapshot when ship runs, not at write time.
 A change the diff cannot carry (a symbolic link, a permission other than the executable bit) is listed as a note on
 the diff's first lines, which `git apply` and `patch` skip, and printed. A file whose old text holds a secret-shaped
-line is kept clear of it: less context, or none (a note names --unidiff-zero), or the new file whole under files/.
+line is kept clear of it: less context, or none (the file goes to change-zero.diff, which `git apply` places only with
+--unidiff-zero, and a note names), or the new file whole under files/.
 """
 import difflib
 import glob
@@ -13,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 import folder_backend
 import guard_scan
@@ -22,6 +24,7 @@ import verify_folder
 
 NAME = "handoff"
 DIFF = "change.diff"
+ZERO = "change-zero.diff"  # hunks with no context: only `git apply --unidiff-zero` places them correctly
 COPIED = ("spec.md", "plan.md", "verify.md", "run-summary.md", "run-log.jsonl")
 FILES = COPIED[:2] + (DIFF,) + COPIED[2:]
 GENERATED = ("run-summary.md", "run-log.jsonl", "progress.md", ".run/*", NAME + "/*")  # written after verify
@@ -30,6 +33,7 @@ MARK = ".made-by-ship"
 NO_EOL = "\\ No newline at end of file\n"
 LINES = re.compile(r"[^\n]*\n|[^\n]+")
 MAX_LINKS = 100000
+LIVE = 3600  # seconds a staging folder's marker counts as a running ship's
 
 
 def refuse(message):
@@ -37,10 +41,10 @@ def refuse(message):
     raise verify_folder.Cannot(message)
 
 
-def quoted(name):
+def quoted(name, spaces=False):
     """Return a path as git writes it in a header: in quotes with C escapes when it holds a tab, quote, backslash,
-    control character or a byte outside ASCII."""
-    out, plain = [], True
+    control character or a byte outside ASCII; with `spaces`, also when it holds a space (a note names two paths)."""
+    out, plain = [], " " not in name or not spaces
     for byte in name.encode("utf-8"):
         char = chr(byte)
         if char in '"\\':
@@ -177,13 +181,14 @@ def diff_of(folder, base, number):
     folder: bytes} of the files copied whole) from the baseline to snapshot `number`.
 
     A file whose old text holds a line the secret check flags is kept clear of it: context is narrowed, down to none
-    (a note then names --unidiff-zero); where the change removes the line the file is not in the diff, its new text
-    is copied under files/ or a note says to delete it (a refusal when the file keeps another such line).
+    (the file then goes to change-zero.diff, which a note names, with --unidiff-zero); where the change removes the
+    line the file is not in the diff, its new text is copied under files/ or a note says to delete it (a refusal when
+    the file keeps another such line).
 
     A file whose text cannot be carried (binary, large, unreadable) is a refusal: a diff that left it out would not
     give the shipped tree.
     """
-    out, pairs, lost, whole, gone, zero = {}, [], [], {}, [], False
+    out, pairs, lost, whole, gone, zero = {}, [], [], {}, [], {}
     before, after = loop_folder.sides(folder, base, str(number))[3]
     for rel, left, right in loop_folder.diff_pairs(folder, base, str(number)):
         if left is None:
@@ -202,22 +207,26 @@ def diff_of(folder, base, number):
             else:
                 whole[rel] = (new, before.get(rel), after.get(rel))
             continue
-        zero = zero or width == 0
-        out[rel] = file_diff(rel, old, new, before.get(rel), after.get(rel), width)
+        (zero if width == 0 else out)[rel] = file_diff(rel, old, new, before.get(rel), after.get(rel), width)
     if lost:
         refuse("cannot hand over: a changed file's text cannot be carried in a diff (binary, large or unreadable): "
                + ", ".join(lost[:10]))
-    for rel in sorted(before.keys() & after.keys() - out.keys()):  # same content, other mode: diff_pairs skips these
+    for rel in sorted(before.keys() & after.keys() - out.keys() - zero.keys()):  # same text, other mode
         if executable(before[rel]) != executable(after[rel]):
             out[rel] = file_diff(rel, "", "", before[rel], after[rel])
-    notes = notes_of(folder, before, after)
-    notes += ["note: apply with git apply --unidiff-zero"] * zero
-    notes += [f"note: delete {quoted(rel)}" for rel in sorted(gone)]
-    notes += [f"note: replace {quoted(rel)} with {quoted('files/' + rel)}"
+    notes = ["note: there is no diff to apply in this file"] * (not out)
+    notes += notes_of(folder, before, after)
+    notes += [f"note: also apply {ZERO} with git apply --unidiff-zero (plain git apply misplaces its hunks)"
+              ] * bool(zero)
+    notes += [f"note: delete {quoted(rel, True)}" for rel in sorted(gone)]
+    notes += [f"note: replace {quoted(rel, True)} with {quoted('files/' + rel, True)}"
               + ("" if executable(was) == executable(now) or was is None else
                  " and make it " + ("executable" if executable(now) else "not executable"))
               for rel, (_, was, now) in sorted(whole.items())]
     copies = {"files/" + rel: text.encode("utf-8") for rel, (text, _, _) in whole.items()}
+    if zero:
+        copies[ZERO] = ("# note: apply with git apply --unidiff-zero\n" + "".join(zero[rel] for rel in sorted(zero))
+                        ).encode("utf-8")
     return ("".join(f"# {line}\n" for line in notes) + "".join(out[rel] for rel in sorted(out)), pairs, notes, before,
             copies)
 
@@ -273,6 +282,28 @@ def check_old(target):
             refuse(f"{target} exists and is not a folder of plain files; move it away first")
 
 
+def running(mark):
+    """Return whether a marker file names a ship still writing: its text is "pid start-time", the start was within an
+    hour, and the process is alive (checked on posix only; elsewhere the start time alone decides)."""
+    try:
+        with open(mark, encoding="ascii") as source:
+            pid, start = source.read(64).split()
+        pid, start = int(pid), float(start)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    if not 0 <= time.time() - start < LIVE:
+        return False
+    if os.name != "posix":
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass  # the process exists but is another user's
+    return True
+
+
 def clean(spec_dir):
     """Remove the staging folders an earlier run of this tool left in the spec folder: real folders named LEFT plus
     a suffix that hold MARK, nothing else. A handoff that a crash moved aside is put back when none stands."""
@@ -283,6 +314,8 @@ def clean(spec_dir):
             continue
         if not os.path.isfile(os.path.join(path, MARK)) or os.path.islink(os.path.join(path, MARK)):
             continue
+        if running(os.path.join(path, MARK)):
+            continue  # a ship in another process is writing it right now
         aside = os.path.join(path, "old")
         if not os.path.lexists(target) and os.path.isdir(aside) and not os.path.islink(aside):
             os.replace(aside, target)
@@ -296,8 +329,8 @@ def write(spec_dir, diff, copied, extra=None):
     staging = tempfile.mkdtemp(dir=spec_dir, prefix=LEFT)  # holds MARK, the new folder and, briefly, the old one
     aside = os.path.join(staging, "old")
     try:
-        with open(os.path.join(staging, MARK), "wb"):
-            pass
+        with open(os.path.join(staging, MARK), "w", encoding="ascii") as mark:
+            mark.write(f"{os.getpid()} {time.time()}\n")
         os.mkdir(os.path.join(staging, "new"))
         for name, data in {**copied, DIFF: diff.encode("utf-8")}.items():
             with open(os.path.join(staging, "new", name), "wb") as out:

@@ -788,10 +788,11 @@ def watching(repo):
 
 
 def watching_command(command, repo):
-    """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out."""
+    """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out, or
+    when the command is too deep to split: one it cannot read."""
     try:
         return any(watching(folder) for _, folder, _ in programs(command, repo))
-    except OutOfTime:
+    except (OutOfTime, RecursionError):
         return True
     except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it
         return False

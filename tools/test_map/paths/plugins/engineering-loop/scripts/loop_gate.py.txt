@@ -13,9 +13,11 @@ test_file_tools_gate
 test_gate_a4
 test_gate_amend
 test_gate_base_ref_writes
+test_gate_check_unreadable
 test_gate_config_write_rules
 test_gate_confirm_refs
 test_gate_core_bare
+test_gate_deep_nesting
 test_gate_dry_run_record
 test_gate_fail_closed
 test_gate_git_calls
@@ -36,6 +38,7 @@ test_gate_records_env
 test_gate_registry
 test_gate_review_round2
 test_gate_round7
+test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
 test_gate_trust
@@ -56,6 +59,7 @@ test_loop_gate_refs
 test_loop_gate_unread
 test_manifests
 test_merge_policy
+test_never_rules
 test_no_git
 test_person_step
 test_preflight

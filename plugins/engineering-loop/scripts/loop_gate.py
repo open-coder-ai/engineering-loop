@@ -24,6 +24,7 @@ import gate_config
 import gate_folders
 import gate_gitargs
 import gate_layout2
+import gate_snapshot
 import gate_lines
 import gate_options
 import gate_project_names
@@ -76,6 +77,8 @@ from gate_gitconfig import (  # noqa: F401
     config_unread_word, bare_write, plain_text, ifs_touched, assigned_names, LITERAL_WORD, literal, known_values,
     not_resolved, config_key_problem, SHELL_NAME, DYNAMIC, DYNAMIC_REFUSAL, dynamic_execution, config_write_in,
     only_held_literals, backstop, bare_option, widens_config, GUARDED_SECTION, GUARDED_KEY, guarded_key,
+    CODE_KEY, CODE_SECTION, SUBMODULE_SECTION, SUBMODULE_UPDATE, CODE_OPTION_REFUSAL, LOCAL_IGNORED,
+    code_key, code_setting,
     guarded_section, edits_in_place, removes_exec, skips_hooks, builtins,
     long_flags, abbreviates, injects_config,
 )
@@ -108,8 +111,8 @@ from gate_rules import (  # noqa: F401
     rule_final_pr, check, deny,
 )
 from gate_hooks import (  # noqa: F401
-    HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, hook_environment, HOOK_SCRIPT,
-    HOOK_CHECKS, HOOKS_LIMIT, hooks_folder, hook_state, hook_version,
+    HOOK_MARK, HOOK_VERSION_LINE, HOOK_BUDGET, mark_hook_seen, lock_holder, break_stale_lock, hook_environment,
+    HOOK_SCRIPT, HOOK_CHECKS, HOOKS_LIMIT, hooks_folder, hook_state, hook_version,
 )
 from gate_judge_core import (  # noqa: F401
     DEFAULT_REF, HOOK_CALL_REFUSAL, LINK_REFUSAL, WRAPPER_REFUSAL, HIDDEN_PUSH, REF_WRITERS, AFTER_SWITCH, FILTERS,
@@ -275,7 +278,8 @@ def hook_event_judged():
                 reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                     if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
-                if tool not in FILE_TOOLS and not (guarded or watching_command(command, repo)):
+                if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
+                                                   or watching_command(command, repo)):
                     return 0
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
@@ -449,7 +453,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
-    chk.add_argument("event", choices=("commit", "pr", "merge", "push"))
+    chk.add_argument("event", choices=("commit", "pr", "merge", "push", "snapshot"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--base", help="with pr or merge in project mode: the branch the pull request goes into")
     chk.add_argument("--tests", action="store_true",
@@ -457,6 +461,8 @@ def main(argv=None):
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
     chk.add_argument("--before-message", action="store_true",
                      help="with commit: the message is not known yet (a pre-commit hook)")
+    chk.add_argument("--folder", help="with snapshot: the folder chosen with loop_paths.py set --folder")
+    chk.add_argument("--anchor", help="with snapshot: the hash `folder_backend.py head` printed, kept elsewhere")
     chk.add_argument("--git-hook", action="store_true",
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
@@ -467,8 +473,18 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.event == "snapshot":
+        return gate_snapshot.run(args)
     if args.git_hook and not known(args.repo):
         return 0
+    try:
+        why = stuck_repo(args.repo) if not args.git_hook and args.event in ("commit", "push") else ""
+    except Exception:  # noqa: BLE001 - the look is extra: the check below still reports what it finds
+        why = ""
+    if why:
+        one_line = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", lambda hit: "\\x%02x" % ord(hit.group()), why)
+        print(f"error: cannot check: {one_line}", file=sys.stderr)
+        return 2
     try:
         if args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
