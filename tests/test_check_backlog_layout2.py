@@ -367,11 +367,58 @@ class Approve(Layout2):
 class Review(Layout2):
     """What the orchestrator's review of the first version found: each case fails on that version."""
 
+    def test_every_approve_path_refuses_what_the_limits_and_the_commands_forbid(self):
+        for fault in ("project 400 sessions", "project -5 sessions", "project 0 sessions"):
+            self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1").replace(
+                "project 400 sessions", fault)})
+            for args in ((), ("--features", "project-skeleton,lock-key")):
+                code, out = self.approve(*args)
+                if fault == "project 400 sessions":
+                    self.assertEqual(code, 0, out)
+                    break
+                self.assertEqual((code, "Budget has no positive" in out), (1, True), (fault, out))
+                self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+        self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1") + "- Item merges: always\n"})
+        for path, args in ((self.split, ()), (self.split, ("--features", "project-skeleton")),
+                           (self.feature("lock-key"), ())):
+            code, out = self.approve(*args, path=path)
+            self.assertEqual((code, "Item merges 'always' is not pr-only or auto" in out), (1, True), (path, out))
+        self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1") + (
+            "- Commands allowed without a prompt: `git`\n")})
+        code, out = self.approve()
+        self.assertEqual((code, "too broad" in out), (1, True), out)
+
+    def test_a_malformed_feature_name_stops_every_approve(self):
+        write(self.split, "Bad_Name/feature.md", LOCK)
+        for args in ((), ("--features", "project-skeleton")):
+            code, out = self.approve(*args)
+            self.assertEqual((code, "Bad_Name: the name is not one the layout accepts" in out), (1, True), out)
+
     def test_a_copied_feature_folder_is_not_approved(self):
         self.only("lock-key")
         shutil.copytree(self.feature("lock-key"), self.feature("lock-copy"))
         code, out = run("verify-approval", self.feature("lock-copy"))
         self.assertEqual((code, "a copied folder is not approved" in out), (1, True), out)
+
+    def test_a_goal_no_feature_names_stops_every_approve(self):
+        self.approved()  # the documents alone: no feature yet is asked for nothing
+        write(self.split, "lock-key/feature.md", LOCK.replace("Goals: G2", "Goals: G1"))
+        for args in ((self.split,), (self.split, "--features", "project-skeleton"),
+                     (self.feature("project-skeleton"),), (self.feature("lock-key"),)):
+            code, out = run("approve", *args[:1], "--by", "Pat", *args[1:])
+            self.assertEqual((code, "goal G2 is named by no feature" in out), (1, True), (args, out))
+        self.assertFalse(os.path.exists(os.path.join(self.feature("project-skeleton"), "approval.json")))
+        self.assertEqual(run("verify-approval", self.feature("project-skeleton"))[0], 1)
+
+    def test_a_goal_covered_only_by_a_draft_is_refused_when_features_are_being_approved(self):
+        write(self.split, "extra-one/feature.md", LOCK.replace("lock-key", "extra-one"))  # a draft that names G2
+        write(self.split, "lock-key/feature.md", LOCK.replace("Goals: G2", "Goals: G1"))
+        code, out = self.approve("--features", "project-skeleton")
+        self.assertEqual((code, "goal G2 is named by no feature" in out), (1, True), out)
+        code, out = self.approve("--features", "project-skeleton,extra-one")
+        self.assertEqual(code, 0, out)
+        code, out = self.approve()
+        self.assertEqual(code, 0, out)
 
     def test_an_approved_feature_counts_toward_coverage_of_a_later_approval(self):
         self.only("project-skeleton")

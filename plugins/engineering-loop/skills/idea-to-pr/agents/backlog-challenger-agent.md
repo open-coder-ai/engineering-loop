@@ -41,6 +41,8 @@ read access to the repo, and the path of `findings-format.md`.
    has no row; a `## Runs on` environment whose rollback is "none" or blank with no reason; a row deployed by a person
    with no human check tied to a feature. The shape of the section is the Runs on reviewer's.
 10. **Format.** Each fault is blocking; name the file, the feature or the row. A comment (`<!-- -->`) is not content.
+    A document or folder missing altogether is `check`'s refusal, not a finding of yours. `Unit tests: none` is correct when
+    the first feature is a skeleton with `After: none` (item 3); do not flag it, or a rule enforced by a test.
     - Documents: `brief.md` has `## Goal`, `## Users`, `## Goals`, `## Not doing`, `## Milestones`; `rules.md` has
       `## Sensitive paths` and `## Paths the loop must not change`; `decisions.md` has `## Stack` and
       `## Allowed dependencies`; each file in `checks/` has `## Plan`, `## Tests`, `## Code`, `## Review` and

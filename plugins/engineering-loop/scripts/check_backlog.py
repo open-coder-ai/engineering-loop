@@ -15,10 +15,15 @@ from html.parser import HTMLParser
 
 import loop_paths
 import person_step
-from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
+from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_rows, write_atomic
 
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
 RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
+ITEM_MERGES = ("pr-only", "auto")
+COMMAND_PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
+COMMAND_FORMAT = "a program name followed by plain words of letters, digits, '-', '_', '.', '/'"
+TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
+              "notebookedit", "todowrite")
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 SPLIT_FILES = ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md")  # layout 2: no backlog.md
@@ -864,8 +869,8 @@ def approve_split(path, who, names):
               "nothing was approved")
         return 1
     code, _ = run_check(path)
-    if code:
-        return code
+    if code or refused_approval(approve_refusals("split", folder, set(names))):
+        return code or 1
     if not who.strip():
         print("REFUSED: --by needs the name of the person approving")
         return 1
@@ -910,9 +915,9 @@ def approve_split(path, who, names):
 def approve_feature(path, who):
     """Approve one feature of a split whose documents are approved and unchanged since."""
     code, folder = run_check(path)
-    if code:
-        return code
     split, name = os.path.dirname(folder), os.path.basename(folder)
+    if code or refused_approval(approve_refusals("split", split)):
+        return code or 1
     try:
         found = approval_findings(split)
     except ValueError as error:
@@ -961,8 +966,8 @@ def approve(path, who, words=None, names=None):
     if scope == "feature":
         return approve_feature(path, who)
     code, folder = run_check(path)
-    if code:
-        return code
+    if code or refused_approval(approve_refusals("project", folder)):
+        return code or 1
     if not who.strip():
         print("REFUSED: --by needs the name of the person approving")
         return 1
@@ -994,6 +999,133 @@ def approve(path, who, words=None, names=None):
     for label, value in lines:
         print(f"- {label}: {value}")
     return 0
+
+
+def preflight_field(text, name):
+    """Return a preflight line's (or dotted segment's) value without a comment, as project_run.py reads it."""
+    found = re.search(rf"(?:^\s*-\s*|\u00b7\s*){re.escape(name)}:\s*([^\u00b7\n]*)", text, re.MULTILINE)
+    return found.group(1).split("<!--")[0].strip() if found else None
+
+
+def budget_findings(text):
+    """Return the findings for the Budget line's sessions, tokens, hours and the per-item time limit."""
+    found = []
+    line = re.search(r"^\s*-\s*Budget:\s*(.*)$", text, re.MULTILINE)
+    budget = line.group(1).split("<!--")[0].strip() if line else None
+    if budget is not None:
+        for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
+            number = budget_count(budget, unit)
+            wrong = unit != "hours" and number not in (None, "absent") and number != int(number)
+            minus = re.search(rf"-\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", budget, re.IGNORECASE)
+            if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0) \
+                    or wrong or minus:
+                found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
+        runs = budget_runs(budget)
+        if runs is None:
+            found.append("preflight.md: Budget has no positive whole number of agent runs per item")
+    if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
+        number = budget_count(budget, "usd")
+        if number == "absent" or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or (
+                number is not None and (not math.isfinite(number) or number <= 0)):
+            found.append("preflight.md: Budget has a usd cap that is not a positive number or none")
+    line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
+    session = line.group(1).split("<!--")[0].strip() if line else None
+    for unit in (("turns", "usd") if session is not None else ()):
+        number = budget_count(session, unit)
+        bad = number == "absent" or (number is not None and (
+            not math.isfinite(number) or number <= 0 or (unit == "turns" and number != int(number))))
+        if re.search(r"-\s*\d", session) or bad:
+            found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
+                         f"{unit} or none")
+    limit = preflight_field(text, "Time limit per item")
+    if limit is not None and item_hours(limit) is None:
+        found.append("preflight.md: Time limit per item has no positive number of hours")
+    return found
+
+
+def command_findings(text):
+    """Return one finding per entry on the 'Commands allowed without a prompt' line that is not a plain prefix."""
+    found = re.search(r"Commands allowed without a prompt:\s*(.*)$", text, re.MULTILINE)
+    value = found.group(1).split("<!--")[0] if found else ""
+    entries = re.findall(r"`([^`]+)`", value) or [part.strip(" []") for part in value.split(",")]
+    result = []
+    for entry in (name for name in entries if name and name.lower() not in ("none", "list")):
+        word = entry.split(" ")[0]
+        if not COMMAND_PREFIX.match(entry) or word.startswith("-") or word.lower() in TOOL_NAMES \
+                or word.startswith("mcp__"):
+            result.append(f"preflight.md: '{entry}' is not a plain command prefix ({COMMAND_FORMAT})")
+        elif prefix_problem(entry):
+            result.append(f"preflight.md: '{entry}' is too broad: {prefix_problem(entry)}; name the subcommand, "
+                          "such as 'git status' or 'python3 -m unittest'")
+    return result
+
+
+def goals_of(brief):
+    """Return the goal IDs of the brief's Goals table in order."""
+    return [cells[0] for cells in table_rows(section(brief, "Goals")) if re.fullmatch(ID_FORMS["G"], cells[0])]
+
+
+def coverage_findings(folder, approving=None):
+    """Return a finding for each goal no feature of the split names: among all, and among those being approved.
+
+    `approving` is empty or None for the first set only; else the names of the features approved in this step, counted with
+    the ones already approved, so a goal covered only by a draft cannot be approved around.
+    """
+    goals = goals_of(read_text(os.path.join(folder, "brief.md")))
+    features = {name: parse_feature(name, body)[2] for name, _, body in read_features(folder)}
+    if not features:
+        return []
+    def named(names):
+        """Return the goals the features of these names list."""
+        return {ref for name in names for ref in re.findall(r"G\d+", features[name].get("Goals", ""))}
+
+    found = [f"brief.md: goal {goal} is named by no feature" for goal in goals if goal not in named(features)]
+    if approving:
+        folders = loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
+        counted = [name for name in features if name in approving or approved_feature(folders[name])]
+        if counted:
+            found += [f"brief.md: goal {goal} is named by no feature"
+                      for goal in goals if goal not in named(counted) and goal in named(features)]
+    return found
+
+
+def approved_feature(folder):
+    """Say whether a feature folder holds an approval that matches it and its split's approved documents."""
+    try:
+        return not feature_approval_findings(folder)
+    except (ValueError, OSError):
+        return False
+
+
+def approve_refusals(scope, folder, approving=None):
+    """Return what approve refuses on top of `check`: the limits, the commands, the names and the coverage.
+
+    A person's approval rests on these (money, time, what a session may run, which goals have a feature), so they
+    stay code here though `check` leaves the format to the reviewers.
+    """
+    text = read_text(os.path.join(folder, "preflight.md"))
+    found = budget_findings(text) + command_findings(text)
+    merges = preflight_value(text, "Item merges")
+    if merges is not None and merges not in ITEM_MERGES:
+        found.append(f"preflight.md: Item merges '{merges}' is not pr-only or auto")
+    if scope == "split":
+        found += [f"feature {name}: the name is not one the layout accepts (3 to 48 lowercase letters, digits and "
+                  "single hyphens, not reserved)" for name in loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
+                  if not loop_paths.FEATURE_NAME.match(name) or loop_paths.reserved_name(name)]
+        found += coverage_findings(folder, approving)
+    else:
+        goals = goals_of(read_text(os.path.join(folder, "brief.md")))
+        named = {ref for _, _, fields, _ in parse_items(read_text(os.path.join(folder, "backlog.md")))
+                 for ref in re.findall(r"G\d+", fields.get("Goals", ""))}
+        found += [f"brief.md: goal {goal} is named by no item" for goal in goals if goal not in named]
+    return found
+
+
+def refused_approval(findings):
+    """Print the refusal for approve's findings and return 1, or return 0 when there are none."""
+    if findings:
+        print("REFUSED: " + "; ".join(findings))
+    return 1 if findings else 0
 
 
 def approval_findings(folder):

@@ -562,6 +562,24 @@ class Approval(Folder):
             self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), repr(char))
             self.assertIsNone(self.settings(folder))
 
+    def test_approve_refuses_an_item_merges_value_that_is_not_allowed(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: always\n")
+        code, out = self.approve(folder)
+        self.assertEqual((code, "Item merges 'always' is not pr-only or auto" in out), (1, True), out)
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_approve_refuses_a_money_or_time_limit_that_is_not_positive_and_a_broad_command(self):
+        for bad in ("project -5 sessions", "project 0 sessions", "project 2.5 sessions"):
+            folder = self.build(preflight_md=edit(PREFLIGHT, "project 400 sessions", bad))
+            code, out = self.approve(folder)
+            self.assertEqual((code, "Budget has no positive" in out), (1, True), (bad, out))
+            self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+        folder = self.build(preflight_md=PREFLIGHT + "- Per session: -40 turns \u00b7 none usd\n")
+        self.assertEqual(self.approve(folder)[0], 1)
+        folder = self.build(preflight_md=PREFLIGHT + "- Commands allowed without a prompt: `git`\n")
+        code, out = self.approve(folder)
+        self.assertEqual((code, "too broad" in out), (1, True), out)
+
     def test_approve_creates_the_settings_file_when_there_is_none(self):
         folder = self.build()
         self.assertEqual(self.approve(folder)[0], 0)

@@ -30,15 +30,6 @@ TEMPLATES_OF = {"brief.md": ("brief.md", "reference.md"), "backlog.md": ("backlo
                 "rules.md": ("rules.md",), "decisions.md": ("decisions.md",), "preflight.md": ("preflight.md",),
                 "human-checks.md": ("human-checks.md",)}
 OWN_LINES = {"decisions.md": ("none   <!-- to fill in -->",)}
-EXPECTED_FINDINGS = re.compile(
-    r"preflight\.md: Budget has no positive (?:number of sessions|number of tokens or none|number of hours or none"
-    r"|whole number of agent runs per item)"
-    r"|preflight\.md: Per session has no positive (?:whole number of turns or none|number of usd or none)"
-    r"|preflight\.md: Time limit per item has no positive number of hours"
-    r"|(?:backlog\.md: )?the repo has no working test command, so (?:the first item must be a 'skeleton' item"
-    r"|one feature must be a 'skeleton') with 'After: none'"
-    r"|rules\.md: P\d+ names 'to fill in', which is not an enforcement "
-    r"\(test, guardrail, sensitive path, check pack, gate\)")
 
 
 def linked(path):
@@ -275,7 +266,7 @@ def check_tables(name, text):
 
 
 def judge(files, split):
-    """Stop on any finding of check_backlog on the staged files but the [to fill in] ones a draft is full of."""
+    """Stop on any finding of check_backlog on the staged files: it keeps only the safety checks now."""
     with tempfile.TemporaryDirectory() as top:
         folder = os.path.join(top, split or "project")
         files = dict(files)
@@ -291,9 +282,9 @@ def judge(files, split):
                                capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
                                timeout=120)
     findings = [line[2:] for line in found.stdout.splitlines() if line.startswith("- ")]
-    other = [line for line in findings if not EXPECTED_FINDINGS.match(line)]
+    other = findings
     if found.returncode not in (0, 1) or (found.returncode == 1 and not findings) or other:
-        stop("check_backlog refuses the staged files beyond the [to fill in] markers: "
+        stop("check_backlog refuses the staged files: "
              + "; ".join(other or [found.stderr.strip()]))
 
 

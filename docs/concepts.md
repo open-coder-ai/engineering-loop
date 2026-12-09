@@ -66,7 +66,7 @@ touches that the plan did not declare is a finding. Packs name checks, not job t
 
 | Term | Meaning |
 | --- | --- |
-| Project folder | `[specs repo]/[project]/project/`: brief, rules, decisions, backlog, preflight, human checks, optional design. When there is a `design.md` and an item names screens, the item session reads those screens through `check_backlog.py design` before it writes the spec |
+| Project folder | `[specs repo]/[project]/project/`: brief, rules, decisions, backlog, preflight, human checks, optional design. When there is a `design.md` and an item names screens, the item session reads those screens in `design.md` before it writes the spec |
 | Stack and where it runs | Intake settles the stack, after the requirements and the design, part by part in `decisions.md`, and records where the project runs and how it ships in its `## Runs on` section: one row per environment (hosting, stored data, how it is deployed, how it is rolled back, who deploys), or one `none: [reason]` line. `check_backlog.py check` refuses a row with a cell that is empty, wholly a `[bracketed placeholder]`, or exactly `TBD`, `TODO`, `?` or `-`, a deployer that is none of `person (H..)`, `CI on merge ([workflow name])` and `none ([reason])`, or an unknown human check, and only when the section is there. It is a record: the loop deploys nothing |
 | Approval | `approval.json`: the sha256 of every reviewed file, written by a person with `check_backlog.py approve`. An edit afterwards needs a new approval |
 | Preflight | Thirteen readiness checks (`preflight.py`) and the budget, time limit and commands a step may use, all read from the approved `preflight.md` |

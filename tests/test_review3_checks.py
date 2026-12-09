@@ -69,6 +69,15 @@ class ItemHours(unittest.TestCase):
             with self.assertRaises(project_run.Refused, msg=value):
                 project_run.read_preflight(self.edited(value))
 
+    def test_a_negative_or_sign_prefixed_count_in_the_budget_is_refused_not_read_as_positive(self):
+        for old, bad in (("project 12 sessions", "project -5 sessions"), ("project 12 sessions", "project [-5] sessions"),
+                         ("none tokens", "-9 tokens"), ("none hours", "-3 hours")):
+            with open(FIXTURE, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(old, text)
+            with self.assertRaises(project_run.Refused, msg=bad):
+                project_run.read_preflight(text.replace(old, bad, 1))
+
     def test_a_positive_limit_reads_the_same_in_both(self):
         for value, hours in (("1 hours", 1.0), ("[2.5] hours", 2.5), ("0.0005 hours", 0.0005), ("1 hour", 1.0)):
             self.assertEqual(project_run.read_preflight(self.edited(value))["hours"], hours, value)
