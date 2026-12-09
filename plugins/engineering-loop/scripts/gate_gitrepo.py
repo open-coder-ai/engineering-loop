@@ -300,10 +300,11 @@ def stuck_repo(folder):
         why = (f"{named_git} is a link to {shown(leads_to)}, which leads nowhere or back to itself ({line}); a person "
                "has to delete that link and restore the repo there")
     elif empty:
-        why = (f"{named_git} is an empty folder ({line}); a person has to delete it, then run git -C {arg(top)} init, "
-               f"git -C {arg(top)} remote add origin <url>, git -C {arg(top)} fetch origin, git -C {arg(top)} "
-               f"reset origin/<branch> (it keeps every file as it is) and git -C {arg(top)} status to review, or clone "
-               "the repo elsewhere and move the work in")
+        why = (f"{named_git} is an empty folder ({line}); a person has to delete it, then run "
+               f"git -C {arg(top)} init -b <branch>, git -C {arg(top)} remote add origin <url>, "
+               f"git -C {arg(top)} fetch origin, git -C {arg(top)} reset origin/<branch> (it keeps "
+               f"every file as it is) and git -C {arg(top)} status to review, or "
+               "clone the repo elsewhere and move the work in")
     elif head_is_folder:
         why = (f"{shown(os.path.join(dot_git, 'HEAD'))} is a folder where git needs a file ({line}); a person has "
                "to delete that folder and write the branch it names in a file of that name (ref: refs/heads/<branch>)")

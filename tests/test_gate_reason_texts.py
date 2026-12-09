@@ -186,8 +186,8 @@ class RemediesWork(unittest.TestCase):
             with open(os.path.join(repo, name), "w", encoding="utf-8") as handle:
                 handle.write(text)
         why = loop_gate.stuck_repo(repo)
-        steps = re.findall(r"git -C \S+ (?:init|remote add origin <url>|fetch origin|reset origin/<branch>|status)",
-                           why)
+        steps = re.findall(r"git -C \S+ (?:init -b <branch>|remote add origin <url>|fetch origin|"
+                           r"reset origin/<branch>|status)", why)
         self.assertEqual(len(steps), 5, why)
         os.rmdir(os.path.join(repo, ".git"))  # "delete it"
         for step in steps:  # the printed commands, with the placeholders filled in and nothing preset
@@ -199,6 +199,7 @@ class RemediesWork(unittest.TestCase):
             with open(os.path.join(repo, name), encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), text, name)  # the untracked file and the edit are exactly as left
         self.assertIn("tracked.txt", self.git(repo, "status", "--short")[1])
+        self.assertEqual(self.git(repo, "branch", "--show-current")[1].strip(), "trunk")
 
     def test_a_worktree_whose_main_repo_is_gone_is_told_it_can_delete_the_file(self):
         repo = self.path("wt")

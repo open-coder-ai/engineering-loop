@@ -1815,7 +1815,8 @@ class KnownFailsClosed(RepoCase):
     def test_dubious_ownership_refuses_git_and_names_safe_directory_as_the_person_to_set(self):
         error = f"fatal: detected dubious ownership in repository at '{self.repo}'"
         with mock.patch.object(loop_paths, "run_git", return_value=(128, "", error)):
-            self.assert_refused_everywhere(["git config --global --add safe.directory", "a person who trusts that folder has to run", self.repo])
+            self.assert_refused_everywhere(["git config --global --add safe.directory",
+                                            "a person who trusts that folder has to run", self.repo])
             self.assert_plain_work_passes()
 
     def test_an_empty_git_folder_refuses_git_and_says_a_person_has_to_restore_it(self):
