@@ -879,8 +879,11 @@ class PermissionChangesOnTheHome(ReadBack):
                 self.assertIn("refused", self.hook(command, self.repo) or "allowed")
 
     def test_ordinary_permission_changes_are_allowed(self):
-        """9 ordinary changes of a work tree: 0 refused."""
-        commands = ("chmod +x scripts/run.sh", "chmod 644 README.md", "chmod -R u+w src", "chown -R user src",
+        """Ordinary changes of a work tree and of a work checkout kept below the loop home: 0 refused."""
+        work = os.path.join(self.home, "work-checkout")
+        os.makedirs(work)
+        commands = (f"chmod +x {work}/run.sh", f"chmod -R u+w {work}", "chmod +x scripts/run.sh", "chmod 644 README.md",
+                    "chmod -R u+w src", "chown -R user src",
                     "chmod 755 .git/hooks/pre-commit", "chmod -R u+w .", "chattr +i notes.txt", "setfacl -m u:x:r src",
                     "chgrp staff docs")
         self.start()

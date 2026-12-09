@@ -330,9 +330,10 @@ class JudgeGit:
         return list(dict.fromkeys(found))
 
     def home_permissions(self, program, args, folder):
-        """Return the refusal for a permission change (chmod, chattr, chown, chgrp, setfacl) on the loop's home or a
-        file in it: its records, the baseline and the marker folder are not made unreadable or immutable by a session,
-        as they are not removed or moved. With -R the folders above the home count too."""
+        """Return the refusal for a permission change (chmod, chattr, chown, chgrp, setfacl) on the loop's home, a file
+        directly in it, or the folders of its records (the marker folder, project-run): they are not made unreadable or
+        immutable by a session, as they are not removed or moved. A work checkout kept below the home is not one.
+        With -R the folders above the home count too."""
         home, found = os.path.realpath(loop_paths.home()), []
         recursive = any(token in ("-R", "-r", "--recursive") or re.fullmatch(r"-[A-Za-z]*[Rr][A-Za-z]*", token)
                         for token in args)
@@ -347,8 +348,11 @@ class JudgeGit:
                     continue
                 for match in dict.fromkeys([made, *gate_folders.named(made, folder)[1:]]):
                     path = os.path.realpath(os.path.join(folder, match))
-                    inside_home = path == home or path.startswith(home + os.sep)
-                    if inside_home or recursive and home.startswith(path.rstrip(os.sep) + os.sep):
+                    # the home, a file directly in it, and the folders of its records; not a work checkout kept below it
+                    records = [os.path.join(home, name) for name in (gate_records.SEEN_DIR, "project-run")]
+                    held = path == home or os.path.dirname(path) == home and not os.path.isdir(path) \
+                        or any(path == folder_ or path.startswith(folder_ + os.sep) for folder_ in records)
+                    if held or recursive and home.startswith(path.rstrip(os.sep) + os.sep):
                         found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
         return list(dict.fromkeys(found))
 

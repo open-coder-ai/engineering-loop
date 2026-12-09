@@ -185,7 +185,8 @@ def seen_state(git_dir):
 def store(git_dir, reading, replace=False):
     """Mark the repo as seen, then keep its reading as the baseline; an unwritable store records nothing (None). The
     marker goes first: a failure after it leaves a repo that is seen with no baseline, which is refused, never one
-    that is unseen with a baseline. An unreadable baseline file is replaced only by a person's accept-config (replace)."""
+    that is unseen with a baseline. An unreadable baseline file is replaced only by a person's accept-config
+    (replace)."""
     repos, state = load_baseline()
     if state == "unreadable" and not replace:
         return None
