@@ -464,6 +464,14 @@ def main(argv=None):
     if args.git_hook and not known(args.repo):
         return 0
     try:
+        why = stuck_repo(args.repo) if not args.git_hook and args.event in ("commit", "push") else ""
+    except Exception:  # noqa: BLE001 - the look is extra: the check below still reports what it finds
+        why = ""
+    if why:
+        one_line = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", lambda hit: "\\x%02x" % ord(hit.group()), why)
+        print(f"error: cannot check: {one_line}", file=sys.stderr)
+        return 2
+    try:
         if args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
         else:
