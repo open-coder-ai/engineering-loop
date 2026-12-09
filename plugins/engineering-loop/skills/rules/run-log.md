@@ -84,8 +84,8 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
 - **Close security review.** The close-time agent (`close-security-reviewer-agent`, stage `ship`, task `close`) is
   run like any reviewer: `begin` and `end` with `--findings-file` (`.run/handoff/close/findings-close-security.md`,
   `-round2` for a later round), and with `--head [the commit it reviews]` on both. A new head needs a new review.
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/close_review.py" check [spec-folder] --head [commit]` reads the latest
-  round recorded for that head: exit 1 names each blocking row still open (and when no review is recorded for the head
+  `close_review.py check [spec-folder] --head [commit]` (in the scripts folder, run like `collect_run_summary.py`)
+  reads the latest round recorded for that head: exit 1 names each blocking row still open (and when no review is recorded for the head
   or the file no longer matches the count `end` recorded), exit 0 when none is open, exit 2 when it cannot read the
   file. A row is open until the next round no longer carries it or a person accepts it: `close_review.py accept-finding
   [spec-folder] --head [commit] --row [digest check printed] --reason [why]`, one row per call, a person's step at the

@@ -17,7 +17,7 @@ import check_backlog
 import collect_run_summary as crs
 import loop_paths
 import person_step
-from loop_md import read_text, shown, stop
+from loop_md import console_replace, read_text, shown, stop
 
 AGENT, TASK = "close-security-reviewer-agent", "close"
 ACCEPT_NAME = "close-review-accepted.json"  # in the loop's home, where retro-ledger-seen.json is kept
@@ -116,6 +116,7 @@ def accept(args, argv):
 
 def main(argv=None):
     """Run check or accept-finding."""
+    console_replace()
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
