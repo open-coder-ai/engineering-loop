@@ -29,6 +29,17 @@ orchestrator agent. No sub-agents are needed here.
   `^[A-Za-z0-9._-]+$`; if either does not, stop and report it, and never put it in the command. When the call fails,
   report its own error text as the reason GitHub is not reachable. Skip the call when `origin` is not on
   github.com or there is no `origin`.
+- **The folder is not a git repository** (`git rev-parse --is-inside-work-tree` fails there): ask once, as one
+  question with two answers, and say git is the recommended one. With `--no-questions`, choose neither: report that
+  the folder is not a git repository.
+  - *git init* (recommended): run `git init` in the folder and carry on as for any git repository. Git keeps the
+    guards that read commits, merges and pushes: the gate's refusals to push or merge into the default branch, the
+    git hooks of step 5, and the tests lock that a commit records.
+  - *folder mode*: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder [folder]`. Show the
+    person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
+    nothing without it. Say that folder mode finds a change at a stage end and refuses none when it is written,
+    that the guards named under *git init* are absent in it, and skip step 5 (there is no clone to put hooks in).
+  A git repository is not asked this: git mode stays the default and nothing here changes for it.
 
 ## 2. Where the specs go
 Nothing of the loop is written into the production repo. Specs, plans, verify records, run summaries, working files
