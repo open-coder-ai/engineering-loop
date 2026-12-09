@@ -48,6 +48,7 @@ LIBRARIES = (
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
     "retro_counts.py",  # the retro skill runs it; it decides nothing, so it is not drawn
+    "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run; it decides nothing, so not drawn
     "run_order_git.py",  # imported by run_order.py; it decides nothing, so not drawn
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
@@ -55,6 +56,7 @@ LIBRARIES = (
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone folder backend, wired by SC-3b to SC-3g; not drawn
     "verify_folder.py",  # TEMPORARY (SC-3e): library of verify_checkout.py, run_in_checkout.py and verify_record.py; not drawn
+    "ship_folder.py",  # TEMPORARY (SC-3f): library of keep_run_log.py's folder mode; not drawn
 )
 
 

@@ -196,7 +196,7 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    agent's call to it at the app's permission prompt (`SECURITY.md`, "A person's step from inside the agent app"),
    which records it as `tests_accepted` in `status.json` through the driver, and `resume` delivers the item after every check runs again; a change to the lock parks it again.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
-   repo; the record is committed there before the merge, and the working files, which are never committed, are deleted
+   repo; the record is committed there before the merge, and the working files, except the kept log, are deleted
    at the end of the run.
 3. **No code without a spec.** The production repo changes only when `spec.md` and `plan.md` exist in the specs repo.
 4. **Verified before merge.** `verify.md` is about the exact commit being merged, the spec as it is now and the
@@ -264,8 +264,8 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     tell the person to run `loop_migrate.py --repo [production repo]` (it prints its plan and changes nothing; with
     `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
     numbered spec folders and their branches; a line marked layout 1 applies only there.
-  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
-    repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the
+  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Git-ignore it in the specs
+    repo, stage only the files above and the kept log (`run-log.md`). It is deleted at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
     supported: `.run/` exists only on the machine that ran it. `progress.md` is rendered, never written by hand:
     `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage [stage]` (add

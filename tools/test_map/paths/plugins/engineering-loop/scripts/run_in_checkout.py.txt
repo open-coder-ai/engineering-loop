@@ -1,3 +1,4 @@
+test_bypass_rereview
 test_figure
 test_final_round
 test_git_routing

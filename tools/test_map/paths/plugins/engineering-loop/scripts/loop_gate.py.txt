@@ -13,6 +13,7 @@ test_file_tools_gate
 test_gate_a4
 test_gate_amend
 test_gate_check_unreadable
+test_gate_config_write_rules
 test_gate_confirm_refs
 test_gate_core_bare
 test_gate_dry_run_record
@@ -21,6 +22,7 @@ test_gate_git_calls
 test_gate_git_options
 test_gate_layout2
 test_gate_lazy_fetch
+test_gate_literal_depth
 test_gate_named_records
 test_gate_own_specs
 test_gate_plain_corpus

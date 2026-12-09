@@ -213,6 +213,8 @@ class JudgeCore:
             if inner is not None and depth < SCRIPT_DEPTH:  # with \$ as the $ a double-quoted script gives the shell
                 for script in dict.fromkeys((inner, inner.replace("\\$", "$"))):
                     found += self.literal_files(script, folder, depth + 1)
+            elif inner is not None:  # the walk is at its limit with a script left: the gate cannot read it
+                found += self.unreadable(folder, "scripts nest too deep")
             elif program in READ_BY_WORDS:
                 found += self.hook_files(program, tokens[1:], folder)
             elif program == "git":
