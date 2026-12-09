@@ -20,9 +20,9 @@
      deploy is done by a person or by the project's own CI. One row per environment the project has (local, CI,
      staging, production: any names), the columns in any order. Who deploys is `person (H..)`, naming a check in
      human-checks.md, `CI on merge ([workflow name])`, or `none ([reason])` for an environment nobody deploys to
-     (the developer's machine); a bare n/a is refused. A cell that is empty, wholly a [bracketed placeholder], or
-     exactly TBD, TODO, ? or - is refused. A project that is never deployed (a library, a
-     command-line tool) deletes the table and writes the one line `none: [reason]` with the reason written in place of the brackets. Each account, domain or
+     (the developer's machine); a bare n/a is blocking at review. A cell that is empty, wholly a [bracketed placeholder],
+     or exactly TBD, TODO, ? or - is blocking too. A project that is never deployed (a library, a
+     command-line tool) deletes the table and writes the one line `none: [reason]` with the reason written in place of the brackets, not inside them. Each account, domain or
      production deploy only a person can do is a human check; each buildable part (container file, deploy
      workflow, environment configuration) is a backlog item with Areas infra; each account or key the hosting
      needs goes into preflight.md's "Keys and accounts" by name only. -->

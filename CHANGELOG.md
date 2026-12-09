@@ -12,6 +12,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
+  the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and
+  feature files. `check_backlog.py` keeps only the approval, hashing, unsafe-path, mock and link refusals;
+  `backlog_runs_on.py` and `backlog_design.py` (with the `design` subcommand) are gone.
 - The loop: spec, plan, build, verify and ship stages, each a skill with its own inner loop, run in order by an
   orchestrator agent on a `loop/` branch, from an idea or an issue number to one verified pull request that a person
   merges. Eleven agents (spec critic, explorer, planner, plan challenger, test author, implementer, builder, reviewer,

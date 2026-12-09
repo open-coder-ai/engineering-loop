@@ -3,7 +3,9 @@
      is F and digits. Every screen row has a "## S1: name" section below and the reverse. Mocks are static files
      in design/, one per screen: no script, no event-handler attribute, no external URL, no javascript: link.
      An optional design.tokens.json beside this file holds the tokens (a split: [split]/design.tokens.json); a line may
-     name them. -->
+     name them. The file is UTF-8 JSON: an object, a token is an object holding $value, any $type is a string, no name
+     is written twice in one object, and an alias {a.b} names a token that exists. The design reviewer reads this shape
+     and nothing else of the format. -->
 
 ## Screens
 | ID | Name | Who uses it | What they do there |

@@ -13,20 +13,12 @@ import sys
 import unicodedata
 from html.parser import HTMLParser
 
-import backlog_design
-import backlog_runs_on
 import loop_paths
 import person_step
-from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
 RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
-ITEM_MERGES = ("pr-only", "auto")
-COMMAND_PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
-COMMAND_FORMAT = "a program name followed by plain words of letters, digits, '-', '_', '.', '/'"
-TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
-              "notebookedit", "todowrite")
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 SPLIT_FILES = ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md")  # layout 2: no backlog.md
@@ -35,41 +27,20 @@ FEATURE_FILES = ("feature.md", "spec.md")  # a feature's approved files, besides
 REF = "ref"
 
 
-class Anything:
-    """A set that holds every name: a split with no feature yet has no source for a rule's test to be refused for."""
-
-    def __contains__(self, _):
-        return True
-
-
-EVERY_NAME = Anything()
-AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
 PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100
 WALK_CAP = 10_000  # entries in one walk, run files not counted; 2,000 seen in review, and the record stays readable
 HASH_CAP = 2 ** 30  # bytes hashed in one walk: 1 GiB, read in pieces (a 20 MB video seen in review)
 MOCK_CAP = 8 * 2 ** 20  # a mock is parsed whole: 8 MB of tags parse in about 3 s (a 3 MB mock seen in review)
 TOKENS = "design.tokens.json"  # optional, beside design.md: a DTCG file the loop checks for shape only
 TOKEN_CAP = 2 * 2 ** 20  # a token file is parsed whole: the largest real design systems are a few hundred KB
-TOKEN_SHOWN = 20  # findings printed for one token file; the rest are counted
-ALIAS = re.compile(r"\{[^{}]+\}")  # a whole string of this form is a token alias: {group.token}
 MOVE_OUT = "the project folder holds plan text, so move large or generated files (images, videos, exports) out of it"
 FD_WALK = all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")) and os.scandir in os.supports_fd \
     and os.open in os.supports_dir_fd  # folders can be opened and listed by descriptor (not on Windows)
 UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
-PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
-SECTIONS = {
-    "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),
-    "rules.md": ("Sensitive paths", "Paths the loop must not change"),
-    "decisions.md": ("Stack", "Allowed dependencies"),
-}
-PREFLIGHT_LABELS = ("Production repo", "Project branch", "Unit tests", "CI", "Budget", "Time limit per item")
 FIELDS = ("Milestone", "After", "Kind", "Goal", "Must", "Not doing", "Goals", "Rules", "Decisions", "Areas",
           "Human checks", "Size", "Screens")
-REQUIRED = FIELDS[1:-1]
 DESIGN = "design.md"
 DESIGN_DIR = "design"
-DESIGN_SECTIONS = ("Screens", "Flows", "Visual language", "Components")
-SCREEN_PARTS = ("Purpose", "Layout", "Controls", "States", "Wording", "Mock")
 MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "frameset", "applet", "portal",
                "fencedframe")
 MOCK_ADDRESS = ("href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "cite",
@@ -79,10 +50,7 @@ MOCK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")
 MOCK_COMMENT = re.compile(r"<!--(?:[^<>!-]|-(?!-))*-->")
 MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
 MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
-KINDS = ("skeleton", "feature")
-ENFORCEMENTS = ("test", "guardrail", "sensitive path", "check pack", "gate")
 ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d+", "S": r"S\d+"}
-DEFAULT_LIMIT = 6
 NOT_AN_AGENT = ("", "0", "false", "no", "off")
 EMPTY = ("", "none", "n/a", "-")
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env", "pwsh", "powershell", "cmd")
@@ -255,12 +223,6 @@ def link_findings(links):
     return [f"{shown(name)}: symbolic links are not allowed in the project folder" for name in links]
 
 
-def preflight_field(text, name):
-    """Return a preflight line's (or dotted segment's) value without a comment, as project_run.py reads it."""
-    found = re.search(rf"(?:^\s*-\s*|\u00b7\s*){re.escape(name)}:\s*([^\u00b7\n]*)", text, re.MULTILINE)
-    return found.group(1).split("<!--")[0].strip() if found else None
-
-
 def item_hours(value):
     """Return the hours a whole 'Time limit per item' value states ('[n] hours'), else None; both readers use it.
 
@@ -287,42 +249,6 @@ def budget_runs(budget):
     return int(found.group(1)) if found and int(found.group(1)) > 0 else None
 
 
-def budget_findings(text):
-    """Return the findings for the Budget line's sessions, tokens, hours and the per-item time limit."""
-    found = []
-    line = re.search(r"^\s*-\s*Budget:\s*(.*)$", text, re.MULTILINE)
-    budget = line.group(1).split("<!--")[0].strip() if line else None
-    if budget is not None:
-        for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
-            number = budget_count(budget, unit)
-            wrong = unit != "hours" and number not in (None, "absent") and number != int(number)
-            minus = re.search(rf"-\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", budget, re.IGNORECASE)
-            if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0) \
-                    or wrong or minus:
-                found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
-        runs = budget_runs(budget)
-        if runs is None:
-            found.append("preflight.md: Budget has no positive whole number of agent runs per item")
-    if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
-        number = budget_count(budget, "usd")
-        if number == "absent" or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or (
-                number is not None and (not math.isfinite(number) or number <= 0)):
-            found.append("preflight.md: Budget has a usd cap that is not a positive number or none")
-    line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
-    session = line.group(1).split("<!--")[0].strip() if line else None
-    for unit in (("turns", "usd") if session is not None else ()):
-        number = budget_count(session, unit)
-        bad = number == "absent" or (number is not None and (
-            not math.isfinite(number) or number <= 0 or (unit == "turns" and number != int(number))))
-        if re.search(r"-\s*\d", session) or bad:
-            found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
-                         f"{unit} or none")
-    limit = preflight_field(text, "Time limit per item")
-    if limit is not None and item_hours(limit) is None:
-        found.append("preflight.md: Time limit per item has no positive number of hours")
-    return found
-
-
 def prefix_problem(entry):
     """Return why a command prefix still grants too much (bare git/gh, shell, wrapper, bare interpreter), else None."""
     words_ = entry.split(" ")
@@ -340,49 +266,6 @@ def prefix_problem(entry):
         if not module and (not second or second.startswith("-")):
             return f"'{entry}' runs code the person did not read; name a script path"
     return None
-
-
-def branch_findings(text):
-    """Return a finding when the Project branch is not one every item session accepts as --base (loop_paths')."""
-    branch = (preflight_value(text, "Project branch") or "").strip("[]` ")
-    if branch and not loop_paths.PROJECT_BRANCH.match(branch):
-        return [f"preflight.md: Project branch '{branch}' is not accepted by the loop: write project/ then lowercase "
-                "letters and digits, with single hyphens between words (project/my-app)"]
-    return []
-
-
-def command_findings(text):
-    """Return one finding per entry on the 'Commands allowed without a prompt' line that is not a plain prefix."""
-    found = re.search(r"Commands allowed without a prompt:\s*(.*)$", text, re.MULTILINE)
-    value = found.group(1).split("<!--")[0] if found else ""
-    entries = re.findall(r"`([^`]+)`", value) or [part.strip(" []") for part in value.split(",")]
-    result = []
-    for entry in (name for name in entries if name and name.lower() not in ("none", "list")):
-        word = entry.split(" ")[0]
-        if not COMMAND_PREFIX.match(entry) or word.startswith("-") or word.lower() in TOOL_NAMES \
-                or word.startswith("mcp__"):
-            result.append(f"preflight.md: '{entry}' is not a plain command prefix ({COMMAND_FORMAT})")
-        elif prefix_problem(entry):
-            result.append(f"preflight.md: '{entry}' is too broad: {prefix_problem(entry)}; name the subcommand, "
-                          "such as 'git status' or 'python3 -m unittest'")
-    return result
-
-
-def ids_in(rows, letter):
-    """Return (well-formed IDs in order, malformed first cells) among table rows whose first cell looks like an ID."""
-    form, loose = re.compile(ID_FORMS[letter]), re.compile(rf"^{letter}[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
-    good = [cells[0] for cells in rows if form.fullmatch(cells[0])]
-    bad = [cells[0] for cells in rows if loose.match(cells[0]) and not form.fullmatch(cells[0])]
-    return good, bad
-
-
-def id_findings(name, letter, rows):
-    """Return the findings for malformed and repeated IDs of one letter, and the set of the good ones."""
-    good, bad = ids_in(rows, letter)
-    findings = [f"{name}: '{token}' is not a {letter} ID; an ID is {ID_FORMS[letter].replace(chr(92), '')} "
-                f"({letter}1 style, no other characters)" for token in bad]
-    findings += [f"{name}: {token} is used more than once" for token in dict.fromkeys(good) if good.count(token) > 1]
-    return findings, set(good)
 
 
 def words(value):
@@ -429,54 +312,6 @@ def parse_items(text):
         elif nested and current[4] == "Must":
             current[3].append(nested.group(1))
     return [tuple(item[:4]) for item in items]
-
-
-def size_match(settings_path):
-    """Return (most Must lines, most tasks) from a settings file's 'Item size limit' line, None when it has none."""
-    if os.path.isfile(settings_path):
-        found = re.search(r"^-\s*Item size limit:\s*\[?(\d+)\]?[^\d\n]*\[?(\d+)\]?", read_text(settings_path),
-                          re.MULTILINE)
-        if found:
-            return int(found.group(1)), int(found.group(2))
-    return None
-
-
-def size_limits(settings_path):
-    """Return (most Must lines, most tasks) from the settings file's 'Item size limit' line, six and six if none."""
-    return size_match(settings_path) or (DEFAULT_LIMIT, DEFAULT_LIMIT)
-
-
-def split_limits(split):
-    """Return the size limits of a split: its own settings file's line, else the project's, else six and six."""
-    for path in (os.path.join(split, SETTINGS), os.path.join(os.path.dirname(split), SETTINGS)):
-        if size_match(path):
-            return size_match(path)
-    return DEFAULT_LIMIT, DEFAULT_LIMIT
-
-
-def cycle_in(after):
-    """Return one dependency cycle as a list of IDs, or an empty list when there is none."""
-    state, path = {}, []
-
-    def visit(node):
-        """Depth-first walk; return a cycle when it meets a node already on the path."""
-        if state.get(node) == "done":
-            return []
-        if state.get(node) == "open":
-            return path[path.index(node):] + [node]
-        state[node] = "open"
-        path.append(node)
-        for nxt in after.get(node, ()):
-            if nxt in after and (found := visit(nxt)):
-                return found
-        path.pop()
-        state[node] = "done"
-        return []
-
-    for start in after:
-        if found := visit(start):
-            return found
-    return []
 
 
 def preflight_value(text, label):
@@ -618,129 +453,7 @@ def pack_findings(folder):
             findings.append(f"checks/{shown(name)}: {what}")
             continue
         names.add(name[: -len(".md")])
-        text = read_text(os.path.join(pack_dir, name))
-        have = {line[3:].strip().lower() for line in text.splitlines() if line.startswith("## ")}
-        findings += [f"checks/{shown(name)}: section '## {title}' is missing (a pack has {', '.join(PACK_SECTIONS)})"
-                     for title in PACK_SECTIONS if title.lower() not in have]
     return findings, names
-
-
-def check_rules(text, items_ids, packs):
-    """Return (findings, rule IDs, rule IDs by row) for rules.md's table of rules."""
-    rows = [cells for cells in table_rows(text.splitlines()) if cells and re.match(r"^P", cells[0], re.IGNORECASE)]
-    findings, known = id_findings("rules.md", "P", rows)
-    for cells in rows:
-        if cells[0] not in known or len(cells) < 5:
-            continue
-        rule, enforced, source = cells[0], cells[2], cells[4]
-        tokens = [part.strip() for part in re.split(r"\s*[·,;]\s*", enforced.replace("`", "")) if part.strip()]
-        if is_empty(enforced) or not tokens:
-            findings.append(f"rules.md: {rule} names no enforcement (one of {', '.join(ENFORCEMENTS)})")
-            continue
-        for token in tokens:
-            kind, _, argument = token.partition(":")
-            kind, argument = kind.strip().lower(), argument.strip()
-            if kind not in ENFORCEMENTS:
-                findings.append(f"rules.md: {rule} names '{token}', which is not an enforcement "
-                                f"({', '.join(ENFORCEMENTS)})")
-            elif kind in ("guardrail", "check pack") and not argument:
-                what = "policy id" if kind == "guardrail" else "name"
-                findings.append(f"rules.md: {rule} names {kind} with no {what}")
-            elif kind == "check pack" and argument and argument not in AREAS and argument not in packs:
-                findings.append(f"rules.md: {rule} names check pack '{argument}', neither built in nor in checks/")
-            elif kind == "test" and (is_empty(source) or source not in items_ids):
-                findings.append(f"rules.md: {rule} names test but its 'From item' ({source or 'blank'}) is not an item")
-    return findings, known
-
-
-def check_items(items, ctx, only=None):
-    """Return the findings for the items (a split's features if ctx["features"]); `only` limits whose are read."""
-    findings, names = [], [token for token, _, _, _ in items]
-    after, features = {}, bool(ctx.get("features"))
-    max_must, max_tasks = ctx["limits"]
-    for token, _, fields, must in items:
-        label = f"feature {token}" if features else f"backlog.md: {token}"
-        if not features and not re.fullmatch(ID_FORMS["W"], token):
-            findings.append(f"backlog.md: '{token}' is not a W ID; an ID is W and three digits (W001)")
-            continue
-        after[token] = after_of(fields)
-        if only is not None and token not in only:
-            continue
-        if features and not loop_paths.FEATURE_NAME.match(token):
-            findings.append(f"{label}: the name is not a feature name (3 to 48 lowercase letters, digits and single "
-                            "hyphens)")
-        elif features and loop_paths.reserved_name(token):
-            findings.append(f"{label}: the name is one the layout keeps for itself")
-        findings += [f"{label} lacks the field '{name}'" for name in REQUIRED
-                     if name != "Must" and not fields.get(name, "").strip()]
-        if not must:
-            findings.append(f"{label} has no 'Must' line")
-        if len(must) > max_must:
-            findings.append(f"{label} has {len(must)} 'Must' lines, over the limit of {max_must}")
-        size = re.search(r"(\d+)", fields.get("Size", ""))
-        if fields.get("Size", "").strip() and not size:
-            findings.append(f"{label} 'Size' has no number of tasks ('about 4 tasks')")
-        elif size and int(size.group(1)) > max_tasks:
-            findings.append(f"{label} is about {size.group(1)} tasks, over the limit of {max_tasks}")
-        kind = fields.get("Kind", "").strip().lower()
-        if kind and kind not in KINDS:
-            reason = "the driver makes those" if kind == "repair" else f"one of {', '.join(KINDS)}"
-            findings.append(f"{label} Kind '{kind}' is not allowed in a backlog ({reason})")
-        for name, letter, known in (("Goals", "G", ctx["goals"]), ("Rules", "P", ctx["rules"]),
-                                    ("Decisions", "D", ctx["decisions"]), ("Human checks", "H", ctx["human"])):
-            value = fields.get(name, "")
-            named = [] if is_empty(value) else words(value)
-            if name == "Goals" and value.strip() and not named:
-                findings.append(f"{label} names no goal")
-            findings += [f"{label} names {name.lower().rstrip('s')} {ref}, which does not exist"
-                         for ref in named if ref not in known]
-        for area in [] if is_empty(fields.get("Areas", "none")) else words(fields.get("Areas", "")):
-            if area.lower() not in AREAS and area not in ctx["packs"]:
-                findings.append(f"{label} area '{area}' is neither a built-in area nor a pack in checks/")
-    elsewhere = ctx.get("elsewhere", {})
-    for token, targets in after.items():
-        label = f"feature {token}" if features else f"backlog.md: {token}"
-        for ref in targets if only is None or token in only else ():
-            if ref in after:
-                continue
-            if ref in elsewhere:
-                findings.append(f"{label} comes after {ref}, which is in split {elsewhere[ref]}; After names only "
-                                "features of the same split")
-            else:
-                findings.append(f"{label} comes after {ref}, which does not exist")
-    cycle = cycle_in({token: [ref for ref in targets if ref in after] for token, targets in after.items()})
-    if cycle:
-        findings.append(("the features' After lines form a cycle: " if features else "backlog.md: dependencies form a "
-                         "cycle: ") + " -> ".join(cycle))
-    return findings, names
-
-
-def template_placeholders():
-    """Return the [bracketed] placeholders of the design template, none when the template cannot be read."""
-    path = os.path.join(HERE, "..", "skills", "rules", "templates", "project-design.md")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            text = re.sub(r"<!--.*?-->", "", handle.read(), flags=re.DOTALL)
-    except OSError:
-        return []
-    return sorted(set(re.findall(r"\[[^\[\]\n]+\]", text)))
-
-
-def placeholders_left(text):
-    """Return the template placeholders that are the whole content of a table cell or of a line of the text.
-
-    A line is read after its heading marks, list marker and 'Label:' prefix, so 'Hello, [name]' is wording, not a
-    placeholder left."""
-    template, left = set(template_placeholders()), set()
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("|"):
-            candidates = [cell.strip() for cell in stripped.strip("|").split("|")]
-        else:
-            stripped = re.sub(r"^(?:#+|[-*+]|\d+[.)])\s+", "", stripped)
-            candidates = [stripped, re.sub(r"^[^\[\]:]{1,60}:\s+", "", stripped)]
-        left.update(each for each in candidates if each in template)
-    return left
 
 
 def screen_sections(lines):
@@ -759,11 +472,6 @@ def screen_sections(lines):
             elif part:
                 found[-1][1][part].append(line)
     return [each for each in found if each]
-
-
-def has_content(lines):
-    """Say whether the lines hold text or at least one table body row."""
-    return any(line.strip() and not line.strip().startswith("|") for line in lines) or bool(table_rows(lines))
 
 
 def css_problems(text):
@@ -896,148 +604,8 @@ def mock_findings(folder, screen, mock):
     return [f"{shown(path)}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
 
 
-def flow_findings(text, goals, known):
-    """Return the findings for the flows: each has a known goal and numbered steps naming only known screens."""
-    flows, current = [], None
-    for line in section(text, "Flows"):
-        head = re.match(r"^###\s+(.*\S)", line)
-        if head:
-            current = (head.group(1).split(":")[0].split()[0], [], [])
-            flows.append(current)
-        elif current:
-            goal = re.match(r"^\s*(?:[-*]\s*)?Goal:\s*(.*)$", line)
-            step = re.match(r"^\s*\d+[.)]\s+(.*)$", line)
-            if goal:
-                current[1].append(goal.group(1))
-            elif step:
-                current[2].append(step.group(1))
-    found = []
-    for name, goal_lines, steps in flows:
-        named = re.findall(r"\bG\d+\b", " ".join(goal_lines))
-        found += [f"{DESIGN}: flow {name} names no goal ('- Goal: G1')"] if not named else []
-        found += [f"{DESIGN}: flow {name} names goal {goal}, which does not exist"
-                  for goal in dict.fromkeys(named) if goal not in goals]
-        refs = re.findall(r"\bS\d+\b", " ".join(steps))
-        found += [f"{DESIGN}: flow {name} has no numbered step naming a screen"] if not refs else []
-        found += [f"{DESIGN}: flow {name} names screen {ref}, which does not exist"
-                  for ref in dict.fromkeys(refs) if ref not in known]
-    return found
-
-
-def item_screens(items, known, features=False):
-    """Return (findings, the screens named) for each item's Screens field against the known screen IDs."""
-    found, named = [], set()
-    for token, _, fields, _ in items:
-        label = f"feature {token}" if features else f"backlog.md: {token}"
-        value = fields.get("Screens", "").split("<!--")[0].strip().strip("`").strip()
-        areas = [] if is_empty(fields.get("Areas", "none")) else [area.lower() for area in words(fields["Areas"])]
-        if not value and "ui" in areas:
-            found.append(f"{label} has Areas ui but no 'Screens' field (S1, S2 or none)")
-        elif value.startswith("["):
-            found.append(f"{label} 'Screens' is still the template's placeholder")
-        elif value.lower() != "none":
-            refs = words(value)
-            named.update(refs)
-            found += [f"{label} names screen {ref}, which does not exist" for ref in refs if ref not in known]
-    return found, named
-
-
-def item_screen_findings(items, known, features=False):
-    """Return the findings for each item's Screens field, and for any screen that no item names."""
-    found, named = item_screens(items, known, features)
-    return found + [f"{DESIGN}: screen {screen} is named by no item" for screen in sorted(known) if screen not in named]
-
-
-def not_json_constant(name):
-    """Refuse NaN and Infinity, which JSON does not have."""
-    raise ValueError(f"{name} is not JSON")
-
-
-def token_walk(root):
-    """Return ({path tuple: (token object, its type)}, whether a group extends another, the type findings).
-
-    Iterative, so a deeply nested file costs no stack. A token is an object holding $value (also a group's $root); a
-    group is any other object, and keys that start with $ (but $root) are properties, never walked. The type is the
-    token's own $type, else the closest group's, else None; only a $type that is not a string is a finding.
-    """
-    tokens, found, extends = {}, [], False
-    stack = [((), root, None)]
-    while stack:
-        path, node, inherited = stack.pop()
-        own = node.get("$type", inherited)
-        if "$value" in node:
-            if not isinstance(node.get("$type", ""), str):
-                found.append((path, "has a $type that is not a string"))
-            tokens[path] = (node, own if isinstance(own, str) else None)
-            continue
-        extends = extends or "$extends" in node
-        stack += [(path + (key,), child, own if isinstance(own, str) else None) for key, child in node.items()
-                  if isinstance(child, dict) and (not key.startswith("$") or key == "$root")]
-    return tokens, extends, found
-
-
-def alias_names(value):
-    """Return the whole-string aliases {a.b} inside a token's $value (the value itself, or any part of one)."""
-    names, stack = [], [value]
-    while stack:
-        part = stack.pop()
-        if isinstance(part, str) and ALIAS.fullmatch(part):
-            names.append(part[1:-1])
-        elif isinstance(part, dict):
-            stack += part.values()
-        elif isinstance(part, list):
-            stack += part
-    return names
-
-
-class RepeatedName(ValueError):
-    """A name written twice in one JSON object (legal JSON, but a reader keeps only one of the two)."""
-
-
-def no_repeated_key(pairs):
-    """Build an object from its (key, value) pairs; a key written twice is refused, not silently last-wins."""
-    found = {}
-    for key, value in pairs:
-        if key in found:
-            raise RepeatedName(f"the name '{shown(key)}' is written twice in one object, so one value is lost")
-        found[key] = value
-    return found
-
-
-def token_file_problems(data):
-    """Return the shape problems of a token file's bytes (JSON, an object, string $type, resolvable aliases).
-
-    Nothing else of the format is checked: no value shape, no $type name, no $ref pointer, no cycle. An alias is
-    looked up by its path only, and not at all when the file has a group with $extends (the target may come from there).
-    """
-    try:
-        root = json.loads(data.decode("utf-8-sig"), parse_constant=not_json_constant, object_pairs_hook=no_repeated_key)
-    except UnicodeDecodeError:
-        return ["is not UTF-8 text"]
-    except RepeatedName as error:
-        return [str(error)]
-    except RecursionError:
-        return ["is nested too deeply to read"]
-    except ValueError as error:
-        return [f"is not valid JSON ({error})"]
-    if not isinstance(root, dict):
-        return ["is not a JSON object at the top level"]
-    tokens, extends, found = token_walk(root)
-    problems = [f"token {shown('.'.join(path)) or '(top level)'} {why}" for path, why in found]
-    named = {}
-    for path in tokens:
-        named.setdefault(".".join(path), []).append(path)
-    problems += [f"tokens {shown(name)} are written two ways (a name holds a '.'), so an alias cannot tell them apart"
-                 for name, paths in sorted(named.items()) if len(paths) > 1]
-    if not extends:
-        problems += [f"token {shown('.'.join(path))} names the alias {{{shown(name)}}}, which is no token"
-                     for path, (node, _) in sorted(tokens.items()) for name in alias_names(node["$value"])
-                     if tuple(name.split(".")) not in tokens]
-    return problems
-
-
 def token_findings(folder):
-    """Return the findings for design.tokens.json beside design.md: a shape check only, nothing for no such file."""
+    """Return the findings for design.tokens.json beside design.md: a link, a device or a file over the cap."""
     path = os.path.join(folder, TOKENS)
     try:
         kind = os.lstat(path).st_mode
@@ -1048,51 +616,21 @@ def token_findings(folder):
     if stat.S_ISLNK(kind):
         print(f"not read: {TOKENS}: a symbolic link", file=sys.stderr)
         return [f"{TOKENS}: symbolic links are not allowed in the project folder"]
-    problems = token_file_problems(read_bytes(path, TOKEN_CAP, "a token file"))
-    more = len(problems) - TOKEN_SHOWN
-    return [f"{TOKENS}: {why} (shape check only)" for why in problems[:TOKEN_SHOWN]] + (
-        [f"{TOKENS}: and {more} more (shape check only)"] if more > 0 else [])
+    read_bytes(path, TOKEN_CAP, "a token file")  # refuses a file over the cap or one that is not regular
+    return []
 
 
-def design_findings(folder, goals, items, features=False):
-    """Return the findings for design.md and design/, or for a design/ or a Screens value with no design.md."""
+def design_findings(folder):
+    """Return the findings for the mocks and files in design/ and design.tokens.json, or for them with no design.md."""
     path = os.path.join(folder, DESIGN)
     if not os.path.isfile(path):
         found = [f"{DESIGN_DIR}/ is there but {DESIGN} is not: write {DESIGN} or remove the folder"] \
             if os.path.lexists(os.path.join(folder, DESIGN_DIR)) else []
-        found += [f"{TOKENS} is there but {DESIGN} is not: write {DESIGN} or remove the file"] \
-            if os.path.lexists(os.path.join(folder, TOKENS)) else []
-        for token, _, fields, _ in items:
-            value = fields.get("Screens", "").split("<!--")[0].strip().strip("`").strip()
-            if value and value.lower() != "none":
-                found.append(f"{'feature ' + token if features else 'backlog.md: ' + token} names Screens '{value}' "
-                             f"but the folder has no {DESIGN}; write none or remove the line")
-        return found
+        return found + ([f"{TOKENS} is there but {DESIGN} is not: write {DESIGN} or remove the file"]
+                        if os.path.lexists(os.path.join(folder, TOKENS)) else [])
     text = re.sub(r"<!--.*?-->", "", read_text(path), flags=re.DOTALL)
-    lines = text.splitlines()
-    have = {line[3:].strip().lower() for line in lines if line.startswith("## ")}
-    found = [f"{DESIGN}: section '## {title}' is missing" for title in DESIGN_SECTIONS if title.lower() not in have]
-    found += [f"{DESIGN}: the template's placeholder {each} is still there"
-              for each in sorted(placeholders_left(text))]
-    rows = [cells for cells in table_rows(section(text, "Screens")) if re.match(r"^S", cells[0], re.IGNORECASE)]
-    problems, known = id_findings(DESIGN, "S", rows)
-    found += problems
-    sections = screen_sections(lines)
-    tokens = [token for token, _ in sections]
-    found += [f"{DESIGN}: '## {token}' is not an S ID; an ID is S and digits (S1 style, no other characters)"
-              for token in tokens if not re.fullmatch(ID_FORMS["S"], token)]
-    found += [f"{DESIGN}: '## {token}' is used more than once" for token in dict.fromkeys(tokens)
-              if tokens.count(token) > 1]
-    found += [f"{DESIGN}: {screen} has a row in '## Screens' but no '## {screen}' section"
-              for screen in sorted(known) if screen not in tokens]
-    found += [f"{DESIGN}: '## {token}' has no row in '## Screens'"
-              for token in dict.fromkeys(tokens) if re.fullmatch(ID_FORMS["S"], token) and token not in known]
-    named = set()
-    for token, parts in sections:
-        if token not in known:
-            continue
-        found += [f"{DESIGN}: {token} has no {name}" for name in SCREEN_PARTS
-                  if not has_content(parts.get(name.lower(), []))]
+    found, named = [], set()
+    for token, parts in screen_sections(text.splitlines()):
         mock = next((line.strip().lstrip("-* ").strip("` ") for line in parts.get("mock", []) if line.strip()), "")
         if mock and mock.lower() != "none":
             found += mock_findings(folder, token, mock)
@@ -1111,117 +649,12 @@ def design_findings(folder, goals, items, features=False):
                 found.append(f"{shown(rel)}: is not a regular file (a pipe, a socket or a device), so it was not read")
             elif other and rel not in named:
                 found.append(f"{shown(rel)}: named by the Mock of no screen")
-    return found + token_findings(folder) + flow_findings(text, goals, known) + (
-        item_screen_findings(items, known, features) if items or not features else [])
+    return found + token_findings(folder)
 
 
 def document_findings(folder, text):
-    """Return (findings, goal rows, goals, decisions, human checks, packs) for the documents both layouts share."""
-    findings = []
-    for name, titles in SECTIONS.items():
-        have = {line[3:].strip().lower() for line in text[name].splitlines() if line.startswith("## ")}
-        findings += [f"{name}: section '## {title}' is missing" for title in titles if title.lower() not in have]
-    findings += [f"preflight.md: the line '{label}:' is missing" for label in PREFLIGHT_LABELS
-                 if preflight_value(text["preflight.md"], label) is None]
-    findings += branch_findings(text["preflight.md"]) + guard_scan_findings(text["preflight.md"])
-    findings += command_findings(text["preflight.md"]) + budget_findings(text["preflight.md"])
-    findings += [item for item in repeat_count(text["preflight.md"])[1:] if item]
-    merges = preflight_value(text["preflight.md"], "Item merges")
-    if merges is not None and merges not in ITEM_MERGES:
-        findings.append(f"preflight.md: Item merges '{merges}' is not pr-only or auto")
-    pack_found, packs = pack_findings(folder)
-    findings += pack_found
-    goal_rows = table_rows(section(text["brief.md"], "Goals"))
-    found, goals = id_findings("brief.md", "G", goal_rows)
-    findings += found
-    decision_rows = [c for c in table_rows(text["decisions.md"].splitlines()) if re.match(r"^D", c[0], re.IGNORECASE)]
-    found, decisions = id_findings("decisions.md", "D", decision_rows)
-    findings += found
-    human_rows = [c for c in table_rows(text["human-checks.md"].splitlines()) if re.match(r"^H", c[0], re.IGNORECASE)]
-    found, human = id_findings("human-checks.md", "H", human_rows)
-    return findings + found, goal_rows, goals, decisions, human, packs
-
-
-def skeleton_finding(text, items, subject, any_item=False):
-    """Return [subject] for a repo with no working test command and no skeleton item to start it, else []."""
-    tests = preflight_value(text["preflight.md"], "Unit tests")
-    if tests is None or not is_empty(tests):
-        return []
-    for _, _, fields, _ in items if any_item else items[:1]:
-        if fields.get("Kind", "").strip().lower() == "skeleton" and is_empty(fields.get("After", "none")):
-            return []
-    return [subject]
-
-
-def check_folder(folder, settings):
-    """Return (item count, findings) for a project folder."""
-    missing = [name for name in FILES if not os.path.isfile(os.path.join(folder, name))]
-    if missing:
-        return 0, [f"{name}: the file is missing" for name in missing]
-    text = {name: read_text(os.path.join(folder, name)) for name in FILES}
-    findings, goal_rows, goals, decisions, human, packs = document_findings(folder, text)
-    items = parse_items(text["backlog.md"])
-    if not [line for line in text["backlog.md"].splitlines() if re.match(r"^## M\d+\b", line)] or not items:
-        findings.append("backlog.md: needs a milestone ('## M1: name') with at least one item ('### W001: title')")
-    if not goals and not any("'## Goals' is missing" in finding for finding in findings):
-        findings.append("brief.md: no goal rows (G1, G2, ...) under '## Goals'")
-    ctx = {"goals": goals, "decisions": decisions, "human": human, "packs": packs, "limits": size_limits(settings)}
-    item_ids = {token for token, _, _, _ in items}
-    rule_found, ctx["rules"] = check_rules(text["rules.md"], item_ids, packs)
-    findings += rule_found
-    item_found, names = check_items(items, ctx)
-    findings += item_found
-    well_formed = [token for token in names if re.fullmatch(ID_FORMS["W"], token)]
-    findings += [f"backlog.md: {token} is used more than once" for token in dict.fromkeys(well_formed)
-                 if well_formed.count(token) > 1]
-    named = {ref for _, _, fields, _ in items for ref in words(fields.get("Goals", ""))}
-    findings += [f"brief.md: goal {goal} is named by no item" for goal in goal_rows_in_order(goal_rows, goals)
-                 if goal not in named]
-    findings += design_findings(folder, goals, items)
-    findings += backlog_runs_on.findings(text["decisions.md"], human)
-    findings += skeleton_finding(text, items, "backlog.md: the repo has no working test command, so the first item "
-                                              "must be a 'skeleton' item with 'After: none'")
-    return len(items), findings
-
-
-def goal_rows_in_order(rows, goals):
-    """Return the well-formed goal IDs in the order the brief lists them."""
-    return [cells[0] for cells in rows if cells[0] in goals]
-
-
-def parse_feature(name, text):
-    """Return a feature.md as the (name, title, {field: value}, must lines) an item of a backlog is."""
-    body = "\n".join(line for line in text.splitlines() if not re.match(r"^#\s", line))
-    return parse_items(f"### {name}\n{body}")[0]
-
-
-def read_features(split):
-    """Return [(name, folder, feature.md text)] for the features of a split folder, in name order."""
-    return [(name, path, read_text(os.path.join(path, loop_paths.FEATURE_FILE)))
-            for name, path in loop_paths.child_dirs(split, loop_paths.FEATURE_FILE).items()]
-
-
-def elsewhere_of(split):
-    """Return ({feature: split} of the project's other splits, findings for names this split shares with another)."""
-    mine, found, other, where = os.path.basename(split), [], {}, {}
-    for name, owner, path in loop_paths.feature_dirs({"folder": os.path.dirname(split)}):
-        where.setdefault(name, []).append((owner, path))
-        if owner != mine:
-            other[name] = owner
-    for name, places in where.items():
-        if len(places) > 1 and any(owner == mine for owner, _ in places):
-            found.append(f"feature {name}: duplicate feature name, in {', '.join(path for _, path in places)}; "
-                         "keep one of them")
-    return other, found
-
-
-def split_branch_findings(text, split):
-    """Return a finding when the Project branch is not project/[split]: a split's branch is its own."""
-    branch = (preflight_value(text, "Project branch") or "").strip("[]` ")
-    if branch and loop_paths.PROJECT_BRANCH.match(branch) and branch != f"project/{split}":
-        return [f"preflight.md: Project branch '{branch}' is not project/{split}: the branch of a split is project/ "
-                "and its own name"]
-    return []
+    """Return the findings both layouts share: a Guard scan near-miss line, a link or a device in checks/."""
+    return guard_scan_findings(text["preflight.md"]) + pack_findings(folder)[0]
 
 
 def split_refusal(folder):
@@ -1241,103 +674,47 @@ def split_documents(folder):
     return ({} if missing else {name: read_text(os.path.join(folder, name)) for name in SPLIT_FILES}), missing
 
 
-def uncovered_goals(goal_rows, goals, items):
-    """Return a finding for each goal of the brief that no feature in items names; none when there is no feature."""
-    covered = {ref for _, _, fields, _ in items for ref in words(fields.get("Goals", ""))}
-    return [f"brief.md: goal {goal} is named by no feature" for goal in goal_rows_in_order(goal_rows, goals)
-            if goal not in covered] if items else []
+def parse_feature(name, text):
+    """Return a feature.md as the (name, title, {field: value}, must lines) an item of a backlog is."""
+    body = "\n".join(line for line in text.splitlines() if not re.match(r"^#\s", line))
+    return parse_items(f"### {name}\n{body}")[0]
 
 
-def split_coverage(split):
-    """Return the findings for goals no feature of the split names, read from its brief and its features."""
-    text, missing = split_documents(split)
+def read_features(split):
+    """Return [(name, folder, feature.md text)] for the features of a split folder, in name order."""
+    return [(name, path, read_text(os.path.join(path, loop_paths.FEATURE_FILE)))
+            for name, path in loop_paths.child_dirs(split, loop_paths.FEATURE_FILE).items()]
+
+
+def check_folder(folder, settings):
+    """Return (item count, findings) for a project folder; `settings` is kept for the dry run's call."""
+    missing = [name for name in FILES if not os.path.isfile(os.path.join(folder, name))]
     if missing:
-        return []
-    rows = table_rows(section(text["brief.md"], "Goals"))
-    items = [parse_feature(name, body) for name, _, body in read_features(split)]
-    return uncovered_goals(rows, id_findings("brief.md", "G", rows)[1], items)
+        return 0, [f"{name}: the file is missing" for name in missing]
+    text = {name: read_text(os.path.join(folder, name)) for name in FILES}
+    return len(parse_items(text["backlog.md"])), document_findings(folder, text) + design_findings(folder)
 
 
-def approved_feature(folder):
-    """Say whether a feature folder holds an approval that matches it and its split's approved documents."""
-    try:
-        return not feature_approval_findings(folder)
-    except (ValueError, OSError):
-        return False
-
-
-def spec_findings(folder, name):
-    """Return the finding for a spec.md that is empty."""
-    spec = os.path.join(folder, "spec.md")
-    if os.path.isfile(spec) and not read_text(spec).strip():
-        return [f"feature {name}: spec.md is empty: write the spec or remove the file"]
-    return []
-
-
-def check_split(folder, named=None):
-    """Return (feature count, findings) for a split; `named` limits fault reading and coverage to those features."""
+def check_split(folder):
+    """Return (feature count, findings) for a split: what the gate and the person's browser rest on."""
     why = split_refusal(folder)
     if why:
         return 0, [why]
     text, missing = split_documents(folder)
     if missing:
         return 0, [f"{name}: the file is missing" for name in missing]
-    findings, goal_rows, goals, decisions, human, packs = document_findings(folder, text)
-    findings += split_branch_findings(text["preflight.md"], os.path.basename(folder))
-    items = [parse_feature(name, body) for name, _, body in read_features(folder)]
-    elsewhere, duplicates = elsewhere_of(folder)
-    findings += duplicates
-    ctx = {"goals": goals, "decisions": decisions, "human": human, "packs": packs, "limits": split_limits(folder),
-           "features": True, "elsewhere": elsewhere}
-    if not goals and not any("'## Goals' is missing" in finding for finding in findings):
-        findings.append("brief.md: no goal rows (G1, G2, ...) under '## Goals'")
-    present = {token for token, _, _, _ in items}
-    rule_found, ctx["rules"] = check_rules(text["rules.md"], present if present else EVERY_NAME, packs)
-    item_found, _ = check_items(items, ctx, None if named is None else set(named))
-    findings += rule_found + item_found
-    folders = loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
-    counted = [item for item in items if named is None or item[0] in named or approved_feature(folders[item[0]])]
-    for name in [] if named is None else named:
-        findings += spec_findings(folders[name], name)
-    gaps = uncovered_goals(goal_rows, goals, items)  # every feature present counts, drafts too, on every path
-    findings += gaps
-    if counted and (named is None or named):  # of those, the ones approved or being approved must also cover each goal
-        findings += [found for found in uncovered_goals(goal_rows, goals, counted) if found not in gaps]
-        findings += skeleton_finding(text, counted, "the repo has no working test command, so one feature must be a "
-                                                    "'skeleton' with 'After: none'", any_item=True)
-    findings += design_findings(folder, goals, items, features=True)
-    return len(items), findings + backlog_runs_on.findings(text["decisions.md"], human)
-
-
-def feature_screen_findings(split, item):
-    """Return the findings for one feature's Screens field against the split's design.md."""
-    path = os.path.join(split, DESIGN)
-    if not os.path.isfile(path):
-        return design_findings(split, set(), [item], features=True)
-    text = re.sub(r"<!--.*?-->", "", read_text(path), flags=re.DOTALL)
-    rows = [cells for cells in table_rows(section(text, "Screens")) if re.match(r"^S", cells[0], re.IGNORECASE)]
-    return item_screens([item], id_findings(DESIGN, "S", rows)[1], True)[0]
+    count = len(loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE))
+    return count, document_findings(folder, text) + design_findings(folder)
 
 
 def check_feature(folder):
-    """Return findings for one feature: feature.md read against the split's documents, and its spec.md when present."""
-    split, name = os.path.dirname(folder), os.path.basename(folder)
+    """Return findings for one feature: the split it belongs to must be a project split with its documents."""
+    split = os.path.dirname(folder)
     why = split_refusal(split)
     if why:
         return [why]
-    text, missing = split_documents(split)
-    if missing:
-        return [f"split {os.path.basename(split)}: {each} is missing; a feature is read against it" for each in missing]
-    _, _, goals, decisions, human, packs = document_findings(split, text)
-    items = [parse_feature(each, body) for each, _, body in read_features(split)]
-    elsewhere, duplicates = elsewhere_of(split)
-    ctx = {"goals": goals, "decisions": decisions, "human": human, "packs": packs, "limits": split_limits(split),
-           "features": True, "elsewhere": elsewhere,
-           "rules": check_rules(text["rules.md"], {token for token, _, _, _ in items}, packs)[1]}
-    findings = check_items(items, ctx, {name})[0]
-    findings += [found for found in duplicates if found.startswith(f"feature {name}:")]
-    findings += feature_screen_findings(split, next(item for item in items if item[0] == name))
-    return findings + spec_findings(folder, name)
+    return [f"split {os.path.basename(split)}: {each} is missing; a feature is read against it"
+            for each in split_documents(split)[1]]
 
 
 def report(count, findings, folder):
@@ -1347,7 +724,7 @@ def report(count, findings, folder):
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"check_backlog: ok ({count} item(s), every goal covered, every rule enforced) in {folder}")
+    print(f"check_backlog: ok ({count} item(s), the safety checks pass; the reviewers read the rest) in {folder}")
     return 0
 
 
@@ -1382,16 +759,16 @@ def report_layout2(count, findings, path, scope):
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"check_backlog: ok ({count} feature(s), every goal covered, every rule enforced) in {path}"
+    print(f"check_backlog: ok ({count} feature(s), the safety checks pass; the reviewers read the rest) in {path}"
           if scope == "split" else f"check_backlog: ok (feature {os.path.basename(path)}) in {path}")
     return 0
 
 
-def run_check(path, names=None):
+def run_check(path):
     """Check the folder (a split, a feature, or a layout-1 project folder) and return (exit code, folder)."""
     scope, folder = scope_of(path)
     if scope != "legacy":
-        count, findings = check_split(folder, names) if scope == "split" else (0, check_feature(folder))
+        count, findings = check_split(folder) if scope == "split" else (0, check_feature(folder))
         return report_layout2(count, findings, path, scope), folder
     if not os.path.isdir(folder):
         stop(f"{path} is not a folder")
@@ -1445,9 +822,7 @@ def settings_lines(preflight):
         return lines, problems
     for label in ("Project branch", "Item merges", "Time limit per item", "Project budget", "Stop after", "Rule tests"):
         value = found[label]
-        if label == "Item merges" and value and value not in ITEM_MERGES:
-            problems.append(f"preflight.md: Item merges '{value}' is not pr-only or auto")
-        elif value:
+        if value:
             lines.append((label, value))
         if label == "Project budget" and runs:
             cap = budget_count(found["Project budget"], "tokens")
@@ -1488,7 +863,7 @@ def approve_split(path, who, names):
         print(f"REFUSED: --features names {', '.join(unknown)}, which is not a feature of {os.path.basename(folder)}; "
               "nothing was approved")
         return 1
-    code, _ = run_check(path, names)
+    code, _ = run_check(path)
     if code:
         return code
     if not who.strip():
@@ -1538,10 +913,6 @@ def approve_feature(path, who):
     if code:
         return code
     split, name = os.path.dirname(folder), os.path.basename(folder)
-    gaps = split_coverage(split)
-    if gaps:
-        print("REFUSED: " + "; ".join(gaps) + "; no feature of the split is approved while a goal has none")
-        return 1
     try:
         found = approval_findings(split)
     except ValueError as error:
@@ -1720,14 +1091,7 @@ def main(argv=None):
                                               "not named is not approved)")
     commands.add_parser("verify-approval", help="refuse a folder edited after approval").add_argument(
         "project", help="the project folder in the specs repo (or its project/ folder)")
-    designed = commands.add_parser("design", help="print what an item is handed from design.md (read-only)")
-    designed.add_argument("project", help="the project folder in the specs repo (or its project/ folder)")
-    wanted = designed.add_mutually_exclusive_group(required=True)
-    wanted.add_argument("--item", help="the backlog item, W012 style (layout 1)")
-    wanted.add_argument("--feature", help="the feature of the split named (layout 2)")
     args = parser.parse_args(argv)
-    if args.command == "design":
-        return backlog_design.show(sys.modules[__name__], args.project, args.item, args.feature)
     if args.command == "check":
         return run_check(args.project)[0]
     if args.command == "approve":

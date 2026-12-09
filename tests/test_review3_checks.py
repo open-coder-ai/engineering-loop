@@ -104,14 +104,11 @@ class ItemHours(unittest.TestCase):
 
     def test_a_negative_or_zero_limit_is_refused_by_both_readers(self):
         for value in ("-2 hours", "[-2] hours", "0 hours", "1 hours or -2 hours", "about 2 hours", "2 hours max"):
-            self.assertIn("preflight.md: Time limit per item has no positive number of hours",
-                          check_backlog.budget_findings(self.edited(value)), value)
             with self.assertRaises(project_run.Refused, msg=value):
                 project_run.read_preflight(self.edited(value))
 
     def test_a_positive_limit_reads_the_same_in_both(self):
         for value, hours in (("1 hours", 1.0), ("[2.5] hours", 2.5), ("0.0005 hours", 0.0005), ("1 hour", 1.0)):
-            self.assertEqual(check_backlog.budget_findings(self.edited(value)), [], value)
             self.assertEqual(project_run.read_preflight(self.edited(value))["hours"], hours, value)
             self.assertEqual(check_backlog.item_hours(value), hours, value)
         self.assertEqual(project_run.read_preflight(preflight_text())["hours"], 1.0)
@@ -126,7 +123,6 @@ class ShellPrefixes(unittest.TestCase):
     def test_each_broad_prefix_is_refused_by_the_approval_and_by_the_driver(self):
         for entry in self.BROAD:
             self.assertTrue(check_backlog.prefix_problem(entry), entry)
-            self.assertTrue(check_backlog.command_findings(f"- Commands allowed without a prompt: `{entry}`\n"), entry)
             with self.assertRaises(project_run.Refused, msg=entry) as caught:
                 project_run.tool_rules([entry])
             self.assertIn("too broad", str(caught.exception), entry)
@@ -135,7 +131,6 @@ class ShellPrefixes(unittest.TestCase):
         for entry in ("python -m unittest", "python3 -m unittest", "git status", "python.exe -m unittest",
                       "git.exe status", "python check.py", "npm test"):
             self.assertIsNone(check_backlog.prefix_problem(entry), entry)
-            self.assertEqual(check_backlog.command_findings(f"- Commands allowed without a prompt: `{entry}`\n"), [])
             self.assertEqual(project_run.tool_rules([entry]), [f"Bash({entry} *)"])
 
     def test_python3_rules_get_their_dash_b_twin_as_python_ones_do(self):

@@ -1,7 +1,5 @@
 test_backlog_design
-test_backlog_design_layout2
 test_backlog_pack_listing
-test_backlog_runs_on
 test_check_backlog
 test_check_backlog_bounds
 test_check_backlog_layout2

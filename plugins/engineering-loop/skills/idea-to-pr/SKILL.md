@@ -89,13 +89,27 @@ and the challenger judge the finished folder.
 8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases.
    Feature merges stay `pr-only`; only a person sets otherwise.
 9. **Check.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]` and fix what it
-   refuses. Then start `engineering-loop:backlog-challenger-agent` with the split folder, the repo and the path of
+   refuses. It keeps only what the approval rests on: the mocks in `design/` (script, frame, event handler, outside
+   address), links and files that are not regular, files in `design/` no screen names, and a near-miss `Guard scan`
+   line. The format of the documents is read by agents, not by `check`. Start
+   `engineering-loop:backlog-challenger-agent` with the split folder, the repo and the path of
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/[split]/findings-backlog.md`
    (outside `[split]/`, so it is not hashed) and check its count line with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings [project]/.intake/[split]/findings-backlog.md`.
-   Fix each blocking finding at the folder, rerun `check`, and start the agent again once more at most
-   (`findings-backlog-round2.md`): two fix rounds. A blocking finding left after round two goes to the person with
-   the file, not around it.
+   Two more reviewers read parts of the folder with nothing else in their context; start each, save its whole reply
+   unchanged and check its count line with `collect_run_summary.py findings` as above:
+   - `engineering-loop:design-reviewer-agent`, when `[split]/design.md` exists or a feature's `Screens:` names a
+     screen: give it design.md, `design.tokens.json` when there is one, the names in `design/`, each feature's
+     `Areas:` and `Screens:` lines, the brief's Goals table, `skills/rules/templates/project-design.md` and the path of
+     `findings-format.md`. Save to `[project]/.intake/[split]/findings-design.md`.
+   - `engineering-loop:runs-on-reviewer-agent`, when `decisions.md` has a `## Runs on` section: give it that section,
+     the ID column of `human-checks.md`, the section's template comment and the path of `findings-format.md`. Save to
+     `[project]/.intake/[split]/findings-runs-on.md`.
+
+   Fix each blocking finding of the three agents at the folder, rerun `check`, and start the agents again once more at
+   most (`findings-backlog-round2.md`, `findings-design-round2.md`, `findings-runs-on-round2.md`): two fix rounds. A
+   blocking finding left after round two goes to the person with the file, not around it. The approval hashes what is
+   in the folder; it does not hold a format the agents found, so the person reads the findings with the documents.
 10. **Approval, at two levels.** Commit the folder by file, as the rules say ("Committing the specs repo" in
    `rules/SKILL.md`): `git add -- ` each split document and each feature file, never `add [project]` or `add -A`. Also
    commit the findings files in `[project]/.intake/`, by file; they sit outside the approval hash, so committing them or

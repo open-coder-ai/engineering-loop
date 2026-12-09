@@ -8,7 +8,7 @@ import unittest
 import unittest.mock
 
 from helpers import SCRIPTS, SYMLINKS, run_script, write
-from test_check_backlog import BRIEF, DECISIONS, HUMAN, PACK, PERSON, PREFLIGHT, RULES, edit
+from test_check_backlog import BRIEF, DECISIONS, HUMAN, PACK, PERSON, PREFLIGHT, RULES
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -135,137 +135,20 @@ class Check(Layout2):
         self.assertEqual(code, 1, out)
         self.assertIn("backlog.md: the file is missing", out)
 
-    def test_a_feature_lacking_a_field_is_named_by_its_feature(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "- Not doing: the screen.\n", ""))
-        self.refused("feature lock-key lacks the field 'Not doing'")
-        code, out = run("check", self.feature("lock-key"))
-        self.assertEqual(code, 1, out)
-        self.assertIn("feature lock-key lacks the field 'Not doing'", out)
-        self.assertEqual(run("check", self.feature("project-skeleton"))[0], 0)
-
-    def test_a_feature_with_no_must_line_or_too_many(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "  - With the right phrase one value decrypts.\n"
-                                                      "  - With a wrong phrase none does.\n", ""))
-        self.refused("feature lock-key has no 'Must' line")
-        write(self.split, "lock-key/feature.md", edit(LOCK, "  - With a wrong phrase none does.\n",
-                                                      "".join(f"  - Line {n}.\n" for n in range(7))))
-        self.refused("feature lock-key has 8 'Must' lines, over the limit of 6")
-
-    def test_the_limit_is_the_splits_settings_line_then_the_projects(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "about 4 tasks", "about 9 tasks"))
-        self.refused("feature lock-key is about 9 tasks, over the limit of 6")
-        write(self.project, "engineering-loop.md", "- Item size limit: [6] Must lines · [10] tasks\n")
-        self.assertEqual(run("check", self.split)[0], 0)
-        write(self.split, "engineering-loop.md", "- Item size limit: [6] Must lines · [8] tasks\n")
-        self.refused("feature lock-key is about 9 tasks, over the limit of 8")
-
-    def test_a_feature_naming_a_goal_rule_decision_or_check_that_does_not_exist(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "Goals: G2 · Rules: P1, P2", "Goals: G7 · Rules: P1, P9"))
-        self.refused("feature lock-key names goal G7, which does not exist")
-        self.refused("feature lock-key names rule P9, which does not exist")
-
-    def test_after_must_name_a_feature_of_the_same_split(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "After: project-skeleton", "After: nothing-here"))
-        self.refused("feature lock-key comes after nothing-here, which does not exist")
-
-    def test_a_cross_split_after_is_refused_and_names_the_other_split(self):
-        build_project(self.root, "bugs", {"fix-crash": edit(LOCK, "After: project-skeleton", "After: none")},
-                      **{"preflight.md": DOCUMENTS["preflight.md"].replace("release-1", "bugs"),
-                         "checks/model-gate.md": PACK})
-        write(self.split, "lock-key/feature.md", edit(LOCK, "After: project-skeleton", "After: fix-crash"))
-        self.refused("feature lock-key comes after fix-crash, which is in split bugs; After names only features of "
-                     "the same split")
-
-    def test_a_dependency_cycle_between_features(self):
-        write(self.split, "project-skeleton/feature.md", edit(SKELETON, "After: none", "After: lock-key"))
-        self.refused("the features' After lines form a cycle")
-
-    def test_a_feature_name_the_layout_does_not_allow(self):
-        write(self.split, "Bad_Name/feature.md", LOCK)
-        self.refused("feature Bad_Name: the name is not a feature name")
-        build_project(self.root, "other", {"checks": LOCK})
-        self.refused("feature checks: the name is one the layout keeps for itself", os.path.join(self.project, "other"))
-
-    def test_one_name_in_two_splits_is_refused_in_both_with_both_paths(self):
-        build_project(self.root, "bugs", {"lock-key": LOCK}, **{"preflight.md": DOCUMENTS["preflight.md"].replace(
-            "release-1", "bugs")})
-        for path in (self.split, self.feature("lock-key")):
-            code, out = run("check", path)
-            self.assertEqual(code, 1, out)
-            self.assertIn("feature lock-key: duplicate feature name", out)
-            self.assertIn(os.path.join(self.project, "bugs", "lock-key"), out)
-
-    def test_the_project_branch_is_the_splits_own(self):
-        preflight = DOCUMENTS["preflight.md"].replace("project/release-1", "project/demo")
-        self.fresh(**{"preflight.md": preflight})
-        self.refused("Project branch 'project/demo' is not project/release-1")
-
-    def test_a_split_with_no_feature_passes_and_one_with_a_goal_uncovered_does_not(self):
-        self.fresh(features={})
-        code, out = run("check", self.split)
-        self.assertEqual((code, "0 feature(s)" in out), (0, True), out)
-        self.fresh(features={"project-skeleton": SKELETON})
-        self.refused("brief.md: goal G2 is named by no feature")
-
-    def test_with_no_test_command_one_feature_must_be_a_skeleton_with_nothing_before_it(self):
-        preflight = edit(DOCUMENTS["preflight.md"], "Unit tests: `python -m unittest`", "Unit tests: none")
-        self.fresh(**{"preflight.md": preflight})
-        self.assertEqual(run("check", self.split)[0], 0)
-        self.fresh(features={"project-skeleton": edit(SKELETON, "Kind: skeleton", "Kind: feature"),
-                             "lock-key": LOCK}, **{"preflight.md": preflight})
-        self.refused("the repo has no working test command, so one feature must be a 'skeleton'")
-
-    def test_a_rule_test_names_a_feature_as_its_source(self):
-        self.fresh(**{"rules.md": DOCUMENTS["rules.md"].replace("| lock-key |", "| W002 |")})
-        self.refused("rules.md: P1 names test but its 'From item' (W002) is not an item")
-
-    def test_a_split_document_missing_or_a_section_missing(self):
+    def test_a_split_document_missing(self):
         self.fresh(**{"human-checks.md": None})
         self.refused("human-checks.md: the file is missing")
-        self.fresh(**{"decisions.md": edit(DECISIONS, "## Stack", "## Other")})
-        self.refused("decisions.md: section '## Stack' is missing")
 
     def test_a_single_split_has_no_documents_to_check(self):
         write(self.root, "demo/solo/split.md", "kind: single\n")
         self.refused("a single split holds no project documents and takes no approval",
                      os.path.join(self.project, "solo"))
 
-    def test_an_empty_spec_is_refused_and_a_written_one_is_not(self):
-        write(self.split, "lock-key/spec.md", "\n")
-        code, out = run("check", self.feature("lock-key"))
-        self.assertEqual(code, 1, out)
-        self.assertIn("feature lock-key: spec.md is empty", out)
-        write(self.split, "lock-key/spec.md", "# Spec\nIt locks.\n")
-        self.assertEqual(run("check", self.feature("lock-key"))[0], 0)
-
-    def test_screens_are_read_against_the_splits_design(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "- Size:", "- Screens: S1\n- Size:"))
-        code, out = run("check", self.feature("lock-key"))
-        self.assertEqual(code, 1, out)
-        self.assertIn("feature lock-key names Screens 'S1' but the folder has no design.md", out)
-
-    def test_the_templates_hold_what_the_check_requires(self):
-        base = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "templates")
-        with open(os.path.join(base, "feature.md"), encoding="utf-8") as handle:
-            template = handle.read()
-        with open(os.path.join(base, "split.md"), encoding="utf-8") as handle:
-            self.assertEqual(loop_paths.SPLIT_KIND.search(handle.read()).group(1), "project")
-        write(self.split, "fresh-one/feature.md", template)
-        code, out = run("check", self.feature("fresh-one"))
-        self.assertEqual(code, 1, out)  # its placeholders are for the person; only the size has no number yet
-        self.assertEqual([line for line in out.splitlines() if line.startswith("- ")],
-                         ["- feature fresh-one 'Size' has no number of tasks ('about 4 tasks')"])
-
     def test_the_shipped_feature_template_is_the_one_add_writes(self):
         import loop_features
         base = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "templates", "feature.md")
         with open(base, encoding="utf-8") as handle:
             self.assertEqual(handle.read().replace("[feature-name]", "x"), loop_features.TEMPLATE.format(name="x"))
-
-    def test_a_draft_feature_is_reported_by_the_split_check_but_does_not_stop_approving_the_documents(self):
-        write(self.split, "half-done/feature.md", "# Feature: half-done\n- After: none\n")
-        self.refused("feature half-done lacks the field 'Goal'")
-        self.approved("project-skeleton", "lock-key")
 
 
 class Approve(Layout2):
@@ -315,10 +198,11 @@ class Approve(Layout2):
         self.assertFalse(os.path.exists(os.path.join(self.feature("lock-key"), "approval.json")))
 
     def test_a_named_feature_that_fails_its_check_refuses_everything(self):
-        write(self.split, "lock-key/feature.md", edit(LOCK, "- Not doing: the screen.\n", ""))
+        with open(os.path.join(self.split, "preflight.md"), encoding="utf-8") as handle:
+            write(self.split, "preflight.md", handle.read() + "Guard scan: enforce\n")
         code, out = self.approve("--features", "project-skeleton,lock-key")
         self.assertEqual(code, 1, out)
-        self.assertIn("feature lock-key lacks the field 'Not doing'", out)
+        self.assertIn("looks like a Guard scan line", out)
         self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
         self.assertFalse(os.path.exists(os.path.join(self.feature("project-skeleton"), "approval.json")))
 
@@ -483,47 +367,11 @@ class Approve(Layout2):
 class Review(Layout2):
     """What the orchestrator's review of the first version found: each case fails on that version."""
 
-    def test_every_approve_path_refuses_the_input_check_refuses(self):
-        write(self.split, "lock-key/spec.md", "  \n")
-        code, out = run("check", self.feature("lock-key"))
-        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
-        for args in (("--features", "project-skeleton,lock-key"), ()):
-            code, out = self.approve(*args)
-            if args:
-                self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
-                self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
-            else:
-                self.assertEqual(code, 0, out)
-        code, out = run("approve", self.feature("lock-key"), "--by", "Pat")
-        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
-
     def test_a_copied_feature_folder_is_not_approved(self):
         self.only("lock-key")
         shutil.copytree(self.feature("lock-key"), self.feature("lock-copy"))
         code, out = run("verify-approval", self.feature("lock-copy"))
         self.assertEqual((code, "a copied folder is not approved" in out), (1, True), out)
-
-    def test_a_goal_no_feature_names_stops_the_check_and_every_approve(self):
-        self.approved()  # the documents alone: no feature yet is asked for nothing
-        write(self.split, "lock-key/feature.md", LOCK.replace("Goals: G2", "Goals: G1"))
-        code, out = run("check", self.split)
-        self.assertEqual((code, "goal G2 is named by no feature" in out), (1, True), out)
-        for args in ((self.split,), (self.split, "--features", "project-skeleton"),
-                     (self.feature("project-skeleton"),), (self.feature("lock-key"),)):
-            code, out = run("approve", *args[:1], "--by", "Pat", *args[1:])
-            self.assertEqual((code, "goal G2 is named by no feature" in out), (1, True), (args, out))
-        self.assertFalse(os.path.exists(os.path.join(self.feature("project-skeleton"), "approval.json")))
-        self.assertEqual(run("verify-approval", self.feature("project-skeleton"))[0], 1)
-
-    def test_a_goal_covered_only_by_a_draft_is_refused_when_features_are_being_approved(self):
-        write(self.split, "extra-one/feature.md", LOCK.replace("lock-key", "extra-one"))  # a draft that names G2
-        write(self.split, "lock-key/feature.md", LOCK.replace("Goals: G2", "Goals: G1"))
-        code, out = self.approve("--features", "project-skeleton")
-        self.assertEqual((code, "goal G2 is named by no feature" in out), (1, True), out)
-        code, out = self.approve("--features", "project-skeleton,extra-one")
-        self.assertEqual(code, 0, out)
-        code, out = self.approve()
-        self.assertEqual(code, 0, out)
 
     def test_an_approved_feature_counts_toward_coverage_of_a_later_approval(self):
         self.only("project-skeleton")
