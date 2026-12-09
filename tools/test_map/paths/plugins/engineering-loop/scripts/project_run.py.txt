@@ -8,7 +8,6 @@ test_dry_run_project
 test_dry_run_strict
 test_figure
 test_final_round
-test_gate_deny_count
 test_gate_layout2
 test_gate_project_active
 test_gate_records_env
@@ -19,6 +18,7 @@ test_lazy_fetch_direct
 test_person_step
 test_preflight
 test_project_accept
+test_project_base_moved
 test_project_children
 test_project_deliver
 test_project_deliver_locks

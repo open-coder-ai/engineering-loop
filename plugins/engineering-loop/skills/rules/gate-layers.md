@@ -406,10 +406,13 @@ Each class of evasion found in the review rounds that is still open, once, with 
   every way a program with no git writes a ref (a file into `.git/refs`, an edit of `packed-refs`, a replace ref); a way
   to do that on purpose is a limit, not closed shape by shape. What holds is a state check outside the session: the run
   step records the project branch's commit when an item starts (`base` in `status.json`, under the driver's hash
-  record) and, at delivery, reads the branch again from origin. A base that no longer contains the recorded one parks
-  the item, with both commits named, whatever wrote the ref; a base that did not move, or only moved forward, parks
-  nothing. Every git the loop runs to judge has replace objects off and no graft file. The limit: a single-item run with
-  a local origin has no run step standing outside the item session, so nothing compares the bases there.
+  record) and, at delivery, reads the branch again from origin. It parks the item, naming both commits, when the
+  recorded base is no longer in the branch's history (a rewind, a swap), and when the branch moved forward by commits
+  the driver did not deliver (its record `delivered_tip` and the ranges in `outside`); a base that did not move, or moved
+  only by the driver's own deliveries, parks nothing. Every git the loop runs to judge has replace objects off and no
+  graft file. Limits: a single-item run with a local origin has no run step standing outside the item session, so
+  nothing compares the bases there; an item whose recorded `base` is empty (a `status.json` from before it was kept)
+  is not checked.
 
 ## The three layers
 

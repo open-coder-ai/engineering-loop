@@ -1,9 +1,13 @@
 """A project base ref moved without a delivery parks the item at delivery, whichever way it was moved."""
 import os
+import sys
 
-from helpers import write
+from helpers import SCRIPTS, write
 from test_project_deliver import DeliverCase
 from test_project_item import BASE
+
+sys.path.insert(0, SCRIPTS)
+import project_run  # noqa: E402
 
 
 class BaseMoved(DeliverCase):
@@ -64,5 +68,39 @@ class BaseMoved(DeliverCase):
         self.git("push", "-q", "origin", f"{later}:refs/heads/{BASE}")
         self.git("checkout", "-q", f"loop/{self.number}-export")
         self.git("merge", "-q", "--no-edit", later)
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+
+    def push_foreign(self):
+        """Push a commit of the item's own edits to the project branch, as an agent with a local origin could."""
+        self.git("checkout", "-q", "--detach", f"origin/{BASE}")
+        write(self.repo, "foreign.md", "pushed by the item session, not delivered\n")
+        foreign = self.commit("foreign edits")
+        self.git("push", "-q", "origin", f"{foreign}:refs/heads/{BASE}")
+        self.git("checkout", "-q", f"loop/{self.number}-export")
+        self.git("merge", "-q", "--no-edit", foreign)
+        self.verify_again()
+        return foreign
+
+    def test_a_foreign_commit_pushed_forward_under_the_item_parks(self):
+        self.status["delivered_tip"] = self.project_tip  # what the driver last delivered
+        foreign = self.push_foreign()
+        state, reason = self.deliver()
+        self.assertEqual(state, "parked")
+        self.assertIn(self.project_tip, reason)
+        self.assertIn(foreign, reason)
+        self.assertEqual(self.project_head(), foreign)
+
+    def test_a_tip_the_driver_delivered_itself_is_not_parked(self):
+        self.status["delivered_tip"] = self.project_tip
+        self.status["items"]["W000"] = {**project_run.new_item(), "state": "merged"}
+        self.git("checkout", "-q", "--detach", f"origin/{BASE}")
+        write(self.repo, "earlier.md", "an earlier item of this run\n")
+        earlier = self.commit("earlier item")
+        self.git("push", "-q", "origin", f"{earlier}:refs/heads/{BASE}")
+        self.status["delivered_tip"] = earlier  # the driver delivered it and recorded that
+        self.status["items"]["W001"]["base"] = earlier
+        self.git("checkout", "-q", f"loop/{self.number}-export")
+        self.git("merge", "-q", "--no-edit", earlier)
         self.verify_again()
         self.assertIsNone(self.deliver())
