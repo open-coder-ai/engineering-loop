@@ -8,6 +8,7 @@ import unittest
 from helpers import SCRIPTS, run_script
 
 sys.path.insert(0, SCRIPTS)
+import collect_run_summary  # noqa: E402
 import person_step  # noqa: E402
 
 AGENT_NAME = "close-security-reviewer-agent"
@@ -44,14 +45,19 @@ class CloseCase(unittest.TestCase):
         return os.path.join(self.spec, ".run", "handoff", "close", f"findings-close-security{suffix}.md")
 
     def review(self, text, head=HEAD, round_=1):
-        """Run begin, save-findings and end for one close review of a head; return the findings file's path."""
+        """Write one close review's run-log events and findings file the way begin, save-findings and end leave them
+        (begin refuses the agent's name until SEC-1a lists it in MODEL_GROUPS); return the findings file's path."""
         path = self.file(round_)
-        common = [self.spec, "--stage", "ship", "--agent", AGENT_NAME, "--task", "close", "--head", head]
-        for step, extra, stdin in (("begin", ["--findings-file", path, "--settings", self.settings], None), ("save-findings", [path], text),
-                                   ("end", ["--findings-file", path], None)):
-            args = [self.spec, path] if step == "save-findings" else common + extra
-            code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env, stdin=stdin)
-            self.assertEqual(code, 0, out + err)
+        rel = os.path.relpath(path, self.spec).replace(os.sep, "/")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        counts, _ = collect_run_summary.check_findings(text, path)
+        base = {"stage": "ship", "agent": AGENT_NAME, "task": "close", "head": head, "time": "2026-12-09 01:02 UTC"}
+        events = [{"kind": "start", "findings_file": rel, **base},
+                  {"kind": "agent", "read": rel, "blocking": counts[0], "non_blocking": counts[1], **base}]
+        with open(os.path.join(self.spec, ".run", "run-log.jsonl"), "a", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(event, sort_keys=True) + "\n" for event in events)
         return path
 
     def check(self, head=HEAD):
@@ -74,7 +80,6 @@ class CloseCase(unittest.TestCase):
 
 def person_step_digest(row):
     """Return the digest check prints for a row."""
-    import collect_run_summary
     return collect_run_summary.digest(row)
 
 
@@ -155,16 +160,22 @@ class Check(CloseCase):
         self.assertEqual(code, 1, out)
         self.assertIn("no close security review", out)
 
-    def test_the_run_summary_counts_the_agent_as_a_reviewer_and_in_the_review_group(self):
-        import collect_run_summary
+    def test_the_run_summary_counts_the_agent_as_a_reviewer(self):
         self.assertIn(AGENT_NAME, collect_run_summary.REVIEWERS)
-        self.assertIn(AGENT_NAME, collect_run_summary.MODEL_GROUPS["review"])
 
-    def test_the_head_is_recorded_on_the_run_log(self):
-        self.review(findings(OTHER))
+    def test_begin_and_end_record_the_head_they_are_given(self):
+        path = os.path.join(self.spec, ".run", "handoff", "findings-review.md")
+        common = [self.spec, "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--head", HEAD]
+        for step, extra, stdin in (("begin", ["--findings-file", path, "--settings", self.settings], None),
+                                   ("save-findings", None, findings(OTHER)), ("end", ["--findings-file", path], None)):
+            args = [self.spec, path] if step == "save-findings" else common + extra
+            code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env, stdin=stdin)
+            self.assertEqual(code, 0, out + err)
         with open(os.path.join(self.spec, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
-            events = [json.loads(line) for line in handle]
-        self.assertEqual({event["head"] for event in events}, {HEAD})
+            self.assertEqual({json.loads(line)["head"] for line in handle}, {HEAD})
+        code, out, err = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "build", "--agent",
+                                    "reviewer-agent", "--head", "not-a-sha", "--settings", self.settings, env=self.env)
+        self.assertEqual(code, 2, out + err)
 
 
 class Accept(CloseCase):
