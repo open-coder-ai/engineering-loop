@@ -706,7 +706,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
         os.remove(os.path.join(self.home, gate_confread.BASELINE))
         self.config("core.hooksPath", "/evil")
         for answer in (self.stage_end()[1], self.hook("make test", self.repo) or ""):
-            self.assertIn("baseline is missing or unreadable", answer)
+            self.assertIn("is missing or unreadable", answer)
             self.assertIn("accept-config", answer)
         self.assertEqual(self.stage_end()[0], 1)  # still: nothing re-recorded
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
@@ -717,7 +717,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
         self.start()
         with open(os.path.join(self.home, gate_confread.BASELINE), "w", encoding="utf-8") as handle:
             handle.write("not json")
-        self.assertIn("baseline is missing or unreadable", self.stage_end()[1])
+        self.assertIn("is missing or unreadable", self.stage_end()[1])
 
     def test_a_first_sight_still_records_and_is_silent(self):
         """No marker and no baseline: the repo's first reading is recorded and says nothing."""
@@ -883,7 +883,7 @@ class TwoRepoFirstSightsAtOnce(ReadBack):
 
 
 class WhenTheFirstSightCannotBeRecorded(ReadBack):
-    """A first sight that cannot be recorded is never one that passes: the lock is a folder, a pipe, or held too long."""
+    """A first sight that cannot be recorded never passes: the lock is a folder, a pipe, or held too long."""
 
     def lock(self):
         """Return where the baseline's lock file would be."""
@@ -917,6 +917,51 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         with mock.patch.object(gate_confread, "LOCK_TRIES", 5), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
             self.refused_as_could_not_check()
         self.assertTrue(os.path.exists(self.lock()))
+
+    def test_the_refusal_names_the_path_and_the_remedy_on_one_line(self):
+        """The lock or the baseline that stopped the first sight is named, with who clears it, in one line."""
+        os.makedirs(self.lock())
+        loop_gate.known.cache_clear()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
+            self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
+        line = err.getvalue().strip()
+        self.assertEqual(len(line.splitlines()), 1, line)
+        self.assertIn(self.lock(), line)
+        self.assertIn("a person removes it or makes the loop home writable", line)
+        answer = self.hook("ls", self.repo) or ""
+        self.assertIn(self.lock(), answer)
+        os.rmdir(self.lock())
+        with open(os.path.join(self.home, gate_confread.BASELINE), "w", encoding="utf-8") as handle:
+            handle.write("not json")
+        refusal = self.stage_end()[1]  # a refusal that names the baseline, not a CannotCheck
+        self.assertIn(os.path.join(self.home, gate_confread.BASELINE), refusal)
+
+    def test_a_takeover_does_not_remove_a_live_lock_another_process_made(self):
+        """Two processes judged the same lock stale: the second must find the first's new live lock and leave it."""
+        os.makedirs(self.home, exist_ok=True)
+        with open(self.lock(), "w", encoding="utf-8") as handle:
+            handle.write("stale")
+        seen = os.lstat(self.lock())
+        os.remove(self.lock())  # the first process takes over ...
+        with open(self.lock(), "w", encoding="utf-8") as handle:
+            handle.write("live")  # ... and makes its own lock
+        live = os.lstat(self.lock())
+        with mock.patch.dict(os.environ, self.env):
+            self.assertTrue(gate_confread.take_over(self.lock(), seen))  # the second still holds the old observation
+        self.assertTrue(gate_confread.same_file(os.lstat(self.lock()), live))
+        self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
+
+    def test_a_lock_that_is_no_longer_this_processs_is_not_removed_at_the_end(self):
+        """The lock file was replaced while it was held: the end of the hold leaves the other file alone."""
+        with mock.patch.dict(os.environ, self.env), gate_confread.locked() as path:
+            self.assertEqual(path, self.lock())
+            os.remove(path)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("another process's")
+        self.assertTrue(os.path.exists(self.lock()))
+        with open(self.lock(), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "another process's")
 
     def test_a_stale_regular_lock_is_taken_over(self):
         """An old lock file left by a killed process does not stop the first sight."""
@@ -982,6 +1027,19 @@ class PermissionChangesOnTheHome(ReadBack):
         for command in commands:
             with self.subTest(command=command):
                 self.assertIn("refused", self.hook(command, self.repo) or "allowed")
+
+    def test_globs_that_can_name_the_lock_are_refused_as_they_are_for_the_baseline(self):
+        """The lock is there only while a reading is written: a pattern is matched against the names, not the disk."""
+        self.start()
+        home = self.home
+        for pattern in ("config-baseline.json.l*", "config-baseline.json.lo[c]k", "config-baseline.json.lock",
+                        "config-baseline.j*", "*.lock", "config-b*", "config-baseline.json.?ock",
+                        "config-baseline.json.{lock,x}"):
+            for template in ("rm {h}/{p}", "cd {h} && rm {p}", "chmod 000 {h}/{p}", "mv {h}/{p} /tmp/x",
+                             "cd {h}; chattr +i {p}"):
+                command = template.format(h=home, p=pattern)
+                with self.subTest(command=command):
+                    self.assertIn("refused", self.hook(command, self.repo) or "allowed")
 
     def test_ordinary_permission_changes_are_allowed(self):
         """Ordinary changes of a work tree and of a work checkout kept below the loop home: 0 refused."""

@@ -192,22 +192,67 @@ def seen_state(git_dir):
 LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 250, 0.02, 30  # about 5 seconds of waiting; a lock file older than 30 s is stale
 
 
+class StoreFailed(Exception):
+    """A reading could not be recorded; path is the file or lock that stopped it."""
+
+    def __init__(self, path, why):
+        super().__init__(f"{path}: {why}")
+        self.path = path
+
+
+def same_file(one, other):
+    """Say whether two lstat results are the same file: device and inode, and the time it was written (a rename changes
+    the change time, not this one), since a file removed and made again can be given the inode it had."""
+    return (one.st_dev, one.st_ino, one.st_mtime_ns) == (other.st_dev, other.st_ino, other.st_mtime_ns)
+
+
+def take_over(path, seen):
+    """Remove a stale lock without removing a live one: the file at the path is moved aside by rename and looked at; if
+    it is not the stale file that was seen (another process took the lock over first and made its own), it is put back.
+    Return False when the lock cannot be taken over."""
+    grave = f"{path}.stale.{os.getpid()}"
+    try:
+        os.rename(path, grave)
+    except FileNotFoundError:
+        return True  # someone else took it over
+    except OSError:
+        return False
+    try:
+        moved = os.lstat(grave)
+        if not same_file(moved, seen):
+            try:
+                os.link(grave, path)  # a live lock was moved: put it back, as it was
+            except OSError:
+                pass
+        return True
+    except OSError:
+        return False
+    finally:
+        try:
+            os.remove(grave)
+        except OSError:
+            pass
+
+
 @contextlib.contextmanager
 def locked():
     """Hold the baseline's lock file while one reading is added: two processes that first see two repos at once must
     not each write the whole record from what they read, or one entry is lost (and its repo then looks read-but-gone).
-    A stale lock is taken over only when it is a regular file; a folder, a pipe or a link at that name, a live lock held
-    past about 5 seconds, or a folder that cannot be made all yield False, which the caller refuses."""
+    Yield the lock's path when it is held, else None. A stale lock is taken over only when it is a regular file, by
+    take_over; a folder, a pipe or a link at that name, a live lock held past about 5 seconds, or a folder that cannot
+    be made all yield None, which the caller refuses. The lock is removed at the end only if the file at the path is
+    still the one this process made."""
     path = baseline_path() + ".lock"
-    handle = None
+    handle, mine = None, None
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
     except OSError:
-        yield False
+        yield None
         return
     for _ in range(LOCK_TRIES):
         try:
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            mine = os.fstat(handle)
             break
         except FileExistsError:
             try:
@@ -219,44 +264,43 @@ def locked():
             if not stat.S_ISREG(info.st_mode):
                 break  # not a lock this module made: never taken over, never waited for
             if time.time() - info.st_mtime > LOCK_STALE:
-                try:
-                    os.remove(path)
-                except OSError:
+                if not take_over(path, info):
                     break
                 continue
             time.sleep(LOCK_WAIT)
         except OSError:
             break
     try:
-        yield handle is not None
+        yield path if handle is not None else None
     finally:
         if handle is not None:
             os.close(handle)
             try:
-                os.remove(path)
+                if same_file(os.lstat(path), mine):
+                    os.remove(path)
             except OSError:
                 pass
 
 
 def store(git_dir, reading, replace=False):
-    """Mark the repo as seen, then keep its reading as the baseline; an unwritable store records nothing (None). The
-    marker goes first: a failure after it leaves a repo that is seen with no baseline, which is refused, never one
-    that is unseen with a baseline. An unreadable baseline file is replaced only by a person's accept-config
-    (replace)."""
+    """Mark the repo as seen, then keep its reading as the baseline. Raise StoreFailed, naming the file or lock that
+    stopped it, when it cannot. The marker goes first: a failure after it leaves a repo that is seen with no baseline,
+    which is refused, never one that is unseen with a baseline. An unreadable baseline file is replaced only by a
+    person's accept-config (replace)."""
     with locked() as held:
         if not held:
-            return None
+            raise StoreFailed(baseline_path() + ".lock", "the lock cannot be taken")
         repos, state = load_baseline()
         if state == "unreadable" and not replace:
-            return None
+            raise StoreFailed(baseline_path(), "the baseline cannot be read")
         repos[git_dir] = reading
         try:
             os.makedirs(os.path.dirname(marker_path(git_dir)), exist_ok=True)
             with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
                 handle.write(git_dir + "\n")
             write_json_atomically(baseline_path(), {"repos": repos})
-        except OSError:
-            return None
+        except OSError as error:
+            raise StoreFailed(error.filename or baseline_path(), "it cannot be written") from error
     return True
 
 
@@ -307,14 +351,15 @@ def findings(folder, known, tree=False):
         # Only a clean "never read" (no marker, and no unreadable record) is a first sight. A baseline that is gone or
         # unreadable, or a marker that cannot be checked, is a repo that may have been read: refused, never re-recorded.
         if state != "unreadable" and seen_state(git_dir) == "unseen":
-            if not store(git_dir, now):  # a first sight that cannot be recorded is not one that can be passed
-                raise CannotCheck(f"{git_dir}: the gate could not record this repo's protected settings (the baseline "
-                                  f"or its lock in {loop_paths.home()} cannot be written); nothing is checked until it "
-                                  "can")
+            try:
+                store(git_dir, now)
+            except StoreFailed as error:  # a first sight that cannot be recorded is not one that can be passed
+                raise CannotCheck(f"cannot check {git_dir}: {error}; a person removes it or makes the loop home "
+                                  "writable, then reruns the command") from error
             return []
         return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, and its baseline "
-                f"is missing or unreadable; a person who has checked them runs `python loop_gate.py accept-config "
-                f"--repo {folder}`"]
+                f"{baseline_path()} is missing or unreadable; a person who has checked them runs `python "
+                f"loop_gate.py accept-config --repo {folder}`"]
     out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
            f"runs `python loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
     if tree and not now["bare"]:
@@ -344,8 +389,11 @@ def accept(repo, argv, known):
     if not found:
         print(f"error: {repo} is in no git repo; nothing recorded")
         return 2
-    if not store(*found, replace=True):
-        print(f"error: the baseline could not be written in {loop_paths.home()}")
+    try:
+        store(*found, replace=True)
+    except StoreFailed as error:
+        print(f"error: the baseline could not be recorded ({error}); a person removes it or makes the loop home "
+              "writable")
         return 2
     print(f"accept-config: recorded the protected git settings of {found[0]}")
     return 0

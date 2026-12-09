@@ -1,4 +1,5 @@
 """The git rules of the loop gate's judge."""
+import fnmatch
 import gate_address
 import gate_commands
 import gate_config
@@ -40,9 +41,9 @@ from gate_rules import check
 
 
 PERMISSION_PROGRAMS = ("chmod", "chattr", "chown", "chgrp", "setfacl")  # change who may read or write a file
-HOME_PERMISSION_REFUSAL = ("loop settings: {how} {word} changes who may read or write the loop's home or a file in "
-                           "it: its records, the baseline of protected git settings and the marker folder are not "
-                           "made unreadable or immutable by a session, as they are not removed or moved.")
+HOME_PERMISSION_REFUSAL = ("loop settings: {how} {word} can change, remove or make unreadable the loop's home or a "
+                           "file in it: its records, the baseline of protected git settings, its lock and the "
+                           "marker folder are not changed, removed or made immutable by a session.")
 HOME_GIT_REFUSAL = ("loop settings: git {word} in the loop's home ({place}) is refused: the home holds the driver's "
                     "records and the person's links, it is not a repository, and a git command run in it or on a "
                     "path in it (init, clean, checkout, reset, stash) can remove them. A specs repo kept in the "
@@ -356,10 +357,31 @@ class JudgeGit:
                         found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
         return list(dict.fromkeys(found))
 
+    def home_globs(self, program, args, folder):
+        """Return the refusal for a glob that can name a record of the loop's home by its name, whether or not the file
+        is there now: the lock of the baseline exists only while it is written, so the disk cannot say what a glob
+        matches; the pattern is matched against the names the home keeps."""
+        home, found = os.path.realpath(loop_paths.home()), []
+        names = (gate_records.BASELINE, gate_records.BASELINE + ".lock", gate_records.SEEN, gate_records.SEEN + ".lock",
+                 gate_records.SEEN_DIR)
+        tokens = [token for token in args if token[:1] != "-"] if program in PERMISSION_PROGRAMS \
+            else written_paths(program, args)  # written_paths knows the writers, not every permission program
+        for token in tokens:
+            for made in gate_folders.braces(os.path.expanduser(token)):
+                base = os.path.basename(made.rstrip("/"))
+                if not gate_folders.GLOB.search(base) or EXPANSION.search(made):
+                    continue
+                if os.path.realpath(os.path.join(folder, os.path.dirname(made))) == home \
+                        and any(fnmatch.fnmatchcase(name, base) for name in names):
+                    found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
+        return found
+
     def hook_files(self, program, args, folder):
         """Return the refusals for a command that writes, removes or changes a protected file: the permission programs
-        on the loop's home (home_permissions), and what hook_files_written finds for the others."""
-        own = self.home_permissions(program, args, folder) if program in PERMISSION_PROGRAMS else []
+        on the loop's home (home_permissions), a glob that can name a record of it (home_globs), and what
+        hook_files_written finds for the others."""
+        own = self.home_globs(program, args, folder)
+        own += self.home_permissions(program, args, folder) if program in PERMISSION_PROGRAMS else []
         if program in PERMISSION_PROGRAMS and program != "chmod":
             return own
         return list(dict.fromkeys(own + self.hook_files_written(program, args, folder)))
