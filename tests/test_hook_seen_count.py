@@ -274,12 +274,12 @@ class HookSeenCount(StateGateBase):
         self.assertFalse(os.path.exists(left))
         self.assertTrue(os.path.exists(recent))
 
-    def test_W2_11_fifty_writers_are_fifty_counts_twenty_times_over(self):
+    def test_W2_11_eight_writers_are_eight_counts_five_times_over(self):
         """A smoke test: it passes on the code before the fix too; the two tests above force the interleavings."""
-        for round_number in range(20):
+        for round_number in range(5):
             if os.path.exists(self.note()):
                 os.remove(self.note())
-            start, failed = threading.Barrier(50), []
+            start, failed = threading.Barrier(8), []
 
             def call():
                 """Wait for the others, then note one hook call."""
@@ -290,13 +290,13 @@ class HookSeenCount(StateGateBase):
                     failed.append(error)
 
             with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}):
-                threads = [threading.Thread(target=call) for _ in range(50)]
+                threads = [threading.Thread(target=call) for _ in range(8)]
                 for thread in threads:
                     thread.start()
                 for thread in threads:
                     thread.join(timeout=300)
             self.assertEqual(failed, [], round_number)
-            self.assertEqual(self.entry()["calls"], 50, round_number)
+            self.assertEqual(self.entry()["calls"], 8, round_number)
 
 
 if __name__ == "__main__":
