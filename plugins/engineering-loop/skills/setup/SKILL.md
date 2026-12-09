@@ -56,6 +56,8 @@ and record only commands that work.
 - **Merge policy: pr-only.** Always, for a new settings file: the loop stops at an open, verified pull request.
   Do not write auto, and do not offer it: only a person merges into the default branch, whatever the line says.
   An existing settings file keeps what it says.
+- **Commit subjects:** write `conventional` for a new settings file; write `own` only when the person says the project has its
+  own subject rule. An existing settings file keeps what it says.
 - **Models:** write `explore [inherit] · write [inherit] · review [inherit]`. Do not ask: the person changes it
   later, or passes a flag on run.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
