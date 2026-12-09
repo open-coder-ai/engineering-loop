@@ -1,5 +1,6 @@
 test_backlog_design
 test_backlog_pack_listing
+test_bound_pin_test
 test_build_inputs
 test_build_packaging_io
 test_check_backlog_layout2
