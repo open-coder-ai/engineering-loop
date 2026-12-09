@@ -764,6 +764,7 @@ def main(argv=None):
         fold = commands.add_parser(name, help=text)
         fold.add_argument("spec_dir", help="the spec folder")
         fold.add_argument("--folder", required=True, help="the plain project folder in folder mode")
+        fold.add_argument("--anchor", help="the head hash you kept (folder_backend.py head); required")
         fold.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     for sub in (chk, stp):
         sub.add_argument("spec_dir", help="the spec folder in the specs repo")

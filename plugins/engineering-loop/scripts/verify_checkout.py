@@ -303,6 +303,7 @@ def main(argv=None):
     prep.add_argument("--into", help="an existing parent folder outside the repo "
                                      "(default: the specs repo's .run/verify, else the temp dir)")
     prep.add_argument("--folder", help="folder mode: copy a snapshot of this plain folder instead of a git commit")
+    prep.add_argument("--anchor", help="with --folder: the head hash you kept (folder_backend.py head); required")
     prep.add_argument("--snapshot", default="latest", help="with --folder: the snapshot number (default latest)")
     stat = commands.add_parser("status", help="exit 1 when the checkout's candidate files changed since prepare")
     stat.add_argument("folder", help="the checkout printed by prepare")
@@ -311,7 +312,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     import verify_folder
     if args.command == "prepare" and args.folder:
-        return verify_folder.run_folder(verify_folder.prepare, args.folder, args.snapshot, args.into)
+        return verify_folder.run_folder(verify_folder.prepare, args.folder, args.snapshot, args.into,
+                                        args.anchor)
     if args.command != "prepare" and verify_folder.registered(args.folder):
         return verify_folder.run_folder(getattr(verify_folder, args.command), args.folder)
     if args.command == "prepare":
