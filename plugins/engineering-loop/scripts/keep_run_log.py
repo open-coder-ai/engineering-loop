@@ -45,8 +45,11 @@ def project(number, event):
     kept = {}
     for field in KEPT:
         if field in event:
-            if fits(field, event[field]):
-                kept[field] = event[field]
+            value = event[field]
+            if fits(field, value):
+                kept[field] = value
+            elif field in COUNTS and isinstance(value, int) and not isinstance(value, bool):
+                continue  # a whole number the recorder took (negative or long): dropped, as it is not a count
             elif field in FREE:
                 kept[field] = OTHER
             else:

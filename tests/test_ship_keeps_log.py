@@ -87,6 +87,9 @@ class Rule(unittest.TestCase):
     def test_an_unknown_agent_or_task_name_is_kept_as_other_never_written(self):
         self.assertIn("An agent or task name that is not a shipped one is kept as `other`, never written", self.rule)
 
+    def test_a_negative_or_long_whole_number_is_dropped_not_refused(self):
+        self.assertIn("is not a plain count (negative, or over 12 digits) is dropped from its record", self.rule)
+
     def test_the_kept_fields_listed_are_exactly_the_scripts(self):
         listed = re.findall(r"`([a-z_]+)`", self.rule.split("or `true`:")[1].split("Every other")[0])
         self.assertEqual(sorted(listed), sorted(keep_run_log.KEPT))

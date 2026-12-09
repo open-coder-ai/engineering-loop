@@ -190,8 +190,31 @@ class Refusals(Case):
         self.assertEqual(run_script("keep_run_log.py", missing)[0], 2)
         self.assertEqual(run_script("keep_run_log.py", os.path.join(self.spec, ".run", "run-log.jsonl"))[0], 2)
 
+    def test_a_negative_or_long_integer_the_recorder_accepted_is_dropped_from_its_record_and_the_log_is_kept(self):
+        ok = ("question", "--count", "2")
+        for args in (("question", "--count", "-1"), ("question", "--count", "1234567890123"),
+                     ("task", "--task", "T01", "--path", "a.py", "--declared", "-1", "--actual", "-5"),
+                     ("refusal", "--stage", "build", "--policy", "p", "--agent", "builder-agent", "--where", "commit",
+                      "--rounds", "-2"),
+                     ("agent", "--stage", "build", "--agent", "builder-agent", "--tokens", "99999999999999"), ok):
+            code, _, err = run_script("collect_run_summary.py", "record", self.spec, *args)
+            self.assertEqual(code, 0, (args, err))
+        code, out, err = self.keep()
+        self.assertEqual(code, 0, (out, err))
+        rows = [json.loads(line) for line in self.kept().splitlines()]
+        self.assertEqual(len(rows), 6)
+        for row in rows:
+            for field in ("count", "declared", "actual", "rounds", "tokens"):
+                if row["kind"] != "question" or row.get("count") != 2:
+                    self.assertNotIn(field, row)
+        self.assertEqual(rows[-1]["count"], 2)
+        for number in ("1234567890123", "99999999999999"):
+            self.assertNotIn(number, self.kept() + out)
+        self.assertFalse([value for row in rows for value in row.values() if isinstance(value, int) and value < 0])
+        self.assertEqual(rows[2]["task"], "T01")
+
     def test_a_count_that_is_not_a_plain_number_is_refused(self):
-        for value in ("5", -1, 1.5, True, [1], 10 ** 12):
+        for value in ("5", 1.5, True, False, None, [1], {"a": 1}):
             self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "blocking": value})
 
     def test_a_line_that_is_not_a_json_object_is_refused(self):
