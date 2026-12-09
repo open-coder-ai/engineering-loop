@@ -70,6 +70,11 @@ Version 0.1.0.
 - A new project is approved once: intake runs `preflight.py repo` (the repository checks 2, 3, 5 and 6, needing no
   approval or backlog) before it writes the backlog and, for a new repository, drafts the bootstrap (CI workflow, test
   folders, one passing test) for the person to commit and push, then plans the items on top of it.
+- The loop writes Conventional Commits 1.0.0 subjects and keeps its ids in the description: a task commit is
+  `feat: 006 T05 title` (the type is the plan task's new `Type:` line), a tests commit `test: 006 T05 tests: title`, a
+  pull request title `feat: 006 title`, and a specs-repo commit `chore: notes demo 006 plan` with a closed list of stage
+  words. A settings line, `Commit subjects: own`, keeps a project's own rule. The gate reads the older tests-commit
+  subjects too, so a run begun before the change still resolves. Nothing refuses a subject.
 
 ### Fixed
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer

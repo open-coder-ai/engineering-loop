@@ -16,6 +16,12 @@ REAL_RUN_SUBJECTS = [  # the build skill's template, the proving runs' form, and
     "[tag-mgmt] T05 tests: the build skill's template with a feature name",
     "fixup! 006 T05 tests: README mentions tag management",
     "squash! [006] T05 tests: README mentions tag management",
+    "test: 006 T05 tests: README mentions tag management",  # the form the build skill writes now
+    "test: 001 T01 tests: export rows",
+    "test: [tag-mgmt] T05 tests: a feature name in brackets",
+    "test: 006 T12 tests: more than two digits of task",
+    "fixup! test: 006 T05 tests: README mentions tag management",
+    "squash! test: [006] T05 tests: README mentions tag management",
 ]
 NOT_TESTS_COMMITS = [
     "006 T05 test fixes: README",
@@ -39,6 +45,17 @@ NOT_TESTS_COMMITS = [
     "Revert \"006 T05 tests: README mentions tag management\"",
     "tag-mgmt T05 tests: no brackets and a name: not measured in any run, and ambiguous with prose",
     "[Tag_Mgmt] T05 tests: not a feature name",
+    "test: 006 T05 README mentions tag management",  # a task commit of type test is not a tests commit
+    "test: 006 T05 test fixes: README",
+    "feat: 006 T05 tests: a task of another type",
+    "test:006 T05 tests: README",
+    "test:  006 T05 tests: README",
+    "Test: 006 T05 tests: README",
+    "test(x): 006 T05 tests: README",
+    "test: T05 tests: README",
+    "test: x006 T05 tests: README",
+    "fix test: 006 T05 tests: README",
+    "chore: notes 006 T05 tests locked",
 ]
 
 
@@ -77,8 +94,20 @@ class NoLockFileTestsCommit(RepoCase):
         self.assertEqual(len(findings), 1, findings)
         self.assertIn(commit[:7], findings[0])
 
+    def test_a_conventional_tests_commit_locks_its_files(self):
+        commit, findings = self.lock_of("test: 006 T05 tests: export")
+        self.assertEqual(list(loop_gate.tests_locks(self.repo, self.base)), ["tests/test_export.py"])
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn(commit[:7], findings[0])
+
+    def test_a_task_commit_of_type_test_locks_nothing(self):
+        _, findings = self.lock_of("test: 006 T05 export")
+        self.assertEqual(findings, [])
+        self.assertEqual(loop_gate.tests_locks(self.repo, self.base), {})
+
     def test_a_commit_that_is_not_a_tests_commit_locks_nothing(self):
-        subjects = ("006 T05 test fixes: export", "notes 006: T05 tests lock", "006 T05: export")
+        subjects = ("006 T05 test fixes: export", "notes 006: T05 tests lock", "006 T05: export",
+                    "chore: notes 006 T05 tests locked")
         for number, subject in enumerate(subjects):
             with self.subTest(subject):
                 _, findings = self.lock_of(subject, f"test_{number}")

@@ -50,7 +50,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    Then lock them, and note the commit the task started from. The lock is the kept file
    `[spec-folder]/tests-lock.json`; it lasts to the merge, and the gate and the verification record both read it.
    - Small: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit`, commit the tests,
-     "[feature] T[nn] tests: title", then lock that commit's files:
+     "test: [nnn] T[nn] tests: title", then lock that commit's files:
      `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" lock [spec-folder] --task T[nn] --commit
      [tests commit]`.
    - Full: the tests stay uncommitted, so record them and lock the record:
@@ -128,7 +128,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
    the builder agent, tests only) writes one new test from the input the finding names, you commit it
-   "[feature] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
+   "test: [nnn] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
    (`record ... red`); only then does the implementer or builder agent fix. `record ... task` and `write` print each
    `[behaviour]` finding that has no red record after its return (`run-log.md`, Behaviour findings); read them. A security finding is routed exactly like the reviewer's; you never
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
@@ -142,7 +142,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    (below); never send it to the implementer.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
-   its output; a refusal goes to the same agent as a fix round. **Commit** "[feature] T[nn]: title", record the task in
+   its output; a refusal goes to the same agent as a fix round. **Commit** "[type]: [nnn] T[nn] title" (`[type]` is the task's `Type:` line), record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
    printed) beside the agents, findings, wrong reports caught and rounds already recorded, then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage build`.
