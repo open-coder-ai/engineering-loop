@@ -167,8 +167,7 @@ Write the diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md` in the sh
 | Still failing | Mark failed; dependents are blocked; independent tasks carry on |
 
 ## A PLAN GAP
-An agent returns "PLAN GAP" or "TEST QUESTION", or your reading of the sizing line finds the task exceeded its block, or the check finds UNDECLARED,or the reviewer finds an unlisted dependency: stop that task and
-
+An agent returns "PLAN GAP" or "TEST QUESTION", or your reading of the sizing line finds the task exceeded its block, or the check finds UNDECLARED, or the reviewer finds an unlisted dependency: stop that task and
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
 step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
 every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").
