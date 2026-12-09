@@ -7,4 +7,5 @@ test_loop_migrate
 test_no_git
 test_person_step
 test_project_step_layout2
+test_skill_commands
 test_special_git_files
