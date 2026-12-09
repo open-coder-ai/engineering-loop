@@ -10,6 +10,7 @@ import json
 import loop_paths
 import os
 import re
+import shlex
 import subprocess
 from gate_base import (
     BRACES, COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, EXPANSION, GITWORD, NETWORK_WORDS, OutOfTime, SHELLS,
@@ -240,37 +241,58 @@ def stuck_repo(folder):
         code, error = 1, f"git cannot be run ({type(failure).__name__}: {failure})"
     if code == 0:
         return ""
-    line = (error.splitlines() or ["git failed"])[0]
+
+    def shown(value):
+        """Return a value as one visible line: control characters and line breaks written as \\xNN."""
+        return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", lambda hit: "\\x%02x" % ord(hit.group()), str(value))
+
+    line = shown((error.splitlines() or ["git failed"])[0])
     pointed = None
-    if os.path.isfile(dot_git):
-        with open(dot_git, encoding="utf-8", errors="replace") as handle:
-            pointed = handle.read(4096).strip().partition("gitdir:")[2].strip() or None
-    git_head = os.path.join(dot_git, "HEAD")
+    try:  # every look at the disk below only picks the words: an unreadable entry falls back to the generic text
+        if os.path.isfile(dot_git):
+            with open(dot_git, encoding="utf-8", errors="replace") as handle:
+                pointed = handle.read(4096).strip().partition("gitdir:")[2].strip() or None
+        loops = os.path.islink(dot_git) and not os.path.exists(dot_git)
+        empty = os.path.isdir(dot_git) and not os.listdir(dot_git)
+        head_is_folder = os.path.isdir(os.path.join(dot_git, "HEAD"))
+    except OSError:
+        loops = empty = head_is_folder = False
+    named_top, named_git = shown(top), shown(dot_git)
     if "dubious ownership" in error:
-        why = (f"git refuses {top}, which another user owns (dubious ownership); a person has to run "
-               f"git config --global --add safe.directory {top} ({line})")
+        why = (f"git refuses {named_top}, which another user owns (dubious ownership); a person who trusts that "
+               f"folder has to run git config --global --add safe.directory {shown(shlex.quote(top))} ({line})")
     elif pointed and not os.path.exists(os.path.join(top, pointed)):
-        missing = os.path.join(top, pointed)
-        why = (f"{dot_git} points to {missing}, which does not exist ({line}); a person has to restore that folder "
-               f"or delete the file {dot_git}")
+        missing = os.path.normpath(os.path.join(top, pointed))
+        where = shown(missing)
+        if os.sep + os.path.join(".git", "worktrees") + os.sep in missing + os.sep:
+            main = missing.partition(os.sep + os.path.join(".git", "worktrees") + os.sep)[0]
+            fix = (f"a person has to run git worktree repair {shown(shlex.quote(top))} from the repo this worktree "
+                   f"belongs to (it was at {shown(main)}); deleting the file would cut the worktree off from it")
+        elif os.sep + os.path.join(".git", "modules") + os.sep in missing + os.sep:
+            fix = (f"a person has to put {where} back; if it is lost, move this folder's files aside, run git "
+                   "submodule update --init in the parent repo, and move the files back")
+        else:
+            fix = f"a person has to restore that folder or delete the file {named_git}"
+        why = f"{named_git} points to {where}, which does not exist ({line}); {fix}"
     elif os.environ.get("GIT_DIR"):
-        why = (f"the GIT_DIR environment variable names {dot_git}, which git cannot read ({line}); a person has to "
-               "unset GIT_DIR or set it to the .git folder of a repo")
-    elif os.path.islink(dot_git) and not os.path.exists(dot_git):
-        why = (f"{dot_git} is a link that leads nowhere or back to itself ({line}); a person has to delete that "
+        why = (f"the GIT_DIR environment variable names {shown(dot_git)}, which git cannot read ({line}); a person "
+               "has to unset GIT_DIR or set it to the .git folder of a repo")
+    elif loops:
+        why = (f"{named_git} is a link that leads nowhere or back to itself ({line}); a person has to delete that "
                "link and restore the repo there")
-    elif os.path.isdir(dot_git) and not os.listdir(dot_git):
-        why = (f"{dot_git} is an empty folder ({line}); a person has to delete it and restore the repo there "
-               "(git clone it again)")
-    elif os.path.isdir(git_head):
-        why = (f"{git_head} is a folder where git needs a file ({line}); a person has to delete that folder and "
-               "write the branch it names in a file of that name (ref: refs/heads/<branch>)")
+    elif empty:
+        why = (f"{named_git} is an empty folder ({line}); a person has to delete it, run git init in {named_top} "
+               "and git fetch the remote, or clone the repo elsewhere and move the work in")
+    elif head_is_folder:
+        why = (f"{shown(os.path.join(dot_git, 'HEAD'))} is a folder where git needs a file ({line}); a person has "
+               "to delete that folder and write the branch it names in a file of that name (ref: refs/heads/<branch>)")
     elif re.search(r"config", line):
         file = re.search(r"in file (\S+)|access '([^']+)'", error)
-        why = (f"git cannot read the config file {os.path.join(top, ''.join(file.groups(''))) if file else dot_git}"
-               f" ({line}); a person has to repair it: fix or remove the line git names")
+        named = shown(os.path.join(top, ''.join(file.groups(''))) if file else dot_git)
+        why = (f"git cannot read the config file {named} ({line}); a person has to repair it: fix or remove the line "
+               "git names")
     else:
-        why = f"git cannot read the repo at {dot_git} ({line}); a person has to repair it or clone the repo again"
+        why = f"git cannot read the repo at {named_git} ({line}); a person has to repair it or clone the repo again"
     return why
 
 
