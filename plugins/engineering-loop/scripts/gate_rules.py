@@ -20,7 +20,8 @@ from gate_base import (
 from gate_gitrepo import default_names, known
 
 
-TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
+TESTS_COMMIT = re.compile(r"^(?:\[\d+\]|\d+) T\d+ tests:")  # '[001] T01 tests:' as templated, '006 T05 tests:' as run
+TESTS_IN_COMMAND = re.compile(r"\[\d+\] T\d+ tests:|(?<![\w\[\]])\d+ T\d+ tests:")  # the same, inside a git command
 
 
 FIXED = "item.json may not change after reserve"
@@ -541,7 +542,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                 else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
-        elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
+        elif message_known and not (tests_commit or TESTS_IN_COMMAND.search(command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))

@@ -75,3 +75,4 @@ test_special_git_files
 test_specs_round7
 test_state_gate_branches
 test_state_integrity
+test_tests_commit_subject
