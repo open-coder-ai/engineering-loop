@@ -1544,6 +1544,7 @@
   "test_gate_check_unreadable.Unreadable.test_healthy_and_plain_unchanged": 0.5,
   "test_gate_check_unreadable.Unreadable.test_link_loop": 0.2,
   "test_gate_check_unreadable.Unreadable.test_subfolder_of_healthy_unchanged": 0.2,
+  "test_gate_clone_config.CloneConfig.test_a_reset_a_hardening_and_a_plain_helper_name_pass_and_near_misses_do_not": 0.3,
   "test_gate_clone_config.CloneConfig.test_clone_and_init_with_a_template_are_refused_in_every_form": 0.3,
   "test_gate_clone_config.CloneConfig.test_clone_with_a_code_key_in_c_or_config_is_refused_in_every_form": 3.4,
   "test_gate_clone_config.CloneConfig.test_init_template_dir_through_c_is_refused_on_clone_and_init": 0.2,

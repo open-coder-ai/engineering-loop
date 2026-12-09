@@ -57,7 +57,19 @@ PASS = (
     "git init --bare dest", "git init --quiet", "git init --object-format=sha1", "git init --template= dest",
     "git -c init.defaultBranch=main init", "git -c core.autocrlf=false clone " + URL,
     "git -c user.name=x clone " + URL, "git -c safe.directory=/w clone " + URL,
-    "git config --get init.templateDir", "git clone " + URL + " template")
+    "git config --get init.templateDir", "git clone " + URL + " template",
+    # W3-51c review round: an empty value resets a key, /dev/null turns hooks off, a bare helper name is a plain helper.
+    "git clone -c core.hooksPath= " + URL, "git clone -c core.hooksPath=/dev/null " + URL,
+    "git clone --config core.hooksPath=/dev/null " + URL, "git clone -c credential.helper= " + URL,
+    "git clone -c credential.helper=cache " + URL, "git clone -c credential.helper=store " + URL,
+    "git clone -c credential.https://example.com.helper=cache " + URL, "git clone -c filter.x.smudge= " + URL)
+# What stays refused beside those: a path that only starts like /dev/null, a helper that is a path, a command or has
+# arguments, and an editor (core.editor=vim persists in the new repo's config and runs when git opens an editor).
+NEAR_FIRE = ("git clone -c core.hooksPath=/dev/nullx " + URL, "git clone -c core.hooksPath=/dev/null/x " + URL,
+             "git clone -c core.hooksPath " + URL, "git clone -c credential.helper=!x " + URL,
+             "git clone -c credential.helper=/x/y " + URL, "git clone -c credential.helper='cache --timeout=9' " + URL,
+             "git clone -c credential.helper=./x " + URL, "git clone -c core.editor=vim " + URL,
+             "git clone -c core.sshCommand=ssh " + URL)
 
 
 class CloneConfig(RepoCase):
@@ -109,6 +121,9 @@ class CloneConfig(RepoCase):
 
     def test_ordinary_clone_and_init_commands_are_allowed(self):
         self.allowed(PASS)
+
+    def test_a_reset_a_hardening_and_a_plain_helper_name_pass_and_near_misses_do_not(self):
+        self.refused(NEAR_FIRE)
 
     def test_the_refusal_names_the_key_or_the_template(self):
         self.assertIn("core.hooksPath", self.ask("git clone -c core.hooksPath=/x " + URL))

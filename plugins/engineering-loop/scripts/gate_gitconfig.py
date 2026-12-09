@@ -680,13 +680,28 @@ def new_repo_options(word, args):
     return settings, templates
 
 
+HELPER_KEY = re.compile(r"^credential(?:\..+)?\.helper$", re.IGNORECASE)
+HOOKS_KEY = re.compile(r"^core\.hookspath$", re.IGNORECASE)
+HELPER_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")  # git runs git-credential-<name> from its own folder or the PATH
+
+
+def inert_value(key, value):
+    """Say whether a -c value of a code key runs nothing of the agent's: an empty value resets the key, /dev/null as a
+    hooks path turns hooks off, and a credential helper that is a bare name (no !, no path, no space) is a plain helper
+    git ships. core.editor=vim is not one of these: it persists in the new repo's config and runs when git opens an
+    editor, so it stays refused (gate_commands lets only true, : and cat through)."""
+    value = value.strip()
+    return (not value or HOOKS_KEY.match(key) is not None and value == "/dev/null"
+            or HELPER_KEY.match(key) is not None and HELPER_NAME.match(value) is not None)
+
+
 def code_pair(flag, setting):
     """Say whether a -c (or --config-env) setting of a new repo runs code or widens trust: a key of the code-key list
     (code_setting), a command key the gate refuses to set (gate_commands.runs), or an include. safe.directory is ignored
     in a repo's own config, as bare_option reads it."""
     key, equals, value = setting.partition("=")
     key = key.strip()
-    if LOCAL_IGNORED.match(key):
+    if LOCAL_IGNORED.match(key) or flag == "-c" and equals and inert_value(key, value):
         return False
     return bool(INCLUDE_KEY.match(key) or code_setting(key, value if equals and flag == "-c" else None)
                 or gate_commands.setting_refusals([(flag, setting)]))
