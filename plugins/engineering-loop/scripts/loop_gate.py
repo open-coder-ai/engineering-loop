@@ -96,7 +96,8 @@ from gate_gitrefs import (  # noqa: F401
     fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes,
 )
 from gate_rules import (  # noqa: F401
-    TESTS_COMMIT, TESTS_IN_COMMAND, FIXED, working_file, rule_item_approval, rule_project_approved, approval_of, rule_item_approval2,
+    TESTS_COMMIT, TESTS_IN_COMMAND, FIXED, working_file, rule_item_approval, rule_project_approved, approval_of,
+    rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
     rule_verified, rule_pushed, default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge,
