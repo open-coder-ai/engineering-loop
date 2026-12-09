@@ -35,7 +35,9 @@ def main(argv=None):
         return refuse(f"{args.login!r} is not a valid user login (bots are refused)")
     gh = shutil.which("gh")
     if gh is None:
-        return refuse("could not run gh: it is not on PATH")
+        return refuse(f"could not run gh: it is not on PATH, so the permission of {args.login} on {args.repo} was not "
+                      "checked, and an author nobody checked is not trusted (no gh: install the GitHub CLI, or have "
+                      "a person read the request)")
     command = [gh, "api", f"repos/{args.repo}/collaborators/{args.login}/permission", "--jq", ".permission"]
     try:
         done = subprocess.run(command, capture_output=True, text=True,

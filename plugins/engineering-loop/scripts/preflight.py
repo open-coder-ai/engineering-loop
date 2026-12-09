@@ -138,6 +138,16 @@ def check_approval(ctx):
     return "PASS", "approval.json matches every file of the project folder"
 
 
+def no_gh(ctx):
+    """Say whether the default `gh` is absent from PATH; a `--gh` the person named that fails is not this."""
+    return ctx["gh"] == ["gh"] and shutil.which("gh") is None
+
+
+def no_origin(repo):
+    """Say what is missing when origin is: 'no remote' for a repo with none, else 'no origin remote'."""
+    return "no remote" if not (loop_paths.git(repo, "remote") or "").split() else "no origin remote"
+
+
 def check_repo(ctx):
     """Check 2: git and gh work, origin is the production repo named, and the default branch is the one named."""
     repo, text = ctx["root"], ctx["pre"]
@@ -145,6 +155,9 @@ def check_repo(ctx):
     if not REPO_NAME.match(named) or named == "owner/name":
         return "FAIL", "'Production repo:' in preflight.md is not owner/name; a person must correct it and approve"
     url = loop_paths.git(repo, "remote", "get-url", "origin")
+    if url is None and no_gh(ctx):
+        return "SKIP", (f"not run: {no_origin(repo)} and no gh, so neither origin nor GitHub was asked about "
+                        f"{named}; add origin and install gh to run this check")
     if url is None:
         return "FAIL", f"the clone has no origin remote; a person must add it: git remote add origin <url of {named}>"
     key = loop_paths.project_key(repo)
@@ -153,7 +166,9 @@ def check_repo(ctx):
     owner, name = named.split("/")
     if not (SAFE.match(owner) and SAFE.match(name)):
         return "FAIL", "'Production repo:' in preflight.md has characters a repo name cannot; a person must fix it"
-    code, why = run([*ctx["gh"], "api", f"repos/{owner}/{name}", "--jq", ".full_name"], repo, 60)
+    without_gh = no_gh(ctx)
+    asked = ["api", f"repos/{owner}/{name}", "--jq", ".full_name"]
+    code, why = (0, "") if without_gh else run([*ctx["gh"], *asked], repo, 60)
     if code is None:
         return "FAIL", f"gh does not work ({why}); a person must install the GitHub CLI and run: gh auth login"
     if code != 0:
@@ -166,6 +181,9 @@ def check_repo(ctx):
     if default not in branches:
         return "FAIL", (f"origin has no branch {default}; a person must push {default} to origin (a new repository "
                         "pushes its first commit), or correct 'Default branch:' in preflight.md")
+    if without_gh:
+        return "SKIP", (f"not run: no gh, so GitHub was not asked whether {named} is readable; git reads origin {key}, "
+                        f"default branch {default}")
     return "PASS", f"git works, gh is signed in, origin is {key}, default branch {default}"
 
 
@@ -199,6 +217,8 @@ def check_specs(ctx):
     if top == root or top.startswith(root + os.sep):
         return "FAIL", f"the specs repo {top} is inside the production repo; a person must move it outside"
     remotes = (loop_paths.git(top, "remote") or "").split()
+    if not remotes and no_gh(ctx):
+        return "SKIP", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"
     if not remotes:
         return "FAIL", "the specs repo has no remote; a person must add one: git remote add origin <url>"
     remote = "origin" if "origin" in remotes else remotes[0]
@@ -507,7 +527,11 @@ def check_commands(ctx):
     code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
     if code != 0:
         return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
-    if ctx.get("repo_only"):
+    ctx.pop("after", None)
+    if ctx.get("repo_only") and no_gh(ctx) and loop_paths.git(ctx["root"], "remote", "get-url", "origin") is None:
+        ctx["after"] = ("SKIP", "origin compare: not run: " + no_origin(ctx["root"]) +
+                        ", so HEAD was not compared with origin's default branch")
+    elif ctx.get("repo_only"):
         default = plain(raw(ctx["pre"], "Default branch")) or "main"
         _, branches, why = remote_heads(ctx["root"], default)
         if branches.get(default) != head.strip():
@@ -609,6 +633,7 @@ def check_keys(ctx):
     if missing:
         missing = [name for name in missing if name not in secret_names(ctx)]
     if missing:
+        note += "; CI secrets not checked: no gh" if no_gh(ctx) else ""
         return "FAIL", (f"not set as an environment variable or a CI secret: {', '.join(missing)}; a person must set "
                         "each one (values are never shown here)" + note)
     return "PASS", f"{len(entries)} named key(s) present (names only)" + note
@@ -878,6 +903,10 @@ def run_checks(ctx, out=sys.stdout):
             status, message = "FAIL", f"could not run ({type(error).__name__}); a person must run this check by hand"
         print(f"{status} {number:>2} {name}: {message}", file=out)
         found.append(status)
+        extra = ctx.pop("after", None)
+        if extra:
+            print(f"{extra[0]} {number:>2} {name}: {extra[1]}", file=out)
+            found.append(extra[0])
     return found
 
 

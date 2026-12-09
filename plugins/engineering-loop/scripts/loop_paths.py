@@ -408,7 +408,7 @@ def anchor_of(specs):
 # user.name and user.email). Everything else in a specs repo's config is refused, by name, with the steps to restore.
 ALLOWED_KEYS = re.compile(
     r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks"
-    r"|autocrlf|eol|safecrlf|longpaths)"
+    r"|autocrlf|eol|safecrlf|longpaths|sparsecheckout|sparsecheckoutcone)"  # the two flags `git sparse-checkout` writes
     r"|remote\..+\.(?:url|fetch|pushurl|tagopt|prune|promisor|partialclonefilter)"
     r"|branch\..+\.(?:remote|merge|pushremote|rebase|description)"
     r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
@@ -909,12 +909,17 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     pairs of loop_md.filters_off, read through the hardened prefix and environment (so from the private copy of the
     config when there is one), go before its `-C repo`; `args` are the git arguments after it, already through
     loop_md.no_programs.
-    Raises NotSet when the specs repo's config or hooks are refused."""
-    argv, full = hardened(argv, cwd, env, extra, snapshot)
-    if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
-        repo, args = programs
-        place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
-        argv = [*argv[:place], *loop_md.filters_off(repo, full, args, argv[:place]), *argv[place:]]
+    Raises NotSet when the specs repo's config or hooks are refused; a snapshot made before a refusal is dropped."""
+    made = set(SNAPSHOTS)
+    try:
+        argv, full = hardened(argv, cwd, env, extra, snapshot)
+        if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
+            repo, args = programs
+            place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
+            argv = [*argv[:place], *loop_md.filters_off(repo, full, args, argv[:place]), *argv[place:]]
+    except BaseException:  # a stop (cannot check) or a failed config read: the snapshot made here is dropped, not kept
+        ender(made)(False)
+        raise
     return argv, full
 
 
@@ -991,6 +996,22 @@ IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
 LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
 PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)$")
 SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow")
+SHARED = re.compile(r"^sharedindex\.(?:[0-9a-f]{40}|[0-9a-f]{64})$")  # the base a split index names, in the git folder
+SHARED_LIMIT = 16  # the shared indexes the snapshot carries (git keeps a few until they expire); more is refused
+
+
+def in_git_folder(rel):
+    """Return whether a file of the snapshot belongs to the worktree's own git folder (HEAD, the index and the shared
+    indexes of a split index), not to the common one."""
+    return rel in ("HEAD", "index") or bool(SHARED.match(rel))
+
+
+def shared_names(folder, shown):
+    """Return the names of the shared indexes in an open git folder, refusing (NotSet) more than SHARED_LIMIT."""
+    names = sorted(name for name in os.listdir(folder) if SHARED.match(name))
+    if len(names) > SHARED_LIMIT:
+        raise NotSet(f"{shown} holds {len(names)} shared indexes (the loop carries {SHARED_LIMIT}); no git runs on it.")
+    return names
 
 
 REF_FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
@@ -1393,6 +1414,12 @@ class Snapshot:
                     self.create(root, name, data)
                     kept = os.lstat(os.path.join(self.base(name), name))
                     os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
+            for name in shared_names(real, self.real):  # a split index's base (a link, pipe or big file: refused)
+                data = read_below(real, name, os.path.join(self.real, name))
+                self.originals[name] = data
+                self.create(root, name, data)
+                kept = os.lstat(os.path.join(self.real, name))
+                os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
             refs = open_below(common, "refs")
             try:
                 for rel, data in walk_below(refs, os.path.join(self.common, "refs"), "refs/", not self.strict):
@@ -1447,7 +1474,7 @@ class Snapshot:
     def base(self, rel):
         """Return the real folder a file of the private folder belongs to: HEAD and the index to the git folder, the
         rest (config, refs, objects) to the common folder (the same unless a `commondir` names another)."""
-        return self.real if rel in ("HEAD", "index") else self.common
+        return self.real if in_git_folder(rel) else self.common
 
     def mkdirs(self, root, rel):
         """Make the folders of a relative path below the private folder's descriptor, one component at a time."""
@@ -1499,6 +1526,8 @@ class Snapshot:
         root = os.open(self.folder, OPEN_DIR)
         now = {}
         try:
+            for name in shared_names(root, self.folder):  # first: a written index never names a shared index not there
+                now[name] = read_below(root, name, os.path.join(self.folder, name))
             for name in SNAP_FILES:
                 now[name] = read_below(root, name, os.path.join(self.folder, name))
             refs = open_below(root, "refs")
@@ -1783,9 +1812,10 @@ class Snapshot:
             found.append(("config", merged, common))
         now = self.private_now()
         for rel, data in now.items():
-            found.append((rel, data, real if rel in ("HEAD", "index") else common))
+            found.append((rel, data, real if in_git_folder(rel) else common))
         for rel in set(self.originals) - set(now) - {"config"}:
-            found.append((rel, None, real if rel in ("HEAD", "index") else common))
+            if not SHARED.match(rel):  # a shared index git dropped is left: the real index may still name it
+                found.append((rel, None, real if in_git_folder(rel) else common))
         return found
 
     def release(self):
@@ -1845,7 +1875,10 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
     if not watched:
         argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
-        return subprocess.run(argv, env=full, **options)
+        try:
+            return subprocess.run(argv, env=full, **options)
+        except FileNotFoundError:
+            raise loop_md.GitMissing(loop_md.NO_GIT) from None
     started = time.monotonic()
     limit = options.pop("timeout", None) or GIT_LIMIT  # the whole call: snapshot, git and sync-back
     until = min([started + limit, *DEADLINE])  # the caller's own deadline (the gate's clock) counts too
@@ -1858,6 +1891,9 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
         try:
             check_deadline()
             done = subprocess.run(argv, env=full, timeout=max(until - time.monotonic(), 0.001), **options)
+        except FileNotFoundError:
+            end(False)
+            raise loop_md.GitMissing(loop_md.NO_GIT) from None
         except BaseException:
             end(False)
             raise
@@ -2201,7 +2237,8 @@ def feature_dir(paths, name):
     """Return the one folder of the feature with this name, None when there is none; two of them raise Ambiguous."""
     found = [path for found_name, _, path in feature_dirs(paths) if found_name == name]
     if len(found) > 1:
-        raise Ambiguous(f"duplicate feature name {name}: {', '.join(found)}; keep one of them")
+        where = ", ".join(loop_md.clean_text(one) for one in found)
+        raise Ambiguous(f"duplicate feature name {loop_md.clean_text(name)}: {where}; keep one of them")
     return found[0] if found else None
 
 
@@ -2288,8 +2325,109 @@ def identity(args):
     return 0
 
 
+FOLDER_MODE = "folder-mode.json"
+FOLDER_NOTICE = (
+    "folder mode (best-effort): this folder is not under git. It does NOT refuse a change when it is written: a change "
+    "is found only when a snapshot is compared at a stage end, and a change made and put back in between is not seen. "
+    "The snapshot store is files the writer of this folder may be able to write too, so it proves nothing until you "
+    "keep the anchor.\n"
+    "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "
+    "prints somewhere the writer of this folder cannot write (a note on paper, another machine), and pass it to "
+    "`loop_paths.py folder-check --folder {folder} --anchor <hash>`. With no anchor, or a wrong one, "
+    "folder-check refuses: it exits 2.")
+
+
+class CannotCheck(Exception):
+    """Folder mode could not check: one line, exit 2."""
+
+
+def folder_records():
+    """Return the saved folder-mode records: {real folder path: {"state": real state path}}."""
+    path = os.path.join(home(), FOLDER_MODE)
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise CannotCheck(f"cannot read the folder-mode record {path}: {error}") from error
+    if not isinstance(saved, dict) or not all(isinstance(v, dict) and isinstance(v.get("state"), str)
+                                              for v in saved.values()):
+        raise CannotCheck(f"the folder-mode record {path} is not the shape loop_paths.py writes")
+    return saved
+
+
+def folder_state(folder):
+    """Return the state folder recorded for a folder, or refuse when folder mode was not chosen for it."""
+    real = os.path.realpath(os.path.expanduser(folder))
+    entry = folder_records().get(real)
+    if entry is None:
+        raise CannotCheck(f"folder mode is not set for {real}: run loop_paths.py set --folder {real}")
+    return real, entry["state"]
+
+
+def inside(path, top):
+    """Say whether a real path is top or below it."""
+    path, top = os.path.normcase(path), os.path.normcase(top)
+    return path == top or path.startswith(top + os.sep)
+
+
+def save_folder(args):
+    """Choose folder mode for a plain folder: record it and its state folder, and print the best-effort notice."""
+    folder = os.path.realpath(os.path.expanduser(args.folder))
+    if not os.path.isdir(folder):
+        raise CannotCheck(f"{folder} is not a folder")
+    default = os.path.join(home(), "folders", hashlib.sha256(os.path.normcase(folder).encode("utf-8")).hexdigest()[:16])
+    state = os.path.realpath(os.path.expanduser(args.state or default))
+    if inside(state, folder) or inside(folder, state):
+        raise CannotCheck("the state folder and the project folder must not contain each other")
+    saved = folder_records()
+    saved[folder] = {"state": state}
+    os.makedirs(home(), exist_ok=True)
+    write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
+    print(f"saved: folder mode for {folder}, snapshots kept in {state}")
+    print(FOLDER_NOTICE.format(state=state, folder=folder))
+    return 0
+
+
+def check_folder(args):
+    """Verify the folder's snapshot store against the anchor the person kept; a missing or wrong anchor refuses."""
+    state = folder_state(args.folder)[1]
+    if not args.anchor:
+        raise CannotCheck("no anchor given: pass --anchor <hash> from `folder_backend.py head`; "
+                          "without it a rewritten snapshot log cannot be told from the real one")
+    import folder_backend
+    try:
+        folder_backend.do_verify(argparse.Namespace(state=state, anchor=args.anchor))
+    except folder_backend.Stop as error:
+        raise CannotCheck(str(error)) from error
+    return 0
+
+
+def run_folder(run, args):
+    """Run a folder-mode command; a refusal is one line and exit 2."""
+    try:
+        return run(args)
+    except (CannotCheck, OSError) as error:
+        message = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+        first = (message or "unknown").splitlines()[0]
+        print(f"error: {first if first.startswith('cannot') else 'cannot check: ' + first}", file=sys.stderr)
+        return 2
+
+
 def save(args):
     """Save the specs repo for this production repo in the person's own settings."""
+    if args.folder:
+        if args.specs:
+            print("error: set takes --specs or --folder, not both", file=sys.stderr)
+            return 2
+        return run_folder(save_folder, args)
+    if args.state:
+        print("error: --state goes with --folder", file=sys.stderr)
+        return 2
+    if not args.specs:
+        print("error: set needs --specs (a git specs repo) or --folder (a plain folder, no git)", file=sys.stderr)
+        return 2
     root = production_root(args.repo)
     if root is None:
         print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
@@ -2639,11 +2777,17 @@ def main(argv=None):
     ide.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
     ide.set_defaults(run=identity)
     sav = commands.add_parser("set", help="save which specs repo this production repo uses")
-    sav.add_argument("--specs", required=True, help="folder of the specs repo: a clone, outside the production repo")
+    sav.add_argument("--specs", help="folder of the specs repo: a clone, outside the production repo")
+    sav.add_argument("--folder", help="folder mode, no git: a plain folder; best-effort, see the notice it prints")
+    sav.add_argument("--state", help="with --folder: where snapshots are kept (default: under the loop's own folder)")
     sav.add_argument("--name", help="folder name for this project in the specs repo (default: the repo's name)")
     sav.add_argument("--default", action="store_true", help="also use this specs repo for repos with none saved")
     sav.add_argument("--init", action="store_true", help="create the folder as a new local git repository if needed")
     sav.set_defaults(run=save)
+    chk = commands.add_parser("folder-check", help="folder mode: check the snapshot store against the kept anchor")
+    chk.add_argument("--folder", default=".", help="the plain folder (default: current directory)")
+    chk.add_argument("--anchor", help="the head hash you kept, as `folder_backend.py head` printed it")
+    chk.set_defaults(run=lambda args: run_folder(check_folder, args))
     res = commands.add_parser("reserve", help="take the next spec number for a run: create, commit and push its folder")
     res.add_argument("--slug", required=True, help="short name of the work: lowercase letters, digits and hyphens")
     res.add_argument("--specs", help="use this specs repo for this call instead of the saved one")

@@ -91,10 +91,6 @@ ALLOWED = {
     ("verify_box.py", "main"): "execs the command the person gave inside the verify box, in the feature's work checkout; the box confines it, no specs repo",
     ("skill_eval.py", "git"): "skill_eval's git in a fixture folder it built or a repository a session wrote, with SAFE_GIT; no specs repo",
     ("skill_eval.py", "run_bounded"): "starts the skill-eval step in a fixture folder with a deadline; no specs repo",
-    ("commit_subjects.py", "scan"): "main's script, not routed; W3-37 routes it",
-    ("deferral_ledger.py", "work_tree"): "main's script, not routed; W3-37 routes it",
-    ("run_order_git.py", "ask_bytes"): "main's script, not routed; W3-37 routes it",
-    ("verify_box.py", "git_output"): "main's script, not routed; W3-37 routes it",
 }
 
 

@@ -224,7 +224,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   another branch a person changes them), and in every repo of an item session, setting one by `git -c`,
   `--config-env`, `GIT_CONFIG_COUNT`, a `git config` write in any form, a `VAR=` prefix, `env` or an assignment or
   `export` is refused. An editor or pager given exactly `true`, `:` or `cat`, or nothing, passes
-  (`git -c core.editor=true rebase --continue`). A `VAR=` prefix on git other than such an editor or pager, and
+  (`git -c core.editor=true rebase --continue`). A `VAR=` prefix on git other than such an editor or pager, or
   `GIT_TERMINAL_PROMPT`, stays refused in every folder, as before.
 - **Git settings are refused by a fixed list.** Where item sessions work, the gate refuses a `git config` write of
   the settings that name or re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`,

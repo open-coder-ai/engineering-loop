@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
+from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -710,6 +710,19 @@ class Layout2Names(RepoCase):
         self.assertEqual(loop_paths.feature_dir(self.paths, "dark-mode"),
                          os.path.join(self.folder, "release-1", "dark-mode"))
 
+    def test_the_name_in_ambiguous_is_escaped_apart_from_the_folders(self):
+        """A hostile duplicate name is escaped in the message even when the folders print clean."""
+        for form in ("\x1b[2J", "\x07", "\x85", "\u202e", "\u200b", "\nforged: keep one"):
+            name = f"x{form}y"
+            found = [(name, "a", "/plain/a"), (name, "b", "/plain/b")]
+            with mock.patch.object(loop_paths, "feature_dirs", return_value=found):
+                with self.assertRaises(loop_paths.Ambiguous) as caught:
+                    loop_paths.feature_dir(self.paths, name)
+            text = str(caught.exception)
+            self.assertNotIn(form, text, repr(form))
+            self.assertNotIn("\n", text, repr(form))
+            self.assertIn("/plain/a, /plain/b", text)
+
     def test_the_split_kind_is_read_from_split_md(self):
         write(self.folder, "a/split.md", "kind: single\n")
         write(self.folder, "b/split.md", "kind: project  \n")
@@ -762,6 +775,194 @@ class Layout2Names(RepoCase):
         self.assertIsNone(loop_paths.SPEC_FOLDER.match("csv-export"))
         for name in ("reserve", "numbered", "spec_folders", "spec_dir", "claim", "renumber", "read_item", "item_of"):
             self.assertTrue(callable(getattr(loop_paths, name)), name)
+
+
+class SharedIndexAndSparse(RepoCase):
+    """The snapshot carries the shared index of a split index and lets a sparse-checkout setting through, and nothing
+    else of the git folder or of config.worktree gets through."""
+
+    def setUp(self):
+        """Make a specs repo with a few tracked files and name it (and an empty loop home) in the environment."""
+        super().setUp()
+        self.specs, _ = self.specs_repo()
+        os.makedirs(os.path.join(self.specs, "sub"))
+        for name in ("one.txt", "sub/two.txt"):
+            write(self.specs, name, "x\n")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "files", repo=self.specs)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        patch = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name,
+                                             "HOME": home.name, "XDG_CONFIG_HOME": os.path.join(home.name, ".config")})
+        patch.start()
+        self.addCleanup(patch.stop)
+        loop_paths.ANCHORS.clear()
+        self.addCleanup(loop_paths.ANCHORS.clear)
+        self.folder = os.path.join(self.specs, ".git")
+
+    def run_git(self, *args):
+        """Run git in the specs repo through loop_paths.run_in; return the finished process."""
+        return loop_paths.run_in(self.specs, list(args), capture_output=True, text=True, check=False)
+
+    def shared(self):
+        """Return the shared index names in the real git folder."""
+        return sorted(name for name in os.listdir(self.folder) if name.startswith("sharedindex."))
+
+    def split(self):
+        """Split the real index (git itself, outside the loop); return the name of the one shared index it made."""
+        self.git("update-index", "--split-index", repo=self.specs)
+        return self.shared()[0]
+
+    def worktree_config(self, text):
+        """Turn on a per-worktree config file and write text in it, before the loop's first look at the repository."""
+        self.git("config", "extensions.worktreeConfig", "true", repo=self.specs)
+        write(self.folder, "config.worktree", text)
+
+    def test_a_split_index_is_read_and_written_back_through_the_snapshot(self):
+        name = self.split()
+        done = self.run_git("status", "--porcelain")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        write(self.specs, "one.txt", "changed\n")
+        self.assertEqual(self.run_git("add", "one.txt").returncode, 0)
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "M  one.txt")  # real git reads it too
+        self.assertIn(name, self.shared())
+
+    def test_a_shared_index_git_makes_in_the_snapshot_reaches_the_real_git_folder(self):
+        self.assertEqual(self.shared(), [])
+        done = self.run_git("update-index", "--split-index")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.shared()), 1)
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")  # the real index finds its base
+        self.assertEqual(self.git("fsck", "--no-dangling", repo=self.specs), "")
+
+    def test_a_shared_index_the_command_dropped_is_left_in_the_real_folder(self):
+        name = self.split()
+        real = os.path.join(self.folder, name)
+        with open(real, "rb") as handle:
+            before = handle.read()
+        made = set(loop_paths.SNAPSHOTS)
+        loop_paths.harden(["git", "-C", self.specs, "status"], None, None, snapshot=True)
+        snap = next(loop_paths.SNAPSHOTS[key] for key in set(loop_paths.SNAPSHOTS) - made)
+        try:
+            os.remove(os.path.join(snap.folder, name))
+            real_fd, common_fd = os.open(snap.real, loop_paths.OPEN_DIR), os.open(snap.common, loop_paths.OPEN_DIR)
+            try:
+                self.assertNotIn(name, [rel for rel, _, _ in snap.changes(real_fd, common_fd)])
+            finally:
+                os.close(real_fd)
+                os.close(common_fd)
+        finally:
+            loop_paths.ender(made)(False)
+        with open(real, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def refused(self, name, text):
+        """Assert that git does not run, naming the shared index, and that nothing in the real folder changed."""
+        index = os.path.join(self.folder, "index")
+        with open(index, "rb") as handle:
+            before = handle.read()
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            self.run_git("status", "--porcelain")
+        self.assertIn(name, str(caught.exception))
+        self.assertIn(text, str(caught.exception))
+        with open(index, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+        self.assertEqual(loop_paths.SNAPSHOTS, {})
+
+    @SYMLINKS
+    def test_a_shared_index_that_is_a_link_is_refused(self):
+        name = self.split()
+        outside = os.path.join(self.specs, "..", "outside-base")
+        os.replace(os.path.join(self.folder, name), outside)
+        self.addCleanup(lambda: os.path.exists(outside) and os.remove(outside))
+        os.symlink(outside, os.path.join(self.folder, name))
+        self.refused(name, "link or not a regular file")
+
+    def test_a_shared_index_that_is_a_pipe_is_refused_and_nothing_waits_on_it(self):
+        if os.name == "nt":
+            self.skipTest("no named pipes")
+        name = self.split()
+        os.remove(os.path.join(self.folder, name))
+        os.mkfifo(os.path.join(self.folder, name))
+        self.refused(name, "not a regular file")
+
+    def test_a_shared_index_that_is_a_folder_is_refused(self):
+        name = self.split()
+        os.remove(os.path.join(self.folder, name))
+        os.mkdir(os.path.join(self.folder, name))
+        self.refused(name, "not a regular file")
+
+    def test_an_oversize_shared_index_is_refused(self):
+        name = self.split()
+        limit = os.path.getsize(os.path.join(self.folder, "index")) + 1
+        with open(os.path.join(self.folder, name), "ab") as handle:
+            handle.write(b"\0" * (limit + 1))  # a shared index over the cap, an index under it
+        with mock.patch.object(loop_paths, "COPY_LIMIT", limit):
+            self.refused(name, f"is larger than {limit} bytes")
+
+    def test_more_shared_indexes_than_the_limit_are_refused(self):
+        self.split()
+        for number in range(loop_paths.SHARED_LIMIT):
+            write(self.folder, f"sharedindex.{number:040x}", "x")
+        self.refused(".git", "shared indexes")
+
+    def test_only_a_name_git_gives_a_shared_index_is_copied(self):
+        name = self.split()
+        for other in (f"sharedindex.{'A' * 40}", f"sharedindex.{'a' * 41}", "sharedindex.evil", f"{name}.lock",
+                      f"sharedindex.{'a' * 40}.old", "SHAREDINDEX." + "a" * 40):
+            write(self.folder, other, "x")
+        os.symlink("/nonexistent", os.path.join(self.folder, "sharedindex." + "b" * 40 + ".link"))
+        made = set(loop_paths.SNAPSHOTS)
+        loop_paths.harden(["git", "-C", self.specs, "status"], None, None, snapshot=True)
+        folder = next(loop_paths.SNAPSHOTS[key] for key in set(loop_paths.SNAPSHOTS) - made).folder
+        try:
+            self.assertEqual([item for item in os.listdir(folder) if item.lower().startswith("sharedindex")], [name])
+        finally:
+            loop_paths.ender(made)(False)
+
+    def test_a_sparse_checkout_setting_in_config_worktree_is_let_through(self):
+        self.worktree_config("[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = true\n")
+        done = self.run_git("status", "--porcelain")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self.assertIsNone(loop_paths.config_refusal(self.specs))
+
+    def test_a_sparse_checkout_setting_in_config_is_let_through_and_a_sparse_checkout_runs(self):
+        self.git("config", "core.sparseCheckout", "true", repo=self.specs)
+        write(self.folder, "info/sparse-checkout", "/*\n!/sub/\n")
+        done = self.run_git("status", "--porcelain")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_nothing_but_the_two_sparse_flags_gets_through_of_config_worktree(self):
+        self.git("config", "extensions.worktreeConfig", "true", repo=self.specs)
+        for key in ("core.fsmonitor", "core.hooksPath", "core.sshCommand", "core.editor", "core.pager",
+                    "core.attributesFile", "core.excludesFile", "core.worktree", "core.untrackedCache",
+                    "core.sparseCheckoutPattern", "core.sparseCheckoutCones", "core.sparsecheckout.x",
+                    "index.sparse", "index.threads", "filter.x.clean", "diff.x.textconv", "alias.status",
+                    "include.path", "includeIf.gitdir:/.path", "credential.helper", "url.x.insteadOf",
+                    "sparse.x", "pager.status"):
+            with self.subTest(key=key):
+                write(self.folder, "config.worktree", "[core]\n\tsparseCheckout = true\n")
+                self.git("config", "--file", os.path.join(self.folder, "config.worktree"), key, "x", repo=self.specs)
+                refusal = loop_paths.config_refusal(self.specs)
+                self.assertIsNotNone(refusal, key)
+                self.assertIn(key.split(".", 1)[0].lower(), refusal.lower())
+                loop_paths.ANCHORS.clear()
+                with self.assertRaises(loop_paths.NotSet) as caught:
+                    self.run_git("status", "--porcelain")
+                self.assertIn("config.worktree", str(caught.exception))
+
+    def test_a_sparse_flag_beside_a_program_setting_in_config_worktree_is_still_refused(self):
+        self.worktree_config("[core]\n\tsparseCheckout = true\n\tfsmonitor = /bin/true\n")
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            self.run_git("status", "--porcelain")
+        self.assertIn("core.fsmonitor", str(caught.exception))
+
+    def test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list(self):
+        for key in ("core.sparsecheckout", "core.sparseCheckoutCone", "CORE.SPARSECHECKOUT"):
+            self.assertTrue(loop_paths.ALLOWED_KEYS.match(key), key)
+        for key in ("core.sparsecheckouts", "xcore.sparsecheckout", "core.sparsecheckout.x", "core.sparse",
+                    "core.sparsecheckoutcones", "index.sparse", "core.fsmonitor"):
+            self.assertFalse(loop_paths.ALLOWED_KEYS.match(key), key)
 
 
 if __name__ == "__main__":

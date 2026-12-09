@@ -15,15 +15,18 @@ history longer than MAX_COMMITS, a blob over MAX_BLOB, blobs over MAX_TOTAL in a
 UNREADABLE, never cut short. A commit that a rebase or an amend left out of the history is UNREADABLE (history
 rewritten), never BROKEN.
 """
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
 import subprocess
 import threading
 
+import loop_paths
 import verify_record
-from loop_md import READ, read_env, read_text
+from loop_md import READ, no_programs, read_env, read_text
 
 RECORDS = ("tests-commit", "tests-lock", "verify-stamp", "pull-request")
 MAX_COMMITS = 2000  # commits of one subject or one file read; a longer history is UNREADABLE, never cut short
@@ -43,11 +46,24 @@ PR_NUMBER = re.compile(r"#(\d+)\b")
 def ask_bytes(repo, *args, data=None, limit=MAX_OUT):
     """Return (exit code, stdout bytes) of one read-only git command, or (None, why) when it cannot run, takes over
     GIT_SECONDS or prints over limit bytes (it is stopped there: no more than limit + 1 bytes are ever held)."""
+    args = no_programs(args)
+    made = set(loop_paths.SNAPSHOTS)
+    said = io.StringIO()  # loop_md's stop() prints its refusal and exits 2; here it is the (None, why) of the contract
     try:
-        process = subprocess.Popen([*READ, "-C", repo, *args], stdin=subprocess.DEVNULL if data is None
-                                   else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                   env=read_env(repo))
+        with contextlib.redirect_stderr(said):
+            argv, env = loop_paths.harden([*READ, "-C", repo, *args], None, read_env(repo), snapshot=True,
+                                          programs=(repo, args))
+    except loop_paths.NotSet as error:
+        return None, f"git cannot run: {type(error).__name__}".encode()
+    except SystemExit:
+        why = said.getvalue().strip().removeprefix("error: ").splitlines()[:1]
+        return None, f"git cannot run: {why[0] if why else 'the read stopped'}".encode()
+    end = loop_paths.ender(made)
+    try:
+        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.SubprocessError) as error:
+        end(False)
         return None, f"git cannot run: {type(error).__name__}".encode()
     late = threading.Event()
 
@@ -79,10 +95,14 @@ def ask_bytes(repo, *args, data=None, limit=MAX_OUT):
         out = b"".join(chunks)
         if len(out) > limit:
             process.kill()
+    except BaseException:
+        end(False)
+        raise
     finally:
         timer.cancel()
         process.stdout.close()
         process.wait()
+    end(process.returncode == 0 and not late.is_set() and len(out) <= limit)
     if late.is_set():
         return None, f"git took over {GIT_SECONDS} s".encode()
     if len(out) > limit:

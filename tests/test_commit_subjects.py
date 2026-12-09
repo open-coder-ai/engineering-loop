@@ -295,6 +295,8 @@ class NeverRefuses(Repo):
 FAKE_GIT = """#!{python}
 import os, sys, time
 mode = os.environ["FAKE_GIT_MODE"]
+if "config" in sys.argv:
+    sys.exit(0)  # the config read that switches the repository's programs off: this git names none
 if mode == "stdin":
     sys.stdout.write("1" * 40 + "\\t" + sys.stdin.read() + "\\0")
 elif mode == "flood":

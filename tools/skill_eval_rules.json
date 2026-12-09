@@ -86,8 +86,8 @@
   "TEST DISPUTE": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:21",
   "PLAN GAP": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:24",
   "blocking:": "plugins/engineering-loop/skills/rules/findings-format.md:16",
-  "none:": "plugins/engineering-loop/skills/rules/findings-format.md:28",
-  "findings:": "plugins/engineering-loop/skills/rules/findings-format.md:41"
+  "none:": "plugins/engineering-loop/skills/rules/findings-format.md:35",
+  "findings:": "plugins/engineering-loop/skills/rules/findings-format.md:48"
  },
  "none_value": "(?i)(none|no|n/?a|nothing|not applicable|not needed|not raised|0)(\\s+(needed|found|raised|here|dispute|gap|blocking|issues?|findings?))*\\s*([.;:,!)(\\-\\u2013\\u2014]|$)",
  "limits": {

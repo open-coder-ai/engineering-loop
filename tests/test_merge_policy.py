@@ -3,9 +3,15 @@ import datetime
 import json
 import os
 import shutil
+import sys
 import tempfile
+from unittest import mock
 
-from helpers import RepoCase, can_symlink, run_script, stand_in, write
+from helpers import SCRIPTS, RepoCase, can_symlink, run_script, stand_in, write
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths
+import merge_policy
 
 FAKE_GH = """#!{python}
 import json, os, sys
@@ -116,6 +122,58 @@ class MergePolicy(RepoCase):
         write(self.project, "engineering-loop.md", "- Default branch: [release/1.x]\n- Merge policy: [auto]\n" + VERIFY)
         self.assertEqual(self.policy(branch=CLASSIC), PERSON)
         self.assertFalse(os.path.exists(log))
+
+
+    def reason(self, key, branch="project/demo"):
+        """B1 (no gh, no remote): return what requires_checks says about a branch, gh found only in self.bin."""
+        with mock.patch.dict(os.environ, {"PATH": self.bin}):
+            return merge_policy.requires_checks(key, branch)
+
+    def test_a_repo_with_no_origin_is_pr_only_and_the_reason_says_no_remote(self):
+        self.git("remote", "remove", "origin")
+        key = loop_paths.project_key(self.repo)
+        self.assertEqual(key, self.repo)
+        enforced, why = self.reason(key)
+        self.assertFalse(enforced)
+        self.assertIn("no remote", why)
+        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
+
+    def test_no_gh_on_path_is_pr_only_and_the_reason_says_no_gh(self):
+        os.remove(self.gh)
+        enforced, why = self.reason("github.com/some-owner/reports")
+        self.assertFalse(enforced)
+        self.assertIn("no gh", why)
+
+    def test_the_reason_reaches_the_decision_for_an_item_that_asked_for_auto(self):
+        os.remove(self.gh)
+        with mock.patch.object(merge_policy, "approved_preflight", return_value=("- Item merges: auto\n", None)), \
+                mock.patch.object(merge_policy, "on_loop_branch", return_value=True), \
+                mock.patch.object(merge_policy.loop_gate, "hooks_installed", return_value=True), \
+                mock.patch.object(merge_policy, "hook_recorded", return_value=True), \
+                mock.patch.object(merge_policy.loop_paths, "layout_of", return_value=1), \
+                mock.patch.dict(os.environ, {"PATH": self.bin}):
+            for key, word in (("github.com/some-owner/reports", "no gh"), (self.repo, "no remote")):
+                with self.subTest(key=key):
+                    paths = {"folder": self.project, "production": self.repo, "key": key}
+                    policy, why = merge_policy.decide_item(self.repo, paths, {"base": "project/demo"}, [])
+                    self.assertEqual(policy, "pr-only")
+                    self.assertIn(word, why)
+
+    def test_with_gh_present_nothing_is_relaxed(self):
+        env = {"FAKE_GH": json.dumps({"branch": CLASSIC, "rules": [], "repo": REPO, "rulesets": SOUND}), "PATH": self.bin}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(merge_policy.requires_checks("github.com/some-owner/reports", "project/demo"), (True, None))
+        env["FAKE_GH"] = json.dumps({"branch": NO_CHECKS, "rules": [], "repo": REPO, "rulesets": SOUND})
+        with mock.patch.dict(os.environ, env):
+            enforced, why = merge_policy.requires_checks("github.com/some-owner/reports", "project/demo")
+        self.assertEqual(enforced, False)
+        self.assertNotIn("no gh", why)
+        self.assertNotIn("no remote", why)
+        env["FAKE_GH"] = json.dumps({"branch": None, "rules": None})
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(merge_policy.requires_checks("github.com/some-owner/reports", "project/demo"),
+                             (False, "GitHub could not be asked about the required checks on project/demo"))
+        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
 
 
 if __name__ == "__main__":

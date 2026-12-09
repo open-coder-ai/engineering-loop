@@ -14,6 +14,7 @@ import time
 
 import check_dependencies
 import check_sizing
+import loop_md
 import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import console_replace, stop
@@ -385,10 +386,11 @@ def diff_text(repo, base, head, unread):
     revisions = [base, head] if head else [base]
     try:
         made = set(loop_paths.SNAPSHOTS)
+        args = loop_md.no_programs(["diff", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+                                    "-U0", "--no-renames", "--end-of-options", *revisions])
         argv, env = loop_paths.harden(
-            ["git", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, "diff", "--no-ext-diff",
-             "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", "--end-of-options", *revisions],
-            None, None, snapshot=True)
+            [*loop_md.READ, "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, *args],
+            None, loop_md.read_env(repo), snapshot=True, programs=(repo, args))
         end = loop_paths.ender(made)
         try:
             output, cut = bounded_git(argv, env)

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 
 WINDOWS = os.name == "nt"
 REQUIREMENT_ID = re.compile(r"^R\d+$")
@@ -48,6 +49,26 @@ def stop(message):
     """Exit 2 with a message: the input could not be read, so nothing was checked."""
     print(f"error: {message}", file=sys.stderr)
     sys.exit(2)
+
+
+NO_GIT = "git is not installed or not on PATH, so nothing was checked; install git or put it on PATH, then run it again"
+
+
+class GitMissing(FileNotFoundError):
+    """No git binary is on PATH. A FileNotFoundError, so a caller that handled the crash handles this the same."""
+
+
+def _say_git_missing(kind, value, trace, _previous=sys.excepthook):
+    """Top-level handler: an uncaught GitMissing is one line and exit 2 (cannot check); anything else as before."""
+    if not issubclass(kind, GitMissing):
+        return _previous(kind, value, trace)
+    sys.stdout.flush()
+    print(f"error: {value}", file=sys.stderr)
+    sys.stderr.flush()
+    os._exit(2)
+
+
+sys.excepthook = _say_git_missing  # chains to the hook already set (a distro's crash reporter, say)
 
 
 def console_replace():
@@ -159,8 +180,11 @@ def read_env(repo):
     if not any(name in own for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")):
         return safe
     bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
-    found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
-                           timeout=GIT_SECONDS, env=bare)
+    try:
+        found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+                               timeout=GIT_SECONDS, env=bare)
+    except FileNotFoundError:
+        raise GitMissing(NO_GIT) from None
     held = os.path.realpath(found.stdout.decode("utf-8", "surrogateescape").strip()) if found.returncode == 0 else None
     if not held:
         return safe
@@ -319,8 +343,9 @@ def git(repo, *args):
     """Return the NUL-separated names a git command prints as a list, or stop when git fails.
 
     Every caller needs the whole list for its verdict, so output over 256 MB or a run over 120 s stops (cannot check),
-    never a shorter list. The caps are named in the message. The call is hardened as a specs repo or a driver verify
-    checkout needs (loop_paths.harden) and runs without the programs the repository's config names.
+    never a shorter list; the caller's own loop_paths.DEADLINE cuts the 120 s short. The caps are named in the message.
+    The call is hardened as a specs repo or a driver verify checkout needs (loop_paths.harden) and runs without the
+    programs the repository's config names.
     """
     import loop_paths  # loop_paths imports this module
     late = threading.Event()
@@ -330,6 +355,8 @@ def git(repo, *args):
         argv, env = loop_paths.harden([*READ, "-C", repo, *args], None, env, snapshot=True, programs=(repo, args))
         end = loop_paths.ender(made)
         try:
+            loop_paths.check_deadline()  # the caller's own time (the gate's clock) may be spent already
+            limit = min(GIT_SECONDS, loop_paths.time_left(GIT_SECONDS))
             with tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors, env=env)
 
@@ -337,7 +364,7 @@ def git(repo, *args):
                     late.set()
                     process.kill()
 
-                timer = threading.Timer(GIT_SECONDS, expire)
+                timer = threading.Timer(limit, expire)
                 timer.start()
                 try:
                     data = process.stdout.read(MAX_GIT_BYTES + 1)
@@ -355,11 +382,15 @@ def git(repo, *args):
         end(True)
     except loop_paths.NotSet as error:
         stop(str(error))
+    except FileNotFoundError:
+        raise GitMissing(NO_GIT) from None
+    except subprocess.TimeoutExpired:
+        stop(f"cannot check {shown('git ' + ' '.join(args))}: the time the caller allowed is over")
     command = shown(f"git {' '.join(args)}")
     if len(data) > MAX_GIT_BYTES:
         stop(f"cannot check {command}: its output is over {MAX_GIT_BYTES // 1024 // 1024} MB")
     if late.is_set():
-        stop(f"cannot check {command}: it took over {GIT_SECONDS} s")
+        stop(f"cannot check {command}: it took over {limit:g} s")
     if process.returncode != 0:
         git_failed(command, message)
     text = data.decode("utf-8", errors="replace")
@@ -483,13 +514,14 @@ def tracked_at(repo, revision="HEAD", committed=False):
     build/ or dist/ pass as build output (a broken config, a folder that is no repository, a missing object). A new
     project's staged files count as tracked, as they will be at the commit.
     """
-    result = read(repo, "ls-tree", "-r", "--name-only", "-z", revision)
+    result = read(repo, "ls-tree", "-r", "--name-only", "-z", "--end-of-options", revision)
     if result.returncode == 0:
         return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
     staged = unborn_index(repo) if revision == "HEAD" else None
     if staged is not None:
         return set() if committed else staged
-    known = read(repo, "rev-parse", "--verify", "--quiet", revision)  # a ref whose object is missing is still known
+    # a ref whose object is missing is still known
+    known = read(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", revision)
     unknown = known.returncode == 1 and not known.stderr.strip()  # --quiet: exit 1 and no text
     if unknown and PLAIN_REVISION.match(revision):
         return set()  # a name with odd characters in it is never taken for a revision git does not know
@@ -538,3 +570,9 @@ def malformed_ids(text, heading):
         for cells in table_rows(section(text, heading))
         if ID_LIKE.match(cells[0]) and not REQUIREMENT_ID.match(cells[0])
     ]
+
+
+def clean_text(text):
+    """Return text with control, format, surrogate, private-use and line-break characters escaped as ?."""
+    escaped = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
+    return "".join("?" if unicodedata.category(char) in escaped else char for char in str(text))

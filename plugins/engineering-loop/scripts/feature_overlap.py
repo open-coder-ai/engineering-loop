@@ -7,12 +7,11 @@ import signal
 import sys
 import tempfile
 import time
-import unicodedata
 
 import check_tests_locked
 import loop_features
 import loop_paths
-from loop_md import console_replace
+from loop_md import clean_text, console_replace
 
 FETCH = "+refs/heads/loop/*:refs/remotes/origin/loop/*"
 FETCH_PROJECT = "+refs/heads/project/*:refs/remotes/origin/project/*"
@@ -291,12 +290,6 @@ def inline_code(text):
     return f"{ticks}{pad}{text}{pad}{ticks}"
 
 
-def clean_text(text):
-    """Return text with control, format, surrogate and private-use characters escaped as ?."""
-    escaped = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
-    return "".join("?" if unicodedata.category(char) in escaped else char for char in str(text))
-
-
 def shown(name):
     """Return a feature or split name as printable text: control characters escaped, long names cut."""
     text = clean_text(name)
@@ -315,7 +308,7 @@ def summary(overlap):
     """Return the one line status.json and `list` show for an overlap."""
     files = overlap["files"]
     names = [safe_name(name) for name in files[:SHOWN]]
-    text = f"{overlap['feature']} [{shown(overlap['split'])}]: {', '.join(names)}"
+    text = f"{shown(overlap['feature'])} [{shown(overlap['split'])}]: {', '.join(names)}"
     text += f" (+{len(files) - SHOWN} more)" if len(files) > SHOWN else ""
     if overlap["same_split"]:
         text += "; same split: the catch-up session resolves it"
@@ -347,7 +340,7 @@ def report(paths, repo, base, only_split, fetch_first):
             continue
         try:
             if git(repo, "rev-parse", "--verify", "-q", "--end-of-options", f"{REMOTE}/loop/{name}^{{commit}}")[0]:
-                unreadable[name] = {"split": split, "reason": f"no pushed branch loop/{name} on origin"}
+                unreadable[name] = {"split": split, "reason": f"no pushed branch loop/{shown(name)} on origin"}
                 continue
             read = branch_files(repo, explicit or fork_bases(repo, name, split, default), name)
         except Expired:
@@ -355,7 +348,7 @@ def report(paths, repo, base, only_split, fetch_first):
             break
         files[name] = read
         if read.partial:
-            partial.append(f"{name}: {read.partial}")
+            partial.append(f"{shown(name)}: {read.partial}")
     locks, lock_problems = locked_by_split(paths)
     found = compare(files, live, locks, over=lambda: time.monotonic() > UNTIL[-1])
     partial += found.pop(PARTIAL_KEY, [])
@@ -493,9 +486,10 @@ def run(args):
             raise loop_paths.NotSet(f"{paths['folder']} is not a layout-2 project folder")
         found = compute(paths, os.path.abspath(args.repo), args.base, fetch_first=not args.no_fetch)
         if args.feature and args.feature not in found:
-            raise Unreadable(f"{args.feature} is not a running feature with a pushed loop/{args.feature} branch")
+            named = shown(args.feature)
+            raise Unreadable(f"{named} is not a running feature with a pushed loop/{named} branch")
     except (Unreadable, loop_paths.NotSet) as error:
-        print(f"cannot report: {error}", file=sys.stderr)
+        print(f"cannot report: {clean_text(error)}", file=sys.stderr)
         return 2
     only = found
     if args.feature:

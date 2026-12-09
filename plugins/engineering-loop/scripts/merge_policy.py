@@ -131,11 +131,13 @@ def required_by_rules(answer):
 def requires_checks(key, branch):
     """Return (True, None) when GitHub requires at least one status check on a branch, else (False, the reason)."""
     repo = GITHUB.match(key)
+    if not repo and os.path.isabs(key):  # project_key returns the repo's path when it has no origin
+        return False, "no remote: the repo has no usable origin, so GitHub was not asked"
     if not repo or not all(PART.fullmatch(part) and set(part) != {"."} for part in repo.groups()):
         return False, "the origin remote is not a github.com repository GitHub can be asked about"
     gh = shutil.which("gh")
     if gh is None:
-        return False, "the gh command is not installed, so GitHub could not be asked"
+        return False, "no gh: the gh command is not on PATH, so GitHub was not asked"
     base = "repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repo.groups())
     quoted = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
     by_branch = required_by_branch(gh_json(gh, f"{base}/branches/{quoted}"))

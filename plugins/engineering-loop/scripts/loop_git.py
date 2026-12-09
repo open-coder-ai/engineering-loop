@@ -7,6 +7,7 @@ import sys
 
 import loop_paths
 from loop_md import (
+    NO_GIT,
     cannot_check_missing,
     console_replace,
     git_failed,
@@ -68,6 +69,8 @@ def git(repo, *args):
         stop(str(error))
     except subprocess.TimeoutExpired:
         stop("git did not finish in time (a pipe where git reads a file of the repository?)")
+    except FileNotFoundError:
+        stop(NO_GIT)
     except OSError:
         stop("git is not available")
 

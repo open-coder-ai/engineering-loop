@@ -32,11 +32,16 @@ requirement from verify: the question or the finding and the task or requirement
 2. Fill the coverage table: every requirement ID, its wording copied exactly, where it lands, and the tests to write
    (kind and case, with real values; include the failure case where the wording has one). For every limit, the cases
    at it, just below and just above, and for every input the missing, empty and wrong-type cases: build writes exactly these rows and adds none.
+   A task that moves or restructures code without changing what it does gets the `pin:` cases the plan skill names.
 3. Split into tasks: each one reviewable commit, with requirements, approach sections, "After", what to do (naming
    every dependency it adds, document it changes and file it touches), a done condition that is a command, the test
    files (each added to by this task only: a shared file changes a locked hash), the interfaces it adds or changes
    (names and signatures, or "none"), and a sizing block of facts. If a fact is unclear, the answer is "yes".
    Build decides no choice, so every approach section answers what an implementer would otherwise have to guess.
+   Each task also gets `Reuse:` (the search you ran, with its command, for an existing helper in the repo, the standard
+   library or an installed dependency, and what it found) and `Smallest:` (one line: why nothing smaller works). Run
+   the search before you write the line; a task with neither is a PLAN GAP. Smallest never cuts a caller, test or
+   fixture the change breaks, nor validation at a trust boundary, security, data-loss handling or accessibility.
 4. Fill the guardrail forecast: read the settings file for the installed Chock policies and list each task
    that will meet one (new dependency, CI workflow change, removed or rewritten test, agent or MCP configuration,
    delete, large diff) and who can clear it. Prefer an approach that does not need a person to clear anything.
@@ -47,9 +52,12 @@ requirement from verify: the question or the finding and the task or requirement
 6. Mark each task's risk: **high** when it touches sign-in or permissions, secrets, money, stored data or a
    migration, a public interface, CI or deployment; otherwise **normal**. A high-risk task is never "small". Write the
    path (`→ small` or `→ full`, by the rules' Sizing) and the Checks line: build derives neither.
+   A task whose sizing says data or migration yes also gets a `Rollback:` line: how it is undone, or `none: [why
+   nothing needs undoing]`. Leave the line out of every other task.
    When a verify failure needs a fix, add one fix task per failed requirement with its sizing block, risk, packs and
    approach, and none for anything else.
-7. List risks and failure cases, and docs or changelog entries the change needs.
+7. List risks and failure cases, and docs or changelog entries the change needs. An item that exists only because of
+   a gap a tool could close (a manual step, a workaround, a wrapper) gets a `retire when: [the tool or version]` note.
 
 ## Return
 `plan.md`, every section of the template filled. On a fix round, change only what the findings require and list it.
