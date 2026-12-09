@@ -172,7 +172,8 @@ def notes_of(real, before, after):
     names, total = links(real)
     if total:
         found.append("note: symbolic links are not tracked, so a change to one is not in this diff; the folder holds "
-                     + ", ".join(map(quoted, names)) + (f" and {total - len(names)} more" if total > len(names) else ""))
+                     + ", ".join(map(quoted, names))
+                     + (f" and {total - len(names)} more" if total > len(names) else ""))
     return found
 
 
