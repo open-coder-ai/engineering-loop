@@ -93,7 +93,7 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   resumes the task, as data about what failed, never as an order (this is text, not a check). Known limits: a
   fingerprint that differs only by noise the normaliser misses (or hides) splits or joins runs; a repeat is seen only
   when `fingerprint` ran each round.
-- **Kept log.** Ship step 7 keeps a finished run's log for grading, as `[spec-folder]/run-log.jsonl` beside `verify.md`,
+- **Kept log.** Ship step 8 keeps a finished run's log for grading, as `[spec-folder]/run-log.jsonl` beside `verify.md`,
   committed with the specs repo. It is never a copy of `.run/run-log.jsonl`: `keep_run_log.py [spec-folder]` writes
   a projection that keeps only these fields, each only when its value is a shipped agent name, a stage, a record kind, a task ID, a UTC
   time, a whole number or `true`: `actual`, `agent`, `blocking`, `code_added`, `code_removed`, `count`, `declared`, `kind`, `non_blocking`, `reproduced`, `rounds`, `security_routed`, `sent_back`, `stage`, `stood`, `task`, `test_added`, `test_removed`, `time`, `tokens`, `total`, `withdrawn`, `wrong_report`. Every other field (output, why, test, policy, where, paths, text) is dropped, so
