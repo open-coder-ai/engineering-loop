@@ -425,13 +425,6 @@ def repair(args):
     return 0
 
 
-def feature_name(spec_dir):
-    """Return the feature a layout-2 spec folder is (its folder's name, the id the run is by), else None."""
-    spec = os.path.abspath(spec_dir)
-    inside = os.path.isfile(os.path.join(os.path.dirname(spec), loop_paths.SPLIT_FILE))
-    return os.path.basename(spec) if inside else None
-
-
 LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
 
 
@@ -1379,7 +1372,6 @@ def triage(args):
 TASK_STATES = ("not-started", "in-progress", "done", "failed", "blocked")
 HEAD_FIELDS = ("Production repo", "Branch", "Head commit", "Pushed", "Stage", "State", "Build↔verify cycle",
                "Verification", "Pull request", "Merge policy")
-TASK_HEADING = re.compile(r"^### (T\d+)\b.*$", re.MULTILINE)
 RULED_OUT = "Ruled out:"
 RULED_SAME = "same failing output after a fix round"
 RULED_LIMIT = 300
@@ -1475,45 +1467,9 @@ def live_facts(repo):
             "Head commit": head, "Pushed": pushed}
 
 
-def plan_tasks(spec_dir):
-    """Return (task ID, After, path) for each task of plan.md, in plan order; none when there is no plan."""
-    text = read_or_empty(os.path.join(spec_dir, "plan.md"))
-    found = []
-    for match in TASK_HEADING.finditer(text):
-        body = text[match.end():].split("\n### ", 1)[0]
-        after = re.search(r"After:\s*\[?([^\]·\n]*)", body)
-        path = re.search(r"→\s*\[?(small|full)", body)
-        found.append((match.group(1), after.group(1).strip() if after else "", path.group(1) if path else ""))
-    return found
-
-
-def task_table(spec_dir, events, previous, args):
-    """Return the task table rows: plan order, state kept from before, 'done' from the run log, then --state."""
-    logged = {event["task"]: event for event in events if event["kind"] == "task"}
-    order = [item[0] for item in plan_tasks(spec_dir)] or sorted(previous)
-    after = {name: follows for name, follows, _ in plan_tasks(spec_dir)}
-    planned = {name: way for name, _, way in plan_tasks(spec_dir)}
-    if args.task and args.task not in order:
-        order.append(args.task)
-    rows = []
-    for name in order:
-        old = previous.get(name, [after.get(name, ""), planned.get(name, ""), "not-started", "", "", ""])
-        event = logged.get(name)
-        state = "done" if event else old[2]
-        if name == args.task and args.state:
-            state = args.state
-        rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
-        note = args.note if name == args.task and args.note is not None else old[5]
-        commit = ", ".join(event.get("commit", [])) if event else old[3]
-        way = event["path"] if event else (old[1] or planned.get(name, ""))
-        rows.append(f"| {name} | {old[0] or after.get(name, '')} | {way} | {state} | {commit} | "
-                    f"{rounds if rounds or event else old[4]} | {note} |")
-    return rows
-
-
 def compare_progress(args):
     """Print what progress.md says against what git says; exit 1 for each difference."""
-    fields, _, _ = read_progress(args.spec_dir)
+    fields, _, tasks = read_progress(args.spec_dir)
     if not fields:
         print(f"progress: no {progress_path(args.spec_dir)}; start from the first stage")
         return 1
@@ -1523,8 +1479,10 @@ def compare_progress(args):
               for name in ("Branch", "Head commit", "Pushed")
               if not (fields.get(name, "")[:7] == live[name][:7] if name == "Head commit"
                       else fields.get(name) == live[name])]
+    differ += [f"task {name}: State is '{escaped(cells[2])}', not one of {', '.join(TASK_STATES)}"
+               for name, cells in tasks.items() if cells[2] not in TASK_STATES]
     if differ:
-        print(f"progress: DIFFERS ({len(differ)}); the repo is right, run 'progress' to correct the file")
+        print(f"progress: DIFFERS ({len(differ)}); the repo is right, correct progress.md")
         for line in differ:
             print(f"- {line}")
     else:
@@ -1540,11 +1498,11 @@ def compare_progress(args):
 
 
 def progress(args):
-    """Render .run/progress.md from the run log, git and the last file; fields not given are kept from the last."""
+    """Refresh the facts line and Ruled out: block of .run/progress.md (the agent writes the rest), or compare it."""
     if args.compare:
         return compare_progress(args)
-    if (args.state or args.note) and not args.task:
-        stop("--state and --note need --task")
+    if args.state and not args.task:
+        stop("--state needs --task")
     if args.state and args.state not in TASK_STATES:
         stop(f"--state is one of {', '.join(TASK_STATES)}")
     if args.ruled_out is not None and not (re.match(r"^T\d+$", args.task or "") and args.ruled_out.strip()):
@@ -1556,48 +1514,26 @@ def progress(args):
 
 
 def write_progress(args):
-    """Read the last file, the run log and git, and write the new progress.md; the caller holds the lock."""
-    old, busy, previous = read_progress(args.spec_dir)
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    """Set the facts line from git and the Ruled out: block in progress.md, keeping the agent's other lines."""
     live = live_facts(args.repo)
-    stage = args.stage or old.get("Stage")
-    if not stage:
-        stop("progress needs --stage the first time")
-    head = live["Head commit"]
-    kept = old.get("Verification", "none")
-    verification = args.verification or kept.split(" for ")[0]
-    commit = head if verification == "current" else kept.rsplit(" ", 1)[-1]
-    verified = "none" if verification == "none" else f"{verification} for commit {commit}"
-    number = re.match(r"\d+", os.path.basename(os.path.abspath(args.spec_dir)))
-    number = feature_name(args.spec_dir) or (number.group() if number else None)
-    doing = args.in_progress if args.in_progress is not None else busy or "nothing"
-    rows = task_table(args.spec_dir, events, previous, args)
-    ruled = ruled_out_block(args.spec_dir, events, args)
-    lines = [
-        f"# Progress {number or '[feature]'}",
-        "",
-        f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · Head commit: {head} "
-        f"· Pushed: {live['Pushed']}",
-        f"- Stage: {stage} · State: {args.run_state or old.get('State', 'running')} "
-        f"· Build↔verify cycle: {args.cycle or old.get('Build↔verify cycle', '0 of 2').split(' ')[0]} of 2",
-        f"- Verification: {verified} · Pull request: {args.pr or old.get('Pull request', 'none')} "
-        f"· Merge policy: {args.merge_policy or old.get('Merge policy', 'not decided')}",
-        f"- In progress: {doing}",
-        "",
-        "| Task | After | Path | State | Commit | Rounds | Notes |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        *rows,
-        "",
-        f"States: {' · '.join(TASK_STATES)}",
-        "",
-        RULED_OUT,
-        *(ruled or ["none"]),
-    ]
+    facts = (f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · "
+             f"Head commit: {live['Head commit']} · Pushed: {live['Pushed']}")
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    block = [RULED_OUT, *(ruled_out_block(args.spec_dir, events, args) or ["none"])]
+    lines = read_or_empty(progress_path(args.spec_dir)).splitlines()
+    lines = lines[:lines.index(RULED_OUT)] if RULED_OUT in lines else lines
+    while lines and not lines[-1].strip():
+        lines.pop()
+    seed = ["# Progress [feature]", "", *([f"- Stage: {args.stage}"] if args.stage else [])]
+    lines = lines or seed
+    where = next((i for i, line in enumerate(lines) if line.startswith("- Production repo:")), None)
+    if where is None:
+        lines[1:1] = ["", facts]
+    else:
+        lines[where] = facts
     os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)
-    write_atomic(progress_path(args.spec_dir), "\n".join(lines) + "\n")
-    finished = sum(1 for row in rows if "| done |" in row)
-    print(f"progress: wrote {progress_path(args.spec_dir)}: stage {stage}, {finished} of {len(rows)} task(s) done, "
-          f"head {head}, pushed {live['Pushed']}")
+    write_atomic(progress_path(args.spec_dir), "\n".join([*lines, "", *block]) + "\n")
+    print(f"progress: wrote {progress_path(args.spec_dir)}: head {live['Head commit']}, pushed {live['Pushed']}")
     return 0
 
 
@@ -1714,19 +1650,12 @@ def main(argv=None):
     red.add_argument("spec_dir", help="the spec folder in the specs repo")
     red.set_defaults(run=red_runs)
 
-    prg = commands.add_parser("progress", help="render .run/progress.md from the run log and git")
+    prg = commands.add_parser("progress", help="set the facts line and Ruled out: block of .run/progress.md")
     prg.add_argument("spec_dir", help="the spec folder in the specs repo")
     prg.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    prg.add_argument("--stage", choices=STAGES, help="the stage now running (kept from the last file when omitted)")
-    prg.add_argument("--run-state", help="running, or 'stopped: reason'")
-    prg.add_argument("--cycle", type=int, help="build-verify cycle number")
-    prg.add_argument("--verification", choices=("none", "current", "stale"))
-    prg.add_argument("--pr", help="the pull request number")
-    prg.add_argument("--merge-policy", help="the merge policy line")
-    prg.add_argument("--in-progress", help="the one operation started and not yet confirmed; 'nothing' clears it")
-    prg.add_argument("--task", help="task ID whose state or note is set")
-    prg.add_argument("--state", help=f"that task's state: {', '.join(TASK_STATES)}")
-    prg.add_argument("--note", help="that task's note")
+    prg.add_argument("--stage", choices=STAGES, help="the stage now running; seeds a new file, the agent keeps it")
+    prg.add_argument("--task", help="task ID of --ruled-out or --state")
+    prg.add_argument("--state", help=f"that task's state, checked: {', '.join(TASK_STATES)}")
     prg.add_argument("--ruled-out", help="an approach tried and ruled out, with its reason; needs --task")
     prg.add_argument("--fingerprint", help="the failing output's fingerprint for --ruled-out")
     prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")

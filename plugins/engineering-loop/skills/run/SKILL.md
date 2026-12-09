@@ -25,8 +25,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    `loop_features.py split add` and `--single` (in `${CLAUDE_SKILL_DIR}/../../scripts/`). Reserve the feature with
    `loop_features.py add --name [feature] --split single` from the same folder. It creates and pushes the spec
    folder and prints the folder and the branch. Never choose the name silently and never create the folder by hand. Create that branch,
-   `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and render progress.md with
-   `... collect_run_summary.py" progress [spec-folder] --stage spec`.
+   `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and write progress.md for stage spec (the rules' `.run/` entry).
    Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
    supported.
 2. **Spec**: follow the `engineering-loop:spec` skill.
