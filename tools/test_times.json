@@ -276,7 +276,8 @@
   "test_yagni_sm2": 34.0,
   "test_folder_scripts": 6.2,
   "test_gate_confread": 19.2,
-  "test_gate_commit_attribution": 8.4
+  "test_gate_commit_attribution": 8.4,
+  "test_gate_deny_count": 12.6
  },
  "tests": {
   "test_a2_fail_closed.GitHookScript.test_no_python_refuses_on_a_loop_branch_only": 0.041,
@@ -6482,6 +6483,16 @@
   "test_gate_commit_attribution.CommitAttribution.test_every_form_the_pull_request_check_catches_is_refused_here": 4.6,
   "test_gate_commit_attribution.CommitAttribution.test_other_events_do_not_read_the_message": 0.2,
   "test_gate_commit_attribution.CommitAttribution.test_the_matcher_is_the_pull_request_checks_own": 0.1,
-  "test_gate_commit_attribution.CommitAttribution.test_the_word_model_in_prose_passes": 0.1
+  "test_gate_commit_attribution.CommitAttribution.test_the_word_model_in_prose_passes": 0.1,
+  "test_gate_deny_count.DenyCount.test_a_deny_raises_the_count_of_its_rule_and_an_allow_does_not": 1.115,
+  "test_gate_deny_count.Ledger.test_a_file_of_that_name_outside_a_specs_repo_is_not_protected": 0.64,
+  "test_gate_deny_count.Ledger.test_the_script_and_a_read_are_not_refused": 1.142,
+  "test_gate_deny_count.DenyCount.test_a_refusal_with_no_session_id_is_not_counted_by_session": 0.538,
+  "test_gate_deny_count.Ledger.test_a_file_tool_write_is_refused": 1.277,
+  "test_gate_deny_count.RuleIds.test_a_label_gives_its_id_and_a_command_gives_other": 0.285,
+  "test_gate_deny_count.DenyCount.test_the_count_is_by_session": 0.898,
+  "test_gate_deny_count.Ledger.test_a_shell_write_or_removal_is_refused": 4.552,
+  "test_gate_deny_count.DenyCount.test_the_record_holds_no_command_text": 0.516,
+  "test_gate_deny_count.Ledger.test_the_retro_skill_command_and_ordinary_neighbours_are_not_refused": 1.652
  }
 }

@@ -21,7 +21,7 @@ HOOK_VERSION_LINE = re.compile(r"^# engineering-loop git hook version: (\S+)$", 
 HOOK_BUDGET = HOOK_SECONDS - 20
 
 
-def mark_hook_seen(repo, session=None):
+def mark_hook_seen(repo, session=None, denied=None):
     """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
     environment had the item-session mark and the specs repo (hook_environment); never under .run/.
 
@@ -32,6 +32,9 @@ def mark_hook_seen(repo, session=None):
     on stderr, when one holder keeps the lock 10 seconds (a lock not yet written or just gone is no holder), or once
     it has used a quarter of the hook's time (10 of 40 seconds), which is
     kept to judge the call. The same counts are kept for the hook input's session_id (gate_seen), beside the totals.
+
+    With denied (a list of rule ids, from gate_seen.rule_ids), the call was refused: a count is added for each id to
+    the session's refusals, by rule id and nothing else (no command, path or argument), and no call is counted again.
     """
     try:
         root = loop_paths.production_root(repo)
@@ -77,6 +80,12 @@ def mark_hook_seen(repo, session=None):
                 calls = int(repos[root]["calls"])
             except (KeyError, ValueError, TypeError):
                 calls = 0
+            if denied is not None:
+                sessions = gate_seen.denied(repos.get(root), session, denied)
+                if sessions and root in repos:
+                    repos[root] = {**repos[root], "sessions": sessions}
+                    write_json_atomically(path, {"repos": repos})
+                return
             now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             entry = {"seen": now, "calls": calls + 1}
             for name, value in seen_now.items():

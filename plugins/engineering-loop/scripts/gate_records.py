@@ -140,6 +140,7 @@ def ref_file(path, above=False):
 
 REMOVERS = ("rm", "unlink", "rmdir", "mv")
 WRITERS = (*REMOVERS, "cp", "truncate", "shred", "tee", "dd", "install", "ln")
+LEDGERS = ("retro-ledger.json", "retro-ledger.json.lock")  # retro_counts.py's ledger and its lock, in a specs repo
 SPECS_NAMES = ("approval.json", "status.json")  # in a project folder of the specs repo: they say a repo has a project
 BUILT = re.compile(r"\$|`")
 NAMED_REFUSAL = ("protected record: this command names {name} and also holds {how}. The gate does not follow a loop, a "
@@ -335,7 +336,7 @@ def named(word, home):
     """Say whether a word or a path may name a protected file or a folder of records, by its text alone."""
     parts = [plain(part) for part in re.split(r"[\\/]+", word.rstrip("\\/")) if part]
     name = parts[-1] if parts else ""
-    return name in SPECS_NAMES or name.removesuffix(".lock") in (SEEN, BASELINE) or name == SEEN_DIR \
+    return name in (*SPECS_NAMES, *LEDGERS) or name.removesuffix(".lock") in (SEEN, BASELINE) or name == SEEN_DIR \
         or name.endswith((*RECORDS, MARK, "-sessions")) \
         or name in ("project-run", plain(os.path.basename(home.rstrip("\\/")))) \
         or any(GIT_NAME.match(part) for part in parts)
@@ -389,6 +390,16 @@ def in_specs(path, home, known):
                 and (path + os.sep).startswith(specs + os.sep):
             return True
     return False
+
+
+def ledger_file(path, known):
+    """Say whether a resolved path is the retro ledger (or its lock) inside a specs repo the settings name. Only
+    retro_counts.py writes it, adding `proposed` entries in its own process, and a person sets `applied` and
+    `rejected`; an agent's file tool or shell write of it is refused (the script, run by name, is not a write the
+    gate reads)."""
+    path = os.path.normcase(path)
+    return plain(os.path.basename(path)) in LEDGERS \
+        and any((path + os.sep).startswith(os.path.normcase(specs).rstrip(os.sep) + os.sep) for specs in known)
 
 
 def project_folder(path, known):

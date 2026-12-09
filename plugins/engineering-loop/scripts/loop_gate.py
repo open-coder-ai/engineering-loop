@@ -274,17 +274,18 @@ def hook_event_judged():
             mark_hook_seen(repo, payload.get("session_id"))
             moved = gate_trust.moved_top(repo, known)
             if moved:
-                deny(moved)
+                refuse(moved, repo, payload, ["moved-top"])
                 return 0
             changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
                 else gate_confread.findings(repo, known)
             if changed:  # a protected git setting differs from what the gate first read (gate_confread)
-                deny("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed))
+                refuse("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed), repo, payload,
+                       ["config-changed"])
                 return 0
             guarded = watching(repo)
             if tool == "PowerShell":
                 if guarded:
-                    deny(POWERSHELL_REFUSAL)
+                    refuse(POWERSHELL_REFUSAL, repo, payload, ["powershell"])
                 return 0
             try:
                 reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
@@ -307,8 +308,18 @@ def hook_event_judged():
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
-        deny(reason)
+        refuse(reason, repo, payload, gate_seen.rule_ids(reason) or ["gate-refusal"])
     return 0
+
+
+def refuse(reason, repo, payload, ids):
+    """Print a refusal, then count it under its rule ids for the call's session (gate_hooks.mark_hook_seen): the ids
+    only, never the command, so the record says which rule refused and how often, not what was run."""
+    deny(reason)
+    try:
+        mark_hook_seen(repo, payload.get("session_id"), denied=ids)
+    except Exception:  # noqa: BLE001 - the count never changes the answer, which is already given
+        pass
 
 
 def person_steps(command, repo):
