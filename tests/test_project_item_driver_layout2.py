@@ -1,6 +1,4 @@
 """Tests for the driver's own work on a layout-2 feature run: item.json, the work checkout, the session's names."""
-import contextlib
-import io
 import json
 import os
 import subprocess
@@ -737,17 +735,6 @@ class CloneEnvironment(StepLayout2):
         code, output = suite_clone.git(folder, "status")
         self.assertNotEqual(code, 0, output)
         self.assertFalse(os.path.exists(marker))
-
-    def test_a_checkout_that_holds_lfs_pointer_files_says_so_once(self):
-        """The hardened checkout runs no filter; the driver prints one line naming `git lfs pull`."""
-        import project_step
-        calls, folder = self.recorded_make_work()
-        write(folder, "sub/.gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
-        self.git("add", "sub/.gitattributes", repo=folder)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            project_step.note_lfs(folder, "alpha")
-        self.assertEqual(out.getvalue().count("git lfs pull"), 1)
 
 
 if __name__ == "__main__":

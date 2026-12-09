@@ -38,19 +38,6 @@ def estimates(names, times=None):
     return {name: float(times.get(name, median)) for name in names}
 
 
-def shard(index, count, names=None, times=None):
-    """Return the modules of shard INDEX of COUNT: longest first, each into the shard with the least time so far."""
-    if count < 1 or not 0 <= index < count:
-        raise ValueError(f"shard {index} of {count}: the index runs from 0 to the count less one")
-    seconds = estimates(modules() if names is None else names, times)
-    loads, bins = [0.0] * count, [[] for _ in range(count)]
-    for name in sorted(seconds, key=lambda name: (-seconds[name], name)):
-        target = min(range(count), key=lambda number: (loads[number], number))
-        loads[target] += seconds[name]
-        bins[target].append(name)
-    return sorted(bins[index])
-
-
 def load_test_times(path=TIMES):
     """Return the measured seconds of each test, as {test id: seconds}."""
     with open(path, encoding="utf-8") as handle:
@@ -112,12 +99,6 @@ def suite_of(ids):
     """Return the suite of the tests with these keys, in order (the tests folder is on the import path)."""
     loader = unittest.TestLoader()
     return unittest.TestSuite(loader.loadTestsFromName(test_id(name)) for name in ids)
-
-
-def suite(names, tests=TESTS):
-    """Return the tests of the named modules, found the way `unittest discover -s tests` finds them."""
-    loader = unittest.TestLoader()
-    return unittest.TestSuite(loader.discover(tests, pattern=f"{name}.py", top_level_dir=tests) for name in names)
 
 
 def times_from_logs(texts):

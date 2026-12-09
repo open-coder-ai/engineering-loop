@@ -393,12 +393,6 @@ def lock_problems(repo, spec_dir, head=None, raw=False):
     return len(files), found
 
 
-def lock_differences(repo, spec_dir, head=None):
-    """Return (locked file count, locked files whose content differs in the working tree or at head), sorted."""
-    count, found = lock_problems(repo, spec_dir, head)
-    return count, sorted(found)
-
-
 def approver(name):
     """Say whether a name is an allowed approver: a reviewing agent kind or 'person:<name>', never a code writer."""
     text = unicodedata.normalize("NFKC", name).strip().lower()

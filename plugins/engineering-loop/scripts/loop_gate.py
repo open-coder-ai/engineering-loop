@@ -109,6 +109,7 @@ from gate_rules import (  # noqa: F401
     rule_project_approved, approval_of, rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
+    rule_tool_configs,
     rule_verified, rule_pushed, default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge,
     rule_base_change, rule_specs_recorded, rule_lock_kept, rule_project_lock, project_branch, rule_final_pr2,
     rule_final_pr, check, deny,
@@ -439,11 +440,6 @@ def pushed_branches(repo, text):
         branch = next((name for name in (remote, local) if BRANCH.match(name or "")), None)
         found.append((branch, parts[1], local, remote))
     return found
-
-
-def pushed_loop_branches(text, repo="."):
-    """Return (branch, commit) for each line of a pre-push hook's input that pushes a loop branch; deletions skip."""
-    return [(branch, commit) for branch, commit, _, _ in pushed_branches(repo, text) if branch]
 
 
 def check_push(repo, lines):

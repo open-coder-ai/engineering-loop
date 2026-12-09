@@ -49,6 +49,8 @@ not merged (layout 1: take the ready items in backlog order). Run it with
 python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split; P3c) or
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]` (layout 1 only)
 as a background command with the longest timeout your tool allows (three items took 77 minutes in dry run 12).
+A feature checkout runs no LFS filter. If a file in it reads as an LFS pointer (version https://git-lfs...),
+run `git lfs pull` in that checkout when the project uses LFS.
 
 Layout 1 only: Run one item at a time, also when several are ready: an item whose session overlapped another's delivery is
 parked ("project branch moved"). In a split (P3c): ready features of a split may run beside each other, each as its own
