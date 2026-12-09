@@ -43,7 +43,6 @@ REQUIRED = {
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
     "plan-gap": ("task", "why"),
     "spec-gap": ("task", "why"),
-    "overrule": ("task", "why", "lines"),
     "repair": ("line", "dropped_bytes", "dropped_sha256"),
 }
 PLAN_GAP_LIMIT = 3
@@ -950,7 +949,7 @@ def blocking_lines(text):
 
 
 def digest(line):
-    """Return the hash a send-back, recheck or overrule record keeps for a finding row."""
+    """Return the hash a send-back or recheck record keeps for a finding row."""
     return hashlib.sha1(line.encode()).hexdigest()
 
 

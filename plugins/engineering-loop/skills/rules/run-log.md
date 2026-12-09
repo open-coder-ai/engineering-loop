@@ -73,11 +73,11 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   with `record`: for every stage and agent the `start` records equal the `agent` plus `cancelled` records; every task
   with a `task` record has a build-stage `agent` record for that task (a build agent record with no task covers the run's
   only task, not two); a committed `verify.md` has a `verifier-agent` run; every findings file a `start` named was read
-  by an `end --findings-file`, or that start was `cancelled`. `write` still refuses when `spec.md` is missing or the
+  by an `end` with `--findings-file`, or that start was `cancelled`. `write` still refuses when `spec.md` is missing or the
   existing `run-summary.md` is for another run (a different `Started` time; a bracketed placeholder may be replaced).
-- **Findings-file binding.** When a `begin` named a findings file, record that run's return only with `end
-  --findings-file [that file]` for the same stage, agent and task and no `--blocking` or `--non-blocking` flag: the counts
-  come from the file, never from flags. A return with no file closes a start that named none; a task whose start named
+- **Findings-file binding.** When a `begin` named a findings file, record that run's return only with `end` and `--findings-file` naming that
+  file, for the same stage, agent and task, and with no `--blocking` or `--non-blocking` flag: the counts come from the
+  file, never from flags. A return with no file closes a start that named none; a task whose start named
   a file is never recorded without it. Check this before you run `end` or `record agent`; if the agent never returned,
   record `cancelled`.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
