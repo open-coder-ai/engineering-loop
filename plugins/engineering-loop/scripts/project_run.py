@@ -2817,7 +2817,8 @@ def stop_requested(ctx, status):
     if person:
         status[PERSON_STOP] = {"at": now()}
     raise Stopped("a stop request was left by a person" if person else "a stop request was left",
-                  f"the person to run project_run.py resume --lift-stop {WHERE} in their own terminal, or to allow it at the app's "
+                  f"the person to run project_run.py resume --lift-stop {WHERE} in their own terminal, or to allow it "
+                  "at the app's "
                   "permission prompt; then resume" if person else "a person to resume")
 
 
@@ -2835,7 +2836,8 @@ def person_stop(ctx, status, doing):
         return
     if ctx.get("sync") or check_backlog.agent_signal():
         raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
-                      f"project_run.py resume --lift-stop {WHERE} in their own terminal, or allows it at the app's permission prompt")
+                      f"project_run.py resume --lift-stop {WHERE} in their own terminal, or allows it at the app's "
+                      "permission prompt")
     status.pop(PERSON_STOP)
 
 
@@ -3323,7 +3325,8 @@ def refuse_live(ctx, status, doing):
     live = live_runs(status, ctx)
     if live:
         raise Refused(f"items are still running ({', '.join(live)}): {doing} once their runs have ended; if a run "
-                      f"was killed while it launched its session, a person runs project_run.py clear-session {item_words(ctx, live[0])} {WHERE}, "
+                      f"was killed while it launched its session, a person runs project_run.py clear-session "
+                      f"{item_words(ctx, live[0])} {WHERE}, "
                       f"which closes the launch on record (the hash record and the item's {MARK} file) once its "
                       "process has ended, then resumes")
 
