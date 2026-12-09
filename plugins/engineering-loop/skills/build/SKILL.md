@@ -145,8 +145,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[type]: [nnn] T[nn] title" (`[type]` is the task's `Type:` line), record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
-   printed) beside the agents, findings, wrong reports caught and rounds already recorded, then run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage build`.
+   printed) beside the agents, findings, wrong reports caught and rounds already recorded, then update
+   progress.md for stage build (the rules' `.run/` entry).
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or

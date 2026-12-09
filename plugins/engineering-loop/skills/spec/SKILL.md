@@ -35,5 +35,5 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 5. **Check it yourself.** Every claim about current behaviour names a file you opened; every requirement has a way to
    test it that this repo can actually run; each finding points at a real line of the spec.
 6. **Fix** from the findings file: a fix round (the rules), at most two, with the critic re-run on what changed.
-7. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage spec`, commit
+7. Update progress.md for stage spec (the rules' `.run/` entry), commit
    spec.md, and record rounds for the run summary. Continue to plan.

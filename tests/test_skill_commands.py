@@ -566,7 +566,7 @@ class StepOneFixes(unittest.TestCase):
         self.assertNotIn("log why and carry on", read(os.path.join(SKILLS, "rules", "check-packs.md")))
         self.assertIn("always a PLAN GAP back to plan", " ".join(read(os.path.join(SKILLS, "rules", "check-packs.md")).split()))
         self.assertIn("never a third", verify)
-        self.assertIn("--cycle [n]", verify)
+        self.assertIn("with cycle n", verify)
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertIn("[spec-folder]/verify.md", agent)
         self.assertIn("the spec folder's path", verify)

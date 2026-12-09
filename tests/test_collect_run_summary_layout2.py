@@ -3,9 +3,8 @@ import os
 import tempfile
 import unittest
 
-from helpers import RepoCase, run_script, write
+from helpers import run_script, write
 from test_check_coverage import PLAN, SPEC
-from test_collect_run_summary import PLAN_WITH_TASKS
 
 ONE_RUN = "- Budget per run: [1] agent runs · [none] tokens\n"
 
@@ -57,52 +56,6 @@ class SplitFeatures(unittest.TestCase):
         self.assertIn(os.path.join(other, "engineering-loop.md"), out)
         self.assertFalse(os.path.exists(os.path.join(other, "gamma", ".run", "run-log.jsonl")))
         self.assertEqual(sorted(os.listdir(self.split)), ["2-factor", "2-sso", "engineering-loop.md", "split.md"])
-
-
-class Progress(RepoCase):
-    """progress.md of a feature is headed by the feature's name, never by a number its name starts with."""
-
-    def setUp(self):
-        """Create a production repo and a split with a feature named like a numbered spec."""
-        super().setUp()
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.split = os.path.join(os.path.realpath(folder.name), "demo", "release-1")
-        write(self.split, "split.md", "kind: project\n")
-        self.spec_dir = os.path.join(self.split, "2-factor")
-        write(self.spec_dir, "plan.md", PLAN_WITH_TASKS)
-        self.git("checkout", "-q", "-b", "loop/2-factor")
-
-    def test_the_heading_names_the_feature(self):
-        code, out, err = run_script("collect_run_summary.py", "progress", self.spec_dir, "--repo", self.repo,
-                                    "--stage", "plan")
-        self.assertEqual(code, 0, out + err)
-        with open(os.path.join(self.spec_dir, ".run", "progress.md"), encoding="utf-8") as handle:
-            first = handle.readline().strip()
-        self.assertEqual(first, "# Progress 2-factor")
-
-
-class LegacyAndUnnamed(RepoCase):
-    """Outside a split a numbered folder keeps its number, and a folder with neither falls back to [feature]."""
-
-    def progress_heading(self, name):
-        """Run progress on a folder of the given name, in no split; return the first line of progress.md."""
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        spec_dir = os.path.join(os.path.realpath(folder.name), name)
-        write(spec_dir, "plan.md", PLAN_WITH_TASKS)
-        self.git("checkout", "-q", "-B", "loop/" + name)
-        code, out, err = run_script("collect_run_summary.py", "progress", spec_dir, "--repo", self.repo,
-                                    "--stage", "plan")
-        self.assertEqual(code, 0, out + err)
-        with open(os.path.join(spec_dir, ".run", "progress.md"), encoding="utf-8") as handle:
-            return handle.readline().strip()
-
-    def test_a_legacy_numbered_folder_keeps_its_number(self):
-        self.assertEqual(self.progress_heading("001-export"), "# Progress 001")
-
-    def test_a_folder_with_no_number_and_no_split_falls_back_to_feature_not_nnn(self):
-        self.assertEqual(self.progress_heading("export"), "# Progress [feature]")
 
 
 if __name__ == "__main__":

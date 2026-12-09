@@ -103,9 +103,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
      loop never merges that pull request itself: a person decides.
 6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
-8. Record the findings and cycles for the run summary, run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage verify
-   --cycle [n] --verification current` with n the number of this cycle (1, then 2), and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
+8. Record the findings and cycles for the run summary, update
+   progress.md for stage verify (the rules' `.run/` entry) with cycle n, the number of this cycle (1, then 2), and
+   verification current, and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. After a failure, an
    interruption or a non-zero status, keep the checkout, record its path in progress.md and tell the person where it
    is: never remove evidence of a failure.
