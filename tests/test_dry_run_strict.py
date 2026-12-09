@@ -123,9 +123,22 @@ class StrictDryRun(Sandbox):
         code, out, err = run_script("dry_run.py", "notes", self.sandbox, env=self.env)
         self.assertEqual(code, 0, out + err)
         self.assertIn("NOTE  denied calls listed: 1", out)
+        self.assertIn("NOTE  Notes written by the agent from session output; not checked.", out)
+        code, report, _ = run_script("dry_run.py", "report", self.sandbox, env=self.env)
+        self.assertIn("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes",
+                      report)
         for line in out.splitlines():
             self.assertFalse([c for c in line if unicodedata.category(c) in ("Cc", "Cf")], repr(line))
         self.assertIn("\\u202e", out)
+        long = {"items": [{"id": "x" * 300}], "outputs": [], "lead": [], "denied_total": 0}
+        write(os.path.dirname(path), "notes.json", json.dumps(long))
+        code, out, err = run_script("dry_run.py", "notes", self.sandbox, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("x" * 100 + " ...", out)
+        self.assertNotIn("x" * 121, out)
+        write(os.path.dirname(path), "notes.json", json.dumps({**long, "denied_total": -1}))
+        code, out, err = run_script("dry_run.py", "notes", self.sandbox, env=self.env)
+        self.assertEqual(code, 2, out + err)
         write(os.path.dirname(path), "notes.json", json.dumps({"items": "no"}))
         code, out, err = run_script("dry_run.py", "notes", self.sandbox, env=self.env)
         self.assertEqual(code, 2, out + err)

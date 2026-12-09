@@ -699,6 +699,8 @@ def report(args):
     results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
+    if os.path.exists(os.path.join(sandbox, dry_run_agent.FOLDER, "notes.json")):
+        print("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'FAIL' if failed else 'PASS'} ({len(results) - len(failed)} of {len(results)} checks passed)")
@@ -714,11 +716,14 @@ def notes(args):
     except (OSError, ValueError) as error:
         raise Stop(f"cannot read {path}: {error}") from error
     shape = {"items": list, "outputs": list, "lead": list, "denied_total": int}
-    if not isinstance(data, dict) or any(type(data.get(key)) is not kind for key, kind in shape.items()):
-        raise Stop(f"{path} does not have the keys {', '.join(shape)} with their types")
+    if not isinstance(data, dict) or any(type(data.get(key)) is not kind for key, kind in shape.items()) \
+            or data["denied_total"] < 0:
+        raise Stop(f"{path} does not have the keys {', '.join(shape)} with their types (denied_total 0 or more)")
+    print("NOTE  Notes written by the agent from session output; not checked.")
     for key in ("items", "outputs", "lead"):
         for row in data[key]:
-            print(f"NOTE  {key}: {esc(json.dumps(row, sort_keys=True, ensure_ascii=False))}")
+            text = json.dumps(row, sort_keys=True, ensure_ascii=False)
+            print(f"NOTE  {key}: {esc(text[:120])}{' ...' if len(text) > 120 else ''}")
     print(f"NOTE  denied calls listed: {data['denied_total']}")
     return 0
 

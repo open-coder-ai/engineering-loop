@@ -123,7 +123,8 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    > else `file_path`, `path`, `pattern` or `url`, else the input as sorted JSON, cut to 120 characters; an entry that is not an object counts as a call with no tool and the input `{}`;
    > strip each first line of its line break. An output
    > with no `permission_denials` list is "unknown", never zero. For each lead session in lead.json: mode, exit, its
-   > cost ("unmeasured" if its output has none) and its denied calls the same way. Write `lead/notes.json` as
+   > cost ("unmeasured" if its output has none) and its denied calls the same way.
+   > Create the sandbox's `lead/` folder if it is missing, then write `lead/notes.json` as
    > `{"items":[{"id","sessions","modes"}],"outputs":[{"file","item","mode","denied":[{"tool","what"}]}],
    > "lead":[{"n","mode","exit","usd","denied"}],"denied_total":N}`. Reply with the denied total only.
 
