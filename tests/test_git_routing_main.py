@@ -83,12 +83,14 @@ class HostileConfig(RepoCase):
                 commit_subjects.scan(self.specs, ["status", "--porcelain", "-z"], lambda held, size: None)
         self.each_kind(check)
 
-    def test_loop_md_read_runs_no_program(self):
-        def check(_):
-            try:
+    def test_loop_md_read_is_refused_and_runs_no_program(self):
+        setting = {"fsmonitor": "core.fsmonitor", "clean filter": "filter.evil.clean", "hooksPath": "core.hookspath"}
+
+        def check(kind):
+            with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()) as said:
                 loop_md.read(self.specs, "status", "--porcelain")
-            except SystemExit:
-                pass  # a refusal (cannot check) is allowed: it is the program that must not run
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn(f"sets {setting[kind]}, which the loop does not write", said.getvalue())
         self.each_kind(check)
 
     def test_verify_box_git_output_runs_no_program(self):
@@ -175,14 +177,15 @@ class ReadRefusals(unittest.TestCase):
         with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()) as said:
             loop_md.read(repo, "status", "--porcelain")
         self.assertEqual(caught.exception.code, 2)
-        self.assertIn("=", said.getvalue())
+        self.assertIn("the repository names a filter with `=` in its name (a=b)", said.getvalue())
 
     def test_an_unreadable_config_stops_the_read(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()) as said:
             loop_md.read(os.path.join(os.path.realpath(folder.name), "missing"), "status")
         self.assertEqual(caught.exception.code, 2)
+        self.assertIn("error: git config --list: fatal: cannot change to", said.getvalue())
 
 
 if __name__ == "__main__":
