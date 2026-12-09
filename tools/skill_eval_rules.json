@@ -84,7 +84,7 @@
  ],
  "markers": {
   "TEST DISPUTE": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:21",
-  "PLAN GAP": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:24",
+  "PLAN GAP": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:25",
   "blocking:": "plugins/engineering-loop/skills/rules/findings-format.md:16",
   "none:": "plugins/engineering-loop/skills/rules/findings-format.md:35",
   "findings:": "plugins/engineering-loop/skills/rules/findings-format.md:48"
