@@ -1,12 +1,17 @@
 """W2-33: an optional design.tokens.json beside design.md is checked for shape only and handed to the item run."""
 import contextlib
+import hashlib
 import io
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, can_symlink, run_script, write
 from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder, edit
@@ -309,6 +314,157 @@ class Check(Base):
         self.assertEqual(run_script("check_backlog.py", "verify-approval", folder, env=PERSON)[0], 0)
         write(folder, "design.tokens.json", "{}")
         self.assertEqual(run_script("check_backlog.py", "verify-approval", folder, env=PERSON)[0], 1)
+
+
+class Handed(Base):
+    """`check` refuses a token file whose names clash; the names it hands over now come from the skill text."""
+
+    def test_two_tokens_with_one_dotted_name_are_refused_by_check(self):
+        tokens = json.dumps({"a.b": {"$value": 1, "$type": "number"}, "a": {"b": {"$value": 2, "$type": "number"}}})
+        folder = self.design(tokens, design_md=edit(DESIGN, "- Radius: 4 px", "- Radius: a.b"))
+        code, out = self.check(folder)
+        self.assertEqual(code, 1, out)
+        self.assertIn("design.tokens.json: tokens a.b are written two ways", out)
+
+    def test_a_name_written_twice_in_one_object_is_refused_not_last_wins_and_not_called_invalid_json(self):
+        for text, name in (('{"a": {"$value": 1, "$type": "number"}, "a": {"$value": 2, "$type": "number"}}', "a"),
+                           ('{"a": {"$value": 1, "$value": 2, "$type": "number"}}', "$value")):
+            problems = check_backlog.token_file_problems(text.encode())
+            self.assertEqual(problems, [f"the name '{name}' is written twice in one object, so one value is lost"])
+            self.assertNotIn("not valid JSON", problems[0])
+
+
+VARIANTS = {  # name: (changes to the valid folder, files written after); the pinned outputs are keyed by name
+    "no_design": ({}, {}),
+    "valid_design": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
+    "section_missing": ({"design_md": edit(DESIGN, "## Flows", "## Other"), "backlog_md": UI_BACKLOG},
+                        {"design/S1-keys.html": MOCK}),
+    "placeholder": ({"design_md": edit(DESIGN, "- Colour: ink #111111, paper #ffffff", "- Colour: [token name and value]"),
+                     "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
+    "bad_screen_id": ({"design_md": edit(DESIGN, "| S2 |", "| S-3 |"), "backlog_md": UI_BACKLOG},
+                      {"design/S1-keys.html": MOCK}),
+    "no_mock": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {}),
+    "extra_design_file": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
+                          {"design/S1-keys.html": MOCK, "design/extra.txt": "x"}),
+    "bad_after": ({"design_md": DESIGN, "backlog_md": edit(UI_BACKLOG, "- After: W001\n", "- After: W009\n")},
+                  {"design/S1-keys.html": MOCK}),
+    "extra_pack": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
+                   {"design/S1-keys.html": MOCK, "checks/extra.md": "# extra\n"}),
+    "no_design_extra_pack": ({}, {"checks/extra.md": "# extra\n"}),
+}
+PINNED = os.path.join(FIXTURES, "main_outputs.json")  # what main's scripts print for each variant, recorded once
+
+
+def approved(record):
+    """Return what approval.json holds as plain data: a short digest of every hash, then the file names.
+
+    The digest is 16 hex characters of the sha256 of the hashes, so no 64-character hash is ever written to a fixture
+    (a long hex string beside a name that holds 'key' reads as a secret to a scanner).
+    """
+    if not os.path.isfile(record):
+        return ["approved", None, None]
+    with open(record, encoding="utf-8") as handle:
+        files = json.load(handle)["files"]
+    return ["approved", hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:16], sorted(files)]
+
+
+def commands(target):
+    """Return the three commands (as argument lists) whose output is compared."""
+    return [["check", target], ["approve", target, "--by", "Dev"], ["verify-approval", target]]
+
+
+class Differential(Base):
+    """With no token file nothing changes: first against main's recorded output, then against the feature off."""
+
+    def test_no_token_file_prints_what_main_printed(self):
+        """Each variant, run through the real commands, equals the output main's scripts gave (pinned in a fixture)."""
+        with open(PINNED, encoding="utf-8") as handle:
+            pinned = json.load(handle)
+        self.assertEqual(sorted(pinned), sorted(VARIANTS))
+        for name, (changes, files) in VARIANTS.items():
+            folder = self.build(**changes)
+            for rel, text in files.items():
+                write(folder, rel, text)
+            copy = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+            target = os.path.join(copy, "project")
+            shutil.copytree(folder, target)
+            got = []
+            for argv in commands(target):
+                code, out, err = run_script("check_backlog.py", *argv, env=PERSON)
+                got.append([argv[0], code, out.replace(copy, "<c>"), err.replace(copy, "<c>")])
+            record = os.path.join(target, "approval.json")
+            got.append(approved(record))
+            self.assertEqual(got, pinned[name], name)
+
+    FOLDERS = 220  # generated project folders, besides the repo's own fixtures
+
+    def variants(self, rng):
+        """Return the keyword changes for one generated folder: design or not, faults or not, extra files."""
+        changes = {}
+        if rng.random() < 0.8:
+            changes.update(design_md=DESIGN, backlog_md=UI_BACKLOG)
+        fault = rng.choice((None, None, "section", "placeholder", "screen", "mock", "extra", "items"))
+        if fault == "section" and "design_md" in changes:
+            changes["design_md"] = edit(DESIGN, "## Flows", "## Other")
+        elif fault == "placeholder" and "design_md" in changes:
+            changes["design_md"] = edit(DESIGN, "- Colour: ink #111111, paper #ffffff", "- Colour: [token name and value]")
+        elif fault == "screen" and "design_md" in changes:
+            changes["design_md"] = edit(DESIGN, "| S2 |", "| S-3 |")
+        elif fault == "items":
+            changes["backlog_md"] = edit(changes.get("backlog_md", UI_BACKLOG), "- After: W001\n", "- After: W009\n")
+        return changes, fault
+
+    def build_variant(self, rng):
+        changes, fault = self.variants(rng)
+        folder = self.build(**changes)
+        if "design_md" in changes and fault != "mock":
+            write(folder, "design/S1-keys.html", MOCK)
+        if fault == "extra":
+            write(folder, "design/extra.txt", "x")
+        if rng.random() < 0.3:
+            write(folder, "checks/extra.md", "# extra\n")
+        return folder
+
+    def outputs(self, folder, enabled):
+        """Return everything the three commands give for a copy of the folder: stdout, exit code, approval files."""
+        copy = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+        target = os.path.join(copy, "project")
+        shutil.copytree(folder, target, symlinks=True)
+        gone = [] if enabled else [mock.patch.object(check_backlog, "token_findings", return_value=[])]
+        result = []
+        with contextlib.ExitStack() as stack, mock.patch.object(check_backlog, "agent_signal", return_value=None):
+            for each in gone:
+                stack.enter_context(each)
+            for argv in (["check", target], ["approve", target, "--by", "Dev"], ["verify-approval", target]):
+                code, out = self.in_process(argv)
+                result.append((argv[0], code, out.replace(copy, "<copy>")))
+        record = os.path.join(target, "approval.json")
+        if os.path.isfile(record):
+            with open(record, encoding="utf-8") as handle:
+                result.append(("hashes", json.load(handle)["files"]))
+        return result
+
+    def test_no_token_file_equals_the_feature_switched_off_over_generated_folders(self):
+        rng, differences, count = random.Random(2033), [], 0
+        folders = [self.build(), self.build(design_md=DESIGN, backlog_md=UI_BACKLOG)]
+        write(folders[1], "design/S1-keys.html", MOCK)
+        folders += [self.build_variant(rng) for _ in range(self.FOLDERS)]
+        for folder in folders:
+            count += 1
+            if self.outputs(folder, True) != self.outputs(folder, False):
+                differences.append(folder)
+        self.assertEqual((count, differences), (self.FOLDERS + 2, []))
+
+    def test_a_folder_with_a_token_file_differs_only_in_the_token_findings(self):
+        folder = self.design(self.fixture("ordinary"))
+        write(folder, "design.tokens.json", "[]")
+        on, off = self.outputs(folder, True), self.outputs(folder, False)
+        self.assertNotEqual(on, off)
+        self.assertIn("not a JSON object", on[0][2])
+        self.assertEqual(on[0][1], 1)
+        self.assertEqual(off[0][1], 0)
 
 
 if __name__ == "__main__":

@@ -1,25 +1,17 @@
 """W2-33b: the skill and template text describe the shape-only design.tokens.json that check_backlog.py builds."""
+import json
 import os
 import re
 import unittest
 
-from helpers import SCRIPTS, write
-from test_check_backlog import DESIGN, edit
+from helpers import SCRIPTS, run_script, write
+from test_backlog_design import TWO_COMPONENTS, read
+from test_check_backlog import PERSON, edit
 from test_check_backlog_layout2 import LOCK, Layout2, run
-
-PLUGIN = os.path.join(os.path.dirname(SCRIPTS))
-TWO_COMPONENTS = edit(DESIGN, "| Phrase box | S1 | empty, filled, wrong |\n",
-                      "| Phrase box | S1 | empty, filled, wrong |\n| Help text | S2 | static |\n")
-
-
-def read(*parts):
-    """Return a plugin file's text with its whitespace collapsed."""
-    with open(os.path.join(PLUGIN, *parts), encoding="utf-8") as handle:
-        return " ".join(handle.read().split())
-
 
 TEMPLATE = ("skills", "rules", "templates", "project-design.md")
 MODE = ("skills", "rules", "project-mode.md")
+TOKENS = {"color": {"ink": {"$type": "color", "$value": "#112233"}}, "space": {"base": {"$value": "8px"}}}
 
 
 class Text(unittest.TestCase):

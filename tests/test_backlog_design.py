@@ -1,0 +1,125 @@
+"""Tests for `check_backlog.py design`: what an item is handed from design.md, and how item mode says to use it."""
+import os
+import re
+import unittest
+
+from helpers import SCRIPTS, run_script, write
+from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder, edit
+
+PLUGIN = os.path.join(os.path.dirname(SCRIPTS))
+TWO_COMPONENTS = edit(DESIGN, "| Phrase box | S1 | empty, filled, wrong |\n",
+                      "| Phrase box | S1 | empty, filled, wrong |\n| Help text | S2 | static |\n")
+
+
+def read(*parts):
+    """Return a plugin file's text with its whitespace collapsed."""
+    with open(os.path.join(PLUGIN, *parts), encoding="utf-8") as handle:
+        return " ".join(handle.read().split())
+
+
+def snapshot(folder):
+    """Return {relative path: bytes} for every file under the folder."""
+    found = {}
+    for root, _, names in os.walk(folder):
+        for name in names:
+            with open(os.path.join(root, name), "rb") as handle:
+                found[os.path.relpath(os.path.join(root, name), folder)] = handle.read()
+    return found
+
+
+class DesignHandedOver(Folder):
+    """The read-only subcommand prints the section, not the file."""
+
+    def designed(self, **changes):
+        """Build a folder with a design and its mock, with changes; return the project folder."""
+        folder = self.build(**{"design_md": TWO_COMPONENTS, "backlog_md": UI_BACKLOG, **changes})
+        write(folder, "design/S1-keys.html", MOCK)
+        return folder
+
+    def hand(self, folder, item):
+        """Run `design` for an item and return (exit code, stdout, stderr)."""
+        return run_script("check_backlog.py", "design", folder, "--item", item, env=PERSON)
+
+    def test_an_item_with_no_screens_is_handed_nothing_and_it_is_not_a_refusal(self):
+        backlog = edit(UI_BACKLOG, "- Screens: S2\n", "- Screens: none\n")
+        code, out, _ = self.hand(self.designed(backlog_md=backlog), "W001")
+        self.assertEqual(code, 0)
+        self.assertIn("names no screens", out)
+        self.assertNotIn("## Visual language", out)
+
+    def test_a_folder_with_no_design_md_is_exit_2_and_prints_nothing(self):
+        code, out, err = self.hand(self.build(), "W001")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("has no design.md", err)
+
+    def test_an_item_that_is_not_in_the_backlog_is_exit_2(self):
+        code, out, err = self.hand(self.designed(), "W009")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("backlog.md has no item W009", err)
+
+    def test_a_screen_the_design_has_no_section_for_is_refused_with_exit_1(self):
+        backlog = edit(UI_BACKLOG, "- Screens: S1\n", "- Screens: S9\n")
+        code, out, _ = self.hand(self.designed(backlog_md=backlog), "W002")
+        self.assertEqual(code, 1)
+        self.assertIn("W002 names S9, which design.md has no section for", out)
+
+    def test_a_file_that_is_not_utf_8_is_a_one_line_error_with_exit_2(self):
+        for name in ("design.md", "backlog.md"):
+            folder = self.designed()
+            with open(os.path.join(folder, name), "ab") as handle:
+                handle.write(b"\xff\xfe\x80")
+            code, out, err = self.hand(folder, "W002")
+            self.assertEqual((code, out), (2, ""), name)
+            self.assertEqual(len(err.strip().splitlines()), 1, err)
+            self.assertIn("cannot read", err)
+            self.assertNotIn("Traceback", err)
+
+    def test_the_item_is_required(self):
+        code, _, err = run_script("check_backlog.py", "design", self.designed(), env=PERSON)
+        self.assertEqual(code, 2)
+        self.assertIn("--item", err)
+
+    def test_the_project_folder_above_project_is_accepted_too(self):
+        self.designed()
+        self.assertEqual(self.hand(os.path.join(self.root, "demo"), "W002")[0], 0)
+
+    def test_it_writes_nothing(self):
+        folder = self.designed()
+        before = snapshot(self.root)
+        self.hand(folder, "W002")
+        self.assertEqual(snapshot(self.root), before)
+
+
+
+class ItemModeText(Folder):
+    """project-mode.md tells an item run to use the printed text, only when there is a design, and parks a clash."""
+
+    def test_every_design_step_is_gated_on_the_design_and_the_item_naming_screens(self):
+        modes = read("skills", "rules", "project-mode.md")
+        self.assertIn("1 when the item names a screen the design lacks, 2 with no `design.md`, an unreadable file or an "
+                      "item not in the backlog", modes)
+        self.assertIn("Design (only when `project/design.md` exists and the item's `Screens:` names screens).", modes)
+        self.assertIn("Without a design, or with `Screens: none`, no step of an item run changes", modes)
+
+    def test_each_stage_is_told_what_to_do_with_the_printed_text(self):
+        modes = read("skills", "rules", "project-mode.md")
+        for text in ("The spec lists each screen under Constraints by its `S` ID", "turns each State and each Control into a "
+                     "requirement or cites it", "give the planner and the challenger the printed text",
+                     "cites its `S` ID and its mock path in its approach", "reads them through the plan and decides "
+                     "nothing", "compare with the screen's section", "records each listed state as shown, "
+                     "not shown or cannot tell"):
+            self.assertIn(text, modes)
+
+    def test_a_clash_with_a_must_line_parks_and_the_run_never_edits_the_design(self):
+        modes = read("skills", "rules", "project-mode.md")
+        self.assertIn("A design that contradicts a Must line parks the item", modes)
+        self.assertIn("never edits `design.md` or a mock", modes)
+
+    def test_the_always_loaded_rules_do_not_mention_the_design(self):
+        rules = read("skills", "rules", "SKILL.md")
+        for text in ("design.md", "check_backlog.py design", "Screens:"):
+            self.assertNotIn(text, rules)
+
+
+if __name__ == "__main__":
+    unittest.main()

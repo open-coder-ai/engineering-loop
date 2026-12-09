@@ -1,0 +1,270 @@
+{
+ "bad_after": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- backlog.md: W002 comes after W009, which does not exist\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- backlog.md: W002 comes after W009, which does not exist\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "bad_screen_id": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (4 finding(s), 2 item(s) in backlog.md)\n- design.md: 'S-3' is not a S ID; an ID is Sd+ (S1 style, no other characters)\n- design.md: '## S2' has no row in '## Screens'\n- design.md: flow F1 names screen S2, which does not exist\n- backlog.md: W001 names screen S2, which does not exist\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (4 finding(s), 2 item(s) in backlog.md)\n- design.md: 'S-3' is not a S ID; an ID is Sd+ (S1 style, no other characters)\n- design.md: '## S2' has no row in '## Screens'\n- design.md: flow F1 names screen S2, which does not exist\n- backlog.md: W001 names screen S2, which does not exist\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "extra_design_file": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design/extra.txt: named by the Mock of no screen\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design/extra.txt: named by the Mock of no screen\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "extra_pack": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (5 finding(s), 2 item(s) in backlog.md)\n- checks/extra.md: section '## Plan' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Tests' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Code' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Review' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Verify' is missing (a pack has Plan, Tests, Code, Review, Verify)\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (5 finding(s), 2 item(s) in backlog.md)\n- checks/extra.md: section '## Plan' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Tests' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Code' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Review' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Verify' is missing (a pack has Plan, Tests, Code, Review, Verify)\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "no_design": [
+  [
+   "check",
+   0,
+   "check_backlog: ok (2 item(s), every goal covered, every rule enforced) in <c>/project\n",
+   ""
+  ],
+  [
+   "approve",
+   0,
+   "check_backlog: ok (2 item(s), every goal covered, every rule enforced) in <c>/project\napproved: approval.json written in <c>/project (7 file(s) hashed)\nsettings: 5 line(s) written in <c>/engineering-loop.md, nothing committed\n- Project branch: project/demo\n- Time limit per item: 2 hours\n- Project budget: per item 80 agent runs · project 400 sessions · none tokens · none hours\n- Budget per run: [80] agent runs · [none] tokens\n- Stop after: 3 items failed or parked in a row\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   0,
+   "verify-approval: ok (7 file(s) match approval.json)\n",
+   ""
+  ],
+  [
+   "approved",
+   "f6031b0a2b913910",
+   [
+    "backlog.md",
+    "brief.md",
+    "checks/model-gate.md",
+    "decisions.md",
+    "human-checks.md",
+    "preflight.md",
+    "rules.md"
+   ]
+  ]
+ ],
+ "no_design_extra_pack": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (5 finding(s), 2 item(s) in backlog.md)\n- checks/extra.md: section '## Plan' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Tests' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Code' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Review' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Verify' is missing (a pack has Plan, Tests, Code, Review, Verify)\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (5 finding(s), 2 item(s) in backlog.md)\n- checks/extra.md: section '## Plan' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Tests' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Code' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Review' is missing (a pack has Plan, Tests, Code, Review, Verify)\n- checks/extra.md: section '## Verify' is missing (a pack has Plan, Tests, Code, Review, Verify)\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "no_mock": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design.md: S1 Mock 'design/S1-keys.html' is not a file (design/ holds no such regular file)\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design.md: S1 Mock 'design/S1-keys.html' is not a file (design/ holds no such regular file)\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "placeholder": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design.md: the template's placeholder [token name and value] is still there\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design.md: the template's placeholder [token name and value] is still there\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "section_missing": [
+  [
+   "check",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design.md: section '## Flows' is missing\n",
+   ""
+  ],
+  [
+   "approve",
+   1,
+   "check_backlog: FAIL (1 finding(s), 2 item(s) in backlog.md)\n- design.md: section '## Flows' is missing\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   1,
+   "verify-approval: FAIL (1 finding(s))\n- approval.json is missing: the folder has not been approved\n",
+   ""
+  ],
+  [
+   "approved",
+   null,
+   null
+  ]
+ ],
+ "valid_design": [
+  [
+   "check",
+   0,
+   "check_backlog: ok (2 item(s), every goal covered, every rule enforced) in <c>/project\n",
+   ""
+  ],
+  [
+   "approve",
+   0,
+   "check_backlog: ok (2 item(s), every goal covered, every rule enforced) in <c>/project\napproved: approval.json written in <c>/project (9 file(s) hashed)\nsettings: 5 line(s) written in <c>/engineering-loop.md, nothing committed\n- Project branch: project/demo\n- Time limit per item: 2 hours\n- Project budget: per item 80 agent runs · project 400 sessions · none tokens · none hours\n- Budget per run: [80] agent runs · [none] tokens\n- Stop after: 3 items failed or parked in a row\n",
+   ""
+  ],
+  [
+   "verify-approval",
+   0,
+   "verify-approval: ok (9 file(s) match approval.json)\n",
+   ""
+  ],
+  [
+   "approved",
+   "3eb1925b4cd74d82",
+   [
+    "backlog.md",
+    "brief.md",
+    "checks/model-gate.md",
+    "decisions.md",
+    "design.md",
+    "design/S1-keys.html",
+    "human-checks.md",
+    "preflight.md",
+    "rules.md"
+   ]
+  ]
+ ]
+}
