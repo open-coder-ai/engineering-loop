@@ -9,6 +9,7 @@
   "test_backlog_pack_listing": 1.1,
   "test_check_backlog_bounds": 21.1,
   "test_design_tokens": 11.5,
+  "test_design_tokens_text": 0.2,
   "test_build_inputs": 0.0,
   "test_build_packaging_io": 0.0,
   "test_check_author": 1.2,
