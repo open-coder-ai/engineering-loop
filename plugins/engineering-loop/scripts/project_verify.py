@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import check_backlog
+import check_tool_configs
 import hidden_text
 import loop_paths
 import project_guard
@@ -262,6 +263,49 @@ def test_change_problems(text, status):
     return []
 
 
+TOOL_CONFIGS = "Tool configs an item changed"
+TOOL_CONFIGS_INTRO = ("A lint, formatter, type-check, coverage or test-runner setting an item changed: a fact for the "
+                      "person who merges, who looks at each. It refuses nothing.")
+
+
+def tool_configs_changed(repo, base, head):
+    """Return [{file, what}] for each tool config setting the commits base..head changed, as status.json keeps it."""
+    tools = check_tool_configs
+    try:
+        names, sections, skipped = tools.load_configs(tools.CONFIGS_FILE)
+        found, unread, _ = tools.check(repo, base, head, tools.changes(repo, base, head), [], names, sections, skipped)
+    except (tools.CannotCheck, tools.NotChecked, SystemExit) as error:  # a fact line never stops a delivery
+        return [{"file": "tool configs", "what": f"could not be read: {error}"}]
+    return [{"file": path, "what": what} for path, what in found] + [
+        {"file": "tool configs", "what": f"could not be read: {reason}"} for reason in unread]
+
+
+def tool_config_rows(status):
+    """Return the rows of every tool config change status.json records: item, file, what changed."""
+    return [[name, change.get("file"), change.get("what")] for name, item in status["items"].items()
+            for change in item.get("tool_configs") or []]
+
+
+def tool_config_lines(status):
+    """Return the record's section listing the tool config changes, or nothing when there are none."""
+    rows = tool_config_rows(status)
+    if not rows:
+        return []
+    return ["", f"## {TOOL_CONFIGS}", "", TOOL_CONFIGS_INTRO, "",
+            *table(("Item", "File", "What changed"), [[plain(value) for value in row] for row in rows])]
+
+
+def tool_config_problems(text, status):
+    """Return what differs between the record's tool config changes and the ones status.json records."""
+    want = [[cell(plain(value)) for value in row] for row in tool_config_rows(status)]
+    have = [[value.replace("\\|", "|") for value in cells] for cells in rows_of(text, TOOL_CONFIGS)]
+    want = [[value.replace("\\|", "|") for value in row] for row in want]
+    if want != have:
+        return [f"the section '## {TOOL_CONFIGS}' is not the rows status.json records ({len(want)} change(s)); the "
+                "person who merges reads each one there: copy the driver's rows exactly, once"]
+    return []
+
+
 def build(path, repo, commands):
     """Return a record for the project branch as it is now: what the driver knows filled in, the rest 'cannot tell'.
 
@@ -282,6 +326,7 @@ def build(path, repo, commands):
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
              *project_guard.section_lines(status), *test_change_lines(status),
+             *tool_config_lines(status),
              "", "## Scope",
              "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
     return "\n".join(lines)
@@ -580,7 +625,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
-    found += test_change_problems(text, status)
+    found += test_change_problems(text, status) + tool_config_problems(text, status)
     return found + (stub_problems(text) if stubs else [])
 
 

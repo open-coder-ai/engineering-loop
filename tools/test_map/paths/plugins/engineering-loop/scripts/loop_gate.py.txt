@@ -45,7 +45,6 @@ test_gate_round7
 test_gate_snapshot
 test_gate_spec_lock
 test_gate_split
-test_gate_tool_configs
 test_gate_trust
 test_gate_unread_item
 test_gate_wrappers

@@ -81,6 +81,9 @@ Version 0.1.0.
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
   `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused
   anything.
+- The gate's commit-time refusal of an undeclared lint, formatter, type-checker or test-runner config
+  change. The implementer and builder agents are told not to loosen such a config to make a check pass, and a project
+  delivery lists each tool config setting an item changed in `project-verify.md` for the person who merges.
 
 ### Fixed
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer

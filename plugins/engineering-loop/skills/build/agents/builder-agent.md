@@ -24,6 +24,7 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 - Go beyond the sizing block (more files, another module, a public interface, data or migration, config or CI)
   or change the approach: its sections are the design. If the work needs more, or the plan is silent, stop and return
   "PLAN GAP" with the one question; never choose
+- Loosen a lint, formatter, type-check, coverage or test-runner config to make a check pass; if the task needs such a change and its sizing block does not list the file, return "PLAN GAP" naming the file
 - Report a result you did not see
 - Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
   wrapper or code for later that nothing asks for
