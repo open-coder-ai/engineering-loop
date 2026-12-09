@@ -90,7 +90,7 @@ from gate_gitrepo import (  # noqa: F401
     OUTPUT_WORDS, PACK_REFUSAL, REMOTE_REFUSAL, FILE_REFUSAL, GIT_DIR_REFUSAL, REPO_OPTION_REFUSAL, BUILT_REFUSAL,
     OUTSIDE_REFUSAL, moves_repo, in_git_dir, work_tree_top, path_arguments, outside_paths, two_paths_outside_a_repo,
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
-    stuck_refusal, stuck_note, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
+    stuck_refusal, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
     alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
     commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
@@ -296,9 +296,6 @@ def hook_event_judged():
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
                           "it refuses; run it again, or ask a person.")
-            if reason:
-                reason += stuck_note([os.path.dirname(os.path.abspath(os.path.join(repo, item))) for item in targets]
-                                     if tool in FILE_TOOLS else command_folders(command, repo), reason)
             if not reason and tool in (None, "Bash"):
                 reason = person_step_answer(payload, command, repo)
             if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on

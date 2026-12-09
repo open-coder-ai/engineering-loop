@@ -25,6 +25,16 @@ person's agent in every repo, hook only), at both, or at neither. Which, if any,
   it goes in the batch of questions for the user.
 - **A refusal is a finding, and it names the fix.** When a hook, a commit gate or the CI gate refuses something, give
   the refusal text to the **same agent** as a fix round. Do not retry a reworded version of the refused action.
+- **A repo git cannot read.** When a refusal or a `loop_gate.py check` error says
+  "cannot check: git cannot read the repo at <path> (<git's line>)", do not retry git or gh there and do not try to
+  repair it yourself. Dispatch one sub-agent with only that path and line. It reads the folder's `.git` entry (file
+  text up to 4 KB, link target or listing), whether `.git/HEAD` is a folder, `GIT_DIR`, and the stderr of
+  `git -C <path> rev-parse --git-dir`, and nothing else. It writes `.run/stuck-repo.json`:
+  `{folder, git_line, cause, steps, person_only: true}`, with `cause` one of `dubious-ownership`,
+  `missing-gitdir-worktree`, `missing-gitdir-submodule`, `missing-gitdir`, `git-dir-env`, `link-loop`,
+  `empty-git-folder`, `head-is-folder`, `config`, `other`, and `steps` the commands or actions a person runs. Put its
+  steps in your report to the person: only a person repairs the repo. The gate re-checks the repo itself on every
+  command.
 - **A refusal that asks for a person** (for example a change to CI workflows, a removed test, a scanner suppression):
   park the task, put it in the batch of questions, carry on with tasks that do not depend on it.
 - **Plan for the gates.** The planner agent marks every task that will meet a guardrail: new dependencies (checked
