@@ -36,7 +36,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch] --section Verify` (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
+   branch]` (`git merge-base HEAD [default branch]`; an item: the project branch): it prints the packs the branch touches; hand the verifier agent each pack's path and the name of its section, **Verify**.
    `begin` (the rules, Run log; `--stage verify --agent verifier-agent`). Then start
    `engineering-loop:verifier-agent`
    with the spec folder's path (it writes `[spec-folder]/verify.md` there, never into the checkout), spec.md,
@@ -93,7 +93,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
-     requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
+     requirement (sizing block, risk, approach); then run plan step 4 (the plan reviewer agent, then `check_coverage.py --stage plan --review`) on the
      amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
      none. Then the build stage builds them, then this whole stage again with a **fresh**
      verifier agent, and record the cycle (step 8). After the second failed cycle stop and report to the person: there is

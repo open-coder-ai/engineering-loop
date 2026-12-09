@@ -27,15 +27,17 @@ progress.md that the baseline was red; verify still needs the suite green.
 ## For each task whose "After" tasks are done
 `begin` before every agent and `end` after each return and your own check of it, as the rules say (Run log;
 `--stage build --task T[nn]`; the small path's builder and reviewer agents included).
-1. **Check the task against the plan.** Read the task with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py"
-   [spec-folder] --task T[nn]`: it prints the task, its approach sections and its coverage rows, and no more of the
-   plan. Hand each agent the plan path and the task ID with that command, never the plan's text; it reads only the
-   files the task names, the tests and the pack files. Where they differ, the plan's approach and coverage rows win;
-   correct the hand-off and note it.
-2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the packs that command printed. You derive
-   neither. Each agent is handed only the section it applies, printed by `python
-   "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn] --section [Tests, Code
-   or Review]` (Tests for the test author and the builder's tests, Code for the implementer and the builder's code).
+1. **Check the task against the plan.** Write `[spec-folder]/.run/task-T[nn].md`: the task's entry from plan.md word for
+   word (from its `### T[nn]` heading to the next one), each Approach section it cites with its sub-sections, the coverage
+   rows of the requirements it names, and the check pack paths `[spec-folder]/.run/plan-review.json` lists for it under
+   `checks`. List under a last heading `Missing` each cited section or row plan.md does not have ("none" when none);
+   any entry there is a PLAN GAP. Hand each agent the plan path, the task ID and this file, never the plan's text; it
+   reads only the files the task names, the tests and the pack files. Where they differ, the plan's approach and
+   coverage rows win; correct the hand-off and note it.
+2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the packs `plan-review.json` lists. You
+   derive neither. Each agent is handed the path of each of the task's packs and the name of the one section it applies
+   (Tests for the test author and the builder's tests, Code for the implementer and the builder's code, Review for the
+   reviewer), and reads only that section, never the rest of the file.
 3. **Tests first.**
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
@@ -89,10 +91,17 @@ progress.md that the baseline was red; verify still needs the suite green.
    - sizing: "EXCEEDED" is a PLAN GAP (below), and so is a public interface changed inside an ordinary source file,
      which it cannot see. Where the line says more lines are held back, read
      them with `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
-   - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
+   - select_checks: an area the line lists that `plan-review.json` does not list under `checks` for this task is a PLAN
+     GAP (the diff touched an area the plan did not pick a pack for).
 
-   Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the
-   plan does not name is a PLAN GAP.
+   **Dependencies.** For every "ADDED dependency" line the check printed, `begin` and start one
+   `engineering-loop:dependency-plan-matcher-agent` (`--stage build --task T[nn] --agent dependency-plan-matcher-agent`)
+   with `[spec-folder]/.run/task-T[nn].md` and those lines only; it writes `[spec-folder]/.run/deps-T[nn].json`. Then run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" check-deps [spec-folder]/.run/deps-T[nn].json --task-file
+   [spec-folder]/.run/task-T[nn].md --base [commit the task started from]` (add `--head` for a committed task): exit 1,
+   a package the task text does not name, is a PLAN GAP; exit 2 (the file lists other packages than the diff added, a
+   quote the task does not hold, or a dependency the check could not read) is a wrong report: the agent runs again.
+   Confirm too that each new dependency resolves and installs.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
@@ -101,8 +110,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    step 5, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the base commit and that command, the spec's requirements and constraints, the Code and Review sections
-   of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
-   --section Code --section Review --only security,dependencies`), and the path of `findings-format.md` →
+   of the security pack and of the dependencies pack when a dependency changed (their paths and the names of the two
+   sections), and the path of `findings-format.md` →
    `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
    reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
@@ -162,7 +171,7 @@ Write the diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md` in the sh
 | Still failing | Mark failed; dependents are blocked; independent tasks carry on |
 
 ## A PLAN GAP
-An agent returns "PLAN GAP" or "TEST QUESTION", or your check finds EXCEEDED, UNDECLARED or an unlisted dependency: stop that task and
+An agent returns "PLAN GAP" or "TEST QUESTION", or your check finds EXCEEDED, an area the plan review does not list or an unlisted dependency: stop that task and
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
 step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
 every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").
@@ -184,7 +193,7 @@ outside spec step 6, and never build against it as written.
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
-  branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
+  branch; an item: its project branch]`) and give it that output with the name of the section to read, **Review**; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
   alongside it), through `save-findings` and `end --findings-file`, as above; the branch reviewer's reply is then its

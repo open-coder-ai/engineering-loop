@@ -120,8 +120,7 @@ class ChangeSet(Folder):
     def test_with_a_plan_the_dependency_check_cannot_run_so_the_exit_is_2_even_when_nothing_is_undeclared(self):
         write(self.folder, "package.json", '{"dependencies": {"left-pad": "1.0.0"}}\n')
         self.snapshot()
-        code, out, _ = self.diff("--base", "1", "--head", "2", "--plan", os.path.join(self.spec, "plan.md"),
-                                 "--task", "T01")
+        code, out, _ = self.diff("--base", "1", "--head", "2", "--deps")
         self.assertEqual(code, 2, out)
         self.assertIn("dependency check CANNOT CHECK", out)
         self.assertIn("folder mode", out)
@@ -129,10 +128,9 @@ class ChangeSet(Folder):
     def test_an_undeclared_area_is_still_listed_when_the_dependency_check_cannot_run(self):
         write(self.folder, "auth/login.py", "x = 1\n")
         self.snapshot()
-        code, out, _ = self.diff("--base", "1", "--head", "2", "--plan", os.path.join(self.spec, "plan.md"),
-                                 "--task", "T01")
+        code, out, _ = self.diff("--base", "1", "--head", "2", "--deps")
         self.assertEqual(code, 2, out)
-        self.assertIn("UNDECLARED by the plan for T01: security", out)
+        self.assertIn("- security:", out)
         self.assertIn("dependency check CANNOT CHECK", out)
 
     def test_without_a_plan_the_diff_still_exits_0(self):
@@ -208,7 +206,7 @@ class Plan(Folder):
         self.assertEqual(code, 2, out)
         self.assertIn("select_checks: COULD NOT CHECK", out)
         self.assertNotIn("select_checks: FAILED", out)
-        self.assertIn("UNDECLARED by the plan for T01: security", out)
+        self.assertIn("- security:", out)
         self.assertIn("dependency check CANNOT CHECK", out)
         self.assertIn("tool-configs: COULD NOT CHECK", out)
         self.assertIn("folder mode", out)

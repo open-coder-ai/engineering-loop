@@ -35,6 +35,7 @@
       "groups": [{"agents": [
         {"label": "explorer agent", "file": "skills/plan/agents/explorer-agent.md"},
         {"label": "planner agent", "file": "skills/plan/agents/planner-agent.md"},
+        {"label": "plan reviewer agent", "file": "skills/plan/agents/plan-reviewer-agent.md"},
         {"label": "plan challenger agent", "file": "skills/plan/agents/plan-challenger-agent.md"}
       ]}],
       "checks": [
@@ -58,6 +59,9 @@
         ]},
         {"caption": "when security or dependencies are touched", "agents": [
           {"label": "security reviewer agent", "file": "skills/build/agents/security-reviewer-agent.md"}
+        ]},
+        {"caption": "when a task adds a package", "agents": [
+          {"label": "dependency plan matcher agent", "file": "skills/build/agents/dependency-plan-matcher-agent.md"}
         ]}
       ],
       "checks": [

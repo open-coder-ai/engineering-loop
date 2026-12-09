@@ -75,8 +75,7 @@ def main(argv=None):
         ("verify-lock", "check_tests_locked.py", ["verify-lock", spec_dir, "--repo", repo]
          + (["--head", args.head] if args.head else [])),
         ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo] + extra),
-        ("select_checks", "select_checks.py", ["diff", "--base", args.base, "--plan", plan, "--task", args.task,
-                                               "--repo", repo] + extra),
+        ("select_checks", "select_checks.py", ["diff", "--base", args.base, "--deps", "--repo", repo] + extra),
         ("tool-configs", "check_tool_configs.py", [plan, args.task, "--base", args.base, "--repo", repo]
          + (["--head", args.head] if args.head else [])),
     ]
@@ -90,7 +89,7 @@ def main(argv=None):
         if code == 0:
             print(f"{name}: {one_line(name, lines)}")
             for line in lines[1:]:
-                if line.strip().startswith("- note:"):
+                if line.strip().startswith(("- note:", "ADDED dependency")):
                     print(f"  {line.strip()}")
             continue
         worst = max(worst, 1 if code == 1 else 2)

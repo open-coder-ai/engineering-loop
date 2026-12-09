@@ -1,63 +1,15 @@
-"""Check that every requirement in spec.md is covered in plan.md and verified in verify.md."""
+"""Check a plan against its spec: the reviewer agent's plan-review.json, the files the plan lists, the verify record."""
 import argparse
-import contextlib
-import io
 import json
 import os
 import re
 import sys
 
-import collect_run_summary
 import loop_folder
 import select_checks
 import verify_record
-from check_sizing import parse_block, task_id
-from loop_md import (console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section, stop,
-                     table_rows)
-
-NUMBER = r"\d+(?:\.\d+)*"
-SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
-MAX_RANGE = 500  # a Requirements range wider than this is a finding, not expanded
-FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
-
-
-def duplicates(rows):
-    """Return the requirement IDs that appear more than once, in first-seen order."""
-    seen, repeated = set(), []
-    for req_id, _ in rows:
-        if req_id in seen and req_id not in repeated:
-            repeated.append(req_id)
-        seen.add(req_id)
-    return repeated
-
-
-def compare(spec_rows, other_rows, name, same_wording):
-    """Return the findings for one file's requirement table against the spec's."""
-    findings = [f"{name}: {req_id} appears more than once" for req_id in duplicates(other_rows)]
-    other = dict(other_rows)
-    for req_id, wording in spec_rows:
-        if req_id not in other:
-            findings.append(f"{name}: {req_id} is missing")
-        elif same_wording and other[req_id] != wording:
-            findings.append(
-                f"{name}: {req_id} wording differs from the spec\n    spec: {wording}\n    {name}: {other[req_id]}"
-            )
-    spec_ids = {req_id for req_id, _ in spec_rows}
-    for req_id in other:
-        if req_id not in spec_ids:
-            findings.append(f"{name}: {req_id} is not a requirement in the spec")
-    return findings
-
-
-def size_warnings(spec_dir):
-    """Return a warning for each file path the spec's Size section names that plan.md never mentions."""
-    if not os.path.exists(os.path.join(spec_dir, "plan.md")):
-        return []
-    size = "\n".join(section(read_text(os.path.join(spec_dir, "spec.md")), "Size")).replace("`", "")
-    plan = read_text(os.path.join(spec_dir, "plan.md"))
-    return [f"warning: spec.md Size names {path}, which plan.md does not mention (update the Size line if the plan "
-            "chose other files)" for path in dict.fromkeys(FILE_PATH.findall(size)) if path not in plan]
-
+from check_sizing import task_id
+from loop_md import console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section, stop
 
 HOW_TODAY = "how it works today"
 MAX_LISTED = 2000  # more distinct paths than this under HOW_TODAY cannot be checked here
@@ -209,304 +161,63 @@ def missing_files(plan_text, repo, plan_dir=None):
             findings.append(f"plan.md line {number}: {path} is listed as existing but is not in the checkout")
     return findings, list(dict.fromkeys(skipped))
 
-
-def entry_field(text, name):
-    """Return the text after 'name:' on a task entry's lines up to the next '·' or line end, or None."""
-    found = re.search(rf"{name}:[ \t]*([^·\n]*)", text)
-    return found.group(1).strip() if found else None
-
-
-def listed(value):
-    """Return the items of a comma list with brackets and backticks stripped; empty for 'none' or a placeholder."""
-    items = [item.strip(" `[]") for item in (value or "").split(",")]
-    return [item for item in items if item and item.lower() != "none" and not item.startswith("paths")]
-
-
-def cycle_in(after):
-    """Return a task on a dependency cycle, or None."""
-    state = {}
-
-    def visit(task):
-        """Depth-first walk; True when a task is reached again while still open."""
-        if state.get(task) == 1:
-            return True
-        if state.get(task) == 2:
-            return False
-        state[task] = 1
-        if any(visit(parent) for parent in after.get(task, ()) if parent in after):
-            return True
-        state[task] = 2
-        return False
-
-    return next((task for task in after if visit(task)), None)
-
-
-def pack_file(areas, name):
-    """Return the pack file of an area."""
-    return areas.get(name, {}).get("pack") or os.path.join(select_checks.PACKS, name + ".md")
-
-
-def planned_areas(entry_text):
-    """Return the areas a task's 'Checks:' line lists, in order."""
-    return [name.strip().lower() for name in listed((entry_field(entry_text, "Checks") or "").split("<!--")[0])]
-
-
-def known_areas(areas, entry_text):
-    """Return (the planned areas that are check packs, a finding for each name that is not one)."""
-    planned = planned_areas(entry_text)
-    return [name for name in planned if name in areas], [
-        f"Checks names {name}, which is not a check pack (known: {', '.join(sorted(areas))})"
-        for name in planned if name not in areas]
-
-
-def cited_ids(value):
-    """Return (the IDs a Requirements cell names, upper-cased, R1-R3 and R3-R1 expanded; the ranges it cannot expand).
-
-    An ID is a whole word of ASCII digits: PR5, HR2 and R\u0661 name no requirement. A range it cannot expand spans
-    more than MAX_RANGE IDs or ends in something that is not an ID (R1-R3a).
-    """
-    ids, wide = [], []
-    for match in re.finditer(r"\bR([0-9]+)\b(?:\s*[-\u2013]\s*(R\w*|[0-9]\w*))?", value or "", re.I):
-        end = re.fullmatch(r"R?([0-9]+)", match.group(2) or match.group(1), re.I)
-        first, last = sorted((match.group(1), end.group(1) if end else "0"), key=int)
-        if not end or len(first.lstrip("0")) > 9 or len(last.lstrip("0")) > 9 or int(last) - int(first) >= MAX_RANGE:
-            wide.append(match.group(0))
-            continue
-        ids += [f"R{n}" for n in range(int(first), int(last) + 1)]
-    return list(dict.fromkeys(ids)), wide
-
-
-def span_finding(span):
-    """Return why a Requirements cell's range cannot be expanded."""
-    if not re.fullmatch(r"R[0-9]+\s*[-\u2013]\s*R?[0-9]+", span, re.I):
-        return f"Requirements names {span}, a range whose end is not a requirement ID (write R1-R3)"
-    return f"Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
-
-
-ROLLBACK_MARKER = "<!-- template: rollback-line -->"  # the plan template writes it; an older plan has none
-FIELDS = ("Requirements", "Approach sections", "After", "Do", "Done when", "Test files", "Interfaces", "Sizing", "Risk",
-          "Checks", "Rollback")
-TASK_REF = re.compile(r"\bT[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
-LIKE_HEADING = re.compile(r"^\s*#{1,6}\s*T[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
-
-
-def entry_problems(task, lines):
-    """Return a finding for each field the entry gives twice, and each other line that reads as a task heading."""
-    text = "\n".join(lines)
-    found = [f"{task}: the entry gives '{name}:' {count} times; give each field once"
-             for name in FIELDS if (count := len(re.findall(rf"(?:^[ \t]*[-*+]?[ \t]*|·[ \t]*){re.escape(name)}:",
-                                                            text, re.MULTILINE))) > 1]
-    return found + [f"{task}: the entry holds '{line.strip()}', which reads as a task heading; write each task under "
-                    "its own '### T..' heading, once" for line in lines[1:] if LIKE_HEADING.match(line)]
-
-
-DASH = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
-NO_REASON = re.compile(rf"(?:(?:none|n/?a|tbd)[\s:.]*|[{DASH}]+[\s:.]*)+", re.IGNORECASE)
-ROLLBACK_LINE = re.compile(
-    r"^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?rollback(?::(?:\*\*|__)?|(?:\*\*|__):)[ \t]*([^\n]*)",
-    re.IGNORECASE | re.MULTILINE)
-
-
-def rollback_finding(text):
-    """Return why a data or migration task's own 'Rollback:' line is not an answer, or None when it is one."""
-    found = ROLLBACK_LINE.search(text)
-    value = re.sub(r"<!--.*?(?:-->|$)", "", found.group(1) if found else "").strip(" `[]*_\t")
-    if not value or value.lower().startswith("how it is undone"):
-        return ("data or migration is yes, so a line starting 'Rollback:' (any case) must say how it is undone, or "
-                "'none: [the reason]'")
-    if NO_REASON.fullmatch(value):
-        return f"Rollback is '{value}' with no reason; write 'none: [why nothing needs undoing]'"
-    return None
-
-
-def begun_from_marked_template(spec_dir):
-    """Say whether the run log's first plan-stage begin recorded the template that carries the rollback marker.
-
-    A log that cannot be read or parsed counts as no record. Limit: this guards accidental marker loss; deleting or
-    editing the run log gets past it, and the gate layer, not this check, guards the log.
-    """
-    if not spec_dir:
-        return False
+def review_findings(spec_dir, spec_ids, plan_text, repo):
+    """Return (findings, pack files) for .run/plan-review.json: its shape, against the spec's IDs and plan.md's tasks."""
+    path = os.path.join(spec_dir, ".run", "plan-review.json")
     try:
-        with open(collect_run_summary.log_path(spec_dir), encoding="utf-8") as handle:
-            events = [json.loads(line) for line in handle if line.strip()]
-        first = next((event for event in events if event["kind"] == "start" and event.get("stage") == "plan"), None)
-        return bool(first) and f"<!-- template: {first.get('plan_template')} -->" == ROLLBACK_MARKER
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return False
-
-
-def task_findings(plan_text, repo, notes=None, spec_dir=None):
-    """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks.
-
-    A plan without the template's rollback marker is not refused for a missing Rollback line; a note is appended to
-    notes. A plan whose first plan-stage begin recorded the marked template is refused when the marker is gone.
-    """
-    ids = [task for task in map(task_id, section(plan_text, "Tasks")) if task]
-    if not ids:
-        return ["plan.md has no tasks (### T01: ...)"], []
+        review = json.loads(read_text(path))
+        tasks, verdict, said = review["tasks"], review["verdict"], review["findings"]
+        rows = [(task["id"].upper(), task["requirements"], task["test_files"], task["checks"]) for task in tasks]
+        said = [f"{item['where']}: {item['text']}" for item in said]
+        if verdict not in ("ok", "gaps") or not all(isinstance(name, str) for _, r, f, c in rows for name in r + f + c):
+            raise TypeError("verdict is ok or gaps; requirements, test_files and checks are lists of text")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        stop(f"{path} is not a plan review ({type(error).__name__}: {error}); start the plan-reviewer agent again")
+    for note in review.get("notes", []):
+        print(f"note: {note}")
+    headings = [task for task in map(task_id, section(plan_text, "Tasks")) if task]
+    listed = [task for task, *_ in rows]
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
-    sensitive = select_checks.sensitive_paths(repo, None)
-    findings, after, owner, packs = [], {}, {}, []
-    marked = ROLLBACK_MARKER in plan_text
-    if not marked and begun_from_marked_template(spec_dir):
-        marked = True
-        findings.append(f"plan.md lacks the line {ROLLBACK_MARKER}, which the template it was begun from carries; "
-                        "put it back at the top, so the Rollback check applies")
-    known = [cells[0] for cells in table_rows(section(plan_text, "Requirement coverage"))]
-    named = set()
-    findings += [f"{task}: more than one task is headed ### {task} (give each task its own ID)"
-                 for task in duplicates((task, None) for task in ids)]
-    ids = list(dict.fromkeys(ids))
-    for task in ids:
-        findings += entry_problems(task, task_entry(plan_text, task))
-        text = "\n".join(task_entry(plan_text, task))
-        cited, wide = cited_ids(entry_field(text, "Requirements"))
-        findings += [f"{task}: {span_finding(span)}" for span in wide]
-        if not cited and not wide:
-            findings.append(f"{task}: no requirement named (Requirements: R1, R2, ...; every task serves one)")
-        for ref in cited:
-            if ref not in known:
-                findings.append(f"{task}: Requirements names {ref}, which is not in the coverage table")
-        named.update(cited)
-        why = io.StringIO()
-        try:
-            with contextlib.redirect_stderr(why):
-                block = parse_block((re.search(r"Sizing:(.*)", text) or [None, ""])[1])
-        except SystemExit:
-            reason = why.getvalue().strip()[len("error: "):] or "files, module, the three flags, → small or full"
-            findings.append(f"{task}: the sizing block is missing or incomplete ({reason})")
-            continue
-        after[task] = [ref.upper() for ref in TASK_REF.findall(entry_field(text, "After") or "")]
-        for ref in after[task]:
-            if ref not in ids or ref == task:
-                findings.append(f"{task}: After names {ref}, which is not another task of the plan")
-        raw = (entry_field(text, "Test files") or "").strip(" `[]")
-        tests = listed(raw)
-        if not raw or raw.startswith("paths"):
-            findings.append(f"{task}: no 'Test files:' line (paths each added to by this task only, or 'none')")
-        for path in tests:
-            if owner.setdefault(path, task) != task:
-                findings.append(f"{task}: test file {path} is also {owner[path]}'s (a shared file changes a hash)")
-        interfaces = entry_field(text, "Interfaces")
-        if not interfaces:
-            findings.append(f"{task}: no 'Interfaces:' line (names and signatures, or 'none')")
-        elif block["public_interface"] and interfaces.lower().startswith("none"):
-            findings.append(f"{task}: public interface is yes, so Interfaces: must name them")
-        found = select_checks.areas_of_plan(areas, plan_text, task, sensitive)
-        planned, unknown = known_areas(areas, text)
-        findings += [f"{task}: {finding}" for finding in unknown]
-        findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
-                     if name not in planned]
-        if block["data_or_migration"] and (problem := rollback_finding(text)):
-            if marked:
-                findings.append(f"{task}: {problem}")
-            elif notes is not None:
-                notes.append(f"note: {task} is data or migration yes with no usable Rollback line; this plan predates "
-                             "the Rollback rule")
-        risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
-        heavy = block["public_interface"] or bool({"security", "data", "infra"} & set(found))
-        if heavy and risk != "high":
-            findings.append(f"{task}: touches security, data, a public interface or infra, so Risk must be high")
-        if risk == "high" and block["path"] != "full":
-            findings.append(f"{task}: Risk is high, so the path must be full, not {block['path'] or 'empty'}")
-        packs += [pack_file(areas, name) for name in planned]
-    findings += [f"{req_id}: no task names it (add it to a task's Requirements:)"
-                 for req_id in dict.fromkeys(known) if req_id not in named]
-    cycle = cycle_in(after)
-    if cycle:
-        findings.append(f"task order has a cycle through {cycle}")
-    return findings, sorted(dict.fromkeys(packs))
+    findings = [f"{task}: more than one task is headed ### {task} (give each task its own ID)"
+                for task in dict.fromkeys(headings) if headings.count(task) > 1]
+    findings += [f"plan.md has task {task}, which the plan review does not list" for task in headings
+                 if task not in listed] + [f"the plan review lists {task}, which plan.md has no heading for"
+                                           for task in listed if task not in headings]
+    owner, named = {}, set()
+    for task, requirements, test_files, checks in rows:
+        named.update(requirements)
+        findings += [f"{task}: Requirements names {name}, which is not in spec.md" for name in requirements
+                     if name not in spec_ids]
+        findings += [f"{task}: test file {name} is also {owner[name]}'s (a shared file changes a hash)"
+                     for name in test_files if owner.setdefault(name, task) != task]
+        findings += [f"{task}: Checks names {name}, which is not a check pack (known: {', '.join(sorted(areas))})"
+                     for name in checks if name not in areas]
+    findings += [f"{name}: no task names it (add it to a task's Requirements:)" for name in spec_ids
+                 if name not in named]
+    if verdict == "ok" and said:
+        findings.append("the plan review says ok but lists findings; the reviewer must say gaps")
+    packs = sorted({areas[name].get("pack") or os.path.join(select_checks.PACKS, name + ".md")
+                    for *_, checks in rows for name in checks if name in areas})
+    return findings + said, packs
 
 
 def check(spec_dir, stage, repo=None):
-    """Return (requirement count, findings) for the spec folder at the given stage."""
+    """Return (requirement IDs in spec.md, findings) for the spec folder at the given stage."""
     spec_text = read_text(os.path.join(spec_dir, "spec.md"))
-    spec_rows = requirement_rows(spec_text, "Requirements")
-    bad = malformed_ids(spec_text, "Requirements")
+    spec_rows, bad = requirement_rows(spec_text, "Requirements"), malformed_ids(spec_text, "Requirements")
     if bad:
-        return len(spec_rows), [
+        return [req_id for req_id, _ in spec_rows], [
             f"spec.md: '{token}' is not a requirement ID; an ID is R and digits only (R1, R2, ...): renumber it"
             for token in bad
         ]
     if not spec_rows:
         stop("spec.md has no requirement rows (R1, R2, ...) under '## Requirements'")
-    findings = [f"spec.md: {req_id} appears more than once" for req_id in duplicates(spec_rows)]
-    plan_rows = requirement_rows(read_text(os.path.join(spec_dir, "plan.md")), "Requirement coverage")
-    findings += compare(spec_rows, plan_rows, "plan.md", same_wording=True)
+    ids = [req_id for req_id, _ in spec_rows]
+    findings = [f"spec.md: {req_id} appears more than once" for req_id in dict.fromkeys(ids) if ids.count(req_id) > 1]
     if stage == "verify":
         read_text(os.path.join(spec_dir, "verify.md"))
         findings += [finding for finding in verify_record.problems(spec_dir, repo) if not finding.startswith("spec.md")]
-    return len(spec_rows), findings
-
-
-def task_entry(plan_text, task):
-    """Return the lines of one task's entry under '## Tasks', from its '### T01' heading to the next one."""
-    lines, inside = [], False
-    for line in section(plan_text, "Tasks"):
-        if task_id(line):
-            inside = task_id(line) == task.upper()
-        if inside:
-            lines.append(line)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return lines
-
-
-def approach_text(plan_text, number):
-    """Return the lines of the numbered approach section, its sub-sections included; empty when it is not there."""
-    lines, inside = [], False
-    for line in section(plan_text, "Approach"):
-        start = SECTION_START.match(line)
-        if start:
-            inside = start.group(1) == number or (inside and start.group(1).startswith(number + "."))
-        if inside:
-            lines.append(line)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return lines
-
-
-def show_task(spec_dir, task, repo="."):
-    """Print one task's entry, the approach sections it cites and its coverage rows; return 1 when one is missing."""
-    plan_text = read_text(os.path.join(spec_dir, "plan.md"))
-    entry = task_entry(plan_text, task)
-    if not entry:
-        stop(f"plan.md has no task {task} under '## Tasks'")
-    headings = [line for line in entry if task_id(line) == task.upper()]
-    if len(headings) > 1:
-        stop(f"plan.md has {len(headings)} tasks headed ### {task}; give each task its own ID, then run the plan check")
-    text = "\n".join(entry)
-    areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
-    wanted, wide = cited_ids(entry_field(text, "Requirements"))
-    numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
-    print(f"task {task} in plan.md")
-    print(text)
-    findings = [span_finding(span) for span in wide] + [
-        finding.split(": ", 1)[1] for finding in entry_problems(task.upper(), entry)]
-    for number in numbers:
-        found = approach_text(plan_text, number)
-        print(f"\napproach section {number}:")
-        print("\n".join(found) if found else "(not found: read '## Approach' in plan.md)")
-        if not found:
-            findings.append(f"approach section {number} is not in plan.md")
-    rows = {cells[0]: cells for cells in table_rows(section(plan_text, "Requirement coverage"))}
-    print("\ncoverage rows:")
-    for req_id in wanted:
-        if req_id in rows:
-            print("| " + " | ".join(rows[req_id]) + " |")
-        else:
-            findings.append(f"{req_id} has no coverage row")
-    planned, unknown = known_areas(areas, text)
-    findings += unknown
-    print("\ncheck packs (as planned): " + (", ".join(pack_file(areas, name) for name in planned) or "none"))
-    print(f"security reviewer agent: {'yes' if set(planned) & set(select_checks.OWN_SESSION) else 'no'}")
-    for finding in findings:
-        print(f"- missing: {finding}")
-    if not wanted and not wide:
-        print(f"- missing: {task} lists no requirements")
-        return 1
-    return 1 if findings else 0
+    return ids, findings
 
 
 def main(argv=None):
@@ -518,45 +229,38 @@ def main(argv=None):
         "--stage",
         choices=("plan", "verify"),
         default="verify",
-        help="plan: spec.md against plan.md only; verify (default): verify.md as well",
+        help="plan: .run/plan-review.json against spec.md and plan.md; verify (default): verify.md",
     )
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    parser.add_argument("--task", help="print one task's entry, approach sections and coverage rows only")
+    parser.add_argument("--review", action="store_true", help="with --stage plan: check .run/plan-review.json too")
     args = parser.parse_args(argv)
-    if args.task:
-        return show_task(args.spec_dir, args.task, args.repo)
     if args.stage == "verify" and loop_folder.mode(args.repo):
         stop(f"--repo {args.repo} is in folder mode: the verify record is not checked in folder mode yet, "
              "so the evidence was not checked; use --stage plan")
     if args.stage == "verify" and not verify_record.in_repo(args.repo):
         stop(f"--repo {args.repo} is not a git repository with a commit, so the evidence cannot be checked; "
              "name the production repo")
-    repo = args.repo if args.stage == "verify" else None
     try:
-        count, findings = check(args.spec_dir, args.stage, repo)
+        ids, findings = check(args.spec_dir, args.stage, args.repo if args.stage == "verify" else None)
     except verify_record.TooManyRows as error:
         stop(f"REFUSED, {error}; nothing was checked")
     packs = []
-    plan_path = os.path.join(args.spec_dir, "plan.md")
-    if args.stage == "plan" and os.path.exists(plan_path):
-        plan_text = read_text(plan_path)
-        notes = []
-        more, packs = task_findings(plan_text, args.repo, notes, args.spec_dir)
+    if args.stage == "plan" and not findings:
+        plan_text = read_text(os.path.join(args.spec_dir, "plan.md"))
+        more, packs = review_findings(args.spec_dir, ids, plan_text, args.repo) if args.review else ([], [])
         absent, not_checked = missing_files(plan_text, args.repo, args.spec_dir)
         findings += more + absent
-        for line in [*notes, *not_checked]:
+        for line in not_checked:
             print(line)
-    files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
-    for warning in size_warnings(args.spec_dir) if args.stage == "plan" else []:
-        print(warning)
     if findings:
-        print(f"coverage: FAIL ({len(findings)} finding(s), {count} requirement(s) in spec.md)")
+        print(f"coverage: FAIL ({len(findings)} finding(s), {len(ids)} requirement(s) in spec.md)")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"coverage: ok ({count} requirement(s) in spec.md, all in {files})")
-    if args.stage == "plan":
-        print("plan tasks: ok (sizing blocks, order, test files, interfaces, risk and Checks against the areas)")
+    where = ("each in a task of the plan review" if args.review else "run with --review to read the plan review") \
+        if args.stage == "plan" else "all in verify.md"
+    print(f"coverage: ok ({len(ids)} requirement(s) in spec.md, {where})")
+    if args.stage == "plan" and args.review:
         print("check packs for the challenger: " + (", ".join(packs) or "none"))
     return 0
 
