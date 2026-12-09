@@ -1409,15 +1409,40 @@ def escaped(text):
                    for c in text)
 
 
+def block_over(line):
+    """Return whether a line ends the Ruled out: block: a heading, a table row, the States line or a header field."""
+    return line.startswith(("#", "|", "States:")) or (line.startswith("- ") and
+                                                       line[2:].partition(":")[0] in (*HEAD_FIELDS, "In progress"))
+
+
+def cut_block(lines):
+    """Return (lines before Ruled out:, the block's lines, lines after the block); with no block, (lines, [], [])."""
+    if RULED_OUT not in lines:
+        return lines, [], []
+    at = lines.index(RULED_OUT)
+    end = next((i for i in range(at + 1, len(lines)) if block_over(lines[i])), len(lines))
+    return lines[:at], lines[at + 1:end], lines[end:]
+
+
+def block_lines(lines):
+    """Return the escaped lines of a block: the unparseable ones too, no blank and no 'none'."""
+    return [escaped(line) for line in lines if line.strip() and line != "none"]
+
+
+def backup_path(spec_dir):
+    """Return the path of the copy of the Ruled out: lines kept beside progress.md, in case a rewrite drops them."""
+    return os.path.join(spec_dir, ".run", "ruled-out.txt")
+
+
+def file_ruled_out(spec_dir):
+    """Return the escaped lines of the Ruled out: block in the progress.md there now."""
+    return block_lines(cut_block(read_or_empty(progress_path(spec_dir)).splitlines())[1])
+
+
 def read_ruled_out(spec_dir):
-    """Return the escaped lines of the Ruled out: block of the progress.md already there, unparseable ones too."""
-    found, inside = [], False
-    for line in read_or_empty(progress_path(spec_dir)).splitlines():
-        if line == RULED_OUT:
-            inside = True
-        elif inside and line.strip() and line != "none":
-            found.append(escaped(line))
-    return found
+    """Return the escaped block lines of progress.md, then any the copy beside it holds that the file lost."""
+    kept = block_lines(read_or_empty(backup_path(spec_dir)).splitlines())
+    return list(dict.fromkeys(file_ruled_out(spec_dir) + kept))
 
 
 def ruled_out_line(task, value, text):
@@ -1475,10 +1500,13 @@ def compare_progress(args):
         return 1
     live = live_facts(args.repo)
     ruled = read_ruled_out(args.spec_dir)
+    lost = len(ruled) - len(file_ruled_out(args.spec_dir))
     differ = [f"{name.lower()}: progress.md says {fields.get(name, 'nothing')}, the repo has {live[name]}"
               for name in ("Branch", "Head commit", "Pushed")
               if not (fields.get(name, "")[:7] == live[name][:7] if name == "Head commit"
                       else fields.get(name) == live[name])]
+    if lost:
+        differ.append(f"{RULED_OUT} block lost {lost} line(s); run 'progress' to restore them")
     differ += [f"task {name}: State is '{escaped(cells[2])}', not one of {', '.join(TASK_STATES)}"
                for name, cells in tasks.items() if cells[2] not in TASK_STATES]
     if differ:
@@ -1520,8 +1548,7 @@ def write_progress(args):
              f"Head commit: {live['Head commit']} · Pushed: {live['Pushed']}")
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     block = [RULED_OUT, *(ruled_out_block(args.spec_dir, events, args) or ["none"])]
-    lines = read_or_empty(progress_path(args.spec_dir)).splitlines()
-    lines = lines[:lines.index(RULED_OUT)] if RULED_OUT in lines else lines
+    lines, _, tail = cut_block(read_or_empty(progress_path(args.spec_dir)).splitlines())
     while lines and not lines[-1].strip():
         lines.pop()
     seed = ["# Progress [feature]", "", *([f"- Stage: {args.stage}"] if args.stage else [])]
@@ -1532,7 +1559,10 @@ def write_progress(args):
     else:
         lines[where] = facts
     os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)
-    write_atomic(progress_path(args.spec_dir), "\n".join([*lines, "", *block]) + "\n")
+    after = ["", *tail] if tail else []
+    write_atomic(progress_path(args.spec_dir), "\n".join([*lines, "", *block, *after]) + "\n")
+    if len(block) > 1 and block[1] != "none":
+        write_atomic(backup_path(args.spec_dir), "\n".join(block[1:]) + "\n")
     print(f"progress: wrote {progress_path(args.spec_dir)}: head {live['Head commit']}, pushed {live['Pushed']}")
     return 0
 

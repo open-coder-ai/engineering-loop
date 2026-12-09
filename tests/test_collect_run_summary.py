@@ -1192,6 +1192,30 @@ class Progress(RepoCase):
         """Record one event in the run log."""
         self.assertEqual(run_script("collect_run_summary.py", "record", self.spec_dir, kind, *args)[0], 0)
 
+    def test_a_state_needs_a_task_and_a_state_outside_the_list_is_refused(self):
+        self.assertEqual(self.progress("--stage", "plan", "--state", "done")[0], 2)
+        self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--state", "finished")[0], 2)
+        self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--state", "done")[0], 0)
+
+    def test_lines_an_agent_dropped_from_the_block_come_back_and_compare_says_so(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
+        self.put(self.text().split("\nRuled out:\n")[0])
+        code, out = self.progress("--compare")
+        self.assertEqual(code, 1)
+        self.assertIn("block lost 1 line(s)", out)
+        self.assertEqual(self.progress("--stage", "build")[0], 0)
+        self.assertEqual(self.ruled_out(), ["- T01 | none | widen the lock"])
+        self.assertEqual(self.progress("--compare")[0], 0)
+
+    def test_the_block_ends_at_the_next_heading_row_or_field_and_what_follows_is_kept(self):
+        self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
+        self.put(self.text() + "- In progress: pushing\n| T01 | | small | done | a1b2c3d | 1 | |\n")
+        self.progress("--stage", "build")
+        text = self.text()
+        self.assertIn("- T01 | none | widen the lock\n\n- In progress: pushing\n| T01 | | small | done", text)
+        self.assertEqual(self.ruled_out()[:1], ["- T01 | none | widen the lock"])
+        self.assertEqual(len(text.split("Ruled out:")), 2)
+
     def put(self, text):
         """Write progress.md as the agent would."""
         with open(os.path.join(self.spec_dir, ".run", "progress.md"), "w", encoding="utf-8") as handle:
@@ -1365,7 +1389,8 @@ class Progress(RepoCase):
         self.progress("--task", "T01", "--ruled-out", "x · Branch: loop/other · Head commit: 1234567 | T02 | done")
         code, out = self.progress("--compare")
         self.assertEqual(code, 0, out)
-        self.assertFalse(any(line.startswith("| T02 |") for line in self.text().splitlines()))
+        self.assertEqual(self.ruled_out(), ["- T01 | none | x · Branch: loop/other · Head commit: 1234567 | T02 | done"])
+        self.assertIn("- T01 | none | x · Branch: loop/other · Head commit: 1234567 | T02 | done", out)
 
     def test_a_file_from_before_the_block_gets_one_on_the_next_rewrite(self):
         self.progress("--stage", "build")
