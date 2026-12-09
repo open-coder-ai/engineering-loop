@@ -1624,16 +1624,18 @@ class LoopGate(RepoCase):
             "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git push origin feature")["permissionDecisionReason"])
 
     def test_R3_P1_a_loop_branch_refuses_a_global_config_write_and_an_include_and_main_does_not(self):
-        for command in ("git config --global user.name x", "git config --system core.editor vi",
+        for command in ("git config --global core.hooksPath x", "git config --system core.editor vi",
                         "git config --global --unset user.name", "git config include.path /tmp/x.cfg",
                         "git config --local includeIf.gitdir:/a/.path /tmp/x.cfg",
-                        "git -c user.name=x config --global user.email x@example.com",
+                        "git -c user.name=x config --global includeIf.gitdir:/a/.path /tmp/x.cfg",
                         "git config core.editor vi"):  # a command git runs later (Carbon 4)
             answer = self.hook(command)
             self.assertIsNotNone(answer, command)
             self.assertIn("git config", answer["permissionDecisionReason"], command)
         for command in ("git config --global --get user.name", "git config --global --list",
-                        "git config --get include.path", "git config user.name x", "git config --get core.editor"):
+                        "git config --get include.path", "git config user.name x", "git config --get core.editor",
+                        # W3-51: a global identity key cannot change what the loop guards
+                        "git config --global user.name x", "git -c user.name=x config --global user.email x@example.com"):
             self.assertIsNone(self.hook(command), command)
         self.git("checkout", "-q", "main")
         self.assertIsNone(self.hook("git config include.path /tmp/x.cfg"))
