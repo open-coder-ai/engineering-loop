@@ -1,4 +1,5 @@
 """The git rules of the loop gate's judge."""
+import fnmatch
 import gate_address
 import gate_commands
 import gate_config
@@ -32,6 +33,7 @@ from gate_gitrepo import (
     directory_sources, dry_run_sandbox, hooks_folders, inside, item_branch_known,
     judges_config, known, nearest_folder, operands, pushed_to, refusable, remote_names, sweep, written_paths,
 )
+from gate_gitrepo import MODE_WORD
 from gate_gitrefs import (
     bare_specs, commit_event, fetched_onto, foreign_tree, named_specs, push_operands, pushed_refs, reaches_default,
     reads_head, rewritten_ref,
@@ -39,6 +41,10 @@ from gate_gitrefs import (
 from gate_rules import check
 
 
+PERMISSION_PROGRAMS = ("chmod", "chattr", "chown", "chgrp", "setfacl")  # change who may read or write a file
+HOME_PERMISSION_REFUSAL = ("loop settings: {how} {word} can change, remove or make unreadable the loop's home or a "
+                           "file in it: its records, the baseline of protected git settings, its lock and the "
+                           "marker folder are not changed, removed or made immutable by a session.")
 HOME_GIT_REFUSAL = ("loop settings: git {word} in the loop's home ({place}) is refused: the home holds the driver's "
                     "records and the person's links, it is not a repository, and a git command run in it or on a "
                     "path in it (init, clean, checkout, reset, stash) can remove them. A specs repo kept in the "
@@ -364,7 +370,63 @@ class JudgeGit:
                 found += [LINK_TO_REFUSAL.format(name=token, what=what)] if what else []
         return list(dict.fromkeys(found))
 
+    def home_permissions(self, program, args, folder):
+        """Return the refusal for a permission change (chmod, chattr, chown, chgrp, setfacl) on the loop's home, a file
+        directly in it, or the folders of its records (the marker folder, project-run): they are not made unreadable or
+        immutable by a session, as they are not removed or moved. A work checkout kept below the home is not one.
+        With -R the folders above the home count too."""
+        home, found = os.path.realpath(loop_paths.home()), []
+        recursive = any(token in ("-R", "-r", "--recursive") or re.fullmatch(r"-[A-Za-z]*[Rr][A-Za-z]*", token)
+                        for token in args)
+        for token in args:
+            if token[:1] == "-" or program == "chmod" and MODE_WORD.fullmatch(token):
+                continue
+            for made in gate_folders.braces(os.path.expanduser(token)):
+                if "ENGINEERING_LOOP_HOME" in made:
+                    found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
+                    continue
+                if EXPANSION.search(made):
+                    continue
+                for match in dict.fromkeys([made, *gate_folders.named(made, folder)[1:]]):
+                    path = os.path.realpath(os.path.join(folder, match))
+                    # the home, a file directly in it, and the folders of its records; not a work checkout kept below it
+                    records = [os.path.join(home, name) for name in (gate_records.SEEN_DIR, "project-run")]
+                    held = path == home or os.path.dirname(path) == home and not os.path.isdir(path) \
+                        or any(path == folder_ or path.startswith(folder_ + os.sep) for folder_ in records)
+                    if held or recursive and home.startswith(path.rstrip(os.sep) + os.sep):
+                        found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
+        return list(dict.fromkeys(found))
+
+    def home_globs(self, program, args, folder):
+        """Return the refusal for a glob that can name a record of the loop's home by its name, whether or not the file
+        is there now: the lock of the baseline exists only while it is written, so the disk cannot say what a glob
+        matches; the pattern is matched against the names the home keeps."""
+        home, found = os.path.realpath(loop_paths.home()), []
+        names = (gate_records.BASELINE, gate_records.BASELINE + ".lock", gate_records.SEEN, gate_records.SEEN + ".lock",
+                 gate_records.SEEN_DIR)
+        tokens = [token for token in args if token[:1] != "-"] if program in PERMISSION_PROGRAMS \
+            else written_paths(program, args)  # written_paths knows the writers, not every permission program
+        for token in tokens:
+            for made in gate_folders.braces(os.path.expanduser(token)):
+                base = os.path.basename(made.rstrip("/"))
+                if not gate_folders.GLOB.search(base) or EXPANSION.search(made):
+                    continue
+                if os.path.realpath(os.path.join(folder, os.path.dirname(made))) == home \
+                        and any(fnmatch.fnmatchcase(name, base) for name in names):
+                    found.append(HOME_PERMISSION_REFUSAL.format(word=token, how=program))
+        return found
+
     def hook_files(self, program, args, folder):
+        """Return the refusals for a command that writes, removes or changes a protected file: the permission programs
+        on the loop's home (home_permissions), a glob that can name a record of it (home_globs), and what
+        hook_files_written finds for the others."""
+        own = self.home_globs(program, args, folder)
+        own += self.home_permissions(program, args, folder) if program in PERMISSION_PROGRAMS else []
+        if program in PERMISSION_PROGRAMS and program != "chmod":
+            return own
+        return list(dict.fromkeys(own + self.hook_files_written(program, args, folder)))
+
+    def hook_files_written(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
         Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl
@@ -544,7 +606,7 @@ class JudgeGit:
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
         for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, loop_paths.CHECKOUT_RECORD,
-                     gate_records.SEEN, *person_step.GRANT_NAMES):
+                     gate_records.SEEN, gate_records.BASELINE, *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))

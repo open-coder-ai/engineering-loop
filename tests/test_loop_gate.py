@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -107,6 +107,7 @@ class LoopGate(RepoCase):
             os.mkdir(bare)
             self.git("init", "-q", "--bare", repo=bare)
             self.git("remote", "add", "origin", bare)
+            accept_config(self.repo, self.env)  # a person's change, recorded as the read-back asks (W2-06c)
             self.git("push", "-q", "origin", "main")
         self.git("push", "-q", "-u", "origin", "HEAD")
 
@@ -1023,6 +1024,7 @@ class LoopGate(RepoCase):
         self.git("remote", "add", "real", "https://github.com/example/app.git")
         self.git("config", "engineeringloop.dryrun", "true")
         self.git("config", "engineeringloop.sandbox", sandbox)
+        accept_config(self.repo, self.env)  # a person's change, recorded as the read-back asks (W2-06c)
         os.makedirs(self.env["ENGINEERING_LOOP_HOME"], exist_ok=True)  # the gate reads the driver's record of sandboxes
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), "w", encoding="utf-8") as out:
             out.write(json.dumps({sandbox: {"token": "t", "parent": os.path.dirname(sandbox), "lead": "driver"}}))

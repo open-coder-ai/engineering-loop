@@ -20,6 +20,7 @@ import check_backlog
 import check_tests_locked
 import gate_address
 import gate_commands
+import gate_confread
 import gate_config
 import gate_folders
 import gate_gitargs
@@ -122,7 +123,7 @@ from gate_judge_git import (  # noqa: F401
     HOME_GIT_REFUSAL, LINK_TO_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, FETCH_CONFIG, FETCH_CONFIG_REFUSAL,
     forged_fetch, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
     CONFIG_UNREAD_REFUSAL, CONFIG_ENV_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_IFS_REFUSAL, SUBCOMMAND_REFUSAL,
-    NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL,
+    NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL, PERMISSION_PROGRAMS, HOME_PERMISSION_REFUSAL,
 )
 from gate_judge_specs import (  # noqa: F401
     SLUG, EXCLUDING, PYTHON_WRITE, PYTHON_STRING,
@@ -223,6 +224,11 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
                       "cannot judge this one. Run it with the Bash tool.")
 
 
+# The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
+# the one command it lets through, to its prompt.
+ACCEPT_CONFIG = re.compile(r"\s*(?:python[\d.]*\s+)?\S*loop_gate\.py\s+accept-config(?:\s+--repo\s+\S+)?\s*\Z")
+
+
 def hook():
     """Judge a pre-tool hook event read from stdin (hook_judged)."""
     return hook_judged()
@@ -267,6 +273,11 @@ def hook_event_judged():
             moved = gate_trust.moved_top(repo, known)
             if moved:
                 deny(moved)
+                return 0
+            changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
+                else gate_confread.findings(repo, known)
+            if changed:  # a protected git setting differs from what the gate first read (gate_confread)
+                deny("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed))
                 return 0
             guarded = watching(repo)
             if tool == "PowerShell":
@@ -464,6 +475,8 @@ def main(argv=None):
     chk.add_argument("--anchor", help="with snapshot: the hash `folder_backend.py head` printed, kept elsewhere")
     chk.add_argument("--git-hook", action="store_true",
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
+    acc = commands.add_parser("accept-config", help="a person's step: record the repo's protected git settings")
+    acc.add_argument("--repo", default=".", help="the repository (default: current directory)")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
     hooks.add_argument("action", choices=("install", "status"))
     hooks.add_argument("--repo", default=".", help="the production clone (default: current directory)")
@@ -472,6 +485,8 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.mode == "accept-config":
+        return gate_confread.accept(args.repo, list(sys.argv[1:] if argv is None else argv), known)
     if args.event == "snapshot":
         return gate_snapshot.run(args)
     if args.git_hook and not known(args.repo):

@@ -39,6 +39,8 @@ RECORDS = (".state.json", ".stop", ".lock", ".lock.break")  # hash record, stop 
 MARK = ".session.json"
 SANDBOXES = "dry-run-sandboxes.json"  # in the loop's home: the sandboxes the person's own dry-run command made
 SEEN = "hook-seen.json"  # in the loop's home: the hook's own counts of what it saw, by repo and session
+SEEN_DIR = "config-seen"  # in the loop's home: a file for each repo whose protected settings gate_confread has read
+BASELINE = "config-baseline.json"  # in the loop's home: the protected git settings the gate first saw, by repo
 GIT_NAME = re.compile(r"^(?:\.git|git~\d+)\Z", re.I)
 REF_NAMES = ("refs", "packed-refs", "packed-refs.lock", "packed-refs.new", "head", "head.lock", "reftable")
 
@@ -66,9 +68,11 @@ def holds_records(path, home):
     the loop's home, or a folder above it, while the home exists."""
     top = os.path.normcase(os.path.realpath(home))
     run = os.path.join(top, "project-run")
+    seen = os.path.join(top, SEEN_DIR)
     path = os.path.normcase(path).rstrip(os.sep) or os.sep
     above = os.path.isdir(top) and (top + os.sep).startswith(path.rstrip(os.sep) + os.sep)
-    return path == run or above or os.path.dirname(path) == run and os.path.isdir(path)
+    return path in (run, seen) or above or os.path.dirname(path) == run and os.path.isdir(path) \
+        or os.path.dirname(path) == seen
 
 
 def project_records(folder, home):
@@ -331,7 +335,7 @@ def named(word, home):
     """Say whether a word or a path may name a protected file or a folder of records, by its text alone."""
     parts = [plain(part) for part in re.split(r"[\\/]+", word.rstrip("\\/")) if part]
     name = parts[-1] if parts else ""
-    return name in SPECS_NAMES or name.removesuffix(".lock") == SEEN \
+    return name in SPECS_NAMES or name.removesuffix(".lock") in (SEEN, BASELINE) or name == SEEN_DIR \
         or name.endswith((*RECORDS, MARK, "-sessions")) \
         or name in ("project-run", plain(os.path.basename(home.rstrip("\\/")))) \
         or any(GIT_NAME.match(part) for part in parts)
