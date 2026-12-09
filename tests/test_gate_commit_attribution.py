@@ -8,10 +8,17 @@ from unittest import mock
 
 from helpers import SCRIPTS
 from test_gate_check_unreadable import gate, git
-from test_pr_text_check import ATTRIBUTION, CAUGHT, FOLDED_CAUGHT, FOLDED_PASSING, model_trailer, session_link
+from test_pr_text_check import (
+    ATTRIBUTION,
+    CAUGHT,
+    FOLDED_CAUGHT,
+    FOLDED_PASSING,
+    model_trailer,
+    session_link,
+)
 
 sys.path.insert(0, SCRIPTS)
-import loop_gate  # noqa: E402
+import loop_gate
 
 HUMAN = "Co-Authored" + "-By: Ada Lovelace <ada@example.org>"
 
@@ -125,7 +132,7 @@ class CommitAttribution(unittest.TestCase):
     def test_other_events_do_not_read_the_message(self):
         script = os.path.join(SCRIPTS, "loop_gate.py")
         done = subprocess.run([sys.executable, script, "check", "push", "--repo", self.repo],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, check=False)
         self.assertNotIn("agent-attribution", done.stdout)
 
 
