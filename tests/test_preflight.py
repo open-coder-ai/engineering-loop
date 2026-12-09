@@ -291,101 +291,25 @@ class DefaultBranch(Case):
 
 
 class Ci(Case):
-    """Check 5."""
+    """Check 5: GitHub's own answer about required checks, never a refusal."""
 
-    def workflow(self, text, name="ci.yml"):
-        """Replace the repo's workflows with one file."""
+    def asked(self, answer):
+        """Return check_ci's (status, message) when GitHub answers with (enforced, why)."""
+        return preflight.check_ci({"root": self.repo, "pre": preflight_text(), "rules": lambda key, branch: answer})
+
+    def test_passes_when_github_requires_a_status_check(self):
+        self.assertEqual(self.asked((True, None)), ("PASS", "GitHub requires a status check on main"))
+
+    def test_skips_and_prints_the_fact_when_github_requires_none_or_cannot_say(self):
+        for why in ("GitHub requires no status check on main", "no gh: the gh command is not on PATH"):
+            with self.subTest(why=why):
+                status, message = self.asked((False, why))
+                self.assertEqual(status, "SKIP")
+                self.assertIn(why, message)
+
+    def test_a_workflow_file_is_not_read(self):
         shutil.rmtree(os.path.join(self.repo, ".github"))
-        write(self.repo, f".github/workflows/{name}", text)
-
-    def test_passes(self):
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "ci.yml" in message), ("PASS", True))
-
-    def test_fails_without_a_workflow(self):
-        shutil.rmtree(os.path.join(self.repo, ".github"))
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_only_push_triggers_it(self):
-        self.workflow("name: ci\non: push\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_pull_request_is_only_a_key_nested_under_another_event(self):
-        self.workflow("name: ci\non:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n"
-                      "        description: the pull request to test\n        required: true\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_passes_when_pull_request_is_an_event_beside_others_or_in_a_list(self):
-        for text in ("name: ci\non:\n  push:\n    branches: [main]\n  pull_request:\n",
-                     "name: ci\non:\n  - push\n  - pull_request\n"):
-            with self.subTest(text=text):
-                self.workflow(text)
-                self.assertEqual(self.status(preflight.check_ci)[0], "PASS")
-
-    def test_fails_when_pull_requests_into_the_default_branch_are_filtered_out(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches:\n      - develop\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_the_default_branch_is_ignored(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches-ignore: [main]\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_fails_when_the_workflow_named_is_not_the_one_that_runs(self):
-        self.set_preflight(CI="release")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "release" in message), ("FAIL", True))
-
-    def test_exclusions_in_branches_are_honoured(self):
-        for text, branch, expected in (
-            ("on:\n  pull_request:\n    branches: ['**', '!main']\n", "main", False),
-            ("on:\n  pull_request:\n    branches: ['**', '!main']\n", "dev", True),
-            ("on:\n  pull_request:\n    branches:\n      - '**'\n      - '!main'\n", "main", False),
-            ("on:\n  pull_request:\n    branches: ['!main', '**']\n", "main", True),
-            ("on:\n  pull_request:\n    branches-ignore: ['ma*']\n", "main", False),
-            ("on:\n  pull_request:\n    branches-ignore:\n      - dev\n", "main", True),
-        ):
-            with self.subTest(text=text, branch=branch):
-                self.assertIs(preflight.triggers_on_pull_request(text, branch), expected)
-
-    def test_fails_when_pull_request_types_never_include_a_new_or_updated_pull_request(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    types: [closed]\n")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "closed" in message), ("FAIL", True))
-
-    def test_passes_when_pull_request_types_include_opened_and_synchronize(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    types: [opened, synchronize]\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "PASS")
-
-    def test_says_readiness_could_not_be_established_when_types_cannot_be_read(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    types: ${{ vars.T }}\n")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual((status, "could not be established" in message), ("FAIL", True))
-
-    def test_fails_when_every_branch_but_the_default_is_listed(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches: ['**', '!main']\n")
-        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
-
-    def test_a_paths_filter_is_reported_as_information(self):
-        self.workflow("name: ci\non:\n  pull_request:\n    branches: [main]\n    paths: ['src/**']\n")
-        status, message = self.status(preflight.check_ci)
-        self.assertEqual(status, "PASS")
-        self.assertIn("paths filter", message)
-
-    def test_the_trigger_forms(self):
-        for text, branch, expected in (
-            ("on: pull_request\n", "main", True),
-            ("on: [push, pull_request]\n", "main", True),
-            ("on:\n  - pull_request\n", "main", True),
-            ("on: {pull_request: {branches: [main]}}\n", "main", True),
-            ("on: {pull_request: {branches: [dev]}}\n", "main", False),
-            ("on:\n  push:\n  pull_request:\n    branches: ['**']\n", "release/1", True),
-            ("on:\n  pull_request:\n    branches: ['*']\n", "release/1", False),
-            ("on:\n  pull_request_target:\n", "main", False),
-            ("on:\n  push:\n    branches: [main]\n", "main", False),
-            ("name: x\n", "main", False),
-        ):
-            with self.subTest(text=text, branch=branch):
-                self.assertIs(preflight.triggers_on_pull_request(text, branch), expected)
+        self.assertEqual(self.asked((True, None))[0], "PASS")
 
 
 class Commands(Case):
@@ -872,8 +796,8 @@ class Command(Case):
         self.assertEqual(code, 0, out + err)
         lines = out.splitlines()
         self.assertEqual([line.split()[1] for line in lines[:-1]], ["2", "3", "5", "6"], out)
-        self.assertTrue(all(line.startswith("PASS") for line in lines[:-1]), out)
-        self.assertEqual(lines[-1], "preflight: 4 PASS, 0 FAIL, 0 SKIP")
+        self.assertEqual([line.split()[0] for line in lines[:-1]], ["PASS", "PASS", "SKIP", "PASS"], out)
+        self.assertEqual(lines[-1], "preflight: 3 PASS, 0 FAIL, 1 SKIP")
 
     def test_B5_repo_fails_on_a_new_repository_with_no_default_branch_no_ci_and_no_test(self):
         self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
@@ -883,7 +807,7 @@ class Command(Case):
         self.assertEqual(code, 1, out)
         status = {line.split()[1]: line for line in out.splitlines()[:-1]}
         self.assertTrue(status["2"].startswith("FAIL") and "origin has no branch main" in status["2"], out)
-        self.assertTrue(status["5"].startswith("FAIL"), out)
+        self.assertTrue(status["5"].startswith("SKIP"), out)
         self.assertTrue(status["6"].startswith("FAIL") and "bootstrap" in status["6"], out)
 
     def test_B5_repo_fails_while_the_bootstrap_is_committed_but_not_pushed(self):

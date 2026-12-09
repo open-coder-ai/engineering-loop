@@ -81,6 +81,9 @@ Version 0.1.0.
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
   `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused
   anything.
+- Preflight check 5 no longer parses `.github/workflows`. It asks GitHub whether the default branch requires a
+  status check (`PASS`, else `SKIP` with the reason) and never fails; the `idea-to-pr` skill has the agent read the
+  workflow files and tell the person.
 
 ### Fixed
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer
