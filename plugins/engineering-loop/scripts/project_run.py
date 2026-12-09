@@ -28,6 +28,7 @@ import re
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -3042,28 +3043,66 @@ def reopen_project(ctx, backlog, one_session=True):
     return status
 
 
+VIEW_LIMIT = 4 * 1024 * 1024  # the most bytes of status.json that `view` reads
+VIEW_ROWS = 50  # the most findings of one item that `view` lists
+
+
+def view_source(path):
+    """Return (status, sha256) of a regular status.json of at most VIEW_LIMIT bytes, read without blocking."""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise Refused(f"{path} is not a regular file")
+            data = handle.read(VIEW_LIMIT + 1)
+    except OSError as error:
+        raise Refused(f"cannot read {path}: {error.strerror or error}") from error
+    if len(data) > VIEW_LIMIT:
+        raise Refused(f"{path} is larger than {VIEW_LIMIT} bytes")
+    try:
+        status = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise Refused(f"{path} is not JSON the view can read: {type(error).__name__}") from error
+    return status, hashlib.sha256(data).hexdigest()
+
+
 def view(args):
-    """Print status.json as data lines for the status view's sub-agent: each string is escaped as a code span."""
+    """Print status.json as data lines for the status view's sub-agent: each key and string is an escaped code span."""
     ctx = context(args)
-    status = load_status(ctx, guard=False)
+    status, digest = view_source(ctx["status"])
 
     def val(value):
         return str(value) if value is None or isinstance(value, (int, float)) else project_guard.code(str(value))
 
-    def pairs(row, keys):
-        return " | ".join(f"{key} {val(row.get(key))}" for key in keys)
+    def row_of(value):
+        if not isinstance(value, dict):
+            raise TypeError("a record that is not an object")
+        return value
 
-    print(f"source: status.json sha256 {sha256(ctx['status'])}")
-    print(pairs(status, ("project", "branch")))
-    totals = status["totals"]
-    print("totals: " + pairs(totals, [key for key, value in totals.items() if not isinstance(value, (dict, list))]))
-    print("modes: " + " | ".join(f"{val(name)} {val(number)}" for name, number in totals.get("modes", {}).items()))
-    for name in ("stopped", "closed", "shipped"):
-        if status.get(name):
-            print(f"{name}: " + pairs(status[name], status[name]))
-    for name, item in status["items"].items():
-        print(f"item {val(name)}: " + pairs(item, ("state", "spec", "commit", "agent_runs", "reason")))
-    print("\n".join(project_guard.section_lines(status)))
+    def pairs(row, keys=None):
+        row = row_of(row)
+        return " | ".join(f"{val(key)} {val(row.get(key))}" for key in (row if keys is None else keys)
+                          if keys is not None or not isinstance(row[key], (dict, list)))
+
+    try:
+        out = [f"source: status.json sha256 {digest}", pairs(status, ("project", "branch"))]
+        totals = row_of(status["totals"])
+        out += ["totals: " + pairs(totals), "modes: " + pairs(row_of(totals.get("modes") or {}))]
+        out += [f"{name}: " + pairs(status[name]) for name in ("stopped", "closed", "shipped") if status.get(name)]
+        for name, item in row_of(status["items"]).items():
+            out.append(f"item {val(name)}: " + pairs(item, ("state", "spec", "commit", "agent_runs", "reason")))
+            record = row_of(item).get("guard_scan")
+            if record:
+                packs = " | ".join(f"{val(pack.get('id'))} {val(pack.get('outcome'))}"
+                                   for pack in record.get("packs") or [])
+                head = pairs(record, ("mode", "outcome", "reason", "plugin_version", "commits"))
+                counts = pairs(record.get("counts") or {})
+                out += [f"guard {val(name)}: {head} | counts {counts} | packs {packs}",
+                        *(f"guard {val(name)} finding: {project_guard.finding_text(found)}"
+                          for found in (record.get("findings") or [])[:VIEW_ROWS]),
+                        f"guard {val(name)} fixture markers: {len(record.get('fixture_markers') or [])}"]
+    except (KeyError, TypeError, AttributeError, ValueError, IndexError) as error:
+        raise Refused(f"{ctx['status']} does not have the shape the view reads ({type(error).__name__})") from error
+    print("\n".join(out))
     return 0
 
 
