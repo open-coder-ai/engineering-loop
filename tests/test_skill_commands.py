@@ -23,17 +23,13 @@ HELPERS = {
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
+    "gate_tool_configs.py",  # the gate's commit-time tool config refusal (W3-05): read by the gate, no CLI
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
-    "check_fix_round.py",  # TEMPORARY: run by check_task.py (W3-06); no skill names it until the P6 redo
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
-    "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
-    "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the skills invoke it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
-    "run_order.py",  # TEMPORARY until W3-11 wires it into the dry run
-    "run_order_git.py",  # imported by run_order.py; no command of its own
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
     "loop_folder.py",  # TEMPORARY (SC-3c): library; no skill names it
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
