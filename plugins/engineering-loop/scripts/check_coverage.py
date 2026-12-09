@@ -8,6 +8,7 @@ import re
 import sys
 
 import collect_run_summary
+import loop_folder
 import select_checks
 import verify_record
 from check_sizing import parse_block, task_id
@@ -524,6 +525,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.task:
         return show_task(args.spec_dir, args.task, args.repo)
+    if args.stage == "verify" and loop_folder.mode(args.repo):
+        stop(f"--repo {args.repo} is in folder mode: the verify record is not checked in folder mode yet, "
+             "so the evidence was not checked; use --stage plan")
     if args.stage == "verify" and not verify_record.in_repo(args.repo):
         stop(f"--repo {args.repo} is not a git repository with a commit, so the evidence cannot be checked; "
              "name the production repo")
