@@ -1,6 +1,4 @@
 test_check_tests_locked
-test_commit_subjects
-test_deferral_ledger
 test_diff_text_hardened
 test_figure
 test_folder_backend

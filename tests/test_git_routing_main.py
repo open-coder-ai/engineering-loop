@@ -16,10 +16,8 @@ from unittest import mock
 from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
-import commit_subjects  # noqa: E402
-import deferral_ledger  # noqa: E402
+import loop_md  # noqa: E402
 import loop_paths  # noqa: E402
-import run_order_git  # noqa: E402
 import verify_box  # noqa: E402
 
 KINDS = ("fsmonitor", "clean filter", "hooksPath")
@@ -78,23 +76,12 @@ class HostileConfig(RepoCase):
                 check(kind)
                 self.assertFalse(os.path.exists(self.marker), f"git ran the planted {kind}")
 
-    def test_commit_subjects_scan_runs_no_program(self):
+    def test_loop_md_read_runs_no_program(self):
         def check(_):
-            with self.assertRaises(ValueError):
-                commit_subjects.scan(self.specs, ["status", "--porcelain", "-z"], lambda held, size: None)
-        self.each_kind(check)
-
-    def test_deferral_ledger_work_tree_runs_no_program(self):
-        def check(_):
-            with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
-                deferral_ledger.work_tree(self.specs)
-            self.assertEqual(caught.exception.code, 2)
-        self.each_kind(check)
-
-    def test_run_order_git_ask_bytes_runs_no_program(self):
-        def check(_):
-            code, said = run_order_git.ask_bytes(self.specs, "status", "--porcelain")
-            self.assertIsNone(code, said)
+            try:
+                loop_md.read(self.specs, "status", "--porcelain")
+            except SystemExit:
+                pass  # a refusal (cannot check) is allowed: it is the program that must not run
         self.each_kind(check)
 
     def test_verify_box_git_output_runs_no_program(self):
@@ -104,11 +91,7 @@ class HostileConfig(RepoCase):
 
     def test_each_start_still_answers_on_a_correct_repository(self):
         repo = self.repo  # a plain repository: no specs repo, no program in its config
-        self.assertEqual(os.path.realpath(repo), os.fsdecode(deferral_ledger.work_tree(repo)))
-        seen = []
-        commit_subjects.scan(repo, ["log", "-z", "--format=%s"], lambda held, size: seen.append(held))
-        self.assertEqual(seen, [b"start"])
-        self.assertEqual(run_order_git.ask_bytes(repo, "log", "-1", "--format=%s"), (0, b"start\n"))
+        self.assertEqual(loop_md.read(repo, "log", "-1", "--format=%s").stdout, b"start\n")
         self.assertIn("user.name=Account", verify_box.git_output(repo, "--list"))
         self.assertFalse(os.path.exists(self.marker))
 
@@ -139,13 +122,9 @@ class PlainRepositoryPrograms(RepoCase):
     def reads(self):
         """Return (label, call) for each read that would run one of the programs."""
         repo = self.repo
-        return [("smudge", lambda: run_order_git.ask_bytes(repo, "cat-file", "--filters", "HEAD:f.txt")),
-                ("textconv", lambda: run_order_git.ask_bytes(repo, "cat-file", "--textconv", "HEAD:f.txt")),
-                ("clean", lambda: run_order_git.ask_bytes(repo, "status", "--porcelain")),
-                ("smudge", lambda: commit_subjects.scan(repo, ["cat-file", "--filters", "HEAD:f.txt"], lambda *_: None)),
-                ("textconv", lambda: commit_subjects.scan(repo, ["cat-file", "--textconv", "HEAD:f.txt"],
-                                                          lambda *_: None)),
-                ("clean", lambda: commit_subjects.scan(repo, ["status", "--porcelain"], lambda *_: None))]
+        return [("smudge", lambda: loop_md.read(repo, "cat-file", "--filters", "HEAD:f.txt")),
+                ("textconv", lambda: loop_md.read(repo, "cat-file", "--textconv", "HEAD:f.txt")),
+                ("clean", lambda: loop_md.read(repo, "status", "--porcelain"))]
 
     def test_a_plain_git_read_runs_each_program(self):
         """The control: without the switches each read runs its program, so the fixture can fail."""
@@ -169,27 +148,27 @@ class PlainRepositoryPrograms(RepoCase):
                 self.assertFalse(os.path.exists(self.marker), f"git ran the planted {label}")
 
 
-class AskBytesRefusals(unittest.TestCase):
-    """ask_bytes keeps its contract when loop_md's filters_off stops: (None, why), never an exit."""
+class ReadRefusals(unittest.TestCase):
+    """loop_md.read keeps its contract when loop_md's filters_off stops: the read stops (cannot check), never runs."""
 
-    def test_a_filter_name_with_an_equals_sign_is_a_none_and_a_reason(self):
+    def test_a_filter_name_with_an_equals_sign_stops_the_read_with_a_reason(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         repo = os.path.realpath(folder.name)
         subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True)
         with open(os.path.join(repo, ".git", "config"), "a", encoding="utf-8") as handle:
             handle.write('[filter "a=b"]\n\tclean = cat\n')
-        code, why = run_order_git.ask_bytes(repo, "status", "--porcelain")
-        self.assertIsNone(code)
-        self.assertIn(b"git cannot run", why)
-        self.assertIn(b"=", why)
+        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()) as said:
+            loop_md.read(repo, "status", "--porcelain")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("=", said.getvalue())
 
-    def test_an_unreadable_config_is_a_none_and_a_reason(self):
+    def test_an_unreadable_config_stops_the_read(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        code, why = run_order_git.ask_bytes(os.path.join(os.path.realpath(folder.name), "missing"), "status")
-        self.assertIsNone(code)
-        self.assertTrue(why.startswith(b"git cannot run"))
+        with self.assertRaises(SystemExit) as caught, contextlib.redirect_stderr(io.StringIO()):
+            loop_md.read(os.path.join(os.path.realpath(folder.name), "missing"), "status")
+        self.assertEqual(caught.exception.code, 2)
 
 
 if __name__ == "__main__":
