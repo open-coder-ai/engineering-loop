@@ -31,6 +31,7 @@ test_gate_plugin_reach
 test_gate_plugin_root
 test_gate_project_active
 test_gate_project_wired
+test_gate_reason_texts
 test_gate_records_env
 test_gate_registry
 test_gate_review_round2

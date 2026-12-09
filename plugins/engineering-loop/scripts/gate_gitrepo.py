@@ -245,20 +245,32 @@ def stuck_repo(folder):
     if os.path.isfile(dot_git):
         with open(dot_git, encoding="utf-8", errors="replace") as handle:
             pointed = handle.read(4096).strip().partition("gitdir:")[2].strip() or None
+    git_head = os.path.join(dot_git, "HEAD")
     if "dubious ownership" in error:
-        why = (f"git refuses {top}, which another user owns (dubious ownership); a person has to mark it with "
-               f"safe.directory ({line})")
+        why = (f"git refuses {top}, which another user owns (dubious ownership); a person has to run "
+               f"git config --global --add safe.directory {top} ({line})")
     elif pointed and not os.path.exists(os.path.join(top, pointed)):
-        why = f"{dot_git} points to {os.path.join(top, pointed)}, which does not exist; a person has to repair it"
+        missing = os.path.join(top, pointed)
+        why = (f"{dot_git} points to {missing}, which does not exist ({line}); a person has to restore that folder "
+               f"or delete the file {dot_git}")
     elif os.environ.get("GIT_DIR"):
-        why = (f"the GIT_DIR variable names {dot_git}, which git cannot read ({line}); a person has to unset or "
-               "repair it")
+        why = (f"the GIT_DIR environment variable names {dot_git}, which git cannot read ({line}); a person has to "
+               "unset GIT_DIR or set it to the .git folder of a repo")
+    elif os.path.islink(dot_git) and not os.path.exists(dot_git):
+        why = (f"{dot_git} is a link that leads nowhere or back to itself ({line}); a person has to delete that "
+               "link and restore the repo there")
+    elif os.path.isdir(dot_git) and not os.listdir(dot_git):
+        why = (f"{dot_git} is an empty folder ({line}); a person has to delete it and restore the repo there "
+               "(git clone it again)")
+    elif os.path.isdir(git_head):
+        why = (f"{git_head} is a folder where git needs a file ({line}); a person has to delete that folder and "
+               "write the branch it names in a file of that name (ref: refs/heads/<branch>)")
     elif re.search(r"config", line):
         file = re.search(r"in file (\S+)|access '([^']+)'", error)
         why = (f"git cannot read the config file {os.path.join(top, ''.join(file.groups(''))) if file else dot_git}"
-               f" ({line}); a person has to repair it")
+               f" ({line}); a person has to repair it: fix or remove the line git names")
     else:
-        why = f"git cannot read the repo at {dot_git} ({line}); a person has to repair it"
+        why = f"git cannot read the repo at {dot_git} ({line}); a person has to repair it or clone the repo again"
     return why
 
 

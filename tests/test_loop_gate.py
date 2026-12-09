@@ -1815,18 +1815,18 @@ class KnownFailsClosed(RepoCase):
     def test_dubious_ownership_refuses_git_and_names_safe_directory_as_the_person_to_set(self):
         error = f"fatal: detected dubious ownership in repository at '{self.repo}'"
         with mock.patch.object(loop_paths, "run_git", return_value=(128, "", error)):
-            self.assert_refused_everywhere(["safe.directory", "a person has to mark it", self.repo])
+            self.assert_refused_everywhere(["git config --global --add safe.directory", "a person has to run", self.repo])
             self.assert_plain_work_passes()
 
-    def test_an_empty_git_folder_refuses_git_and_says_a_person_has_to_repair_it(self):
+    def test_an_empty_git_folder_refuses_git_and_says_a_person_has_to_restore_it(self):
         shutil.rmtree(os.path.join(self.repo, ".git"))
         os.mkdir(os.path.join(self.repo, ".git"))
-        self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to repair it"])
+        self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to delete it and restore"])
         self.assert_plain_work_passes()
 
     def test_a_git_environment_variable_naming_a_missing_folder_refuses_git(self):
         self.env["GIT_DIR"] = os.path.join(self.repo, "no-such-git-dir")
-        self.assert_refused_everywhere(["GIT_DIR", "no-such-git-dir", "a person has to unset or repair it"])
+        self.assert_refused_everywhere(["GIT_DIR", "no-such-git-dir", "a person has to unset GIT_DIR"])
         self.assert_plain_work_passes()
 
     def test_a_refusal_does_not_say_the_gate_failed(self):
