@@ -113,6 +113,23 @@ Each class of evasion found in the review rounds that is still open, once, with 
   keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it. Beside the
   totals it keeps the same counts for each `session_id` the hook input carries, so a run led by an agent can tell
   an item session's calls from the lead's; a call with no usable `session_id` is in the totals only.
+  A `session_id` is kept only as 1 to 64 letters, digits and `. _ : -`, and a repo keeps its 50 newest sessions.
+  On a refusal the hook adds a count under the session, by rule id (a refusal's fixed label, else `other`), never
+  the command, a path or an argument; a busy lock skips that count at once, so a refusal is never slowed by it.
+- **The retro ledger.** An agent's file-tool or shell write of `retro-ledger.json` in a specs repo is refused, and so
+  is a git checkout, restore, apply or checkout-index or a patch that names it or whose pathspec covers it (a
+  folder, `.`, a glob, `-f`, `--all`, `--pathspec-from-file`) inside a specs repo that holds one. That list of
+  writers is not complete: `git reset --hard`, `stash` and `clean` revert it without a pathspec, and a python or
+  perl write through a computed path (string concatenation) is not seen by the shell gate, so a forged entry
+  appended that way is caught only by review. The check that holds is in `retro_counts.py`, wherever it reads the
+  ledger: it keeps each ledger's entry count and digest in `retro-ledger-seen.json` in the loop's home (refused to
+  every command and file tool, as `hook-seen.json` is) and refuses (exit 2) a ledger that is shorter or whose earlier
+  entries differ. A person who edits the ledger runs `retro_counts.py accept-ledger`, which needs a person in the
+  code: it reads the ledger's entry count from the controlling terminal and refuses with none (the gate's
+  person-step prompt is a second layer; a command that clears or sets `CLAUDECODE`, `AI_AGENT` or
+  `CHOCK_AGENT_COMMIT` (`env -u`, `env -i`, `NAME=`, `unset`) and names a person's step script anywhere in its text, a
+  `script -c` string included, is refused, as a text reading). Still holds: a wrong edit a person accepts; code that runs in the script's
+  own process.
   Still holds: the driver's checks; the person.
 - **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it
   is for intake in the person's own session. In an item session (the driver's item-session mark, or
@@ -405,7 +422,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
-- Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every refusal there names the unreadable repo, the reason and that a person repairs it (so writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project). A repo git can open, a bare one included, is not stuck. `check commit`, `check push` by hand exit 2 there.
+- Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every git and gh refusal there names the unreadable repo, git's reason and that a person repairs it (the cause and steps come from the sub-agent in `guardrails.md`, as advice only; non-git refusals in that folder no longer carry a note), and writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project. A repo git can open, a bare one included, is not stuck. `check commit`, `check push` by hand exit 2 there.
 - Unread constructs (`gate_unread.py`, `gate_reads.py`). In a known production repo or a dry-run sandbox, on every
   branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
   substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double

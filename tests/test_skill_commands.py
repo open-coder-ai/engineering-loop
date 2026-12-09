@@ -26,7 +26,6 @@ HELPERS = {
     "gate_tool_configs.py",  # the gate's commit-time tool config refusal (W3-05): read by the gate, no CLI
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
-    "check_fix_round.py",  # TEMPORARY: run by check_task.py (W3-06); no skill names it until the P6 redo
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
@@ -36,14 +35,13 @@ HELPERS = {
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
-    "feature_overlap.py",  # TEMPORARY: removed by L2 P6 once a skill invokes it (specs-layout-2 P4 added the script)
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 SCRIPT_IN_SPAN = re.compile(r"(\w+\.py)\"?\s*(.*)$")
 OPTION_LINE = re.compile(r"^ {2}(?:-\w, )?(--[\w-]+)(?: (\S+))?")
 CHOICES_LINE = re.compile(r"^\s+\{([^}]+)\}")
-DRIVER_SCRIPTS = ("project_step.py", "project_run.py", "loop_features.py", "feature_overlap.py")
+DRIVER_SCRIPTS = ("project_step.py", "project_run.py", "loop_features.py")
 RUNNING_TEXT = re.compile(r"(\w+\.py)\"?[ \t\n]+([a-z][\w-]*)((?:[ \t\n]+(?:--[\w-]+|\[[^\]]*\]|<[^>]*>))+)")
 
 

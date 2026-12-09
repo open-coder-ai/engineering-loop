@@ -26,7 +26,6 @@ LIBRARIES = (
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
-    "feature_overlap.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P4 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
@@ -43,7 +42,6 @@ LIBRARIES = (
     "gate_rules.py", "gate_hooks.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # the modules loop_gate.py was split into (W3-54): read by it, no CLI
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
-    "check_fix_round.py",  # TEMPORARY: option of check_task.py (W3-06); drawn when the P6 redo names it
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "commit_subjects.py",  # TEMPORARY until a skill invokes it (S6-B3): a report for a person, not a check
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn

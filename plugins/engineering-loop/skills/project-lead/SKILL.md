@@ -81,6 +81,21 @@ output and `status.json`:
   It runs no item; then `resume` as below.
 - exit 2: refused. Report the refusal as it stands, change nothing, start no new feature.
 - exit 130: interrupted. The step ended its feature session; treat it as a cut-off command (step 3).
+- When project_run.py or project_step.py exits 1 or 2, its refusal names the person's command with the placeholders
+  `--repo PATH [--split SPLIT]`. Dispatch one sub-agent with a fresh context:
+  - Give it the printed refusal, the production repo path and the split name; it reads only status.json.
+  - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
+    shell and --split when the project is laid out in splits, and one sentence why.
+  - accept, unpark, clear-session and resume --lift-stop are a person's steps: you never run them.
+  Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause.
+
+Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,
+compare the running features' branch diffs. For each live feature of the split (not merged, dropped or shipped) with a
+pushed `loop/[feature]` branch, run `git fetch origin` in the production repo, then list the files it changed since its
+fork point (`git diff --name-only origin/[base]...origin/loop/[feature]`, where the base is `project/[split]` when it
+exists, else the default branch). Name every pair of features that changed the same file, with the file. A feature
+with no pushed branch yet is not an overlap, and a diff you cannot read is said so, never read as "no overlap". Tell
+the person the pairs; they decide the merge order. Change no status and no run for it.
 When no feature is left to start and none is running, go to step 4.
 
 ## 3. After a crash, a cut-off command or a new session
@@ -117,13 +132,23 @@ Show the person the file. It decides nothing: the driver reads `status.json` onl
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and do what the idea-to-pr skill's `finish`
    section says with its exit and its record. For a split (P3c) `finish` also closes the split at that head: no feature
    runs after it until the person reopens it.
-2. The judging step: start one fresh sub-agent that ran no feature, and give it the record `project-verify.md`, the
+   After it exits 0 or 1, dispatch one sub-agent with a fresh context:
+   - It reads only status.json and project-verify.md of the split.
+   - It writes finish-report.json in your scratch folder: complete (true when every item is merged), items (item,
+     state, reason), test_changes (each locked test change an agent approved, from the items in status.json: item,
+     file, approved_by, from, to) and next: the project_verify.py check command, then the command that opens the final pull request
+     (base the default branch, head the project branch, body file the record), for the person to run. When incomplete, it says a person must read the
+     record before any pull request.
+   Tell the person the report. It opens nothing and merges nothing; the gate refuses a stale record.
+2. Add the overlaps you found (see the step 2 paragraph) under a `## Overlaps` heading at the end of `project-verify.md`,
+   one row `| Feature | Overlap |` for each pair, and leave the heading out when there are none.
+3. The judging step: start one fresh sub-agent that ran no feature, and give it the record `project-verify.md`, the
    production repo on the project branch and `project-mode.md`. It judges each row the record leaves to the final
    session's verifier agent from the code and the tests (pass, fail or cannot tell, each with a reason) and writes
    them in the record. Commit the judged record in the specs repo, by file, then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" check [project folder]` (layout 1; a split: its folder)
    and fix what it refuses.
-3. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
+4. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
    person opens and merges the final pull request; you run neither. For a split (P3c), the person's steps only, never yours
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]
    --repo [production repo] opens a finished split again; python [plugin scripts path]/loop_features.py ship [split]

@@ -25,7 +25,6 @@ import hashlib
 import json
 import math
 import re
-import shlex
 import selectors
 import shutil
 import signal
@@ -501,12 +500,6 @@ def cost_of(output):
     item = result_of_output(output)
     cost = item.get("total_cost_usd") if item else None
     return float(cost) if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 else None
-
-
-def tokens_of(output):
-    """Return the tokens a session's JSON output reports (cache tokens included), or None when it reports none."""
-    found = usage_of(output)
-    return found[0] if found else None
 
 
 def projects_root():
@@ -1089,41 +1082,12 @@ def tracked(ctx):
 
 
 RECORD = "the driver's hash record"
-
-
-def repo_arg(path):
-    """Return the production repo as a --repo value a person can paste; plain words when it cannot be shown so.
-
-    A status file or a record is Markdown, so the value never holds an angle bracket, a backtick or a line break.
-    """
-    shown = shlex.quote(os.path.abspath(path)) if path else ""
-    return shown if shown and not set("<>`|\r\n") & set(shown) else "PATH (the production repo)"
-
-
-def where(ctx):
-    """Return the words that name this driver's state in a command a person runs: --repo, and --split in layout 2."""
-    words = f"--repo {repo_arg((ctx or {}).get('production'))}"
-    return f"{words} --split {ctx['split']}" if (ctx or {}).get("split") else words
+WHERE = "--repo PATH [--split SPLIT]"  # literal placeholders; the next-command sub-agent writes the real words
 
 
 def item_words(ctx, item):
     """Return the words that name an item in a person's command: --item W001 in layout 1, --feature name in layout 2."""
     return f"--feature {item}" if layout2(ctx or {}) else f"--item {item}"
-
-
-def accept_command(ctx):
-    """Return the accept command for the context's production repo, as a person runs it."""
-    return f"project_run.py accept {where(ctx)}"
-
-
-def clear_command(ctx, item):
-    """Return the person's command that closes an item's unfinished session launch."""
-    return f"project_run.py clear-session {item_words(ctx, item)} {where(ctx)}"
-
-
-def lift_command(ctx):
-    """Return the person's command that lifts a stop a person made."""
-    return f"project_run.py resume --lift-stop {where(ctx)}"
 
 
 def changed_state(ctx):
@@ -1157,7 +1121,7 @@ def state_stop(ctx, names, kept):
     pending = (read_json(ctx["state"]) or {}).get("lock_update") if ctx.get("state") else None
     if pending and names == [LOCK_NAME]:
         return StateChanged(f"the driver stopped while adding {pending}'s tests to the project {LOCK_NAME}",
-                            f"a person to check {LOCK_NAME}, then run {accept_command(ctx)} and "
+                            f"a person to check {LOCK_NAME}, then run project_run.py accept {WHERE} and "
                             f"resume; {kept}")
     reason = f"{' and '.join(names)} changed outside the driver"
     if RECORD in names:
@@ -1183,7 +1147,7 @@ def check_state(ctx, keep=True):
         names = changed_state(ctx)
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
-                         f"then run {accept_command(ctx)} to accept the files as they are, and resume")
+                         f"then run project_run.py accept {WHERE} to accept the files as they are, and resume")
 
 
 def lock_path(ctx):
@@ -1331,13 +1295,13 @@ def load_status(ctx, guard=True):
     if guard and not status.get("plugin_sha256"):
         raise StateChanged("status.json holds no plugin pin, so the plugin the driver runs cannot be checked",
                            "a person to check the plugin folder; after updating the plugin on purpose, run "
-                           f"{accept_command(ctx)}, which pins it as it is now, and resume")
+                           f"project_run.py accept {WHERE}, which pins it as it is now, and resume")
     if guard and ctx.get("state"):
         record = read_json(ctx["state"]) or {}
         problem = project_trust.anchor_problem(status, finish_save(ctx, status, record))
         if problem:
             raise StateChanged(f"status.json does not match the driver's record: {problem}",
-                               f"a person to read status.json; then run {accept_command(ctx)} to accept "
+                               f"a person to read status.json; then run project_run.py accept {WHERE} to accept "
                                "it as it is, and resume")
         if isinstance(record.get("files"), dict) and ctx.get("written") is None:
             ctx["written"], ctx["anchor"] = dict(record["files"]), record.get("anchor")
@@ -1558,7 +1522,7 @@ def check_plugin(status, ctx=None):
         ctx["plugin_sha256"] = status["plugin_sha256"]
     if problem:
         raise Stopped(problem, "a person to check the plugin folder; after updating the plugin on purpose, "
-                               f"remove \"plugin_sha256\" from status.json, run {accept_command(ctx)}, "
+                               f"remove \"plugin_sha256\" from status.json, run project_run.py accept {WHERE}, "
                                "then resume")
 
 
@@ -2208,7 +2172,7 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
         ctx["test_changes"] = (item, listed or [])  # deliver records them once the branch has moved
         return None
     accept_it = (f"once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                 f"{where(ctx)}, then project_run.py resume {where(ctx)} (the committed lock's sha256 is {digest})"
+                 f"{WHERE}, then project_run.py resume {WHERE} (the committed lock's sha256 is {digest})"
                  ) if digest else \
         "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
         "person delivers it"
@@ -2624,7 +2588,7 @@ def stop_at_park(ctx, status, item):
     needs = "a person to read the reason"
     if unpark_accepts(ctx, item, entry):
         needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                  f"{where(ctx)}, then project_run.py resume {where(ctx)}")
+                  f"{WHERE}, then project_run.py resume {WHERE}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
     if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
         reason += f"; {status['streak']} items in a row are failed or parked"
@@ -2713,12 +2677,9 @@ def finish(ctx, status, checked=False):
                              "needs": "a person to read the status and the record before opening the pull request"}
     status["verify_checkouts_left"] = verify_sweep.run(ctx)
     save(ctx, status)
-    say_test_changes(status)
-    if status["incomplete"] and (failing or not commands):
-        print(f"finish: incomplete: {item_states(status)}")
     publish(ctx, "project status: final record", (record,) if failing is None and commands else ())
-    if failing is None and commands:
-        say_next(ctx, status, record)
+    print(f"finish: exit {1 if status['stopped'] else 0}; the record is {record}; "
+          "the project-lead skill's finish-report sub-agent tells the person what is next")
     return 1 if status["stopped"] else 0
 
 
@@ -2758,17 +2719,6 @@ def ship_split(status):
     status["shipped"] = {"head": status["closed"]["head"], "at": now()}
 
 
-def say_test_changes(status):
-    """Print each locked test change an agent approved that was delivered without a park: the person reviews it."""
-    rows = project_verify.test_change_rows(status)
-    if not rows:
-        return
-    print(f"finish: {len(rows)} locked test change(s) approved by a reviewing agent were delivered without a park; "
-          f"the person who merges reviews each one (the record's '{project_verify.TEST_CHANGES}' section):")
-    for item, name, reason, who, old, new in rows:
-        print(f"  {item} {name}: {reason} (approved by {who}; sha256 {old} -> {new})")
-
-
 def record_stands(ctx, status):
     """Say whether the record on disk is current for the branch head, so a filled-in one is never overwritten."""
     try:
@@ -2776,35 +2726,6 @@ def record_stands(ctx, status):
             check_folder(ctx), ctx["production"], saved=False, stubs=False)
     except project_verify.CannotCheck:
         return False
-
-
-def item_states(status):
-    """Return one line naming each item and its state, with the reason where there is one."""
-    return "; ".join(f"{name} {item['state']}" + (f" ({item['reason']})" if item.get("reason") else "")
-                     for name, item in status["items"].items())
-
-
-def say_next(ctx, status, record):
-    """Print what a person does next: have the record filled in and checked, then open the pull request."""
-    branch, default = status["branch"], ctx["cfg"]["default"]
-    command = (f"gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
-               f"--body-file {shlex.quote(record)}")
-    check = "  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", check_folder(ctx),
-                                  "--repo", ctx["production"]])
-    if status["incomplete"]:
-        print(f"finish: incomplete: {item_states(status)}")
-        print(f"finish: the tests pass on the head of {branch}, but not every item merged. The record is {record}")
-        print("finish: it opens nothing and merges nothing. A person reads the status and the record, then checks it:")
-        print(check)
-        print("finish: only after a person has read the record, and chooses to open a pull request for an "
-              "incomplete project:")
-        print("  " + command)
-        return
-    print(f"finish: the project branch {branch} is green; the record is {record}")
-    print("finish: it opens nothing and merges nothing. When the record is filled in, check it:")
-    print(check)
-    print("finish: then a person opens the pull request (the gate refuses it without a current record):")
-    print("  " + command)
 
 
 def loop(ctx, status, backlog, preflight=False):
@@ -2853,7 +2774,8 @@ def stop_requested(ctx, status):
     if person:
         status[PERSON_STOP] = {"at": now()}
     raise Stopped("a stop request was left by a person" if person else "a stop request was left",
-                  f"the person to run {lift_command(ctx)} in their own terminal, or to allow it at the app's "
+                  f"the person to run project_run.py resume --lift-stop {WHERE} in their own terminal, or to allow it "
+                  "at the app's "
                   "permission prompt; then resume" if person else "a person to resume")
 
 
@@ -2871,7 +2793,8 @@ def person_stop(ctx, status, doing):
         return
     if ctx.get("sync") or check_backlog.agent_signal():
         raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
-                      f"{lift_command(ctx)} in their own terminal, or allows it at the app's permission prompt")
+                      f"project_run.py resume --lift-stop {WHERE} in their own terminal, or allows it at the app's "
+                      "permission prompt")
     status.pop(PERSON_STOP)
 
 
@@ -3088,7 +3011,7 @@ def reopen_project(ctx, backlog, one_session=True):
     if one_session and project_trust.same_process(session.get("pid"), session.get("start"), alive):
         raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
                       "process is not a session of this project (the id was reused), set \"session\" in "
-                      f"status.json to null, run {accept_command(ctx)}, then resume")
+                      f"status.json to null, run project_run.py accept {WHERE}, then resume")
     person_stop(ctx, status, "resume" if one_session else "this step")  # each step, the driver's resume
     if one_session:
         refuse_live(ctx, status, "resume")  # project_step's runs beside each other: every one of them, not one slot
@@ -3165,7 +3088,7 @@ def accept(args):
         drop_lock(ctx)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
-    print(f"next: project_run.py resume {where(ctx)}")
+    print(f"next: project_run.py resume {WHERE}")
     return 0
 
 
@@ -3217,7 +3140,7 @@ def unpark(args):
     finally:
         drop_lock(ctx)
     print(f"accepted {item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
-    print(f"next: project_run.py resume {where(ctx)}; the item's checks all run again "
+    print(f"next: project_run.py resume {WHERE}; the item's checks all run again "
           "before it is delivered")
     return 0
 
@@ -3274,7 +3197,7 @@ def lift_stop(args):
     finally:
         drop_lock(ctx)
     print(f"lifted: the stop a person made at {made.get('at') if isinstance(made, dict) else made}")
-    print(f"next: project_step.py resume (the lead session), or project_run.py resume {where(ctx)} (the driver)")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver)")
     return 0
 
 
@@ -3352,7 +3275,8 @@ def refuse_live(ctx, status, doing):
     live = live_runs(status, ctx)
     if live:
         raise Refused(f"items are still running ({', '.join(live)}): {doing} once their runs have ended; if a run "
-                      f"was killed while it launched its session, a person runs {clear_command(ctx, live[0])}, "
+                      f"was killed while it launched its session, a person runs project_run.py clear-session "
+                      f"{item_words(ctx, live[0])} {WHERE}, "
                       f"which closes the launch on record (the hash record and the item's {MARK} file) once its "
                       "process has ended, then resumes")
 

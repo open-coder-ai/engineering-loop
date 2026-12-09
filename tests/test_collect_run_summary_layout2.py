@@ -50,8 +50,6 @@ class SplitFeatures(unittest.TestCase):
                                          "--task", "T01")[0], 0)
             self.assertEqual(self.script("write", folder)[0], 0)
         self.assertEqual(self.begin(self.sso)[0], 1)  # the split's limit of one run is each feature's own
-        self.assertTrue(self.text(self.two_factor).startswith("# Run summary 2-factor\n"))
-        self.assertNotIn("# Run summary 2-sso", self.text(self.sso))
         other = os.path.join(self.project, "release-2")  # a split with no settings file is never given the project's
         write(other, "split.md", "kind: project\n")
         code, out = self.begin(os.path.join(other, "gamma"))

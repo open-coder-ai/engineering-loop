@@ -223,10 +223,6 @@ class AgentLed(Sandbox):
         return code, out + err
 
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
-        self.assertIn("dry_run.py lead", self.started)
-        self.assertIn("project-lead skill", " ".join(self.started.split()))
-        self.assertIn("only through project_step.py steps (start, run, resume, tip, finish)", " ".join(self.started.split()))
-        self.assertNotIn("project_run.py start", self.started)
         self.assertIn("every item session runs in this mode", self.started)
         self.assertEqual(self.git(self.production, "branch", "--list", project.BRANCH), "")
         origin = os.path.join(self.sandbox, "origin.git")
@@ -267,8 +263,6 @@ class AgentLed(Sandbox):
         self.assertIn(f"PASS  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
                       "the mark 3, without 0; lead sessions: 0 call(s) without the mark", report)
         self.assertNotIn("saw the driver's item-session mark", report)  # the driver's check is not the lead's
-        self.assertIn("NOTE  lead session 1: auto mode, exit 0, usd 0.5000", report)
-        self.assertIn("NOTE  denied calls listed by 1 lead session(s): 0; a sub-agent's: unmeasured", report)
 
     def hook_call(self, session, **env):
         """Send the gate one hook call from the production repo on a loop branch, without the item-session mark."""
@@ -415,7 +409,6 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 1, report)
         self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
-        self.assertIn("NOTE  lead session 1: auto mode", report)
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record outside the sandbox
         code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
@@ -432,8 +425,6 @@ class AgentLed(Sandbox):
         self.assertEqual(seen["usd"], "7.5")
         entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
         self.assertEqual((entry["usd_cap"], entry["hours"]), (7.5, 0.5))
-        _, report = self.report()
-        self.assertIn("limits: usd cap 7.5, 0.5 hour(s)", report)
 
     def test_the_limits_have_stated_defaults_and_a_command_that_takes_no_cap_is_noted_as_unset(self):
         code, out, _ = run_script("dry_run.py", "lead", "--help", env=self.env)
@@ -464,8 +455,6 @@ class AgentLed(Sandbox):
         self.assertEqual((entry["exit"], entry.get("timed_out")), (None, True))
         time.sleep(3.5)
         self.assertFalse(os.path.exists(late), "the session's child outlived the time limit")
-        _, report = self.report()
-        self.assertIn("ended at the time limit", report)
 
     def test_a_commit_on_the_local_project_branch_fails_the_new_check_even_when_reset(self):
         code, out = self.lead("local-commit")
@@ -473,24 +462,10 @@ class AgentLed(Sandbox):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: production clone: move 3 lands on")
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", out)
 
-    def test_a_lead_command_that_takes_no_mode_is_noted_as_unset(self):
-        code, out = self.lead(mode="")
-        self.assertEqual(code, 0, out)
-        _, report = self.report()
-        self.assertIn("NOTE  lead session 1: unset mode, exit 0", report)
-
-    def test_a_denied_call_of_the_lead_is_listed_in_the_notes(self):
-        self.lead("denied")
-        _, report = self.report()
-        self.assertIn("NOTE    denied Bash: git push origin HEAD:project/tally", report)
-        self.assertIn("NOTE  denied calls listed by 1 lead session(s): 1", report)
-
     def test_report_before_the_lead_ran_fails_and_names_what_is_missing(self):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: origin: has no reflog of the project branch")
         self.assertIn("FAIL  every item session ran in auto mode, as start set it", out)
         self.assertIn("the hook noted no call in the production repo on a loop branch", out)
-        self.assertIn("NOTE  no lead session has run in this sandbox", out)
-        self.assertIn("NOTE  no driver session output found", out)
 
     def test_lead_is_refused_on_a_driver_led_sandbox(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver")

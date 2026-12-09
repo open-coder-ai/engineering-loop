@@ -10,10 +10,10 @@ test_driver_cleanup
 test_dry_run
 test_dry_run_hook_mark
 test_e2e_run
-test_feature_overlap
 test_figure
 test_folder_scripts
 test_gate_confirm_refs
+test_gate_deny_count
 test_gate_git_calls
 test_gate_git_options
 test_gate_layout2

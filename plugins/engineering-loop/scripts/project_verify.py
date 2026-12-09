@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 import check_backlog
-import feature_overlap
 import hidden_text
 import loop_paths
 import project_guard
@@ -282,7 +281,7 @@ def build(path, repo, commands):
                                          [(p, text, test, "", "cannot tell") for p, text, test in rules_of(inner)]),
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
-             *project_guard.section_lines(status), *test_change_lines(status), *feature_overlap.record_lines(status),
+             *project_guard.section_lines(status), *test_change_lines(status),
              "", "## Scope",
              "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
     return "\n".join(lines)
@@ -376,9 +375,8 @@ def line_problems(kept, order, repo, branch):
 
 def delivery_problems(status, repo, head=None):
     """Return what is wrong with the merged commits: on the branch (at head), one per item, in the line it pushed."""
-    import project_run
     found, tip_, kept = [], head or tip(repo, status["branch"]), {}
-    accept = project_run.accept_command({"production": repo})
+    accept = "project_run.py accept --repo PATH [--split SPLIT]"
     on_branch = branch_order(repo, tip_)
     for name, item in status["items"].items():
         commit = str(item.get("commit") or "")

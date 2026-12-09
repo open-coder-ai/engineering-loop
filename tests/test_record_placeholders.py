@@ -101,19 +101,15 @@ class NoPlaceholder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             production = os.path.join(home, "prod repo")
             found = reasons(production, home)
-        shown = project_run.repo_arg(production)
-        self.assertEqual(shown, f"'{production}'")
-        self.assertEqual(len([one for one in found if f"--repo {shown}" in one]), 9, found)
-        self.assertIn("project_run.py accept --repo PATH (the production repo)", "\n".join(found))
+        self.assertEqual(len([one for one in found if "--repo PATH [--split SPLIT]" in one]), 10, found)
+        self.assertIn("project_run.py accept --repo PATH [--split SPLIT]", "\n".join(found))
         for one in found:
             with self.subTest(reason=one):
                 self.assertNotIn("<", one)
                 self.assertEqual(hidden_text.hiding(one), [])
-        for path in ("/a/<repo>", "/a/`b`", "/a/b|c", "/a/b\nc"):
-            self.assertEqual(project_run.repo_arg(path), "PATH (the production repo)")
         park = [one for one in found if "a person must look" in one][0]
-        self.assertIn(f"a person runs project_run.py unpark --item W002 --repo {shown}, then project_run.py resume "
-                      f"--repo {shown}", park)
+        self.assertIn("a person runs project_run.py unpark --item W002 --repo PATH [--split SPLIT], then "
+                      "project_run.py resume --repo PATH [--split SPLIT]", park)
         self.assertNotIn("tests_accepted", park)
         self.assertNotIn("accept --repo", park)
 

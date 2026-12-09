@@ -22,8 +22,8 @@ the decision, is blocking.
 ## Check
 1. **Coverage.** Every requirement has real test cases, including the boundary
    cases, and a task. Nothing in the plan lacks a requirement, and every document the change makes untrue has a task.
-   The script already checked IDs, wording, sizing blocks, task order, shared test files, Interfaces lines and the
-   Checks line against the areas: do not repeat it.
+   The plan reviewer agent and its script check already checked IDs, wording, sizing blocks, task order, shared test files,
+   Interfaces lines, Rollback lines and the Checks line against the areas: do not repeat it.
 2. **Will it work.** For each part of the approach: what happens on bad input, on failure of something it depends on,
    with existing data, at the limits in the spec's constraints. Point to a concrete failure, not a preference.
    Pay most attention to decisions logged at low or medium confidence.

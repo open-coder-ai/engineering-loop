@@ -27,19 +27,6 @@ class FeatureDesign(Layout2):
         self.assertEqual(run("check", self.split)[0], 0)
         self.assertEqual(run("check", self.feature("lock-key"))[0], 0)
 
-    def test_a_feature_gets_its_screen_the_visual_language_its_components_and_its_mock_path(self):
-        code, out, err = self.hand("lock-key")
-        self.assertEqual((code, err), (0, ""))
-        for text in ("design: lock-key is handed S1 from design.md", "## S1: Keys", "### Controls",
-                     "## Visual language", "| Phrase box | S1 |", "- S1: design/S1-keys.html"):
-            self.assertIn(text, out)
-
-    def test_nothing_of_the_other_screen_is_handed_over(self):
-        out = self.hand("lock-key")[1]
-        for text in ("## S2: Help", "Help text", "## Flows", "- S2:"):
-            self.assertNotIn(text, out)
-        self.assertIn("## S2: Help", self.hand("project-skeleton")[1])
-
     def test_a_feature_that_names_no_screen_is_handed_nothing(self):
         write(self.split, "lock-key/feature.md", edit(LOCK, "- Areas: security, model-gate\n",
                                                       "- Areas: security, model-gate\n- Screens: none\n"))

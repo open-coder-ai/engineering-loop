@@ -450,13 +450,6 @@ class Endings(Layout2Case):
         self.assertEqual(project_run.item_prompt({"branch": "project/demo"}, "W001"),
                          "/engineering-loop:run --item W001 --base project/demo --no-questions")
 
-    def test_the_commands_a_person_runs_name_the_split_and_the_feature(self):
-        self.assertIn("--split release-1", project_run.accept_command(self.ctx1))
-        self.assertIn("clear-session --feature alpha", project_run.clear_command(self.ctx1, "alpha"))
-        self.assertIn("--split release-1", project_run.lift_command(self.ctx1))
-        self.assertNotIn("--split", project_run.accept_command({"production": self.repo}))
-        self.assertIn("clear-session --item W001", project_run.clear_command({"production": self.repo}, "W001"))
-
 
 class SplitState(Layout2Case):
     """finish closes the split, reopen reverses it, ship ends it; nothing starts on a closed or shipped split."""
@@ -471,7 +464,7 @@ class SplitState(Layout2Case):
         """Run finish against stand-ins for git, the suite and the record builder; return (exit code, record path)."""
         record = os.path.join(self.folder, project_verify.RECORD)
         with mock.patch.multiple(project_run, check_plugin=mock.DEFAULT, note_tip=mock.DEFAULT, save=mock.DEFAULT,
-                                 publish=mock.DEFAULT, say_next=mock.DEFAULT, record_stands=mock.DEFAULT,
+                                 publish=mock.DEFAULT, record_stands=mock.DEFAULT,
                                  leave_on_project_branch=mock.DEFAULT, project_tip=mock.DEFAULT,
                                  suite_of=mock.DEFAULT) as stand, \
                 mock.patch.object(project_run.verify_sweep, "run", return_value=[]), \

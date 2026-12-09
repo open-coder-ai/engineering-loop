@@ -12,8 +12,8 @@ import loop_folder
 import select_checks
 import verify_record
 from check_sizing import parse_block, task_id
-from loop_md import (console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section, stop,
-                     table_rows)
+from loop_md import (clean_text, console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section,
+                     stop, table_rows)
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
@@ -336,6 +336,25 @@ def begun_from_marked_template(spec_dir):
         return False
 
 
+def approach_text(plan_text, number):
+    """Return the lines of the numbered approach section, its sub-sections included; empty when it is not there."""
+    lines, inside = [], False
+    for line in section(plan_text, "Approach"):
+        start = SECTION_START.match(line)
+        if start:
+            inside = start.group(1) == number or (inside and start.group(1).startswith(number + "."))
+        if inside:
+            lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def shown(text):
+    """Return untrusted text with control characters, comment openers, emphasis and table bars made harmless."""
+    return clean_text(text).replace("**", "").replace("__", "").replace("<!--", "< !--").replace("|", "\\|")
+
+
 def task_findings(plan_text, repo, notes=None, spec_dir=None):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks.
 
@@ -369,6 +388,9 @@ def task_findings(plan_text, repo, notes=None, spec_dir=None):
             if ref not in known:
                 findings.append(f"{task}: Requirements names {ref}, which is not in the coverage table")
         named.update(cited)
+        for number in re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1]):
+            if not approach_text(plan_text, number):
+                findings.append(f"{task}: approach section {number} is not in plan.md")
         why = io.StringIO()
         try:
             with contextlib.redirect_stderr(why):
@@ -453,60 +475,24 @@ def task_entry(plan_text, task):
     return lines
 
 
-def approach_text(plan_text, number):
-    """Return the lines of the numbered approach section, its sub-sections included; empty when it is not there."""
-    lines, inside = [], False
-    for line in section(plan_text, "Approach"):
-        start = SECTION_START.match(line)
-        if start:
-            inside = start.group(1) == number or (inside and start.group(1).startswith(number + "."))
-        if inside:
-            lines.append(line)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return lines
-
-
-def show_task(spec_dir, task, repo="."):
-    """Print one task's entry, the approach sections it cites and its coverage rows; return 1 when one is missing."""
-    plan_text = read_text(os.path.join(spec_dir, "plan.md"))
-    entry = task_entry(plan_text, task)
-    if not entry:
-        stop(f"plan.md has no task {task} under '## Tasks'")
-    headings = [line for line in entry if task_id(line) == task.upper()]
-    if len(headings) > 1:
-        stop(f"plan.md has {len(headings)} tasks headed ### {task}; give each task its own ID, then run the plan check")
-    text = "\n".join(entry)
-    areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
-    wanted, wide = cited_ids(entry_field(text, "Requirements"))
-    numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
-    print(f"task {task} in plan.md")
-    print(text)
-    findings = [span_finding(span) for span in wide] + [
-        finding.split(": ", 1)[1] for finding in entry_problems(task.upper(), entry)]
-    for number in numbers:
-        found = approach_text(plan_text, number)
-        print(f"\napproach section {number}:")
-        print("\n".join(found) if found else "(not found: read '## Approach' in plan.md)")
-        if not found:
-            findings.append(f"approach section {number} is not in plan.md")
-    rows = {cells[0]: cells for cells in table_rows(section(plan_text, "Requirement coverage"))}
-    print("\ncoverage rows:")
-    for req_id in wanted:
-        if req_id in rows:
-            print("| " + " | ".join(rows[req_id]) + " |")
-        else:
-            findings.append(f"{req_id} has no coverage row")
-    planned, unknown = known_areas(areas, text)
-    findings += unknown
-    print("\ncheck packs (as planned): " + (", ".join(pack_file(areas, name) for name in planned) or "none"))
-    print(f"security reviewer agent: {'yes' if set(planned) & set(select_checks.OWN_SESSION) else 'no'}")
-    for finding in findings:
-        print(f"- missing: {finding}")
-    if not wanted and not wide:
-        print(f"- missing: {task} lists no requirements")
-        return 1
-    return 1 if findings else 0
+def review_findings(spec_dir, plan_text):
+    """Return the plan reviewer agent's findings from .run/plan-review.json: it can add findings, never clear one."""
+    path = os.path.join(spec_dir, ".run", "plan-review.json")
+    if not os.path.exists(path):
+        print("plan review: none read (.run/plan-review.json is written by the plan reviewer agent)")
+        return []
+    try:
+        review = json.loads(read_text(path))
+        listed = [task["id"].upper() for task in review["tasks"]]
+        said = [shown(f"{item['where']}: {item['text']}") for item in review["findings"]]
+        if review["verdict"] not in ("ok", "gaps"):
+            raise ValueError("verdict is ok or gaps")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        return [f"{path} is not a plan review ({type(error).__name__}: {shown(error)})"]
+    missing = [f"the plan review does not list task {task}" for task in map(task_id, section(plan_text, "Tasks"))
+               if task and task not in listed]
+    liar = ["the plan review says ok but lists findings"] if said and review["verdict"] == "ok" else []
+    return missing + said + liar
 
 
 def main(argv=None):
@@ -521,10 +507,7 @@ def main(argv=None):
         help="plan: spec.md against plan.md only; verify (default): verify.md as well",
     )
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    parser.add_argument("--task", help="print one task's entry, approach sections and coverage rows only")
     args = parser.parse_args(argv)
-    if args.task:
-        return show_task(args.spec_dir, args.task, args.repo)
     if args.stage == "verify" and loop_folder.mode(args.repo):
         stop(f"--repo {args.repo} is in folder mode: the verify record is not checked in folder mode yet, "
              "so the evidence was not checked; use --stage plan")
@@ -542,6 +525,7 @@ def main(argv=None):
         plan_text = read_text(plan_path)
         notes = []
         more, packs = task_findings(plan_text, args.repo, notes, args.spec_dir)
+        more += review_findings(args.spec_dir, plan_text)
         absent, not_checked = missing_files(plan_text, args.repo, args.spec_dir)
         findings += more + absent
         for line in [*notes, *not_checked]:

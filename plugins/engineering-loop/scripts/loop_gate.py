@@ -90,7 +90,7 @@ from gate_gitrepo import (  # noqa: F401
     OUTPUT_WORDS, PACK_REFUSAL, REMOTE_REFUSAL, FILE_REFUSAL, GIT_DIR_REFUSAL, REPO_OPTION_REFUSAL, BUILT_REFUSAL,
     OUTSIDE_REFUSAL, moves_repo, in_git_dir, work_tree_top, path_arguments, outside_paths, two_paths_outside_a_repo,
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
-    stuck_refusal, stuck_note, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
+    stuck_refusal, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
     alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
     commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
@@ -275,17 +275,18 @@ def hook_event_judged():
             mark_hook_seen(repo, payload.get("session_id"))
             moved = gate_trust.moved_top(repo, known)
             if moved:
-                deny(moved)
+                refuse(moved, repo, payload, ["moved-top"])
                 return 0
             changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
                 else gate_confread.findings(repo, known)
             if changed:  # a protected git setting differs from what the gate first read (gate_confread)
-                deny("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed))
+                refuse("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed), repo, payload,
+                       ["config-changed"])
                 return 0
             guarded = watching(repo)
             if tool == "PowerShell":
                 if guarded:
-                    deny(POWERSHELL_REFUSAL)
+                    refuse(POWERSHELL_REFUSAL, repo, payload, ["powershell"])
                 return 0
             try:
                 reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
@@ -297,9 +298,6 @@ def hook_event_judged():
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
                           "it refuses; run it again, or ask a person.")
-            if reason:
-                reason += stuck_note([os.path.dirname(os.path.abspath(os.path.join(repo, item))) for item in targets]
-                                     if tool in FILE_TOOLS else command_folders(command, repo), reason)
             if not reason and tool in (None, "Bash"):
                 reason = person_step_answer(payload, command, repo)
             if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on
@@ -308,8 +306,18 @@ def hook_event_judged():
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
-        deny(reason)
+        refuse(reason, repo, payload, gate_seen.rule_ids(reason) or ["gate-refusal"])
     return 0
+
+
+def refuse(reason, repo, payload, ids):
+    """Print a refusal, then count it under its rule ids for the call's session (gate_hooks.mark_hook_seen): the ids
+    only, never the command, so the record says which rule refused and how often, not what was run."""
+    deny(reason)
+    try:
+        mark_hook_seen(repo, payload.get("session_id"), denied=ids)
+    except Exception:  # noqa: BLE001 - the count never changes the answer, which is already given
+        pass
 
 
 def person_steps(command, repo):
