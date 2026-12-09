@@ -23,6 +23,7 @@ test_headless_rules
 test_import_spec
 test_loop_gate_refs
 test_loop_md_bounded
+test_loop_subject_forms
 test_manifests
 test_plan_pack_lines
 test_plan_prose_checker

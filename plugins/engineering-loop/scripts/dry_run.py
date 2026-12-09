@@ -51,6 +51,7 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 - Paths the loop must not change: none
 - Sensitive paths: [none]
 - Models: explore [inherit] · write [inherit] · review [inherit]
+- Commit subjects: [conventional]
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens
 """
