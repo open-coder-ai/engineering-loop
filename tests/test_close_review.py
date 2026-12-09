@@ -1,4 +1,4 @@
-"""SEC-1c: close_review.py check names each open blocking close finding for a head; accept-finding is a person's step."""
+"""SEC-1c: close_review.py check names each open blocking close finding; accept-finding is a person's step."""
 import json
 import os
 import sys
