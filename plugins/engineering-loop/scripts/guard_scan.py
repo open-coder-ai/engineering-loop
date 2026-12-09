@@ -9,7 +9,7 @@ import re
 import sys
 import traceback
 
-from guard_checks import report, sarif, supply_chain
+from guard_checks import report, supply_chain
 from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
 from guard_checks.gitchange import changed_files, head_files
 from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
@@ -165,8 +165,6 @@ def command_scan(args):
     salt = os.environ.get(SALT_ENV) or os.urandom(16).hex()
     if not re.fullmatch(r"[0-9a-f]{8,128}", salt):
         stop(f"{SALT_ENV} is 8 to 128 lowercase hex characters")
-    if args.format == "sarif":
-        return print_sarif(results, errors, code, salt)
     if args.format == "json":
         report.print_json(results, len(change), info, skipped, code, not_scanned, salt)
     elif code == 2:
@@ -199,22 +197,6 @@ def installed_files(repo, head, packs, change):
     return found
 
 
-def print_sarif(results, errors, code, salt):
-    """Print the scan as one SARIF 2.1.0 log (a scan that did not run: no results, executionSuccessful false)."""
-    try:
-        failure = report.esc("; ".join(f"pack {name} could not run: {why}" for name, why in errors)) if errors else None
-        rows = [] if errors else [(pack, report.result(pack, item, salt)) for pack, found, _, _ in results
-                                  for item in found]
-        text = sarif.render(sarif.wrap(rows, sarif.plugin_version(), failure))
-    except sarif.CannotExport as error:
-        print(f"cannot export: {error}", file=sys.stderr)
-        return 2
-    print(text)
-    for name, why in errors:
-        print(report.esc(f"error: pack {name} could not run: {why}"), file=sys.stderr)
-    return code
-
-
 def build_parser():
     """Return the argument parser: scan."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -225,7 +207,7 @@ def build_parser():
     scanning.add_argument("--head")
     scanning.add_argument("--commit", help="scan one commit's whole tree, as added files (for a root commit)")
     scanning.add_argument("--packs", required=True, help="comma-separated pack ids from the index")
-    scanning.add_argument("--format", choices=("findings", "json", "sarif"), default="findings")
+    scanning.add_argument("--format", choices=("findings", "json"), default="findings")
     scanning.add_argument("--no-header", action="store_true",
                           help="leave out the index line: the output is then only findings rows")
     scanning.add_argument("--index", help="a pack index file (default: the plugin's own)")
@@ -234,13 +216,7 @@ def build_parser():
 
 
 def not_run(fmt, why):
-    """Print on stdout that the guardrails did not run (the stderr message came first), as JSON or SARIF when asked."""
-    if fmt == "sarif":
-        try:
-            print(sarif.render(sarif.wrap([], sarif.plugin_version(), f"guardrails: not run ({why})")))
-        except sarif.CannotExport as error:
-            print(f"cannot export: {error}", file=sys.stderr)
-        return
+    """Print on stdout that the guardrails did not run (the stderr message came first), as JSON when asked."""
     print(json.dumps({"guardrails": "not run", "exit": 2, "error": why}) if fmt == "json" else report.NOT_RUN)
 
 
@@ -248,7 +224,7 @@ def main(argv=None):
     """Run the command and exit 0 (pass or report mode), 1 (an enforce-mode blocker) or 2 (could not run, any error)."""
     console_replace()
     given = argv or sys.argv
-    fmt = next((name for name in ("json", "sarif") if "--format" in given and name in given), None)
+    fmt = "json" if "--format" in given and "json" in given else None
     try:
         args = build_parser().parse_args(argv)
         code = command_scan(args)
