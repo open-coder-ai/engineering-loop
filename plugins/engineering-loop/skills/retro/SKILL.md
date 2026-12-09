@@ -48,8 +48,9 @@ repeats it; do not raise it again otherwise. List the entries still
 
 The bar for a new refusal: a proposal that adds a refusal (a gate rule, a blocking check) names the wrong action it
 stops in one line, and says its plan item adds one case where it fires and one near-identical correct case that
-passes (`gate-layers.md`, "The bar for a new refusal"). A proposal that cannot name a near-identical correct case is
-not ready: say so and propose nothing for it.
+passes (`gate-layers.md`, "The bar for a new refusal"), and names its class (A, B or C) with the evidence that class
+needs there. A proposal that cannot name a near-identical correct case is not ready: say so and propose nothing for
+it.
 
 ## One run: why it went wrong
 
