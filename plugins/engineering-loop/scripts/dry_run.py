@@ -751,7 +751,7 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, lead, report, notes, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it cannot."""
+    """Run start, lead, report, notes, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 if not."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
