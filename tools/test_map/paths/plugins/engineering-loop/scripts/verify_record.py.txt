@@ -7,7 +7,6 @@ test_e2e_run
 test_figure
 test_headless_rules
 test_input_limits
-test_junit_report
 test_lazy_fetch_direct
 test_loop_gate
 test_loop_gate_blind_spots
