@@ -254,15 +254,21 @@ class NotHiddenFromTheCheck(ReadBack):
     """What the gate reads is the files, not what the agent's environment says."""
 
     def test_git_environment_does_not_hide_a_change(self):
-        """GIT_CONFIG_*, GIT_DIR and HOME point elsewhere: the repo's own file is still read."""
+        """GIT_CONFIG_* and HOME point elsewhere: the repo's own file is still read; a GIT_DIR that names another folder
+        is refused by the check that runs before the read-back (the loop's own stuck-repo rule), never passed."""
         self.start()
         self.config("core.hooksPath", "/x")
         hiding = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
                   "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "",
-                  "GIT_DIR": self.away, "HOME": self.away}
+                  "HOME": self.away}
         code, out = self.stage_end(extra_env=hiding)
         self.assertEqual(code, 1, out)
         self.assertIn("core.hookspath", out.lower())
+        loop_gate.known.cache_clear()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {**self.env, "GIT_DIR": self.away}), contextlib.redirect_stderr(err):
+            self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
+        self.assertIn("GIT_DIR", err.getvalue())
 
     def test_a_change_made_through_an_include_file_is_read(self):
         """A key set in a file the repo's config includes counts, relative to the including file."""
@@ -301,13 +307,17 @@ class NotHiddenFromTheCheck(ReadBack):
             self.assertEqual(gate_confread.findings(self.repo, loop_gate.known, tree=True), [])
 
     def test_a_known_path_where_git_cannot_name_a_work_tree_is_a_refusal(self):
-        """A config git cannot read: rev-parse fails, and the stage end names the path."""
+        """A config git cannot read: the stage end exits 2 naming the file, and the read-back itself refuses too."""
         self.start()
         with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
             handle.write("\n[broken\n")
-        code, out = self.stage_end()
-        self.assertEqual(code, 1, out)
-        self.assertIn(self.repo, out)
+        loop_gate.known.cache_clear()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
+            code = loop_gate.main(["check", "commit", "--repo", self.repo])
+        self.assertEqual(code, 2, err.getvalue())  # the loop's check before the read-back names the file and stops
+        self.assertIn(os.path.join(self.repo, ".git", "config"), err.getvalue())
+        self.assertTrue(gate_confread.findings(self.repo, loop_gate.known, tree=True))  # and so does the read-back
 
 
 class AcceptingAChange(ReadBack):
@@ -448,15 +458,15 @@ class AsGitReadsIt(ReadBack):
             self.assertTrue(gate.watched(key, "sh -c evil"), key)
         self.assertTrue(gate.watched("filter.lfs.clean", "sh -c evil"))
         self.assertFalse(gate.watched("filter.lfs.clean", "git-lfs clean -- %f"))
-        # W3-51b (#325) puts its code keys into GUARDED_KEY: once it does, the gate must still name them (CODE_KEY, or
-        # code_setting for a submodule update command) and watched() must cover each; a rename there fails this test.
-        if gate.gate_gitconfig.GUARDED_KEY.match("trailer.t.command"):
-            self.assertTrue(hasattr(gate.gate_gitconfig, "CODE_KEY") or hasattr(gate.gate_gitconfig, "code_setting"))
-            for key in ("trailer.t.command", "hook.h.command", "lfs.customtransfer.x.path", "init.templatedir",
-                        "tar.x.command", "imap.tunnel"):
-                self.assertTrue(gate.watched(key), key)
-            if hasattr(gate.gate_gitconfig, "code_setting"):
-                self.assertTrue(gate.watched("submodule.s.update", "!evil"))
+        # W3-51b (#325) is on base: its code keys come through GUARDED_KEY and code_setting, so the gate must name them
+        # (CODE_KEY, code_setting) and watched() must cover each; a rename or a removal there fails this test.
+        self.assertTrue(hasattr(gate.gate_gitconfig, "CODE_KEY") and hasattr(gate.gate_gitconfig, "code_setting"))
+        for key in ("trailer.t.command", "trailer.t.cmd", "hook.h.command", "lfs.customtransfer.x.path",
+                    "lfs.standalonetransferagent", "init.templatedir", "tar.x.command", "imap.tunnel"):
+            self.assertTrue(gate.gate_gitconfig.CODE_KEY.match(key) and gate.watched(key), key)
+        self.assertTrue(gate.watched("submodule.s.update", "!evil"))
+        self.assertFalse(gate.watched("submodule.s.update", "rebase"))
+        self.assertFalse(gate.watched("safe.directory", "/x"))  # in CODE_KEY, but git ignores it in a repo's own config
 
     def test_the_text_judge_refuses_to_write_every_key_kept(self):
         """The keys the read-back keeps are the ones the hook refuses to write with any value."""

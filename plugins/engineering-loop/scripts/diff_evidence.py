@@ -71,17 +71,21 @@ class Change:
 class Budget:
     """The time the run may take: 5 seconds per 10,000 changed lines, at least 5."""
 
-    def __init__(self):
-        """Not started."""
-        self.deadline = None
+    def __init__(self, clock=None):
+        """Not started; `clock` is a function that returns seconds, `time.monotonic` when None (tests pass a fake)."""
+        self.deadline, self.clock = None, clock
+
+    def now(self):
+        """Return the seconds on the clock."""
+        return (self.clock or time.monotonic)()
 
     def start(self, lines):
         """Set the deadline from the number of changed lines."""
-        self.deadline = time.monotonic() + SECONDS_PER_10K_LINES * max(1.0, lines / 10000)
+        self.deadline = self.now() + SECONDS_PER_10K_LINES * max(1.0, lines / 10000)
 
     def over(self):
         """Say whether the time is up."""
-        return self.deadline is not None and time.monotonic() > self.deadline
+        return self.deadline is not None and self.now() > self.deadline
 
 
 def ask(repo, *args):
@@ -241,13 +245,13 @@ def dotted(node):
 class Run:
     """One run: the two commits, their file lists, the parsed files and the notes about what was not read."""
 
-    def __init__(self, repo, base, head):
-        """Keep the repository and the two commit ids."""
+    def __init__(self, repo, base, head, clock=None):
+        """Keep the repository and the two commit ids; `clock` replaces the time box's clock."""
         self.repo, self.base, self.head = repo, base, head
         self.trees, self.notes, self.items = {}, [], []
         self.cache, self.cached_bytes = collections.OrderedDict(), 0
         self.uses, self.names = {}, {}
-        self.budget, self.changes = Budget(), {}
+        self.budget, self.changes = Budget(clock), {}
 
     def note(self, text):
         """Record one thing that was not checked."""
@@ -988,9 +992,9 @@ def recomputed_expectations(run):
 DETECTORS = (new_knobs, dead_on_arrival, pass_through_wrappers, removed_guards, recomputed_expectations)
 
 
-def analyse(repo, base, head):
+def analyse(repo, base, head, clock=None):
     """Return (items, notes) for the changed Python files between two commits; items are sorted and unique."""
-    run = Run(repo, resolve(repo, base), resolve(repo, head))
+    run = Run(repo, resolve(repo, base), resolve(repo, head), clock)
     for name, commit in (("base", run.base), ("head", run.head)):
         if commit is None:
             return [], [f"nothing: the {name} revision names no commit in the repository"]

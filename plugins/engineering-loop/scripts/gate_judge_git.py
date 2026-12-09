@@ -29,7 +29,8 @@ from gate_gitconfig import (
     resplit, sets_hooks_path, skips_hooks, standalone, unquoted_expansions, widens_config, writes_config,
 )
 from gate_gitrepo import (
-    alias_of, default_names, directory_sources, dry_run_sandbox, hooks_folders, inside, item_branch_known,
+    alias_of, commit_subject, default_names,
+    directory_sources, dry_run_sandbox, hooks_folders, inside, item_branch_known,
     judges_config, known, nearest_folder, operands, pushed_to, refusable, remote_names, sweep, written_paths,
 )
 from gate_gitrepo import MODE_WORD
@@ -57,6 +58,33 @@ LINK_TO_REFUSAL = ("loop settings: ln {name} makes a second name for {what}. The
 
 
 PUSH_CONFIG = re.compile(r"^(?:remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
+
+
+FETCH_CONFIG = re.compile(r"^remote\.(.+)\.fetch$", re.IGNORECASE)
+
+
+FETCH_CONFIG_REFUSAL = ("git config or git -c of remote.<name>.fetch to a refspec that is not the remote's own "
+                        "branches into refs/remotes/<name>/: it could write the base of a run (origin/main) from "
+                        "another ref, so only a person sets it.")
+
+
+def forged_fetch(key, value):
+    """Say whether remote.<name>.fetch set to value could write a remote-tracking ref from other than its own branch.
+
+    The honest forms are refs/heads/*:refs/remotes/<name>/* and refs/heads/<b>:refs/remotes/<name>/<b>; a refspec that
+    writes elsewhere than refs/remotes/ is no remote-tracking ref (other rules judge it). A value that is not text
+    (None: set from the environment, or built at run time) cannot be read, so it counts."""
+    found = FETCH_CONFIG.match(key)
+    if not found:
+        return False
+    if value is None:
+        return True
+    source, colon, destination = value.lstrip("+").partition(":")
+    wanted = f"refs/remotes/{found.group(1)}/"
+    branch = destination[len(wanted):]
+    if destination.startswith(wanted) and source == f"refs/heads/{branch}" and (branch == "*" or "*" not in branch):
+        return False  # the remote's own branches, written as the key itself names the remote
+    return bool(re.search(r"[$`\\]", value) or colon and destination.startswith(("refs/remotes/", "remotes/")))
 
 
 PUSH_CONFIG_REFUSAL = ("git config of remote.<name>.push, remote.<name>.mirror or push.default: what a push with no "
@@ -165,6 +193,11 @@ class JudgeGit:
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
+            if writes_config(args) and keys and FETCH_CONFIG.match(keys[0]) \
+                    and judges_config(target if resolved else folder):
+                at = args.index(keys[0]) + 1 if keys[0] in args else len(args)
+                if forged_fetch(keys[0], args[at] if at < len(args) else "x"):
+                    bare.append(FETCH_CONFIG_REFUSAL)
             found_bare, filed_bare = bare_write(args, expanded)
             if found_bare and (judges_config(target if resolved else folder) or filed_bare):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
@@ -215,6 +248,10 @@ class JudgeGit:
                 found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
                              "behind it: the gate judges only commits made on the branch itself.")
             found += fetched_onto(word, args, where) if word in ("fetch", "pull") else []
+            if (word in ("fetch", "pull") or word == "remote" and args[:1] == ["update"]) and any(
+                    forged_fetch(value.partition("=")[0], value.partition("=")[2] if flag == "-c" else None)
+                    for flag, value in option_pairs(options) if flag in ("-c", "--config-env")):
+                found.append(FETCH_CONFIG_REFUSAL)
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
         elif judges_config(where):  # an item session: the commands git -c runs are judged in every repo
@@ -247,6 +284,9 @@ class JudgeGit:
             found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
         found += self.item_rules(word, args, event, where, self.start) if gate_unread.item_session() and resolved \
             else []
+        if event and word == "commit":  # the subject is read from wherever this commit takes its message
+            subject = commit_subject(args, self.source, target)
+            return found + self.verdict("commit", target, subject or "", message_known=subject is not None)
         return found + (self.verdict("commit", target, text) if event else [])
 
     def linked_project(self, words, folder):
