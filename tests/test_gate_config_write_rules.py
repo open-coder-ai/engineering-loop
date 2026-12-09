@@ -137,10 +137,12 @@ RENAME_FORMS = ("git config --rename-section tmp {t}", "git config rename-sectio
 OPTION_FIRE = ("git -c trailer.x.command=y commit --trailer x=1", "git -c init.templateDir=/x init",
                "git -c hook.x.command=y hook run x", "git -c hook.x.event=y status", "git -c lfs.customtransfer.x.path=y status",
                "git -c lfs.standalonetransferagent=x status", "git -c tar.x.command=y archive HEAD",
-               "git -c imap.tunnel=y imap-send", "git -c safe.directory=/x status", "git -c TRAILER.x.COMMAND=y status",
+               "git -c imap.tunnel=y imap-send", "git -c TRAILER.x.COMMAND=y status",
                "git --config-env=trailer.x.command=VAR commit --trailer x=1", "git -ctrailer.x.command=y status",
                "git -c 'submodule.x.update=!y' submodule update", "git -c submodule.x.update=!y status")
-OPTION_PASS = ("git -c trailer.where=after status", "git -c init.defaultBranch=main init", "git -c hook.x.enabled=false status",
+# A -c safe.directory is a correct, common CI command (documented limit: git then reads a repo another user owns).
+OPTION_PASS = ("git -c safe.directory=/w status", "git -c safe.directory='*' fetch", "git -c Safe.Directory=/w status",
+               "git -csafe.directory=/w status", "git -c trailer.where=after status", "git -c init.defaultBranch=main init", "git -c hook.x.enabled=false status",
                "git -c submodule.x.update=rebase status", "git -c lfs.url=x status", "git -c color.ui=auto status",
                "git -c tar.x.umask=0 status", "git -c imap.host=x status")
 # Reads of the same keys.
@@ -296,8 +298,13 @@ class ConfigWriteRules(RepoCase):
                       "git config --system submodule.x.update merge", "git config --unset submodule.x.update"))
 
     def test_git_options_naming_a_code_key_are_refused_and_others_pass(self):
-        self.refused(OPTION_FIRE)
+        self.refused(OPTION_FIRE + ("git -c core.fsmonitor=x status", "git -c 'alias.x=!y' status"))
         self.allowed(OPTION_PASS)
+
+    def test_config_env_safe_directory_is_not_refused_by_the_code_key_rule(self):
+        # Any --config-env is refused by gate_push's own rule (not this one), so only this rule is asked.
+        self.assertEqual(gate_gitconfig.bare_option(["--config-env=safe.directory=ENV"]), [])
+        self.assertTrue(gate_gitconfig.bare_option(["--config-env=trailer.x.command=ENV"]))
 
     def test_reads_of_the_code_keys_pass_the_hook(self):
         self.allowed([form.format(k=key) for key in CODE_KEYS for form in READ_FORMS])

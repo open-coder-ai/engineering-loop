@@ -448,6 +448,8 @@ def bare_option(options):
         if flag == "-c" and INCLUDE_KEY.match(key):
             return [INCLUDE_REFUSAL]
         value = setting.partition("=")[2] if "=" in setting else None
+        if LOCAL_IGNORED.match(key):
+            continue  # a -c safe.directory is a common CI command: git then reads a repo another user owns (a limit)
         if flag == "-c" and code_setting(key, value) or flag == "--config-env" and code_key(key):
             return [CODE_OPTION_REFUSAL.format(key=key)]
     return []
