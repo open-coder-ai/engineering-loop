@@ -216,9 +216,8 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
                       "cannot judge this one. Run it with the Bash tool.")
 
 
-# A command that mentions git is one the read-back runs before; the person's step that records the settings is the one
-# command it lets through, to its prompt.
-GIT_WORD = re.compile(r"(?<![\w.-])git(?![\w-])")
+# The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
+# the one command it lets through, to its prompt.
 ACCEPT_CONFIG = re.compile(r"\s*(?:python[\d.]*\s+)?\S*loop_gate\.py\s+accept-config(?:\s+--repo\s+\S+)?\s*\Z")
 
 
@@ -267,7 +266,7 @@ def hook_event_judged():
             if moved:
                 deny(moved)
                 return 0
-            changed = [] if tool not in (None, "Bash") or not GIT_WORD.search(command) or ACCEPT_CONFIG.match(command) \
+            changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
                 else gate_confread.findings(repo, known)
             if changed:  # a protected git setting differs from what the gate first read (gate_confread)
                 deny("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed))

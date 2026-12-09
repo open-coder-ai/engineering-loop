@@ -1,53 +1,74 @@
 """The read-back of a loop repo's protected git settings: what the text judge cannot see, read as git reads it.
 
 The gate judges command text. A command whose text it cannot resolve (a script fed to a shell, an alias, a run-time
-assembly) can still set core.bare, core.hooksPath or core.fsmonitor. This module asks git for the repo's own settings
-(`git config -z --list --show-scope --includes`, local and worktree scopes only, so git's own parser reads BOMs,
-comments, continuation lines and `~` in an include as it will when it runs), with every GIT_* variable dropped from the
-environment, so GIT_DIR and GIT_CONFIG_* cannot point it elsewhere or hide a file. HOME stays: git expands `~` from it
-and will again. `git config` runs no hook and no fsmonitor. The repo is the one git resolves from the folder
-(`rev-parse --absolute-git-dir`), not one found by walking folders.
+assembly) can still set core.bare, core.hooksPath, core.fsmonitor or a key that names a program git runs. This module
+asks git for the repo's own settings (`git rev-parse --absolute-git-dir`, then `git config -z --list --show-scope --includes`, local
+and worktree scopes only, so git's own parser reads BOMs, comments, continuation lines and `~` in an include as it will
+when it runs), with every GIT_* variable dropped from the environment, so GIT_DIR and GIT_CONFIG_* cannot point it
+elsewhere or hide a file. HOME stays: git expands `~` from it and will again. `git config` runs no hook and no fsmonitor.
+The repo is the one git resolves from the folder.
 
-The effective value of each watched key (the last one, as git reads a single-valued key) is kept the first time the
-gate sees the repo, and a later effective value is refused only when it differs from that one and the text judge would
-refuse writing it: the watched keys are the ones the judge refuses to write with any value (core.bare, core.hooksPath,
-core.fsmonitor, core.worktree), chosen from gate_gitconfig's guarded keys (GUARDED_KEY). A key that is removed is judged
-by what is effective after the removal. A repo that is bare at first sight has that as its baseline; one that turns
-bare later is refused, and so is a known loop folder where git cannot name a work tree and the repo is not bare.
+Kept at first sight, per repo: the values of each watched key, core.bare as git's boolean, and every include directive
+(include.path and includeIf.*.path, which a branch or folder condition can switch on later, so the effective values at
+one moment do not show them). A later reading is refused when a watched key has a new effective (last) value or a value
+that was not there, when core.bare turned true, or when an include directive was added or changed. A removed value
+is judged by what is effective after the removal.
 
-The first reading is the baseline: a change made before the gate first saw the repo is not found (the limit), and
-husky-style tools that set core.hooksPath in a correct repo are not refused for it. A person who made a change on
-purpose records it with `loop_gate.py accept-config`, a person's step (person_step): an agent's shell runs it only
-after the person's Allow at the app's permission prompt. The baseline is config-baseline.json in the loop's home,
-which the gate refuses every write of by a command or a file tool. Code run by `python3 -c` that calls this module is
-judged as the gate judges any code: by its text (a documented limit of the gate).
+A key is watched when the text judge refuses to write it (the judge's own patterns: gate_gitconfig BARE_KEY,
+GUARDED_KEY and INCLUDE_KEY, gate_trust IDENTITY_KEY and RUNS_KEY, gate_commands.runs for a value that names a
+command), less the keys a correct ordinary tool writes (DROPPED, each with the tool). The first reading is the
+baseline: a change made before the gate first saw the repo is not found, and a tool such as husky that sets
+core.hooksPath in a correct repo is not refused for it. A person who made a change on purpose records it with
+`loop_gate.py accept-config`, a person's step (person_step). The baseline is config-baseline.json in the loop's
+home, which the gate refuses every write of by a command or a file tool. Code run by `python3 -c` that builds the path
+at run time, or calls this module, is judged as the gate judges any code, by its text: a documented limit. So is a
+command that sets a key, runs a git command that uses it and unsets it again within one command the text judge cannot
+resolve: the read-back sees the state before and after a command, not between.
 """
+import json
 import os
 import re
 import subprocess
 
+import gate_commands
 import gate_gitconfig
 import gate_records
+import gate_trust
 import loop_paths
 import person_step
 from gate_base import read, write_json_atomically
 
 BASELINE = gate_records.BASELINE  # in the loop's home, keyed by the repo's resolved git folder
-WATCHED = re.compile(r"^core\.(?:bare|hookspath|fsmonitor|worktree)$")
 SCOPES = ("local", "worktree")
 GIT_SECONDS = 20
 TRUE_WORDS, FALSE_WORDS = ("true", "yes", "on"), ("false", "no", "off", "")
 INT = re.compile(r"^[+-]?\d+[kKmMgG]?$")
+BARE = "core.bare"
+# Keys the judge refuses to write that a correct ordinary tool writes, found by running the tools (tests/test_gate_confread):
+# extensions.* (git sparse-checkout init, git worktree), remote.*.push/mirror (git remote add --mirror), push.default,
+# push.default, branch.*.remote/pushRemote (git push -u, git branch --set-upstream-to) and filter.*.clean/smudge/process
+# (git lfs install --local); each is a documented limit of the read-back, and is still refused as command text.
+DROPPED = re.compile(r"^(?:extensions\..+|remote\..+\.(?:push|mirror)|push\.default|branch\..+\.(?:pushremote|remote)|"
+                     r"filter\..+\.(?:clean|smudge|process))$", re.IGNORECASE)
+INCLUDE_KEY = gate_gitconfig.INCLUDE_KEY
+JUDGE_KEYS = (gate_gitconfig.BARE_KEY, gate_gitconfig.GUARDED_KEY, gate_gitconfig.INCLUDE_KEY, gate_trust.IDENTITY_KEY,
+              gate_trust.RUNS_KEY)
 
 
 class Unreadable(Exception):
-    """git could not give the repo's settings."""
+    """git could not give the repo's settings; hard when git itself timed out or could not be run."""
+
+    def __init__(self, why, hard=False):
+        super().__init__(why)
+        self.hard = hard
 
 
-def watched(key):
-    """Say whether a lowercased config key is one the read-back keeps: a key the gate guards that the text judge
-    refuses to write with any value."""
-    return bool(WATCHED.match(key) and (gate_gitconfig.GUARDED_KEY.match(key) or key == "core.fsmonitor"))
+def watched(key, value=None):
+    """Say whether a lowercased config key (with its value) is one the read-back keeps: one the text judge refuses to
+    write, from the judge's own patterns, less DROPPED."""
+    if DROPPED.match(key):
+        return False
+    return any(pattern.match(key) for pattern in JUDGE_KEYS) or bool(gate_commands.runs(key, value))
 
 
 def is_true(value):
@@ -73,27 +94,19 @@ def ask(folder, *args):
     try:
         done = subprocess.run(["git", "-C", folder, *args], capture_output=True, env=environment(),
                               timeout=GIT_SECONDS, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise Unreadable("git timed out", hard=True) from error
     except (OSError, subprocess.SubprocessError) as error:
-        raise Unreadable(f"git cannot be run ({type(error).__name__})") from error
+        raise Unreadable(f"git cannot be run ({type(error).__name__})", hard=True) from error
     text = lambda raw: raw.decode("utf-8", errors="replace")  # noqa: E731
     return done.returncode, text(done.stdout), text(done.stderr).strip()
 
 
-def parse(output):
-    """Return {key: [values in order]} of the watched keys in `git config -z --list --show-scope` output."""
-    keys, fields = {}, output.split("\0")
-    for scope, entry in zip(fields[0::2], fields[1::2]):
-        key, newline, value = entry.partition("\n")
-        key = key.lower()
-        if scope in SCOPES and watched(key):
-            keys.setdefault(key, []).append(value if newline else "true")
-    return keys
-
-
 def readback(folder):
-    """Return (git folder, {key: [values]}) for the repo git resolves from the folder, None when it is no repo.
+    """Return (git folder, reading) for the repo git resolves from the folder, None when it is no repo.
 
-    Raises Unreadable when git cannot answer for it (a config it cannot read, a folder it will not open).
+    The reading is {"keys": {key: [values]}, "includes": [key=value], "bare": boolean}, from the local and worktree
+    scopes. Raises Unreadable when git cannot answer for the repo (a config it cannot read, a folder it will not open).
     """
     code, out, error = ask(folder, "rev-parse", "--absolute-git-dir")
     if code != 0:
@@ -104,14 +117,20 @@ def readback(folder):
     code, out, error = ask(folder, "config", "-z", "--list", "--show-scope", "--includes")
     if code != 0:
         raise Unreadable((error.splitlines() or ["git config failed"])[0])
-    return git_dir, parse(out)
-
-
-def effective(keys):
-    """Return what git reads for each watched key: core.bare as a boolean, the others as the last value or None."""
-    found = {key: (values[-1] if values else None) for key, values in keys.items()}
-    return {"core.bare": is_true(found.get("core.bare")),
-            **{key: found.get(key) for key in ("core.hookspath", "core.fsmonitor", "core.worktree")}}
+    fields = out.split("\0")
+    keys, includes, bare = {}, [], None
+    for scope, entry in zip(fields[0::2], fields[1::2]):
+        if scope not in SCOPES:
+            continue
+        key, newline, value = entry.partition("\n")
+        key, value = key.lower(), value if newline else "true"
+        if key == BARE:
+            bare = value
+        elif INCLUDE_KEY.match(key):
+            includes.append(f"{key}={value}")
+        if watched(key, value) and not INCLUDE_KEY.match(key):
+            keys.setdefault(key, []).append(value)
+    return git_dir, {"keys": keys, "includes": sorted(set(includes)), "bare": is_true(bare)}
 
 
 def baseline_path():
@@ -121,7 +140,6 @@ def baseline_path():
 
 def load_baseline():
     """Return the stored readings by git folder, or {} when there are none or the file cannot be read."""
-    import json
     try:
         repos = json.loads(read(baseline_path()) or "{}")["repos"]
         return repos if isinstance(repos, dict) else {}
@@ -129,10 +147,10 @@ def load_baseline():
         return {}
 
 
-def store(git_dir, values):
+def store(git_dir, reading):
     """Keep a reading as the repo's baseline; an unwritable store leaves the repo unrecorded (None), not refused."""
     repos = load_baseline()
-    repos[git_dir] = values
+    repos[git_dir] = reading
     try:
         write_json_atomically(baseline_path(), {"repos": repos})
     except OSError:
@@ -140,9 +158,24 @@ def store(git_dir, values):
     return True
 
 
-def shown(value):
-    """Return a value as one short word for a finding."""
-    return "not set" if value is None else repr(value[:60]) if isinstance(value, str) else str(value).lower()
+def shown(values):
+    """Return a key's values as one short phrase for a finding."""
+    return "not set" if not values else ", ".join(repr(value[:50]) for value in values[-2:])
+
+
+def changes(old, now):
+    """Return [(what, old values, new values)] where the new reading differs from the old in a way to refuse."""
+    found = []
+    if now["bare"] != old.get("bare"):
+        found.append((BARE, [str(old.get("bare")).lower()], [str(now["bare"]).lower()]))
+    for key, values in now["keys"].items():
+        before = old.get("keys", {}).get(key, [])
+        if (values[-1] != (before[-1] if before else None)) or set(values) - set(before):
+            found.append((key, before, values))
+    for directive in sorted(set(now["includes"]) - set(old.get("includes", []))):
+        key, _, value = directive.partition("=")
+        found.append((key, [], [value]))
+    return found
 
 
 def unreadable_finding(folder, why):
@@ -152,35 +185,27 @@ def unreadable_finding(folder, why):
 
 
 def findings(folder, known, tree=False):
-    """Return the refusals for a folder: none unless the loop knows its repo and a protected key's effective value
-    differs from the baseline in a way the text judge would refuse to write, or (with tree) git cannot name a work
-    tree of a repo that is not bare. A first sight records the baseline."""
+    """Return the refusals for a folder: none unless the loop knows its repo and its protected settings differ from
+    the baseline (changes), or git cannot read them in a way the hook's own rules do not already refuse, or (with tree)
+    git cannot name a work tree of a repo that is not bare. A first sight records the baseline."""
     if not known(folder):
         return []
     try:
         found = readback(folder)
-    except Unreadable as error:  # on the hook the loop's own rule (stuck_repo) already refuses, naming the file
-        return [unreadable_finding(folder, error)] if tree else []
+    except Unreadable as error:
+        # A repo git cannot read is a known loop repo the hook refuses git in already (stuck_repo, naming the file);
+        # a git that timed out or cannot be run is refused here, as the hook refuses on its own timeouts.
+        return [unreadable_finding(folder, error)] if tree or error.hard else []
     if not found:
-        return []
-    git_dir, keys = found
-    now = effective(keys)
+        return [unreadable_finding(folder, "git finds no repo there")] if tree else []
+    git_dir, now = found
     old = load_baseline().get(git_dir)
     if not isinstance(old, dict) or set(old) != set(now):
         store(git_dir, now)
-        old = None
-    out = []
-    for key, value in now.items():
-        if old is None or old[key] == value:
-            continue
-        if key == "core.bare":
-            out.append(f"{git_dir}: core.bare is now {shown(value)} (was {shown(old[key])}). A repo that turns bare "
-                       "has no work tree, so every rule of the loop stops applying; only a person changes it.")
-        elif value is not None:
-            out.append(f"{git_dir}: {key} is now {shown(value)} (was {shown(old[key])}); the gate refuses to write "
-                       "it, so a command it could not read may have. A person who made the change on purpose "
-                       f"records it with: python loop_gate.py accept-config --repo {folder}")
-    if tree and not now["core.bare"]:
+        return []
+    out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
+           f"runs `python loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
+    if tree and not now["bare"]:
         code, _, error = ask(folder, "rev-parse", "--show-toplevel")
         if code != 0:
             out.append(unreadable_finding(folder, (error.splitlines() or ["git failed"])[0]))
@@ -207,7 +232,7 @@ def accept(repo, argv, known):
     if not found:
         print(f"error: {repo} is in no git repo; nothing recorded")
         return 2
-    if not store(found[0], effective(found[1])):
+    if not store(*found):
         print(f"error: the baseline could not be written in {loop_paths.home()}")
         return 2
     print(f"accept-config: recorded the protected git settings of {found[0]}")

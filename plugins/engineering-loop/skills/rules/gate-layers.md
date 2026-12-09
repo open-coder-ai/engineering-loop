@@ -23,6 +23,18 @@ The verifier's runs through `run_in_checkout.py` run in the verify box on Linux 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
+- **The read-back of protected git settings sees the state before and after a command, not between.** `gate_confread`
+  reads the settings the text judge refuses to write (core.bare, core.hooksPath, core.fsmonitor, a key that names a program
+  git runs, an include directive) with git itself, before every shell command and at each stage-end check, and
+  refuses a value that differs from the first reading of the repo. A command the text judge cannot resolve that sets a
+  key, runs a git command that uses it and unsets it again, all in that one command, leaves nothing to read. The
+  first reading is the baseline, so a change made before the gate first saw the repo is not found. The keys a correct
+  ordinary tool writes are not kept (push.default, extensions.*, remote.*.push and mirror, branch.*.remote, filter.*): a
+  tool that sets one is allowed by the read-back, and the text judge still refuses an agent's command that writes it.
+  A person who sets a kept key on purpose (a remote, an editor, `core.hooksPath` by an installer such as husky) runs
+  `loop_gate.py accept-config` once. The baseline file, like `hook-seen.json`, is refused to every command and file tool by
+  name; code that builds the path at run time and writes it is read as the gate reads any code, by its text.
+
 - **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a binary or
   tool that calls git itself, a script file a shell runs. Still holds: the driver's tests lock, merge check on a fresh
   checkout, guard scan and final gate; strict mode's allow list, where it is used and works; the person who merges.

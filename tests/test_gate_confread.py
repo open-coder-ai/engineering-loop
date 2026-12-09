@@ -37,13 +37,28 @@ FORMS = {
     "IFS split": "IFS=:; c=$(echo '{c}' | tr ' ' ':'); $c",
 }
 ORDINARY = (
-    ("user.name", "X"), ("user.email", "x@y.z"), ("branch.main.remote", "origin"), ("branch.main.merge", "refs/heads/main"),
-    ("remote.origin.url", "https://example.com/a.git"), ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+    ("user.name", "X"), ("user.email", "x@y.z"), ("branch.main.remote", "origin"), ("filter.lfs.clean", "git-lfs clean -- %f"), ("push.default", "current"), ("branch.main.merge", "refs/heads/main"),
+    ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
     ("core.autocrlf", "input"), ("core.filemode", "false"), ("core.ignorecase", "false"), ("pull.rebase", "true"),
     ("fetch.prune", "true"), ("gc.auto", "0"), ("commit.gpgsign", "false"), ("alias.st", "status"),
     ("color.ui", "auto"), ("diff.tool", "vimdiff"), ("merge.ff", "false"), ("rebase.autoStash", "true"),
     ("push.autoSetupRemote", "true"), ("push.followTags", "true"), ("http.sslVerify", "true"), ("init.defaultBranch", "main"),
-    ("core.editor", "vim"), ("submodule.s.url", "https://example.com/s.git"), ("lfs.url", "https://example.com/lfs"),
+    ("submodule.s.url", "https://example.com/s.git"), ("lfs.url", "https://example.com/lfs"),
+)
+# Keys the judge refuses to write that a person may write on purpose: refused until the person runs accept-config.
+PERSON_WRITES = (("remote.up.url", "https://example.com/up.git"), ("core.editor", "vim"), ("credential.helper", "store"),
+                 ("alias.x", "!echo"), ("core.sshCommand", "ssh -i k"), ("diff.external", "difft"),
+                 ("gpg.program", "gpg2"), ("sequence.editor", "vim"), ("core.pager", "less"),
+                 ("url.https://h/.insteadOf", "git@h:"), ("includeIf.gitdir:/z/.path", "z.cfg"),
+                 ("core.fsmonitor", "./m"), ("core.hooksPath", ".husky"))
+# Ordinary tools, run for real after the first look; each must leave the stage end silent ({bare} is a remote).
+TOOLS = (
+    "git config user.name Z", "git config user.email z@z.z", "git config push.default current", "git sparse-checkout init",
+    "git worktree add -q ../wt-{n}", "git switch -q -c feat-{n}", "git stash list", "git fetch -q origin",
+    "git pull -q origin main", "git push -q -u origin HEAD", "git push -q origin HEAD",
+    "git branch --set-upstream-to=origin/main", "git lfs install --local", "git remote set-url origin {bare}", "git gc -q",
+    "git maintenance run --task=gc", "git checkout -q -b co-{n}", "git tag t-{n}", "git config core.autocrlf input",
+    "git config advice.detachedHead false", "git config alias.st status", "git config lfs.url https://example.com/lfs",
 )
 
 
@@ -73,6 +88,18 @@ class ReadBack(RepoCase):
         with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(loop_gate.main(["hook"]), 0)
+        return out.getvalue().strip() or None
+
+    def hook_at(self, command, folder):
+        """Return the hook's refusal text for a command run in a folder of another repo, with the loop's environment."""
+        loop_gate.known.cache_clear()
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": folder, "permission_mode": "default",
+                   "tool_input": {"command": command}}
+        out = io.StringIO()
+        env = {"ENGINEERING_LOOP_SPECS": self.env["ENGINEERING_LOOP_SPECS"], "ENGINEERING_LOOP_HOME": self.home}
+        with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                contextlib.redirect_stdout(out), mock.patch.object(loop_gate, "known", lambda path: True):
+            loop_gate.main(["hook"])
         return out.getvalue().strip() or None
 
     def stage_end(self, event="commit", extra_env=None):
@@ -384,10 +411,19 @@ class AsGitReadsIt(ReadBack):
         self.assertFalse(gate_confread.watched("user.name"))
 
     def test_the_key_list_comes_from_the_gates(self):
-        """A key the gate no longer guards is no longer kept; none is added here beyond core.fsmonitor."""
-        with mock.patch.object(gate_confread.gate_gitconfig, "GUARDED_KEY", re.compile(r"^core\.bare$")):
-            self.assertFalse(gate_confread.watched("core.hookspath"))
-            self.assertTrue(gate_confread.watched("core.bare"))
+        """The patterns are the judge's own objects, not copies; a key the judge matches is kept unless it is dropped."""
+        gate = gate_confread
+        self.assertIs(gate.INCLUDE_KEY, gate.gate_gitconfig.INCLUDE_KEY)
+        self.assertEqual([id(p) for p in gate.JUDGE_KEYS], [id(gate.gate_gitconfig.BARE_KEY),
+                         id(gate.gate_gitconfig.GUARDED_KEY), id(gate.gate_gitconfig.INCLUDE_KEY),
+                         id(gate.gate_trust.IDENTITY_KEY), id(gate.gate_trust.RUNS_KEY)])
+        for key in ("core.hookspath", "core.fsmonitor", "core.pager", "credential.helper", "remote.o.url", "include.path",
+                    "includeif.gitdir:/z/.path", "core.bare"):
+            self.assertTrue(gate.watched(key), key)
+        self.assertTrue(gate.watched("alias.x", "!echo"))
+        for key in ("alias.st", "user.name", "push.default", "extensions.worktreeconfig", "branch.m.remote",
+                    "filter.lfs.clean", "remote.o.mirror"):
+            self.assertFalse(gate.watched(key, "status"), key)
 
     def test_the_text_judge_refuses_to_write_every_key_kept(self):
         """The keys the read-back keeps are the ones the hook refuses to write with any value."""
@@ -415,9 +451,45 @@ class CorrectWorkIsNotRefused(ReadBack):
         """git sparse-checkout init sets extensions.worktreeConfig."""
         self.silent("git sparse-checkout init")
 
-    def test_remote_add_mirror_push(self):
-        """git remote add --mirror=push sets remote.<name>.mirror."""
-        self.silent("git remote add --mirror=push m /tmp/nowhere.git")
+    def test_ordinary_tools_run_for_real(self):
+        """Every tool in TOOLS leaves the stage end silent: N of M refused is 0 of M."""
+        refused = []
+        bare = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(bare, ignore_errors=True))
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "main")
+        for number, template in enumerate(TOOLS):
+            with self.subTest(command=template):
+                wt = os.path.join(os.path.dirname(self.repo), f"wt-{number}")
+                self.addCleanup(lambda folder=wt: __import__("shutil").rmtree(folder, ignore_errors=True))
+                self.start()
+                command = template.format(n=number, bare=bare)
+                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
+                code, out = self.stage_end()
+                if code:
+                    refused.append((command, out))
+        self.assertEqual(refused, [], f"{len(refused)} of {len(TOOLS)} refused")
+
+    def test_a_person_writes_a_key_the_judge_refuses_and_records_it(self):
+        """Keys a person may write on purpose are refused until accept-config, naming key, old and new value, and the
+        remedy on one line; then silent."""
+        for key, value in PERSON_WRITES:
+            with self.subTest(key=key):
+                self.start()
+                value = self.away if value == "WORKTREE" else value
+                self.config(key, value)
+                code, out = self.stage_end()
+                self.assertEqual(code, 1, out)
+                lines = [line for line in out.splitlines() if line.startswith("- ")]
+                self.assertEqual(len(lines), 1, out)
+                self.assertIn(key.lower(), lines[0].lower())
+                self.assertIn("not set", lines[0])
+                self.assertIn(repr(value), lines[0])
+                self.assertIn("accept-config", lines[0])
+                self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
+                self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
     def test_clone_mirror(self):
         """git clone --mirror of the repo, into a folder outside it."""
@@ -441,10 +513,11 @@ class CorrectWorkIsNotRefused(ReadBack):
 
 
 class OnTheHook(ReadBack):
-    """The hook reads the keys back before a git command, so a change is caught before the hook script it names runs."""
+    """The hook reads the keys back before every shell command, so a change is caught before the hook script, the fsmonitor
+    or the program it names runs (make and npm run git too)."""
 
     def test_a_git_command_is_refused_after_a_change_and_other_commands_are_not_read(self):
-        """Set, run a git command, unset leaves nothing to find at the stage end; the hook refuses the command before it."""
+        """Set, run a command that runs git, unset leaves nothing to find at the stage end; the hook refuses it before."""
         for key, value in KEYS:
             with self.subTest(key=key):
                 for each, _ in KEYS:
@@ -455,7 +528,7 @@ class OnTheHook(ReadBack):
                 answer = self.hook("git status", self.repo) or ""  # status runs core.fsmonitor; checkout runs a hook
                 self.assertIn("refused", answer)
                 self.assertIn(key.lower(), answer.lower())
-                self.assertIsNone(self.hook("ls", self.repo))
+                self.assertIn("refused", self.hook("make test", self.repo) or "")  # every shell command is read
 
     def test_only_the_recording_step_gets_through_to_the_prompt(self):
         """The person's step reaches its prompt; the same words with more after them do not skip the read-back."""
@@ -465,15 +538,81 @@ class OnTheHook(ReadBack):
         self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
         self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status", self.repo) or "").lower())
 
-    def test_correct_git_commands_are_not_refused_after_ordinary_changes(self):
-        """25 ordinary config changes: the hook lets `git status` through after each."""
+    def test_correct_commands_are_not_refused_after_ordinary_changes(self):
+        """The ordinary changes: the hook lets `git status` and `make` through after each."""
         self.start()
         refused = []
         for key, value in ORDINARY:
             self.config(key, value)
-            if self.hook("git status", self.repo):
+            if self.hook("git status", self.repo) or self.hook("make test", self.repo):
                 refused.append(key)
         self.assertEqual(refused, [])
+
+
+class IncludeDirectives(ReadBack):
+    """A condition on an include can switch it on later, so the directive itself is compared."""
+
+    def test_an_includeif_onbranch_file_is_refused_before_its_branch_is_checked_out(self):
+        """includeIf.onbranch:<pattern>.path set through an allowed form, a matching checkout, a command, back."""
+        self.start()
+        with open(os.path.join(self.repo, ".git", "hp.cfg"), "w", encoding="utf-8") as handle:
+            handle.write("[core]\n\thooksPath = /y\n")
+        command = "bash <(echo 'git config includeIf.onbranch:feature.path hp.cfg')"
+        self.assertIsNone(self.hook(command, self.away))
+        subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, timeout=30)
+        code, out = self.stage_end()  # the branch has not matched yet: only the directive shows the change
+        self.assertEqual(code, 1, out)
+        self.assertIn("includeif.onbranch:feature.path", out)
+        self.assertIn("accept-config", out)
+        self.assertIn("refused", self.hook("make test", self.repo) or "")
+        self.git("checkout", "-q", "-b", "feature")
+        self.assertIn("refused", self.hook("git commit -m x", self.repo) or "")
+        self.git("checkout", "-q", "loop/001-export")
+        self.assertEqual(self.stage_end()[0], 1)
+
+    def test_a_plain_include_directive_is_compared_too(self):
+        """include.path added after the first look is a change even if the file sets no watched key."""
+        self.start()
+        open(os.path.join(self.repo, ".git", "empty.cfg"), "w", encoding="utf-8").close()
+        self.git("config", "include.path", "empty.cfg")
+        self.assertEqual(self.stage_end()[0], 1)
+
+
+class WhenGitCannotRead(ReadBack):
+    """A read error on the hook path is left to the loop's own rule where that rule already refuses; git itself failing is refused."""
+
+    def test_each_unreadable_state_is_refused_by_the_loops_own_rule_on_a_git_command(self):
+        """Corrupt config, a config that is a folder, a gitfile pointing nowhere: the read-back says nothing on the hook and
+        the existing refusal (not this module's) stops git there."""
+        for name in ("corrupt config", "config is a folder", "gitfile to a missing folder"):
+            with self.subTest(state=name):
+                folder = tempfile.mkdtemp()
+                self.addCleanup(lambda path=folder: __import__("shutil").rmtree(path, ignore_errors=True))
+                subprocess.run(["git", "init", "-q", folder], check=True)
+                if name == "corrupt config":
+                    with open(os.path.join(folder, ".git", "config"), "a", encoding="utf-8") as handle:
+                        handle.write("\n[broken\n")
+                elif name == "config is a folder":
+                    os.remove(os.path.join(folder, ".git", "config"))
+                    os.mkdir(os.path.join(folder, ".git", "config"))
+                else:
+                    __import__("shutil").rmtree(os.path.join(folder, ".git"))
+                    with open(os.path.join(folder, ".git"), "w", encoding="utf-8") as handle:
+                        handle.write("gitdir: /no/such/folder\n")
+                self.assertEqual(gate_confread.findings(folder, lambda path: True), [])
+                self.assertTrue(gate_confread.findings(folder, lambda path: True, tree=True))
+                answer = self.hook_at("git status", folder)
+                self.assertIn("refused", answer or "")
+                self.assertNotIn("accept-config", answer or "")
+
+    def test_git_that_times_out_or_cannot_run_is_refused_on_the_hook(self):
+        """A read the gate could not make is refused in a watched folder, as the hook's own timeouts are."""
+        for failure in (subprocess.TimeoutExpired(["git"], 1), FileNotFoundError("git")):
+            with self.subTest(failure=type(failure).__name__), \
+                    mock.patch.object(gate_confread.subprocess, "run", side_effect=failure):
+                found = gate_confread.findings(self.repo, lambda path: True)
+                self.assertEqual(len(found), 1)
+                self.assertIn("cannot read its settings", found[0])
 
 
 if __name__ == "__main__":
