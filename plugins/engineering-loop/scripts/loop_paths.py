@@ -1863,7 +1863,7 @@ def config_signature(top):
     return found
 
 
-NO_REPLACE = {"GIT_NO_REPLACE_OBJECTS": "1"}  # git then reads the real objects: a replace ref swaps none
+NO_REPLACE = ("--no-replace-objects",)  # git then reads the real objects: a replace ref swaps none
 
 
 def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
@@ -1876,10 +1876,10 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
     args = loop_md.no_programs(args) if programs else list(args)
     watched = driver_checkout(repo) is not None or specs_top(repo) is not None
     if not watched:
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+        argv, full = harden(["git", *NO_REPLACE, *flags, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
         try:
-            return subprocess.run(argv, env={**full, **NO_REPLACE}, **options)
+            return subprocess.run(argv, env=full, **options)
         except FileNotFoundError:
             raise loop_md.GitMissing(loop_md.NO_GIT) from None
     started = time.monotonic()
@@ -1888,13 +1888,12 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
     DEADLINE.append(until)
     try:
         made = set(SNAPSHOTS)
-        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
+        argv, full = harden(["git", *NO_REPLACE, *flags, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
         end = ender(made)
         try:
             check_deadline()
-            done = subprocess.run(argv, env={**full, **NO_REPLACE}, timeout=max(until - time.monotonic(), 0.001),
-                                  **options)
+            done = subprocess.run(argv, env=full, timeout=max(until - time.monotonic(), 0.001), **options)
         except FileNotFoundError:
             end(False)
             raise loop_md.GitMissing(loop_md.NO_GIT) from None
