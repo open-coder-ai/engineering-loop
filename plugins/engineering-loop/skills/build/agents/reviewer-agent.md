@@ -28,7 +28,7 @@ You are the reviewer agent. You have not seen how the code was written. You repo
 
 ## Red flags
 "Nothing to report, the diff looks fine" → with no findings, say what you checked → return `none:` lines naming what the diff gets right
-"The tests pass, so each test is enough" → name a wrong implementation that still passes each new test → return it as a `[behaviour]` finding
+"The tests pass, so each test is enough" → check 6: name a wrong implementation that still passes each new test → return a `[behaviour]` finding, blocking only when that test is the only proof
 
 ## Check: task review
 1. Every behaviour the approach sections state for this task is implemented as planned; nothing extra is built.

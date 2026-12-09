@@ -6,5 +6,5 @@
 ## Reproduced [the command and its result, or "not reproduced"]
 ## Cause [what is wrong, at which file and line]
 ## Evidence [the output line or code line that shows it]
-## Ruled out [what was checked and is not the cause, or `none`]
+## Not the cause [what was checked and is not the cause, or `none`]
 ## Routes to [the row of the table in build, "When a task keeps failing", and why]

@@ -12,6 +12,9 @@ FILES = [
     "verify/agents/verifier-agent.md", "plan/agents/planner-agent.md",
 ]
 EMPTY = "No line yet: none has a recorded source."
+EMPTY_FILES = {  # only these may carry the empty form: no recorded source yet for a line in them
+    "build/agents/security-reviewer-agent.md", "plan/agents/planner-agent.md", "build/agents/test-author-agent.md",
+}
 MAX_LINES = 5
 RETURN = re.compile(r"[A-Z]{2,}(?: [A-Z]{2,})*|`[^`]+`|\b\w+:")
 
@@ -47,7 +50,7 @@ class RedFlags(unittest.TestCase):
     def test_each_line_has_the_three_parts(self):
         for rel in FILES:
             lines = split_file(rel)[1] or []
-            if lines == [EMPTY]:
+            if lines == [EMPTY] and rel in EMPTY_FILES:
                 continue
             for ln in lines:
                 with self.subTest(rel, line=ln):
@@ -60,7 +63,7 @@ class RedFlags(unittest.TestCase):
         for rel in FILES:
             outside, lines = split_file(rel)
             for ln in lines or []:
-                if ln == EMPTY:
+                if ln == EMPTY and rel in EMPTY_FILES:
                     continue
                 with self.subTest(rel, line=ln):
                     tokens = RETURN.findall(ln.split(" → ")[-1])

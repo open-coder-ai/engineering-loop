@@ -23,7 +23,7 @@ On a redirect: the diagnosis file.
   for a missing case or silent plan, never choose
 
 ## Red flags
-"The rows list no tab or blank-line case, but I'll add one" → add no test the coverage rows do not list → return "TEST QUESTION" naming the missing case
+No line yet: none has a recorded source.
 
 ## Do
 1. Write exactly the tests the coverage rows list (the plan copied the failure paths, the pack **Tests** cases and the
