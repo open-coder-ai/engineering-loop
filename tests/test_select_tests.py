@@ -548,6 +548,40 @@ class CommittedMapping(unittest.TestCase):
             self.assertEqual(snapshot(copy), first)
             self.assertEqual(select_tests.load_map(copy), select_tests.updated(MAPPING, DERIVED))
 
+    def test_a_file_that_is_not_a_txt_file_under_paths_is_refused_not_ignored(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, target)
+            with open(os.path.join(target, "paths", "stray.json"), "w", encoding="utf-8") as handle:
+                handle.write("[]\n")
+            with self.assertRaises(ValueError) as caught:
+                select_tests.load_map(target)
+            self.assertIn("paths/stray.json", str(caught.exception))
+            before = select_tests.MAP
+            select_tests.MAP = target
+            try:
+                with contextlib.redirect_stderr(io.StringIO()) as shown:
+                    self.assertEqual(select_tests.main(["--update-map"]), 2)
+            finally:
+                select_tests.MAP = before
+            self.assertEqual(len(shown.getvalue().splitlines()), 1)
+            self.assertIn("stray.json", shown.getvalue())
+
+    def test_update_map_refuses_sources_whose_files_would_collide(self):
+        for names in (["tools/a.py", "tools/A.py"], ["tools/x/**", "tools/x/@"], ["@"], ["tools/x/**", "tools/X/**"]):
+            mapping = {**MAPPING, "paths": {name: ["test_x"] for name in names}}
+            with self.assertRaises(ValueError) as caught:
+                select_tests.render(mapping)
+            self.assertTrue(any(name in str(caught.exception) for name in names), names)
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "test_map")
+            select_tests.write_map(MAPPING, target)
+            first = next(iter(MAPPING["paths"]))
+            bad = {**MAPPING, "paths": {**MAPPING["paths"], first.upper(): ["test_x"]}}
+            with self.assertRaises(ValueError):
+                select_tests.write_map(bad, target)
+            self.assertEqual(select_tests.load_map(target), MAPPING)
+
     def test_two_branches_that_add_different_modules_to_one_source_merge_without_a_conflict(self):
         key = "plugins/engineering-loop/scripts/check_task.py"
         modules = MAPPING["paths"][key]

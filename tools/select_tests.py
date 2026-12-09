@@ -29,13 +29,14 @@ def source_key(name):
     return stem[:-1] + "**" if stem.endswith("/@") else stem
 
 
-def load_map(path=MAP):
+def load_map(path=None):
     """Return the committed mapping: {"core", "whole", "docs": {"paths", "modules"}, "paths": {glob: [modules]}}.
 
-    tools/test_map/ holds core.txt, whole.txt, docs-paths.txt and docs-modules.txt, and for each source a file
-    paths/<source>.txt (paths/<folder>/@.txt for a folder glob). Every file lists one module or glob a line, so
-    two pull requests that add different modules, or different sources, merge without a conflict in git.
+    tools/test_map/ (MAP, or the folder given) holds core.txt, whole.txt, docs-paths.txt and docs-modules.txt, and
+    for each source a file paths/<source>.txt (paths/<folder>/@.txt for a folder glob). Every file lists one module
+    or glob a line, so two pull requests that add different modules, or different sources, merge without a conflict.
     """
+    path = path or MAP
     found = {}
     top = os.path.join(path, "paths")
     for base, _, names in os.walk(top):
@@ -251,8 +252,9 @@ def render(mapping):
     return files
 
 
-def write_map(mapping, path=MAP):
+def write_map(mapping, path=None):
     """Write the mapping as the files of tools/test_map/, and remove the source files that it no longer holds."""
+    path = path or MAP
     files = render(mapping)
     for name, text in files.items():
         target = os.path.join(path, *name.split("/"))
