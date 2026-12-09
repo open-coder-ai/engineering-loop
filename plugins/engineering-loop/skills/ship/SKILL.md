@@ -24,10 +24,43 @@ have confirmed it happened.
 
 1. **Run summary.** Record that this stage ran, so its row is filled even when no agent ran in it:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] stage --stage ship`.
-   Each CI fix agent is recorded as the rules say, and each CI fix round with `fix-round --stage ship`. Write `run-summary.md` with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: it fills the tables of
-   `templates/run-summary.md` from the run log. Read it against progress.md and what you saw in the run, correct
-   the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; step 7 commits a copy of its log, never `.run/` itself. Commit
+   Each CI fix agent is recorded as the rules say, and each CI fix round with `fix-round --stage ship`. Write `run-summary.md` in two parts:
+   (a) start one summary sub-agent with nothing but `[spec-folder]/.run/run-log.jsonl`, `[spec-folder]/spec.md`, the
+   Decisions table of `[spec-folder]/plan.md` and `templates/run-summary.md`. It writes `[spec-folder]/run-summary.md`
+   from the template, counting only from log events and keeping every template line and column, with these exact forms:
+   - Heading: `# Run summary ` and the text after `# Spec ` on spec.md's `# Spec` line (drop the word Spec), else the folder name. Started and Finished: the first and
+     last event times. Questions: the sum of `question` counts (an event without a count is 1; no events is 0). Decisions: the `D<n>` rows of the
+     Decisions table, `(n low confidence: D1, D2)` for rows whose fifth cell is "low", `(0 low confidence)` for none.
+   - Stage rows, one per spec, plan, build, verify, ship, from the events of that stage (`start` and `cancelled` events
+     do not count). Agents run: each distinct `agent` name in first-seen order as `name ×n` (also for n = 1); `none`
+     only when the stage has a `stage` event and no agent; empty otherwise (a stage with only `skip` events is empty). Skipped: `agent (why)` for each
+     `skip` whose agent did not run in the stage, comma-separated. Findings: `agent B / N` per distinct agent, the sums
+     of its `blocking` and `non_blocking` (0 when absent). Wrong reports: the count of `agent` events with
+     `wrong_report`, `0` when an agent ran, empty when none. Fix rounds: the `fix-round` count, `0` when the stage has
+     any event, else empty. Spend: the sum of `tokens` as `1,200 tokens`, with ` (m of n agent runs measured)` when
+     some runs lack it, `unmeasured` when agents ran and none has tokens, empty when no agent ran.
+   - Models: `- Models: explore <m> · write <m> · review <m>` for the agents explorer-agent; builder-agent,
+     implementer-agent, test-author-agent; reviewer-agent, security-reviewer-agent. <m> is the one model on their
+     `agent` and `start` events, `mixed (a, b)` in first-seen order for several, `not recorded` for none.
+   - Task rows: the last `task` event of each task, sorted by task: `path`, `declared / actual`, `code_added /
+     code_removed` and `test_added / test_removed` (the one word `unmeasured` in place of the pair when either number is absent), the task's `fix-round` count, its
+     commits comma-separated.
+   - Guardrails: `- Guardrails: ` and the `policies` text of the last `guardrails` event, else `not recorded`. One row
+     per distinct (policy, agent, where) of `refusal` events: refusals = their count, fixed in rounds = the sum of
+     `rounds`, needed a person = `yes (n)` for n events with `needed_person`, else `no`.
+   - `- Non-blocking findings: <sum of non_blocking> returned · branch review verdicts on <total>: <fix> fix before
+     merge, <leave> leave` from the last `triage` event, or `... returned · branch review verdicts: none recorded`.
+   - `- Blocking findings tested: <sum reproduced> reproduced, <sum security_routed> security routed without
+     reproduction, <sum sent_back of send-back events> sent back to their reviewer once, <sum withdrawn> withdrawn by
+     their reviewer, <sum stood> stood with evidence`; `none recorded` when no finding-check, recheck or send-back
+     event exists.
+   - `- PLAN GAPs: ` the `plan-gap` events' tasks as `T01 ×2, T02 ×1`, else `none recorded`.
+   - Result, CI and Left open are the values the orchestrator gives it, else the template's brackets. The Tool line is
+     copied as the template has it.
+   (b) run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: exit 1 means the
+   log's starts and returns do not match; fix the log, never the summary. It fills the Tool line. Read the file
+   against progress.md and what you saw in the run; correct by hand only a fact the log cannot hold, and say what you
+   corrected; fill in the fields left in brackets. Keep `.run/` for now; step 7 commits a copy of its log, never `.run/` itself. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
    **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 6 do not apply.
@@ -83,11 +116,10 @@ have confirmed it happened.
    the driver (`project-mode.md`). Do not try to change the reason.
 6. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
    the settings file allows it.
-7. **End of the run**, handed over as an open pull request: write the summary again, so CI fix rounds
-   and agents recorded since step 1 are counted, with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [open,
-   the pull request number, the merge policy line, the commit verified] --ci [runs, failures fixed] --left-open
-   [list]`; keep the log: run `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder]` (`run-log.md`,
+7. **End of the run**, handed over as an open pull request: write the summary again as in step 1, so CI fix rounds
+   and agents recorded since step 1 are counted: give the sub-agent the result [open, the pull request number, the
+   merge policy line, the commit verified], the CI line [runs, failures fixed] and the left-open list to write, then run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [the same result]`; keep the log: run `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder]` (`run-log.md`,
    Kept log), and if it exits 2 commit nothing, keep `.run/` and tell the person; commit the specs repo with the kept
    log; then delete `.run/` from disk and push. If the run stopped for any other reason, keep `.run/` on this machine
    so the run can resume here; resuming on another machine is not supported.

@@ -396,7 +396,6 @@ class WholeRun(RepoCase):
 
     def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
         run = Run(self).through("end")
-        summary = run.summary
         self.assertTrue(run.kept_until_the_end)
         if hasattr(run, "policy"):
             self.assertIn("merge policy: pr-only", run.policy)
@@ -418,33 +417,6 @@ class WholeRun(RepoCase):
         with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
             self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
-        self.assertIn("# Run summary 001: Report export", summary)
-        self.assertIn("Decisions made: 2 (1 low confidence: D2)", summary)
-        plan = next(line for line in summary.splitlines() if line.startswith("| plan |"))
-        self.assertIn("| planner-agent ×1, plan-challenger-agent ×1 |", plan)
-        self.assertIn("| explorer-agent (the spec names the files) |", plan)
-        build = next(line for line in summary.splitlines() if line.startswith("| build |"))
-        for agent in ("builder-agent ×2", "reviewer-agent ×3", "test-author-agent ×1", "implementer-agent ×1",
-                      "security-reviewer-agent ×1"):
-            self.assertIn(agent, build)
-        self.assertIn("| 1 | 3,500 tokens (2 of 8 agent runs measured) |", build)
-        self.assertRegex(
-            summary,
-            r"\| T01 \| small \| 2 / 2 \| \d+ / \d+ \| \d+ / \d+ \| 0 \| "
-            r"\w{7}, \w{7} \|",
-        )
-        self.assertRegex(
-            summary,
-            r"\| T02 \| full \| 2 / 2 \| \d+ / \d+ \| \d+ / \d+ \| 1 \| "
-            r"\w{7} \|",
-        )
-        self.assertRegex(
-            summary,
-            r"\| T03 \| small \| 1 / 1 \| \d+ / \d+ \| \d+ / \d+ \| 0 \| "
-            r"\w{7} \|",
-        )
-        self.assertIn("| scan-secrets | 1 | implementer-agent | commit | 1 | no |", summary)
-        self.assertIn("- Guardrails: none (instructions only)", summary)
         self.assertIn("budget: ok (12 of 80 agent runs", run.used)
 
 

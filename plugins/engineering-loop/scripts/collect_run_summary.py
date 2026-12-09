@@ -13,7 +13,7 @@ import unicodedata
 import check_sizing
 import loop_folder
 import loop_paths
-from loop_md import MAX_BYTES, console_replace, read, read_text, section, stdin_text, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read, read_text, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -424,139 +424,6 @@ def repair(args):
     return 0
 
 
-def tally(names):
-    """Return 'name ×n' for each distinct name, in first-seen order."""
-    counts = {}
-    for name in names:
-        counts[name] = counts.get(name, 0) + 1
-    return ", ".join(f"{name} ×{count}" for name, count in counts.items())
-
-
-def spend(runs):
-    """Return the tokens measured for the agent runs, or 'unmeasured'."""
-    measured = [run["tokens"] for run in runs if "tokens" in run]
-    if not measured:
-        return "unmeasured" if runs else ""
-    text = f"{sum(measured):,} tokens"
-    return text if len(measured) == len(runs) else f"{text} ({len(measured)} of {len(runs)} agent runs measured)"
-
-
-def stage_row(stage, events):
-    """Return the stage table row for one stage."""
-    mine = [event for event in events if event.get("stage") == stage and event["kind"] not in ("start", "cancelled")]
-    runs = [event for event in mine if event["kind"] == "agent"]
-    findings = {}
-    for run in runs:
-        totals = findings.setdefault(run["agent"], [0, 0])
-        totals[0] += run.get("blocking", 0)
-        totals[1] += run.get("non_blocking", 0)
-    cells = [
-        stage,
-        tally(run["agent"] for run in runs) or ("none" if any(event["kind"] == "stage" for event in mine) else ""),
-        ", ".join(f"{event['agent']} ({event['why']})" for event in mine
-                  if event["kind"] == "skip" and event["agent"] not in findings),  # an agent that ran is not skipped
-        ", ".join(f"{agent} {blocking} / {other}" for agent, (blocking, other) in findings.items()),
-        str(sum(1 for run in runs if run.get("wrong_report"))) if runs else "",
-        str(sum(1 for event in mine if event["kind"] == "fix-round")) if mine else "",
-        spend(runs),
-    ]
-    return "| " + " | ".join(cells) + " |"
-
-
-def models_line(events):
-    """Return the Models line: per group of agents, the model recorded for its runs."""
-    parts = []
-    for group, agents in MODEL_GROUPS.items():
-        used = []
-        for event in events:
-            if event["kind"] in ("agent", "start") and event.get("agent") in agents and "model" in event:
-                if event["model"] not in used:
-                    used.append(event["model"])
-        shown = "not recorded" if not used else used[0] if len(used) == 1 else f"mixed ({', '.join(used)})"
-        parts.append(f"{group} {shown}")
-    return "- Models: " + " · ".join(parts)
-
-
-def line_cell(event, prefix):
-    """Return added / removed for one kind of file, or unmeasured when the diff could not be read."""
-    added, removed = event.get(prefix + "_added"), event.get(prefix + "_removed")
-    return f"{added} / {removed}" if added is not None and removed is not None else "unmeasured"
-
-
-def task_rows(events):
-    """Return the task table rows: the last 'task' event per task, with its fix rounds."""
-    tasks = {}
-    for event in events:
-        if event["kind"] == "task":
-            tasks[event["task"]] = event
-    rows = []
-    for name in sorted(tasks):
-        event = tasks[name]
-        rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
-        commits = ", ".join(event.get("commit", []))
-        rows.append(
-            f"| {name} | {event['path']} | {event['declared']} / {event['actual']} | {line_cell(event, 'code')} | "
-            f"{line_cell(event, 'test')} | {rounds} | {commits} |"
-        )
-    return rows
-
-
-def refusal_rows(events):
-    """Return the guardrail table rows: one per policy, agent and place."""
-    groups = {}
-    for event in events:
-        if event["kind"] == "refusal":
-            groups.setdefault((event["policy"], event["agent"], event["where"]), []).append(event)
-    rows = []
-    for (policy, agent, where), group in groups.items():
-        person = sum(1 for event in group if event.get("needed_person"))
-        rounds = sum(event.get("rounds", 0) for event in group)
-        rows.append(
-            f"| {policy} | {len(group)} | {agent} | {where} | {rounds} | {f'yes ({person})' if person else 'no'} |"
-        )
-    return rows
-
-
-def decisions(spec_dir):
-    """Return (decision count, low-confidence decision IDs) from plan.md, or (0, []) when there is no plan."""
-    path = os.path.join(spec_dir, "plan.md")
-    if not os.path.exists(path):
-        return 0, []
-    rows = [cells for cells in table_rows(section(read_text(path), "Decisions")) if re.match(r"^D\d+$", cells[0])]
-    return len(rows), [cells[0] for cells in rows if len(cells) > 4 and cells[4].lower() == "low"]
-
-
-def non_blocking_line(events):
-    """Return the non-blocking line: how many were returned and the branch review's verdict on each."""
-    returned = sum(event.get("non_blocking", 0) for event in events if event["kind"] == "agent")
-    verdicts = [event for event in events if event["kind"] == "triage"]
-    if not verdicts:
-        return f"Non-blocking findings: {returned} returned · branch review verdicts: none recorded"
-    last = verdicts[-1]
-    return (f"Non-blocking findings: {returned} returned · branch review verdicts on {last['total']}: "
-            f"{last['fix']} fix before merge, {last['leave']} leave")
-
-
-def plan_gap_line(events):
-    """Return the PLAN GAP line: how many were recorded for each task."""
-    gaps = tally(event["task"] for event in events if event["kind"] == "plan-gap")
-    return f"PLAN GAPs: {gaps}" if gaps else "PLAN GAPs: none recorded"
-
-
-def blocking_check_line(events):
-    """Return the blocking-findings line: how many were reproduced, sent back, withdrawn by their reviewer, or stood."""
-    checks = [event for event in events if event["kind"] == "finding-check"]
-    rechecks = [event for event in events if event["kind"] == "recheck"]
-    sent = sum(event["sent_back"] for event in events if event["kind"] == "send-back")
-    if not checks and not rechecks and not sent:
-        return "Blocking findings tested: none recorded"
-    return (f"Blocking findings tested: {sum(event['reproduced'] for event in checks)} reproduced, "
-            f"{sum(event['security_routed'] for event in checks)} security routed without reproduction, "
-            f"{sent} sent back to their reviewer once, "
-            f"{sum(event['withdrawn'] for event in rechecks)} withdrawn by their reviewer, "
-            f"{sum(event['stood'] for event in rechecks)} stood with evidence")
-
-
 def feature_name(spec_dir):
     """Return the feature a layout-2 spec folder is (its folder's name, the id the run is by), else None."""
     spec = os.path.abspath(spec_dir)
@@ -628,44 +495,19 @@ def tool_line(plugin_dir):
     return f"- Tool: engineering-loop version {tool_version(plugin_dir)} · commit {tool_commit(plugin_dir)}"
 
 
-def summary(spec_dir, events, result, ci, left_open, plugin_dir=PLUGIN_DIR):
-    """Return the text of run-summary.md."""
-    heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
-    count, low = decisions(spec_dir)
-    questions = sum(event.get("count", 1) for event in events if event["kind"] == "question")
-    policies = [event["policies"] for event in events if event["kind"] == "guardrails"]
-    low_text = f" ({len(low)} low confidence: {', '.join(low)})" if low else " (0 low confidence)"
-    lines = [
-        f"# Run summary {heading.group(1) if heading else feature_name(spec_dir) or '[feature]: [title]'}",
-        "",
-        f"- Result: {result} · Started {events[0]['time']} · Finished {events[-1]['time']}",
-        tool_line(plugin_dir),
-        f"- Questions asked of the user: {questions} · Decisions made: {count}{low_text}",
-        "",
-        "| Stage | Agents run | Agents skipped (why) | Findings per agent (blocking / non-blocking) "
-        "| Wrong reports the orchestrator agent caught | Fix rounds | Spend |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        *(stage_row(stage, events) for stage in STAGES),
-        "",
-        models_line(events),
-        "",
-        ("| Task | Path (small / full / escalated: why) | Files declared / actual | Code lines added / removed "
-         "| Test lines added / removed | Rounds | Commit(s) |"),
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        *task_rows(events),
-        "",
-        f"- Guardrails: {policies[-1] if policies else 'not recorded'}",
-        "",
-        "| Policy | Refusals | Agent | Where (pre-tool / commit / CI) | Fixed in rounds | Needed a person |",
-        "| --- | --- | --- | --- | --- | --- |",
-        *refusal_rows(events),
-        "",
-        f"- {non_blocking_line(events)}",
-        f"- {blocking_check_line(events)}",
-        f"- {plan_gap_line(events)}",
-        f"- CI: {ci} · Left open (non-blocking): {left_open}",
-    ]
-    return "\n".join(lines) + "\n"
+TEMPLATE = os.path.join(PLUGIN_DIR, "skills", "rules", "templates", "run-summary.md")
+
+
+def with_tool_line(text, plugin_dir):
+    """Return the summary text with its Tool line set to the measured one (added after Result when absent)."""
+    lines = text.splitlines()
+    tool = tool_line(plugin_dir)
+    for number, line in enumerate(lines):
+        if line.startswith("- Tool:"):
+            lines[number] = tool
+            return "\n".join(lines) + "\n"
+    after = next((number + 1 for number, line in enumerate(lines) if line.startswith("- Result:")), len(lines))
+    return "\n".join(lines[:after] + [tool] + lines[after:]) + "\n"
 
 
 def unmatched(events):
@@ -737,8 +579,8 @@ def write(args):
     if notes and BEHAVIOUR_REFUSES and not ABORTED.match(args.result):
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
-    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open,
-                                           args.plugin_dir))
+    # the file is the summary sub-agent's text; the template stands in when none was written
+    write_atomic(path, with_tool_line(read_text(path if os.path.exists(path) else TEMPLATE), args.plugin_dir))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
@@ -1790,8 +1632,6 @@ def main(argv=None):
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
     wri.add_argument("spec_dir", help="the spec folder in the specs repo")
     wri.add_argument("--result", default="[merged #PR | PR open #PR | stopped: reason]")
-    wri.add_argument("--ci", default="[runs, failures fixed]")
-    wri.add_argument("--left-open", default="[list]")
     wri.add_argument("--plugin-dir", default=PLUGIN_DIR, help="the plugin folder the Tool line reads")
     wri.set_defaults(run=write)
     bud = commands.add_parser("budget", help="compare the run so far with its budget; exit 1 when a limit is reached")
