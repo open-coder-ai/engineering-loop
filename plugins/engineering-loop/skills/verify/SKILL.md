@@ -77,7 +77,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `end` that return (`--wrong-report` as above).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
-   - any fail, or a scope finding → back to the plan stage: the planner agent adds one fix task per failed
+   - any fail, or a scope finding → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
      requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
      amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
      none. Then the build stage builds them, then this whole stage again with a **fresh**
