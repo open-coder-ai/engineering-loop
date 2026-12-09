@@ -23,6 +23,7 @@ test_gate_named_records
 test_gate_plain_corpus
 test_gate_plain_work
 test_gate_project_active
+test_gate_reason_texts
 test_gate_registry
 test_gate_snapshot
 test_gate_trust

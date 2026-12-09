@@ -2,6 +2,7 @@ test_branch_grammar_single_source
 test_figure
 test_gate_config_write_rules
 test_gate_confirm_refs
+test_gate_confread
 test_gate_git_calls
 test_gate_plugin_reach
 test_gate_plugin_root

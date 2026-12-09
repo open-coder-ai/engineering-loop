@@ -57,6 +57,14 @@ def run_script(name, *args, cwd=None, env=None, stdin=None):
     return result.returncode, result.stdout, result.stderr
 
 
+def accept_config(repo, env=None):
+    """Record a repo's protected git settings as a person does (loop_gate.py accept-config in their own terminal), for a
+    test that changes one of them between two calls of the gate, as a person would (W2-06c)."""
+    person = {**(env or {}), "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+    code, out, err = run_script("loop_gate.py", "accept-config", "--repo", repo, env=person)
+    assert code == 0, (out, err)
+
+
 FAKE_GH_VIEW = """#!{python}
 import os, sys
 with open(os.environ.get("FAKE_GH_LOG", os.devnull), "a", encoding="utf-8") as log:

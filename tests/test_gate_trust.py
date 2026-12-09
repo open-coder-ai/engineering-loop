@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, accept_config, run_script, write
 from test_state_integrity import MARKER, StateGateBase
 
 sys.path.insert(0, SCRIPTS)
@@ -28,6 +28,10 @@ class TrustBase(StateGateBase):
         code, _, err = run_script("loop_paths.py", "set", "--specs", self.specs, "--name", os.path.basename(self.repo),
                                   "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, err)
+
+    def accept(self):
+        """Record the repo's protected git settings as a person does after changing one (W2-06c)."""
+        accept_config(self.repo, self.env)
 
     def hook(self, tool, tool_input, env=None, cwd=None):
         """Send one pre-tool event to the hook and return the refusal text, or '' when it is silent."""
@@ -95,13 +99,16 @@ class KnownByTheSavedLink(TrustBase):
         """Yield each of the three changes in turn, undoing the one before."""
         self.git("remote", "set-url", "origin", "https://example.invalid/other/thing.git")
         self.git("config", "remote.origin.pushurl", ORIGIN)
+        self.accept()
         yield "url changed, pushurl kept"
         self.git("config", "--unset", "remote.origin.pushurl")
         self.git("remote", "set-url", "origin", ORIGIN)
         self.git("remote", "rename", "origin", "upstream")
+        self.accept()
         yield "origin renamed"
         self.git("remote", "rename", "upstream", "origin")
         self.git("config", "core.worktree", os.path.dirname(self.specs))
+        self.accept()
         yield "core.worktree set above the specs repo"
         self.git("config", "--unset", "core.worktree")
 
@@ -294,6 +301,7 @@ class ReviewRoundTwo(TrustBase):
         os.makedirs(os.path.join(home, "gh"))
         for setting, folder in ((outside, outside), ("~/gh", os.path.join(home, "gh"))):
             self.git("config", "core.hooksPath", setting)
+            self.accept()  # the person's own change, recorded with their step as the read-back asks (W2-06c)
             hook, env = os.path.join(folder, "pre-push"), {"HOME": home}
             for branch, refused in (("loop/001-export", True), ("main", False)):
                 self.git("checkout", "-q", "-B", branch)

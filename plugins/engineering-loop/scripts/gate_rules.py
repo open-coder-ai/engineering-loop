@@ -17,12 +17,39 @@ from gate_base import (
     BRANCH, CannotCheck, committed_file, git, head_branch, item_number, loop_branch, names, read, secret_paths,
     secret_refusal, spec_folder, specs_paths,
 )
+import gate_confread
 from gate_gitrepo import default_names, known
 
 
 # '[001] T01 tests:' and '[tag-mgmt] T01 tests:' as the build skill templates them, '006 T05 tests:' as runs write them,
 # and git's own 'fixup! ' and 'squash! ' of any of these
 TESTS_COMMIT = re.compile(r"^(?:(?:fixup|squash|amend)! )*(?:\[[a-z0-9]+(?:-[a-z0-9]+)*\]|\d+) T\d+ tests:")
+
+
+def commit_message(path):
+    """Return the text of a commit-message file (a BOM is dropped), or None when it cannot be opened.
+
+    Bytes that are not UTF-8 raise UnicodeDecodeError, so the gate says "could not check" (exit 2), as it always has.
+    """
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def rule_commit_attribution(message):
+    """Refuse a commit message with a co-author trailer naming a model, or a link to an agent session.
+
+    It uses the pull-request text check's matcher, so the two cannot differ. A finding names the line and the rule,
+    never the text.
+    """
+    import pr_text_check  # here, not at the top: its secret scanner imports loop_gate, which imports this module
+    lines = (message or "").split("\n")
+    rule = pr_text_check.ATTRIBUTION_RULE
+    return [f"commit message line {index + 1}: {rule}: a co-author trailer naming a model, or a "
+            "link to an agent session, does not belong in a commit message"
+            for index in range(len(lines)) if pr_text_check.attribution_hit(pr_text_check.folded(lines, index))]
 
 
 FIXED = "item.json may not change after reserve"
@@ -571,6 +598,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
     With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
     """
+    read_back = gate_confread.findings(repo, known, tree=True)
+    if read_back:
+        return read_back
     named = BRANCH.match(branch or "")
     name = loop_branch(repo) if branch is None else named.group(1) if named else None
     legacy = loop_paths.SPEC_FOLDER.match(name or "")

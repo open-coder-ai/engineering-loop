@@ -1,4 +1,5 @@
 test_figure
+test_gate_confread
 test_gate_named_records
 test_gate_plain_work
 test_gate_project_active

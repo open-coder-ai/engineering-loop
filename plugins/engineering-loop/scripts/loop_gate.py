@@ -20,6 +20,7 @@ import check_backlog
 import check_tests_locked
 import gate_address
 import gate_commands
+import gate_confread
 import gate_config
 import gate_folders
 import gate_gitargs
@@ -81,6 +82,8 @@ from gate_gitconfig import (  # noqa: F401
     code_key, code_setting,
     guarded_section, edits_in_place, removes_exec, skips_hooks, builtins,
     long_flags, abbreviates, injects_config,
+    NEW_REPO_WORDS, NEW_REPO_SHORT, NEW_REPO_LONG, NEW_REPO_CONFIG_REFUSAL, NEW_REPO_TEMPLATE_REFUSAL,
+    new_repo_options, code_pair, new_repo_refusals, inert_value, HELPER_KEY, HOOKS_KEY, HELPER_NAME,
 )
 from gate_gitrepo import (  # noqa: F401
     SHELL_SHEBANG, SUBSTITUTION, MODE_WORD, SCRIPT_LIMIT, OUTPUT_REFUSAL, EXTERNAL_REFUSAL, CONFIG_OPTION_REFUSAL,
@@ -102,7 +105,7 @@ from gate_gitrefs import (  # noqa: F401
 )
 from gate_rules import (  # noqa: F401
     TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
-    working_file, rule_item_approval,
+    commit_message, rule_commit_attribution, working_file, rule_item_approval,
     rule_project_approved, approval_of, rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
@@ -123,7 +126,7 @@ from gate_judge_git import (  # noqa: F401
     PUSH_CONFIG, PUSH_CONFIG_REFUSAL, FETCH_CONFIG, FETCH_CONFIG_REFUSAL,
     forged_fetch, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
     CONFIG_UNREAD_REFUSAL, CONFIG_ENV_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_IFS_REFUSAL, SUBCOMMAND_REFUSAL,
-    NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL,
+    NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL, PERMISSION_PROGRAMS, HOME_PERMISSION_REFUSAL,
 )
 from gate_judge_specs import (  # noqa: F401
     SLUG, BASE_REF_REFUSAL, HOLDS, MAX_ARCHIVE, MAX_ENTRIES, holds_refs, tar_words, extraction, EXCLUDING,
@@ -225,6 +228,11 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
                       "cannot judge this one. Run it with the Bash tool.")
 
 
+# The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
+# the one command it lets through, to its prompt.
+ACCEPT_CONFIG = re.compile(r"\s*(?:python[\d.]*\s+)?\S*loop_gate\.py\s+accept-config(?:\s+--repo\s+\S+)?\s*\Z")
+
+
 def hook():
     """Judge a pre-tool hook event read from stdin (hook_judged)."""
     return hook_judged()
@@ -269,6 +277,11 @@ def hook_event_judged():
             moved = gate_trust.moved_top(repo, known)
             if moved:
                 deny(moved)
+                return 0
+            changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
+                else gate_confread.findings(repo, known)
+            if changed:  # a protected git setting differs from what the gate first read (gate_confread)
+                deny("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed))
                 return 0
             guarded = watching(repo)
             if tool == "PowerShell":
@@ -466,6 +479,8 @@ def main(argv=None):
     chk.add_argument("--anchor", help="with snapshot: the hash `folder_backend.py head` printed, kept elsewhere")
     chk.add_argument("--git-hook", action="store_true",
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
+    acc = commands.add_parser("accept-config", help="a person's step: record the repo's protected git settings")
+    acc.add_argument("--repo", default=".", help="the repository (default: current directory)")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
     hooks.add_argument("action", choices=("install", "status"))
     hooks.add_argument("--repo", default=".", help="the production clone (default: current directory)")
@@ -474,6 +489,8 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.mode == "accept-config":
+        return gate_confread.accept(args.repo, list(sys.argv[1:] if argv is None else argv), known)
     if args.event == "snapshot":
         return gate_snapshot.run(args)
     if args.git_hook and not known(args.repo):
@@ -490,9 +507,11 @@ def main(argv=None):
         if args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
         else:
-            message = read(args.message_file) if args.message_file else ""
+            message = commit_message(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
                              message_known=not args.before_message, target=args.base)
+            if args.event == "commit":
+                findings += rule_commit_attribution(message)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
