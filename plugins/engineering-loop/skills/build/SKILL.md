@@ -130,8 +130,9 @@ progress.md that the baseline was red; verify still needs the suite green.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:
    the builder agent, tests only) writes one new test from the input the finding names, you commit it
    "test: [nnn] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
-   (`record ... red`); only then does the implementer or builder agent fix. `record ... task` and `write` print each
-   `[behaviour]` finding that has no red record after its return (`run-log.md`, Behaviour findings); read them. A security finding is routed exactly like the reviewer's; you never
+   (`record ... red`); only then does the implementer or builder agent fix. Before you record
+   the task, check that each `[behaviour]` finding has a red record after its return (`run-log.md`, Behaviour
+   findings); nothing prints them for you. A security finding is routed exactly like the reviewer's; you never
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A re-review of a bypass finding runs variants of the original

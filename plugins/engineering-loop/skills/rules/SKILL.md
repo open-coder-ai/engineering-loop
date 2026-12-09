@@ -120,8 +120,8 @@ folder of the `SKILL.md` you are reading.
   of the return, `... collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name] --task T[nn] --model
   [model, or inherit] [--findings-file [file]] [--tokens [n]]` records the `agent` return and checks a findings file's
   count first; leave `--tokens` out when the tool reports no number (the summary then says "unmeasured"; never
-  estimate spend), and add `--wrong-report` when your check showed the return wrong. The run summary is refused while
-  an agent's `start` and `agent` records differ in number, or while a committed task has no build agent run recorded.
+  estimate spend), and add `--wrong-report` when your check showed the return wrong. Before `write`, check that every
+  `start` has its `agent` or `cancelled` record and every committed task a build agent run (`run-log.md`, Before `write`).
   The other record kinds, `save-findings` and `--amend` are in `run-log.md`, read where a stage names it.
 - **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
   spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh

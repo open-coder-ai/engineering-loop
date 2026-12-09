@@ -35,10 +35,12 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   file; a refusal wrote nothing: save the reply again, in full. It records nothing and proves the count, not the
   wording. Then `end` with `--findings-file`. The two reviewer agents have a shell and save their own file with the
   same command (build stage). The explorer agent's reply is not findings: `plan` saves it with one plain write.
-- **Branch triage.** `collect_run_summary.py triage [spec-folder]` checks the verdicts saved in
-  `.run/handoff/branch/triage.md` (format: `findings-format.md`, Verdicts) against `non-blocking.md`: one each, each carrying the roll-up
-  line at its position. Anything else is refused and records nothing; it records the counts, and the run summary
-  shows them. `collect_run_summary.py red-runs [spec-folder]` prints the `red` records.
+- **Branch triage.** The verdicts are saved in `.run/handoff/branch/triage.md` (format: `findings-format.md`,
+  Verdicts). Before you run `collect_run_summary.py triage [spec-folder]`, check them against `non-blocking.md`: one line
+  for each roll-up line, in order, each `fix before merge:` or `leave:` and then the roll-up line unchanged (a reason may
+  follow as ` || reason: [text]`, nothing else); anything else goes back to the branch reviewer agent. `triage` only
+  counts the `fix` and `leave` lines and records the counts, and the run summary shows them. `collect_run_summary.py
+  red-runs [spec-folder]` prints the `red` records.
 - **Testing a blocking finding.** Try to reproduce each blocking finding: run the test or command it cites, or read
   the cited line. Record the batch once: `record [spec-folder] finding-check --task T[nn] --reproduced [n]
   --security-routed [n] --sent-back [n]` (security-routed: security findings routed without being reproduced;
@@ -60,16 +62,24 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   withdrawn and stood. This is a procedural check at the same trust level as findings files today (T20): it ties a
   withdrawal to a logged reviewer run, it is not a cryptographic proof that the reviewer wrote the reply.
 - **Behaviour findings.** A `blocking: [behaviour]` row of a reviewer or security reviewer return
-  (`findings-format.md`) is open until a `red` record of the same task follows the return that first carried it; `end`
-  keeps the row's text and hash. `record ... task` and `write` print one line for each open one and exit 0: the rule
-  reports, it does not refuse yet. It is closed by a withdrawal (`recheck`), an overrule, a later clean return of the
-  same reviewer from a saved file, or because its return was amended as a wrong report. `[other]` and unmarked rows are
-  never held to it. If a general reviewer's `[behaviour]` finding needs no test, overrule it with a reason, per row:
-  `collect_run_summary.py overrule [spec-folder] --task T[nn] --findings [findings-review*.md in that task's handoff
-  folder] --row [n] --why [reason]`; a row a security reviewer's return carried is refused, wherever the file is.
-  Known limit: a `red` record is a line in the log. It does not show the test is new or uses the input the finding
-  names (the reviewer's re-review checks that), and `end --blocking N` or a return with no findings file carries no
-  marks at all.
+  (`findings-format.md`) is open until a `red` record of the same task follows the return that first carried it. No
+  command tracks it: before you record the task, list the `[behaviour]` rows of each return of that task and check each
+  has a later `red` record of the task. A row is also closed by a withdrawal (`recheck`) or because its return was
+  amended as a wrong report. `[other]` and unmarked rows are never held to it. If a general reviewer's `[behaviour]`
+  finding needs no test, write the reason in the fix-round note and close it; a row a security reviewer's return carried
+  is never closed that way. Known limit: a `red` record is a line in the log. It does not show the test is new or uses
+  the input the finding names (the reviewer's re-review checks that).
+- **Before `write`.** `write` writes the summary and no longer checks the log. Check it yourself first and fix a gap
+  with `record`: for every stage and agent the `start` records equal the `agent` plus `cancelled` records; every task
+  with a `task` record has a build-stage `agent` record for that task (a build agent record with no task covers the run's
+  only task, not two); a committed `verify.md` has a `verifier-agent` run; every findings file a `start` named was read
+  by an `end --findings-file`, or that start was `cancelled`. `write` still refuses when `spec.md` is missing or the
+  existing `run-summary.md` is for another run (a different `Started` time; a bracketed placeholder may be replaced).
+- **Findings-file binding.** When a `begin` named a findings file, record that run's return only with `end
+  --findings-file [that file]` for the same stage, agent and task and no `--blocking` or `--non-blocking` flag: the counts
+  come from the file, never from flags. A return with no file closes a start that named none; a task whose start named
+  a file is never recorded without it. Check this before you run `end` or `record agent`; if the agent never returned,
+  record `cancelled`.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.

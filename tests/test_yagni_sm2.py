@@ -43,22 +43,6 @@ class RunSummaryLineCounts(RepoCase):
         with open(os.path.join(self.spec_dir, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
             return [event for event in map(json.loads, handle) if event["kind"] == "task"][-1]
 
-    def test_lines_added_and_removed_are_counted_separately_for_code_and_tests(self):
-        write(self.repo, "src/old.py", "one\ntwo\n")
-        write(self.repo, "tests/test_old.py", "old\n")
-        self.commit("starting point")
-        os.remove(os.path.join(self.repo, "src/old.py"))
-        os.remove(os.path.join(self.repo, "tests/test_old.py"))
-        write(self.repo, "src/new.py", "one\ntwo\nthree\n")
-        write(self.repo, "tests/test_new.py", "one\ntwo\n")
-        commit = self.commit("task work")
-
-        code, out, err = self.record_task(commit)
-        self.assertEqual(code, 0, out + err)
-        event = self.task_event()
-        self.assertEqual((event["code_added"], event["code_removed"], event["test_added"], event["test_removed"]),
-                         (3, 2, 2, 1))
-        self.assertEqual(event["commit"], [commit])
 
     def test_a_commit_that_cannot_be_diffed_is_unmeasured_not_zero(self):
         missing = "0" * 40

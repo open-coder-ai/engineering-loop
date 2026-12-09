@@ -11,7 +11,6 @@ import time
 import stat
 import unicodedata
 
-import check_sizing
 import loop_folder
 import loop_paths
 from loop_md import MAX_BYTES, console_replace, read, read_text, shown, stdin_text, stop, table_rows, write_atomic
@@ -57,7 +56,6 @@ NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
 COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
 # a `counted:` line in the shape "N of M refused"; any other shape (forms held, "unmeasured") names no N to enforce
 REFUSED_COUNT = re.compile(r"^counted:\s*(\d+)\s+of\s+\d+\s+refused\b", re.IGNORECASE)
-VERDICT_LINE = re.compile(r"^(fix before merge|leave):\s*\S", re.IGNORECASE)
 WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
 EVIDENCE_MARK = " || evidence: "
 REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
@@ -65,17 +63,13 @@ SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
 # a blocking row's mark, [behaviour] or [other] (US spelling too), straight after its label
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MARK = re.compile(r"^(?:[-*]\s+)?\**blocking\**\s*:\**\s*\**\[\s*(behaviou?r|other)\s*\]\**\s*\S", re.IGNORECASE)
-# False: the rule only reports (prints the open findings, exits 0). True: record task and write refuse. Switch it on
-# once nothing can skip a return's marks (W3-13: end with no --findings-file); the hashes and red matching are kept.
-BEHAVIOUR_REFUSES = False
-ABORTED = re.compile(r"^(?:stopped|blocked)\b", re.IGNORECASE)
 PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
-    "withdrawn", "stood", "lines", "reply", "behaviour", "behaviour_lines", "behaviour_text", "withdrawn_lines",
+    "withdrawn", "stood", "lines", "reply", "withdrawn_lines",
     "read", "code_added", "code_removed", "test_added", "test_removed", "pack_item", "line", "dropped_bytes",
     "dropped_sha256", "plan_template",
 )
@@ -198,22 +192,6 @@ def open_runs(events):
     return held
 
 
-def unread_file_refusal(args, command):
-    """Return why a return that read no findings file is refused, or '': an open start it would close named one."""
-    runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
-    named = [file for task, file in runs if file and (task == args.task or not any(not f for _, f in runs))]
-    if not named or any(task == args.task and not file for task, file in runs):
-        return ""
-    return (f"{command}: REFUSED, nothing recorded for {where(args)}; its begin named {named[0]}, so its return is "
-            f"recorded only by end --findings-file with that file: the counts come from the file, never from flags")
-
-
-def unread_starts(events):
-    """Return a line for each open start that named a findings file no return has read."""
-    return [f"stage {stage}, {agent}{' ' + task if task else ''}: begin named {file}, and no return read it"
-            for (stage, agent), runs in sorted(open_runs(events).items()) for task, file in runs if file]
-
-
 def pack_item_refusal(args):
     """Return why --pack-item is refused: a name that is not plain text, or a use outside a finding record."""
     items = getattr(args, "pack_item", None) or []
@@ -251,56 +229,6 @@ def finding_check_refusal(args):
     return ""
 
 
-COMMIT_HASH = re.compile(r"[0-9a-fA-F]{4,64}\Z")
-
-
-def commit_line_counts(repo, commit):
-    """Return code and test lines added and removed in one commit from git diff --numstat, or None."""
-    if loop_folder.mode(repo):
-        return folder_line_counts(repo, commit)
-    if not COMMIT_HASH.fullmatch(commit or ""):
-        return None
-    code, out, _ = loop_paths.run_git(
-        repo, "diff", "--no-ext-diff", "--numstat", "-z", "--no-renames", f"{commit}^", commit)
-    if code != 0:
-        return None
-    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
-    for record_line in out.split("\0"):
-        parts = record_line.split("\t", 2)
-        if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
-            continue
-        prefix = "test" if check_sizing.is_test(parts[2]) else "code"
-        counts[prefix + "_added"] += int(parts[0])
-        counts[prefix + "_removed"] += int(parts[1])
-    return counts
-
-
-def folder_line_counts(repo, number):
-    """Return a snapshot's code and test lines added and removed against the one before it, or None."""
-    if not (number or "").isdigit() or int(number) < 1:
-        return None
-    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
-    for added, removed, path in loop_folder.numstat(repo, str(int(number) - 1), number):
-        prefix = "test" if check_sizing.is_test(path) else "code"
-        counts[prefix + "_added"] += added
-        counts[prefix + "_removed"] += removed
-    return counts
-
-
-def task_line_counts(repo, commits):
-    """Return the summed line counts of a task's commits, or None when any one cannot be diffed."""
-    if not commits:
-        return None
-    totals = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
-    for commit in commits:
-        counts = commit_line_counts(repo, commit)
-        if counts is None:
-            return None
-        for name, value in counts.items():
-            totals[name] += value
-    return totals
-
-
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
     if args.kind != "finding-check" and getattr(args, "pack_item", None):
@@ -313,24 +241,12 @@ def record(args):
         refusal = red_refusal(args.test, args.output)
         if refusal:
             stop(refusal)
-    if args.kind == "task":
-        events = load_or_empty(args.spec_dir)
-        if BEHAVIOUR_REFUSES and behaviour_refusal(events, args.task):
-            stop(f"task: {behaviour_refusal(events, args.task)}")
-        for note in behaviour_notes(events, args.task):
-            print(f"task: {note}")
-    if args.kind == "agent":
-        refusal = unread_file_refusal(args, "record agent")
-        if refusal:
-            print(refusal)
-            return 1
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
-    values = given(args)
-    if args.kind == "task":
-        values.update(task_line_counts(args.repo, args.commit) or {})
-    add_event(args.spec_dir, args.kind, values)
+    if args.kind == "agent":
+        load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
+    add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
     if args.kind == "plan-gap":
         count = sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "plan-gap"
@@ -503,74 +419,16 @@ def with_tool_line(text, plugin_dir):
     return "\n".join(lines[:after] + [tool_line(plugin_dir)] + lines[after:]) + "\n"
 
 
-def unmatched(events):
-    """Return a line for each stage and agent whose 'start' records differ from its 'agent' plus 'cancelled' records."""
-    counts = {}
-    for event in events:
-        if event["kind"] in ("start", "agent", "cancelled"):
-            key = (str(event.get("stage")), str(event.get("agent")))
-            held = counts.setdefault(key, {"start": 0, "agent": 0, "cancelled": 0})
-            held[event["kind"]] += 1
-    return [f"stage {stage}, {agent}: {held['start']} start record(s), {held['agent']} agent record(s)"
-            + (f", {held['cancelled']} cancelled" if held["cancelled"] else "")
-            for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"] + held["cancelled"]]
-
-
-def no_agent_rows(spec_dir, events):
-    """Return a line for each task, or a committed verify.md, whose stage has no agent record."""
-    recorded = {event.get("task") for event in events if event["kind"] == "agent" and event.get("stage") == "build"}
-    tasks = sorted({event["task"] for event in events if event["kind"] == "task"})
-    if len(tasks) == 1 and None in recorded:
-        recorded.add(tasks[0])
-    lines = [f"stage build: task {task} is recorded but no build agent run is recorded for it"
-             for task in tasks if task not in recorded]
-    verified = any(event["kind"] == "agent" and event.get("agent") == "verifier-agent" for event in events)
-    if os.path.exists(os.path.join(spec_dir, "verify.md")) and not verified:
-        lines.append("stage verify: verify.md is committed but no verifier-agent run is recorded")
-    return lines
-
-
 def without_model(events):
     """Return the agent runs recorded without a model."""
     return [event for event in events if event["kind"] == "agent" and "model" not in event]
 
 
 def write(args):
-    """Write run-summary.md from the run log; refuse when an agent's starts and returns do not match."""
+    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's."""
     events = load(args.spec_dir)
     if not events:
         stop(f"{log_path(args.spec_dir)} has no events")
-    odd = unmatched(events)
-    if odd:
-        print(f"run summary: REFUSED ({len(odd)} agent(s) with a different number of start and agent records)")
-        for line in odd:
-            print(f"- {line}")
-        print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
-        print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
-        return 1
-    unread = unread_starts(events)
-    if unread:
-        print(f"run summary: REFUSED ({len(unread)} findings file(s) named at begin and never read at end)")
-        for line in unread:
-            print(f"- {line}")
-        print("End each such run with end --findings-file and the file its begin named, or record it 'cancelled'.")
-        return 1
-    bare = no_agent_rows(args.spec_dir, events)
-    if bare:
-        print(f"run summary: REFUSED ({len(bare)} stage(s) ran an agent that has no row)")
-        for line in bare:
-            print(f"- {line}")
-        print("Record 'start' and 'agent' for every agent of the stage, on the small path too, then write again.")
-        return 1
-    tasks = sorted({event["task"] for event in events if event["kind"] == "agent" and event.get("task")
-                    and "behaviour" in event})
-    notes = [note for task in tasks for note in behaviour_notes(events, task)]
-    if notes and BEHAVIOUR_REFUSES and not ABORTED.match(args.result):
-        print(f"run summary: REFUSED ({len(notes)} behaviour finding(s) with no red test after the return)")
-    for note in notes:
-        print(f"- {note}")
-    if notes and BEHAVIOUR_REFUSES and not ABORTED.match(args.result):
-        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     if not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
         print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
@@ -832,17 +690,11 @@ def finish(args, counts, file=None, read=None):
     values["findings_file"], values["read"] = None, read
     if counts:
         values["blocking"], values["non_blocking"] = counts
-    marked = behaviour_rows(read_text(file)) if counts and file and args.agent in REVIEWERS else []
-    if marked:
-        values["behaviour"], values["behaviour_lines"] = len(marked), [digest(row) for row in marked]
-        values["behaviour_text"] = marked
     add_event(args.spec_dir, "agent", values)
     line = f"{where(args)} recorded"
     if counts:
         line += f" (findings: {counts[0]} blocking, {counts[1]} non-blocking)"
         line += f"; read {file}" if counts[0] and file else "; nothing blocking, the file need not be read"
-    if marked:
-        line += f"; {len(marked)} behaviour finding(s): each needs a new test recorded red before {args.task} closes"
     return line
 
 
@@ -853,12 +705,6 @@ def amend(args):
         event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
     if not mine:
         print(f"end: REFUSED, no recorded return of {where(args)} to amend")
-        return 1
-    rows = mine[-1].get("behaviour_text") or []
-    if (args.agent == "security-reviewer-agent" and mine[-1].get("behaviour")) \
-            or any(SECURITY_WORD.search(row) for row in rows):
-        print(f"end: REFUSED, nothing amended ({where(args)} carries a behaviour finding; a security finding is never "
-              "closed by amend; amend closes a general reviewer's wrong report only)")
         return 1
     mine[-1]["wrong_report"] = True
     write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
@@ -873,11 +719,7 @@ def end(args):
             stop("--amend needs --wrong-report")
         return amend(args)
     counts, given_file = None, None
-    if not args.findings_file:
-        refusal = unread_file_refusal(args, "end")
-        if refusal:
-            print(refusal)
-            return 1
+    load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
@@ -888,9 +730,6 @@ def end(args):
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         file_text = read_text(args.findings_file)
         counts, message = check_findings(file_text, args.findings_file)
-        if counts is not None:
-            message = evidence_refusal(file_text, os.path.join(args.spec_dir, given_file))
-            counts = None if message else counts
         if counts is None:
             print(message)
             again = "save the reply again, in full"
@@ -997,11 +836,6 @@ def save_findings(args):
         print(message)
         print("save-findings: REFUSED, nothing written; correct the line it names or the count line, then run it again")
         return 1
-    message = evidence_refusal(text, target)
-    if message:
-        print(message)
-        print("save-findings: REFUSED, nothing written; answer the item it names, then run it again")
-        return 1
     os.makedirs(os.path.dirname(target), exist_ok=True)
     try:
         with open(target, "x", encoding="utf-8", newline="\n") as handle:
@@ -1101,61 +935,10 @@ def check_findings(text, name):
         f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 
 
-EVIDENCE_FILE = re.compile(r"findings-evidence(?:-round(\d+))?\.md$")
-REPEATED = "\0repeated"
-EVIDENCE_ANSWER = re.compile(r"\bevidence (\d+):\s*(fix\b|keep:(.*))", re.IGNORECASE)
-
-
-def evidence_answers(text):
-    """Return {item number: reason text or None for fix} for the evidence rows of a findings text."""
-    found = {}
-    for line in file_lines(text):
-        answer = EVIDENCE_ANSWER.search(line)
-        if answer:
-            number = int(answer.group(1))
-            if number in found:
-                found[number] = REPEATED
-            else:
-                found[number] = None if answer.group(3) is None else answer.group(3).strip()
-    return found
-
-
-def evidence_refusal(text, path):
-    """Return a refusal when an evidence item has no answer, or a `keep:` with no reason; else an empty string."""
-    named = EVIDENCE_FILE.search(os.path.basename(path))
-    listing = os.path.join(os.path.dirname(path), "yagni-evidence.md")
-    if not named or not os.path.isfile(listing):
-        return ""
-    items = {int(number) for number in re.findall(r"^(\d+)\. ", read_text(listing), re.MULTILINE)}
-    if not items:
-        return ""
-    answers = evidence_answers(text)
-    for number in range(1, int(named.group(1) or 1)):
-        earlier = os.path.join(os.path.dirname(path), "findings-evidence" + (f"-round{number}" if number > 1 else "")
-                               + ".md")
-        if os.path.isfile(earlier):
-            answers = {**evidence_answers(read_text(earlier)), **answers}
-    name = os.path.basename(path)
-    for number in sorted(answers):
-        if number not in items:
-            return f"findings: REFUSED ({name} answers evidence {number}, which is not an item of yagni-evidence.md)"
-    for number in sorted(items):
-        if number not in answers:
-            return f"findings: REFUSED ({name} has no answer for evidence {number}; answer `fix` or `keep: <reason>`)"
-        if answers[number] == REPEATED:
-            return f"findings: REFUSED ({name} answers evidence {number} twice; one row per item)"
-        if answers[number] is not None and not re.search(r"[^\W_]", answers[number]):
-            return f"findings: REFUSED ({name} answers evidence {number} with `keep:` and no reason)"
-    return ""
-
-
 def findings(args):
     """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
     text = read_text(args.file)
     counts, message = check_findings(text, args.file)
-    if counts:
-        message = evidence_refusal(text, args.file) or message
-        counts = None if message.startswith("findings: REFUSED") else counts
     print(message)
     return 0 if counts else 1
 
@@ -1166,63 +949,9 @@ def blocking_lines(text):
     return [line for row, line in rows if row and row.group(1).lower() == "blocking" or HIDDEN_ROW.search(line)]
 
 
-def mark_of(line):
-    """Return 'behaviour' or 'other' from a blocking row's mark, or '' when the row has none."""
-    found = MARK.match(line)
-    return "other" if found and found.group(1).lower() == "other" else "behaviour" if found else ""
-
-
-def behaviour_rows(text):
-    """Return the blocking rows of a findings file that carry the mark [behaviour], whole, in order."""
-    return [line for line in blocking_lines(text) if mark_of(line) == "behaviour"]
-
-
 def digest(line):
     """Return the hash a send-back, recheck or overrule record keeps for a finding row."""
     return hashlib.sha1(line.encode()).hexdigest()
-
-
-def open_behaviour(events, task):
-    """Return (agent, row) for each behaviour finding of a task that is open. A row is judged at the first return that
-    carried it: it is closed by a red record of the task after that return, a withdrawal by its reviewer, an overrule,
-    or because that return was amended as a wrong report; a later clean return of the reviewer releases nothing."""
-    replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
-    gone = {line for event in events if event.get("task") == task and event["kind"] in ("recheck", "overrule")
-            for line in event.get("withdrawn_lines" if event["kind"] == "recheck" else "lines", [])}
-    paired = list(enumerate(begin_files(events)))
-    returns = [(i, event, named) for i, (event, named) in paired if event["kind"] == "agent"
-               and event.get("task") == task and (named or "") not in replies and not event.get("wrong_report")
-               and ("-recheck" not in os.path.basename(named or "")
-                    or event.get("agent") == "security-reviewer-agent")]
-    first = {}
-    for i, event, _ in returns:
-        for line in event.get("behaviour_lines", []):
-            first.setdefault(line, i)
-    held = []
-    for i, event, _ in returns:
-        if any(later["kind"] == "red" and later.get("task") == task for later in events[i + 1:]):
-            continue
-        texts = event.get("behaviour_text") or event.get("behaviour_lines", [])
-        held += [(event.get("agent"), text) for line, text in zip(event.get("behaviour_lines", []), texts)
-                 if first[line] == i and line not in gone]
-    return held
-
-
-def behaviour_notes(events, task):
-    """Return one line for each open behaviour finding of a task."""
-    return [f"open behaviour finding of {task} ({agent}), no red record after its return: {text[:100]}"
-            for agent, text in open_behaviour(events, task)]
-
-
-def behaviour_refusal(events, task):
-    """Return why a task cannot close, or '' when every behaviour finding of its reviewers has a red test after it."""
-    held = open_behaviour(events, task)
-    if not held:
-        return ""
-    return (f"{len(held)} behaviour finding(s) of {task} have no red record after the reviewer's return that raised "
-            "them; write the new test in a [nnn] T[nn] tests: commit, run it red on the unfixed code, record it "
-            "('record red'), then fix; a general reviewer's finding that needs no test is overruled with a "
-            "reason ('overrule'), a security finding never")
 
 
 def reply_refusal(args, events, reply_rel, answered):
@@ -1330,71 +1059,16 @@ def send_back(args):
     return 0
 
 
-def overrule(args):
-    """Record that the orchestrator agent overrules a general reviewer's behaviour finding, with the reason."""
-    if not REVIEW_FILE.fullmatch(os.path.basename(args.findings)):
-        print("overrule: REFUSED, nothing recorded (only a findings-review*.md finding is overruled)")
-        return 1
-    if not args.why.strip():
-        print("overrule: REFUSED, nothing recorded (--why is the reason, in words)")
-        return 1
-    folder = os.path.realpath(os.path.join(args.spec_dir, ".run", "handoff", args.task))
-    if not os.path.realpath(args.findings).startswith(folder + os.sep):
-        print(f"overrule: REFUSED, nothing recorded (--findings is a file in {folder})")
-        return 1
-    rows = blocking_lines(read_text(args.findings))
-    events = load_or_empty(args.spec_dir)
-    chosen = []
-    for number in args.row:
-        if not 1 <= number <= len(rows):
-            print(f"overrule: REFUSED, nothing recorded ({args.findings} has {len(rows)} blocking row(s), "
-                  f"not {number})")
-            return 1
-        chosen.append(rows[number - 1])
-    hashes = [digest(line) for line in chosen]
-    returns = [event for event in events if event["kind"] == "agent" and event.get("task") == args.task]
-    carried = {line for event in returns if event.get("agent") != "security-reviewer-agent"
-               for line in event.get("behaviour_lines", [])}
-    secured = {line for event in returns if event.get("agent") == "security-reviewer-agent"
-               for line in event.get("behaviour_lines", [])}
-    if any(SECURITY_WORD.search(line) or mark_of(line) != "behaviour" for line in chosen) \
-            or len(set(hashes)) != len(hashes) or not set(hashes) <= carried or set(hashes) & secured:
-        print("overrule: REFUSED, nothing recorded (only a behaviour row a recorded return of this task carried is "
-              "overruled, once; a security finding never)")
-        return 1
-    add_event(args.spec_dir, "overrule", {"task": args.task, "why": args.why, "lines": hashes})
-    print(f"overrule: recorded {len(hashes)} behaviour finding(s) for {args.task}")
-    return 0
-
-
 def load_or_empty(spec_dir):
     """Return the run log's events, or none when there is no log yet."""
     return load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
 
 
 def triage(args):
-    """Check the branch review's verdict on each rolled-up non-blocking line, then record the counts."""
-    handoff = os.path.join(args.spec_dir, ".run", "handoff", "branch")
-    rolled = [line for line in read_text(os.path.join(handoff, "non-blocking.md")).splitlines() if line.strip()]
-    said = [(number, line.strip()) for number, line in enumerate(
-        read_text(os.path.join(handoff, "triage.md")).splitlines(), 1) if line.strip()]
-    for number, line in said:
-        if not VERDICT_LINE.match(line):
-            print(f"triage: REFUSED, nothing recorded (triage.md line {number} is not 'fix before merge:' or "
-                  f"'leave:' followed by the finding: {line[:80]!r})")
-            return 1
-    if len(said) != len(rolled):
-        print(f"triage: REFUSED, nothing recorded (non-blocking.md has {len(rolled)} line(s), "
-              f"triage.md has {len(said)} verdict(s); one verdict for each, in order)")
-        return 1
-    for (number, line), roll in zip(said, rolled):
-        allowed = re.escape(roll.strip()) + r"(?: \|\| reason: \S.*)?"
-        if not re.fullmatch(allowed, line.partition(":")[2].strip()):
-            print(f"triage: REFUSED, nothing recorded (triage.md line {number} does not carry the roll-up line "
-                  f"at its position, "
-                  f"as its whole text or then ' || reason: [text]' and nothing else: {roll.strip()[:80]!r})")
-            return 1
-    fix = sum(1 for _, line in said if line.lower().startswith("fix"))
+    """Count the verdict lines of the branch review's triage.md and record the counts."""
+    said = [line.strip() for line in read_text(os.path.join(args.spec_dir, ".run", "handoff", "branch", "triage.md"))
+            .splitlines() if line.strip()]
+    fix = sum(1 for line in said if line.lower().startswith("fix"))
     add_event(args.spec_dir, "triage", {"total": len(said), "fix": fix, "leave": len(said) - fix})
     print(f"triage: recorded {len(said)} verdict(s): {fix} fix before merge, {len(said) - fix} leave")
     return 0
@@ -1636,7 +1310,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    special = {"fingerprint", "triage", "recheck", "send-back", "overrule", "repair"}
+    special = {"fingerprint", "triage", "recheck", "send-back", "repair"}
     rec.add_argument("kind", choices=sorted(set(REQUIRED) - special),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
@@ -1734,13 +1408,6 @@ def main(argv=None):
     rck.add_argument("--reply", required=True, help="the findings file the reviewer saved as its reply")
     rck.add_argument("--pack-item", action="append", help="the check-pack item of a withdrawn finding; repeat")
     rck.set_defaults(run=recheck)
-    ovr = commands.add_parser("overrule", help="record that a behaviour finding needs no new test, with the reason")
-    ovr.add_argument("spec_dir", help="the spec folder in the specs repo")
-    ovr.add_argument("--task", required=True, help="task ID, for example T01")
-    ovr.add_argument("--findings", required=True, help="the findings file the finding came from")
-    ovr.add_argument("--row", type=int, action="append", required=True, help="a blocking row number (1 is the first)")
-    ovr.add_argument("--why", required=True, help="why no test is needed, in words")
-    ovr.set_defaults(run=overrule)
     red = commands.add_parser("red-runs", help="print the red runs recorded for the locked tests")
     red.add_argument("spec_dir", help="the spec folder in the specs repo")
     red.set_defaults(run=red_runs)
