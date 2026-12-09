@@ -21,7 +21,7 @@ from gate_shell import (
     carried, drive_path, option_pairs, program_name, programs, shell_arguments, simple_commands, unwrapped,
     without_heredocs, words,
 )
-from gate_gitconfig import abbreviates, builtins, edits_in_place, injects_config, long_flags
+from gate_gitconfig import abbreviates, builtins, edits_in_place, injects_config, long_flags, new_repo_refusals
 
 
 SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
@@ -190,6 +190,7 @@ def git_attacks(word, options, args, where):
         found.append(OUTSIDE_REFUSAL)
     if injects_config(options):
         found.append(CONFIG_OPTION_REFUSAL)
+    found += new_repo_refusals(word, options, args)
     if moves_repo(options):
         found.append(REPO_OPTION_REFUSAL)
     if in_git_dir(options, where):
