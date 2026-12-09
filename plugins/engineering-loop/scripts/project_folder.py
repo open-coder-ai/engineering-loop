@@ -95,14 +95,15 @@ def ancestors(rel):
 
 
 def check_names(files):
-    """Refuse names no folder can hold: a NUL, two that differ only by lower() case, or a file that is also a folder."""
+    """Refuse names no folder can hold: a NUL, a file and a folder, or two spellings of one path by lower() case."""
     seen = {}
     for rel in files:
         if "\0" in rel:
             raise Refused(f"the snapshot holds a path with a NUL byte: {rel!r}")
-        other = seen.setdefault(rel.lower(), rel)
-        if other != rel:
-            raise Refused(f"the snapshot holds {other!r} and {rel!r}, which differ only in case")
+        for path in [*ancestors(rel), rel]:
+            other = seen.setdefault(path.lower(), path)
+            if other != path:
+                raise Refused(f"the snapshot holds {other!r} and {path!r}, which differ only in case")
         for above in ancestors(rel):
             if above in files:
                 raise Refused(f"the snapshot holds {above!r} as a file and as a folder above {rel!r}")

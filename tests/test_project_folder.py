@@ -339,6 +339,31 @@ class Apply(Base):
             project_folder.apply(self.state, self.start, changes, dest)
         self.assertFalse(os.path.exists(dest))
 
+    def test_file_and_folder_that_differ_in_case_refused(self):
+        """A new folder A.TXT beside the file a.txt, and a new file SUB beside the folder sub, are refused."""
+        for edits in ({"A.TXT/x": "x\n"}, {"SUB": "file\n"}):
+            _, changes = self.feature("f" + next(iter(edits)).replace("/", ""), edits)
+            with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+                project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
+
+    def test_two_folders_that_differ_in_case_refused(self):
+        """A new folder SUB beside the folder sub is refused."""
+        _, changes = self.feature("f", {"SUB/y": "y\n"})
+        with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+            project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
+
+    def test_tip_name_that_collides_with_the_change_set_refused(self):
+        """A name the tip added that differs only in case from one the change set adds is refused."""
+        first = self.deliver("one", {"Zed.txt": "z\n"})
+        _, changes = self.feature("two", {"zed.txt": "z\n"})
+        with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+            project_folder.apply(self.state, first["hash"], changes, os.path.join(self.tmp, "t"))
+
+    def test_remove_and_add_in_another_case_applies(self):
+        """Removing b.txt and adding B.TXT leaves one spelling, so it applies."""
+        tree = self.tree_for("f", {"b.txt": None, "B.TXT": "upper\n"})
+        self.assertEqual(sorted(os.listdir(tree)), ["B.TXT", "a.txt", "sub"])
+
     def test_names_that_only_casefold_alike_apply(self):
         """Distinct names such as Strasse and Straße are not a case pair."""
         tree = self.tree_for("f", {"Strasse": "a\n", "Stra\u00dfe": "b\n"})
