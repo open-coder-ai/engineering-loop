@@ -7,6 +7,7 @@ test_check_backlog_bounds
 test_check_backlog_layout2
 test_check_packs
 test_design_tokens
+test_design_tokens_text
 test_dry_run_agent
 test_dry_run_project
 test_dry_run_strict
