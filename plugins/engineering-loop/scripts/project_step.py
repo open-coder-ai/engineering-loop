@@ -103,7 +103,7 @@ def resumed(ctx, status):
     run.budget_stop(ctx, status)  # before the preflight: its probe is a paid session
     run.run_preflight(ctx, status=status)
     run.save(ctx, status)
-    print("resumed; next: project_step.py tip")
+    print("resumed: the checks and the preflight passed; next: project_step.py tip")
     return 0
 
 

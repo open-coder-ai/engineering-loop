@@ -101,7 +101,7 @@ class NoPlaceholder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             production = os.path.join(home, "prod repo")
             found = reasons(production, home)
-        self.assertEqual(len([one for one in found if "--repo PATH [--split SPLIT]" in one]), 9, found)
+        self.assertEqual(len([one for one in found if "--repo PATH [--split SPLIT]" in one]), 10, found)
         self.assertIn("project_run.py accept --repo PATH [--split SPLIT]", "\n".join(found))
         for one in found:
             with self.subTest(reason=one):

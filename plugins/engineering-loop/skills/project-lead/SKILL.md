@@ -107,8 +107,8 @@ session is still alive; never delete a file in the loop's home to get past it. T
    - It reads only status.json and project-verify.md of the split.
    - It writes finish-report.json in your scratch folder: complete (true when every item is merged), items (item,
      state, reason), test_changes (each locked test change an agent approved, from the items in status.json: item,
-     file, approved_by, from, to) and next: the project_verify.py check command, then `gh pr create --base [default]
-     --head [branch] --title 'Project: [name]' --body-file [record]`. When incomplete, it says a person must read the
+     file, approved_by, from, to) and next: the project_verify.py check command, then the command that opens the final pull request
+     (base the default branch, head the project branch, body file the record), for the person to run. When incomplete, it says a person must read the
      record before any pull request.
    Tell the person the report. It opens nothing and merges nothing; the gate refuses a stale record.
 2. The judging step: start one fresh sub-agent that ran no feature, and give it the record `project-verify.md`, the
