@@ -122,7 +122,8 @@ install without a clear yes, and with `--no-questions` skip this step and record
   `pre-push` in the clone's own hooks folder, never changes `core.hooksPath` and never touches a tracked file. It
   refuses to replace a hook it did not write and says which file: tell the person, who chains it themselves. Do not
   delete or edit it.
-- They are silent off a `loop/` branch and where the loop knows no specs repo for the clone. The plugin moving to
+- They are silent off a `loop/` branch and where the loop knows no specs repo for the clone, except that `commit-msg`
+  refuses a message with a model co-author trailer or an agent-session link on any branch. The plugin moving to
   another folder leaves them pointing at the old path; they say so and let the commit through, and the person runs
   install again.
 
