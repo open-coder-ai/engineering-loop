@@ -116,8 +116,8 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    change to its locked tests needs you: the lead runs `project_run.py unpark --item <W00N>` and you approve it at
    the prompt, which accepts that item's committed tests lock; then it runs `resume` and the item again. Any other
    stop the lead reports to you to settle, and it runs `finish` only when you say so.
-6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md` and prints the `gh pr create`
-   command. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
+6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md`; a sub-agent's finish report names the
+   pull request command. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
    opens and merges nothing. You read the record, fill it in, and open and merge the one pull request. The gate
    refuses that pull request without a current record.
 
