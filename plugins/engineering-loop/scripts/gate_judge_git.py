@@ -225,7 +225,8 @@ class JudgeGit:
                 top, bool(commitish) and commitish[0] in defaults_of(top))  # whether it is on the default branch
 
     def git_rules(self, rest, folder, text, depth, hops, trail):
-        """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
+        """Return the findings for a git command, and, in a clone or worktree this line made, those of the repo it
+        stands for (made_here)."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
         options, args = rest[:index], rest[index + 1:]
         target, resolved = git_folder(folder, options)
@@ -235,16 +236,26 @@ class JudgeGit:
         real = os.path.realpath(target if resolved else folder)
         stands, on_default = next((made for path, made in self.made.items()
                                    if real == path or real.startswith(path + os.sep)), (None, False))
+        found = list(self.git_rules_here(rest, folder, text, depth, hops, trail))
         if stands and on_default and word in MOVES_BRANCH:
-            return [f"git {word} in a worktree of {stands} made in this command on its default branch moves that "
-                    "branch: it moves only by commits the gate judges. Only a person does that."]
+            found.append(f"git {word} in a worktree of {stands} made in this command on its default branch moves that "
+                         "branch: it moves only by commits the gate judges. Only a person does that.")
         if stands and not self.standing:  # in a clone or worktree this line made: judged as the repo it stands for
             self.standing = True
             try:
                 kept = [token for flag, value in option_pairs(options) if flag == "-c" for token in (flag, value)]
-                return self.git_rules(["-C", stands, *kept, word, *args], folder, text, depth, hops, trail)
+                found += self.git_rules_here(["-C", stands, *kept, word, *args], folder, text, depth, hops, trail)
             finally:
                 self.standing = False
+        return list(dict.fromkeys(found))
+
+    def git_rules_here(self, rest, folder, text, depth, hops, trail):
+        """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        options, args = rest[:index], rest[index + 1:]
+        target, resolved = git_folder(folder, options)
+        if word is None:
+            return []
         expanded = unquoted_expansions(text)
         loose = [token for token in (*options, word) if re.search(r"\s", token)
                  and (token == word or re.match(r"--?[a-z][\w-]*\s", token) and not token.startswith(("-c", "-C")))
