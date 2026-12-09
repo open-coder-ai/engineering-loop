@@ -39,7 +39,7 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
-| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by `import_spec.py` (experimental) |
+| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by the `import-spec` skill (experimental) |
 | 2 | Requirements | human and agent | same session | none | `brief.md`: goals, users, what is not done; feasibility tests in `preflight.md` |
 | 3 | Design, only when the product has screens | human and agent | same session | none | `design.md` and one static mock per screen in `design/`, which you open in a browser |
 | 4 | Stack and where it runs | human and agent | same session | none | `decisions.md`, each choice with its reason, and its `## Runs on` section |
@@ -120,7 +120,7 @@ For a single feature, with no intake, in any project:
 
 | Path | What it is |
 | --- | --- |
-| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `project-lead` (the lead agent that runs an approved project) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
+| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `import-spec` (experimental: a draft project from a Spec Kit, OpenSpec or BMAD spec), `project-lead` (the lead agent that runs an approved project) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
 | `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |
