@@ -2,8 +2,6 @@
 each explained by its change chain, is delivered without a park, and each change is listed where the person who
 merges reads (status.json, the finish output, project-verify.md); every other lock problem still parks. Run against
 the real deliver(), gate and tests lock script."""
-import contextlib
-import io
 import json
 import os
 import sys
@@ -53,12 +51,6 @@ class ReviewAtMerge(LockedItem):
         listed = self.status["items"]["W001"]["test_changes"]
         self.assertEqual(listed, [{"file": TEST, "reason": REASON, "approved_by": "reviewer-agent", "from": first,
                                    "to": self.held()}])
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            project_run.say_test_changes(self.status)
-        self.assertIn(f"W001 {TEST}: {REASON} (approved by reviewer-agent; sha256 {first} -> {self.held()})",
-                      out.getvalue())
-        self.assertIn("the person who merges reviews each one", out.getvalue())
 
     def test_two_agent_approved_changes_in_a_chain_are_delivered_and_both_listed(self):
         self.session_ended()
@@ -179,10 +171,6 @@ class Record(unittest.TestCase):
         status = {"items": {"W001": {"state": "merged"}}}
         self.assertEqual(project_verify.test_change_lines(status), [])
         self.assertEqual(project_verify.test_change_problems("# record\n", status), [])
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            project_run.say_test_changes(status)
-        self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":

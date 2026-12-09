@@ -46,7 +46,7 @@ fails or the steps come out of order.
 | `tip` | Run the approved suite on the project branch tip; a red tip registers one repair item. `run` starts an item only on a tip a step has checked green |
 | `run --item W<nnn>` | Run one item: the approval, tests lock and dependency checks, the item's own fresh session (with its dollar and turn caps, time limit and stall stop), the checks on its result, and its delivery by fast-forward into the project branch. An item that is parked, failed or stopped says so in its output |
 | `resume` | After a stop or a crash: carry on from `status.json`; it first retries a pending branch push and any pending project tests lock update, and refuses while an earlier item session still runs |
-| `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
+| `finish` | Write `project-verify.md`; a sub-agent's finish report names the record check and the pull request command. Starts no session |
 
 Flags: `--repo` and `--specs` (and `--item` for `run`). A stop a person made is lifted by the person first (below).
 
@@ -66,7 +66,7 @@ the permission prompt; you can run each in your own terminal instead.
 | `unpark --item W<nnn>` | Accept a parked item's committed tests lock as a person, so the item is delivered after every check runs again. A person's step |
 | `clear-session --item W<nnn>` | Close the session launch a killed `run` left on record, once that run and its session have ended. A person's step |
 | `stop` | Ask the project to stop after the current item. A convenience, not a control; end the process to be sure |
-| `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
+| `finish` | Write `project-verify.md`; a sub-agent's finish report names the record check and the pull request command. Starts no session |
 
 Common flags: `--repo`, `--specs`, `--agent` (default `claude`), `--agent-command` (use your own headless command;
 `__PROMPT__` and `__ALLOWED__` stand for the prompt and the allowed tools, and `__MODE__` receives the agent's

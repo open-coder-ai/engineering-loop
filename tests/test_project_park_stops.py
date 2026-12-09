@@ -93,7 +93,7 @@ class ParkStops(test_project_deliver.ProjectLock):
         stopped = self.status["stopped"]
         self.assertIn("W002 is parked: changes an earlier item's locked test tests/test_export.py", stopped["reason"])
         self.assertIn("a person to read the reason; once its change is approved, a person runs project_run.py unpark "
-                      f"--item W002 --repo {project_run.repo_arg(self.repo)}, then project_run.py resume",
+                      "--item W002 --repo PATH [--split SPLIT], then project_run.py resume",
                       stopped["needs"])
         self.assertEqual(project_run.load_status(self.loop_ctx())["stopped"], stopped, "saved")
         code, said = self.unpark(test_project_unpark.PERSON)

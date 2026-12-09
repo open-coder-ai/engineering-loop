@@ -136,7 +136,7 @@ class LockRecord(ProjectCase):
             project_run.check_state(self.ctx)
         self.assertEqual(caught.exception.reason,
                          "the driver stopped while adding 001-a's tests to the project tests-lock.json")
-        self.assertIn("project_run.py accept --repo PATH (the production repo) and resume", caught.exception.needs)
+        self.assertIn("project_run.py accept --repo PATH [--split SPLIT] and resume", caught.exception.needs)
         with open(self.ctx["status"], "w", encoding="utf-8") as handle:
             handle.write("{}\n")
         person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}  # accept is a person's step
