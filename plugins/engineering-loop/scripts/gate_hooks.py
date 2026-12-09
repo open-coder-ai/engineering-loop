@@ -1,5 +1,6 @@
 """The loop's git hook files and the record of hook runs."""
 import datetime
+import glob
 import gate_seen
 import gate_unread
 import json
@@ -57,7 +58,10 @@ def mark_hook_seen(repo, session=None):
                       + ("the hook's time is needed to judge the call" if now - changed <= 10 else
                          "one holder has kept its lock 10 seconds"), file=sys.stderr)
                 return
-            break_stale_lock(lock)
+            if not break_stale_lock(lock):
+                print("engineering loop: hook call not counted in hook-seen.json: a lock could not be put back",
+                      file=sys.stderr)
+                return
             time.sleep(0.02)
         try:
             os.write(handle, owner.encode("ascii"))
@@ -100,22 +104,39 @@ def mark_hook_seen(repo, session=None):
 
 
 def break_stale_lock(lock):
-    """Take a lock older than 30 seconds out of the way; a lock that is not that old is never removed.
+    """Take a lock older than 30 seconds out of the way; return False when a newer lock could not be put back.
 
     The lock is renamed first, so one waiter wins, and its age is judged on the file it has: a lock taken since the
-    waiter looked is put back, never deleted."""
+    waiter looked is linked back. Known limit: between the rename and the link the path is free, so a third call can
+    take it and two calls hold the lock at once (a count can be lost); closing that takes an operating system lock.
+    A stale file left by a call that stopped mid-break is removed once it is 30 seconds old."""
     try:
+        for name in glob.glob(glob.escape(lock) + ".*.stale"):
+            try:
+                if time.time() - os.stat(name).st_mtime > 30:
+                    os.remove(name)
+            except OSError:
+                pass
         if time.time() - os.stat(lock).st_mtime <= 30:
-            return
+            return True
         taken = f"{lock}.{os.urandom(8).hex()}.stale"
         os.rename(lock, taken)
-        try:
-            if time.time() - os.stat(taken).st_mtime <= 30:
-                os.link(taken, lock)
-        finally:
+    except OSError:
+        return True
+    try:
+        if time.time() - os.stat(taken).st_mtime > 30:
             os.remove(taken)
+            return True
+        os.link(taken, lock)
+    except FileExistsError:
+        pass
+    except OSError:
+        return not os.path.exists(taken)
+    try:
+        os.remove(taken)
     except OSError:
         pass
+    return True
 
 
 def lock_holder(lock):
