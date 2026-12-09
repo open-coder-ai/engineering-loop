@@ -271,7 +271,8 @@ def hook_event_judged():
                 reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                     if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
-                if tool not in FILE_TOOLS and not (guarded or watching_command(command, repo)):
+                if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
+                                                   or watching_command(command, repo)):
                     return 0
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
