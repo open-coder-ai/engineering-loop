@@ -211,10 +211,10 @@ Write the files into a staging folder (below), never straight into `[out]`.
 
 ## 7. Write all or none
 
-Stage: `STAGE=$(mktemp -d "$(dirname [out])/.import-spec-XXXXXX")` (the parent of `[out]` is made first when
+Stage: `mktemp -d [parent of out]/.import-spec-XXXXXX`, whose printed path is `[stage]` (the parent of `[out]` is made first when
 missing); write every file under it, with its subfolders; `chmod 755` the staging folder and each subfolder. Then:
 
-- **`[out]` does not exist:** publish by one rename, `mv -T "$STAGE" [out]`. It fails when something appeared at
+- **`[out]` does not exist:** publish by one rename, `mv -T [stage] [out]`. It fails when something appeared at
   `[out]` meanwhile: delete your staging folder and stop: `[out] was created while the import ran; nothing was
   written: run it again`.
 - **`[out]` exists:** take the lock, naming each file in it: `( set -C; printf '%s\n' [file names] >
@@ -222,7 +222,7 @@ missing); write every file under it, with its subfolders; `chmod 755` the stagin
   exists: another import is writing to [out], or one was stopped part way. If none is running, check [listed files that
   exist in out], which it may have written, delete them, then delete the lock` (or, when none exists, `delete the lock:
   it wrote none of the six files`); ignore a listed name that is absolute or holds `..`. With the lock held, check rule 7
-  again, then create each file with `( set -C; cat "$STAGE/[file]" > [out]/[file] )`, which never replaces a file;
+  again, then create each file with `( set -C; cat [stage]/[file] > [out]/[file] )`, which never replaces a file;
   `mkdir` a feature folder first when missing and remember that you made it. If any step fails, delete each file this
   import created, `rmdir` each folder it made, and stop with the error: the folder is as it was. Delete the lock last
   in every case, then your staging folder.
