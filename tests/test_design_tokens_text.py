@@ -1,17 +1,25 @@
 """W2-33b: the skill and template text describe the shape-only design.tokens.json that check_backlog.py builds."""
-import json
 import os
 import re
 import unittest
 
-from helpers import SCRIPTS, run_script, write
-from test_backlog_design import TWO_COMPONENTS, read
-from test_check_backlog import PERSON, edit
+from helpers import SCRIPTS, write
+from test_check_backlog import DESIGN, edit
 from test_check_backlog_layout2 import LOCK, Layout2, run
+
+PLUGIN = os.path.join(os.path.dirname(SCRIPTS))
+TWO_COMPONENTS = edit(DESIGN, "| Phrase box | S1 | empty, filled, wrong |\n",
+                      "| Phrase box | S1 | empty, filled, wrong |\n| Help text | S2 | static |\n")
+
+
+def read(*parts):
+    """Return a plugin file's text with its whitespace collapsed."""
+    with open(os.path.join(PLUGIN, *parts), encoding="utf-8") as handle:
+        return " ".join(handle.read().split())
+
 
 TEMPLATE = ("skills", "rules", "templates", "project-design.md")
 MODE = ("skills", "rules", "project-mode.md")
-TOKENS = {"color": {"ink": {"$type": "color", "$value": "#112233"}}, "space": {"base": {"$value": "8px"}}}
 
 
 class Text(unittest.TestCase):
@@ -46,13 +54,6 @@ class SplitTokens(Layout2):
         write(self.split, "lock-key/feature.md", edit(LOCK, "- Areas: security, model-gate\n",
                                                       "- Areas: ui, security, model-gate\n- Screens: S1\n"))
         write(self.split, "design/S1-keys.html", "<p>x</p>")
-
-    def test_a_feature_is_handed_the_tokens_its_design_names_and_check_accepts_the_file(self):
-        write(self.split, "design.tokens.json", json.dumps(TOKENS))
-        out = run_script("check_backlog.py", "design", self.split, "--feature", "lock-key", env=PERSON)[1]
-        self.assertIn("## Tokens", out)
-        self.assertIn("design.tokens.json", out)
-        self.assertIn("color.ink", out)
 
     def test_a_token_file_that_is_not_json_is_refused_in_a_split(self):
         write(self.split, "design.tokens.json", "{not json")

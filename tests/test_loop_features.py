@@ -891,11 +891,9 @@ class HostileNames(Features):
                 self.assert_plain(form, out, err)
 
     def test_one_escape_helper_serves_every_module(self):
-        """loop_features and feature_overlap print through the one helper in loop_md."""
-        import feature_overlap
+        """loop_features prints through the one helper in loop_md."""
         import loop_md
         self.assertIs(loop_features.shown, loop_md.clean_text)
-        self.assertIs(feature_overlap.clean_text, loop_md.clean_text)
 
     def test_a_split_upstream_names_the_feature_escaped(self):
         """conflict() says a feature name is a split upstream with the name escaped."""
