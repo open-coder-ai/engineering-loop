@@ -88,6 +88,7 @@ from gate_gitrepo import (  # noqa: F401
     built_at_run_time, remote_names, file_options, outside_repo, network_attacks, git_attacks, known, stuck_repo,
     stuck_refusal, stuck_note, judges, judges_config, item_branch_known, refusable, nearest_folder, hooks_folders,
     alias_of, script_of, mentioned, read_script, operands, amends, moves_head, short_flags, written_paths,
+    commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
     named_elsewhere, watching, watching_command, command_folders,
@@ -95,10 +96,13 @@ from gate_gitrepo import (  # noqa: F401
 from gate_gitrefs import (  # noqa: F401
     HEADS, PROJECT_REF, CURRENT_BRANCH, named_branches, rewritten_ref, branch_switch, creates_from, local_branch,
     reads_head, foreign_tree, commit_event, push_config, push_remote, bare_specs, pushed_refs, push_flags,
-    fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes,
+    fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes, REMOTE_TRACKING, SHORT_TRACKING,
+    tracks_default, tracking_update,
 )
 from gate_rules import (  # noqa: F401
-    TESTS_COMMIT, FIXED, working_file, rule_item_approval, rule_project_approved, approval_of, rule_item_approval2,
+    TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
+    working_file, rule_item_approval,
+    rule_project_approved, approval_of, rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
     rule_verified, rule_pushed, default_remote_ref, rule_base, named_bases, rule_item_base, rule_default_merge,
@@ -114,7 +118,8 @@ from gate_judge_core import (  # noqa: F401
     WRITERS, EDITORS, READ_BY_WORDS, STDIN_GIT_REFUSAL, STDIN_CONFIG_REFUSAL, ENV_REFUSAL, PREFLIGHT_REPO_REFUSAL,
 )
 from gate_judge_git import (  # noqa: F401
-    HOME_GIT_REFUSAL, LINK_TO_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
+    HOME_GIT_REFUSAL, LINK_TO_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, FETCH_CONFIG, FETCH_CONFIG_REFUSAL,
+    forged_fetch, BOUNDARY_KEY, UNRESOLVED_REFUSAL,
     CONFIG_UNREAD_REFUSAL, CONFIG_ENV_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_IFS_REFUSAL, SUBCOMMAND_REFUSAL,
     NOT_RESOLVED_REFUSAL, SETTINGS_REFUSAL,
 )
