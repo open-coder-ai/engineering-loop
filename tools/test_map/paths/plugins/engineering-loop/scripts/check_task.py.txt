@@ -1,5 +1,6 @@
 test_check_task
 test_figure
+test_folder_mode_e2e
 test_folder_scripts
 test_git_routing
 test_select_tests
