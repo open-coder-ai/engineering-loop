@@ -26,7 +26,6 @@ NAME = "handoff"
 DIFF = "change.diff"
 ZERO = "change-zero.diff"  # hunks with no context: only `git apply --unidiff-zero` places them correctly
 COPIED = ("spec.md", "plan.md", "verify.md", "run-summary.md", "run-log.jsonl")
-FILES = COPIED[:2] + (DIFF,) + COPIED[2:]
 GENERATED = ("run-summary.md", "run-log.jsonl", "progress.md", ".run/*", NAME + "/*")  # written after verify
 LEFT = ".tmp-handoff-"  # the staging folders this tool makes, each with a random suffix and MARK inside
 MARK = ".made-by-ship"
