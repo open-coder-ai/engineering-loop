@@ -17,7 +17,7 @@ HELPERS = {
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
     "gate_rules.py", "gate_hooks.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # loop_gate.py split (W3-54)
-    "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "backlog_design.py", "backlog_runs_on.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
+    "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "backlog_runs_on.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py", "dry_run_agent.py",
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
@@ -39,14 +39,13 @@ HELPERS = {
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
-    "feature_overlap.py",  # TEMPORARY: removed by L2 P6 once a skill invokes it (specs-layout-2 P4 added the script)
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 SCRIPT_IN_SPAN = re.compile(r"(\w+\.py)\"?\s*(.*)$")
 OPTION_LINE = re.compile(r"^ {2}(?:-\w, )?(--[\w-]+)(?: (\S+))?")
 CHOICES_LINE = re.compile(r"^\s+\{([^}]+)\}")
-DRIVER_SCRIPTS = ("project_step.py", "project_run.py", "loop_features.py", "feature_overlap.py")
+DRIVER_SCRIPTS = ("project_step.py", "project_run.py", "loop_features.py")
 RUNNING_TEXT = re.compile(r"(\w+\.py)\"?[ \t\n]+([a-z][\w-]*)((?:[ \t\n]+(?:--[\w-]+|\[[^\]]*\]|<[^>]*>))+)")
 
 

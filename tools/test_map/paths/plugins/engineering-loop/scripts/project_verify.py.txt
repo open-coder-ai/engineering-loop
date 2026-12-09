@@ -1,7 +1,6 @@
 test_command_census
 test_dry_run_agent
 test_dry_run_project
-test_feature_overlap
 test_figure
 test_gate_layout2
 test_headless_rules
@@ -15,7 +14,6 @@ test_project_permissions
 test_project_review_at_merge
 test_project_run
 test_project_run_layout2
-test_project_step_overlap
 test_project_trust
 test_project_trust_site
 test_project_verify_layout2

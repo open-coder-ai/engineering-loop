@@ -1,5 +1,4 @@
 test_dry_run_project
-test_feature_overlap
 test_figure
 test_git_routing
 test_guard_marker_evasion
