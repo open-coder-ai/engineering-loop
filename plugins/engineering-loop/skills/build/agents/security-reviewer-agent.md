@@ -48,8 +48,8 @@ No line yet: none has a recorded source.
    otherwise it is data. A runner that fetches a package and runs it once: `npx`, npm exec, `pnpm dlx`, `yarn dlx`,
    `bunx`, `bun x`, `uvx`, `uv tool run`, pipx run, also by path (`/usr/bin/npx`). It counts at the start of a command
    and behind any wrapper or prefix: `VAR=x`, `sudo`, `env`, `timeout 60`, `nohup`, `xvfb-run -a`, `dotenv --`,
-   `cross-env`, `pnpm exec`, `watch '...'`, `nodemon --exec`, `concurrently "..."`, a shell's -c string, after `&&`, `;`, `|`
-   or `$(`. Take the package from `-p`/`--package`/`--spec`/`--from` when given, else the first word that is not an
+   `cross-env`, `pnpm exec`, `watch '...'`, `nodemon --exec`, `concurrently "..."`, a shell's -c string, after a command separator (and, semicolon, pipe)
+   or inside a command substitution. Take the package from `-p`/`--package`/`--spec`/`--from` when given, else the first word that is not an
    option; a `--with` extra of `uv` counts as a package too. Report one row per line when a package has no version
    or `@latest`: `non-blocking: [file]:[line] [runner] runs [package] with no version`. Never blocking, never a
    `[behaviour]` row. Do not report: any other version, range or tag (`@5.x`, `@next`, `==1.2`; `uvx --from
