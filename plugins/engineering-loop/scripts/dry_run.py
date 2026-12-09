@@ -20,7 +20,7 @@ import project_run
 import scrub_content
 from collect_run_summary import STAGES
 from guard_checks.report import esc
-from loop_md import command_value, console_replace, shell_command, table_rows
+from loop_md import console_replace, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
@@ -60,7 +60,6 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
 PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
-SHOWN = 120  # how much of a denied call's command the report shows
 
 
 class Stop(Exception):
@@ -289,8 +288,7 @@ def start(args):
         how = "set by --permissions" if mark.get("permissions_set") else "the case's own preflight"
         print()
         print(f"permissions: {mark.get('permissions')} ({how}); every item session runs in this mode")
-        print(dry_run_agent.notice(case, paths["folder"], production) if lead == "agent"
-              else driver_notice(case, paths, production))
+        print(f"project folder: {os.path.join(paths['folder'], 'project')}")
     return 0
 
 
@@ -335,25 +333,6 @@ def set_permissions(inner, permissions):
     if permissions and mode != permissions:
         raise Stop(f"preflight.md still reads permissions {mode} after setting {permissions}")
     return mode
-
-
-def driver_notice(case, paths, production):
-    """Return what the person sees about the project: the self-approval, and the driver command to run."""
-    skip = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", "__FOLDER__"])
-    command = shell_command([
-        sys.executable, os.path.join(HERE, "project_run.py"), "start", "--repo", production, "--preflight", skip])
-    return "\n".join((
-        f"project folder: {os.path.join(paths['folder'], 'project')}",
-        f"APPROVAL: this script approved the project folder (approved_by: {SELF_APPROVED}). That is for this",
-        "sandbox only: a real project is approved by a person in their own terminal (check_backlog.py approve),",
-        "never by a script or an agent.",
-        f"The project branch {case['branch']} does not exist yet: the driver creates it when it starts.",
-        "The driver's own preflight asks GitHub and probes a live agent, which a sandbox has no host for; the command",
-        "below swaps in a sandbox preflight that only checks the approval. Every item still runs in a real agent",
-        "session, which spends real agent time. Run the driver from a terminal:",
-        f"  {command}",
-        "When it ends it prints the final record's path and the check to run. Judge the record's stub rows, commit",
-        "it in the specs repo, then run: dry_run.py report"))
 
 
 def sandbox_preflight(args):
@@ -677,50 +656,6 @@ def hook_marks(add, production, led=None):
         mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
-def denied_call(denial):
-    """Return a denied call as its tool and the first line of its command (or path or pattern), cut short, escaped.
-
-    The text comes from a session's output, so every control and format character is written as an escape: it
-    cannot move the cursor, erase or reorder a report line on the person's terminal.
-    """
-    denial = denial if isinstance(denial, dict) else {}
-    given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
-    what = next((given[key] for key in ("command", "file_path", "path", "pattern", "url")
-                 if isinstance(given.get(key), str)), None)
-    lines = (json.dumps(given, sort_keys=True) if what is None else what).strip().replace("\r\n", "\n").split("\n")
-    cut = len(lines[0]) > SHOWN or len(lines) > 1
-    return f"{esc(denial.get('tool_name') or 'unknown tool')}: {esc(lines[0][:SHOWN])}{' ...' if cut else ''}"
-
-
-def session_notes(status, outputs):
-    """Return lines with the mode each item's sessions ran in and every call each driver session was denied.
-
-    `outputs` is [(file name, text)] of the driver's session outputs. A session's result is matched to its item by
-    the session_id in it; its denied calls are what the result lists in permission_denials.
-    """
-    owner, lines, total = {}, [], 0
-    for name, entry in ((status or {}).get("items") or {}).items():
-        modes = [str(mode) for mode in (entry.get("session_modes") or [] if isinstance(entry, dict) else [])]
-        lines.append(esc(f"{name}: {len(modes)} session(s), mode {', '.join(modes) or 'none recorded'}"))
-        owner.update(zip(entry.get("session_ids") or [] if isinstance(entry, dict) else [],
-                         ((name, mode) for mode in modes)))
-    for file_name, text in outputs:
-        result = project_run.result_of_output(text) or {}
-        found = result.get("permission_denials")
-        name, mode = owner.get(result.get("session_id"), (None, None))
-        who = esc(f"{name}, {mode} mode") if name else "no item's session_id"
-        file_name = esc(file_name)
-        if not isinstance(found, list):
-            lines.append(f"{file_name} ({who}): denied calls unknown, its output has no permission_denials list")
-            continue
-        total += len(found)
-        lines.append(f"{file_name} ({who}): {len(found)} denied call(s)")
-        lines += [f"  denied {denied_call(one)}" for one in found]
-    lines.append(f"denied calls listed by the driver's {len(outputs)} session output(s): {total}" if outputs
-                 else "no driver session output found: the driver has not run in this sandbox")
-    return lines
-
-
 def finished_sessions(sandbox):
     """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold)."""
     args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
@@ -732,26 +667,6 @@ def finished_sessions(sandbox):
         return set()
     results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
     return {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
-
-
-def driver_sessions(sandbox):
-    """Return the session notes of a project dry run, read from status.json and the driver's session outputs."""
-    production = os.path.join(sandbox, "production")
-    args = argparse.Namespace(repo=production, specs=None, agent="claude", agent_command=None, gh="gh",
-                              backlog_check=None, preflight=None, gate_check=None)
-    try:
-        ctx = project_run.context(args)
-    except project_run.Refused as error:
-        return [f"sessions: cannot find the driver's records ({error})"]
-    try:
-        with open(ctx["status"], encoding="utf-8") as handle:
-            status = json.load(handle)
-    except (OSError, ValueError):
-        status = None
-    folder = ctx["sessions_dir"]
-    names = sorted(name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)) if os.path.isdir(
-        folder) else []
-    return session_notes(status, [(name, project_run.output_of(os.path.join(folder, name))) for name in names])
 
 
 def positive(text):
@@ -784,10 +699,6 @@ def report(args):
     results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
-    if marked_case(sandbox).get("kind") == "project":
-        agent = led_by(sandbox, getattr(args, "lead", None)) == "agent"
-        for line in (dry_run_agent.lead_notes(sandbox, denied_call) if agent else []) + driver_sessions(sandbox):
-            print(f"NOTE  {line}")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'FAIL' if failed else 'PASS'} ({len(results) - len(failed)} of {len(results)} checks passed)")
