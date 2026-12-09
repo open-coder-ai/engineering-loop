@@ -8,7 +8,7 @@ own, in `plugins/engineering-loop/skills/rules/`).
 **Never:**
 - Push or merge into the default branch (a person merges): refused by the gate.
 - Approve a pull request (a person reviews): refused by the gate.
-- Push a commit with no Signed-off-by line (the DCO check): refused in CI.
+- Push a commit with no Signed-off-by line (the DCO check): refused in CI on pull requests to main.
 - Edit a generated manifest or scripts/headless.json by hand (tools/build_packaging.py writes them): refused in CI.
 - Name a workflow action by tag or branch, not a full commit SHA (tags move): refused in CI.
 - Write a script or tool line over 120 columns (the line-length test): refused in CI.

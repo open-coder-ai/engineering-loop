@@ -15,7 +15,7 @@ import gen_never  # noqa: E402
 
 MAX_LINES = 12
 SMALLEST = {"rules": 3}
-FIELDS = {"id", "action", "why", "tier", "files", "test", "test_kind"}
+FIELDS = {"id", "action", "why", "tier", "files", "test", "test_kind", "also_test"}
 GATE_TEST = "test_never_rules.GateExamples.test_each_gate_line_is_refused"
 COMPLAINT = "Engineering loop: refused."
 
@@ -108,6 +108,8 @@ class RecordsAreSound(unittest.TestCase):
 
     def test_every_test_a_record_names_exists(self):
         for rule in self.rules:
+            if rule["also_test"]:
+                self.assertTrue(defined(rule["also_test"]), rule["also_test"])
             if rule["test"]:
                 with self.subTest(rule=rule["id"]):
                     self.assertTrue(defined(rule["test"]), rule["test"])
@@ -141,6 +143,9 @@ class GateExamples(TrustBase):
             "remote-change": ("Bash", ship, "git remote add", ("Bash", "git remote -v")),
             "hooks-path": ("Bash", "git config core.hooksPath hooks-x", "git hooks may only be changed",
                            ("Bash", "git config user.name Someone")),
+            "hooks-folder": ("Bash", f"echo x > {os.path.join(self.repo, '.git', 'hooks', 'pre-commit')}",
+                             "is not changed by an agent", ("Bash", f"echo x > {os.path.join(self.repo, '.git', 'hooks', 'pre-commit')}"),
+                             "feature"),
             "gate-by-hand": ("Bash", "python3 plugins/engineering-loop/scripts/loop_gate.py hook",
                              "loop_gate.py hook is run by the app", ("Bash", "git status")),
             "ssh-option": ("Bash", "git -c core.sshCommand=x fetch origin", "git fetch with -c",
@@ -159,14 +164,18 @@ class GateExamples(TrustBase):
         examples = self.examples()
         backed = {rule["id"] for rule in gen_never.load() if rule["test"] == GATE_TEST}
         self.assertEqual(backed, set(examples), "a record names this test without an example, or the reverse")
-        for rule_id, (tool, value, text, twin) in sorted(examples.items()):
+        for rule_id, (tool, value, text, twin, *twin_branch) in sorted(examples.items()):
             self.git("checkout", "-q", "-B", "loop/001-export")
             with self.subTest(rule=rule_id):
                 answer = self.ask(tool, value)
                 self.assertIn(COMPLAINT, answer)
                 self.assertIn(text, answer)
             with self.subTest(twin=rule_id):
+                if twin_branch:
+                    self.git("checkout", "-q", "-B", twin_branch[0])
                 self.assertNotIn(text, self.ask(*twin))
+        self.git("checkout", "-q", "-B", "feature")
+        self.assertIn(COMPLAINT, self.bash("git config core.hooksPath hooks-x"), "core.hooksPath is refused on every branch")
 
     def test_a_global_setting_that_runs_a_program_is_refused(self):
         self.git("checkout", "-q", "-B", "loop/001-export")
@@ -177,6 +186,17 @@ class GateExamples(TrustBase):
                 self.assertIn(COMPLAINT, answer)
                 self.assertIn("account git config", answer)
         self.assertEqual(self.bash("git config --get user.name"), "")
+
+
+class CiTriggers(unittest.TestCase):
+    """A 'refused in CI on pull requests to main' line is true only while the workflow runs there and nowhere else."""
+
+    def test_the_dco_check_runs_on_pull_requests_to_main_only(self):
+        text = read(os.path.join(ROOT, ".github", "workflows", "commit-hygiene.yml"))
+        on = text[text.index("\non:"):text.index("\npermissions:")]
+        self.assertRegex(on, r"pull_request:\s+branches: \[main\]\s*$")
+        self.assertEqual(on.count("branches"), 1)
+        self.assertEqual([rule["tier"] for rule in gen_never.load() if rule["id"] == "unsigned-commit"], ["ci-main"])
 
 
 if __name__ == "__main__":
