@@ -17,6 +17,7 @@ from gate_base import (
     BRANCH, CannotCheck, committed_file, git, head_branch, item_number, loop_branch, names, read, secret_paths,
     secret_refusal, spec_folder, specs_paths,
 )
+import gate_confread
 from gate_gitrepo import default_names, known
 
 
@@ -571,6 +572,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
     With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
     """
+    read_back = gate_confread.findings(repo, known, tree=True)
+    if read_back:
+        return read_back
     named = BRANCH.match(branch or "")
     name = loop_branch(repo) if branch is None else named.group(1) if named else None
     legacy = loop_paths.SPEC_FOLDER.match(name or "")

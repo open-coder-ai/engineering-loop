@@ -1,5 +1,6 @@
 test_figure
 test_gate_config_write_rules
+test_gate_confread
 test_gate_split
 test_git_routing
 test_skill_commands
