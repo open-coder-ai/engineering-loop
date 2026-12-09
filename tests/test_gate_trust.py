@@ -294,6 +294,10 @@ class ReviewRoundTwo(TrustBase):
         os.makedirs(os.path.join(home, "gh"))
         for setting, folder in ((outside, outside), ("~/gh", os.path.join(home, "gh"))):
             self.git("config", "core.hooksPath", setting)
+            # the person's own change: recorded with their step, as the read-back asks (W2-06c), then the rules are judged
+            person = {**self.env, "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+            code, _, err = run_script("loop_gate.py", "accept-config", "--repo", self.repo, env=person)
+            self.assertEqual(code, 0, err)
             hook, env = os.path.join(folder, "pre-push"), {"HOME": home}
             for branch, refused in (("loop/001-export", True), ("main", False)):
                 self.git("checkout", "-q", "-B", branch)
