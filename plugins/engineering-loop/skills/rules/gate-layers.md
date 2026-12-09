@@ -408,8 +408,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   step records the project branch's commit when an item starts (`base` in `status.json`, under the driver's hash
   record) and, at delivery, reads the branch again from origin. It parks the item, naming both commits, when the
   recorded base is no longer in the branch's history (a rewind, a swap), and when the branch moved forward by commits
-  the driver did not deliver (its record `delivered_tip` and the ranges in `outside`); a base that did not move, or moved
-  only by the driver's own deliveries, parks nothing. Every git the loop runs to judge has replace objects off and no
+  the driver did not deliver (its record `delivered_tip`; the range is then kept in `outside`, the final record names it, and a
+  rerun of the item goes on from the new tip); a base that did not move, or moved only by the driver's own deliveries,
+  parks nothing. Every git the loop runs to judge has replace objects off and no
   graft file. Limits: a single-item run with a local origin has no run step standing outside the item session, so
   nothing compares the bases there; an item whose recorded `base` is empty (a `status.json` from before it was kept)
   is not checked.
