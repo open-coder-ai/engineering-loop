@@ -1,0 +1,3 @@
+test_figure
+test_loop_gate_force
+test_skill_commands

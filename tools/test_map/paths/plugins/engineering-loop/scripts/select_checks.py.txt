@@ -1,0 +1,14 @@
+test_ai_signals
+test_check_task
+test_diff_text_hardened
+test_e2e_run
+test_figure
+test_folder_scripts
+test_git_routing
+test_lazy_fetch_direct
+test_select_checks
+test_select_checks_layout2
+test_select_tests
+test_skill_commands
+test_specs_routing
+test_yagni_sm2

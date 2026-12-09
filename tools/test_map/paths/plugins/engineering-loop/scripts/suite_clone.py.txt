@@ -1,0 +1,12 @@
+test_confirmation2_commands
+test_confirmation2_driver
+test_figure
+test_final_round
+test_hostile_home
+test_lazy_fetch_stripped
+test_project_driver_fixes
+test_project_item_driver_layout2
+test_skill_commands
+test_specs_routing
+test_suite_clone
+test_verify_checkouts_p5c

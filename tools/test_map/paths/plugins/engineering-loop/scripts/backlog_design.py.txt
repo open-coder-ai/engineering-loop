@@ -1,0 +1,3 @@
+test_design_tokens
+test_figure
+test_skill_commands

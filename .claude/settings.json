@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git fetch origin specs-layout-2)",
+      "Bash(git merge origin/specs-layout-2)",
+      "Bash(git merge --no-edit origin/specs-layout-2)",
+      "Bash(git -c user.name=* merge --no-edit origin/specs-layout-2)"
+    ]
+  }
+}

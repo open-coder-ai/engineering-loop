@@ -34,9 +34,11 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
 3. Run the task's tests, lint and type checks; fix your code until they pass. Never run the whole suite: the
    orchestrator agent does, once per task.
 4. If a document is made untrue by the change and the plan has no task for it, that is a PLAN GAP.
-5. On a fix round, change only what the findings or the output require.
+5. On a fix round, before you change code, run the failing check and keep its output, and write in `impl-notes.md` a `Cause:` line (what is wrong, at which file and line), an `Evidence:` line (the output line or code line
+   that shows it) and a `Ruled out:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.
 
 ## Return
 The code changes, uncommitted, and `[spec-folder]/.run/handoff/T[nn]/impl-notes.md`: files changed, dependencies
 added (none beyond the plan's), the test output, and any TEST DISPUTE or PLAN GAP lines.
+On a fix round it opens with the `Cause:`, `Evidence:` and `Ruled out:` lines.
 Evidence follows `evidence.md` (the orchestrator agent gives you its path).

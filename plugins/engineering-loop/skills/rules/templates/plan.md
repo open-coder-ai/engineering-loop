@@ -2,7 +2,7 @@
 <!-- template: rollback-line -->
 
 ## How it works today
-[Short: the parts of the code this touches, with file paths.]
+[Short: the parts of the code this touches, with file paths. Each file listed here must exist: `check_coverage.py --stage plan` refuses one that does not. A file the plan creates goes on a line that says "not yet".]
 
 ## Approach
 [How it will be built. Sections numbered so tasks can point to them.]
