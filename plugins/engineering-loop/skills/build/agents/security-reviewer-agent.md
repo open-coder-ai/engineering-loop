@@ -44,11 +44,11 @@ No line yet: none has a recorded source.
    a workflow `run:`/`script:`/`entry:` value, a shell script or husky hook, a Makefile or justfile recipe, a
    Dockerfile `RUN`/`CMD`/`ENTRYPOINT`, a `package.json` script or lint-staged value, a `tox.ini` command, or a
    `devcontainer.json` lifecycle command (a string, a list of words, or an object of those). A heredoc body counts as
-   commands when a shell reads it (`sh <<EOF`, `cat <<EOF | sh`, Dockerfile `RUN <<EOF`) or the heredoc never ends;
-   otherwise it is data. A runner that fetches a package and runs it once: `npx`, `npm exec`, `pnpm dlx`, `yarn dlx`,
-   `bunx`, `bun x`, `uvx`, `uv tool run`, `pipx run`, also by path (`/usr/bin/npx`). It counts at the start of a command
+   commands when a shell reads it (given to a shell directly or through a pipe, or a Dockerfile `RUN <<EOF`) or the heredoc never ends;
+   otherwise it is data. A runner that fetches a package and runs it once: `npx`, npm exec, `pnpm dlx`, `yarn dlx`,
+   `bunx`, `bun x`, `uvx`, `uv tool run`, pipx run, also by path (`/usr/bin/npx`). It counts at the start of a command
    and behind any wrapper or prefix: `VAR=x`, `sudo`, `env`, `timeout 60`, `nohup`, `xvfb-run -a`, `dotenv --`,
-   `cross-env`, `pnpm exec`, `watch '...'`, `nodemon --exec`, `concurrently "..."`, `sh -c '...'`, after `&&`, `;`, `|`
+   `cross-env`, `pnpm exec`, `watch '...'`, `nodemon --exec`, `concurrently "..."`, a shell's -c string, after `&&`, `;`, `|`
    or `$(`. Take the package from `-p`/`--package`/`--spec`/`--from` when given, else the first word that is not an
    option; a `--with` extra of `uv` counts as a package too. Report one row per line when a package has no version
    or `@latest`: `non-blocking: [file]:[line] [runner] runs [package] with no version`. Never blocking, never a
@@ -57,7 +57,7 @@ No line yet: none has a recorded source.
    backtick; `--no-install`/`--no`; prose, `echo`, a comment, a `for` list, a file name or JSON key that merely
    contains the runner name; a Markdown file; text after `//` or `/* */` in a devcontainer file is a comment. An
    npm-runner name with no version also passes when a lockfile or `package.json` anywhere in the repo at head holds
-   it, or holds the package its bin comes from (`tsc` from `typescript`); no lockfile passes `uvx`, `pipx run`,
+   it, or holds the package its bin comes from (`tsc` from `typescript`); no lockfile passes `uvx`, pipx run,
    `pnpm dlx`, `yarn dlx` or `@latest`. If an option you do not know could take the next word as its value, report
    nothing for that call.
 
