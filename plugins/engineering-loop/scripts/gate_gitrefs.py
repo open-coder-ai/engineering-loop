@@ -15,6 +15,23 @@ from gate_gitrepo import default_names, operands
 HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
 
 
+REMOTE_TRACKING = re.compile(r"^(?:refs/)?remotes/([^/]+)/(.+)$")  # the full name of a remote-tracking ref
+SHORT_TRACKING = re.compile(r"^[^/]+/(.+)$")  # as git branch -r names it: origin/main
+
+
+def tracks_default(name, repo, short=False):
+    """Say whether a ref name is the remote-tracking ref of a default branch or of a remote's HEAD (a run's base)."""
+    found = (SHORT_TRACKING if short else REMOTE_TRACKING).match(name)
+    name = found.group(found.lastindex) if found else None
+    return bool(found) and (name == "HEAD" or name in default_names(repo))
+
+
+def tracking_update(remote, source, destination):
+    """Say whether a fetch refspec only updates a remote-tracking ref from the same branch of the remote it names."""
+    found = REMOTE_TRACKING.match(destination)
+    return bool(found) and found.group(1) == remote and source in (found.group(2), "refs/heads/" + found.group(2))
+
+
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 
 
@@ -52,8 +69,10 @@ def rewritten_ref(word, args, repo):
             picked = [head_branch(repo), *named]
         onto = named[-1:] if moving or copying else named[:1] if gate_gitargs.given(word, args, "force") else []
         defaults = default_names(repo) if picked or onto else ()
+        remote = gate_gitargs.given(word, args, "remotes", "r")
         return next((name for name in picked + onto if LOOP_PREFIX.match(name)), None) or next(
-            (name for name in onto + picked if HEADS.sub("", name) in defaults), None)
+            (name for name in onto + picked if HEADS.sub("", name) in defaults), None) or next(
+            (name for name in picked + onto if tracks_default(name, repo, remote)), None)
     if word in ("checkout", "switch"):
         names = gate_gitargs.values(word, args, "B", "force-create")
         existing, defaults = loop_refs(repo), default_names(repo) if names else ()
@@ -64,6 +83,7 @@ def rewritten_ref(word, args, repo):
         deleting = bool(given & set("d") or "--delete" in args)
         default = bool(named) and named[0].startswith("refs/heads/") and HEADS.sub("", named[0]) in default_names(
             repo)
+        default = default or bool(named) and tracks_default(named[0], repo)
         if named and (named[0] == "HEAD" or LOOP_PREFIX.match(named[0]) or default) and (len(named) > 1 or deleting):
             return named[0]
     if word == "update-ref":
@@ -72,6 +92,8 @@ def rewritten_ref(word, args, repo):
             return "--stdin"
         if not named:
             return None
+        if tracks_default(named[0], repo):
+            return named[0]
         ref = named[0] if named[0] != "HEAD" else "refs/heads/" + head_branch(repo)
         branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
         return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in default_names(repo)) else None
@@ -87,10 +109,14 @@ def rewritten_ref(word, args, repo):
             target = (destination if colon else source) if deleting or colon and not source else None
             if target and HEADS.sub("", target).startswith("loop/"):  # any name under loop/, not only a valid one
                 return target
+            if colon and tracks_default(destination, repo):
+                return destination
     if word in ("fetch", "pull"):
-        for spec in operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j")):
-            destination = spec.lstrip("+").partition(":")[2]
-            if destination and LOOP_PREFIX.match(destination):
+        specs = operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j"))
+        for spec in specs:
+            source, _, destination = spec.lstrip("+").partition(":")
+            if destination and (LOOP_PREFIX.match(destination) or tracks_default(destination, repo)
+                                and not tracking_update(specs[0], source, destination)):
                 return destination
     return None
 

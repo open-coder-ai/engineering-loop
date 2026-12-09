@@ -1,6 +1,7 @@
 """Tests for the gate reading the subject of the commit being made, wherever the commit takes its message from."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -91,7 +92,7 @@ class SecondTestsCommit(Run):
             with self.subTest(command):
                 self.assertTrue(self.refused(command))
 
-    def test_a_commit_that_concludes_a_merge_is_not_judged(self):
+    def test_a_commit_that_concludes_a_merge_of_the_base_is_judged_only_for_hand_edits(self):
         self.git("stash", "-q")
         self.git("checkout", "-q", "main")
         write(self.repo, "other.txt", "main moved\n")
@@ -99,8 +100,9 @@ class SecondTestsCommit(Run):
         self.git("checkout", "-q", "loop/001-export")
         self.git("merge", "-q", "--no-commit", "--no-ff", "main")
         self.assertTrue(loop_gate.merging(self.repo, "main"))
-        self.git("stash", "pop", "-q")
-        self.assertFalse(self.refused("git commit -am \"Merge branch 'main' into loop/001-export\""))
+        self.assertFalse(self.refused("git commit -m \"Merge branch 'main' into loop/001-export\""))
+        self.git("stash", "pop", "-q")  # the test edited by hand in the merge
+        self.assertTrue(self.refused("git commit -am \"Merge branch 'main' into loop/001-export\""))
 
     @unittest.skipIf(os.name == "nt", "needs a FIFO")
     def test_a_message_file_that_is_a_fifo_is_not_read_and_does_not_hang_the_hook(self):
@@ -108,6 +110,28 @@ class SecondTestsCommit(Run):
         started = time.monotonic()
         self.assertFalse(self.refused("git commit -a -F fifo"))
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_the_base_branchs_remote_tracking_ref_cannot_be_moved(self):
+        head = self.git("rev-parse", "HEAD")
+        for command in (f"git update-ref refs/remotes/origin/main {head}",
+                        f"git update-ref -d refs/remotes/origin/main",
+                        f"git fetch origin +{head}:refs/remotes/origin/main",
+                        f"git fetch . {head}:refs/remotes/origin/main",
+                        f"git pull . {head}:refs/remotes/origin/main",
+                        f"git branch -f -r origin/main {head}",
+                        "git branch -D -r origin/main",
+                        f"git push . {head}:refs/remotes/origin/main",
+                        "git symbolic-ref refs/remotes/origin/main refs/heads/side",
+                        "git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/side"):
+            with self.subTest(command):
+                self.assertIn("rewrites", self.hook(command))
+
+    def test_an_ordinary_fetch_pull_and_listing_stay_allowed(self):
+        for command in ("git fetch", "git fetch origin", "git fetch origin main", "git pull", "git branch -r",
+                        "git branch -r --list 'origin/*'", "git symbolic-ref refs/remotes/origin/HEAD",
+                        "git update-ref refs/remotes/origin/side HEAD", "git rev-parse refs/remotes/origin/main"):
+            with self.subTest(command):
+                self.assertNotIn("rewrites", self.hook(command))
 
     def test_a_fixup_of_a_tests_commit_is_that_tests_commit(self):
         self.assertFalse(self.refused('git commit -am "fixup! 001 T01 tests: export"'))
@@ -194,6 +218,11 @@ class MergeAndRevert(RepoCase):
         write(self.repo, "tests/test_export.py", "\n".join(["a = 10", *self.lines[1:]]) + "\n")
         self.tests = self.commit("[001] T01 tests: export")
 
+    def conflicting_merge(self):
+        """Merge main into the branch and return the process: it stops on a conflict."""
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                               "merge", "--no-edit", "main"], capture_output=True, check=False)
+
     def locked(self, findings):
         """Return the tests-locked findings."""
         return [finding for finding in findings if "tests locked" in finding]
@@ -251,6 +280,63 @@ class MergeAndRevert(RepoCase):
         write(os.path.join(self.repo, ".git"), "MERGE_HEAD", weak + "\n")
         self.assertFalse(loop_gate.merging(self.repo, "main"))
         self.assertEqual(len(self.locked(loop_gate.check(self.repo, "commit", "weaken it", asked=True))), 1)
+
+    def test_a_weakening_resolved_inside_a_merge_of_the_base_is_refused_at_commit_and_push(self):
+        self.main_changes_the_last_line()
+        self.git("merge", "-q", "--no-commit", "--no-ff", "main")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.assertEqual(len(self.locked(loop_gate.check(self.repo, "commit", "Merge branch 'main'", asked=True))), 1)
+        self.git("commit", "-q", "-a", "--no-edit")
+        self.assertEqual(len(self.pushed()), 1)
+
+    def test_a_forged_merge_head_naming_the_base_does_not_exempt_a_weakening(self):
+        tip = self.main_changes_the_last_line()
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        write(os.path.join(self.repo, ".git"), "MERGE_HEAD", tip + "\n")
+        self.assertEqual(loop_gate.merging(self.repo, "main"), [tip])
+        self.assertEqual(len(self.locked(loop_gate.check(self.repo, "commit", "weaken it", asked=True))), 1)
+
+    def test_a_weakening_amended_into_a_merge_of_the_base_is_refused_at_push(self):
+        self.main_changes_the_last_line()
+        self.git("merge", "-q", "--no-ff", "--no-edit", "main")
+        self.assertEqual(self.pushed(), [])
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.git("commit", "-q", "-a", "--amend", "--no-edit")
+        self.assertEqual(len(self.pushed()), 1)
+
+    def test_a_conflict_in_the_test_resolved_with_the_base_version_is_allowed(self):
+        self.git("checkout", "-q", "main")
+        write(self.repo, "tests/test_export.py", "\n".join(["a = 99", *self.lines[1:]]) + "\n")
+        self.commit("main changes the first line")
+        self.git("checkout", "-q", self.BRANCH)
+        merged = self.conflicting_merge()
+        self.assertNotEqual(merged.returncode, 0)
+        self.git("checkout", "--theirs", "tests/test_export.py")
+        self.git("add", "-A")
+        self.assertEqual(self.locked(loop_gate.check(self.repo, "commit", "Merge branch 'main'", asked=True)), [])
+        self.git("commit", "-q", "--no-edit")
+        self.assertEqual(self.pushed(), [])
+
+    def test_a_conflict_in_another_file_resolved_by_hand_leaves_the_clean_test_merge_allowed(self):
+        self.git("checkout", "-q", "main")
+        write(self.repo, "src/other.py", "x = 0\n")
+        self.commit("main adds a file")
+        self.git("checkout", "-q", self.BRANCH)
+        self.git("merge", "-q", "--no-edit", "main")
+        write(self.repo, "src/other.py", "x = 1\n")
+        self.commit("001 T01: the run edits it")
+        self.git("checkout", "-q", "main")
+        write(self.repo, "src/other.py", "x = 2\n")
+        write(self.repo, "tests/test_export.py", "\n".join([*self.lines[:4], "e = 50"]) + "\n")
+        self.commit("main edits both")
+        self.git("checkout", "-q", self.BRANCH)
+        merged = self.conflicting_merge()
+        self.assertNotEqual(merged.returncode, 0)
+        write(self.repo, "src/other.py", "x = 3\n")
+        self.git("add", "-A")
+        self.assertEqual(self.locked(loop_gate.check(self.repo, "commit", "Merge branch 'main'", asked=True)), [])
+        self.git("commit", "-q", "--no-edit")
+        self.assertEqual(self.pushed(), [])
 
     def test_a_commit_of_the_branch_that_changes_a_locked_test_is_still_refused_after_a_merge(self):
         self.main_changes_the_last_line()

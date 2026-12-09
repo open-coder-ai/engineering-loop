@@ -94,10 +94,12 @@ from gate_gitrepo import (  # noqa: F401
 from gate_gitrefs import (  # noqa: F401
     HEADS, PROJECT_REF, CURRENT_BRANCH, named_branches, rewritten_ref, branch_switch, creates_from, local_branch,
     reads_head, foreign_tree, commit_event, push_config, push_remote, bare_specs, pushed_refs, push_flags,
-    fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes,
+    fetched_onto, push_operands, named_specs, reaches_default, current_branch_pushes, REMOTE_TRACKING, SHORT_TRACKING,
+    tracks_default, tracking_update,
 )
 from gate_rules import (  # noqa: F401
-    TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, working_file, rule_item_approval,
+    TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
+    working_file, rule_item_approval,
     rule_project_approved, approval_of, rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
