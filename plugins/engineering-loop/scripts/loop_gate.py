@@ -441,11 +441,6 @@ def pushed_branches(repo, text):
     return found
 
 
-def pushed_loop_branches(text, repo="."):
-    """Return (branch, commit) for each line of a pre-push hook's input that pushes a loop branch; deletions skip."""
-    return [(branch, commit) for branch, commit, _, _ in pushed_branches(repo, text) if branch]
-
-
 def check_push(repo, lines):
     """Return the findings for every loop branch a push sends, each judged at the commit it sends."""
     findings = []

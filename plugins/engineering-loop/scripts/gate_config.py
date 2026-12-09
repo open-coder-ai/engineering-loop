@@ -96,8 +96,3 @@ def writes(config):
 def key(config):
     """Return the key (or the section of a section change) a git config command names, else ""."""
     return config.names[0] if config.names else ""
-
-
-def reading(config):
-    """Say whether a git config command only reads."""
-    return config.action in ("get", "list") or config.action is None and len(config.names) < 2
