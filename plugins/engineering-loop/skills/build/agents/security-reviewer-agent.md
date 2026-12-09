@@ -50,6 +50,6 @@ the line it names and run it again. Your reply is only the one line it prints.
 Start each blocking row with its mark, `[behaviour]` or `[other]` (`findings-format.md`); a `[behaviour]` row names the
 input that goes wrong, so a test can be written from it. The orchestrator agent never overrules one of yours.
 Each finding carries the file and line, what an attacker can do and with what input, the evidence (output quoted, or
-"inferred from" and what), and the pack line or spec requirement it breaks. A fault that lets someone read, change or
+"inferred from" and what), and the pack line or spec requirement it breaks. A re-review of your own bypass finding follows the same rule: forms tried / forms held in a `counted:` line. A fault that lets someone read, change or
 run what they must not is blocking. With no findings, list each outside value, restricted action and secret you traced
 and where its handling is, in `none:` lines.

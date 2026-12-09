@@ -10,12 +10,17 @@ REVIEWER = os.path.join(SKILLS, "build", "agents", "reviewer-agent.md")
 FORMAT = os.path.join(SKILLS, "rules", "findings-format.md")
 
 VARIANTS = ("A re-review of a bypass finding runs variants of the original reproduction at the fix commit, not only "
-            "the one, and lists \"forms tried / forms held\" or \"unmeasured\"; it applies to bypass findings only.")
+            "the one, and gives \"forms tried / forms held\" or \"unmeasured\" in a `counted:` line (`findings-format.md`); it applies to "
+            "bypass findings only.")
 REFUSAL = ("A diff that adds or tightens a refusal: run it on the ordinary inputs the task's tests and fixtures hold "
-           "and give \"N of M refused\" or \"unmeasured\"; a catch count alone does not pass it.")
+           "and give \"N of M refused\" or \"unmeasured\" in a `counted:` line; a catch count alone does not pass it.")
 SCOPE = ("Both apply only to a bypass finding and to a diff that adds or tightens a refusal; never block a correct "
          "diff that does neither.")
-NONE = "A `none:` line says what was counted (forms tried, inputs run), or \"unmeasured\"."
+COUNTED = ("A `counted:` line says what was counted (forms tried and held, or N of M refused) and the result, or "
+           "\"unmeasured\"; it is not a finding, and goes before the count line, with or without finding rows.")
+NONZERO = ("When N is above 0, the reply has a blocking `[behaviour]` row naming one refused input: a control that "
+           "fires on a correct change has failed.")
+SECURITY_PATH = os.path.join(SKILLS, "build", "agents", "security-reviewer-agent.md")
 
 
 def read(path):
@@ -48,8 +53,21 @@ class BypassRereview(unittest.TestCase):
     def test_reviewer_never_blocks_a_correct_diff_that_adds_no_refusal(self):
         self.assertIn(SCOPE, read(REVIEWER))
 
-    def test_none_line_says_what_was_counted(self):
-        self.assertIn(NONE, read(FORMAT))
+    def test_the_format_names_the_counted_line_in_one_place(self):
+        text = read(FORMAT)
+        self.assertIn(COUNTED, text)
+        self.assertNotIn("A `none:` line says what was counted", text)
+
+    def test_reviewer_and_step_7_send_the_counts_to_a_counted_line(self):
+        self.assertIn("in a `counted:` line", read(REVIEWER))
+        self.assertIn("in a `counted:` line", step7(read(BUILD)))
+
+    def test_a_non_zero_false_refusal_count_is_a_blocking_behaviour_row(self):
+        self.assertIn(NONZERO, read(REVIEWER))
+
+    def test_security_reviewer_follows_the_same_rule_for_its_own_bypass_finding(self):
+        self.assertIn("A re-review of your own bypass finding follows the same rule: forms tried / forms held in a "
+                      "`counted:` line.", read(SECURITY_PATH))
 
 
 if __name__ == "__main__":

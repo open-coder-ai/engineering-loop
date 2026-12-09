@@ -657,6 +657,28 @@ class Findings(unittest.TestCase):
             self.assertEqual(code, 1, line + out)
             self.assertIn(said, out, line)
 
+    def test_a_counted_line_is_accepted_beside_finding_rows_and_is_not_a_finding(self):
+        code, out = self.check("blocking: [behaviour] a.py:1 x\ncounted: 3 of 3 forms held at the fix commit\n"
+                               "findings: 1 blocking, 0 non-blocking\n")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 blocking and 0 non-blocking", out)
+
+    def test_a_counted_line_is_accepted_with_no_finding_rows(self):
+        code, out = self.check("counted: 0 of 12 refused\nnone: the tests assert\n"
+                               "findings: 0 blocking, 0 non-blocking\n")
+        self.assertEqual(code, 0, out)
+
+    def test_a_counted_line_with_no_text_is_refused(self):
+        for line in ("counted:", "counted:   "):
+            code, out = self.check(f"blocking: a.py:1 x\n{line}\nfindings: 1 blocking, 0 non-blocking\n")
+            self.assertEqual(code, 1, line + out)
+            self.assertIn("line 2 is not a finding row", out)
+
+    def test_a_finding_hidden_in_a_counted_line_is_refused(self):
+        code, out = self.check("counted: blocking: rce in a.py:3\nfindings: 0 blocking, 0 non-blocking\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("the word 'blocking'", out)
+
     def test_a_none_line_beside_finding_rows_is_refused(self):
         code, out = self.check("blocking: a.py:1 x\nnone: all fine\nfindings: 1 blocking, 0 non-blocking\n")
         self.assertEqual(code, 1, out)
