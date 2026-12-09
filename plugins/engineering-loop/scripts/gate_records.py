@@ -39,6 +39,7 @@ RECORDS = (".state.json", ".stop", ".lock", ".lock.break")  # hash record, stop 
 MARK = ".session.json"
 SANDBOXES = "dry-run-sandboxes.json"  # in the loop's home: the sandboxes the person's own dry-run command made
 SEEN = "hook-seen.json"  # in the loop's home: the hook's own counts of what it saw, by repo and session
+BASELINE = "config-baseline.json"  # in the loop's home: the protected git settings the gate first saw, by repo
 GIT_NAME = re.compile(r"^(?:\.git|git~\d+)\Z", re.I)
 REF_NAMES = ("refs", "packed-refs", "packed-refs.lock", "packed-refs.new", "head", "head.lock", "reftable")
 

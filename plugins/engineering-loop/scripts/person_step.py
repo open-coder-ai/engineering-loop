@@ -19,7 +19,7 @@ import time
 import loop_paths
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume"),
-         "loop_features.py": ("ship",), "project_step.py": ("reopen",)}
+         "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",)}
 FLAGGED = {"resume": "--lift-stop"}  # a command that is a person's step only with this word: plain resume is not
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
@@ -45,6 +45,8 @@ WHAT = {
     "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
     "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
             "no runs",
+    "accept-config": "record the protected git settings of {target} as they are now (core.bare, core.hooksPath, "
+                     "core.fsmonitor and the other guarded keys), so a change made before this is no longer refused",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }

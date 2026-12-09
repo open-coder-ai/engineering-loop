@@ -504,7 +504,7 @@ class JudgeGit:
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
         for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, loop_paths.CHECKOUT_RECORD,
-                     gate_records.SEEN, *person_step.GRANT_NAMES):
+                     gate_records.SEEN, gate_records.BASELINE, *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))

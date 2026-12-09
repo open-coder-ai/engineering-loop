@@ -175,6 +175,9 @@ class JudgeSpecs:
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} holds the hook's own counts of the calls it saw: the plugin's "
                                  f"hook writes it, and a write by a command or a file tool is refused ({how}).")
+                elif name == gate_records.BASELINE and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} holds the protected git settings the gate first saw in each "
+                                 f"repo; only a person's accept-config step writes it, no session does ({how}).")
                 elif name in person_step.GRANT_NAMES \
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the grant a person gives at the app's permission prompt "
@@ -259,7 +262,7 @@ class JudgeSpecs:
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
                     in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES,
-                           loop_paths.CHECKOUT_RECORD, gate_records.SEEN)
+                           loop_paths.CHECKOUT_RECORD, gate_records.SEEN, gate_records.BASELINE)
                     or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))
                     or person_step.GRANT_DIR in text]
         return self.specs_files(literals, folder, "python -c opens it for writing")

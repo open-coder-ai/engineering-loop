@@ -14,6 +14,7 @@ test_gate_a4
 test_gate_amend
 test_gate_config_write_rules
 test_gate_confirm_refs
+test_gate_confread
 test_gate_core_bare
 test_gate_dry_run_record
 test_gate_fail_closed
