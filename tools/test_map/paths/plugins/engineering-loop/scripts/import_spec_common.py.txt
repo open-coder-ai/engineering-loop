@@ -1,0 +1,4 @@
+test_figure
+test_import_spec_safety
+test_input_limits
+test_skill_commands

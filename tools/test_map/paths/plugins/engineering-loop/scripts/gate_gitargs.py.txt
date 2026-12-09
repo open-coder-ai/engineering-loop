@@ -1,0 +1,4 @@
+test_figure
+test_gate_git_newer
+test_gate_git_options
+test_skill_commands
