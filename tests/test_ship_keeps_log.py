@@ -84,12 +84,15 @@ class Rule(unittest.TestCase):
         self.assertIn("`keep_run_log.py [spec-folder]`", self.rule)
         self.assertIn("Every other field (output, why, test, policy, where, paths, text) is dropped", self.rule)
 
+    def test_an_unknown_agent_or_task_name_is_kept_as_other_never_written(self):
+        self.assertIn("An agent or task name that is not a shipped one is kept as `other`, never written", self.rule)
+
     def test_the_kept_fields_listed_are_exactly_the_scripts(self):
         listed = re.findall(r"`([a-z_]+)`", self.rule.split("or `true`:")[1].split("Every other")[0])
         self.assertEqual(sorted(listed), sorted(keep_run_log.KEPT))
 
     def test_a_mismatch_stops_and_a_stopped_run_and_folder_mode_write_none(self):
-        self.assertIn("A kept value that does not match exits 2 with one line and writes nothing; then keep `.run/`",
+        self.assertIn("Any other kept value that does not match exits 2 with one line and writes nothing; then keep `.run/`",
                       self.rule)
         self.assertIn("A run that stopped for any other reason keeps `.run/` and writes no projection", self.rule)
         self.assertIn("Folder mode has no ship step and keeps none", self.rule)

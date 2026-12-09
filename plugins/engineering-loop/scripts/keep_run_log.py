@@ -10,13 +10,15 @@ from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the
 from loop_md import stop
 
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\Z")
-TASK = re.compile(r"T[0-9]{1,3}\Z")
-COUNT = re.compile(r"(?:0|[1-9][0-9]{0,8})\Z")
+TASK = re.compile(r"T[0-9]{1,6}\Z")
+COUNT = re.compile(r"(?:0|[1-9][0-9]{0,11})\Z")
 AGENTS = frozenset(agent for agents in MODEL_GROUPS.values() for agent in agents)  # the shipped agent names
 NAMES = {"agent": AGENTS, "kind": frozenset(REQUIRED), "stage": frozenset(STAGES)}  # each a closed set
 COUNTS = ("actual", "blocking", "code_added", "code_removed", "count", "declared", "non_blocking", "reproduced",
           "rounds", "security_routed", "sent_back", "stood", "test_added", "test_removed", "tokens", "total",
           "withdrawn")
+OTHER = "other"  # what an agent or task name the recorder took as free text is kept as; the value is never written
+FREE = ("agent", "task")
 KEPT = tuple(sorted(tuple(NAMES) + COUNTS + ("task", "time", "wrong_report")))
 
 
@@ -43,9 +45,12 @@ def project(number, event):
     kept = {}
     for field in KEPT:
         if field in event:
-            if not fits(field, event[field]):
+            if fits(field, event[field]):
+                kept[field] = event[field]
+            elif field in FREE:
+                kept[field] = OTHER
+            else:
                 refused(number, field)
-            kept[field] = event[field]
     return kept
 
 

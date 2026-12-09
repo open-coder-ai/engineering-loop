@@ -131,25 +131,38 @@ class Refusals(Case):
         return err
 
     def test_a_kept_field_with_a_secret_shaped_value_is_refused_without_printing_it(self):
-        for field in ("agent", "stage", "kind", "task", "time"):
+        for field in ("stage", "kind", "time"):
             err = self.refused({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC", field: GITHUB})
             self.assertNotIn(GITHUB, err)
             self.assertIn(field, err)
 
-    def test_an_agent_that_is_not_a_shipped_agent_name_is_refused_with_both_repros_and_never_printed(self):
-        for phrase in ("my-password-is-hunter", "password-is-correct-horsebattery", "builder", "Builder-Agent", "x"):
-            err = self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": phrase})
-            self.assertNotIn(phrase, err)
-            self.assertIn("agent", err)
-
-    def test_a_recorder_written_agent_phrase_is_refused(self):
-        code, _, err = run_script("collect_run_summary.py", "record", self.spec, "start", "--stage", "build",
-                                  "--agent", "my-password-is-hunter", "--model", "inherit")
-        self.assertEqual(code, 0, err)
+    def test_an_agent_or_task_that_is_not_a_known_name_is_kept_as_other_and_never_written_or_printed(self):
+        phrases = ("my-password-is-hunter", "password-is-correct-horsebattery", "orchestrator", "explorer", "zzq-agent",
+                   GITHUB, "Builder-Agent")
+        self.write(*[{"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": phrase,
+                      "task": "T01-" + phrase} for phrase in phrases])
         code, out, err = self.keep()
-        self.assertEqual(code, 2, (out, err))
-        self.assertNotIn("hunter", out + err)
-        self.assertIsNone(self.kept())
+        self.assertEqual(code, 0, err)
+        text = self.kept()
+        for phrase in phrases:
+            self.assertNotIn(phrase, text + out + err)
+        rows = [json.loads(line) for line in text.splitlines()]
+        self.assertEqual([(row["agent"], row["task"]) for row in rows], [("other", "other")] * len(phrases))
+
+    def test_a_log_built_by_the_recorder_with_an_orchestrator_refusal_and_an_explorer_skip_is_kept(self):
+        for args in (("refusal", "--stage", "build", "--policy", "p", "--agent", "orchestrator", "--where", "commit"),
+                     ("skip", "--stage", "plan", "--agent", "explorer", "--why", "my-password-is-hunter"),
+                     ("start", "--stage", "build", "--agent", "my-password-is-hunter", "--model", "inherit"),
+                     ("start", "--stage", "build", "--agent", "builder-agent", "--model", "inherit")):
+            code, _, err = run_script("collect_run_summary.py", "record", self.spec, *args)
+            self.assertEqual(code, 0, err)
+        code, out, err = self.keep()
+        self.assertEqual(code, 0, err)
+        text = self.kept()
+        for phrase in ("orchestrator", "explorer", "hunter", "commit", "my-password"):
+            self.assertNotIn(phrase, text)
+        self.assertEqual([json.loads(line).get("agent") for line in text.splitlines()],
+                         ["other", "other", "other", "builder-agent"])
 
     def test_a_stage_or_kind_outside_the_closed_sets_is_refused(self):
         self.refused({"kind": "agent", "stage": "my-secret-phrase", "agent": "builder-agent"})
@@ -160,8 +173,11 @@ class Refusals(Case):
             self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "wrong_report": value})
 
     def test_unicode_digits_are_not_digits_in_a_task_a_time_or_a_count(self):
-        for field, value in (("task", "T\u0967\u0968"), ("time", "\u0662026-12-09 01:02 UTC"), ("tokens", "\u0661")):
+        for field, value in (("time", "\u0662026-12-09 01:02 UTC"), ("tokens", "\u0661")):
             self.refused({"kind": "stage", "stage": "ship", field: value})
+        self.write({"kind": "stage", "stage": "ship", "task": "T\u0967\u0968"})
+        self.assertEqual(self.keep()[0], 0)
+        self.assertEqual(json.loads(self.kept())["task"], "other")
 
     def test_a_spec_folder_that_cannot_be_written_stops_with_one_line_not_a_traceback(self):
         self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"})
