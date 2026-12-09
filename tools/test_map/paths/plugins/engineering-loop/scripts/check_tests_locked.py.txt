@@ -32,4 +32,5 @@ test_record_placeholders
 test_skill_commands
 test_specs_hooks
 test_specs_routing
+test_verify_forged_record
 test_verify_record

@@ -16,4 +16,5 @@ test_repeat_new_tests
 test_skill_commands
 test_specs_routing
 test_verify_folder
+test_verify_forged_record
 test_verify_record
