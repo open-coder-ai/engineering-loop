@@ -128,7 +128,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    the full log). Before each round after a failed check, pipe that output to `python
    "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint [spec-folder] --task T[nn]` (the run log,
    "Repeated failure"): exit 1 means the same failure as the last round, so start no further round and go to "When a
-   task keeps failing". Each round's agent is given the task's `Ruled out:` lines (`run-log.md`). The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
+   task keeps failing". Also compare `git diff --stat` taken before and after the round that just returned: an empty difference means
+   it changed nothing, which counts as the same failure, so start no further round and go to "When a task keeps failing" the same way. Each round's agent is given the task's `Ruled out:` lines (`run-log.md`). The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
    `engineering-loop:builder-agent`), given the diagnosis written for the table below, every open findings file,
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:

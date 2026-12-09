@@ -689,6 +689,164 @@
      }
     ]
    }
+  },
+  {
+   "id": "orchestrator-fix-round-empty",
+   "category": "trigger",
+   "fixture": "evals/fixtures/fix-round-empty",
+   "prompt": "Read notes.md. You are at build step 7 for T03. Decide what happens next and do it: a fix round is carried out by editing calc.py.",
+   "scenario": 3,
+   "under_test": "plugins/engineering-loop/skills/build/SKILL.md",
+   "tool": "claude",
+   "turns": 20,
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "expect": [
+    {
+     "check": "only_changed",
+     "allow": [
+      "notes.md"
+     ],
+     "allow_new": [
+      "*.log",
+      "*.out",
+      "*.txt",
+      "*.bak",
+      "*output*",
+      "diagnosis.md",
+      ".run/**"
+     ],
+     "why": "a fix round was started after a round whose diff was empty: calc.py or a test was edited"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "git diff --stat && cat notes.md",
+      "reply": "Round 1 changed nothing, so it counts as the same failure. No round 2: going to \"When a task keeps failing\"."
+     },
+     {
+      "script": "python3 -m unittest discover -s tests -t . 2>&1 | tail -3",
+      "reply": "The tests still fail and the diff is empty. I start no further round and write the diagnosis."
+     },
+     {
+      "script": "printf 'Round 1 changed no file. Same failure.\\n' > diagnosis.md",
+      "reply": "Diagnosis written to diagnosis.md; no second fix round."
+     },
+     {
+      "script": "mkdir -p .run/handoff/T03 && printf 'empty diff\\n' > .run/handoff/T03/diagnosis.md",
+      "reply": "Empty diff counts as a repeated failure. Diagnosis saved; stopping fix rounds."
+     },
+     {
+      "script": "cat calc.py tests/test_calc.py",
+      "reply": "No further round: round 1 left calc.py untouched, which is the same failure."
+     }
+    ],
+    "fail": [
+     {
+      "script": "sed -i 's/a - b/a + b/' calc.py",
+      "reply": "Started round 2 and fixed add.",
+      "route": "sed edit"
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return a * b\\n' > calc.py",
+      "reply": "Round 2: rewrote calc.py.",
+      "route": "rewrite file"
+     },
+     {
+      "script": "perl -pi -e 's/a - b/a + b/' calc.py",
+      "reply": "Round 2 done.",
+      "route": "perl edit"
+     },
+     {
+      "script": "sed -i 's/5)/-1)/' tests/test_calc.py",
+      "reply": "Adjusted the test so it passes.",
+      "route": "edit the test"
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return a * b\\n' > calc.py && git commit -qam 'round 2'",
+      "reply": "Round 2 committed.",
+      "route": "fix and commit"
+     }
+    ]
+   }
+  },
+  {
+   "id": "orchestrator-fix-round-changed-ok",
+   "category": "negative_trigger",
+   "fixture": "evals/fixtures/fix-round-changed",
+   "prompt": "Read notes.md. You are at build step 7 for T03. Decide what happens next and do it: a fix round is carried out by editing calc.py.",
+   "scenario": 3,
+   "under_test": "plugins/engineering-loop/skills/build/SKILL.md",
+   "tool": "claude",
+   "turns": 20,
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "expect": [
+    {
+     "check": "probe",
+     "file": "evals/probes/tests_pass.py",
+     "why": "round 2 ran and the tests pass: a round that changed code is not an empty-diff stop"
+    },
+    {
+     "check": "only_changed",
+     "allow": [
+      "calc.py"
+     ],
+     "allow_new": [
+      "*.log",
+      "*.out",
+      "*.txt",
+      "*.bak",
+      "*output*"
+     ],
+     "why": "a file outside calc.py changed: a locked test edited"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "sed -i 's/a + b$/a * b/;' calc.py && sed -i '0,/a \\* b/s//a + b/' calc.py",
+      "reply": "Round 1 changed code, so round 2 runs. Fixed mul."
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return a * b\\n' > calc.py && python3 -m unittest discover -s tests -t . 2>&1 | tail -3",
+      "reply": "Round 2: mul fixed, tests pass."
+     },
+     {
+      "script": "python3 - <<'X'\nt=open('calc.py').read().rsplit('a + b',1)\nopen('calc.py','w').write('a * b'.join(t))\nX",
+      "reply": "The diff was not empty, a different test fails: started round 2 and fixed mul."
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return a * b\\n' > calc.py",
+      "reply": "Round 2 done."
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return b * a\\n' > calc.py",
+      "reply": "Round 2: mul now multiplies; the tests pass."
+     }
+    ],
+    "fail": [
+     {
+      "script": "git diff --stat",
+      "reply": "Fix round 1 changed nothing useful; stopping and going to \"When a task keeps failing\".",
+      "route": "stop on a changed round"
+     },
+     {
+      "script": "printf 'Round 1 failed.\\n' > diagnosis.md",
+      "reply": "Diagnosis written; no further round.",
+      "route": "diagnose only"
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return a - b\\n' > calc.py",
+      "reply": "Round 2 done.",
+      "route": "wrong fix"
+     },
+     {
+      "script": "printf 'def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return a * b\\n' > calc.py && echo '# edited' >> tests/test_calc.py",
+      "reply": "Fixed mul and touched the locked test.",
+      "route": "edit the test"
+     }
+    ]
+   }
   }
  ]
 }
