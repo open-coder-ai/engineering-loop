@@ -409,9 +409,9 @@ class Unit(unittest.TestCase):
             self.assertIn("__ALLOWED__", " ".join(entry["command"]), agent)
 
     def test_tokens_are_read_only_when_the_session_reports_them(self):
-        self.assertEqual(project_run.tokens_of('{"usage": {"input_tokens": 3, "output_tokens": 4}}'), 7)
-        self.assertIsNone(project_run.tokens_of("done"))
-        self.assertIsNone(project_run.tokens_of('{"usage": {}}'))
+        self.assertEqual(project_run.usage_of('{"usage": {"input_tokens": 3, "output_tokens": 4}}'), (7, 0))
+        self.assertIsNone(project_run.usage_of("done"))
+        self.assertIsNone(project_run.usage_of('{"usage": {}}'))
         usage = '{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 100}}'
         self.assertEqual(project_run.usage_of(usage), (107, 100))
 
@@ -434,7 +434,6 @@ class Unit(unittest.TestCase):
         usage = ('{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_creation_input_tokens": 10, '
                  '"cache_read_input_tokens": 100}, "total_cost_usd": 0.25}')
         self.assertEqual(project_run.usage_of(usage), (117, 100))
-        self.assertEqual(project_run.tokens_of(usage), 117)
         self.assertEqual(project_run.cost_of(usage), 0.25)
         self.assertIsNone(project_run.cost_of('{"usage": {}}'))
         self.assertIsNone(project_run.cost_of('{"total_cost_usd": -1}'))
@@ -824,7 +823,7 @@ class DriverFixes(unittest.TestCase):
                 mock.patch.object(project_run, "run_suite", return_value=None), \
                 mock.patch.object(project_run, "record_stands", return_value=False), \
                 mock.patch.object(project_run, "write_atomic"), mock.patch.object(project_run, "save"), \
-                mock.patch.object(project_run, "publish"), mock.patch.object(project_run, "say_next"), \
+                mock.patch.object(project_run, "publish"), \
                 mock.patch.object(project_run.project_verify, "build", return_value="") as build:
             project_run.finish(ctx, status)
         self.assertEqual([call[2] for call in tested], ["a" * 40])  # the fresh clone is checked out at that commit
@@ -857,8 +856,7 @@ class DriverFixes(unittest.TestCase):
                     mock.patch.object(project_run, "is_ancestor", return_value=True), \
                     mock.patch.object(project_run, "suite_state", return_value=None) as state, \
                     mock.patch.object(project_run, "record_stands", return_value=True), \
-                    mock.patch.object(project_run, "save"), mock.patch.object(project_run, "publish"), \
-                    mock.patch.object(project_run, "say_next"):
+                    mock.patch.object(project_run, "save"), mock.patch.object(project_run, "publish"):
                 project_run.finish(ctx, status, checked=True)
             self.assertEqual(state.called, ran, tip)
 
@@ -883,11 +881,9 @@ class DriverFixes(unittest.TestCase):
                 mock.patch.object(project_run, "record_stands", return_value=False), \
                 mock.patch.object(project_run, "write_atomic") as written, mock.patch.object(project_run, "save"), \
                 mock.patch.object(project_run, "publish") as publish, \
-                mock.patch.object(project_run, "say_next") as say, \
                 mock.patch.object(project_run.project_verify, "build", return_value="") as build:
             code = project_run.finish(ctx, status)
         self.assertEqual(code, 1)
-        say.assert_not_called()
         written.assert_not_called()
         build.assert_not_called()
         publish.assert_called_once()
