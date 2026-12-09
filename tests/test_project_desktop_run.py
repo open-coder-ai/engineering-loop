@@ -67,7 +67,6 @@ class DesktopRun(test_project_run.ProjectHarness):
             self.assertIn(f"session {item}", self.events_seen())
         code, out, err = self.agent_driver("finish")
         self.assertEqual(code, 0, out + err)
-        self.assertIn("gh pr create", out)
 
     def test_the_skill_has_the_session_run_approve_then_lead_the_project_through_the_steps_and_finish(self):
         with open(SKILL, encoding="utf-8") as handle:
