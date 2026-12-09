@@ -5,6 +5,7 @@ import sys
 import unittest
 
 from helpers import SCRIPTS, write
+from test_project_step import WRAPPER
 from step_layout2 import StepLayout2
 
 
@@ -79,6 +80,58 @@ class Overlap(StepLayout2):
         out = self.ok("tip")
         self.assertNotIn("overlap", out.lower())
         self.assertNotIn("overlaps", self.status()["items"]["alpha"])
+
+
+FAULT = """import os
+import feature_overlap
+def broken(*args, **kwargs):
+    raise {"RuntimeError": RuntimeError, "OSError": OSError}[os.environ["FAULT"]]("injected")
+if os.environ.get("FAULT"):
+    feature_overlap.compute = broken
+"""
+
+
+class Fault(StepLayout2):
+    """A failure of the overlap check, at each of its three points, changes nothing else."""
+
+    def setUp(self):
+        """Make a step fail inside feature_overlap.compute when the FAULT variable names an exception."""
+        super().setUp()
+        with open(self.wrapper, encoding="utf-8") as handle:
+            text = handle.read()
+        write(os.path.dirname(self.wrapper), os.path.basename(self.wrapper),
+              text.replace("sys.exit(project_step.main())", FAULT + "sys.exit(project_step.main())"))
+
+    def test_a_failing_check_at_tip_is_one_line_and_the_step_goes_on(self):
+        """Both kinds of failure: exit code 0, no traceback, the tip is green."""
+        self.ok("start")
+        for kind in ("RuntimeError", "OSError"):
+            self.env["FAULT"] = kind
+            got, out, err = self.step("tip")
+            self.assertEqual(got, 0, out + err)
+            self.assertIn("overlap: could not check (" + kind, out)
+            self.assertIn("tip: green", out)
+            self.assertNotIn("Traceback", err)
+
+    def test_a_failing_check_does_not_stop_a_delivery(self):
+        """The feature is delivered as without the check; only the one line is added."""
+        self.started()
+        self.env["FAULT"] = "OSError"
+        got, out, err = self.step("run", "--feature", "alpha", split=False)
+        self.assertEqual(got, 0, out + err)
+        self.assertEqual(self.status()["items"]["alpha"]["state"], "merged", out + err)
+        self.assertIn("overlap: could not check (OSError", out)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_failing_check_at_finish_still_writes_the_record(self):
+        """The record is written and the exit code is the one an unchecked finish gives."""
+        self.started()
+        self.env["FAULT"] = "RuntimeError"
+        got, out, err = self.step("finish")
+        self.assertEqual(got, 1, out + err)
+        self.assertIn("overlap: could not check (RuntimeError", out)
+        self.assertTrue(os.path.exists(os.path.join(self.project, self.SPLIT, "project-verify.md")))
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

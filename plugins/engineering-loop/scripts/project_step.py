@@ -107,33 +107,44 @@ def resumed(ctx, status):
     return 0
 
 
-def overlaps(ctx, status):
-    """Report running features that changed the same files (detected, never a stop); silent when there are none.
+DELIVERY_SECONDS = 30  # the whole overlap report before a delivery, which holds the project lock meanwhile
 
-    Only a layout-2 split is checked. A feature with no pushed branch yet, or a check that cannot read, says nothing.
+
+def overlaps(ctx, status=None, seconds=None):
+    """Return the printed lines of the overlap report (none when there are none), after setting `overlaps` in status.
+
+    Detected, never a stop: only a layout-2 split is checked, a feature with no pushed branch or a check that cannot
+    read says nothing, and any other failure of the check is one line "overlap: could not check (...)". Whatever
+    happens here, the step goes on as it would without the check. It never saves: the caller does.
     """
     if not run.layout2(ctx):
-        return
-    before = copy.deepcopy(status)
+        return []
     try:
-        found = feature_overlap.compute(ctx, ctx["production"], only_split=ctx.get("split"))
+        found = feature_overlap.compute(ctx, ctx["production"], only_split=ctx.get("split"), seconds=seconds)
+        found.pop(feature_overlap.UNREADABLE_KEY, None)  # a feature with no branch yet is not an overlap
+        if status is not None:
+            trial = copy.deepcopy(status)
+            feature_overlap.apply(trial, found)
+            status.clear()
+            status.update(trial)
+        return [f"overlap: {line}" for line in feature_overlap.report_lines(found)] if any(found.values()) else []
+    except feature_overlap.Expired:
+        return ["overlap: could not check (it ran out of time)"]
     except (feature_overlap.Unreadable, run.Refused):
-        return
-    found.pop(feature_overlap.UNREADABLE_KEY, None)  # a feature with no branch yet is not an overlap
-    feature_overlap.apply(status, found)
-    if status != before:
-        run.save(ctx, status)
-    if any(found.values()):
-        print("\n".join(f"overlap: {line}" for line in feature_overlap.report_lines(found)))
+        return []
+    except Exception as error:  # the check never changes a delivery, an exit code or the record
+        return [f"overlap: could not check ({type(error).__name__}: {str(error)[:200]})"]
 
 
-def before_delivery(ctx, status):
-    """Return run.deliver wrapped so the overlap report is made just before each delivery it makes."""
+def before_delivery(ctx):
+    """Return run.deliver and a wrapper of it that prints the overlap report, bounded in time, before each delivery."""
     delivering = run.deliver
 
     def deliver(*args):
-        """Report the overlaps, then deliver as run.deliver does."""
-        overlaps(ctx, status)
+        """Print the overlaps (it writes nothing), then deliver as run.deliver does."""
+        lines = overlaps(ctx, seconds=DELIVERY_SECONDS)
+        if lines:
+            print("\n".join(lines))
         return delivering(*args)
 
     return delivering, deliver
@@ -142,7 +153,13 @@ def before_delivery(ctx, status):
 def finish(ctx, backlog, args):
     """Write the final record as project_run.py finish does, once no item runs; it starts no session."""
     with run.synced(ctx):
-        overlaps(ctx, run.load_status(ctx))
+        status = run.load_status(ctx)
+        before = copy.deepcopy(status)
+        lines = overlaps(ctx, status)
+        if status != before:
+            run.save(ctx, status)  # the record is built from the saved status
+        if lines:
+            print("\n".join(lines))
         return run.close_project(ctx)  # refuses while any run or session of the project lives
 
 
@@ -162,7 +179,9 @@ def tipped(ctx, status, backlog):
     run.check_project(ctx, status["approval"])
     name = run.check_tip(ctx, status)
     if not name:
-        overlaps(ctx, status)
+        lines = overlaps(ctx, status)  # saved with the green tip below
+        if lines:
+            print("\n".join(lines))
     if name:
         status["items"][name]["state"] = "ready"
         run.save(ctx, status)
@@ -684,7 +703,7 @@ def claimed(ctx, status, backlog, item):
 
 def drive(ctx, status, item):
     """Drive the item through the driver's own path (drive_item); a green delivery leaves its tip checked."""
-    original, run.deliver = before_delivery(ctx, status)
+    original, run.deliver = before_delivery(ctx)
     try:
         run.drive_item(ctx, status, item, run.item_prompt(status, item))
     finally:
