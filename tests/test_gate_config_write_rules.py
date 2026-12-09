@@ -63,8 +63,7 @@ COMMAND_FIRE = ("git config core.editor 'code --wait'", "git config core.pager l
                 "git config diff.x.textconv cat", "git config merge.x.driver 'sh %O'", "git config filter.x.clean cat",
                 "git config alias.x '!rm -rf .'", "git config gpg.program x", "git config sequence.editor vim",
                 "git config diff.$d.textconv cat", "git config core.fsmonitor ./hook")
-COMMAND_PASS = ("git config alias.st status", "git config alias.co 'checkout -b'", "git config core.editor true",
-                "git config core.pager cat", "git config core.fsmonitor true", "git config diff.tool vimdiff",
+COMMAND_PASS = ("git config alias.st status", "git config alias.co 'checkout -b'", "git config diff.tool vimdiff",
                 "git config merge.ff false", "git config credential.useHttpPath true", "git config user.signingkey X",
                 "git config commit.gpgsign true", "git config core.filemode false", "git config --get core.editor",
                 "git config gpg.format ssh")
@@ -173,7 +172,7 @@ class ConfigWriteRules(RepoCase):
     def test_command_rule_fires_on_a_key_whose_value_git_runs(self):
         self.refused(COMMAND_FIRE)
 
-    def test_command_rule_passes_a_quiet_value_and_other_keys(self):
+    def test_command_rule_passes_other_keys(self):
         self.allowed(COMMAND_PASS)
 
     def test_push_rule_fires_on_the_push_keys(self):

@@ -3,7 +3,6 @@ import os
 import re
 import subprocess
 
-import gate_commands
 import gate_config
 import gate_folders
 import loop_paths
@@ -276,10 +275,8 @@ def config_refusal(args, folder="."):
         return [CONFIG_REFUSAL.format(what="config --edit")]
     if keys and IDENTITY_KEY.match(keys[0]):
         return [CONFIG_REFUSAL.format(what=f"config {keys[0]}")]
-    value = keys[1] if len(keys) > 1 and parsed.action in (None, "set") else None
-    if keys and RUNS_KEY.match(keys[0]) and not (gate_commands.COMMAND_KEYS.match(keys[0])
-                                                 and not gate_commands.runs(keys[0], value)):
-        return [RUNS_REFUSAL.format(key=keys[0])]  # an editor or pager given true, : or cat runs nothing
+    if keys and RUNS_KEY.match(keys[0]):
+        return [RUNS_REFUSAL.format(key=keys[0])]
     return []
 
 
