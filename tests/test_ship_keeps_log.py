@@ -33,7 +33,7 @@ class ShipText(unittest.TestCase):
     def setUp(self):
         """Read the ship skill and cut out its step 7."""
         self.ship = read("ship", "SKILL.md")
-        self.step7 = self.ship.split("7. **End of the run**")[1].split("8. Report")[0]
+        self.step7 = self.ship.split("8. **End of the run**")[1].split("9. Report")[0]
 
     def test_step_one_no_longer_says_the_log_is_never_committed(self):
         self.assertNotIn("it is never committed", self.ship)
