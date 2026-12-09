@@ -27,6 +27,8 @@ You are the reviewer agent. You have not seen how the code was written. You repo
 
 ## Check: task review
 1. Every behaviour the approach sections state for this task is implemented as planned; nothing extra is built.
+   Report speculative code as an `excess:` finding (`findings-format.md` says what it is and what it never covers),
+   and name in a `none:` line each kind you saw in the diff and left alone.
 2. Each test in the coverage rows exists, tests what the requirement's wording says with its number or pass/fail, and
    really asserts. If one agent wrote tests and code, check first that no test was shaped to fit the code; report such
    a test as "test does not test the requirement".
