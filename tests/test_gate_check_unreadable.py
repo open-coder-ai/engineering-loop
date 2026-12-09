@@ -80,6 +80,21 @@ class Unreadable(unittest.TestCase):
         os.makedirs(os.path.join(path, ".git"))
         self.refused(path, "empty .git")
 
+    def test_reason_stays_one_line(self):
+        """A .git file or a folder name holding a newline cannot add a second line, a fake ok line included."""
+        path = os.path.join(self.root, "f")
+        os.makedirs(path)
+        with open(os.path.join(path, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: /nonexist\nFAKE: loop rules: ok before commit\n")
+        self.refused(path, "fake line")
+        odd = os.path.join(self.root, "a\nloop rules: ok before commit")
+        os.makedirs(os.path.join(odd, ".git"))
+        for event in ("commit", "push"):
+            done = gate(odd, event)
+            self.assertEqual(done.returncode, 2, done.stderr)
+            self.assertEqual(len(done.stderr.strip().splitlines()), 1, done.stderr)
+            self.assertNotIn("ok before", done.stdout)
+
     def test_head_a_folder(self):
         """A .git/HEAD that is a folder."""
         path = self.repo()

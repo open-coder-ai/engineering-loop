@@ -468,7 +468,8 @@ def main(argv=None):
     except Exception:  # noqa: BLE001 - the look is extra: the check below still reports what it finds
         why = ""
     if why:
-        print(f"error: cannot check: {why}", file=sys.stderr)
+        one_line = re.sub(r"[\x00-\x1f\x7f-\x9f  ]", lambda hit: f"\\x{ord(hit.group()):02x}", why)
+        print(f"error: cannot check: {one_line}", file=sys.stderr)
         return 2
     try:
         if args.git_hook and args.event == "push":
