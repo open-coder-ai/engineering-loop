@@ -400,11 +400,41 @@ class CollectRunSummary(unittest.TestCase):
 
     def test_a_refused_write_leaves_the_old_summary_byte_equal(self):
         path, old = self.old_summary()
-        self.record("start", "--stage", "build", "--agent", "reviewer-agent")
+        os.remove(os.path.join(self.spec_dir, "spec.md"))
         code, _ = self.written("--result", "merged #2")
         self.assertNotEqual(code, 0)
         with open(path, "rb") as handle:
             self.assertEqual(handle.read(), old)
+
+    def test_an_unmatched_start_refuses_a_write_and_leaves_the_old_summary_byte_equal(self):
+        path, old = self.old_summary()
+        self.record("start", "--stage", "build", "--agent", "reviewer-agent")
+        code, _ = self.written("--result", "merged #2")
+        self.assertEqual(code, 1)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), old)
+
+    def test_write_leaves_exactly_one_tool_line_whatever_the_agent_wrote(self):
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
+        write(self.spec_dir, "run-summary.md", "# Run summary x\n\n- Result: r\n- Tool: forged one\n"
+                                               "- Tool: forged two\n- Questions asked of the user: 0\n")
+        self.summary()
+        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
+            tools = [line for line in handle.read().splitlines() if line.startswith("- Tool:")]
+        self.assertEqual(len(tools), 1)
+        self.assertNotIn("forged", tools[0])
+
+    def test_a_summary_of_an_earlier_run_is_refused_and_one_of_this_run_is_kept(self):
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
+        write(self.spec_dir, "run-summary.md", "# Run summary x\n\n- Result: r · Started 2001-01-01 00:00 UTC "
+                                               "· Finished 2001-01-02 00:00 UTC\n")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("2001-01-01 00:00 UTC", out)
+        first = json.loads(pathlib.Path(self.spec_dir, ".run", "run-log.jsonl").read_text(encoding="utf-8")
+                           .splitlines()[0])["time"]
+        write(self.spec_dir, "run-summary.md", f"# Run summary x\n\n- Result: r · Started {first} · Finished {first}\n")
+        self.assertIn(f"Started {first}", self.summary())
 
     def test_a_good_write_leaves_no_temporary_file_beside_the_summary(self):
         self.old_summary()

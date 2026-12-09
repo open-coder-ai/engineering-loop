@@ -92,7 +92,7 @@ have confirmed it happened.
    here, so project mode is unchanged), do these before step 5 and again whenever a push is next:
    - **Re-run once.** Re-run with `gh run rerun --failed` only when every failing step is checkout, setup, cache,
      toolchain install or a runner or network step, and no step that runs the project's commands failed. At most one
-     re-run per CI run overall, not per job, noted in the summary's CI line (`write --ci`). A failure again is a normal
+     re-run per CI run overall, not per job, noted in the summary's CI line (given to the summary sub-agent, step 7). A failure again is a normal
      fix round above. Never skip or disable a check.
    - **Moved default branch.** `git fetch`; if the default branch moved, merge it into the loop branch (never rebase)
      and verify again as verify step 1 does. If the merge conflicts, run `git merge --abort`, stop and report to the

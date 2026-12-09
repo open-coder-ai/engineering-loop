@@ -498,16 +498,14 @@ def tool_line(plugin_dir):
 TEMPLATE = os.path.join(PLUGIN_DIR, "skills", "rules", "templates", "run-summary.md")
 
 
+STARTED = re.compile(r"· Started (.+?) · Finished")
+
+
 def with_tool_line(text, plugin_dir):
-    """Return the summary text with its Tool line set to the measured one (added after Result when absent)."""
-    lines = text.splitlines()
-    tool = tool_line(plugin_dir)
-    for number, line in enumerate(lines):
-        if line.startswith("- Tool:"):
-            lines[number] = tool
-            return "\n".join(lines) + "\n"
+    """Return the summary text with exactly one Tool line, the measured one, after the Result line."""
+    lines = [line for line in text.splitlines() if not line.startswith("- Tool:")]
     after = next((number + 1 for number, line in enumerate(lines) if line.startswith("- Result:")), len(lines))
-    return "\n".join(lines[:after] + [tool] + lines[after:]) + "\n"
+    return "\n".join(lines[:after] + [tool_line(plugin_dir)] + lines[after:]) + "\n"
 
 
 def unmatched(events):
@@ -579,6 +577,16 @@ def write(args):
     if notes and BEHAVIOUR_REFUSES and not ABORTED.match(args.result):
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
+    if not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
+        print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
+        return 1
+    started = STARTED.search(read_text(path)) if os.path.exists(path) else None
+    if started and not started.group(1).startswith("[") and started.group(1) != events[0]["time"]:
+        print(f"run summary: REFUSED ({path} is for the run started {started.group(1)}, "
+              f"the log's run started {events[0]['time']}; write it again from this log)")
+        return 1
+    if os.path.exists(path) and not started:
+        print("run summary: the existing file carries no 'Started' time to match to this log; kept as written")
     # the file is the summary sub-agent's text; the template stands in when none was written
     write_atomic(path, with_tool_line(read_text(path if os.path.exists(path) else TEMPLATE), args.plugin_dir))
     if without_model(events):
