@@ -432,6 +432,13 @@ class LiveFolder(RecordBase):
         self.assertIn("unreadable", err)
         self.assertIn("locked.txt", err)
 
+    def test_the_header_check_ignores_spacing_and_names_github_actions(self):
+        for said in ("continuous  integration", "continuous\tintegration", "GitHub  Actions", "github actions"):
+            self.write_record(self.stamp().replace("local run", f"{said} run"))
+            code, out, _ = self.check()
+            self.assertEqual(code, 1, said)
+            self.assertIn("calls a local run CI", out, said)
+
     def test_the_header_may_not_say_continuous_integration(self):
         self.write_record(self.stamp().replace("local run", "continuous integration run"))
         code, out, _ = self.check()
@@ -464,6 +471,28 @@ class Guards(FolderCase):
 
     def test_a_prepared_copy_is_still_clean_with_its_marker_in_place(self):
         self.assertEqual(self.verify("status", self.prepared())[0], 0)
+
+    def test_a_git_checkout_that_commits_the_marker_name_is_still_git_mode(self):
+        os.makedirs(self.home, exist_ok=True)
+        with open(os.path.join(self.home, "folder-checkouts.json"), "w", encoding="utf-8") as out:
+            out.write("{not json")
+        stranger = os.path.join(self.parent, "engineering-loop-verify-abcd1234")
+        put(os.path.join(stranger, ".engineering-loop-verify-folder"), "token\n")
+        subprocess.run(["git", "init", "-q", stranger], check=True)
+        for command in ("status", "clean"):
+            code, out, err = self.verify(command, stranger)
+            self.assertEqual(code, 2, (out, err))
+            self.assertNotIn("folder checkout record", err)
+        run_code, _, run_err = run_script("run_in_checkout.py", stranger, sys.executable, "-c", "1",
+                                          env={**self.env, ALLOWED: json.dumps([f"{sys.executable} -c"])})
+        self.assertEqual(run_code, 2)
+        self.assertNotIn("folder checkout record", run_err)
+
+    def test_a_snapshot_that_holds_a_git_folder_is_refused_by_prepare(self):
+        put(os.path.join(self.folder, ".git", "HEAD"), "ref: refs/heads/main\n")
+        self.snapshot()
+        self.one_line_refusal(self.prepare(), [".git"])
+        self.assertEqual(os.listdir(self.parent), [])
 
     def test_git_mode_status_and_clean_never_read_a_corrupt_folder_record(self):
         os.makedirs(self.home, exist_ok=True)

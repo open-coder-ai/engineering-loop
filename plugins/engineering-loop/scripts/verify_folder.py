@@ -13,6 +13,7 @@ import secrets
 import sys
 import tempfile
 import time
+import unicodedata
 
 import folder_backend
 import loop_paths
@@ -56,9 +57,11 @@ def read_registry():
 
 
 def registered(checkout):
-    """Say whether a folder claims to be a folder-mode copy: it holds prepare's marker. Git mode never reads the
-    folder-mode record, so a git checkout is decided by the marker alone and a corrupt record cannot reach it."""
-    return os.path.isfile(os.path.join(checkout, MARKER)) and not os.path.islink(os.path.join(checkout, MARKER))
+    """Say whether a folder claims to be a folder-mode copy: it holds prepare's marker and no .git entry (prepare
+    refuses a snapshot that holds one). A git checkout, even one that commits a file of the marker's name, is decided
+    here without reading the folder-mode record, so a corrupt record cannot reach git mode."""
+    marker = os.path.join(checkout, MARKER)
+    return os.path.isfile(marker) and not os.path.islink(marker) and not os.path.lexists(os.path.join(checkout, ".git"))
 
 
 def covered(state, anchor):
@@ -103,6 +106,8 @@ def prepare(folder, ref, into, anchor=None):
     except loop_paths.CannotCheck as error:
         raise Cannot(f"cannot check: {error}") from error
     entry, files = snapshot_of(state, ref, anchor)
+    if any(name == ".git" or name.startswith(".git/") for name in files):
+        raise Cannot(f"snapshot {entry['n']} holds a .git folder: that is a git work tree, use git mode")
     parent = os.path.realpath(os.path.abspath(into)) if into else os.path.realpath(tempfile.gettempdir())
     if not os.path.isdir(parent):
         raise Cannot(f"{parent} is not an existing folder to create the checkout in")
@@ -265,7 +270,8 @@ def findings(spec_dir, folder, merge, anchor=None):
         found.append("verify.md: 'Snapshot verified:' must be followed by the snapshot number, "
                      "' · Manifest: sha256 ' and the 64-character manifest hash.")
         return found
-    if re.search(r"\bCI\b", line) or re.search(r"continuous integration", line, re.IGNORECASE):
+    said = " ".join(unicodedata.normalize("NFKC", line).split())  # a best-effort block list, not an allow-list
+    if re.search(r"\bCI\b", said) or re.search(r"continuous integration|github actions", said, re.IGNORECASE):
         found.append("verify.md calls a local run CI; in folder mode the run is local, say so.")
     number, manifest = int(stamped.group(1)), stamped.group(2)
     if not 1 <= number <= newest or entries[number - 1][1]["manifest"] != manifest:
