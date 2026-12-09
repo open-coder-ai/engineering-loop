@@ -103,7 +103,8 @@ dispatch one sub-agent with a fresh context:
   - one totals line: `Branch: [branch] · sessions [n] · tokens [n or unmeasured] · usd [n] · agent runs [n]
     (self-reported, never a limit)`, with `at least ` before the tokens or usd number when `tokens_lower_bound` or
     `usd_lower_bound` is set, usd to four decimals and left out when no session was costed, and
-    `permissions [name] [n]` after the usd for each of `totals.modes`, joined with ` · `;
+    `permissions [name] [n]` after the usd for each of `totals.modes`, the whole phrase repeated for each, joined
+    with ` · ` (`permissions auto 2 · permissions strict 1`);
   - `Stopped: [reason]. Needed: [needs]` when `stopped` is set;
   - `Closed at [first 12 characters of head]` when `closed` is set and `shipped` is not, and
     `Shipped at [first 12 characters of head]` when `shipped` is set;
