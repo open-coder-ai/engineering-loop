@@ -10,7 +10,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
-import preflight  # noqa: E402
+import merge_policy  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 READMES = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "plugins", "engineering-loop", "README.md")]
@@ -41,7 +41,7 @@ class StageTables(unittest.TestCase):
 
 
 class MergePolicySection(unittest.TestCase):
-    """The plugin README's merge-policy section lists the conditions the run step checks, and no others."""
+    """The plugin README's merge-policy section lists the conditions merge_policy.py checks, and no others."""
 
     def setUp(self):
         """Read the section."""
@@ -64,12 +64,12 @@ class MergePolicySection(unittest.TestCase):
         self.assertIn("or for a run that is not an item of a project, it says `pr-only`", self.text)
 
     def test_the_dead_settings_parts_are_gone_from_the_code(self):
-        self.assertFalse(hasattr(preflight, "POLICY"))
+        self.assertFalse(hasattr(merge_policy, "POLICY"))
         answer = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": ["ci"]}}}
-        self.assertEqual(preflight.required_by_branch(answer), [("ci", None)])
+        self.assertEqual(merge_policy.required_by_branch(answer), [("ci", None)])
         rules = [{"type": "merge_queue", "ruleset_id": 1}, {"type": "required_status_checks", "parameters": {
             "required_status_checks": [{"context": "ci", "integration_id": 5}]}}]
-        self.assertEqual(preflight.required_by_rules(rules), [[("ci", 5)]])
+        self.assertEqual(merge_policy.required_by_rules(rules), [[("ci", 5)]])
 
 
 class PermissionAndMatcherClaims(unittest.TestCase):

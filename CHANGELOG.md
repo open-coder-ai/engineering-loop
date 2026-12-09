@@ -80,8 +80,7 @@ Version 0.1.0.
 ### Removed
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
   `verify.md`, and the commit-subjects report: none of them was called by a skill, hook or workflow, and none refused
-  anything. The script that printed the merge policy line is gone too; the ship step records `pr-only` and says why,
-  and the checks-required lookup moved into `preflight.py`, its one caller.
+  anything.
 
 ### Fixed
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer

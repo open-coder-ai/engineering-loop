@@ -88,6 +88,7 @@
       "groups": [{"caption": "for CI fixes", "agents": [{"label": "implementer agent", "file": "skills/build/agents/implementer-agent.md"}]}],
       "checks": [
         {"label": "run summary", "script": "collect_run_summary.py"},
+        {"label": "merge policy", "script": "merge_policy.py"},
         {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
         {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
       ],

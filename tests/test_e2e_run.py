@@ -372,6 +372,8 @@ class Run:
         self.check("loop_gate.py", "check", "pr")
         self.silent('gh pr create --title "[001] Report export"')
         self.progress("Stage: ship · pull request 7 open for loop/001-export · pending: merge")
+        if os.path.exists(os.path.join(SCRIPTS, "merge_policy.py")):
+            self.policy = self.check("merge_policy.py")
         self.check("verify_record.py", "check", self.folder, "--merge")
         self.check("loop_gate.py", "check", "merge", "--base", "project/demo")
         if self.checked:
@@ -396,6 +398,8 @@ class WholeRun(RepoCase):
     def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
         run = Run(self).through("end")
         self.assertTrue(run.kept_until_the_end)
+        if hasattr(run, "policy"):
+            self.assertIn("merge policy: pr-only", run.policy)
 
         tracked = self.git("ls-files").splitlines()
         self.assertEqual(sorted(tracked), ["README.md", "src/auth/login.py", "src/reports/__init__.py",

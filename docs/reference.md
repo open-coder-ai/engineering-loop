@@ -153,6 +153,7 @@ an agent can still commit a secret shape they do not match.
 
 | Script | Does |
 | --- | --- |
+| `merge_policy.py [--repo <r>] [--pr-only]` | Print `merge policy: auto` or `pr-only (<reason>)` |
 | `verify_record.py ci --specs <checkout> --production <clone> --head <sha> (--spec-folder <f> \| --branch loop/<nnn>-<slug> --production-key <key>)` | Judge a verify record from two plain checkouts, for a CI job you write yourself. Nothing runs it for you |
 | `guardrails/setup_guardrails.py [--strict] [--dry-run]` | Arm the recommended Chock set at the repo level; run once, by a person |
 | `tools/build_packaging.py [--check] [--base <ref>] [--build antigravity \| goose --out <folder>]` | Regenerate or check the other agents' manifests; build a folder for Antigravity or Goose |
