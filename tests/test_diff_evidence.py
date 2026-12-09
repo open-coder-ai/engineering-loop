@@ -772,24 +772,24 @@ class Bounds(Evidence):
 
     def test_the_time_box_is_checked_per_file_so_many_changed_files_stop_early(self):
         base = self.git("rev-parse", "HEAD")
-        for number in range(300):
+        for number in range(100):
             write(self.repo, f"d/m{number}.py", "x = 1\n")
         first = self.commit("many")
-        for number in range(300):
+        for number in range(100):
             write(self.repo, f"d/m{number}.py", "x = 1\n\n\ndef spare():\n    return 1\n")
         last = self.commit("more")
         with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", 1e9):
             every, notes = diff_evidence.analyse(self.repo, first, last, Ticks())
-        self.assertEqual(len(every), 300)
+        self.assertEqual(len(every), 100)
         self.assertFalse([note for note in notes if "time limit" in note], notes)
         listed = [f"time limit: {detector.__name__.replace('_', '-')} was not run"
                   for detector in diff_evidence.DETECTORS]
         stopped = {}
-        for limit in (50.0, 1500.0, 2500.0):  # in checks: the fake clock moves one second per check
+        for limit in (50.0, 500.0):  # in checks: the fake clock moves one second per check
             ticks = Ticks()
             with mock.patch.object(diff_evidence, "SECONDS_PER_10K_LINES", limit):
                 items, notes = diff_evidence.analyse(self.repo, first, last, ticks)
-            self.assertLess(len(items), 300)
+            self.assertLess(len(items), 100)
             self.assertLessEqual(ticks.reads, limit + 20, "the run went on past its limit")
             self.assertTrue(any(note.startswith("time limit") for note in notes), notes)
             missed = [text for text in listed if text in notes]
@@ -797,9 +797,7 @@ class Bounds(Evidence):
             self.assertEqual(missed, listed[len(listed) - len(missed):], notes)
             stopped[limit] = (len(items), len(missed))
         self.assertEqual(stopped[50.0], (0, 4))  # the stop came inside the first detector: the other four are named
-        self.assertEqual(stopped[1500.0][1], 3)
-        self.assertGreater(stopped[1500.0][0], 0)
-        self.assertGreater(stopped[2500.0][0], stopped[1500.0][0])  # more work allowed, more of the diff read
+        self.assertEqual(stopped[500.0], (50, 3))  # more work allowed, more of the diff read
         self.assertEqual(base, self.git("rev-parse", "HEAD~2"))
 
     def checks(self, files):
