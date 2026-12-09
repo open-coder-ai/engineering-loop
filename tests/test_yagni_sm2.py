@@ -1,4 +1,5 @@
 """Tests for YAGNI SM2: task line counts and dependency manifests checked against the plan."""
+import json
 import os
 import sys
 import tempfile
@@ -11,12 +12,6 @@ from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write
 sys.path.insert(0, SCRIPTS)
 
 import check_dependencies
-
-
-def task_row(text, task="T01"):
-    """Return the cells of the task's row in run-summary.md."""
-    line = next(line for line in text.splitlines() if line.startswith(f"| {task} |"))
-    return [cell.strip() for cell in line.strip("|").split("|")]
 
 
 class RunSummaryLineCounts(RepoCase):
@@ -43,12 +38,10 @@ class RunSummaryLineCounts(RepoCase):
             "--declared", "2", "--actual", "2", "--commit", commit, "--repo", self.repo,
         )
 
-    def summary(self):
-        """Write and read run-summary.md."""
-        code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir)
-        self.assertEqual(code, 0, out + err)
-        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
-            return handle.read()
+    def task_event(self):
+        """Return the last task event of the run log."""
+        with open(os.path.join(self.spec_dir, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            return [event for event in map(json.loads, handle) if event["kind"] == "task"][-1]
 
     def test_lines_added_and_removed_are_counted_separately_for_code_and_tests(self):
         write(self.repo, "src/old.py", "one\ntwo\n")
@@ -62,17 +55,17 @@ class RunSummaryLineCounts(RepoCase):
 
         code, out, err = self.record_task(commit)
         self.assertEqual(code, 0, out + err)
-        text = self.summary()
-        self.assertIn("Code lines added / removed", text)
-        self.assertIn("Test lines added / removed", text)
-        self.assertEqual(task_row(text)[1:], ["small", "2 / 2", "3 / 2", "2 / 1", "0", commit])
+        event = self.task_event()
+        self.assertEqual((event["code_added"], event["code_removed"], event["test_added"], event["test_removed"]),
+                         (3, 2, 2, 1))
+        self.assertEqual(event["commit"], [commit])
 
     def test_a_commit_that_cannot_be_diffed_is_unmeasured_not_zero(self):
         missing = "0" * 40
         code, out, err = self.record_task(missing)
         self.assertEqual(code, 0, out + err)
-        row = task_row(self.summary())
-        self.assertEqual((row[3], row[4]), ("unmeasured", "unmeasured"))
+        event = self.task_event()
+        self.assertFalse({"code_added", "code_removed", "test_added", "test_removed"} & set(event))
 
 
 NAMING_SPELLINGS = (
