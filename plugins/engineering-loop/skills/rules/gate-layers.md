@@ -136,6 +136,12 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `ENGINEERING_LOOP_ALLOWED`) the gate refuses a command that runs it with the word `repo`, and `preflight.py`
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
+- **Git config of the repo that preflight contacts.** `preflight.py` runs two git calls on purpose against a remote:
+  `git ls-remote` in `remote_heads` (`preflight.py:188`, on the production repo's `origin`) and `git push --dry-run`
+  in `check_specs` (`preflight.py:221`, in the specs repo). Both run with that repo's own git config, so a
+  `remote.origin.uploadpack`, `remote.origin.receivepack` or `core.sshCommand` set in it, or an `ext::` URL, runs as
+  the person's own configuration. The code refuses none of these. The repo's config is trusted, as a person's own
+  `git fetch` would trust it. Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of `loop_features.py`, the
   `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`,
