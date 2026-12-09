@@ -1,4 +1,0 @@
-test_figure
-test_run_order
-test_run_order_git
-test_skill_commands
