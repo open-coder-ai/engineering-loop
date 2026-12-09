@@ -58,6 +58,9 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    there and red in your run, or any red test when `baseline.md` is absent is a regression. A pre-existing test is
    never counted as passing. A red suite never passes: the requirements it covers are marked as your evidence shows,
    and a red suite is never reported green.
+5b. When you are given `Repeat new tests: k`, run only the tests the task added k times; save each run as `pass [test id]`
+   or `fail [test id]` lines in `.run/repeat-N.txt` (N from 1 to k). A new test that both passes and fails is flaky:
+   `verify_record.py check` refuses it.
 6. Scope: anything built that the plan does not contain; anything under "Not doing" that was built; any constraint broken.
 
 ## Return

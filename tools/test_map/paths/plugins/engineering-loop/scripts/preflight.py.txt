@@ -37,6 +37,7 @@ test_project_step
 test_project_unpark
 test_project_verify_layout2
 test_readme_contracts
+test_repeat_new_tests
 test_review3_checks
 test_review3_driver
 test_review3_records
