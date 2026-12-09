@@ -506,9 +506,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
     With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
     """
-    read_back = gate_confread.findings(repo, known) + [gate_confread.tree_finding(repo, known)]
-    if any(read_back):
-        return [line for line in read_back if line]
+    read_back = gate_confread.findings(repo, known, tree=True)
+    if read_back:
+        return read_back
     named = BRANCH.match(branch or "")
     name = loop_branch(repo) if branch is None else named.group(1) if named else None
     legacy = loop_paths.SPEC_FOLDER.match(name or "")
