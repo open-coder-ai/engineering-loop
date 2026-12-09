@@ -52,6 +52,9 @@ HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:no
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
+COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
+# a `counted:` line in the shape "N of M refused"; any other shape (forms held, "unmeasured") names no N to enforce
+REFUSED_COUNT = re.compile(r"^counted:\s*(\d+)\s+of\s+\d+\s+refused\b", re.IGNORECASE)
 VERDICT_LINE = re.compile(r"^(fix before merge|leave):\s*\S", re.IGNORECASE)
 WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
 EVIDENCE_MARK = " || evidence: "
@@ -1196,22 +1199,29 @@ def check_findings(text, name):
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
-        elif NONE_LINE.match(line) and LABEL_WORD.search(line):
-            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' line with the word 'blocking' in it; "
-                          f"a finding goes on its own 'blocking:' or 'non-blocking:' row: {line[:80]!r})")
+        elif (NONE_LINE.match(line) or COUNTED_LINE.match(line)) and LABEL_WORD.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' or 'counted:' line with the word "
+                          f"'blocking' in it; a finding goes on its own 'blocking:' or 'non-blocking:' row: "
+                          f"{line[:80]!r})")
         elif WITHDRAWN_ROW.match(line):
             if "security" in os.path.basename(name).lower() or SECURITY_WORD.search(line):
                 return None, (f"findings: REFUSED ({name} line {number} withdraws a security finding; a security "
                               f"finding is never withdrawn through this path: {line[:80]!r})")
-        elif not (NONE_LINE.match(line) or PLANNER_LINE.match(line)):
+        elif not (NONE_LINE.match(line) or COUNTED_LINE.match(line) or PLANNER_LINE.match(line)):
             return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
-                          f"'non-blocking:' first), a 'none:' line or a 'planner:' line: {line[:80]!r})")
+                          f"'non-blocking:' first), a 'none:' line, a 'counted:' line or a 'planner:' line: "
+                          f"{line[:80]!r})")
     if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
         return None, f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings)"
     found = {label: rows.count(label) for label in said}
     if found != said:
         return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "
                       f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+    refused = [line for _, line in numbered[:-1] if (m := REFUSED_COUNT.match(line)) and int(m.group(1)) > 0]
+    if refused and not any((m := MARK.match(line)) and m.group(1).lower().startswith("behavi")
+                           for _, line in numbered[:-1]):
+        return None, (f"findings: REFUSED ({name} counts refused inputs above 0 ({refused[0][:60]!r}) and has no "
+                      f"blocking [behaviour] row naming one; a control that fires on a correct change has failed)")
     return (said["blocking"], said["non-blocking"]), (
         f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 
