@@ -55,5 +55,4 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    `findings-plan.md` and goes in the end-of-run report, nobody is asked; never edit `removed.md`. Findings go to the same planner agent as a fix round, at most two; re-challenge only what changed. A PLAN
    GAP from build, or a failed requirement from verify, comes here too: the planner agent amends or adds only the
    tasks concerned, the challenger checks only those, and step 4 runs again.
-7. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage plan`: it
-   lists every task of plan.md "not-started". Commit plan.md. Continue to build.
+7. Update progress.md for stage plan (the rules' `.run/` entry): it lists every task of plan.md "not-started". Commit plan.md. Continue to build.

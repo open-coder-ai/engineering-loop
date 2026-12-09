@@ -62,7 +62,6 @@ EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|retur
 FAILURE_TOKEN = re.compile(rf"\b(?:{BAD}|{FAILURE_WORDS})\b")
 OK_WORD = re.compile(r"(?<!not )\bok\b")
 QUOTE_LIMIT = 60
-NAME = re.compile(r"[\w./\\-]*\w")
 FILE = re.compile(r"[\w./-]*\w\.\w+")
 COMMAND = re.compile(r"^`?command:\s*\S")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
@@ -531,11 +530,6 @@ def ran_verdict(cell):
     if ran or skipped or passed:
         return "no test passed (all were skipped, or none ran)"
     return "no test count found; say what ran: the runner's summary line"
-
-
-def ran_and_passed(cell):
-    """Say whether a 'Ran and passed' cell proves a pass: at least one passed, no failure, error or nonzero exit."""
-    return ran_verdict(cell) is None
 
 
 def stale(spec_dir, repo, rev="HEAD"):

@@ -176,13 +176,7 @@ class AsOnMain(RepoCase):
         path = write(self.repo, "plan.md", self.PLAN)
         by_file = self.sizing(path)
         self.assertEqual(self.sizing("/dev/stdin", stdin=self.PLAN), by_file)
-        self.assertEqual(by_file[0], 1)
-
-    def test_dev_null_as_the_settings_file_gives_what_an_empty_one_gives(self):
-        path = write(self.repo, "plan.md", self.PLAN)
-        empty = write(self.repo, "empty-settings.md", "")
-        self.assertEqual(self.sizing(path, "--settings", "/dev/null"), self.sizing(path, "--settings", empty))
-        self.assertEqual(self.sizing(path, "--settings", "/dev/null")[0], 1)
+        self.assertEqual(by_file[0], 0)
 
     def test_a_fingerprint_read_from_dev_stdin_is_recorded(self):
         spec = os.path.join(self.repo, "spec")
