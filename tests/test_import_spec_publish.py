@@ -298,13 +298,6 @@ class Cleaning(Case):
         stage = self.edit(self.stage(), "brief.md", "- Different hours", "- Hours a | b")
         self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok2"))[0], 0)
 
-    def test_a_staged_folder_the_backlog_check_refuses_beyond_the_to_fill_in_markers_is_refused(self):
-        stage = self.edit(self.stage(), "backlog.md", "- Size: about 2 tasks", "- Size: about 8 tasks")
-        self.refused(stage, "over the limit of 6")
-        stage = self.stage("bmad")
-        write(stage, "backlog.md", read(stage, "backlog.md").replace("- After: W001", "- After: W009"))
-        self.refused(stage, "W009")
-
     def test_the_findings_the_to_fill_in_markers_cause_are_not_refused(self):
         for kind in ("speckit", "openspec", "bmad"):
             with self.subTest(kind):

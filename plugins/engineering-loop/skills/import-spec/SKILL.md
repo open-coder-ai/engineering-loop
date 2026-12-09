@@ -60,10 +60,10 @@ In this text (nothing checks these, or only in part; they are yours):
 12. **Never approve.** You write no `approval.json` and no `.approved` or state file of the loop; the person approves.
 13. **Cleaned text.** In code: `publish` refuses a staged file with a control character (bidi, zero-width, soft hyphen, variation, tag and byte order mark characters too), a
     comment line that is not, whole, a line of the file's own template (a feature file: its one item comment, whose title is plain text of 200 characters at most, no `<` or `>`), a template token left in, or a table row whose cell count differs from its header, and it runs
-    `check_backlog.py check` on the staged files and refuses any finding but the `[to fill in]` ones (so the 6-Must
-    limit and the format are checked). In this text: one line, `**` removed, nothing from the source opens a heading
+    `check_backlog.py check` on the staged files and refuses any finding but the `[to fill in]` ones (the format, the 6-Must limit
+    among it, is the backlog challenger's to read at intake). In this text: one line, `**` removed, nothing from the source opens a heading
     (step 6).
-14. **Limits of the draft.** An item holds at most 6 `Must` lines (`publish` refuses more through the backlog check): keep
+14. **Limits of the draft.** An item holds at most 6 `Must` lines (the backlog challenger blocks more at intake): keep
     the first 6 and ask the person to split it.
 
 ## 1. Find the source's tool
