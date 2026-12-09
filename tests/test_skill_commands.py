@@ -1,4 +1,5 @@
 """Tests that what the skills and agent files tell the orchestrator agent to run or start exists and accepts it."""
+import difflib
 import functools
 import glob
 import json
@@ -126,12 +127,21 @@ def invocations():
 
 
 def driver_invocations_in_text(text):
-    """Return (script, words) for a driver command written in running text, outside backticks, with its flags or placeholders."""
+    """Return (script, words) for a driver command written in running text, outside backticks, with its flags or placeholders.
+
+    A word that is no subcommand counts as a misspelt one only when a flag follows it or it is a near miss of a real
+    subcommand; "project_run.py handles [the] merge" is prose and is left alone. A fence of another language is skipped.
+    """
+    text = re.sub(r"```(?!(?:bash|sh|shell|console)?\n).*?```", " ", text, flags=re.DOTALL)
     found = []
     for match in RUNNING_TEXT.finditer(text.replace("`", " ")):
         script, first, rest = match.groups()
-        if script in DRIVER_SCRIPTS:
-            found.append((script, tokens(first + " " + rest)))
+        if script not in DRIVER_SCRIPTS:
+            continue
+        subs = subcommands(script)
+        if subs and first not in subs and "--" not in rest and not difflib.get_close_matches(first, subs, cutoff=0.75):
+            continue
+        found.append((script, tokens(first + " " + rest)))
     return found
 
 
@@ -216,6 +226,13 @@ class ScriptInvocations(unittest.TestCase):
         bad = [(s, w) for s, w in driver_invocations_in_text(text) if driver_problems(s, w)]
         self.assertEqual([w[0] for _, w in bad], ["run", "reopen", "shipp"])
         self.assertEqual(len(driver_invocations_in_text(text)), 4)
+
+    def test_prose_after_a_driver_script_name_is_not_taken_for_a_command(self):
+        for sentence in ("The project_run.py handles [the] merge", "project_step.py owns [state]",
+                         "project_run.py wrapper [deprecated]", "loop_features.py ship it later",
+                         "see project_step.py has [no] preflight"):
+            found = driver_invocations_in_text(sentence)
+            self.assertEqual([(w, driver_problems(s, w)) for s, w in found if driver_problems(s, w)], [], sentence)
 
     def test_the_check_would_catch_an_invented_flag_subcommand_and_value(self):
         self.assertTrue(problems("check_sizing.py", tokens("[spec-folder]/plan.md T[nn] --dry-run")))
