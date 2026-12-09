@@ -2,10 +2,12 @@
 
 The gate judges command text. A command whose text it cannot resolve (a script fed to a shell, an alias, a run-time
 assembly) can still set core.bare, core.hooksPath, core.fsmonitor or a key that names a program git runs. This module
-asks git for the repo's own settings (`git rev-parse --absolute-git-dir`, then `git config -z --list --show-scope --includes`, local
+asks git for the repo's own settings (`git rev-parse --absolute-git-dir`, then
+`git config -z --list --show-scope --includes`, local
 and worktree scopes only, so git's own parser reads BOMs, comments, continuation lines and `~` in an include as it will
 when it runs), with every GIT_* variable dropped from the environment, so GIT_DIR and GIT_CONFIG_* cannot point it
-elsewhere or hide a file. HOME stays: git expands `~` from it and will again. `git config` runs no hook and no fsmonitor.
+elsewhere or hide a file. HOME stays: git expands `~` from it and will again. `git config` runs no hook and no
+fsmonitor.
 The repo is the one git resolves from the folder.
 
 Kept at first sight, per repo: the values of each watched key, core.bare as git's boolean, and every include directive
@@ -44,7 +46,8 @@ GIT_SECONDS = 20
 TRUE_WORDS, FALSE_WORDS = ("true", "yes", "on"), ("false", "no", "off", "")
 INT = re.compile(r"^[+-]?\d+[kKmMgG]?$")
 BARE = "core.bare"
-# Keys the judge refuses to write that a correct ordinary tool writes, found by running the tools (tests/test_gate_confread):
+# Keys the judge refuses to write that a correct ordinary tool writes, found by running the tools
+# (tests/test_gate_confread):
 # extensions.* (git sparse-checkout init, git worktree), remote.*.push/mirror (git remote add --mirror), push.default,
 # push.default, branch.*.remote/pushRemote (git push -u, git branch --set-upstream-to) and filter.*.clean/smudge/process
 # (git lfs install --local); each is a documented limit of the read-back, and is still refused as command text.
