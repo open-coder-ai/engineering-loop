@@ -1,6 +1,6 @@
 ---
 name: import-spec
-description: EXPERIMENTAL. Draft the intake folder of a project from a Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD: the six project files (a layout-2 split: five documents and a feature file per item), every gap an open question, nothing approved. Use from idea-to-pr when the person has such a spec; a person reviews the draft.
+description: EXPERIMENTAL. Draft the intake folder of a project from a Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD as the six project files (in layout 2, five documents and a feature file per item), every gap an open question, nothing approved. Use from idea-to-pr when the person has such a spec; a person reviews the draft.
 argument-hint: "[source] --out [project folder or split folder] [--format speckit|openspec|bmad] [--architecture [file]]"
 ---
 
