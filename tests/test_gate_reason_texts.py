@@ -1,5 +1,6 @@
 """The gate's "cannot check" reasons for a repo git cannot read name the folder, git's reason and the one action."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -67,12 +68,13 @@ class ReasonTexts(unittest.TestCase):
         said = self.git_says()
         remedy = "a person has to delete that link and restore the repo there"
         self.assert_text(self.reason(), self.dot_git, said, remedy)
+        self.assertIn(f"{self.dot_git} is a link to .git,", self.reason())
 
     def test_an_empty_git_folder_says_to_delete_it_and_clone_again(self):
         shutil.rmtree(self.dot_git)
         os.mkdir(self.dot_git)
         said = self.git_says()
-        self.assert_text(self.reason(), self.dot_git, said, "a person has to delete it, run git init in")
+        self.assert_text(self.reason(), self.dot_git, said, "a person has to delete it, then run git -C")
 
     def test_a_head_that_is_a_folder_says_what_to_write_in_its_place(self):
         head = os.path.join(self.dot_git, "HEAD")
@@ -124,7 +126,7 @@ class RemediesWork(unittest.TestCase):
         os.rename(main, moved)
         why = loop_gate.stuck_repo(wt)
         self.assertIn(f"git worktree repair {wt}", why)
-        self.assertNotIn("delete the file", why)
+        self.assertLess(why.index("git worktree repair"), why.index("delete the file"))  # repair first
         self.assertEqual(self.git(moved, "worktree", "repair", wt)[0], 0)
         self.assertIsNone(loop_gate.stuck_repo(wt) or None)
         self.assertEqual(self.git(wt, "status", "--short")[0], 0)
@@ -141,7 +143,8 @@ class RemediesWork(unittest.TestCase):
             handle.write("work")
         os.rename(os.path.join(parent, ".git", "modules"), os.path.join(parent, ".git", "gone"))
         why = loop_gate.stuck_repo(folder)
-        self.assertIn("git submodule update --init in the parent repo", why)
+        self.assertIn("git submodule update --init from the repo that directly contains this folder", why)
+        self.assertIn("never pushed are lost", why)
         self.assertNotIn("delete the file", why)
         aside = self.path("aside")  # the text's steps: move the files aside, update --init, move them back
         os.rename(folder, aside)
@@ -173,17 +176,57 @@ class RemediesWork(unittest.TestCase):
 
     def test_the_empty_git_folder_steps_work(self):
         repo, origin = self.path("r"), self.path("origin")
-        subprocess.run(["git", "init", "-q", origin], check=True)
-        self.git(origin, "commit", "-q", "--allow-empty", "-m", "i")
+        subprocess.run(["git", "init", "-q", "-b", "trunk", origin], check=True)
+        with open(os.path.join(origin, "tracked.txt"), "w", encoding="utf-8") as handle:
+            handle.write("t")
+        self.git(origin, "add", "tracked.txt")
+        self.git(origin, "commit", "-q", "-m", "i")
         os.makedirs(os.path.join(repo, ".git"))
         with open(os.path.join(repo, "work.txt"), "w", encoding="utf-8") as handle:
             handle.write("work")
-        self.assertIn("run git init in", loop_gate.stuck_repo(repo))
-        os.rmdir(os.path.join(repo, ".git"))
-        self.assertEqual(self.git(repo, "init", "-q")[0], 0)
-        self.assertEqual(self.git(repo, "fetch", "-q", origin)[0], 0)
+        why = loop_gate.stuck_repo(repo)
+        steps = re.findall(r"git -C \S+ (?:init|remote add origin <url>|fetch origin|checkout -f <branch>)", why)
+        self.assertEqual(len(steps), 4, why)
+        os.rmdir(os.path.join(repo, ".git"))  # "delete it"
+        for step in steps:  # the printed commands, with the placeholders filled in and nothing preset
+            words = step.replace("<url>", origin).replace("<branch>", "trunk").split()
+            self.assertEqual(self.git(repo, *words[3:])[0], 0, step)
         self.assertEqual(loop_gate.stuck_repo(repo), "")
+        self.assertEqual(self.git(repo, "status", "--short")[0], 0)
         self.assertTrue(os.path.exists(os.path.join(repo, "work.txt")))
+        self.assertTrue(os.path.exists(os.path.join(repo, "tracked.txt")))
+
+    def test_a_worktree_whose_main_repo_is_gone_is_told_it_can_delete_the_file(self):
+        repo = self.path("wt")
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        shutil.rmtree(os.path.join(repo, ".git"))
+        with open(os.path.join(repo, ".git"), "w", encoding="utf-8") as handle:
+            handle.write(f"gitdir: {self.path('gone', '.git', 'worktrees', 'wt')}\n")
+        why = loop_gate.stuck_repo(repo)
+        self.assertIn("if that repo no longer exists, delete the file", why)
+        self.assertIn("keeps its files without history", why)
+
+    def test_a_folder_that_needed_escaping_is_not_named_in_a_runnable_command(self):
+        folder = self.path("a\nb")
+        subprocess.run(["git", "init", "-q", folder], check=True)
+        error = "fatal: detected dubious ownership in repository"
+        with mock.patch.object(loop_paths, "run_git", return_value=(128, "", error)):
+            why = loop_gate.stuck_repo(folder)
+        self.assertIn("safe.directory the folder shown above", why)
+        self.assertIn("a\\x0ab", why)
+        shutil.rmtree(os.path.join(folder, ".git"))
+        os.mkdir(os.path.join(folder, ".git"))
+        self.assertIn("git -C the folder shown above init", loop_gate.stuck_repo(folder))
+
+    def test_bidi_and_format_controls_are_written_out(self):
+        folder = self.path("a\u202eb\u2066c\u200fd")
+        subprocess.run(["git", "init", "-q", folder], check=True)
+        shutil.rmtree(os.path.join(folder, ".git"))
+        os.mkdir(os.path.join(folder, ".git"))
+        why = loop_gate.stuck_repo(folder)
+        for mark in ("\u202e", "\u2066", "\u200f"):
+            self.assertNotIn(mark, why)
+        self.assertIn("a\\u202eb\\u2066c\\u200fd", why)
 
     def test_a_newline_and_escape_in_a_name_or_a_pointer_stay_on_one_line(self):
         folder = self.path("a\nb\x1b[31mc")

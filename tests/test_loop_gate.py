@@ -1815,14 +1815,33 @@ class KnownFailsClosed(RepoCase):
     def test_dubious_ownership_refuses_git_and_names_safe_directory_as_the_person_to_set(self):
         error = f"fatal: detected dubious ownership in repository at '{self.repo}'"
         with mock.patch.object(loop_paths, "run_git", return_value=(128, "", error)):
-            self.assert_refused_everywhere(["git config --global --add safe.directory", "has to run", self.repo])
+            self.assert_refused_everywhere(["git config --global --add safe.directory", "a person who trusts that folder has to run", self.repo])
             self.assert_plain_work_passes()
 
     def test_an_empty_git_folder_refuses_git_and_says_a_person_has_to_restore_it(self):
         shutil.rmtree(os.path.join(self.repo, ".git"))
         os.mkdir(os.path.join(self.repo, ".git"))
-        self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to delete it, run git init in"])
+        self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to delete it, then run git -C"])
         self.assert_plain_work_passes()
+
+    def test_a_git_file_that_cannot_be_read_still_fails_shut_for_every_command(self):
+        # As on the base: reading the .git file raises, so the gate fails before it can look and refuses all of them.
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        dot_git = os.path.join(self.repo, ".git")
+        with open(dot_git, "w", encoding="utf-8") as handle:
+            handle.write("gitdir: /no/such/folder\n")
+        real_open = open
+
+        def unreadable(path, *args, **kwargs):
+            if os.fspath(path) == dot_git:
+                raise PermissionError(13, "Permission denied", dot_git)
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", unreadable):
+            for command in ("ls", "echo x > y", "git commit -am x"):
+                reason = self.ask(command)
+                self.assertIsNotNone(reason, command)
+                self.assertIn("could look", reason, command)
 
     def test_a_git_environment_variable_naming_a_missing_folder_refuses_git(self):
         self.env["GIT_DIR"] = os.path.join(self.repo, "no-such-git-dir")
