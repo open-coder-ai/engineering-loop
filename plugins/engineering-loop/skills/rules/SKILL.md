@@ -134,8 +134,8 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
   GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
   report it to the planner as a PLAN GAP (the planner changes the path).
-- **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent, so you check that every file a task lists that is not new exists and that every
-  untrue document has a task.
+- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; `check_coverage.py --stage plan` checks the plan's existing files (a
+  created file's line says "not yet"); you check every untrue document has a task.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
 ## Limits
