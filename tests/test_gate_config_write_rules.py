@@ -1,0 +1,205 @@
+"""W3-51: the loop repo's own git config write rules refuse the keys they protect, and nothing else.
+
+Four older rules judge a `git config` write in a loop repo: the settings rule (--global, --system, an include path),
+the remote and url rule (remotes, url rewrites, includes, core.worktree), the command rule (an editor, a credential
+helper, an alias or any key whose value git runs) and the push rule. Each is asked below with a command it fires on and
+one it lets pass. W2-06's rule for core.bare (tests/test_gate_core_bare.py) is not touched here.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, RepoCase
+
+sys.path.insert(0, SCRIPTS)
+import gate_gitconfig  # noqa: E402
+import gate_trust  # noqa: E402
+import loop_gate  # noqa: E402
+
+# The settings rule: --global and --system reach every repo, so only a key the loop guards, a section that holds one,
+# an edit of the file or a word the gate cannot read is refused there; user.name and color.ui are not.
+SETTINGS_FIRE = (
+    "git config --system core.hooksPath /x", "git config --global core.hooksPath /x", "git config --system core.bare true",
+    "git config --system remote.o.url x", "git config --system url.x.insteadOf y", "git config --system credential.helper x",
+    "git config --system core.editor vim", "git config --system alias.x '!y'", "git config --system push.default x",
+    "git config --system remote.o.push x", "git config --system include.path x", "git config --global include.path x",
+    "git config --system includeIf.gitdir:/a/.path x", "git config --system --edit", "git config --global --edit",
+    "git config --system $K v", "git config --system core.${K} v", "git config --system alias.$n v",
+    "git config --system remote.$r.url v", "git config --system --rename-section core x",
+    "git config --system --rename-section user.x core", "git config --system --remove-section remote.x",
+    "git config --system --unset core.hooksPath", "git config --system --add include.path x", "git config include.path x")
+SETTINGS_PASS = (
+    "git config --system core.autocrlf true", "git config --system user.name x", "git config --global user.name Test",
+    "git config --global user.email a@b.c", "git config --system user.${K} x", "git config --system color.ui auto",
+    "git config --system branch.$b.rebase true", "git config --system pull.rebase false",
+    "git config --system --rename-section user.x user.y", "git config --system --remove-section user.x",
+    "git config --system --unset user.signingkey", "git config --system --get core.autocrlf", "git config --system --list",
+    "git config --global --get core.hooksPath", "git config --system init.defaultBranch main",
+    "git config --system submodule.$name.update rebase", "git config user.name x")
+# Freed at the base of this item: refused from a loop repo's folder by the settings rule alone, asked end to end.
+FREED = ("git config --system core.autocrlf true", "git config --system user.name x", "git config --global user.name Test",
+         "git config --global user.email a@b.c", "git config --global user.name \"$NAME\"")
+# The remote and url rule, and the command rule: a literal key they protect, and one that only looks like it.
+REMOTE_FIRE = ("git config remote.o.url x", "git config remote.o.pushurl x", "git config remote.pushdefault o",
+               "git config url.x.insteadOf y", "git config url.x.pushInsteadOf y", "git config branch.main.remote o",
+               "git config branch.main.pushRemote o", "git config core.worktree /x", "git config include.path x",
+               "git config includeIf.gitdir:/a/.path x", 'git config remote.$r.url "$u"', "git config branch.$b.remote o",
+               "git config --unset remote.o.url", "git config --add remote.o.url x", "git config --edit",
+               "git config --rename-section remote.o remote.p", "git config --remove-section remote.o",
+               "git config --rename-section branch.main branch.dev")
+REMOTE_PASS = ("git config remote.o.fetch +refs/heads/*:refs/remotes/o/*", "git config remote.o.tagopt x",
+               "git config remote.$r.fetch x", "git config branch.main.merge refs/heads/main", "git config branch.$b.merge x",
+               "git config branch.main.rebase true", "git config user.name x", "git config user.${K} x",
+               "git config core.autocrlf true", "git config url.x.foo y", "git config --get remote.o.url",
+               "git config remote.o.url", "git config --list", "git config --rename-section user.x user.y",
+               "git config --remove-section user.x", "git config color.ui auto")
+COMMAND_FIRE = ("git config core.editor 'code --wait'", "git config core.pager less", "git config core.sshCommand 'ssh -i k'",
+                "git config credential.helper store", "git config credential.https://h.helper store",
+                "git config diff.x.textconv cat", "git config merge.x.driver 'sh %O'", "git config filter.x.clean cat",
+                "git config alias.x '!rm -rf .'", "git config gpg.program x", "git config sequence.editor vim",
+                "git config diff.$d.textconv cat", "git config core.fsmonitor ./hook")
+COMMAND_PASS = ("git config alias.st status", "git config alias.co 'checkout -b'", "git config core.editor true",
+                "git config core.pager cat", "git config core.fsmonitor true", "git config diff.tool vimdiff",
+                "git config merge.ff false", "git config credential.useHttpPath true", "git config user.signingkey X",
+                "git config commit.gpgsign true", "git config core.filemode false", "git config --get core.editor",
+                "git config gpg.format ssh")
+PUSH_FIRE = ("git config remote.o.push refs/heads/*:refs/heads/*", "git config remote.o.mirror true",
+             "git config push.default matching", "git config push.default current", "git config --add remote.o.push x",
+             "git config --unset push.default")
+PUSH_PASS = ("git config push.autoSetupRemote true", "git config push.followTags true", "git config push.recurseSubmodules no",
+             "git config remote.o.fetch x", "git config remote.o.pushurlx y", "git config --get push.default",
+             "git config push.default", "git config pull.rebase true", "git config branch.main.pushx y")
+# Ordinary commands an agent runs in a repo: dynamic keys, --global and --system writes, remote and branch keys, reads.
+CORPUS = (
+    'git config user.${K} "$V"', "git config user.${K} x", 'git config "user.$K" "$V"', "git config --local user.${K} x",
+    "git config remote.$r.url", 'git config remote.$r.url "$u"', 'git config remote.${r}.fetch "+refs/heads/*:refs/remotes/${r}/*"',
+    "git config branch.$b.merge", "git config branch.$b.remote origin", 'git config branch.${b}.description "$d"',
+    "git config --get branch.$b.remote", 'git config --global user.name "$NAME"', "git config --global user.name Test",
+    "git config --global user.email a@b.c", "git config --global --get user.name", "git config --global --list",
+    "git config --global core.editor vim", "git config --global init.defaultBranch main", "git config --global pull.rebase false",
+    "git config --global alias.st status", "git config --global color.ui auto", "git config --global --unset user.signingkey",
+    "git config --global credential.helper cache", "git config --system core.autocrlf true", "git config --system --list",
+    'git config --global url."https://github.com/".insteadOf git@github.com:', 'git config url.$base.insteadOf "$orig"',
+    "git config includeIf.gitdir:~/work/.path ~/.gitconfig-work",
+    "git config --global includeIf.gitdir:~/work/.path ~/.gitconfig-work", "git config --global include.path ~/.gitconfig-extra",
+    'git config submodule.$name.url "$url"', 'git config --file .gitmodules submodule.$name.path "$p"',
+    "git config --file .gitmodules --get-regexp path", "git config user.name Test", "git config user.email t@x.y",
+    "git config user.name", "git config --get user.name", "git config --list", "git config --local --list",
+    "git config alias.co checkout", "git config pull.ff only", "git config merge.ff false", "git config commit.gpgsign true",
+    "git config core.autocrlf input", "git config core.ignorecase false", 'git config core.editor "code --wait"',
+    "git config diff.tool vimdiff", "git config merge.tool vimdiff", "git config push.default simple",
+    "git config push.autoSetupRemote true", "git config fetch.prune true", "git config rebase.autoStash true",
+    "git config gc.auto 0", "git config http.sslVerify true", "git config credential.helper store",
+    "git config --unset user.signingkey", 'git config --add safe.directory "$PWD"',
+    'git config --global --add safe.directory "$PWD"', "git config --global --unset-all safe.directory",
+    "git config --get-regexp 'alias\\..*'", "git config --rename-section user.x user.y", "git config color.${slot} auto",
+    'git config alias.$name "$cmd"', "git config diff.$driver.textconv cat", 'git config --global alias.$name "$cmd"',
+    'git config --global $K "$V"', 'git config --system $K "$V"', 'git config --global user.${K} "$V"',
+    "git config --global branch.$b.rebase true")
+# Refused of the 69 from a repo's folder and from outside, counted at the base of this item (29 and 17) and now.
+REFUSED_INSIDE, REFUSED_OUTSIDE = 25, 17
+
+
+class ConfigWriteRules(RepoCase):
+    """A loop repo whose specs repo is named: the healthy repo of a loop session."""
+
+    def setUp(self):
+        """Make the loop repo on a loop branch, with the specs repo and the loop's home."""
+        super().setUp()
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        specs, _ = self.specs_repo()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.env = {"ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": home.name}
+        self.away = tempfile.mkdtemp(prefix="config-write-away-")
+        self.addCleanup(os.rmdir, self.away)
+
+    def ask(self, command, cwd=None):
+        """Return the hook's refusal text for a Bash command, or None when the hook is silent."""
+        loop_gate.known.cache_clear()
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd or self.repo,
+                   "tool_input": {"command": command}}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(loop_gate.main(["hook"]), 0)
+        return json.loads(out.getvalue())["permissionDecisionReason"] if out.getvalue().strip() else None
+
+    def refused(self, commands):
+        """Assert each command is refused from the repo's folder."""
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.ask(command), f"allowed: {command}")
+
+    def allowed(self, commands):
+        """Assert each command is allowed from the repo's folder."""
+        for command in commands:
+            with self.subTest(command=command):
+                reason = self.ask(command)
+                self.assertIsNone(reason, f"refused: {command}: {reason}")
+
+    # The settings rule.
+    def test_settings_rule_fires_on_what_a_global_or_system_write_can_reach(self):
+        for command in SETTINGS_FIRE:
+            with self.subTest(command=command):
+                self.assertTrue(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
+
+    def test_settings_rule_passes_a_key_that_cannot_change_what_the_loop_guards(self):
+        for command in SETTINGS_PASS:
+            with self.subTest(command=command):
+                self.assertFalse(gate_gitconfig.widens_config(loop_gate.words(command)[2:]), command)
+
+    def test_settings_rule_refusal_reaches_the_hook_for_a_guarded_system_key(self):
+        self.refused(("git config --system core.hooksPath /x", "git config --system remote.o.url x",
+                      "git config --system include.path x", "git config --system $K v", "git config --system --edit",
+                      "git config --system alias.x '!y'", "git config --system --rename-section core x"))
+
+    def test_settings_rule_lets_an_ordinary_system_or_global_write_through_the_hook(self):
+        self.allowed(FREED)
+        self.allowed(("git config --system --list", "git config --system user.${K} x"))
+
+    # The remote and url rule, the command rule and the push rule.
+    def test_remote_rule_fires_on_the_keys_it_protects(self):
+        self.refused(REMOTE_FIRE)
+
+    def test_remote_rule_passes_other_remote_branch_and_user_keys(self):
+        self.allowed(REMOTE_PASS)
+
+    def test_command_rule_fires_on_a_key_whose_value_git_runs(self):
+        self.refused(COMMAND_FIRE)
+
+    def test_command_rule_passes_a_quiet_value_and_other_keys(self):
+        self.allowed(COMMAND_PASS)
+
+    def test_push_rule_fires_on_the_push_keys(self):
+        self.refused(PUSH_FIRE)
+
+    def test_push_rule_passes_other_push_and_remote_keys(self):
+        self.allowed(PUSH_PASS)
+
+    def test_rules_read_the_same_key_the_unit_functions_judge(self):
+        for command in REMOTE_FIRE[:8]:
+            with self.subTest(command=command):
+                self.assertTrue(gate_trust.config_refusal(loop_gate.words(command)[2:], self.repo), command)
+        for command in REMOTE_PASS[:10]:
+            with self.subTest(command=command):
+                self.assertEqual(gate_trust.config_refusal(loop_gate.words(command)[2:], self.repo), [], command)
+
+    # The ordinary commands.
+    def test_ordinary_git_config_commands_refused_inside_and_outside_a_loop_repo(self):
+        """69 ordinary commands (dynamic keys, --global and --system writes, remote and branch keys, reads): 29 were
+        refused from a loop repo's folder and 17 from outside at the base of this item."""
+        inside = [command for command in CORPUS if self.ask(command)]
+        outside = [command for command in CORPUS if self.ask(command, "/")]
+        self.assertEqual(len(CORPUS), 69)
+        self.assertEqual((len(inside), len(outside)), (REFUSED_INSIDE, REFUSED_OUTSIDE), (inside, outside))
+        self.assertLessEqual(len(outside), len(inside))
+
+
+if __name__ == "__main__":
+    unittest.main()
