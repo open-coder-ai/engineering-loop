@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 import check_backlog
+import loop_md
 import loop_paths
 from loop_md import console_replace, stop
 
@@ -15,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "import_spec_templates")
 MAX_BYTES = 2_000_000
 LOCK = ".import-spec.lock"
+CREATE_FLAGS = os.O_BINARY if sys.platform == "win32" else os.O_NOFOLLOW  # a file is never created through a link
 SPLIT_DOCS = ("split.md", *check_backlog.SPLIT_FILES)
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
 TOKEN = re.compile(r"__[A-Z][A-Z_]*__")
@@ -100,18 +102,15 @@ def check_components(out, name):
             stop(f"{name}: {part} is a symbolic link or leaves {out}; import into a real folder")
 
 
-def specs_top(out):
+def repo_top(out):
     """Return the top folder of the git work tree out lies in (the specs repo); stop when there is none."""
     probe = os.path.abspath(out)
     while not os.path.isdir(probe):
         probe = os.path.dirname(probe)
-    env = {key: value for key, value in os.environ.items()
-           if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")}
     try:
-        found = subprocess.run(["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"], cwd=probe,
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=30,
-                               check=False)
-    except (OSError, subprocess.SubprocessError):
+        found = loop_paths.run_in(probe, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=30, check=False)
+    except (loop_paths.NotSet, loop_md.GitMissing, OSError, subprocess.SubprocessError):
         found = None
     top = os.path.realpath(found.stdout.strip()) if found and found.returncode == 0 and found.stdout.strip() else ""
     if not top:
@@ -176,7 +175,7 @@ def check_destination(out):
         if os.path.dirname(full) == full:
             break
         full = os.path.dirname(full)
-    top, real = specs_top(out), os.path.realpath(out)
+    top, real = repo_top(out), os.path.realpath(out)
     if real == top or os.path.normcase(os.path.commonpath([top, real])) != os.path.normcase(top):
         stop(f"{out} is not inside the specs repo ({top}): give a folder of it")
 
@@ -286,7 +285,7 @@ def write_into(out, data):
                 os.makedirs(os.path.join(out, folder))
                 made.append(folder)
             check_components(out, name)  # after each folder is made: none is a link, none leaves out
-            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | CREATE_FLAGS
             created.append(name)
             with os.fdopen(os.open(os.path.join(out, name), flags, 0o644), "wb") as target:
                 target.write(data[name])
