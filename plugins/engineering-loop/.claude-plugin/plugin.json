@@ -16,7 +16,6 @@
   "repository": "https://github.com/open-coder-ai/engineering-loop",
   "agents": [
     "./skills/build/agents/builder-agent.md",
-    "./skills/build/agents/dependency-plan-matcher-agent.md",
     "./skills/build/agents/implementer-agent.md",
     "./skills/build/agents/reviewer-agent.md",
     "./skills/build/agents/security-reviewer-agent.md",

@@ -1,5 +1,4 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
-import json
 import os
 import select
 import shutil
@@ -144,6 +143,13 @@ class SelectChecks(RepoCase):
         _, out, _ = run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, env=env)
         self.assertIn("sensitive path (settings file): src/billing/charge.py", out)
 
+    def test_a_sensitive_file_declared_by_the_plan_selects_security(self):
+        plan = write(self.project, "001-export/plan2.md", PLAN.replace("src/reports/rows.py", "src/billing/charge.py"))
+        args = ("select_checks.py", "plan", plan, "--task", "T02", "--repo", self.repo)
+        self.assertIn("checks T02 (plan): none", run_script(*args, env=self.env)[1])
+        _, out, _ = run_script(*args, "--settings", self.sensitive(), env=self.env)
+        self.assertIn("- security: sensitive path (settings file): src/billing/charge.py", out)
+
     def test_no_settings_file_and_a_list_of_none_are_not_errors(self):
         write(self.repo, "src/billing/charge.py", "def charge(user):\n    pass\n")
         code, out, err = self.diff()
@@ -153,9 +159,29 @@ class SelectChecks(RepoCase):
         self.assertIn("checks (diff): none", out)
         self.assertEqual(self.diff("--settings", os.path.join(self.specs, "missing.md"))[0], 0)
 
+    def test_plan_picks_areas_from_the_sizing_flags_and_the_declared_files(self):
+        code, out, _ = run_script("select_checks.py", "plan", self.plan)
+        self.assertEqual(code, 0, out)
+        self.assertIn("checks T01 (plan): api", out)
+        self.assertIn("checks T02 (plan): none", out)
+        self.assertIn("checks T03 (plan): dependencies, security, ui", out)
+
+    def test_every_pack_it_names_exists(self):
+        _, out, _ = run_script("select_checks.py", "plan", self.plan)
+        packs = [line.split("pack: ", 1)[1] for line in out.splitlines() if "pack: " in line]
+        self.assertTrue(packs)
+        for pack in packs:
+            self.assertTrue(os.path.exists(pack), pack)
+
+    def test_a_separate_security_review_runs_only_for_security_or_dependencies(self):
+        _, out, _ = run_script("select_checks.py", "plan", self.plan, "--task", "T01")
+        self.assertIn("security reviewer agent: no", out)
+        _, out, _ = run_script("select_checks.py", "plan", self.plan, "--task", "T03")
+        self.assertIn("security reviewer agent: yes (dependencies, security)", out)
+
     def test_a_plain_change_picks_nothing(self):
         write(self.repo, "src/reports/rows.py", "def rows():\n    return [1, 2]\n")
-        code, out, _ = self.diff()
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
         self.assertEqual(code, 0, out)
         self.assertIn("checks (diff): none", out)
 
@@ -244,11 +270,43 @@ class SelectChecks(RepoCase):
         self.assertIn("checks (diff): docs", out)
         self.assertNotIn("- ai:", out)
 
+    def test_an_ai_pack_the_plan_did_not_declare_is_reported_and_one_it_declared_is_not(self):
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.chat.completions.create(text)\n")
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
+        self.assertEqual((code, "UNDECLARED by the plan for T02: ai" in out), (1, True), out)
+        declared = PLAN.replace("### T02: plain refactor", "### T02: plain refactor\n- Checks: ai")
+        code, out, _ = self.diff("--plan", write(self.project, "001-export/plan.md", declared), "--task", "T02")
+        self.assertEqual(code, 0, out)
+
     def test_a_word_that_only_looks_risky_does_not_pick_security(self):
         write(self.repo, "src/lexer.py", "def next_token(text):\n    return text.split()[0]\n")
         write(self.repo, "src/authors.py", "AUTHORS = ['a']\n")
         _, out, _ = self.diff()
         self.assertIn("checks (diff): none", out)
+
+    def test_an_area_the_plan_did_not_declare_is_reported(self):
+        write(self.repo, "src/reports/rows.py", "password = input()\n")
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
+        self.assertEqual(code, 1)
+        self.assertIn("UNDECLARED by the plan for T02: security", out)
+
+    def test_an_area_the_task_lists_on_its_checks_line_is_declared(self):
+        plan = write(self.project, "001-export/plan-checks.md", PLAN + "\n### T04: guard\n"
+                     "- Sizing: files [1: src/reports/rows.py] · module [src/reports] · public interface [no] · "
+                     "data or migration [no] · config or CI [no] → [small]\n- Risk: high · Checks: Security, `docs`\n")
+        write(self.repo, "src/reports/rows.py", "password = input()\n")
+        code, out, _ = self.diff("--plan", plan, "--task", "T04")
+        self.assertEqual(code, 0, out)
+        self.assertIn("- security: src/reports/rows.py adds: password = input()", out)
+        code, out, _ = run_script("select_checks.py", "plan", plan, "--task", "T04", "--repo", self.repo, env=self.env)
+        self.assertIn("checks T04 (plan): docs, security", out)
+        code, out, _ = self.diff("--plan", plan, "--task", "T02")
+        self.assertEqual(code, 1, out)
+
+    def test_a_declared_area_is_not_reported(self):
+        write(self.repo, "src/reports/api/export.py", "def export(): return 1\n")
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T01")
+        self.assertEqual(code, 0, out)
 
     def test_committed_range_is_checked_with_head(self):
         write(self.repo, "package.json", "{}\n")
@@ -256,10 +314,13 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff("--head", head)
         self.assertIn("checks (diff): dependencies", out)
 
+    def test_unknown_task_is_an_input_error(self):
+        self.assertEqual(run_script("select_checks.py", "plan", self.plan, "--task", "T09")[0], 2)
+
     def test_a_pyc_under_a_pack_folder_selects_nothing(self):
         write(self.repo, "migrations/__pycache__/0001.cpython-313.pyc", "bytes")
         write(self.repo, "src/reports/rows.py", "def rows():\n    return [1, 2]\n")
-        code, out, _ = self.diff()
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
         self.assertEqual(code, 0, out)
         self.assertIn("checks (diff): none", out)
 
@@ -326,11 +387,74 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("checks (diff): data", out)
 
+    def test_section_prints_only_that_section_of_each_selected_pack_and_only_limits_it(self):
+        write(self.repo, "migrations/0002_add.sql", "select 1;\n")
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        _, out, _ = self.diff("--section", "Review")
+        self.assertIn("data pack, Review section (", out)
+        self.assertIn("security pack, Review section (", out)
+        self.assertNotIn("## ", out)
+        self.assertNotIn("Verify section", out)
+        self.assertNotIn("Apply the migration to a fresh database", out)
+        _, out, _ = self.diff("--section", "Review", "--only", "security")
+        self.assertIn("security pack, Review section (", out)
+        self.assertNotIn("data pack, Review section", out)
+        self.assertIn("  pack: ", out)
+
+    def test_section_given_twice_prints_both_sections_of_each_pack(self):
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        code, out, err = self.diff("--section", "Code", "--section", "Review", "--only", "security")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("security pack, Code section (", out)
+        self.assertIn("security pack, Review section (", out)
+        self.assertNotIn("Verify section", out)
+
+    def test_only_naming_an_unknown_area_is_refused_with_a_line_naming_it(self):
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        code, out, err = self.diff("--section", "Review", "--only", "securty")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("securty", err)
+        self.assertEqual(out, "")
+        code, _, err = run_script("select_checks.py", "plan", self.plan, "--task", "T01", "--repo", self.repo,
+                                  "--section", "Review", "--only", "api,nope", env=self.env)
+        self.assertEqual(code, 2)
+        self.assertIn("nope", err)
+
+    def test_only_without_section_is_refused(self):
+        code, out, err = self.diff("--only", "security")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("--section", err)
+
+    def test_without_section_the_report_is_unchanged_and_a_plan_task_can_print_its_section(self):
+        _, out, _ = self.diff()
+        self.assertNotIn("section (", out)
+        code, out, err = run_script("select_checks.py", "plan", self.plan, "--task", "T01", "--repo", self.repo,
+                                    "--section", "Tests", env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("api pack, Tests section (", out)
+        self.assertNotIn("Plan section", out)
+
+    def test_packs_prints_the_named_section_of_every_pack_and_nothing_else(self):
+        code, out, err = run_script("select_checks.py", "packs", "--section", "Plan", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        for area in ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs"):
+            self.assertIn(f"{area} pack, Plan section (", out)
+        for other in ("Tests", "Code", "Review", "Verify"):
+            self.assertNotIn(f"{other} section", out)
+
+    def test_packs_includes_a_project_pack_and_says_when_it_lacks_the_section(self):
+        folder = self.pack("model-gate.md", '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->')
+        code, out, err = run_script("select_checks.py", "packs", "--section", "Plan", "--project-checks", folder,
+                                    "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("model-gate pack, Plan section (", out)
+        self.assertIn("(this pack has no Plan section: read the file)", out)
+
     def cannot_check(self, make):
         """Make a manifest with make(path), run `plan` on it, and assert exit 2 naming it, fast and small."""
         path = os.path.join(self.specs, "bad-plan.md")
         make(path)
-        code, out, err, seconds, rss = run_measured("diff", "--base", self.base, "--settings", path, "--repo", self.repo, env=self.env)
+        code, out, err, seconds, rss = run_measured("plan", path, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 2, out + err)
         self.assertIn(path, err)
         self.assertLess(seconds, 2)
@@ -350,9 +474,9 @@ class SelectChecks(RepoCase):
     def test_a_named_manifest_that_is_a_pipe_with_no_writer_reads_empty_and_does_not_hang(self):
         fifo = os.path.join(self.specs, "empty-plan.md")
         os.mkfifo(fifo)
-        code, out, err, seconds, _ = run_measured("diff", "--base", self.base, "--settings", fifo, "--repo", self.repo,
-                                                  env=self.env)
-        self.assertEqual((code, out), (0, self.QUIET), out + err)
+        code, out, err, seconds, _ = run_measured("plan", fifo, "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("plan.md has no tasks", err)
         self.assertLess(seconds, 2)
 
     @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(select, "poll"), "needs named pipes and poll")
@@ -374,26 +498,26 @@ class SelectChecks(RepoCase):
         os.mkfifo(fifo)
         writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', self.plan, fifo])
         self.addCleanup(writer.wait)
-        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--settings", fifo, "--repo", self.repo,
+        code, out, err = run_script("select_checks.py", "plan", fifo, "--task", "T01", "--repo", self.repo,
                                     env=self.env)
         self.assertEqual(code, 0, out + err)
-        self.assertIn("checks (diff): none", out)
+        self.assertIn("checks T01 (plan):", out)
 
     @unittest.skipUnless(shutil.which("bash") and os.path.exists("/dev/fd"), "needs bash process substitution")
     def test_a_plan_from_process_substitution_is_read(self):
         script = os.path.join(SCRIPTS, "select_checks.py")
-        result = subprocess.run(["bash", "-c", 'python3 "$0" diff --base "$3" --settings <(cat "$1") --repo "$2"',
-                                 script, self.plan, self.repo, self.base], capture_output=True, text=True, env={**os.environ, **self.env},
+        result = subprocess.run(["bash", "-c", 'python3 "$0" plan <(cat "$1") --task T01 --repo "$2"', script,
+                                 self.plan, self.repo], capture_output=True, text=True, env={**os.environ, **self.env},
                                 check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("checks (diff): none", result.stdout)
+        self.assertIn("checks T01 (plan):", result.stdout)
 
     @unittest.skipUnless(os.path.exists("/dev/stdin"), "needs /dev/stdin")
     def test_a_plan_on_stdin_is_read(self):
-        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--settings", "/dev/stdin", "--repo", self.repo,
+        code, out, err = run_script("select_checks.py", "plan", "/dev/stdin", "--task", "T01", "--repo", self.repo,
                                     env=self.env, stdin=PLAN)
         self.assertEqual(code, 0, out + err)
-        self.assertIn("checks (diff): none", out)
+        self.assertIn("checks T01 (plan):", out)
 
     @unittest.skipUnless(os.path.exists("/dev/null"), "needs /dev/null")
     def test_settings_dev_null_is_read_as_empty(self):
@@ -402,7 +526,7 @@ class SelectChecks(RepoCase):
 
     @unittest.skipUnless(os.path.exists("/dev/zero"), "needs /dev/zero")
     def test_a_named_dev_zero_stops_at_the_cap_fast(self):
-        code, out, err, seconds, rss = run_measured("diff", "--base", self.base, "--settings", "/dev/zero", "--repo", self.repo, env=self.env)
+        code, out, err, seconds, rss = run_measured("plan", "/dev/zero", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 2, out + err)
         self.assertIn("/dev/zero: it is over 2 MB", err)
         self.assertLess(seconds, 2)
@@ -417,8 +541,7 @@ class SelectChecks(RepoCase):
         self.addCleanup(shutil.rmtree, os.path.dirname(outside))
         link = os.path.join(self.specs, "outside-plan.md")
         os.symlink(outside, link)
-        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--settings", link, "--repo", self.repo,
-                                  env=self.env)
+        code, out, err = run_script("select_checks.py", "plan", link, "--task", "T01", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, out + err)
         settings = write(os.path.dirname(outside), "settings.md", "- Sensitive paths: [src/billing/*]\n")
         os.symlink(settings, os.path.join(self.specs, "settings-outside.md"))
@@ -430,10 +553,10 @@ class SelectChecks(RepoCase):
     @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
     def test_a_plan_or_settings_file_that_links_to_a_regular_file_inside_the_checkout_is_read(self):
         os.symlink(self.plan, os.path.join(self.specs, "linked-plan.md"))
-        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--settings",
-                                    os.path.join(self.specs, "linked-plan.md"), "--repo", self.repo, env=self.env)
+        code, out, err = run_script("select_checks.py", "plan", os.path.join(self.specs, "linked-plan.md"),
+                                    "--task", "T01", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, out + err)
-        self.assertIn("checks (diff): none", out)
+        self.assertIn("checks T01 (plan):", out)
         real = write(self.specs, "sub/settings.md", "- Sensitive paths: [src/billing/*]\n")
         os.symlink(real, os.path.join(self.specs, "settings-link.md"))
         write(self.repo, "src/billing/new.py", "x = 1\n")
@@ -443,64 +566,9 @@ class SelectChecks(RepoCase):
 
     def test_a_manifest_just_under_the_cap_is_still_read(self):
         path = write(self.specs, "big-plan.md", PLAN + "x" * (select_checks.MAX_BYTES - len(PLAN.encode("utf-8"))))
-        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--settings", path, "--repo", self.repo,
-                                  env=self.env)
+        code, out, err = run_script("select_checks.py", "plan", path, "--task", "T01", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, out + err)
-        self.assertIn("checks (diff): none", out)
-
-    def added_package(self):
-        """Add one package to package.json in the working tree and write the task file naming it."""
-        write(self.repo, "package.json", '{"dependencies": {"left-pad": "1"}}\n')
-        return write(self.specs, "task-T01.md", "# T01\nAdd `left-pad` for the padding.\n")
-
-    def check_deps(self, review, task_file):
-        """Write the matcher's file and run check-deps on it; return (code, out, err)."""
-        path = write(self.specs, "deps-T01.json", review if isinstance(review, str) else json.dumps(review))
-        return run_script("select_checks.py", "check-deps", path, "--task-file", task_file, "--base", self.base,
-                          "--repo", self.repo, env=self.env)
-
-    def row(self, **changes):
-        """Return one matcher entry for left-pad, changes replacing its fields."""
-        return {"manifest": "package.json", "name": "left-pad", "named_in_plan": True, "quote": "Add `left-pad`",
-                **changes}
-
-    def test_deps_lists_each_added_package_and_exits_0_and_without_deps_prints_none(self):
-        self.added_package()
-        code, out, err = self.diff("--deps")
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency in package.json: left-pad", out)
-        self.assertNotIn("ADDED", self.diff()[1])
-
-    def test_check_deps_passes_when_every_added_package_is_named_with_a_quote_from_the_task(self):
-        task_file = self.added_package()
-        code, out, err = self.check_deps({"task": "T01", "packages": [self.row()], "verdict": "ok"}, task_file)
-        self.assertEqual(code, 0, out + err)
-
-    def test_check_deps_refuses_a_package_the_matcher_says_the_task_does_not_name(self):
-        task_file = self.added_package()
-        code, out, err = self.check_deps({"packages": [self.row(named_in_plan=False, quote="")], "verdict": "undeclared"},
-                                         task_file)
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("UNDECLARED dependency in package.json: left-pad is not named in the task text", out)
-
-    def test_check_deps_cannot_check_a_file_that_misses_a_package_or_lists_one_the_diff_did_not_add(self):
-        task_file = self.added_package()
-        for packages in ([], [self.row(), self.row(name="extra")], [self.row(manifest="other/package.json")]):
-            with self.subTest(packages=packages):
-                code, out, err = self.check_deps({"packages": packages, "verdict": "ok"}, task_file)
-                self.assertEqual(code, 2, out + err)
-                self.assertIn("the diff adds 1", out)
-
-    def test_check_deps_cannot_check_a_quote_the_task_does_not_hold_or_a_file_that_is_not_a_review(self):
-        task_file = self.added_package()
-        code, out, err = self.check_deps({"packages": [self.row(quote="use left-pad everywhere")]}, task_file)
-        self.assertEqual(code, 2, out + err)
-        self.assertIn("without a quote found in", out)
-        for review in ("not json", "[]", {"packages": [{"manifest": 1, "name": 2, "named_in_plan": True}]}):
-            with self.subTest(review=review):
-                code, out, err = self.check_deps(review, task_file)
-                self.assertEqual(code, 2, out + err)
-                self.assertIn("is not a dependency review", out)
+        self.assertIn("checks T01 (plan):", out)
 
     QUIET = "checks (diff): none\nsecurity reviewer agent: no\n"
 

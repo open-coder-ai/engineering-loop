@@ -215,7 +215,8 @@ class DependencyManifests(RepoCase):
     def diff(self):
         """Run the diff check against the working tree."""
         return run_script(
-            "select_checks.py", "diff", "--base", self.base, "--repo", self.repo, "--deps", env=self.env,
+            "select_checks.py", "diff", "--base", self.base, "--repo", self.repo,
+            "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01", env=self.env,
         )
 
     commit_mode = False
@@ -242,7 +243,8 @@ class DependencyManifests(RepoCase):
         import select_checks
         self.plan_for("package.json", "named-package")
         write(self.repo, "package.json", '{"dependencies": {"named-package": "1"}}\n')
-        argv = ["diff", "--base", self.base, "--repo", self.repo, "--deps"]
+        argv = ["diff", "--base", self.base, "--repo", self.repo,
+                "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01"]
         output = io.StringIO()
         with mock.patch.dict(os.environ, self.env), \
                 mock.patch.object(check_dependencies, "check_manifests", side_effect=RuntimeError("boom")), \
@@ -253,7 +255,7 @@ class DependencyManifests(RepoCase):
         self.assertIn("RuntimeError: boom", output.getvalue())
         with mock.patch.object(check_dependencies, "parse_dependencies", side_effect=KeyError("pnpm")):
             undeclared, cannot, checked, _notes = check_dependencies.check_manifests(
-                self.repo, self.base, None, ["package.json"])
+                self.repo, self.base, None, ["package.json"], "## Tasks\n", "T01")
         self.assertEqual((undeclared, checked), ([], []))
         self.assertEqual(cannot[0][0], "package.json")
         self.assertIn("KeyError", cannot[0][1])
@@ -298,8 +300,8 @@ class DependencyManifests(RepoCase):
                 self.plan_for(name)
                 write(self.repo, name, "other-package==1\n")
                 code, out, err = self.diff()
-                self.assertEqual(code, 0, out + err)
-                self.assertIn(f"ADDED dependency in {name}: other-package", out)
+                self.assertEqual(code, 1, out + err)
+                self.assertIn(f"UNDECLARED dependency in {name}: other-package", out)
                 self.advance()
 
     def test_nested_package_json_overrides_are_walked(self):
@@ -309,8 +311,8 @@ class DependencyManifests(RepoCase):
         self.plan_for("package.json", "a")
         write(self.repo, "package.json", text + "\n")
         code, out, err = self.diff()
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency in package.json: evilpkg", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in package.json: evilpkg", out)
 
     def test_untracked_manifests_in_build_folders_are_not_silent(self):
         for name in ("dist/package.json", "build/requirements.txt", "target/Cargo.toml"):
@@ -327,6 +329,160 @@ class DependencyManifests(RepoCase):
                 self.assertNotIn("every added package is named", out)
                 os.remove(os.path.join(self.repo, name))
                 self.advance()
+
+    def test_a_package_that_is_an_ordinary_word_in_the_plan_passes_as_a_known_limit(self):
+        """Accepted limit: a package named like a plan word ("new") passes when the plan uses the word."""
+        self.plan_for("requirements.txt")
+        write(self.repo, "requirements.txt", "new\n")
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checked: requirements.txt: every added package is named in T01", out)
+        write(self.repo, "requirements.txt", "unmentioned-package\n")
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in requirements.txt: unmentioned-package", out)
+        self.assertNotIn("every added package is named", out)
+
+    def test_plan_naming_forms(self):
+        """The whole-token rule: ordinary phrasings name a package; absent, longer or other-scope names do not."""
+        names = check_dependencies.plan_names
+        for kind, name, plan in (
+                ("package.json", "lodash", "Add lodash."),
+                ("package.json", "lodash", "- Do: Add lodash, axios and zod."),
+                ("package.json", "zod", "- Do: Add lodash, axios and zod."),
+                ("package.json", "lodash", "Add the lodash package to the project."),
+                ("requirements", "requests", "depends on Requests>=2"),
+                ("requirements", "requests", "depends on Requests&gt;=2"),
+                ("requirements", "requests", "Add requests==2.31"),
+                ("package.json", "lodash", "Dependency: lodash"),
+                ("package.json", "lodash", "Dependency:lodash"),
+                ("package.json", "react", "Use React for the UI."),
+                ("package.json", "lodash", "Add\n- lodash"),
+                ("package.json", "lodash", "*lodash*"),
+                ("package.json", "lodash", "_lodash_"),
+                ("package.json", "lodash", "[lodash](https://example.invalid/lodash)"),
+                ("package.json", "lodash", "Add `lodash@4.17.21`."),
+                ("cargo.toml", "anyhow", "Use anyhow crate"),
+                ("requirements", "typing_extensions", "Add typing-extensions."),
+                ("requirements", "typing-extensions", "Add typing_extensions."),
+                ("requirements", "uvicorn", "Add uvicorn[standard]."),
+                ("package.json", "@scope/pkg", "Add @scope/pkg@1.2.3."),
+                ("go.mod", "github.com/acme/tool", "Add github.com/acme/tool."),
+                ("go.mod", "github.com/acme/tool", "Add tool."),
+                ("go.mod", "github.com/foo/bar/v2", "Add bar."),
+                ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar."),
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar."),  # no suffix: any major version
+                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v1."),  # a /v1 folder is the unsuffixed module
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v3."),
+                ("requirements", "ruamel.yaml", "Add ruamel_yaml."),  # PEP 503: '-', '_' and '.' are one
+                ("cargo.toml", "serde_json", "Add serde-json."),
+                # a Go plan mention of the tail of the path names the module (owner/repo, x/sync, pgx/v5)
+                ("go.mod", "github.com/gorilla/mux", "Use gorilla/mux"),
+                ("go.mod", "github.com/jackc/pgx/v5", "Use pgx/v5"),
+                ("go.mod", "github.com/jackc/pgx/v5", "Use jackc/pgx."),
+                ("go.mod", "golang.org/x/sync", "Use x/sync"),
+                ("go.mod", "golang.org/x/sync", "Use golang.org/x/sync/errgroup."),
+                ("go.mod", "github.com/foo/bar/v2", "Add foo/bar/v2."),
+                ("go.mod", "github.com/foo/bar/v3", "Add foo/bar."),  # no /vN: any major version
+                ("requirements", "requests", "Pin requests-2.31.0."),  # a name and a dotted version
+                ("requirements", "requests", "Fetch requests-2.31.0.tar.gz."),
+                ("requirements", "requests", "Pin requests==2.31 and requests@2."),
+                ("requirements", "requests", "Add requests?"),
+                ("requirements", "requests", "Add tools/requests."),
+                ("package.json", "@scope/pkg", "Add @scope/pkg^1.0.")):
+            self.assertTrue(names(kind, name, plan), (kind, name, plan))
+        for kind, name, plan in (
+                ("package.json", "lodash", "Add axios."),  # absent from the plan
+                ("package.json", "lodash", ""),
+                ("requirements", "requests", "Add flask and click."),
+                ("cargo.toml", "serde", "Use anyhow."),
+                ("package.json", "lodash", "Add lodash-es."),  # only a substring of a longer token
+                ("package.json", "lodash", "Add mylodash."),
+                ("requirements", "requests", "Add requests-oauthlib."),
+                ("requirements", "named-package", "Use named-package.evil."),
+                ("package.json", "pkg", "Add @scope/pkg."),  # wrong npm scope, both directions
+                ("package.json", "@scope/pkg", "Add pkg."),
+                ("package.json", "@scope/pkg", "Add @other/pkg."),
+                ("go.mod", "github.com/acme/tool", "Add github.com/other/tool."),  # same last element, other owner
+                ("go.mod", "github.com/acme/tool", "Add github.com/other/tools."),  # different last element
+                ("go.mod", "github.com/evil/mux", "Add github.com/gorilla/mux."),
+                ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),
+                ("go.mod", "github.com/foo/bar/v3", "Add bar/v2."),  # a tail with a version is not a name
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."),  # a /vN plan path names only that major
+                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."),
+                ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar/v1."),
+                ("go.mod", "github.com/foo/bar/v3", "Add foo/bar/v2."),
+                # a full path must equal the manifest path, separators and all
+                ("go.mod", "evil.io/github.com/gorilla/mux", "Add github.com/gorilla/mux."),
+                ("go.mod", "github.com/aws/aws-sdk-go", "Add github.com/aws-aws/sdk-go."),
+                ("go.mod", "github.com/aws-aws/sdk-go", "Add github.com/aws/aws-sdk-go."),
+                ("go.mod", "github.com/hashicorp-go/version", "Add github.com/hashicorp/go-version."),
+                ("go.mod", "github.com/google-go/cmp", "Add github.com/google/go-cmp."),
+                ("go.mod", "github.com/go/yaml/yaml", "Add github.com/go-yaml/yaml."),
+                ("go.mod", "github.com/golang/jwt", "Add github.com/golang-jwt/jwt/v5."),
+                ("go.mod", "gopkg.in/yaml/v3", "Add gopkg.in/yaml.v3."),
+                ("go.mod", "github.com/foo/bar-baz", "Add github.com/foo/bar/baz."),
+                ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),  # the same last element under another owner
+                ("go.mod", "github.com/gorilla/mux", "Use evil/mux"),
+                ("go.mod", "github.com/attacker/x/sync", "Use x/sync errgroup."),  # a tail from the middle of the path
+                ("go.mod", "github.com/foo/a/b/c", "Use b/c."),
+                ("go.mod", "evil.io/github.com/gorilla/mux", "Use gorilla/mux"),  # not the tail right after the host
+                ("go.mod", "github.com/foo/a/b/c", "Use a/b/c."),
+                ("go.mod", "github.com/jackc/pgx/v5", "Use pgx/v4"),  # a plan /vN names only that major version
+                ("go.mod", "github.com/gorilla/mux", "Use https://evil.example/gorilla/mux/x"),  # beside a slash
+                ("go.mod", "go.uber.org/zap", "See https://github.com/uber-go/zap."),  # a vanity path named by its repo
+                ("go.mod", "github.com/gorilla/mux", "Use mux/v2."),
+                # a file name or brand ending in .js is not the package of that stem
+                ("package.json", "highlight", "Add highlight.js."),
+                ("package.json", "chart", "Add chart.js."),
+                ("package.json", "config", "Read the port in src/config.js."),
+                ("package.json", "next", "Use Next.js."),
+                ("package.json", "@scope/pkg", "Add @scope/pkg.js."),
+                # npm names that differ by separator or scope are other packages
+                ("package.json", "babel-core", "Add @babel/core."),
+                ("package.json", "babel", "Add @babel/core."),
+                ("package.json", "socket-io", "Add socket.io."),
+                ("package.json", "left-pad", "Add left_pad."),
+                ("package.json", "@scope/pkg", "Add scope/pkg."),
+                ("package.json", "node", "Add node-7z."),  # a hyphen and a digit is not a version
+                ("package.json", "react", "Add react-360."),
+                ("requirements", "requests", "Add requests-2."),  # a hyphen and one number is not a version
+                ("requirements", "requests", "Add requests-2.x."),
+                ("requirements", "ruamel.yaml", "Add ruamel yaml."),
+                ("requirements", "requests", "Add requests.get."),
+                ("requirements", "pandas", "Add pandas.DataFrame."),
+                ("go.mod", "github.com/foo/bar/v2", "Add v2."),  # a version suffix names nothing
+                ("package.json", "@scope/pkg", "Add scope."),
+                ("requirements", "requests", "Add requests.get() calls."),  # name.attr reads as a longer token
+                ("requirements", "requests", "Add requests-mock."),
+                ("go.mod", "github.com/acme/tool", "Add github.com/acme/other."),
+                ("go.mod", "github.com/acme/tool", "Add tools.")):
+            self.assertFalse(names(kind, name, plan), (kind, name, plan))
+        # Accepted limits, pinned as current behaviour: an ordinary word passes, a negation is not read.
+        self.assertTrue(names("requirements", "new", "Use no new dependency."))
+        self.assertTrue(names("package.json", "lodash", "Do not add lodash."))
+        # More accepted limits: a bare common Go word; look-alike letters and zero-width characters do not match.
+        self.assertTrue(names("go.mod", "golang.org/x/net", "The service needs a net connection."))
+        self.assertTrue(names("go.mod", "github.com/gorilla/mux", "Use the standard library mux."))
+        # The tail right after the host names a module whatever its host: `owner/repo` cannot tell hosts apart.
+        self.assertTrue(names("go.mod", "evil.io/gorilla/mux", "Use gorilla/mux"))
+        self.assertFalse(names("requirements", "requests", "Add ｒｅｑｕｅｓｔｓ."))  # fullwidth letters do not match
+        self.assertFalse(names("requirements", "requests", "Add req\u200buests."))  # a zero-width space inside the name
+
+    def test_the_naming_rule_on_a_large_corpus_refuses_no_naming_phrasing_and_passes_only_the_accepted_limits(self):
+        """Over 600 naming phrasings all name their package; over 200 non-naming entries pass only as accepted limits."""
+        naming, other = naming_corpus()
+        self.assertGreaterEqual(len(naming), 600)
+        self.assertGreaterEqual(len(other), 200)
+        refused = [case for case in naming if not check_dependencies.plan_names(*case)]
+        self.assertEqual(refused, [], f"{len(refused)} of {len(naming)} naming phrasings refused")
+        wrong = [case for case in other if check_dependencies.plan_names(*case)]
+        self.assertEqual(wrong, [], f"{len(wrong)} of {len(other)} non-naming entries passed")
+        for case in other:
+            self.assertFalse(check_dependencies.plan_names(*case), case)
+        # The two accepted limits are the only ordinary passes.
+        self.assertTrue(check_dependencies.plan_names("requirements", "requests", "the user requests a retry"))
+        self.assertTrue(check_dependencies.plan_names("package.json", "lodash", "Do not add lodash."))
 
     def test_a_manifest_that_is_not_a_regular_file_is_not_checked_and_says_why(self):
         if not hasattr(os, "mkfifo") or self.commit_mode:
@@ -354,7 +510,13 @@ class DependencyManifests(RepoCase):
         large_time = self.cpu_seconds(work_for(4 * small))
         self.assertLess(large_time, 8 * max(small_time, 0.002), f"{label}: {small_time:.3f}s then {large_time:.3f}s")
 
-    def test_a_go_module_path_of_forty_thousand_elements_is_read_without_a_crash(self):
+    def test_a_go_module_path_of_forty_thousand_elements_is_linear_not_quadratic(self):
+        def work_for(count):
+            path = "/".join(["a"] * count)
+            return lambda: (check_dependencies.plan_names("go.mod", path, "No new dependency."),
+                            check_dependencies.plan_names("go.mod", "github.com/foo/" + path, "Add github.com/foo/a."))
+        self.assertLinear(work_for, 10000, "a long Go path")
+        self.assertFalse(check_dependencies.plan_names("go.mod", "/".join(["a"] * 40000), "No new dependency."))
         self.plan_for("go.mod")
         write(self.repo, "go.mod", "module m\n\nrequire " + "/".join(["a"] * 40000) + " v1.0.0\n")
         code, out, err = self.diff()
@@ -362,8 +524,8 @@ class DependencyManifests(RepoCase):
         self.assertIn("go.mod has a line over 8192 characters", out)
         write(self.repo, "go.mod", "module m\n\nrequire " + "/".join(["a"] * 400) + " v1.0.0\n")
         code, out, err = self.diff()
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency in go.mod:", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in go.mod:", out)
 
     def test_a_very_long_name_is_not_checked_and_says_why(self):
         self.plan_for("requirements.txt", "named-only")
@@ -376,13 +538,37 @@ class DependencyManifests(RepoCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn("go.mod has a line over 8192 characters", out)
 
-    def test_sixty_thousand_added_names_end_to_end_are_listed_not_cannot_check(self):
+    def test_sixty_thousand_added_names_end_to_end_are_undeclared_not_cannot_check(self):
         self.plan_for("requirements.txt", "named-only")
         write(self.repo, "requirements.txt", "".join(f"pkg-{number}==1\n" for number in range(60000)))
         code, out, err = self.diff()
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency: 59950 more packages not shown (first 50 listed, 60000 in all)", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency: 59950 more packages not shown (first 50 listed, 60000 in all)", out)
         self.assertNotIn("CANNOT CHECK", out)
+        self.plan_for("requirements.txt", "pkg " * 20)  # the plan repeats the first word of every name
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertNotIn("CANNOT CHECK", out)
+
+    def test_many_names_against_a_plan_that_repeats_their_first_word_grow_linearly(self):
+        def work_for(count):
+            plan = " ".join(["test"] * 500) + " filler"
+            names = [f"test-{number}" for number in range(count)]
+            return lambda: [check_dependencies.python_plan_names(name, plan) for name in names]
+        self.assertLinear(work_for, 5000, "names sharing a first word")
+        self.assertLinear(lambda count: (lambda: [check_dependencies.python_plan_names(f"pkg-{number}", "pkg " * 50)
+                                                  for number in range(count)]), 5000, "names, plan words repeated")
+
+    def test_a_plan_with_too_many_candidate_matches_cannot_be_checked(self):
+        plan = "test-1 " * 1000
+        names = [f"test-1-{number}" for number in range(2000)]  # every name shares its first two words with the plan
+        check_dependencies.LOOKUP_BUDGET[0] = 100000
+        try:
+            with self.assertRaises(check_dependencies.CannotCheck):
+                for name in names:
+                    check_dependencies.python_plan_names(name, plan)
+        finally:
+            check_dependencies.LOOKUP_BUDGET[0] = None
 
     def test_a_package_first_added_from_a_git_or_url_source_is_not_silent(self):
         self.plan_for("package.json", "lodash")
@@ -399,13 +585,21 @@ class DependencyManifests(RepoCase):
             os.remove(os.path.join(self.repo, path))
             self.advance()
 
+    def test_an_undeclared_line_prints_the_exact_string_to_write_in_the_plan(self):
+        self.plan_for("package.json", "lodash")
+        write(self.repo, "package.json", '{"dependencies": {"left-pad": "1.0.0"}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in package.json: left-pad is not named in the plan for T01; "
+                      "write `left-pad` exactly in the task line or its approach", out)
+
     def test_the_undeclared_list_is_cut_at_fifty_with_a_count(self):
         self.plan_for("requirements.txt", "named-only")
         write(self.repo, "requirements.txt", "".join(f"pkg-{number}==1\n" for number in range(120)))
         code, out, err = self.diff()
-        self.assertEqual(code, 0, out + err)
-        self.assertEqual(out.count("ADDED dependency in requirements.txt:"), 50)
-        self.assertIn("ADDED dependency: 70 more packages not shown (first 50 listed, 120 in all)", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(out.count("UNDECLARED dependency in requirements.txt:"), 50)
+        self.assertIn("UNDECLARED dependency: 70 more packages not shown (first 50 listed, 120 in all)", out)
 
     def test_the_success_line_names_only_the_files_it_covers(self):
         self.plan_for("package.json", "named-package")
@@ -414,7 +608,7 @@ class DependencyManifests(RepoCase):
         write(self.repo, "MODULE.bazel", 'bazel_dep(name = "unnamed", version = "1")\n')
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency in package.json: named-package", out)
+        self.assertIn("checked: package.json: every added package is named in T01", out)
         for name in ("Project.toml", "MODULE.bazel"):
             self.assertIn(f"not checked: {name}:", out)
             self.assertNotIn(f"checked: package.json, {name}", out)
@@ -493,12 +687,26 @@ class DependencyManifests(RepoCase):
             self.assertFalse(os.path.exists(target), extra)
             self.assertNotEqual(code, 0, out + err)
 
+    def test_an_added_package_the_plan_does_not_name_is_refused(self):
+        self.plan_for("package.json", "named-package")
+        write(self.repo, "package.json", '{"dependencies": {"other-package": "1.0.0"}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in package.json: other-package is not named in the plan for T01", out)
+
+    def test_an_added_package_the_approach_names_passes(self):
+        self.plan_for("package.json", "named-package")
+        write(self.repo, "package.json", '{"dependencies": {"named-package": "1.0.0"}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("every added package is named in T01", out)
+
     def test_a_manifest_with_no_added_package_passes(self):
         self.plan_for("package.json", "named-package")
         write(self.repo, "package.json", '{"scripts": {"test": "true"}}\n')
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("ADDED dependency", out)
+        self.assertIn("every added package is named in T01", out)
 
     def test_a_removed_package_passes_even_when_the_plan_does_not_name_it(self):
         write(self.repo, "package.json", '{"dependencies": {"old-package": "1.0.0"}}\n')
@@ -507,7 +715,7 @@ class DependencyManifests(RepoCase):
         write(self.repo, "package.json", "{}\n")
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("ADDED dependency", out)
+        self.assertIn("every added package is named in T01", out)
 
     def test_a_manifest_that_cannot_be_parsed_is_refused_as_cannot_check(self):
         self.plan_for("package.json", "named-package")
@@ -565,6 +773,15 @@ class DependencyManifests(RepoCase):
             self.assertRaises(check_dependencies.NotChecked, check_dependencies.parse_dependencies,
                               "pyproject.toml", cases[2][2])
 
+    def test_a_plan_may_name_the_version_but_a_longer_package_name_does_not_count(self):
+        import check_dependencies
+        self.assertTrue(check_dependencies.plan_names("package.json", "named-package", "Use named-package@1.0."))
+        self.assertTrue(check_dependencies.plan_names("build.gradle", "group:artifact", "Use group:artifact:1.0."))
+        self.assertFalse(check_dependencies.plan_names("package.json", "@scope/pkg", "Use scope."))
+        self.assertFalse(check_dependencies.plan_names("package.json", "named-package", "Use named-package-evil."))
+        self.assertTrue(check_dependencies.plan_names("requirements", "named-package", "Use named_package."))
+        self.assertFalse(check_dependencies.plan_names("requirements", "named-package", "Use named-package.evil."))
+
     def test_package_json_reads_dependencies_and_dev_dependencies(self):
         import check_dependencies
         text = '{"dependencies": {"one": "1"}, "devDependencies": {"two": "2"}}\n'
@@ -594,8 +811,8 @@ class DependencyManifests(RepoCase):
         self.assertEqual(code, 0, out + err)
         write(self.repo, "requirements.txt", "foo-bar[extra]==1.0\nproj[x]==1.0\nother-package==1.0\n")
         code, out, err = self.diff()
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency in requirements.txt: other-package", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in requirements.txt: other-package", out)
 
     def test_requirements_local_paths_editable_paths_and_includes_are_not_false_blocks(self):
         write(self.repo, "requirements.txt", "")
@@ -608,8 +825,17 @@ class DependencyManifests(RepoCase):
         self.assertEqual(len(notes), 5, out)
         write(self.repo, "requirements.txt", "other-package==1.0\n")
         code, out, err = self.diff()
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("ADDED dependency in requirements.txt: other-package", out)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in requirements.txt: other-package", out)
+
+    def test_python_plan_name_checks_do_not_rescan_the_plan_for_every_package(self):
+        import check_dependencies
+        plan = "Use a package. " + "filler words " * 12000
+        self.assertGreater(len(plan), 100000)
+        started = time.monotonic()
+        for number in range(2000):
+            check_dependencies.python_plan_names(f"package-{number}", plan)
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_toml_without_tomllib_reports_not_checked_and_claims_no_package_set(self):
         import check_dependencies
@@ -618,7 +844,7 @@ class DependencyManifests(RepoCase):
                 mock.patch.object(check_dependencies, "bytes_at_revision", return_value=b""), \
                 mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=b"[project]\ndependencies=[]\n"):
             undeclared, cannot, checked, notes = check_dependencies.check_manifests(
-                "repo", "base", None, files)
+                "repo", "base", None, files, "## Tasks\n", "T01")
         self.assertEqual((undeclared, cannot, checked), ([], [], []))
         self.assertIn("pyproject.toml: needs Python 3.11+ (no TOML parser here)", notes)
         self.assertIn("Cargo.toml: needs Python 3.11+ (no TOML parser here)", notes)
@@ -632,7 +858,10 @@ class DependencyManifests(RepoCase):
         self.plan_for("pyproject.toml")
         write(self.repo, "pyproject.toml", '[project]\ndependencies = ["other-package"]\n')
         output = io.StringIO()
-        argv = ["diff", "--base", self.base, "--repo", self.repo, "--deps"]
+        argv = [
+            "diff", "--base", self.base, "--repo", self.repo,
+            "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01",
+        ]
         with mock.patch.dict(os.environ, self.env), mock.patch.object(check_dependencies, "tomllib", None), \
                 contextlib.redirect_stdout(output):
             code = select_checks.main(argv)
@@ -715,7 +944,7 @@ cfg-crate = "1"
             "libs.versions.toml",
         ]
         undeclared, cannot, checked, notes = check_dependencies.check_manifests(
-            "repo", "base", None, files)
+            "repo", "base", None, files, "## Tasks\n", "T01")
         self.assertEqual((undeclared, cannot, checked), ([], [], []))
         for path in files:
             with self.subTest(path=path):
@@ -812,6 +1041,12 @@ constraint-dependencies = ["uv-constraint"]
         self.assertIn("go.mod: section exclude directive not read", notes)
         self.assertIn("go.mod: section tool directive not read", notes)
 
+    def test_plan_name_trailing_punctuation_is_a_boundary(self):
+        for plan in ("Add lodash.", "Add lodash...", "Add lodash/", "Add [lodash](https://example.invalid)."):
+            self.assertTrue(check_dependencies.plan_names("package.json", "lodash", plan), plan)
+        self.assertTrue(check_dependencies.plan_names("go.mod", "github.com/spf13/cobra", "Use github.com/spf13/cobra."))
+        self.assertFalse(check_dependencies.plan_names("package.json", "lodash", "Use lodash.evil."))
+
     def test_editable_url_with_egg_name_is_read(self):
         text = "--editable=git+https://example.invalid/repo.git#egg=editable-package\n"
         self.assertEqual(check_dependencies.parse_dependencies("requirements.txt", text, []), {"editable-package"})
@@ -824,7 +1059,7 @@ constraint-dependencies = ["uv-constraint"]
         self.git("mv", "package.json", "web/package.json")
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
-        self.assertNotIn("ADDED dependency", out)
+        self.assertIn("every added package is named", out)
 
     def test_split_manifest_without_a_rename_match_is_not_silent(self):
         write(self.repo, "package.json", '{"dependencies":{"lodash":"1"}}\n')
@@ -837,12 +1072,21 @@ constraint-dependencies = ["uv-constraint"]
         self.assertIn("not checked: web/package.json: moved manifest not compared", out)
         self.assertNotIn("every added package is named", out)
 
+    def test_bounded_name_checks_stay_linear_on_a_large_plan(self):
+        import check_dependencies
+        plan = "a" * 500000
+        self.assertEqual(len(plan), 500000)
+        started = time.monotonic()
+        for number in range(5000):
+            check_dependencies.bounded_name(plan, "a" * (1 + number % 20))
+        self.assertLess(time.monotonic() - started, 2)
+
     def test_manifest_count_cap_marks_the_rest_without_failing(self):
         import check_dependencies
         files = [f"m{number:03}/package.json" for number in range(201)]
         with mock.patch.object(check_dependencies, "bytes_at_revision", return_value=None), \
                 mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=b'{"dependencies":{}}\n'):
-            result = check_dependencies.check_manifests("repo", "base", None, files)
+            result = check_dependencies.check_manifests("repo", "base", None, files, "## Tasks\n", "T01")
         undeclared, cannot, checked, notes = result
         self.assertEqual((undeclared, cannot), ([], []))
         self.assertLessEqual(len(checked), 200)
@@ -854,7 +1098,7 @@ constraint-dependencies = ["uv-constraint"]
         payload = b'{"dependencies":{}}' + b" " * 950000
         with mock.patch.object(check_dependencies, "bytes_at_revision", return_value=None), \
                 mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=payload):
-            result = check_dependencies.check_manifests("repo", "base", None, files)
+            result = check_dependencies.check_manifests("repo", "base", None, files, "## Tasks\n", "T01")
         undeclared, cannot, checked, notes = result
         self.assertEqual((undeclared, cannot), ([], []))
         self.assertLess(len(checked), len(files))
@@ -887,8 +1131,8 @@ class DependencyManifestsCommitMode(DependencyManifests):
         status = self.git("status", "--porcelain", "--untracked-files=all")
         head = self.commit("task work") if status else self.git("rev-parse", "HEAD")
         return run_script(
-            "select_checks.py", "diff", "--base", self.base, "--head", head, "--repo", self.repo, "--deps",
-            env=self.env,
+            "select_checks.py", "diff", "--base", self.base, "--head", head, "--repo", self.repo,
+            "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01", env=self.env,
         )
 
     @SYMLINKS

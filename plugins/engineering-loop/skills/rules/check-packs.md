@@ -10,28 +10,30 @@ and never all of them by default. A task that touches none of the areas gets non
 Each pack has five sections, and each agent applies its own:
 | Section | Applied by |
 | --- | --- |
-| Plan | planner agent, plan reviewer agent, plan challenger agent |
+| Plan | planner agent, plan challenger agent |
 | Tests | test author agent, builder agent |
 | Code | implementer agent, builder agent |
 | Review | reviewer agent, security reviewer agent |
 | Verify | verifier agent |
 
-- **The plan picks the packs.** The plan reviewer agent (plan step 4) reads the Plan section of each pack and lists in
-  `tasks[].checks` of `[spec-folder]/.run/plan-review.json` every area a task's declared files, sizing flags or the
-  settings file's Sensitive paths select; `check_coverage.py [spec-folder] --stage plan --review` checks that each name
-  is a real pack. Build reads the packs the plan review lists for the task (build step 1 copies their paths into
-  `.run/task-T[nn].md`) and never selects them. On each task's diff, `... select_checks.py" diff --base [commit the task
-  started from]` prints the areas the diff really touches, with the file or line that picked each one: a check of the
-  work against the plan. An area it prints that `plan-review.json` does not list for the task is a PLAN GAP.
-- **Hand over the section, not the file.** Give each agent the path of each pack it applies and the name of the one
-  section it reads (Plan, Tests, Code, Review or Verify), and tell it to read only that section. The planner agent is
-  given the Plan section of every pack, which is how it chooses the areas. An agent told only the area's name has not
-  been given the pack; one told to read the whole file has been given the other four sections it does not apply.
-- **An undeclared area is a finding.** When the diff selection prints an area the plan review does not list for the task,
-  the diff touches an area the plan did not declare. Read the line it printed: if it is real, it is a PLAN GAP (the
-  rules): the planner agent adds the area to the task's Checks line and sizing block, the plan review runs again, and
-  build uses the packs of the amended plan. It is always a PLAN GAP back to plan, never logged and passed over (the
-  rule is under Sizing in the rules skill).
+- **The plan picks the packs.** `check_coverage.py [spec-folder] --stage plan` compares each task's Checks line with
+  the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and refuses a
+  mismatch. Build reads the packs the plan lists (build step 1 copies their paths into `.run/task-T[nn].md`) and never selects them;
+  `select_checks.py plan [spec-folder]/plan.md --task T[nn] --section [section]` prints the section an agent is handed.
+  On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
+  [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked
+  each one: a check of the work against the plan.
+- **Hand over the section, not the file.** Give each agent only the section it applies, with its other inputs: add
+  `--section Plan|Tests|Code|Review|Verify` to `select_checks.py plan` or `diff`, and hand over the text it prints
+  under each pack (`--only security,dependencies` limits it to those packs). The planner agent is handed
+  `select_checks.py packs --section Plan`: the Plan section of every pack, which is how it chooses the areas. An agent
+  told only the area's name has not been given the pack; one handed the whole file has been given the other four
+  sections it does not apply.
+- **An undeclared area is a finding.** When the diff selection exits 1 ("UNDECLARED by the plan"), the diff touches
+  an area the plan did not declare. Read the line it printed: if it is real, it is a PLAN GAP (the rules): the planner
+  agent adds the area to the task's Checks line and sizing block, and build uses the packs of the amended plan. An
+  UNDECLARED line is always a PLAN GAP back to plan, never logged and passed over (the rule is under Sizing in the
+  rules skill).
 - **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
   session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
   touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and

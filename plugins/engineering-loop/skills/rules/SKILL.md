@@ -128,7 +128,7 @@ folder of the `SKILL.md` you are reading.
   one for the last), with its own `begin` before and `end` after, and record a `fix-round`.
   Re-run only the check that failed, and have a reviewer re-review only what changed. The limits are under Limits.
 - **spec.md changed after the spec stage.** The spec critic agent reads the changed requirements again before any work
-  goes on, and the plan review (plan step 4) runs again.
+  goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
 
 ## Sizing: agents only when the work needs them
 Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
@@ -141,7 +141,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
   GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
   report it to the planner as a PLAN GAP (the planner changes the path).
-- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; `check_coverage.py --stage plan --review` checks the plan review and the plan's existing files (a
+- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; `check_coverage.py --stage plan` checks the plan's existing files (a
   created file's line says "not yet"); you check every untrue document has a task.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 

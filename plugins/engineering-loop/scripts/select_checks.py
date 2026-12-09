@@ -1,4 +1,4 @@
-"""Pick the check packs for a task from what its diff really touches; check the packages it adds."""
+"""Pick the check packs for a task from what its plan says it touches, and from what its diff really touches."""
 import argparse
 import io
 import json
@@ -17,7 +17,7 @@ import check_sizing
 import loop_folder
 import loop_md
 import loop_paths
-from check_sizing import changed_files
+from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import console_replace, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +29,7 @@ SENSITIVE_AREA = "security"
 HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
 SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
 ASSUMED = ("data", "security", "ai")
+SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 MAX_BYTES = 2 * 1024 * 1024
 READ_SECONDS = 5
 MAX_FINDINGS_SHOWN = 50
@@ -262,6 +263,31 @@ def mark_sensitive(found, files, sensitive):
         found[SENSITIVE_AREA] = f"sensitive path (settings file): {hit}"
 
 
+def declared_checks(plan_text, task):
+    """Return the area names on the task's `Checks:` line, lower-cased; none for `none` or a placeholder."""
+    inside, names = False, []
+    for line in plan_text.splitlines():
+        if re.match(r"^ {0,3}#{1,3}(?:[ \t]|$)", line):
+            inside = task_id(line) == task.upper()
+        elif inside and (found := re.search(r"Checks:[ \t]*([^·\n]*)", line)):
+            names += [item.strip(" `[]").lower() for item in found.group(1).split("<!--")[0].split(",")]
+    return [name for name in names if name and name != "none" and not name.startswith("areas")]
+
+
+def areas_of_plan(areas, plan_text, task, sensitive=()):
+    """Return {area: why} for a task, from its sizing block's flags, the files it declares and its `Checks:` line."""
+    block = parse_block(sizing_line(plan_text, task))
+    found = {name: f"declared file {path}" for name, path in areas_of_files(areas, block["files"]).items()}
+    for name, area in areas.items():
+        if area.get("sizing") and block[area["sizing"]]:
+            found.setdefault(name, f"sizing block says {area['sizing'].replace('_', ' ')}: yes")
+    mark_sensitive(found, block["files"], sensitive)
+    for name in declared_checks(plan_text, task):
+        if name in areas:
+            found.setdefault(name, "declared in Checks:")
+    return found
+
+
 ESCAPES = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, '"': 34, "\\": 92}
 
 
@@ -436,101 +462,149 @@ def areas_of_diff(areas, repo, base, head, sensitive=()):
     return found
 
 
-def report(title, found, areas):
-    """Print the areas, why each was picked, the pack files for the agents, and whether a security review runs."""
+def pack_section(path, name):
+    """Return the text under a pack's `## name` heading, or None when the pack has no such section."""
+    parts = re.split(r"^## (.+?)\s*$", read_text(path), flags=re.MULTILINE)
+    for heading, body in zip(parts[1::2], parts[2::2]):
+        if heading == name:
+            return body.strip("\n")
+    return None
+
+
+def print_section(name, path, section):
+    """Print one pack's section under a line naming the pack, its path and the section."""
+    body = pack_section(path, section)
+    print(f"{name} pack, {section} section ({path}):")
+    print(body if body is not None else f"(this pack has no {section} section: read the file)")
+
+
+def report(title, found, areas, sections=None, only=None):
+    """Print the areas, why each was picked, the pack files for the agents, and whether a security review runs.
+
+    With `sections`, each pack's text of those sections follows its path, for the agent that applies it; `only`
+    limits that text to the named areas (the security reviewer agent reads two packs, not all the task's).
+    """
     print(f"{title}: {', '.join(sorted(found)) or 'none'}")
     for name in sorted(found):
         print(f"- {name}: {found[name]}")
-        print(f"  pack: {areas.get(name, {}).get('pack') or os.path.join(PACKS, name + '.md')}")
+        path = areas.get(name, {}).get("pack") or os.path.join(PACKS, name + ".md")
+        print(f"  pack: {path}")
+        if sections and (not only or name in only):
+            for section in sections:
+                print_section(name, path, section)
     own = sorted(set(found) & set(OWN_SESSION))
     print(f"security reviewer agent: {'yes (' + ', '.join(own) + ')' if own else 'no'}")
 
 
-def added_packages(args):
-    """Return (added (manifest, name) pairs, CANNOT CHECK pairs, checked paths, notes) for the diff."""
-    if loop_folder.mode(args.repo):
-        return [], [("(dependency manifests)", "compared with git only; this folder is in folder mode, so no added "
-                                               "package was read")], [], []
-    return check_dependencies.check_manifests(args.repo, args.base, args.head,
-                                              changed_files(args.repo, args.base, args.head))
+def plan(args):
+    """Print the areas each task (or one task) declares."""
+    packs = project_checks(args.repo, args.project_checks, args.split, args.feature)
+    areas, text = load_areas(args.areas, packs), read_text(args.plan, explicit=True)
+    only(args, areas)
+    sensitive = sensitive_paths(args.repo, args.settings)
+    tasks = [args.task] if args.task else list(dict.fromkeys(filter(None, map(task_id, text.splitlines()))))
+    if not tasks:
+        stop("plan.md has no tasks (### T01: ...)")
+    for task in tasks:
+        report(f"checks {task} (plan)", areas_of_plan(areas, text, task, sensitive), areas, args.section,
+               only(args, areas))
+    return 0
+
+
+def only(args, areas):
+    """Return the set of areas named by --only, or None for every selected area; stop on a misuse."""
+    if not args.only:
+        return None
+    if not args.section:
+        stop("--only limits what --section prints: give --section too")
+    names = {name.strip() for name in args.only.split(",") if name.strip()}
+    unknown = sorted(names - set(areas))
+    if unknown:
+        stop(f"--only names no known area: {', '.join(unknown)} (areas: {', '.join(sorted(areas))})")
+    return names
+
+
+def packs(args):
+    """Print one section of every pack: the planner agent's hand-over, all areas, nothing else."""
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
+    for name in sorted(areas):
+        print_section(name, areas[name].get("pack") or os.path.join(PACKS, name + ".md"), args.section)
+    return 0
 
 
 def diff(args):
-    """Print the areas the real diff touches and, with --deps, the packages it adds; exit 2 when it cannot check."""
+    """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
     areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
-    report("checks (diff)", areas_of_diff(areas, args.repo, args.base, args.head,
-                                          sensitive_paths(args.repo, args.settings)), areas)
-    if not args.deps:
+    sensitive = sensitive_paths(args.repo, args.settings)
+    chosen = only(args, areas)
+    found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
+    report("checks (diff)", found, areas, args.section, chosen)
+    if not (args.plan and args.task):
         return 0
-    packages, cannot, checked, notes = added_packages(args)
+    plan_text = read_text(args.plan, explicit=True)
+    declared = areas_of_plan(areas, plan_text, args.task, sensitive)
+    undeclared = sorted(set(found) - set(declared))
+    files = changed_files(args.repo, args.base, args.head)
+    if loop_folder.mode(args.repo):
+        packages, checked, notes = [], [], []
+        why = ("compared with git only; this folder is in folder mode, so no added package was checked against "
+               "the plan")
+        cannot = [("(dependency manifests)", why)]
+    else:
+        packages, cannot, checked, notes = check_dependencies.check_manifests(
+            args.repo, args.base, args.head, files, plan_text, args.task)
     for note in notes[:MAX_FINDINGS_SHOWN]:
         print(f"not checked: {note}")
     if len(notes) > MAX_FINDINGS_SHOWN:
         print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
+    if checked and not packages and not cannot:
+        print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
     for path, name in packages[:MAX_FINDINGS_SHOWN]:
-        print(f"ADDED dependency in {path}: {name[:200]}")
+        print(f"UNDECLARED dependency in {path}: {name[:200]} is not named in the plan for {args.task}; "
+              f"write `{name[:200]}` exactly in the task line or its approach")
     if len(packages) > MAX_FINDINGS_SHOWN:
-        print(f"ADDED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown (first "
-              f"{MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
+        print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
+              f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
     for path, reason in cannot:
         print(f"dependency check CANNOT CHECK {path}: {reason}")
-    return 2 if cannot else 0
-
-
-def check_deps(args):
-    """Check the dependency-plan-matcher's file against the packages the diff really adds and the task text."""
-    packages, cannot, _, _ = added_packages(args)
+    if undeclared:
+        print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
     if cannot:
-        print("CANNOT CHECK: " + "; ".join(f"{path}: {reason}" for path, reason in cannot))
         return 2
-    try:
-        rows = json.loads(read_text(args.review, explicit=True))["packages"]
-        task_text = read_text(args.task_file, explicit=True)
-        got = [(row["manifest"], row["name"]) for row in rows]
-        if not all(isinstance(part, str) for pair in got for part in pair):
-            raise TypeError("manifest and name must be strings")
-        bad = [row for row in rows if not isinstance(row["named_in_plan"], bool) or (
-            row["named_in_plan"] and not (isinstance(row.get("quote"), str) and row["quote"] in task_text))]
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        print(f"CANNOT CHECK: {args.review} is not a dependency review ({type(error).__name__}: {error})")
-        return 2
-    if sorted(got) != sorted(packages):
-        print(f"CANNOT CHECK: {args.review} lists {len(got)} package(s); the diff adds {len(packages)}: "
-              f"{', '.join(f'{path}: {name[:80]}' for path, name in packages) or 'none'}")
-        return 2
-    if bad:
-        print(f"CANNOT CHECK: {len(bad)} entry(ies) of {args.review} claim a name without a quote found in "
-              f"{args.task_file}")
-        return 2
-    missing = [row for row in rows if not row["named_in_plan"]]
-    for row in missing:
-        print(f"UNDECLARED dependency in {row['manifest']}: {row['name'][:200]} is not named in the task text; "
-              f"write `{row['name'][:200]}` exactly in the task line or its approach")
-    return 1 if missing else 0
+    return 1 if undeclared or packages else 0
 
 
 def main(argv=None):
-    """Run diff or check-deps; exit 0 when done, 1 when a package is undeclared, 2 when it could not check."""
+    """Run plan or diff; exit 0 when done, 1 when the diff touches an undeclared area, 2 when it could not check."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    pln = commands.add_parser("plan", help="the areas a plan's tasks declare")
+    pln.add_argument("plan", help="path to plan.md")
+    pln.add_argument("--task", help="one task ID, for example T01 (default: every task)")
+    pln.set_defaults(run=plan)
     dif = commands.add_parser("diff", help="the areas a task's real diff touches")
-    dif.add_argument("--deps", action="store_true", help="also list the packages the diff adds to dependency manifests")
-    dep = commands.add_parser("check-deps", help="check a dependency-plan-matcher's file against the diff")
-    dep.add_argument("review", help="the matcher's .run/deps-T[nn].json")
-    dep.add_argument("--task-file", required=True, help="the task's .run/task-T[nn].md, which every quote must come from")
+    dif.add_argument("--base", required=True, help="the commit the task started from")
+    dif.add_argument("--head", help="the task's last commit; omit to compare the working tree")
+    dif.add_argument("--plan", help="with --task: also compare with what the plan declared")
+    dif.add_argument("--task", help="task ID, for example T01")
     dif.set_defaults(run=diff)
-    dep.set_defaults(run=check_deps)
-    for sub in (dif, dep):
-        sub.add_argument("--base", required=True, help="the commit the task started from")
-        sub.add_argument("--head", help="the task's last commit; omit to compare the working tree")
+    pks = commands.add_parser("packs", help="one section of every pack, for the planner agent")
+    pks.add_argument("--section", required=True, choices=SECTIONS, help="the section to print")
+    pks.set_defaults(run=packs)
+    for sub in (pln, dif):
+        sub.add_argument("--section", choices=SECTIONS, action="append",
+                         help="also print this section of each pack, for the agent that applies it (Plan, Tests, "
+                              "Code, Review or Verify); give it twice for two sections")
+        sub.add_argument("--only", help="with --section: only for these areas, for example security,dependencies")
+    for sub in (pln, dif, pks):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    dif.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
-    dif.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
-    dif.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
-                                              "folder, when there is one)")
-    dif.add_argument("--split", help="layout 2: the split whose checks/ holds the packs (default: the only one)")
-    dif.add_argument("--feature", help="layout 2: the feature whose split's checks/ holds the packs")
+        sub.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
+        sub.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
+        sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
+                                                  "folder, when there is one)")
+        sub.add_argument("--split", help="layout 2: the split whose checks/ holds the packs (default: the only one)")
+        sub.add_argument("--feature", help="layout 2: the feature whose split's checks/ holds the packs")
     args = parser.parse_args(argv)
     ROOTS.append(os.path.realpath(args.repo))
     try:

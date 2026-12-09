@@ -109,6 +109,13 @@ class CheckTask(RepoCase):
         self.assertIn(os.path.join("checks", "security.md"), line)
         self.assertIn("security reviewer agent: yes (security)", line)
 
+    def test_an_area_the_plan_did_not_declare_prints_the_full_diff_text(self):
+        write(self.repo, "auth/session.py", "x = 1\n")
+        code, out, _ = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("select_checks: FAILED (exit 1)", out)
+        self.assertIn("  UNDECLARED by the plan for T01: security", out)
+
     def test_a_failing_check_prints_its_full_text_and_the_others_stay_one_line(self):
         write(self.repo, "tests/test_export.py", "assert export() == 2\n")
         for name in ("a.py", "b.py", "c.py"):

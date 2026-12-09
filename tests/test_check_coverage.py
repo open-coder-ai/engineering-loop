@@ -1,5 +1,4 @@
 """Tests for check_coverage.py."""
-import json
 import os
 import subprocess
 import tempfile
@@ -93,9 +92,60 @@ class CheckCoverage(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("2 requirement(s)", out)
 
+    def test_a_row_github_shows_without_a_leading_pipe_is_a_requirement(self):
+        spec = SPEC.replace("| R2 | When the report", "R3 | When a user without the admin role exports, the system "
+                            "refuses it | unit\n| R2 | When the report")
+        code, out, _ = cover(self.folder(spec=spec, verify=None), "--stage", "plan")
+        self.assertEqual(code, 1, out)
+        self.assertIn("plan.md: R3 is missing", out)
+        ended = SPEC.replace("| R2 | When the report", "- a list item ends the table\n| R2 | When the report")
+        self.assertIn("1 requirement(s)", cover(self.folder(spec=ended, plan=PLAN.replace(
+            "| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |\n", ""),
+            verify=None), "--stage", "plan")[1])
+
+    def test_padding_inside_a_cell_is_not_a_wording_change(self):
+        self.assertEqual(cover(self.folder())[0], 0)
+
+    def test_a_file_the_spec_size_line_names_and_the_plan_does_not_is_a_warning(self):
+        spec = SPEC + "\n## Size\nnormal · tests go in `tests/test_export.py` and src/export.py\n"
+        plan = PLAN + TASKS
+        code, out, _ = cover(self.folder(spec=spec, plan=plan, verify=None), "--stage", "plan")
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning: spec.md Size names tests/test_export.py, which plan.md does not mention", out)
+        self.assertNotIn("src/export.py, which", out)
+        self.assertIn("coverage: ok", out)
+
+    def test_a_size_line_whose_files_the_plan_mentions_prints_no_warning(self):
+        spec = SPEC + "\n## Size\nnormal · tests/test_export.py\n"
+        plan = PLAN + TASKS + "\nTests: tests/test_export.py\n"
+        out = cover(self.folder(spec=spec, plan=plan, verify=None), "--stage", "plan")[1]
+        self.assertNotIn("warning", out)
+
+    def test_a_size_line_naming_no_file_prints_no_warning(self):
+        spec = SPEC + "\n## Size\nquick · one small change\n"
+        out = cover(self.folder(spec=spec, plan=PLAN + TASKS, verify=None), "--stage", "plan")[1]
+        self.assertNotIn("warning", out)
+
+    def test_a_read_line_under_the_spec_title_prints_no_size_warning(self):
+        title, rest = SPEC.split("\n", 1)
+        spec = f"{title}\nRead: src/other.py, tests/test_other.py\n{rest}\n## Size\nquick · one small change\n"
+        out = cover(self.folder(spec=spec, verify=None), "--stage", "plan")[1]
+        self.assertNotIn("warning", out)
+
     def test_plan_stage_does_not_need_verify(self):
         code, out, _ = cover(self.folder(plan=PLAN + TASKS, verify=None), "--stage", "plan")
         self.assertEqual(code, 0, out)
+
+    def test_missing_from_plan_fails(self):
+        plan = PLAN.replace("| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |\n", "")
+        code, out, _ = cover(self.folder(plan=plan))
+        self.assertEqual(code, 1)
+        self.assertIn("plan.md: R2 is missing", out)
+
+    def test_changed_wording_in_plan_fails(self):
+        code, out, _ = cover(self.folder(plan=PLAN.replace("within 2 s", "within 5 s")))
+        self.assertEqual(code, 1)
+        self.assertIn("plan.md: R1 wording differs", out)
 
     def test_missing_from_verify_fails(self):
         verify = "\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R1"))
@@ -113,6 +163,18 @@ class CheckCoverage(unittest.TestCase):
             code, out, _ = cover(self.folder(verify=verify))
             self.assertEqual(code, 1, out)
             self.assertIn(says, out)
+
+    def test_requirement_not_in_spec_fails(self):
+        plan = PLAN + "| R3 | Something nobody asked for | x | unit |\n"
+        code, out, _ = cover(self.folder(plan=plan))
+        self.assertEqual(code, 1)
+        self.assertIn("plan.md: R3 is not a requirement in the spec", out)
+
+    def test_duplicate_id_fails(self):
+        plan = PLAN + "| R1 | When a user clicks Export, the system returns a CSV within 2 s | y | unit |\n"
+        code, out, _ = cover(self.folder(plan=plan))
+        self.assertEqual(code, 1)
+        self.assertIn("plan.md: R1 appears more than once", out)
 
     def test_missing_file_is_an_input_error(self):
         code, _, err = cover(self.folder(verify=None))
@@ -251,6 +313,92 @@ Unrelated text that a task must not receive.
 """
 
 
+class PlanTasks(unittest.TestCase):
+    """check_coverage.py --stage plan checks the tasks the orchestrator agent used to check by hand."""
+
+    def plan_check(self, tasks):
+        """Run the plan stage over a spec folder whose plan.md carries the given Tasks section."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "spec.md", SPEC)
+        write(folder.name, "plan.md", PLAN + tasks)
+        return cover(folder.name, "--stage", "plan")
+
+    def two(self, second=""):
+        """Return a Tasks section: the valid T01 and a T02 with the given line changes."""
+        text = TASKS + """
+### T02: header
+- Requirements: R2 · Approach sections: none · After: T01
+- Do: header row
+- Done when: python -m unittest tests.test_header
+- Test files: tests/test_header.py · Interfaces: none
+- Sizing: files [2: src/header.py, tests/test_header.py] · module [src] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+- Risk: normal · Checks: none
+"""
+        for old, new in second:
+            text = text.replace(old, new)
+        return text
+
+    def test_a_plan_whose_tasks_agree_prints_the_pack_line_for_the_challenger(self):
+        code, out, _ = self.plan_check(self.two())
+        self.assertEqual(code, 0, out)
+        self.assertIn("check packs for the challenger: none", out)
+
+    def test_every_requirement_needs_a_task_and_every_task_a_known_requirement(self):
+        code, out, _ = self.plan_check(self.two([("Requirements: R2", "Requirements: R1")]))
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1"))
+        self.assertEqual(code, 1)
+        self.assertIn("R2: no task names it", out)
+        code, out, _ = self.plan_check(self.two([("Requirements: R2", "Requirements: none")]))
+        self.assertEqual(code, 1)
+        self.assertIn("T02: no requirement named", out)
+        code, out, _ = self.plan_check(self.two([("Requirements: R2", "Requirements: R2, R9")]))
+        self.assertEqual(code, 1)
+        self.assertIn("T02: Requirements names R9, which is not in the coverage table", out)
+
+    def test_requirement_cells_in_other_shapes_name_the_same_ids(self):
+        for cell in ("R1-R2", "r1, r2", "**R1**, **R2**", "R1 and R2", "R1, R2 (partial)", "R1, R2."):
+            code, out, _ = self.plan_check(TASKS.replace("R1, R2", cell))
+            self.assertEqual(code, 0, f"{cell}: {out}")
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R3"))
+        self.assertIn("T01: Requirements names R3, which is not in the coverage table", out)
+
+    def test_a_requirement_range_over_500_ids_is_a_finding_and_is_not_expanded(self):
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R2, R3-R2000000"))
+        self.assertLess(len(out), 5000, "the range was expanded")
+        self.assertEqual(code, 1)
+        self.assertIn("T01: Requirements names R3-R2000000, a range of more than 500 IDs", out)
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R500"))
+        self.assertIn("R500, which is not in the coverage table", out)
+        self.assertNotIn("more than 500", out)
+
+    def test_a_missing_test_files_or_interfaces_line_and_a_shared_test_file_are_findings(self):
+        code, out, _ = self.plan_check(self.two([("- Test files: tests/test_header.py · Interfaces: none", "- Do: x")]))
+        self.assertEqual(code, 1)
+        self.assertIn("T02: no 'Test files:' line", out)
+        self.assertIn("T02: no 'Interfaces:' line", out)
+        code, out, _ = self.plan_check(self.two([("tests/test_header.py ·", "tests/test_csv.py ·")]))
+        self.assertIn("T02: test file tests/test_csv.py is also T01's", out)
+
+    def test_a_cycle_an_unknown_after_and_an_incomplete_sizing_block_are_findings(self):
+        text = self.two([("After: none", "After: T02")])
+        self.assertIn("task order has a cycle", self.plan_check(text)[1])
+        self.assertIn("T02: After names T9", self.plan_check(self.two([("After: T01", "After: T9")]))[1])
+        self.assertIn("T02: the sizing block is missing or incomplete",
+                      self.plan_check(self.two([("module [src] · public interface [no] · data or migration [no] · "
+                                                 "config or CI [no] → [small]\n- Risk: normal · Checks: none\n",
+                                                 "module [src] → [small]\n- Risk: normal · Checks: none\n")]))[1])
+
+    def test_a_checks_line_or_risk_that_differs_from_what_the_sizing_block_selects_is_a_finding(self):
+        flags = ("public interface [no] · data or migration [no]", "public interface [yes] · data or migration [no]")
+        out = self.plan_check(self.two([flags]))[1]
+        self.assertIn("T01: Checks lacks api", out)
+        self.assertIn("T01: touches security, data, a public interface or infra, so Risk must be high", out)
+        self.assertIn("T01: public interface is yes, so Interfaces: must name them", out)
+        out = self.plan_check(self.two([("Risk: normal · Checks: none\n\n###", "Risk: high · Checks: none\n\n###")]))[1]
+        self.assertIn("T01: Risk is high, so the path must be full, not small", out)
+
 TODAY = """
 ## How it works today
 {lines}
@@ -258,82 +406,43 @@ TODAY = """
 
 
 class PlanReview(unittest.TestCase):
-    """check_coverage.py --stage plan --review: the shape of the plan-reviewer agent's plan-review.json."""
+    """check_coverage.py --stage plan reads the plan reviewer agent's file by default; it can add findings only."""
 
-    def review(self, **changes):
-        """Return a plan review that agrees with the spec and PLAN + TASKS; changes replace its fields."""
-        task = {"id": "T01", "requirements": ["R1", "R2"], "after": [], "test_files": ["tests/test_csv.py"],
-                "interfaces": "none", "risk": "low", "path": "small", "checks": []}
-        return {"stage": "plan", "requirements": ["R1", "R2"], "tasks": [task], "findings": [], "verdict": "ok",
-                **changes}
-
-    def run_review(self, review, plan=PLAN + TASKS, raw=None):
-        """Write the spec folder and the review (JSON text raw when given), run the check; return (code, out, err)."""
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        write(folder.name, "spec.md", SPEC)
-        write(folder.name, "plan.md", plan)
-        if review is not None:
-            write(folder.name, ".run/plan-review.json", raw if raw is not None else json.dumps(review))
-        return run_script("check_coverage.py", folder.name, "--stage", "plan", "--review", cwd=folder.name)
-
-    def test_a_review_that_agrees_with_the_spec_and_the_plan_passes(self):
-        code, out, err = self.run_review(self.review())
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("each in a task of the plan review", out)
-
-    def test_a_missing_or_unreadable_review_is_an_input_error_never_a_pass(self):
-        self.assertEqual(self.run_review(None)[0], 2)
-        for raw in ("not json", "[]", '{"tasks": []}', json.dumps(self.review(verdict="fine"))):
-            with self.subTest(raw=raw):
-                code, out, err = self.run_review({}, raw=raw)
-                self.assertEqual(code, 2, out + err)
-                self.assertIn("plan-review.json", err)
-
-    def test_a_requirement_no_task_names_and_a_requirement_not_in_the_spec_are_findings(self):
-        code, out, _ = self.run_review(self.review(tasks=[{**self.review()["tasks"][0], "requirements": ["R1", "R7"]}]))
-        self.assertEqual(code, 1, out)
-        self.assertIn("R2: no task names it", out)
-        self.assertIn("T01: Requirements names R7, which is not in spec.md", out)
-
-    def test_a_task_the_review_leaves_out_and_one_plan_md_does_not_have_are_findings(self):
-        plan = PLAN + TASKS + "\n### T02: more\n- Requirements: R2\n"
-        code, out, _ = self.run_review(self.review(), plan=plan)
-        self.assertEqual(code, 1, out)
-        self.assertIn("plan.md has task T02, which the plan review does not list", out)
-        ghost = {**self.review()["tasks"][0], "id": "T09"}
-        code, out, _ = self.run_review(self.review(tasks=[*self.review()["tasks"], ghost]))
-        self.assertIn("the plan review lists T09, which plan.md has no heading for", out)
-
-    def test_a_test_file_two_tasks_list_and_an_unknown_check_pack_are_findings(self):
-        plan = PLAN + TASKS + "\n### T02: more\n- Requirements: R2\n"
-        second = {**self.review()["tasks"][0], "id": "T02", "checks": ["nope"]}
-        code, out, _ = self.run_review(self.review(tasks=[*self.review()["tasks"], second]), plan=plan)
-        self.assertEqual(code, 1, out)
-        self.assertIn("T02: test file tests/test_csv.py is also T01's", out)
-        self.assertIn("T02: Checks names nope, which is not a check pack", out)
-
-    def test_a_task_headed_twice_is_a_finding(self):
-        code, out, _ = self.run_review(self.review(), plan=PLAN + TASKS + TASKS)
-        self.assertEqual(code, 1, out)
-        self.assertIn("T01: more than one task is headed ### T01", out)
-
-    def test_gaps_the_reviewer_names_are_findings_and_ok_with_findings_is_refused(self):
-        said = [{"where": "T01", "text": "Checks lacks security (declared file auth/login.py)"}]
-        code, out, _ = self.run_review(self.review(findings=said, verdict="gaps"))
-        self.assertEqual(code, 1, out)
-        self.assertIn("- T01: Checks lacks security (declared file auth/login.py)", out)
-        code, out, _ = self.run_review(self.review(findings=said))
-        self.assertEqual(code, 1, out)
-        self.assertIn("says ok but lists findings", out)
-
-    def test_without_review_the_plan_stage_says_it_did_not_read_one(self):
+    def run_review(self, review):
+        """Write a spec folder (and the review text when given), run the plan stage; return (code, out)."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         write(folder.name, "spec.md", SPEC)
         write(folder.name, "plan.md", PLAN + TASKS)
-        out = run_script("check_coverage.py", folder.name, "--stage", "plan", cwd=folder.name)[1]
-        self.assertIn("run with --review to read the plan review", out)
+        if review is not None:
+            write(folder.name, ".run/plan-review.json", review)
+        code, out, _ = run_script("check_coverage.py", folder.name, "--stage", "plan", cwd=folder.name)
+        return code, out
+
+    def test_a_review_that_lists_the_tasks_and_no_finding_changes_nothing(self):
+        code, out = self.run_review('{"tasks": [{"id": "T01"}], "findings": [], "verdict": "ok"}')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("plan review", out)
+
+    def test_no_review_prints_one_line_and_does_not_refuse(self):
+        code, out = self.run_review(None)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan review: none read", out)
+
+    def test_a_finding_the_reviewer_adds_refuses_and_ok_with_findings_is_refused_too(self):
+        said = '{"tasks": [{"id": "T01"}], "findings": [{"where": "T01", "text": "Do names no file"}], "verdict": "%s"}'
+        code, out = self.run_review(said % "gaps")
+        self.assertEqual(code, 1, out)
+        self.assertIn("- T01: Do names no file", out)
+        self.assertIn("says ok but lists findings", self.run_review(said % "ok")[1])
+
+    def test_a_review_that_leaves_a_task_out_or_is_not_a_review_is_refused(self):
+        code, out = self.run_review('{"tasks": [], "findings": [], "verdict": "ok"}')
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not list task T01", out)
+        code, out = self.run_review("not json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not a plan review", out)
 
 
 class ListedFilesExist(unittest.TestCase):
