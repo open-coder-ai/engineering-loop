@@ -73,7 +73,7 @@ class SlowToRead(unittest.TestCase):
 
     def test_the_splitter_counts_its_work_in_a_word_it_cannot_cut(self):
         looks = []
-        with mock.patch.object(gate_shell, "check_clock", lambda: looks.append(1)):
+        with mock.patch.object(gate_base, "check_clock", lambda: looks.append(1)):
             gate_shell.split_words("echo " + "a" * 100_000)
         self.assertGreaterEqual(len(looks), 100_000 // gate_shell.CHECK_EVERY)
 

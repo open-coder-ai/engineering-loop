@@ -1,4 +1,5 @@
 """Split a shell command line into words and commands for the loop gate."""
+import gate_base
 import gate_commands
 import gate_config
 import gate_layout2
@@ -14,7 +15,7 @@ import re
 import shlex
 from gate_base import (
     BUILT, CARRIED, COMMAND_ENV, ENV_SET, EXPANSION, GIT_VALUE_FLAGS, POSITIONAL, REDIRECTED, SCRIPT, SHELLS,
-    STDIN_CONFIG, STDIN_GIT, STDIN_PUSH, STEP_ENV, UNPARSED, UNREAD_WORD, WINDOWS, WRAPPED, XARGS_SHELL, check_clock,
+    STDIN_CONFIG, STDIN_GIT, STDIN_PUSH, STEP_ENV, UNPARSED, UNREAD_WORD, WINDOWS, WRAPPED, XARGS_SHELL,
 )
 from gate_ghwords import gh_repo, only_expansions
 
@@ -77,7 +78,7 @@ def tick(weight=1):
     WORK[0] += weight
     if WORK[0] >= CHECK_EVERY:
         WORK[0] = 0
-        check_clock()
+        gate_base.check_clock()
 
 
 class TickingText(io.StringIO):
