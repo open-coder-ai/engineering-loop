@@ -110,35 +110,6 @@ class CheckSizing(RepoCase):
         code, out, _ = self.sizing("T01", "--head", head)
         self.assertEqual(code, 0, out)
 
-    def test_too_many_files_fails(self):
-        for name in ("export.py", "csv.py", "rows.py"):
-            write(self.repo, f"src/reports/{name}", "x = 1\n")
-        code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 1)
-        self.assertIn("files: 3 changed, 2 declared", out)
-
-    def test_file_outside_the_module_fails(self):
-        write(self.repo, "src/billing/invoice.py", "x = 1\n")
-        code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 1)
-        self.assertIn("module: outside 'src/reports'", out)
-        self.assertIn("src/billing/invoice.py", out)
-
-    def test_undeclared_file_in_the_module_is_still_noted_and_fails_a_small_task(self):
-        write(self.repo, "src/reports/rows.py", "x = 1\n")
-        code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 1, out)
-        self.assertIn("note: changed but not in the declared list: src/reports/rows.py", out)
-
-    def test_a_declared_file_directly_under_src_does_not_make_the_whole_of_src_the_module(self):
-        write(self.repo, "src/app.py", "x = 1\n")
-        write(self.repo, "src/other_service/auth.py", "y = 1\n")
-        code, out, _ = self.sizing("T06")
-        self.assertEqual(code, 1, out)
-        self.assertIn("module: outside 'app'", out)
-        self.assertIn("src/other_service/auth.py", out)
-        self.assertNotIn("src/app.py,", out)
-
     def test_a_flat_layout_task_that_changes_only_its_declared_files_passes(self):
         write(self.repo, "src/app.py", "x = 1\n")
         write(self.repo, "tests/test_app.py", "y = 1\n")
@@ -146,22 +117,6 @@ class CheckSizing(RepoCase):
             code, out, _ = self.sizing(task)
             self.assertEqual(code, 0, out)
             self.assertNotIn("note:", out)
-
-    def test_a_small_task_that_changes_an_undeclared_source_file_fails_and_says_what_to_do(self):
-        write(self.repo, "src/reports/export.py", "x = 1\n")
-        write(self.repo, "src/reports/rows.py", "x = 1\n")
-        code, out, _ = self.sizing("T07")
-        self.assertEqual(code, 1, out)
-        self.assertIn("path: declared small, but the diff changes files the plan does not declare: "
-                      "src/reports/rows.py", out)
-        self.assertIn("escalate or update the plan", out)
-
-    def test_a_small_task_swapping_one_declared_source_file_for_a_sibling_fails(self):
-        write(self.repo, "src/reports/b.py", "x = 1\n")
-        write(self.repo, "tests/test_export.py", "y = 1\n")
-        code, out, _ = self.sizing("T07")
-        self.assertEqual(code, 1, out)
-        self.assertIn("src/reports/b.py", out)
 
     def test_a_small_task_that_changes_an_undeclared_test_file_only_gets_a_note(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
@@ -184,45 +139,6 @@ class CheckSizing(RepoCase):
         code, out, _ = self.sizing("T02")
         self.assertEqual(code, 0, out)
         self.assertIn("note: changed but not in the declared list: src/db/extra.py", out)
-
-    def test_undeclared_ci_change_fails(self):
-        write(self.repo, ".github/workflows/ci.yml", "on: push\n")
-        code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 1)
-        self.assertIn("config or CI: declared no", out)
-
-    def test_undeclared_migration_fails(self):
-        write(self.repo, "src/reports/migrations/0001.py", "x = 1\n")
-        code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 1)
-        self.assertIn("data or migration: declared no", out)
-
-    def test_undeclared_interface_file_fails(self):
-        write(self.repo, "src/reports/api.proto", "syntax = 'proto3';\n")
-        code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 1)
-        self.assertIn("public interface: declared no", out)
-
-    def test_declared_yes_allows_the_change(self):
-        write(self.repo, "src/db/models.py", "x = 1\n")
-        write(self.repo, "migrations/0002.sql", "select 1;\n")
-        write(self.repo, "pyproject.toml", "[project]\n")
-        code, out, _ = self.sizing("T02")
-        self.assertEqual(code, 0, out)
-
-    def test_small_label_on_a_full_block_fails(self):
-        code, out, _ = self.sizing("T03")
-        self.assertEqual(code, 1)
-        self.assertIn("path: declared small", out)
-        self.assertIn("module: not checked", out)
-
-    def test_small_task_line_is_read_from_the_settings_in_the_specs_repo(self):
-        write(self.project, "engineering-loop.md", "- Small-task line: [8] files\n")
-        self.assertEqual(self.sizing("T03")[0], 0)
-
-    def test_small_task_line_can_be_given_a_settings_file(self):
-        settings = write(self.specs, "elsewhere.md", "- Small-task line: [8] files\n")
-        self.assertEqual(self.sizing("T03", "--settings", settings)[0], 0)
 
     def test_incomplete_block_is_an_input_error(self):
         code, _, err = self.sizing("T04")

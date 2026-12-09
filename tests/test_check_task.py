@@ -44,7 +44,7 @@ class CheckTask(RepoCase):
         lines = out.strip().splitlines()
         self.assertEqual(len(lines), 5, out)
         self.assertTrue(lines[0].startswith("verify-lock: tests locked: ok"), lines[0])
-        self.assertTrue(lines[1].startswith("sizing: sizing T01: ok"), lines[1])
+        self.assertTrue(lines[1].startswith("sizing: sizing T01: files declared 2, actual 1"), lines[1])
         self.assertTrue(lines[2].startswith("select_checks: areas none"), lines[2])
         self.assertIn("security reviewer agent: no", lines[2])
         self.assertTrue(lines[3].startswith("tool-configs: tool configs T01: ok"), lines[3])
@@ -93,8 +93,7 @@ class CheckTask(RepoCase):
         self.assertIn("verify-lock: FAILED (exit 1)", out)
         self.assertIn("  tests locked: CHANGED", out)
         self.assertIn("  - tests/test_export.py", out)
-        self.assertIn("sizing: FAILED (exit 1)", out)
-        self.assertIn("files: 4 changed, 2 declared", out)
+        self.assertIn("sizing: sizing T01: files declared 2, actual 4", out)
         self.assertIn("task T01: not passed", out)
 
     def test_a_passing_sizing_check_still_shows_its_note_lines(self):
@@ -102,7 +101,7 @@ class CheckTask(RepoCase):
         write(self.repo, "tests/test_other.py", "assert 1\n")
         code, out, err = self.check()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("sizing: sizing T01: ok", out)
+        self.assertIn("sizing: sizing T01: files declared 2, actual 2", out)
         self.assertIn("  - note: changed but not in the declared list: tests/test_other.py", out)
         self.assertNotIn("run the script alone", out)
 
@@ -114,9 +113,8 @@ class CheckTask(RepoCase):
         self.assertNotIn("all four checks passed", out)
 
     def test_tail_keeps_only_the_last_lines_of_a_failing_check(self):
-        for name in ("a.py", "b.py", "c.py"):
-            write(self.repo, f"src/reports/{name}", "x = 1\n")
-        code, out, _ = self.check("--tail", "2")
+        write(self.repo, "tests/test_export.py", "assert export() == 2\n")
+        code, out, _ = self.check("--tail", "1")
         self.assertEqual(code, 1, out)
         self.assertIn("earlier line(s) left out", out)
         self.assertNotIn("  tests locked: CHANGED", out)

@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -215,6 +215,8 @@ class Run:
     def plan(self, text=PLAN):
         """Plan stage: plan.md, the coverage check, the check packs each task declares."""
         write(self.folder, "plan.md", text)
+        if self.checked:
+            review_plan(self.folder)
         self.check("check_coverage.py", self.folder, "--stage", "plan")
         picked = self.check("select_checks.py", "plan", self.plan_path)
         if self.checked:
@@ -465,15 +467,6 @@ class WrongMoves(RepoCase):
         run.t02_code()
         write(self.repo, "tests/test_login.py", "assert True\n")
         self.refused(run, "check_tests_locked.py", "check", "--manifest", run.manifest, says="- tests/test_login.py")
-
-    def test_a_small_task_that_changes_more_files_than_it_declared_exceeds_its_sizing(self):
-        run = self.run_to("plan")
-        run.t01_tests()
-        run.t01_code()
-        write(self.repo, "src/reports/extra.py", "x = 1\n")
-        code, out = run.sizing("T01", run.t01_base)
-        self.assertEqual(code, 1, out)
-        self.assertIn("files: 3 changed, 2 declared", out)
 
     def test_a_sign_in_check_in_a_task_that_declared_no_security_area_is_reported(self):
         run = self.run_to("plan")

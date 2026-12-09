@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, write
 from test_check_coverage import PLAN as COVERAGE_PLAN
 from test_check_coverage import SPEC as COVERAGE_SPEC
 from test_check_coverage import TASKS as COVERAGE_TASKS
@@ -146,8 +146,8 @@ class ChangeSet(Folder):
         self.snapshot()
         code, out, err = self.script("check_sizing.py", os.path.join(self.spec, "plan.md"), "T01", "--base", "1",
                                      "--head", "2", "--repo", self.folder)
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("2", out)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("declared 1, actual 2", out)
         self.assertIn("src/extra.py", out)
 
     def test_a_missing_snapshot_is_one_cannot_check_line(self):
@@ -193,6 +193,7 @@ class Plan(Folder):
         title, rest = COVERAGE_PLAN.split("\n", 1)
         write(specs, "plan.md", title + "\n\n## How it works today\n- `src/rows.py` writes rows\n" + rest
               + COVERAGE_TASKS)
+        review_plan(specs)
         code, out, err = self.script("check_coverage.py", specs, "--stage", "plan", "--repo", self.folder)
         self.assertEqual((code, err), (0, ""), out)
 

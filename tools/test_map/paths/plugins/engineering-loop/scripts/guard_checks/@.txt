@@ -4,7 +4,6 @@ test_guard_blobs
 test_guard_budget
 test_guard_checks_more
 test_guard_safety
-test_guard_sarif
 test_guard_scan
 test_guard_secret_shapes
 test_guard_unscanned

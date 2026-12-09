@@ -16,7 +16,6 @@ from unittest import mock
 from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
-import commit_subjects  # noqa: E402
 import loop_paths  # noqa: E402
 import loop_md  # noqa: E402
 import verify_box  # noqa: E402
@@ -77,12 +76,6 @@ class HostileConfig(RepoCase):
                 check(kind)
                 self.assertFalse(os.path.exists(self.marker), f"git ran the planted {kind}")
 
-    def test_commit_subjects_scan_runs_no_program(self):
-        def check(_):
-            with self.assertRaises(ValueError):
-                commit_subjects.scan(self.specs, ["status", "--porcelain", "-z"], lambda held, size: None)
-        self.each_kind(check)
-
     def test_loop_md_read_is_refused_and_runs_no_program(self):
         setting = {"fsmonitor": "core.fsmonitor", "clean filter": "filter.evil.clean", "hooksPath": "core.hookspath"}
 
@@ -100,9 +93,6 @@ class HostileConfig(RepoCase):
 
     def test_each_start_still_answers_on_a_correct_repository(self):
         repo = self.repo  # a plain repository: no specs repo, no program in its config
-        seen = []
-        commit_subjects.scan(repo, ["log", "-z", "--format=%s"], lambda held, size: seen.append(held))
-        self.assertEqual(seen, [b"start"])
         self.assertEqual(loop_md.read(repo, "log", "-1", "--format=%s").stdout, b"start\n")
         self.assertIn("user.name=Account", verify_box.git_output(repo, "--list"))
         self.assertFalse(os.path.exists(self.marker))
@@ -136,11 +126,7 @@ class PlainRepositoryPrograms(RepoCase):
         repo = self.repo
         return [("smudge", lambda: loop_md.read(repo, "cat-file", "--filters", "HEAD:f.txt")),
                 ("textconv", lambda: loop_md.read(repo, "cat-file", "--textconv", "HEAD:f.txt")),
-                ("clean", lambda: loop_md.read(repo, "status", "--porcelain")),
-                ("smudge", lambda: commit_subjects.scan(repo, ["cat-file", "--filters", "HEAD:f.txt"], lambda *_: None)),
-                ("textconv", lambda: commit_subjects.scan(repo, ["cat-file", "--textconv", "HEAD:f.txt"],
-                                                          lambda *_: None)),
-                ("clean", lambda: commit_subjects.scan(repo, ["status", "--porcelain"], lambda *_: None))]
+                ("clean", lambda: loop_md.read(repo, "status", "--porcelain"))]
 
     def test_a_plain_git_read_runs_each_program(self):
         """The control: without the switches each read runs its program, so the fixture can fail."""

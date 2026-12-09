@@ -81,7 +81,6 @@ ALLOWED = {
     ("retro_counts.py", "ledger_lock"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("run_trace.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("select_checks.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("verify_statement.py", "read_needed"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_skill_frontmatter.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_transcript"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",

@@ -141,7 +141,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
   GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
   report it to the planner as a PLAN GAP (the planner changes the path).
-- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; `check_coverage.py --stage plan` checks the plan's existing files (a
+- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; the plan reviewer agent checks the plan's existing files (a
   created file's line says "not yet"); you check every untrue document has a task.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
@@ -316,8 +316,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   summary`, `settings`, `progress`, `approval`; use no other word. The older `[nnn] T[nn] tests: title` still counts as a
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
   setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
-  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject;
-  `commit_subjects.py` (run by a person, wired into nothing) lists the ones in a range that do not conform and exits 0.
+  rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once. Other sessions share the
   specs repo's index, so name every file in the add and again in the commit:
