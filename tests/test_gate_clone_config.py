@@ -37,7 +37,8 @@ TEMPLATE_FIRE = (
     "git init --templ /x", "git init --bare --template=/x dest")
 # init.templateDir through git's own -c, and through clone's -c, whatever the folder.
 TEMPLATE_KEY_FIRE = (
-    "git -c init.templateDir=/x init", "git -c init.templateDir=/x init dest", "git -c init.templatedir=/x clone " + URL,
+    "git -c init.templateDir=/x init", "git -c init.templateDir=/x init dest",
+    "git -c init.templatedir=/x clone " + URL,
     "git -c init.templateDir=/x clone " + URL + " dest", "git -cinit.templateDir=/x init",
     "git clone -c init.templateDir=/x " + URL, "git clone --config=init.templatedir=/x " + URL)
 PASS = (
