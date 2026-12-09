@@ -13,10 +13,11 @@ import check_backlog  # noqa: E402
 DETERMINISTIC = "import unittest\n\n\nclass Added(unittest.TestCase):\n    def test_one(self):\n        self.assertEqual(1, 1)\n"
 
 
-def runs(spec, *results):
-    """Write one .run/repeat-N.txt per entry; an entry is a {test id: 'pass' or 'fail'} dict."""
+def runs(spec, commit, *results):
+    """Write one .run/repeat-N.txt per entry; an entry is a {test id: 'pass', 'fail' or 'skip'} dict."""
     for number, outcome in enumerate(results, 1):
-        write(spec, f".run/repeat-{number}.txt", "".join(f"{result} {test}\n" for test, result in outcome.items()))
+        write(spec, f".run/repeat-{number}.txt",
+              f"commit {commit}\n" + "".join(f"{result} {test}\n" for test, result in outcome.items()))
 
 
 class RepeatNewTests(RepoCase):
@@ -30,6 +31,10 @@ class RepeatNewTests(RepoCase):
         write(self.spec, "spec.md", SPEC)
         write(self.repo, "tests/test_export.py", "assert export() == 1\n")
         self.commit("tests")
+
+    def sha(self):
+        """Return the commit the record is about."""
+        return self.git("rev-parse", "HEAD")
 
     def record(self):
         """Write a stamped all-pass verify.md."""
@@ -62,7 +67,7 @@ class RepeatNewTests(RepoCase):
         self.record()
         self.preflight("3")
         for outcome in ("pass", "fail"):
-            runs(self.spec, *[{"t.A.one": outcome, "t.A.two": outcome}] * 3)
+            runs(self.spec, self.sha(), *[{"t.A.one": outcome, "t.A.two": outcome}] * 3)
             code, out = self.check()
             self.assertEqual(code, 0, out)
             self.assertNotIn("flaky", out)
@@ -75,14 +80,14 @@ class RepeatNewTests(RepoCase):
             done = subprocess.run([sys.executable, "-m", "unittest", "-v", "test_added"], cwd=os.path.join(self.spec, "fixture"),
                                   capture_output=True, text=True, check=False)
             ids = re.findall(r"^(test_\w+) \((\S+)\) \.\.\. (ok|FAIL|ERROR)$", done.stderr, re.MULTILINE)
-            write(self.spec, f".run/repeat-{number}.txt",
+            write(self.spec, f".run/repeat-{number}.txt", f"commit {self.sha()}\n" +
                   "".join(f"{'pass' if got == 'ok' else 'fail'} {cls}.{name}\n" for name, cls, got in ids))
         self.assertEqual(self.check()[0], 0)
 
     def test_a_mixed_result_is_flaky_and_refused(self):
         self.record()
         self.preflight("3")
-        runs(self.spec, {"t.A.one": "pass", "t.A.two": "pass"}, {"t.A.one": "fail", "t.A.two": "pass"},
+        runs(self.spec, self.sha(), {"t.A.one": "pass", "t.A.two": "pass"}, {"t.A.one": "fail", "t.A.two": "pass"},
              {"t.A.one": "pass", "t.A.two": "pass"})
         self.refused("flaky: t.A.one; not stamped")
         self.refused("flaky: t.A.one", "--merge")
@@ -91,12 +96,42 @@ class RepeatNewTests(RepoCase):
         self.record()
         self.preflight("2")
         self.refused("repeat-1.txt is missing")
-        runs(self.spec, {"t.A.one": "pass"})
+        runs(self.spec, self.sha(), {"t.A.one": "pass"})
         self.refused("repeat-2.txt is missing")
-        runs(self.spec, {"t.A.one": "pass"}, {"t.A.one": "pass", "t.A.two": "pass"})
+        runs(self.spec, self.sha(), {"t.A.one": "pass"}, {"t.A.one": "pass", "t.A.two": "pass"})
         self.refused("does not name the same tests")
-        write(self.spec, ".run/repeat-2.txt", "maybe t.A.one\n")
-        self.refused("is not 'pass [test id]'")
+        write(self.spec, ".run/repeat-2.txt", f"commit {self.sha()}\nmaybe t.A.one\n")
+        self.refused("is not 'pass|fail|skip [test id]'")
+
+    def test_a_task_that_added_no_test_passes_with_one_line(self):
+        self.record()
+        self.preflight("3")
+        for number in (1, 2, 3):
+            write(self.spec, f".run/repeat-{number}.txt", "" if number == 1 else f"commit {self.sha()}\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("repeat new tests: no new test", out)
+
+    def test_blank_lines_and_skips_are_accepted_and_a_skip_is_not_flaky(self):
+        self.record()
+        self.preflight("3")
+        sha = self.sha()
+        write(self.spec, ".run/repeat-1.txt", f"commit {sha}\n\npass t.A.one\nskip t.A.two\n\n")
+        write(self.spec, ".run/repeat-2.txt", f"commit {sha}\npass t.A.one\npass t.A.two\n")
+        write(self.spec, ".run/repeat-3.txt", f"\ncommit {sha}\npass t.A.one\nskip t.A.two\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("flaky", out)
+        write(self.spec, ".run/repeat-3.txt", f"commit {sha}\npass t.A.one\nfail t.A.two\n")
+        self.refused("flaky: t.A.two")
+
+    def test_files_from_another_commit_are_refused_and_fresh_ones_pass(self):
+        self.record()
+        self.preflight("2")
+        runs(self.spec, "0" * 40, {"t.A.one": "pass"}, {"t.A.one": "pass"})
+        self.refused("repeat-1.txt is not about commit")
+        runs(self.spec, self.sha(), {"t.A.one": "pass"}, {"t.A.one": "pass"})
+        self.assertEqual(self.check()[0], 0)
 
     def test_an_invalid_count_is_refused_with_one_line_never_ignored(self):
         self.record()
