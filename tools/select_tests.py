@@ -40,9 +40,10 @@ def load_map(path=MAP):
     top = os.path.join(path, "paths")
     for base, _, names in os.walk(top):
         for name in names:
-            if name.endswith(".txt"):
-                relative = os.path.relpath(os.path.join(base, name), top).replace(os.sep, "/")
-                found[source_key(relative)] = read_lines(os.path.join(base, name))
+            relative = os.path.relpath(os.path.join(base, name), top).replace(os.sep, "/")
+            if not name.endswith(".txt"):
+                raise ValueError(f"tools/test_map/paths/{relative} is not a .txt file")
+            found[source_key(relative)] = read_lines(os.path.join(base, name))
     return {"core": read_lines(os.path.join(path, "core.txt")), "whole": read_lines(os.path.join(path, "whole.txt")),
             "docs": {"paths": read_lines(os.path.join(path, "docs-paths.txt")),
                      "modules": read_lines(os.path.join(path, "docs-modules.txt"))},
@@ -224,8 +225,23 @@ def derive(root=ROOT):
     return found
 
 
+def check_names(mapping):
+    """Raise ValueError naming the sources whose files would collide: a source called `@`, or names alike in case."""
+    seen = {}
+    for key in mapping["paths"]:
+        name = (key[:-2] + "@" if key.endswith("/**") else key).lower()
+        seen.setdefault(name, []).append(key)
+    clash = [keys for keys in seen.values() if len(keys) > 1]
+    odd = [key for key in mapping["paths"] if key == "@" or key.endswith("/@")]
+    if clash or odd:
+        named = sorted({key for keys in clash for key in keys} | set(odd))
+        raise ValueError("these sources need one file each but would share a file or use the reserved name @: "
+                         + ", ".join(named))
+
+
 def render(mapping):
     """Return {path under tools/test_map/: text} for the mapping: one module or glob for each line."""
+    check_names(mapping)
     def text(lines):
         return "".join(f"{line}\n" for line in lines)
     files = {"core.txt": text(mapping["core"]), "whole.txt": text(mapping["whole"]),
@@ -269,6 +285,15 @@ def main(argv):
     parser.add_argument("--update-map", action="store_true",
                         help="add to tools/test_map/ the modules that name each file")
     args = parser.parse_args(argv)
+    try:
+        return run(args, parser)
+    except ValueError as error:
+        print(f"select_tests: {error}", file=sys.stderr)
+        return 2
+
+
+def run(args, parser):
+    """Do what the arguments ask and return the exit status; ValueError is a mapping that cannot be used."""
     if args.derive:
         print(json.dumps(derive(), indent=1))
         return 0
