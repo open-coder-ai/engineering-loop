@@ -1387,7 +1387,7 @@ def expand(word, variables, home=False):
 def assigned(tokens):
     """Return {name: value} when the words only set variables (after an optional export), else None."""
     found = {}
-    declared = tokens[:1] and tokens[0] in ("export", "declare", "typeset", "readonly")  # all set a variable
+    declared = tokens[:1] and tokens[0] in DECLARING  # all set a variable
     for token in [word for word in tokens[1:] if not word.startswith("-")] if declared else tokens:
         match = ASSIGN.match(token)
         if not match:
@@ -1788,6 +1788,8 @@ def programs(command, cwd, variables=None, moves=None):
         except ValueError:
             raw = text.split()
             found.append(([UNPARSED, text], cwd, text))
+        if raw[:1] and raw[0] in DECLARING and any(GIT_CONFIG_VARIABLE.match(word) for word in raw[1:]):
+            found.append(([ENV_SET], cwd, text))  # GIT_CONFIG_* set by export, declare, typeset, readonly or local
         setting = assigned(raw)
         if setting:
             found.extend([([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
@@ -2548,76 +2550,46 @@ def config_key_problem(source, judged):
     return ""
 
 
-def command_end(source, at):
-    """Return the index where the simple command that holds `at` ends: its ; | & or newline, outside quotes and
-    outside a $(...) or ( ... ) span."""
-    depth, quote = 0, ""
-    while at < len(source):
-        char = source[at]
-        if char == "\\":
-            at += 1
-        elif quote:
-            quote = "" if char == quote else quote
-        elif char in "\"'":
-            quote = char
-        elif char == "(":
-            depth += 1
-        elif char == ")" and depth:
-            depth -= 1
-        elif not depth and char in ";|&\n":
-            break
-        at += 1
-    return min(at, len(source))
+SHELL_NAME = r"(?:ba|da|z|k|fi|a|tc|c)?sh"
+DYNAMIC = (
+    EVAL_WORD,
+    re.compile(rf"(?<![\w.-]){SHELL_NAME}(?![\w-])\s+(?:[^;|&\n]*?\s)?-[a-zA-Z]*c(?![\w-])"),  # a shell -c
+    re.compile(rf"\|&?\s*(?:(?:sudo|env|exec|command|nohup)\s+(?:-\S+\s+)*)*(?:\S*/)?{SHELL_NAME}(?![\w.-])"),  # | sh
+    re.compile(rf"(?<![\w.-]){SHELL_NAME}(?![\w-])[^;|&\n]*<<"),  # a here-string or heredoc into a shell
+    re.compile(r"(?<![\w./-])(?:source|\.)\s+(?:<\(|\$\(|`)"),  # source of a substitution or a process substitution
+    re.compile(r"(?<![\w-])set\s+--(?:\s[^;|&\n]*)?\$"),  # set -- followed by an expansion
+    re.compile(r"\$\{![A-Za-z_]"),  # an indirect expansion
+)
+DYNAMIC_REFUSAL = ("the line runs code built at run time ({how}) and names a protected git setting or a git config "
+                   "write anywhere in it ({what}), so the gate cannot tell what it runs. Write the command out, and "
+                   "split a read of the setting into its own command.")
+GIT_CONFIG_VARIABLE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_|VALUE_)")
+DECLARING = ("export", "declare", "typeset", "readonly", "local")
 
 
-def eval_texts(source):
-    """Return the text of each `eval` / `bash -c` / `sh -c` simple command in a command text, from its word to its
-    ; | & or newline (a $(...) or a quoted span holds those without ending it)."""
-    return [source[match.end():command_end(source, match.end())] for match in re.finditer(
-        r"(?<![\w./$-])(?:eval|(?:ba|da|z|k)?sh\s+-[a-z]*c)(?![\w])", source)]
+def dynamic_execution(text):
+    """Return the first way a command text runs code built at run time: an eval or a shell -c whose text holds an
+    expansion (a literal text is read as it is written), a pipe or a here-string into a shell, a source of a
+    substitution, `set --` followed by an expansion, an indirect expansion; '' if none."""
+    for index, pattern in enumerate(DYNAMIC):
+        for found in pattern.finditer(text):
+            if index > 1 or re.search(r"[$`]|<\(", text[found.end():]):
+                return found.group(0).strip()[:40]
+    return ""
 
 
-def binding_texts(name, source):
-    """Return the text of each simple command of a line that sets a variable: NAME=, NAME+=, printf -v NAME, read or
-    mapfile into NAME, a for list."""
-    n = re.escape(name)
-    found = []
-    for pattern in (rf"(?<![\w$]){n}\+?=", rf"(?<![\w$])(?:printf\s+-v|(?:read|mapfile|readarray)\b[^;|&\n]*?)\s+{n}\b",
-                    rf"\bfor\s+{n}\s+in\b"):
-        for match in re.finditer(pattern, source):
-            found.append(source[match.start():command_end(source, match.end())])
-    return found
-
-
-def effective_text(text, source):
-    """Return a text and, for each variable it expands (and each variable those expand), the commands of the line that
-    set it: what the text can come to say at run time."""
-    parts, pending, seen = [text], [text], set()
-    while pending and len(seen) < 24:
-        for name in re.findall(r"\$\{?!?([A-Za-z_]\w*)", pending.pop()):
-            if name not in seen:
-                seen.add(name)
-                for chunk in binding_texts(name, source):
-                    parts.append(chunk)
-                    pending.append(chunk)
-    return "\n".join(parts)
-
-
-def risky_text(text):
-    """Return what a text runs that a run-time command must not: a protected key named anywhere but in a read of a
-    `git config` (a key in a comment counts), or a `git config` that is more than a read. '' when it is neither."""
-    code = re.sub(r"(?m)(?:^|(?<=\s))#.*$", "", text)
-    comments = " ".join(re.findall(r"(?m)(?:^|(?<=\s))#.*$", text))
-    plain, rest, last = plain_text(code), [], 0
-    for match in re.finditer(r"\bgit\b[^;|&\n]*?\bconfig\b([^;|&\n)`]*)", plain):  # up to the end of a $(...)
+def config_write_in(text):
+    """Say whether a text spells a `git ... config` that writes a key that is not a plain literal word: the key built
+    (core.%s, $k) or several words, or a write action. A key that is one literal word that no protected key matches
+    (user.name) cannot set a protected one."""
+    for match in re.finditer(r"\bgit\b[^;|&\n]*?\bconfig\b([^;|&\n)`]*)", text):
         parsed = gate_config.parse(shell_words("x " + match.group(1), 1))
-        if parsed.action in ("get", "list") or parsed.action is None and not gate_config.writes(parsed):
-            rest.append(plain[last:match.start()])
-            last = match.end()  # a read of a key: it names the key without writing it
-        elif gate_config.writes(parsed) or len(parsed.names) > 1:
-            return "git config"
-    named = PROTECTED_TEXT.search(" ".join([*rest, plain[last:], plain_text(comments)]))
-    return named.group(0) if named else ""
+        if parsed.action in ("get", "list") or not (gate_config.writes(parsed) or len(parsed.names) > 1):
+            continue
+        key = parsed.names[0] if parsed.names else ""
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", key) or PROTECTED_TEXT.search(key):
+            return True
+    return False
 
 
 def run_time_bindings(source):
@@ -2634,20 +2606,6 @@ def run_time_bindings(source):
     return found
 
 
-def only_held_literals(line):
-    """Say whether every eval or shell -c of a line runs one quoted variable that the line sets to a literal text, and
-    the line never names IFS: the text is parsed as a command line, which splitting by IFS does not change."""
-    texts = eval_texts(line)
-    if not texts or IFS_WORD.search(plain_text(line)):
-        return False
-    bound = run_time_bindings(line)
-    for text in texts:
-        held = re.fullmatch(r"\s*\"\$\{?([A-Za-z_]\w*)\}?\"\s*", text)
-        if not held or held.group(1) not in bound and known_values(held.group(1), line) is None:
-            return False
-    return True
-
-
 def backstop(source):
     """Say whether a line names a protected git setting (core.bare, include.path, ...) and runs git with a subcommand
     that is not a plain literal word (a variable, a substitution, a glob, an xargs placeholder, a function argument):
@@ -2655,16 +2613,11 @@ def backstop(source):
     text names a key inside a substitution, or whose text is a variable the line cannot settle, is refused too."""
     text = plain_text(source)
     key = PROTECTED_TEXT.search(text)
-    bound = run_time_bindings(source)
-    for inner in eval_texts(source):
-        held = re.fullmatch(r"\s*[\"']?\$\{?([A-Za-z_]\w*)\}?[\"']?\s*(?:#.*)?", inner)
-        unsettled = held and held.group(1) in assigned_names(source) and held.group(1) not in bound \
-            and known_values(held.group(1), source) is None
-        if re.search(r"\$\(|`", inner) or unsettled:  # what an eval runs is built at run time: say what it can say
-            named = risky_text(effective_text(inner, source))
-            if named:
-                return BACKSTOP_REFUSAL.format(key=named, word="eval of a substitution" if not unsettled
-                                               else f"${held.group(1)} run as a command")
+    how = dynamic_execution(text)
+    if how:  # code built at run time, and a protected key or a config write anywhere in the line: refuse the line
+        what = key.group(0) if key else ("git config" if config_write_in(text) else "")
+        if what:
+            return DYNAMIC_REFUSAL.format(how=how, what=what)
     if not key:
         return ""
     for match in re.finditer(r"(?<![\w./$-])git(?=\s|$)", source):
@@ -3976,8 +3929,7 @@ class Judge:
                 return [key_problem]
         under_eval = bool(EVAL_WORD.search(plain_text(line)))  # a variable inside an eval is split, quoted or not
         if word == "config" and ifs_touched(line) and not plain_config_read(args, line) and (
-                expanded or any(resolved_word(token, line, under_eval) for token in args)) \
-                and not only_held_literals(line):
+                expanded or any(resolved_word(token, line, under_eval) for token in args)):
             return [CONFIG_IFS_REFUSAL]
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))

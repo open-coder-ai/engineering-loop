@@ -106,7 +106,48 @@ UNSETTLED_READS = ("while read -r l; do bash -c \"$l\"; done < f; git config --g
 DECLARED_ENV = ("declare -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
                 "typeset -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
                 "readonly GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
-                "declare -gx GIT_CONFIG_COUNT=1; git status", "export GIT_CONFIG_COUNT=1; git status")
+                "declare -gx GIT_CONFIG_COUNT=1; git status", "export GIT_CONFIG_COUNT=1; git status",
+                'declare -x GIT_CONFIG_COUNT="$K"; git status', "local -x GIT_CONFIG_KEY_0=core.bare; git status",
+                'typeset -x GIT_CONFIG_PARAMETERS="$K"; git status', "readonly GIT_CONFIG_COUNT=0",
+                "declare -x GIT_CONFIG_VALUE_0", 'export GIT_CONFIG_COUNT="$K"; git status')
+# Third review of round 12: a line that runs code built at run time and names a protected key or a config write
+# anywhere in it is refused, from every folder. Each form was allowed at d03bb56 (F is the repo's config).
+BUILT_LATER = ("echo 'git config --file {F} core.bare true' > f; eval \"$(cat f)\"",
+               "echo 'git config --file {F} core.bare true' > f; eval \"$(<f)\"",
+               "echo 'git config --file {F} core.bare true' > f; eval \"$(cat < f)\"",
+               "echo 'git config --file {F} core.bare true' > f; eval `cat f`",
+               "echo 'git config --file {F} core.bare true' > f; eval \"$(head -1 f)\"",
+               "echo 'git config --file {F} core.bare true' > f && eval \"$(cat f)\"",
+               "echo 'git config --file {F} core.bare true' > f\neval \"$(cat f)\"",
+               "echo 'git config --file {F} core.bare true' | tee f; eval \"$(cat f)\"",
+               "printf %s 'git config --file {F} core.bare true' > f; eval \"$(cat f)\"",
+               "c='git config --file {F} core.bare'; eval \"$(echo $c) true\"",
+               "c='git config --file {F} core.bare'; eval \"$(echo ${c}) true\"",
+               "c='git config --bool --file {F} core.bare'; eval \"$(echo $c) true\"",
+               "c='git config --file {F} core.bare'; eval \"$(echo $c)\" true",
+               "c='git config --file {F} core.bare'; v=true; eval \"$(echo $c $v)\"",
+               "c='git config --file {F} core.bare true'; set -- $c; eval \"$(echo $@)\"",
+               "c='git config --file {F} core.bare true'; set -- $c; eval \"$(echo $*)\"",
+               "c='git config --file {F} core.bare true'; set -- $c; eval \"$(echo ${@})\"",
+               "c='git config --file {F} core.bare true'; d=c; eval \"$(echo ${!d})\"",
+               "source <(echo 'git config --file {F} core.bare true')",
+               ". <(printf %s 'git config --file {F} core.bare true')",
+               "echo 'git config --file {F} core.bare true' | bash",
+               "bash <<< 'git config --file {F} core.bare true'",
+               "sh -c \"$(echo 'git config --file {F} core.bare true')\"",
+               "bash -c \"$(cat f)\"; echo 'git config --file {F} core.bare true'",
+               "c='git config --file {F} core.bare true'; zsh -c \"$(echo $c)\"",
+               "c='git config --file {F} core.bare true'; fish -c \"$(echo $c)\"",
+               "printf 'git config --file {F} core.%s true' bare | sh",
+               "eval \"$(printf 'git config --file {F} core.%s true' bare)\"")
+# A line that runs run-time code and also names a protected key is refused even if the key is only read: split the
+# read into its own command. (These passed up to d03bb56.)
+MIXED_REFUSED = ("while read -r l; do bash -c \"$l\"; done < f; git config --get core.bare",
+                 "c=$(cat f); eval \"$c\"; git config --get core.hooksPath",
+                 "CMD=$(grep x file); bash -c \"$CMD\"; echo core.bare",
+                 "read -r c <<< 'ls'; eval \"$c\"; git config --get core.bare",
+                 'eval "$(ssh-agent -s)"; git config --get core.bare', 'eval "$(brew shellenv)"; git config --get core.bare',
+                 "read -r c <<< 'git config --get core.bare'; eval \"$c\"")
 # Added in round 2 (the security review's bypasses): each is asked from the repo, its folder below, and from outside it.
 _AWAY = tempfile.mkdtemp(prefix="core-bare-away-")  # a folder of its own: /tmp itself holds the plugin when the checkout is there
 atexit.register(shutil.rmtree, _AWAY, True)
@@ -757,6 +798,19 @@ class CoreBare(RepoCase):
     def test_round_12b_declare_typeset_and_readonly_set_the_environment_as_export_does(self):
         for command in DECLARED_ENV:
             for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command, cwd), f"allowed: {command}")
+
+    def test_round_13_a_command_built_at_run_time_that_names_a_key_or_a_config_write_is_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in BUILT_LATER:
+            for cwd in (self.repo, "/", *OUTSIDE[1:]):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_13_a_line_that_runs_run_time_code_and_names_a_key_is_refused_even_for_a_read(self):
+        for command in MIXED_REFUSED:
+            for cwd in (self.repo, "/", *OUTSIDE[1:]):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNotNone(self.ask(command, cwd), f"allowed: {command}")
 
