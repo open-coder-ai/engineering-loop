@@ -275,7 +275,8 @@
   "test_verify_checkouts_p5c": 4.2,
   "test_yagni_sm2": 34.0,
   "test_folder_scripts": 6.2,
-  "test_gate_confread": 19.2
+  "test_gate_confread": 19.2,
+  "test_gate_commit_attribution": 8.4
  },
  "tests": {
   "test_a2_fail_closed.GitHookScript.test_no_python_refuses_on_a_loop_branch_only": 0.041,
@@ -6465,6 +6466,22 @@
   "test_gate_confread.WhenTheFirstSightCannotBeRecorded.test_a_live_lock_that_looks_old_is_never_taken_from_its_holder": 0.1,
   "test_gate_confread.WhenTheFirstSightCannotBeRecorded.test_a_lock_held_by_another_process_is_waited_for_and_says_to_rerun": 0.1,
   "test_gate_confread.WhenTheFirstSightCannotBeRecorded.test_an_unwritable_marker_folder_says_to_make_the_folder_writable": 0.1,
-  "test_gate_confread.WhenTheFirstSightCannotBeRecorded.test_three_processes_never_hold_the_lock_together": 0.2
+  "test_gate_confread.WhenTheFirstSightCannotBeRecorded.test_three_processes_never_hold_the_lock_together": 0.2,
+  "test_gate_commit_attribution.CommitAttribution.test_a_bom_before_a_model_trailer_is_still_refused_and_before_a_human_one_passes": 0.3,
+  "test_gate_commit_attribution.CommitAttribution.test_a_directory_as_the_message_file_does_not_crash": 0.1,
+  "test_gate_commit_attribution.CommitAttribution.test_a_folded_human_trailer_or_an_unfolded_next_line_passes": 0.6,
+  "test_gate_commit_attribution.CommitAttribution.test_a_human_co_author_trailer_passes": 0.1,
+  "test_gate_commit_attribution.CommitAttribution.test_a_latin1_message_is_still_could_not_check": 0.2,
+  "test_gate_commit_attribution.CommitAttribution.test_a_link_to_the_product_home_page_or_docs_passes": 0.4,
+  "test_gate_commit_attribution.CommitAttribution.test_a_message_that_is_not_utf8_is_could_not_check_never_a_pass": 0.3,
+  "test_gate_commit_attribution.CommitAttribution.test_a_missing_message_file_is_not_checked_and_does_not_crash": 0.2,
+  "test_gate_commit_attribution.CommitAttribution.test_a_model_co_author_trailer_is_refused_by_line_and_rule_never_by_its_text": 0.2,
+  "test_gate_commit_attribution.CommitAttribution.test_a_session_link_is_refused_by_line_and_rule_never_by_its_text": 0.2,
+  "test_gate_commit_attribution.CommitAttribution.test_a_trailer_folded_over_lines_is_judged_as_one_line_and_named_by_its_first_line": 0.8,
+  "test_gate_commit_attribution.CommitAttribution.test_a_utf16_message_is_could_not_check_never_a_pass": 0.1,
+  "test_gate_commit_attribution.CommitAttribution.test_every_form_the_pull_request_check_catches_is_refused_here": 4.6,
+  "test_gate_commit_attribution.CommitAttribution.test_other_events_do_not_read_the_message": 0.2,
+  "test_gate_commit_attribution.CommitAttribution.test_the_matcher_is_the_pull_request_checks_own": 0.1,
+  "test_gate_commit_attribution.CommitAttribution.test_the_word_model_in_prose_passes": 0.1
  }
 }

@@ -105,7 +105,7 @@ from gate_gitrefs import (  # noqa: F401
 )
 from gate_rules import (  # noqa: F401
     TESTS_COMMIT, FIXED, merging, foreign_merge, edited_by_run, base_ref, blob_of, automatic_tree, hand_edited,
-    working_file, rule_item_approval,
+    commit_message, rule_commit_attribution, working_file, rule_item_approval,
     rule_project_approved, approval_of, rule_item_approval2,
     rule_project_approved2, rule_project_lock2, read_item2, project_split, item_of, base_commit, tests_locks,
     rule_lock_file, has_lock, rule_tests_locked, rule_no_secret_files, rule_no_loop_files, rule_spec_first,
@@ -505,9 +505,11 @@ def main(argv=None):
         if args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
         else:
-            message = read(args.message_file) if args.message_file else ""
+            message = commit_message(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
                              message_known=not args.before_message, target=args.base)
+            if args.event == "commit":
+                findings += rule_commit_attribution(message)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -14,6 +14,7 @@ test_gate_a4
 test_gate_amend
 test_gate_check_unreadable
 test_gate_clone_config
+test_gate_commit_attribution
 test_gate_config_write_rules
 test_gate_confirm_refs
 test_gate_confread
