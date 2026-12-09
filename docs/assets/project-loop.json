@@ -16,7 +16,7 @@
      "cycle": "fix what blocks: at most 2 rounds",
      "checks": [{"label": "backlog check", "script": "check_backlog.py"}]},
     {"id": "challenger", "col": 2, "row": 4, "fill": "spec", "name": "Attacks the folder, writes nothing",
-     "line": "Item size, a test for every Must line, order, goal coverage, a named enforcement for every rule.",
+     "line": "Reads item size, a test for every Must line, order, goal coverage and a named enforcement for every rule; its reading, not a script refusal.",
      "agents": [{"label": "backlog challenger agent", "file": "skills/idea-to-pr/agents/backlog-challenger-agent.md"},
                 {"label": "design reviewer agent", "file": "skills/idea-to-pr/agents/design-reviewer-agent.md"},
                 {"label": "runs on reviewer agent", "file": "skills/idea-to-pr/agents/runs-on-reviewer-agent.md"}]},
