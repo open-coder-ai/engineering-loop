@@ -282,7 +282,7 @@ class DependencyManifests(RepoCase):
                 code, out, err = self.diff()
                 self.assertEqual(code, 0, out + err)
                 self.assertIn(f"not checked: {name}:", out)
-                self.assertNotIn("every added package is named", out)
+                self.assertNotIn("read for added packages", out)
                 self.advance()
 
     def test_requirements_variants_are_read_with_the_requirements_reader(self):
@@ -319,7 +319,7 @@ class DependencyManifests(RepoCase):
                 else:
                     self.assertEqual(code, 0, out + err)
                     self.assertIn(f"not checked: {name}:", out)
-                self.assertNotIn("every added package is named", out)
+                self.assertNotIn("read for added packages", out)
                 os.remove(os.path.join(self.repo, name))
                 self.advance()
 
@@ -383,7 +383,7 @@ class DependencyManifests(RepoCase):
             code, out, err = self.diff()
             self.assertEqual(code, 0, out + err)
             self.assertIn(f"not checked: {path}: lodash is added from", out)
-            self.assertNotIn(f"checked: {path}: every added package is named", out)
+            self.assertNotIn(f"checked: {path}: read for added packages", out)
             os.remove(os.path.join(self.repo, path))
             self.advance()
 
@@ -432,7 +432,7 @@ class DependencyManifests(RepoCase):
                 code, out, err = self.diff()
                 self.assertEqual(code, 0, out + err)
                 self.assertIn(f"not checked: {path}: source of evilpkg changed", out)
-                self.assertNotIn(f"checked: {path}: every added package is named", out)
+                self.assertNotIn(f"checked: {path}: read for added packages", out)
                 os.remove(os.path.join(self.repo, path))
                 self.advance()
 
@@ -461,7 +461,7 @@ class DependencyManifests(RepoCase):
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: package.json: evilpkg now comes from github:attacker/evilpkg", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
 
     def test_a_cibuildwheel_build_command_is_not_silent(self):
         if check_dependencies.tomllib is None:
@@ -573,14 +573,14 @@ class DependencyManifests(RepoCase):
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: tests/fixtures/package.json: test directory", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
         os.remove(os.path.join(self.repo, "tests", "fixtures", "package.json"))
         self.plan_for("tests/requirements.txt")
         write(self.repo, "tests/requirements.txt", "other-package==1.0\n")
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: tests/requirements.txt: test directory", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
 
     def test_python_package_names_are_compared_in_pep_503_normal_form_without_extras(self):
         write(self.repo, "requirements.txt", "Foo_Bar==1.0\nproj==1.0\n")
@@ -639,7 +639,7 @@ class DependencyManifests(RepoCase):
         out = output.getvalue()
         self.assertEqual(code, 0, out)
         self.assertIn("not checked: pyproject.toml: needs Python 3.11+ (no TOML parser here)", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
         self.assertNotIn("CANNOT CHECK", out)
 
     def test_tomllib_reads_declaring_sections_or_marks_them_not_checked(self):
@@ -727,7 +727,7 @@ cfg-crate = "1"
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: package-lock.json:", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
 
     def test_a_gradle_kotlin_dsl_change_reports_not_checked_and_exits_zero(self):
         self.plan_for("build.gradle.kts")
@@ -735,7 +735,7 @@ cfg-crate = "1"
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: build.gradle.kts:", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
 
     def test_go_replace_and_quoted_module_paths_are_not_silent(self):
         import check_dependencies
@@ -763,7 +763,7 @@ cfg-crate = "1"
             "not checked: requirements.txt: requirement line "
             "https://example.invalid/packages/other_package-1.0-py3-none-any.whl", out)
         self.assertGreaterEqual(len([line for line in out.splitlines() if line.startswith("not checked:")]), 2, out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
 
     def test_package_json_reads_override_resolution_and_pnpm_alias_targets(self):
         text = ('{"overrides":{"alias":"npm:override-real@1","plain":"1"},'
@@ -835,7 +835,7 @@ constraint-dependencies = ["uv-constraint"]
         code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: web/package.json: moved manifest not compared", out)
-        self.assertNotIn("every added package is named", out)
+        self.assertNotIn("read for added packages", out)
 
     def test_manifest_count_cap_marks_the_rest_without_failing(self):
         import check_dependencies
