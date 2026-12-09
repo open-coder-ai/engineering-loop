@@ -17,6 +17,7 @@ import time
 import unicodedata
 
 import folder_backend
+import gate_snapshot
 import loop_paths
 from loop_md import is_build_output
 
@@ -264,6 +265,9 @@ def findings(spec_dir, folder, merge, anchor=None, skip=()):
     import verify_record
     real, state = loop_paths.folder_state(folder)
     entries, newest = covered(state, anchor)
+    lost = gate_snapshot.unreadable_lines(entries[newest - 1][1])  # the stage-end check: never clean, per file
+    if lost:
+        raise Cannot("; ".join(lost[:10]))
     found = [item for item in verify_record.problems(spec_dir) if not item.startswith("verify.md: 'Commit verified:'")]
     text = verify_record.read(os.path.join(spec_dir, "verify.md"))
     if text is None:

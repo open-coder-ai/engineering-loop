@@ -16,9 +16,15 @@ NO_ANCHOR = "no anchor given: pass --anchor <hash> from `folder_backend.py head`
 
 
 def newest_unreadable(state):
-    """Return the paths the newest snapshot's log entry recorded as unreadable, [] when there is no snapshot."""
+    """Return the could-not-check lines for the newest snapshot's unreadable files, [] when there is none."""
     entries = folder_backend.chain(state)
-    return folder_backend.unreadable_of(entries[-1][1]) if entries else []
+    return unreadable_lines(entries[-1][1]) if entries else []
+
+
+def unreadable_lines(entry):
+    """Return one could-not-check line for each file a snapshot's log entry recorded as unreadable."""
+    return [f"cannot check: {rel} was unreadable when the snapshot was taken, so it was not checked"
+            for rel in folder_backend.unreadable_of(entry)]
 
 
 def check_snapshot(folder, anchor):
@@ -31,8 +37,7 @@ def check_snapshot(folder, anchor):
     except (loop_paths.CannotCheck, folder_backend.Stop) as error:
         return [f"cannot check: {error}".replace("cannot check: cannot check: ", "cannot check: ")], 2
     if unreadable:
-        return [f"cannot check: {rel} was unreadable when the snapshot was taken, so it was not checked"
-                for rel in unreadable], 2
+        return unreadable, 2
     return ["ok: the snapshot store reaches the anchor and every file in the newest snapshot was read"], 0
 
 
