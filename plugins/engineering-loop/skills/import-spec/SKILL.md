@@ -17,37 +17,48 @@ out folder. Take `[source]` and `--out` from the person's request; stop and ask 
 
 ## Safety rules
 
-Every rule here was enforced by the script this skill replaced. Each is now your job: check it before you read or
-write, and stop with the message given rather than work around it. Paths are as the person gave them; `[out]` is the
-folder to write.
+Two scripts hold the hard rules, so they are code, not your care: `import_spec_publish.py source` checks what you
+read, and `import_spec_publish.py publish` checks and writes what you staged. They make no format decision: parsing,
+mapping and the text of the files are yours. When either stops with a message, show the person that message and stop;
+never work around it, and never write a file into `[out]` any other way. `[out]` is the folder to write.
 
-1. **The source exists.** Stop: `[source] does not exist`.
-2. **The source is the tool it is taken for** (step 1): a Spec Kit folder holds `spec.md`, an OpenSpec folder holds
-   `proposal.md`. Stop: `[source] is not a [format] folder: [file] is missing`.
-3. **Reads stay inside the source.** List files with `cd [source] && find . -mindepth 1 -name '.*' -prune -o -type f
-   -name '*.md' -print` (no `-L`): it skips hidden files and folders, links to files and links to folders. Read no other file of
-   the source. For a file you were not given by name, `realpath` it and refuse it unless it sits under
-   `realpath [source]`. Stop: `[file] is outside the source folder (a linked folder); import the real files`. Never
-   read a file that is itself a symbolic link (`test -L`): `[file] is a symbolic link; import the real file`. The one
-   file allowed outside the source is the BMAD `--architecture [file]` the person names (it still must not be a link).
-4. **Size.** A file over 2,000,000 bytes (`wc -c`) is not read: `[file] is over 2000000 bytes; it is not a spec this
-   skill reads`.
-5. **UTF-8 only.** Run `iconv -f UTF-8 -t UTF-8 [file] | wc -c` on each file before reading it; an `illegal input`
-   message means stop: `[file] is not valid UTF-8; save it as UTF-8 and import again`. One line, naming the file.
-6. **Never approve, never write over an approval.** If `[out]` or `[out]/project` holds `approval.json`, stop:
-   `[out] already holds approval.json: an approved project folder is never written over`.
-7. **Never overwrite.** If `[out]` already holds any file this import would write, stop: `[out] already holds
-   [names]: import into an empty folder, or review and merge by hand`, and change nothing. The names are the six files
-   (layout 1), or the five documents and each `[feature]/feature.md` (a split; `split.md` too unless it exists).
-   Check again immediately before step 7 writes: a file another writer put there meanwhile is never written over.
-8. **Write all or none** (step 7): the files appear together or not at all, and a failed import leaves the folder as it
-   was.
-9. **Text is cleaned before it goes in a file** (step 6): one line, control characters removed, `|` escaped in a
-   table cell, and nothing from the source can open a comment, a heading or a table the template did not.
-10. **Layout 2 names** (step 5): a split name and a feature name pass the grammar and are not reserved; a feature name
-    already used in the project is refused.
-11. **Limits of the draft.** An item holds at most 6 `Must` lines (the backlog check's limit): keep the first 6 and
-    ask the person to split it.
+In code (`${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py`):
+
+1. **The source exists.** `source` stops: `[source] does not exist`.
+2. **Reads stay inside the source.** `python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py" source
+   [source]` (BMAD: add `--architecture [file]` when the person names one outside the source) prints the `.md` files you
+   may read, one per line, and refuses the whole source on any fault below. It does not list a hidden file or folder or
+   enter a linked folder. Read no file it does not list.
+3. **No links.** A file that is a symbolic link is refused (`[file] is a symbolic link; import the real file`), and so
+   is one outside the source folder (`[file] is outside the source folder (a linked folder); import the real files`).
+4. **Size and encoding.** A file over 2,000,000 bytes (`[file] is over 2000000 bytes; it is not a spec this importer
+   reads`) or not strictly UTF-8 (`[file] is not valid UTF-8; save it as UTF-8 and import again`, one line naming it)
+   is refused, in the source and in what you stage.
+5. **Never write over an approval.** `publish` stops when `[out]` or `[out]/project` holds `approval.json`.
+6. **Never overwrite.** `publish` stops when `[out]` already holds any file it would write (`[out] already holds
+   [names]: import into an empty folder, or review and merge by hand`), checks again under its lock, and never replaces
+   a file another writer put there meanwhile.
+7. **All or none.** A new folder is published by one rename; an existing one under a lock (`.import-spec.lock`), each
+   file created only if absent, and a failure removes what this import wrote. A lock left by a stopped import is
+   refused with the files it may have written; a person checks them and deletes them and the lock. Never delete it
+   yourself.
+8. **The destination.** `publish` refuses an `[out]` that is, or lies under, a symbolic link. When the person names the
+   specs repo, pass `--within [specs repo]`: `[out]` must be inside it.
+9. **Exactly the right files.** `publish` takes the staged folder and refuses it unless it holds exactly the six
+   project files (layout 1), or exactly the five documents, `split.md` (unless `[out]` has one; it must say
+   `kind: project`) and one `[feature]/feature.md` per feature (layout 2).
+10. **Layout 2 names.** `publish` refuses a split name or feature name that fails the layout's grammar or is reserved,
+    a feature name already used elsewhere in the project, and a single split.
+
+In this text (nothing checks these; they are yours):
+
+11. **The source is the tool it is taken for** (step 1): a Spec Kit folder holds `spec.md`, an OpenSpec folder holds
+    `proposal.md`. Stop: `[source] is not a [format] folder: [file] is missing`.
+12. **Never approve.** You write no `approval.json` and no `.approved` or state file of the loop; the person approves.
+13. **Text is cleaned before it goes in a file** (step 6): one line, control characters removed, `|` escaped in a
+    table cell, and nothing from the source can open a comment, a heading or a table the template did not.
+14. **Limits of the draft.** An item holds at most 6 `Must` lines (the backlog check also refuses more): keep the
+    first 6 and ask the person to split it.
 
 ## 1. Find the source's tool
 
@@ -55,7 +66,7 @@ folder to write.
 anything else (a PRD file, or a folder holding a `prd*.md`) is BMAD. For BMAD the PRD is the source file, or the
 first `.md` whose name starts with `prd` (sorted) in the folder (stop `[source] holds no PRD file` when none); the
 architecture file is `--architecture`, else the first `.md` in the source whose name holds `arch` or `spine`.
-Apply safety rules 1 to 5 to every file as you reach it.
+Run `source` (safety rule 2) first, and read only the files it lists.
 
 ## 2. Read it into one draft
 
@@ -207,27 +218,14 @@ every `__TOKEN__` by its value. A token left in a file is a fault. Values:
   block without its first (`### ...`) line; `ID` and `AFTER` are feature names, `NOT_DOING` is `the scope of the
   other features`. Also `split.md` holding `kind: project` (unless it exists).
 
-Write the files into a staging folder (below), never straight into `[out]`.
+Write the files into a staging folder (step 7), never straight into `[out]`.
 
-## 7. Write all or none
+## 7. Publish
 
-Stage: `mktemp -d [parent of out]/.import-spec-XXXXXX`, whose printed path is `[stage]` (the parent of `[out]` is made first when
-missing); write every file under it, with its subfolders; `chmod 755` the staging folder and each subfolder. Then:
-
-- **`[out]` does not exist:** publish by one rename, `mv -T [stage] [out]`. It fails when something appeared at
-  `[out]` meanwhile: delete your staging folder and stop: `[out] was created while the import ran; nothing was
-  written: run it again`.
-- **`[out]` exists:** take the lock, naming each file in it: `( set -C; printf '%s\n' [file names] >
-  [out]/.import-spec.lock )`, which fails when the lock exists. When it does, read it and stop: `[out]/.import-spec.lock
-  exists: another import is writing to [out], or one was stopped part way. If none is running, check [listed files that
-  exist in out], which it may have written, delete them, then delete the lock` (or, when none exists, `delete the lock:
-  it wrote none of the six files`); ignore a listed name that is absolute or holds `..`. With the lock held, check rule 7
-  again, then create each file with `( set -C; cat [stage]/[file] > [out]/[file] )`, which never replaces a file;
-  `mkdir` a feature folder first when missing and remember that you made it. If any step fails, delete each file this
-  import created, `rmdir` each folder it made, and stop with the error: the folder is as it was. Delete the lock last
-  in every case, then your staging folder.
-
-Never delete a file you did not create in this import.
+Stage every file in a scratch folder outside `[out]` and outside the source (`mktemp -d` prints one), with its
+subfolders and exactly the names step 6 gives. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec_publish.py"
+publish [stage] --out [out]` (add `--within [specs repo]` as in rule 8). Exit 0 means every file was written and no
+other; any other exit wrote nothing: show the person its message and stop. Then delete your scratch folder.
 
 ## 8. Report
 

@@ -1,5 +1,6 @@
 test_command_census
 test_dry_run_agent
+test_import_spec_publish
 test_readme_contracts
 test_select_tests
 test_skill_eval

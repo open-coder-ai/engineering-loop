@@ -7,7 +7,8 @@
   "cards": [
     {"id": "you", "col": 1, "row": 1, "fill": "you", "name": "You", "line": "an idea or your own documents: /engineering-loop:idea-to-pr"},
     {"id": "intake", "col": 1, "row": 2, "fill": "spec", "name": "The idea",
-     "line": "brief.md: goals, users, what is not being done. Feasibility tests run now."},
+     "line": "brief.md: goals, users, what is not being done. Feasibility tests run now.",
+     "checks": [{"label": "spec import publisher", "script": "import_spec_publish.py"}]},
     {"id": "design", "col": 1, "row": 3, "fill": "spec", "name": "The design, only when the product has screens",
      "line": "design.md: screens, flows and visual language, and one static mock per screen that you open in a browser. Skipped for a product with no UI."},
     {"id": "rules", "col": 1, "row": 4, "fill": "spec", "name": "The stack and where it runs, rules, backlog, preflight",

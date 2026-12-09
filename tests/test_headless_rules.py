@@ -20,7 +20,7 @@ TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight
 SPECS = os.path.join(os.sep, "specs-repo")
 
 # Run by a person, never by an item session: the driver adds no rule for them.
-PERSON_SCRIPTS = {"dry_run.py", "preflight.py", "project_run.py", "project_verify.py"}
+PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py"}
 # git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
 NOT_RUN = (
     "git reset", "git restore --source", "git send-pack", "git bisect run", "git difftool -x",
