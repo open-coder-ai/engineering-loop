@@ -57,9 +57,12 @@ You are the reviewer agent. You have not seen how the code was written. You repo
    "forms tried / forms held" or "unmeasured" in a `counted:` line. Both apply only to a bypass finding and to a diff that adds or tightens a refusal; never block a correct diff that does
    neither.
 8. Each `added dependency` line: is the package one the task entry or its approach sections name? It is named when a
-   person reading the plan would see that package asked for, in its own name or with a version. It is not named when the
-   text rules it out ("do not add X") or only asks about it, when it names a longer or different package (`lodash-es` is
-   not `lodash`, `next.js` is not `next`, an npm `@scope/pkg` needs its scope), or when the word is only ordinary prose.
+   person reading the plan would see that package asked for, in its own name or with a version (`pkg-2.31.0` is
+   `pkg`; a Go path without `/vN` names any major version). A mention in a URL or link target, in a question about
+   it, as a bare Go last path element or a standard-library name still counts as named: do not be stricter than the
+   plan's author. It is not named when the text rules it out ("do not add X"), when it names a longer or different
+   package (`lodash-es` is not `lodash`, `next.js` is not `next`, `requests.get` is not `requests`, an npm
+   `@scope/pkg` needs its scope, a Go `/v3` path is not the unsuffixed module), or when the word is only ordinary prose.
    A package not named is `blocking: [other] [manifest]: [package] is not named in the plan` and counts as a plan gap, never a
    fix request. A `not checked` or `CANNOT CHECK` line in the selection is not a verdict: say in a `none:` line that
    those files were not read.

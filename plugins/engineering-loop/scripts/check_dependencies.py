@@ -723,8 +723,8 @@ def special_manifests(repo, files):
     return found
 
 
-def check_manifests(repo, base, head, files, *_plan):
-    """Return the added packages, failures, checked paths and notes for a task diff; the plan is not read."""
+def check_manifests(repo, base, head, files):
+    """Return the added packages, failures, checked paths and non-blocking notes for a task diff."""
     def looks_like_manifest(path):
         """Return whether a path is a dependency manifest, read or not."""
         return bool(manifest_kind(path) or unparsed_manifest_reason(path))
