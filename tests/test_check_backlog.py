@@ -172,83 +172,10 @@ class CheckFaults(Folder):
     def test_a_missing_file(self):
         self.refused("human-checks.md: the file is missing", human_checks_md=None)
 
-    def test_a_missing_section(self):
-        self.refused("decisions.md: section '## Stack' is missing", decisions_md=edit(DECISIONS, "## Stack", "## Other"))
-
-    def test_a_malformed_id(self):
-        self.refused("'G-3' is not a G ID", brief_md=edit(BRIEF, "| G2 |", "| G-3 |"))
-        self.refused("'W2' is not a W ID", backlog_md=edit(BACKLOG, "### W002:", "### W2:"))
-
-    def test_a_repeated_id_of_each_kind(self):
-        self.refused("brief.md: G1 is used more than once", brief_md=edit(BRIEF, "| G2 |", "| G1 |"))
-        self.refused("rules.md: P1 is used more than once", rules_md=edit(RULES, "| P2 |", "| P1 |"))
-        self.refused("decisions.md: D1 is used more than once", decisions_md=edit(DECISIONS, "owner said |\n", "owner said |\n| D1 | x | y | z | w |\n"))
-        self.refused("backlog.md: W001 is used more than once", backlog_md=edit(BACKLOG, "### W002:", "### W001:"))
-        self.refused("human-checks.md: H1 is used more than once", human_checks_md=HUMAN + "| H1 | x | y | W002 | z |\n")
-
-    def test_an_item_lacking_a_field(self):
-        self.refused("W002 lacks the field 'Not doing'", backlog_md=edit(BACKLOG, "- Not doing: the screen.\n", ""))
-
-    def test_an_item_with_no_must_line(self):
-        text = edit(BACKLOG, "  - With the right phrase one value decrypts.\n  - With a wrong phrase none does.\n", "")
-        self.refused("W002 has no 'Must' line", backlog_md=text)
-
-    def test_an_item_over_the_size_limit(self):
-        musts = "".join(f"  - Line {n}.\n" for n in range(7))
-        text = edit(BACKLOG, "  - With the right phrase one value decrypts.\n", musts)
-        self.refused("W002 has 8 'Must' lines, over the limit of 6", backlog_md=text)
-        self.refused("W002 is about 9 tasks, over the limit of 6", backlog_md=edit(BACKLOG, "about 4 tasks", "about 9 tasks"))
-
     def test_the_limit_comes_from_the_settings_file_when_it_has_one(self):
         folder = self.build(backlog_md=edit(BACKLOG, "about 4 tasks", "about 9 tasks"))
         write(self.root, "demo/engineering-loop.md", "- Item size limit: [6] Must lines · [10] tasks\n")
         self.assertEqual(self.check(folder)[0], 0)
-
-    def test_an_after_naming_an_item_that_does_not_exist(self):
-        self.refused("W002 comes after W009, which does not exist", backlog_md=edit(BACKLOG, "After: W001", "After: W009"))
-
-    def test_a_dependency_cycle(self):
-        text = edit(edit(BACKLOG, "After: none", "After: W002"), "After: W001", "After: W001, W002")
-        self.refused("dependencies form a cycle", backlog_md=text)
-        self.refused("dependencies form a cycle", backlog_md=edit(BACKLOG, "After: W001", "After: W001, W002"))
-
-    def test_no_test_command_and_no_skeleton_first(self):
-        no_tests = edit(PREFLIGHT, "Unit tests: `python -m unittest`", "Unit tests: none")
-        self.refused("the repo has no working test command", preflight_md=no_tests,
-                     backlog_md=edit(BACKLOG, "Kind: skeleton", "Kind: feature"))
-        self.refused("the repo has no working test command", preflight_md=no_tests,
-                     backlog_md=edit(edit(BACKLOG, "After: none", "After: W002"), "After: W001", "After: none"))
-        code, out = self.check(self.build(preflight_md=no_tests))
-        self.assertEqual(code, 0, out)
-
-    def test_a_goal_named_by_no_item(self):
-        self.refused("goal G3 is named by no item", brief_md=edit(BRIEF, "| G2 | The tool locks a key | M1 |\n",
-                                                                  "| G2 | The tool locks a key | M1 |\n| G3 | x | M1 |\n"))
-
-    def test_an_item_naming_no_goal(self):
-        self.refused("W001 names no goal", backlog_md=edit(BACKLOG, "Goals: G1 ·", "Goals: none ·"))
-
-    def test_a_rule_with_no_enforcement(self):
-        self.refused("P2 names no enforcement", rules_md=edit(RULES, "| sensitive path |", "| |"))
-        self.refused("P2 names 'vibes', which is not an enforcement", rules_md=edit(RULES, "| sensitive path |", "| vibes |"))
-
-    def test_an_allowed_command_that_is_not_a_plain_command_prefix(self):
-        for entry in ("Bash(*)", "Bash", "*", "WebFetch", "rm -rf /;", "git push --force $X"):
-            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, {entry}\n"
-            self.refused(f"preflight.md: '{entry}' is not a plain command prefix", preflight_md=preflight)
-
-    def test_a_bare_git_gh_shell_env_or_python_prefix_is_too_broad(self):
-        for entry in ("git", "gh", "sh", "zsh", "env", "python", "python3", "python3.12", "sh -c", "env FOO",
-                      "zsh run.sh", "git -c", "python3 -c", "SH"):
-            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, `{entry}`\n"
-            self.refused(f"preflight.md: '{entry}' is too broad", preflight_md=preflight)
-
-    def test_a_path_wrapper_or_scriptless_interpreter_prefix_is_too_broad(self):
-        for entry in ("/usr/bin/git", "./git", "/bin/sh", "command git", "xargs git", "nice git", "sudo git", "find",
-                      "perl", "node", "timeout 5 git", "exec git", "find . -exec", "ruby", "php", "awk",
-                      "python3 -m", "/usr/bin/python3", "node -e", "perl -e", "git -C", "gh --repo"):
-            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, `{entry}`\n"
-            self.refused(f"preflight.md: '{entry}' is too broad", preflight_md=preflight)
 
     def test_a_named_subcommand_or_module_is_not_too_broad(self):
         preflight = PREFLIGHT + (f"- Agent tool: claude 2 · {ALLOWED}"
@@ -256,100 +183,16 @@ class CheckFaults(Folder):
                                 "`python3 scripts/x.py`, `/usr/bin/git add`, `pytest`, `node tools/x.js`\n")
         self.assertEqual(self.check(self.build(preflight_md=preflight))[0], 0)
 
-    def test_a_project_branch_the_item_sessions_refuse_is_refused_with_its_name(self):
-        for branch in ("project/Demo", "project/my_app", "project/v1.2", "project/a--b", "main"):
-            preflight = edit(PREFLIGHT, "Project branch: project/demo", f"Project branch: {branch}")
-            self.refused(f"Project branch '{branch}' is not accepted by the loop", preflight_md=preflight)
-
-    def test_the_project_usd_cap_is_optional_and_refused_when_malformed(self):
-        budget = "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours"
-        for cap in ("", " · 12.5 usd", " · none usd", " · [3] usd"):
-            code, out = self.check(self.build(preflight_md=edit(PREFLIGHT, budget, budget + cap)))
-            self.assertEqual(code, 0, out)
-        for cap in (" · x usd", " · 0 usd", " · -2 usd", " · usd"):
-            self.refused("Budget has a usd cap that is not a positive number", preflight_md=edit(
-                PREFLIGHT, budget, budget + cap))
-
     def test_after_reads_the_same_in_the_check_and_the_driver(self):
         found = project_run.parse_backlog(BACKLOG)
         parsed = check_backlog.parse_items(BACKLOG)
         self.assertEqual([(item["id"], item["after"]) for item in found],
                          [(token, check_backlog.after_of(fields)) for token, _, fields, _ in parsed])
 
-    def test_a_wrapped_bash_rule_is_not_a_plain_prefix(self):
-        preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, Bash(git diff *)\n"
-        self.refused("preflight.md: 'Bash(git diff *)' is not a plain command prefix", preflight_md=preflight)
-
     def test_plain_command_prefixes_pass(self):
         preflight = PREFLIGHT + (f"- Agent tool: claude 2 · {ALLOWED}"
                                 "`python3 -m unittest`, git status, ./run-tests.sh\n")
         self.assertEqual(self.check(self.build(preflight_md=preflight))[0], 0)
-
-    def test_item_merges_accepts_pr_only_auto_and_absence_and_refuses_anything_else(self):
-        for value in ("pr-only", "auto", "`auto`", "[pr-only | auto]"):
-            code, out = self.check(self.build(preflight_md=PREFLIGHT + f"- Item merges: {value}\n"))
-            self.assertEqual(code, 0 if value != "[pr-only | auto]" else 1, (value, out))
-        self.refused("preflight.md: Item merges 'always' is not pr-only or auto",
-                     preflight_md=PREFLIGHT + "- Item merges: always\n")
-
-    def test_per_session_limits_are_optional_but_must_be_positive_numbers_or_none_when_present(self):
-        self.assertEqual(self.check(self.build(preflight_md=PREFLIGHT))[0], 0)
-        self.assertEqual(self.check(self.build(preflight_md=PREFLIGHT + "- Per session: 40 turns · none usd\n"))[0], 0)
-        for bad in ("0 turns · none usd", "2.5 turns · none usd", "[n] turns · 3 usd", "40 turns", "none turns · 0 usd"):
-            self.refused("preflight.md: Per session has no positive", preflight_md=PREFLIGHT + f"- Per session: {bad}\n")
-
-    def test_a_per_session_value_with_hundreds_of_digits_is_a_finding_not_a_crash(self):
-        self.refused("preflight.md: Per session has no positive",
-                     preflight_md=PREFLIGHT + "- Per session: " + "9" * 400 + " turns · none usd\n")
-
-    def test_negative_and_fractional_session_counts_are_refused(self):
-        for new in ("project -20 sessions", "project 2.5 sessions", "project - 3 sessions", "project 0.5 sessions"):
-            self.refused(NO_SESSIONS, preflight_md=edit(PREFLIGHT, "project 400 sessions", new))
-        self.refused("Budget has no positive number of tokens or none",
-                     preflight_md=edit(PREFLIGHT, "none tokens", "-5 tokens"))
-        self.refused("Budget has no positive number of tokens or none",
-                     preflight_md=edit(PREFLIGHT, "none tokens", "1.5 tokens"))
-        for new in ("per item -2 agent runs", "per item 2.5 agent runs", "per item 0 agent runs", "per item agent runs"):
-            self.refused("Budget has no positive whole number of agent runs per item",
-                         preflight_md=edit(PREFLIGHT, "per item 80 agent runs", new))
-        self.assertEqual(self.check(self.build(preflight_md=edit(PREFLIGHT, "none hours", "1.5 hours")))[0], 0)
-
-    def test_the_budget_and_the_item_time_limit_must_be_positive_numbers(self):
-        budget = "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours"
-        for old, new, line in (("project 400 sessions", "project none sessions", NO_SESSIONS),
-                               ("project 400 sessions", "project [n] sessions", NO_SESSIONS),
-                               ("none tokens", "0 tokens", "Budget has no positive number of tokens or none"),
-                               ("none hours", "lots hours", "Budget has no positive number of hours or none")):
-            self.refused(line, preflight_md=edit(PREFLIGHT, old, new))
-        self.refused(NO_SESSIONS, preflight_md=edit(PREFLIGHT, budget,
-                     "- Budget: per item 80 agent runs"))
-        for new in ("- Time limit per item: [n] hours", "- Time limit per item: 0 hours",
-                    "- Time limit per item: none"):
-            self.refused("Time limit per item has no positive number of hours",
-                         preflight_md=edit(PREFLIGHT, "- Time limit per item: 2 hours", new))
-        self.refused("preflight.md: the line 'Time limit per item:' is missing",
-                     preflight_md=edit(PREFLIGHT, "- Time limit per item: 2 hours\n", ""))
-        self.assertEqual(self.check(self.build(preflight_md=edit(PREFLIGHT, "none tokens", "50000 tokens")))[0], 0)
-
-    def test_a_test_rule_without_a_from_item_that_exists(self):
-        self.refused("P1 names test but its 'From item' (W009) is not an item", rules_md=edit(RULES, "| W002 |", "| W009 |"))
-        self.refused("P1 names test but its 'From item' (blank) is not an item", rules_md=edit(RULES, "| W002 |", "| |"))
-
-    def test_an_item_naming_something_that_does_not_exist(self):
-        self.refused("W001 names rule P9, which does not exist", backlog_md=edit(BACKLOG, "Rules: P2 ·", "Rules: P9 ·"))
-        self.refused("W001 names decision D9, which does not exist",
-                     backlog_md=edit(BACKLOG, "Decisions: D1\n- Areas: none", "Decisions: D9\n- Areas: none"))
-        self.refused("W001 names goal G9, which does not exist", backlog_md=edit(BACKLOG, "Goals: G1 ·", "Goals: G9 ·"))
-        self.refused("W002 names human check H9, which does not exist",
-                     backlog_md=edit(BACKLOG, "Human checks: H1", "Human checks: H9"))
-
-    def test_an_area_that_is_neither_built_in_nor_a_pack(self):
-        self.refused("W002 area 'vibes' is neither a built-in area nor a pack", backlog_md=edit(BACKLOG, "model-gate", "vibes"))
-        self.refused("rules.md: P1 names check pack 'model-gate', neither built in nor in checks/", checks__model_gate_md=None)
-
-    def test_a_project_check_pack_lacking_a_section(self):
-        self.refused("checks/model-gate.md: section '## Verify' is missing",
-                     checks__model_gate_md=edit(PACK, "## Verify\n- a\n", ""))
 
     def test_an_unreadable_folder_is_exit_2(self):
         code, _, _ = run_script("check_backlog.py", "check", os.path.join(tempfile.gettempdir(), "no-such-folder-x"),
@@ -459,46 +302,12 @@ class DesignChecks(Folder):
 
     def test_a_folder_without_design_md_gives_the_output_it_always_did(self):
         code, out = self.check(self.build())
-        self.assertEqual((code, out), (0, f"check_backlog: ok (2 item(s), every goal covered, every rule enforced) "
+        self.assertEqual((code, out), (0, f"check_backlog: ok (2 item(s), the safety checks pass; the reviewers read the rest) "
                                           f"in {os.path.join(self.root, 'demo', 'project')}\n"))
 
     def test_a_valid_design_passes(self):
         code, out = self.check(self.design())
         self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
-
-    def test_the_template_is_refused_for_its_placeholders_and_names_them(self):
-        template = read_template("design")
-        self.refused("the template's placeholder [name] is still there", design_md=template)
-        self.refused("the template's placeholder [what they do there] is still there", design_md=template)
-
-    def test_a_missing_section(self):
-        self.refused("design.md: section '## Flows' is missing", design_md=edit(DESIGN, "## Flows", "## Other"))
-        for title in ("Screens", "Visual language", "Components"):
-            self.refused(f"design.md: section '## {title}' is missing", design_md=DESIGN.replace(f"## {title}\n", "## X\n", 1))
-
-    def test_screen_ids_are_s_and_digits_and_unique(self):
-        self.refused("'S-3' is not a S ID", design_md=edit(DESIGN, "| S2 |", "| S-3 |"))
-        self.refused("design.md: S1 is used more than once", design_md=edit(DESIGN, "| S2 |", "| S1 |"))
-
-    def test_a_row_without_a_section_and_a_section_without_a_row(self):
-        self.refused("design.md: S3 has a row in '## Screens' but no '## S3' section",
-                     design_md=edit(DESIGN, "| S2 | Help |", "| S3 | Help |"), backlog_md=UI_BACKLOG.replace("S2", "S3"))
-        self.refused("design.md: '## S2' has no row in '## Screens'",
-                     design_md=edit(DESIGN, "| S2 | Help | A person | reads how it works |\n", ""))
-
-    def test_a_screen_section_missing_a_part_or_holding_nothing_in_it(self):
-        for part in ("Purpose", "Layout", "Controls", "States", "Wording", "Mock"):
-            self.refused(f"design.md: S1 has no {part}", design_md=edit(DESIGN, f"### {part}\n", f"### X{part}\n"))
-        self.refused("design.md: S2 has no Layout", design_md=edit(DESIGN, "One column of text.\n", ""))
-        self.refused("design.md: S1 has no Controls", design_md=edit(DESIGN, "| Lock | locks the key |\n", ""))
-
-    def test_a_flow_names_only_known_screens_and_a_known_goal(self):
-        self.refused("design.md: flow F1 names screen S9, which does not exist",
-                     design_md=edit(DESIGN, "2. S2:", "2. S9:"))
-        self.refused("design.md: flow F1 names goal G9, which does not exist", design_md=edit(DESIGN, "Goal: G2", "Goal: G9"))
-        self.refused("design.md: flow F1 names no goal", design_md=edit(DESIGN, "- Goal: G2\n", ""))
-        self.refused("design.md: flow F1 has no numbered step naming a screen",
-                     design_md=edit(edit(DESIGN, "1. S1:", "1. Open:"), "2. S2:", "2. Read:"))
 
     def test_a_mock_path_that_is_missing_outside_design_or_not_html(self):
         self.refused("design.md: S1 Mock 'design/S1-keys.html' is not a file", mock=None)
@@ -627,14 +436,6 @@ class DesignChecks(Folder):
         self.refused("design: symbolic links are not allowed in the project folder", folder)
         self.refused("S1 Mock 'design/S1-keys.html' is not a file", folder)
 
-    def test_a_placeholder_is_refused_only_as_the_whole_of_a_cell_or_a_line(self):
-        for old, new in (("Heading, then the phrase box, then the Lock button.", "[regions from top to bottom, as text]"),
-                         ("| Lock | locks the key |", "| Lock | [what it does] |"),
-                         ("- Radius: 4 px", "- Radius: [token name and value]"),
-                         ("### Purpose\nLock one key with a phrase.", "### Purpose\n[why the screen exists, in one sentence]"),
-                         ("## S2: Help", "## S2: [name]")):
-            self.refused("the template's placeholder", design_md=edit(DESIGN, old, new))
-
     def test_wording_that_holds_a_template_placeholder_is_not_a_placeholder(self):
         text = edit(DESIGN, 'Heading "Keys"; button "Lock";', 'Heading "Hello, [name]"; button "[label]" next to [S1];')
         text = edit(text, "- Radius: 4 px", "- Radius: 4 px, as in [project] and [G1] notes")
@@ -645,30 +446,6 @@ class DesignChecks(Folder):
         folder = self.build()
         write(folder, "design/S1-keys.html", MOCK)
         self.refused("design/ is there but design.md is not", folder)
-
-    def test_a_screens_value_without_design_md_is_refused_unless_none(self):
-        line = "- Areas: security, model-gate\n- Screens: S1\n"
-        self.refused("W002 names Screens 'S1' but the folder has no design.md",
-                     self.build(backlog_md=edit(BACKLOG, "- Areas: security, model-gate\n", line)))
-        for ok in ("none", "None", ""):
-            line = f"- Areas: security, model-gate\n- Screens: {ok}\n"
-            self.assertEqual(self.check(self.build(backlog_md=edit(BACKLOG, "- Areas: security, model-gate\n", line)))[0], 0, ok)
-
-    def test_an_item_names_only_known_screens(self):
-        self.refused("backlog.md: W002 names screen S7, which does not exist",
-                     backlog_md=edit(UI_BACKLOG, "Screens: S1", "Screens: S1, S7"))
-
-    def test_a_ui_item_needs_a_screens_field_but_none_is_allowed(self):
-        self.refused("backlog.md: W002 has Areas ui but no 'Screens' field", backlog_md=edit(UI_BACKLOG, "- Screens: S1\n", ""))
-        text = edit(edit(UI_BACKLOG, "- Screens: S1\n", "- Screens: none\n"), "- Screens: S2\n", "- Screens: S1, S2\n")
-        self.assertEqual(self.check(self.design(backlog_md=text))[0], 0)
-
-    def test_the_screens_placeholder_of_the_template_is_refused(self):
-        self.refused("W002 'Screens' is still the template's placeholder",
-                     backlog_md=edit(UI_BACKLOG, "Screens: S1", "Screens: [S1, S2, or none]"))
-
-    def test_every_screen_is_named_by_an_item(self):
-        self.refused("design.md: screen S2 is named by no item", backlog_md=edit(UI_BACKLOG, "- Screens: S2\n", "- Screens: none\n"))
 
     def test_an_edited_mock_fails_verify_approval(self):
         folder = self.design()
@@ -719,7 +496,7 @@ class Approval(Folder):
             self.assertEqual(caught.exception.code, 2)
 
     def test_approve_refuses_a_folder_that_fails_the_check_and_writes_nothing(self):
-        folder = self.build(rules_md=edit(RULES, "| sensitive path |", "| |"))
+        folder = self.build(preflight_md=PREFLIGHT + "Guard scan: enforce\n")
         self.assertEqual(self.approve(folder)[0], 1)
         self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
 
@@ -787,8 +564,21 @@ class Approval(Folder):
 
     def test_approve_refuses_an_item_merges_value_that_is_not_allowed(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Item merges: always\n")
-        self.assertEqual(self.approve(folder)[0], 1)
+        code, out = self.approve(folder)
+        self.assertEqual((code, "Item merges 'always' is not pr-only or auto" in out), (1, True), out)
         self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_approve_refuses_a_money_or_time_limit_that_is_not_positive_and_a_broad_command(self):
+        for bad in ("project -5 sessions", "project 0 sessions", "project 2.5 sessions"):
+            folder = self.build(preflight_md=edit(PREFLIGHT, "project 400 sessions", bad))
+            code, out = self.approve(folder)
+            self.assertEqual((code, "Budget has no positive" in out), (1, True), (bad, out))
+            self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+        folder = self.build(preflight_md=PREFLIGHT + "- Per session: -40 turns \u00b7 none usd\n")
+        self.assertEqual(self.approve(folder)[0], 1)
+        folder = self.build(preflight_md=PREFLIGHT + "- Commands allowed without a prompt: `git`\n")
+        code, out = self.approve(folder)
+        self.assertEqual((code, "too broad" in out), (1, True), out)
 
     def test_approve_creates_the_settings_file_when_there_is_none(self):
         folder = self.build()

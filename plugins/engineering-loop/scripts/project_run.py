@@ -216,6 +216,9 @@ def read_preflight(text):
     if hours is None:
         raise Refused("preflight.md has no 'Time limit per item: [n] hours' line with a positive number of hours")
     budget = setting(text, "Budget")
+    if re.search(r"-\s*\[?\s*\d", budget or ""):
+        raise Refused("preflight.md: the Budget line holds a negative or sign-prefixed number; write a positive "
+                      "number or none")
     limits = {unit: count(budget, unit) for unit in ("sessions", "tokens", "hours")}
     if budget is None or "missing" in limits.values():
         raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n or none] sessions \u00b7 "

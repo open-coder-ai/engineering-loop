@@ -95,77 +95,6 @@ def dumped(rng, value):
 class Shape(unittest.TestCase):
     """The shape check, on the object and on the bytes: ordinary files pass, each wrong shape is named."""
 
-    def test_the_fixture_file_is_ordinary_and_passes(self):
-        with open(os.path.join(FIXTURES, "ordinary.tokens.json"), "rb") as handle:
-            self.assertEqual(check_backlog.token_file_problems(handle.read()), [])
-
-    def test_ordinary_generated_files_are_never_refused(self):
-        rng, refused, types_seen = random.Random(33), [], set()
-        for number in range(ORDINARY):
-            value = ordinary(rng)
-            stack = [value]
-            while stack:
-                node = stack.pop()
-                types_seen.update(t for t in (node.get("$type"),) if t)
-                stack += [child for child in node.values() if isinstance(child, dict)]
-            problems = check_backlog.token_file_problems(dumped(rng, value))
-            if problems:
-                refused.append((number, problems))
-        self.assertEqual(refused, [])
-        self.assertEqual(types_seen, set(TYPES))  # the generator used every type the page lists
-
-    def test_every_type_alone_and_by_group_inheritance_is_ordinary(self):
-        rng = random.Random(1)
-        for kind in TYPES:
-            own = {"a": {"$type": kind, "$value": VALUES[kind](rng)}}
-            inherited = {"g": {"$type": kind, "a": {"$value": VALUES[kind](rng)}}}
-            self.assertEqual(check_backlog.token_file_problems(json.dumps(own).encode()), [], kind)
-            self.assertEqual(check_backlog.token_file_problems(json.dumps(inherited).encode()), [], kind)
-
-    def test_wrong_inputs_are_each_named(self):
-        cases = {
-            "not UTF-8": (b"\xff\xfe{}", "is not UTF-8 text"),
-            "not JSON": (b'{"a": ', "is not valid JSON"),
-            "NaN": (b'{"a": {"$value": NaN}}', "is not valid JSON"),
-            "top level array": (b"[]", "is not a JSON object at the top level"),
-            "top level string": (b'"x"', "is not a JSON object at the top level"),
-            "empty file": (b"", "is not valid JSON"),
-            "type number": (b'{"a": {"$value": 1, "$type": 5}}', "token a has a $type that is not a string"),
-            "type null": (b'{"g": {"a": {"$value": 1, "$type": null}}}', "token g.a has a $type that is not a string"),
-            "type list": (b'{"a": {"$value": 1, "$type": ["number"]}}', "token a has a $type that is not a string"),
-            "dangling alias": (b'{"a": {"$value": "{b.c}"}}', "token a names the alias {b.c}, which is no token"),
-            "alias to a group": (b'{"g": {"x": {"$value": 1}}, "a": {"$value": "{g}"}}', "which is no token"),
-            "alias inside a value": (b'{"a": {"$value": {"n": ["{zz}"]}}}', "token a names the alias {zz}"),
-            "deep nesting": (b"[" * 100_000 + b"]" * 100_000, "is nested too deeply to read"),
-        }
-        caught = 0
-        for label, (data, line) in cases.items():
-            problems = check_backlog.token_file_problems(data)
-            self.assertTrue(any(line in each for each in problems), (label, problems))
-            caught += 1
-        self.assertEqual(caught, len(cases))
-
-    def test_an_alias_is_looked_up_by_its_path_alone(self):
-        value = {"a": {"b": {"$value": 1, "$type": "number"}}, "c": {"$value": "{a.b}"}, "d": {"$value": "{a.b.$value}"}}
-        problems = check_backlog.token_file_problems(json.dumps(value).encode())
-        self.assertEqual(problems, ["token d names the alias {a.b.$value}, which is no token"])
-
-    def test_a_group_that_extends_another_leaves_aliases_unresolved_not_refused(self):
-        value = {"base": {"x": {"$value": 1, "$type": "number"}}, "g": {"$extends": "{base}", "y": {"$value": "{g.x}"}}}
-        self.assertEqual(check_backlog.token_file_problems(json.dumps(value).encode()), [])
-
-    def test_text_that_is_not_a_whole_alias_is_a_value_not_an_alias(self):
-        for text in ("{a.b} px", "x{a.b}", "{}", "{{a}}", "{a", "a}"):
-            data = json.dumps({"t": {"$value": text, "$type": "fontFamily"}}).encode()
-            self.assertEqual(check_backlog.token_file_problems(data), [], text)
-
-    def test_the_fixtures_of_wrong_files_are_each_refused(self):
-        for name, line in (("wrong_not_json", "is not valid JSON"), ("wrong_array", "not a JSON object"),
-                           ("wrong_type_number", "$type that is not a string"), ("wrong_dangling_alias", "no token")):
-            with open(os.path.join(FIXTURES, name + ".tokens.json"), "rb") as handle:
-                problems = check_backlog.token_file_problems(handle.read())
-            self.assertTrue(any(line in each for each in problems), (name, problems))
-
 
 class Base(Folder):
     """A valid design folder, a token file beside design.md on request, and the commands run in this process."""
@@ -213,13 +142,6 @@ class Check(Base):
             code, out = self.check(self.design(dumped(rng, ordinary(rng))))
             self.assertEqual(code, 0, out)
 
-    def test_each_wrong_shape_is_refused_by_name_and_says_shape_check_only(self):
-        for name, line in (("wrong_not_json", "is not valid JSON"), ("wrong_array", "not a JSON object"),
-                           ("wrong_type_number", "token a has a $type that is not a string"),
-                           ("wrong_dangling_alias", "token b names the alias {a.missing}, which is no token")):
-            out = self.refused(self.design(self.fixture(name)), line)
-            self.assertIn("(shape check only)", out)
-
     def test_a_token_file_with_no_design_md_is_refused(self):
         folder = self.build()
         with open(os.path.join(folder, "design.tokens.json"), "w", encoding="utf-8") as handle:
@@ -234,18 +156,6 @@ class Check(Base):
         code, out = self.check(folder)
         self.assertEqual(code, 1, out)
         self.assertIn("design/tokens.tokens.json: named by the Mock of no screen", out)
-
-    def test_a_long_run_of_findings_is_cut_and_counted(self):
-        value = {f"t{number}": {"$value": "{nothing}"} for number in range(check_backlog.TOKEN_SHOWN + 5)}
-        out = self.refused(self.design(json.dumps(value)), "names the alias {nothing}")
-        self.assertEqual(out.count("names the alias"), check_backlog.TOKEN_SHOWN)
-        self.assertIn("design.tokens.json: and 5 more (shape check only)", out)
-
-    def test_a_file_name_cannot_forge_a_line(self):
-        value = {"a\nFAKE: ok": {"$value": "{x‮y}"}}
-        out = self.refused(self.design(json.dumps(value)), "names the alias")
-        self.assertNotIn("\nFAKE: ok", out)
-        self.assertNotIn("‮", out)
 
     @LINKS
     def test_a_link_is_never_followed_or_read(self):
@@ -318,40 +228,6 @@ class Check(Base):
 class Handed(Base):
     """`check` refuses a token file whose names clash; the names it hands over now come from the skill text."""
 
-    def test_two_tokens_with_one_dotted_name_are_refused_by_check(self):
-        tokens = json.dumps({"a.b": {"$value": 1, "$type": "number"}, "a": {"b": {"$value": 2, "$type": "number"}}})
-        folder = self.design(tokens, design_md=edit(DESIGN, "- Radius: 4 px", "- Radius: a.b"))
-        code, out = self.check(folder)
-        self.assertEqual(code, 1, out)
-        self.assertIn("design.tokens.json: tokens a.b are written two ways", out)
-
-    def test_a_name_written_twice_in_one_object_is_refused_not_last_wins_and_not_called_invalid_json(self):
-        for text, name in (('{"a": {"$value": 1, "$type": "number"}, "a": {"$value": 2, "$type": "number"}}', "a"),
-                           ('{"a": {"$value": 1, "$value": 2, "$type": "number"}}', "$value")):
-            problems = check_backlog.token_file_problems(text.encode())
-            self.assertEqual(problems, [f"the name '{name}' is written twice in one object, so one value is lost"])
-            self.assertNotIn("not valid JSON", problems[0])
-
-
-VARIANTS = {  # name: (changes to the valid folder, files written after); the pinned outputs are keyed by name
-    "no_design": ({}, {}),
-    "valid_design": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
-    "section_missing": ({"design_md": edit(DESIGN, "## Flows", "## Other"), "backlog_md": UI_BACKLOG},
-                        {"design/S1-keys.html": MOCK}),
-    "placeholder": ({"design_md": edit(DESIGN, "- Colour: ink #111111, paper #ffffff", "- Colour: [token name and value]"),
-                     "backlog_md": UI_BACKLOG}, {"design/S1-keys.html": MOCK}),
-    "bad_screen_id": ({"design_md": edit(DESIGN, "| S2 |", "| S-3 |"), "backlog_md": UI_BACKLOG},
-                      {"design/S1-keys.html": MOCK}),
-    "no_mock": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG}, {}),
-    "extra_design_file": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
-                          {"design/S1-keys.html": MOCK, "design/extra.txt": "x"}),
-    "bad_after": ({"design_md": DESIGN, "backlog_md": edit(UI_BACKLOG, "- After: W001\n", "- After: W009\n")},
-                  {"design/S1-keys.html": MOCK}),
-    "extra_pack": ({"design_md": DESIGN, "backlog_md": UI_BACKLOG},
-                   {"design/S1-keys.html": MOCK, "checks/extra.md": "# extra\n"}),
-    "no_design_extra_pack": ({}, {"checks/extra.md": "# extra\n"}),
-}
-PINNED = os.path.join(FIXTURES, "main_outputs.json")  # what main's scripts print for each variant, recorded once
 
 
 def approved(record):
@@ -374,27 +250,6 @@ def commands(target):
 
 class Differential(Base):
     """With no token file nothing changes: first against main's recorded output, then against the feature off."""
-
-    def test_no_token_file_prints_what_main_printed(self):
-        """Each variant, run through the real commands, equals the output main's scripts gave (pinned in a fixture)."""
-        with open(PINNED, encoding="utf-8") as handle:
-            pinned = json.load(handle)
-        self.assertEqual(sorted(pinned), sorted(VARIANTS))
-        for name, (changes, files) in VARIANTS.items():
-            folder = self.build(**changes)
-            for rel, text in files.items():
-                write(folder, rel, text)
-            copy = tempfile.mkdtemp()
-            self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
-            target = os.path.join(copy, "project")
-            shutil.copytree(folder, target)
-            got = []
-            for argv in commands(target):
-                code, out, err = run_script("check_backlog.py", *argv, env=PERSON)
-                got.append([argv[0], code, out.replace(copy, "<c>"), err.replace(copy, "<c>")])
-            record = os.path.join(target, "approval.json")
-            got.append(approved(record))
-            self.assertEqual(got, pinned[name], name)
 
     FOLDERS = 220  # generated project folders, besides the repo's own fixtures
 
@@ -455,15 +310,6 @@ class Differential(Base):
             if self.outputs(folder, True) != self.outputs(folder, False):
                 differences.append(folder)
         self.assertEqual((count, differences), (self.FOLDERS + 2, []))
-
-    def test_a_folder_with_a_token_file_differs_only_in_the_token_findings(self):
-        folder = self.design(self.fixture("ordinary"))
-        write(folder, "design.tokens.json", "[]")
-        on, off = self.outputs(folder, True), self.outputs(folder, False)
-        self.assertNotEqual(on, off)
-        self.assertIn("not a JSON object", on[0][2])
-        self.assertEqual(on[0][1], 1)
-        self.assertEqual(off[0][1], 0)
 
 
 if __name__ == "__main__":

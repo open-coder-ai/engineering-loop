@@ -22,7 +22,7 @@ MODEL_GROUPS = {
     "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
     "review": ("spec-critic-agent", "plan-reviewer-agent", "plan-challenger-agent", "reviewer-agent",
                "security-reviewer-agent", "verifier-agent",
-               "backlog-challenger-agent"),
+               "backlog-challenger-agent", "design-reviewer-agent", "runs-on-reviewer-agent"),
 }
 REQUIRED = {
     "start": ("stage", "agent"),

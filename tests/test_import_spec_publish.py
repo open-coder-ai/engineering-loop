@@ -268,17 +268,6 @@ class Cleaning(Case):
         write(stage, "brief.md", read(stage, "brief.md") + "\n~~~\n| a |\n~~~\n| a | b |\n| c |\n")
         self.refused(stage, "cells")
 
-    def test_a_backlog_finding_that_only_starts_like_an_expected_one_is_not_expected(self):
-        expected = import_spec_publish.EXPECTED_FINDINGS
-        for line in ("preflight.md: Budget has no positive number of sessions",
-                     "rules.md: P1 names 'to fill in', which is not an enforcement "
-                     "(test, guardrail, sensitive path, check pack, gate)",
-                     "backlog.md: the repo has no working test command, so the first item must be a 'skeleton' item "
-                     "with 'After: none'"):
-            self.assertTrue(expected.fullmatch(line), line)
-            self.assertFalse(expected.fullmatch(line + " and a real fault"), line)
-        self.assertFalse(expected.fullmatch("preflight.md: Budget has no positive number of sessions of data"))
-
     def test_a_template_token_left_in_a_file_is_refused_in_every_file(self):
         for name in SIX:
             with self.subTest(name):
@@ -297,13 +286,6 @@ class Cleaning(Case):
         self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok"))[0], 0)
         stage = self.edit(self.stage(), "brief.md", "- Different hours", "- Hours a | b")
         self.assertEqual(self.publish(stage, os.path.join(self.tmp, "ok2"))[0], 0)
-
-    def test_a_staged_folder_the_backlog_check_refuses_beyond_the_to_fill_in_markers_is_refused(self):
-        stage = self.edit(self.stage(), "backlog.md", "- Size: about 2 tasks", "- Size: about 8 tasks")
-        self.refused(stage, "over the limit of 6")
-        stage = self.stage("bmad")
-        write(stage, "backlog.md", read(stage, "backlog.md").replace("- After: W001", "- After: W009"))
-        self.refused(stage, "W009")
 
     def test_the_findings_the_to_fill_in_markers_cause_are_not_refused(self):
         for kind in ("speckit", "openspec", "bmad"):

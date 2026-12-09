@@ -50,21 +50,15 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
 - **Design (only when `project/design.md` exists and the item's `Screens:` names screens).** That is a layout-1
   project; in a split: when `[split]/design.md` exists and the feature's `Screens:` names screens. Without a design, or with
-  `Screens: none`, no step of an item run changes. Otherwise, before the spec, run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/project --item [item ID]` only in a
-  layout-1 project (until P8 migrates it), or for a split
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/[split] --feature [feature]` (read-only;
-  exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no
-  `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split; it prints only
-  which screens the item names). The command refuses, it does not hand the design over: read `design.md` yourself and
-  keep, for the item's screens in the order it names them (a screen named twice once; leave out `<!-- -->`
+  `Screens: none`, no step of an item run changes. Otherwise, before the spec, read `design.md` yourself. A screen the
+  item names that `design.md` has no section for parks the item. Keep, for the item's screens in the order it names them (a screen named twice once; leave out `<!-- -->`
   comments), each screen's `## S..` section (up to the next `#` or `##`
   heading), the Components rows whose "Where used" cell names one of them (a row of `S10` is not a row of `S1`), the
   Visual language and the mock path of each screen under `design/`. When `design.tokens.json` sits beside `design.md`
   (a split: `[split]/design.tokens.json`), read it too and keep a `## Tokens` block: the file's path and the tokens the
-  Visual language names, with type and value, handed on like the rest of the design text. The loop checks that file's
-  shape only and cannot tell that a built screen uses a token. The spec lists each screen under Constraints by its `S` ID and turns each
-  State and each Control into a requirement or cites it; give the planner and the challenger the printed text of those sections; a task
+  Visual language names, with type and value, handed on like the rest of the design text. The design reviewer reads that
+  file's shape at intake; the loop cannot tell that a built screen uses a token. The spec lists each screen under Constraints by its `S` ID and turns each
+  State and each Control into a requirement or cites it; give the planner and the challenger the text of those sections; a task
   that builds a screen cites its `S` ID and its mock path in its approach, so build reads them through the plan and
   decides nothing; the reviewer's `ui` Review and the verifier's `ui` Verify compare with the screen's section, and
   verify records each listed state as shown, not shown or cannot tell (not shown fails the requirement it belongs
@@ -130,7 +124,7 @@ What these do and do not prove, plainly:
   except the feature folders and the files the run writes (`approval.json`, `status.json`, `status.md`, `tests-lock.json`,
   `project-verify.md`); a feature's `feature.md`, `spec.md` and `ref/`. A symbolic link anywhere is refused, and so is
   a file added after approval.
-- `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
+- The run step refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
 - The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` (a layout-1 project; for a split, its folder)
   prints its header, `check` with the same folder refuses it when stale or unequal to `status.json`.

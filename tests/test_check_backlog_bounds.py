@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 from helpers import SCRIPTS, can_symlink, write
-from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder, edit
+from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -297,7 +297,7 @@ class Bounds(Runs):
         write(folder, "design/dev0", "x")
         scandir = os.scandir
         with mock.patch.object(check_backlog.os, "scandir", side_effect=lambda path: Listing(scandir, path)):
-            found = check_backlog.design_findings(folder, {"G1", "G2"}, [])
+            found = check_backlog.design_findings(folder)
         self.assertIn("design/dev0: is not a regular file (a pipe, a socket or a device), so it was not read", found)
 
     def test_one_over_the_cap_in_design_stops_check(self):
@@ -728,12 +728,12 @@ class FollowUps(Runs):
 
     def test_a_check_pack_name_with_control_characters_cannot_forge_a_finding_line(self):
         folder = self.build()
-        write(folder, "checks/\x1b[2Jbad\nerror: fake.md", "no sections\n")
+        os.makedirs(os.path.join(folder, "checks", "\x1b[2Jbad\nerror: fake.md"))
         code, out, _ = self.script("check", folder)
         self.assertEqual(code, 1, out)
         self.assertNotIn("\x1b", out)
         self.assertFalse([line for line in out.splitlines() if line.startswith("error: fake")], out)
-        self.assertIn("checks/\\x1b[2Jbad\\nerror: fake.md: section", out)
+        self.assertIn("checks/\\x1b[2Jbad\\nerror: fake.md: is a directory", out)
 
     def test_a_name_added_after_approval_is_escaped_in_the_finding(self):
         folder = self.approved(self.build())
