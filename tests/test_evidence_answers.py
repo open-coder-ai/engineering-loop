@@ -162,6 +162,76 @@ class AcceptedByTheScripts(RepoCase):
         self.assertIn("a reviewer answers each item with `fix` or `keep: <reason>`", text)
 
 
+class AnswersAreChecked(RepoCase):
+    """SM6c: save-findings and end refuse an evidence answer file with a missing answer or a keep without a reason."""
+
+    evidence = AcceptedByTheScripts.evidence
+    save = AcceptedByTheScripts.save
+
+    def rows(self, answers, blocking):
+        """Return answer rows and the count line; `answers` are the text after 'evidence N: '."""
+        lines = [f"{'blocking: [other]' if a.startswith('fix') else 'non-blocking:'} lib.py:5 evidence {n}: {a}"
+                 for n, a in answers]
+        return "\n".join(lines) + f"\nfindings: {blocking} blocking, {len(answers) - blocking} non-blocking\n"
+
+    def refused(self, answers, blocking, missing):
+        """Save the answers; assert refusal naming the item, nothing written, and no row text echoed."""
+        spec, _, _ = self.evidence()
+        code, out, _ = self.save(spec, self.rows(answers, blocking))
+        self.assertEqual(code, 1, out)
+        self.assertIn("REFUSED", out)
+        self.assertIn(missing, out)
+        self.assertNotIn("secret reason text", out)
+        self.assertFalse(os.path.exists(os.path.join(spec, FINDINGS)))
+
+    def test_a_missing_answer_is_refused_naming_the_item(self):
+        answers = [(1, "fix: drop it"), (2, "keep: secret reason text"), (4, "keep: secret reason text")]
+        self.refused(answers, 1, "evidence 3")
+
+    def test_a_keep_with_no_reason_is_refused_naming_the_item(self):
+        answers = [(1, "fix: drop it"), (2, "keep:"), (3, "keep: secret reason text"), (4, "keep: secret reason text")]
+        self.refused(answers, 1, "evidence 2")
+
+    def test_a_keep_with_a_blank_reason_is_refused(self):
+        answers = [(1, "fix: drop it"), (2, "keep:   "), (3, "keep: secret reason text"), (4, "keep: secret reason text")]
+        self.refused(answers, 1, "evidence 2")
+
+    def test_fewer_answers_than_items_is_refused(self):
+        self.refused([(1, "fix: drop it"), (2, "keep: secret reason text")], 1, "evidence 3")
+
+    def test_more_answers_than_items_is_refused(self):
+        answers = [(n, "keep: secret reason text") for n in range(1, 6)]
+        self.refused(answers, 0, "evidence 5")
+
+    def test_every_item_answered_with_fix_and_keep_is_saved(self):
+        spec, _, _ = self.evidence()
+        answers = [(1, "fix: drop it"), (2, "keep: needed"), (3, "keep: needed"), (4, "fix: drop")]
+        code, out, _ = self.save(spec, self.rows(answers, 2))
+        self.assertEqual(code, 0, out)
+
+    def test_end_refuses_the_same_file_when_it_was_written_unchecked(self):
+        spec, _, _ = self.evidence()
+        code, _, base = self.save(spec, self.rows([(n, "keep: because") for n in range(1, 5)], 0))
+        self.assertEqual(code, 0)
+        path = os.path.join(spec, FINDINGS)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(self.rows([(1, "keep:"), (2, "keep: x"), (3, "keep: x"), (4, "keep: x")], 0))
+        code, out, _ = run_script("collect_run_summary.py", "end", spec, *base[:4], "--findings-file", FINDINGS,
+                                  cwd=spec)
+        self.assertEqual(code, 1, out)
+        self.assertIn("evidence 1", out)
+
+    def test_a_reviewer_file_with_no_evidence_list_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as spec:
+            path = os.path.join(spec, FINDINGS)
+            os.makedirs(os.path.dirname(path))
+            text = "non-blocking: a.py:1 something\nfindings: 0 blocking, 1 non-blocking\n"
+            self.assertEqual(collect_run_summary.check_findings(text, path)[0], (0, 1))
+            self.assertEqual(collect_run_summary.evidence_refusal(text, path), "")
+            write(spec, ".run/handoff/branch/yagni-evidence.md", "# E\n\n0 items listed by the shapes below.\n")
+            self.assertEqual(collect_run_summary.evidence_refusal(text, path), "")
+
+
 class RuledOutNames(unittest.TestCase):
     """The impl-notes line is renamed; the Ruled out: block of progress.md is read as before."""
 

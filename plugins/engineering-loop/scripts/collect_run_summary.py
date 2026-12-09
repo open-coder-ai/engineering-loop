@@ -1038,7 +1038,11 @@ def end(args):
             stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
-        counts, message = check_findings(read_text(args.findings_file), args.findings_file)
+        file_text = read_text(args.findings_file)
+        counts, message = check_findings(file_text, args.findings_file)
+        if counts is not None:
+            message = evidence_refusal(file_text, os.path.join(args.spec_dir, given_file))
+            counts = None if message else counts
         if counts is None:
             print(message)
             again = "save the reply again, in full"
@@ -1145,6 +1149,11 @@ def save_findings(args):
         print(message)
         print("save-findings: REFUSED, nothing written; correct the line it names or the count line, then run it again")
         return 1
+    message = evidence_refusal(text, target)
+    if message:
+        print(message)
+        print("save-findings: REFUSED, nothing written; answer the item it names, then run it again")
+        return 1
     os.makedirs(os.path.dirname(target), exist_ok=True)
     try:
         with open(target, "x", encoding="utf-8", newline="\n") as handle:
@@ -1207,9 +1216,54 @@ def check_findings(text, name):
         f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 
 
+EVIDENCE_FILE = re.compile(r"findings-evidence(?:-round(\d+))?\.md$")
+EVIDENCE_ANSWER = re.compile(r"\bevidence (\d+):\s*(fix\b|keep:(.*))", re.IGNORECASE)
+
+
+def evidence_answers(text):
+    """Return {item number: reason text or None for fix} for the evidence rows of a findings text."""
+    found = {}
+    for line in file_lines(text):
+        answer = EVIDENCE_ANSWER.search(line)
+        if answer:
+            found[int(answer.group(1))] = (answer.group(3) or "").strip() if answer.group(3) is not None else None
+    return found
+
+
+def evidence_refusal(text, path):
+    """Return a refusal when an evidence item has no answer, or a `keep:` with no reason; else an empty string."""
+    named = EVIDENCE_FILE.search(os.path.basename(path))
+    listing = os.path.join(os.path.dirname(path), "yagni-evidence.md")
+    if not named or not os.path.isfile(listing):
+        return ""
+    items = {int(number) for number in re.findall(r"^(\d+)\. ", read_text(listing), re.MULTILINE)}
+    if not items:
+        return ""
+    answers = evidence_answers(text)
+    for number in range(1, int(named.group(1) or 1)):
+        earlier = os.path.join(os.path.dirname(path), "findings-evidence" + (f"-round{number}" if number > 1 else "")
+                               + ".md")
+        if os.path.isfile(earlier):
+            answers = {**evidence_answers(read_text(earlier)), **answers}
+    name = os.path.basename(path)
+    for number in sorted(answers):
+        if number not in items:
+            return f"findings: REFUSED ({name} answers evidence {number}, which is not an item of yagni-evidence.md)"
+    for number in sorted(items):
+        if number not in answers:
+            return f"findings: REFUSED ({name} has no answer for evidence {number}; answer `fix` or `keep: <reason>`)"
+        if answers[number] is not None and not answers[number]:
+            return f"findings: REFUSED ({name} answers evidence {number} with `keep:` and no reason)"
+    return ""
+
+
 def findings(args):
     """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
-    counts, message = check_findings(read_text(args.file), args.file)
+    text = read_text(args.file)
+    counts, message = check_findings(text, args.file)
+    if counts:
+        message = evidence_refusal(text, args.file) or message
+        counts = None if message.startswith("findings: REFUSED") else counts
     print(message)
     return 0 if counts else 1
 
