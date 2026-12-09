@@ -712,14 +712,25 @@ def check_split(folder):
     return count, document_findings(folder, text) + design_findings(folder)
 
 
+def spec_findings(folder, name):
+    """Return the finding for a spec.md that is empty: the person approves it, so an empty one is not approved."""
+    spec = os.path.join(folder, "spec.md")
+    if os.path.isfile(spec) and not read_text(spec).strip():
+        return [f"feature {name}: spec.md is empty: write the spec or remove the file"]
+    return []
+
+
 def check_feature(folder):
-    """Return findings for one feature: the split it belongs to must be a project split with its documents."""
+    """Return findings for one feature: its split must be a project split with its documents, and its spec not empty."""
     split = os.path.dirname(folder)
     why = split_refusal(split)
     if why:
         return [why]
+    name, path = os.path.basename(folder), os.path.join(folder, loop_paths.FEATURE_FILE)
+    empty = [f"feature {name}: {loop_paths.FEATURE_FILE} is empty"] if os.path.isfile(path) and not read_text(
+        path).strip() else []
     return [f"split {os.path.basename(split)}: {each} is missing; a feature is read against it"
-            for each in split_documents(split)[1]]
+            for each in split_documents(split)[1]] + empty + spec_findings(folder, name)
 
 
 def report(count, findings, folder):
@@ -1104,15 +1115,23 @@ def approve_refusals(scope, folder, approving=None):
     stay code here though `check` leaves the format to the reviewers.
     """
     text = read_text(os.path.join(folder, "preflight.md"))
-    found = budget_findings(text) + command_findings(text)
+    found = [f"{name}: the file is empty: write it before it is approved" for name in (SPLIT_FILES if scope == "split"
+             else FILES) if not read_text(os.path.join(folder, name)).strip()]
+    found += [f"preflight.md: the line '{label}:' is missing" for label in ("Budget", "Time limit per item")
+              if preflight_value(text, label) is None]
+    found += budget_findings(text) + command_findings(text)
     merges = preflight_value(text, "Item merges")
     if merges is not None and merges not in ITEM_MERGES:
         found.append(f"preflight.md: Item merges '{merges}' is not pr-only or auto")
+    if not goals_of(read_text(os.path.join(folder, "brief.md"))):
+        found.append("brief.md: no goal rows (G1, G2, ...) under '## Goals'")
     if scope == "split":
         found += [f"feature {name}: the name is not one the layout accepts (3 to 48 lowercase letters, digits and "
                   "single hyphens, not reserved)" for name in loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
                   if not loop_paths.FEATURE_NAME.match(name) or loop_paths.reserved_name(name)]
         found += coverage_findings(folder, approving)
+        for name in sorted(approving or ()):
+            found += check_feature(os.path.join(folder, name))
     else:
         goals = goals_of(read_text(os.path.join(folder, "brief.md")))
         named = {ref for _, _, fields, _ in parse_items(read_text(os.path.join(folder, "backlog.md")))

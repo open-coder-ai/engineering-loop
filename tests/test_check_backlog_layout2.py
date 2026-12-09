@@ -394,6 +394,40 @@ class Review(Layout2):
             code, out = self.approve(*args)
             self.assertEqual((code, "Bad_Name: the name is not one the layout accepts" in out), (1, True), out)
 
+    def test_every_approve_path_refuses_the_input_check_refuses(self):
+        write(self.split, "lock-key/spec.md", "  \n")
+        code, out = run("check", self.feature("lock-key"))
+        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+        for args in (("--features", "project-skeleton,lock-key"), ()):
+            code, out = self.approve(*args)
+            if args:
+                self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+                self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+            else:
+                self.assertEqual(code, 0, out)
+        code, out = run("approve", self.feature("lock-key"), "--by", "Pat")
+        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+
+    def test_an_empty_document_or_feature_file_is_never_approved(self):
+        for name in ("brief.md", "rules.md", "decisions.md", "human-checks.md"):
+            write(self.split, name, "\n")
+            code, out = self.approve()
+            self.assertEqual((code, f"{name}: the file is empty" in out), (1, True), (name, out))
+            self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+            self.fresh()
+        write(self.split, "lock-key/feature.md", "  \n")
+        code, out = self.approve("--features", "project-skeleton,lock-key")
+        self.assertEqual((code, "lock-key: feature.md is empty" in out), (1, True), out)
+        self.assertEqual(run("approve", self.feature("lock-key"), "--by", "Pat")[0], 1)
+
+    def test_no_time_limit_or_budget_line_is_approved(self):
+        for label in ("Budget", "Time limit per item"):
+            kept = [line for line in PREFLIGHT.replace("project/demo", "project/release-1").splitlines(True)
+                    if f"- {label}:" not in line]
+            self.fresh(**{"preflight.md": "".join(kept)})
+            code, out = self.approve()
+            self.assertEqual((code, f"the line '{label}:' is missing" in out), (1, True), (label, out))
+
     def test_a_copied_feature_folder_is_not_approved(self):
         self.only("lock-key")
         shutil.copytree(self.feature("lock-key"), self.feature("lock-copy"))
