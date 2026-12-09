@@ -255,6 +255,9 @@ def stuck_repo(folder):
 
         return "".join(escape(char) for char in str(value))
 
+    if os.path.isfile(dot_git):  # a .git file that cannot be read is not caught: the gate fails shut for every command
+        with open(dot_git, encoding="utf-8", errors="replace") as handle:
+            handle.read(4096)
     line = shown((error.splitlines() or ["git failed"])[0])
     return f"git cannot read the repo at {shown(dot_git)} ({line}); a person has to repair it or clone the repo again"
 
