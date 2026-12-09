@@ -58,9 +58,6 @@
         ]},
         {"caption": "when security or dependencies are touched", "agents": [
           {"label": "security reviewer agent", "file": "skills/build/agents/security-reviewer-agent.md"}
-        ]},
-        {"caption": "after each task: its real diff against its sizing", "agents": [
-          {"label": "sizing reviewer agent", "file": "skills/build/agents/sizing-reviewer-agent.md"}
         ]}
       ],
       "checks": [

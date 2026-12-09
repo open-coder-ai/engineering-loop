@@ -1,5 +1,4 @@
-"""Tests for check_task.py: the hard checks that follow a build task, in one call."""
-import json
+"""Tests for check_task.py: the four checks that follow a build task, in one call."""
 import os
 
 from helpers import RepoCase, run_script, write
@@ -38,17 +37,18 @@ class CheckTask(RepoCase):
         return run_script("check_task.py", self.spec, "--task", task, "--base", self.base, "--repo", self.repo,
                           *extra, env=self.env)
 
-    def test_passing_checks_print_one_line_each_and_a_verdict(self):
+    def test_four_passing_checks_print_one_line_each_and_a_verdict(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
         code, out, err = self.check()
         self.assertEqual(code, 0, out + err)
         lines = out.strip().splitlines()
-        self.assertEqual(len(lines), 4, out)
+        self.assertEqual(len(lines), 5, out)
         self.assertTrue(lines[0].startswith("verify-lock: tests locked: ok"), lines[0])
-        self.assertTrue(lines[1].startswith("select_checks: areas none"), lines[1])
-        self.assertIn("security reviewer agent: no", lines[1])
-        self.assertTrue(lines[2].startswith("tool-configs: tool configs T01: ok"), lines[2])
-        self.assertEqual(lines[3], "task T01: all checks passed")
+        self.assertTrue(lines[1].startswith("sizing: sizing T01: ok"), lines[1])
+        self.assertTrue(lines[2].startswith("select_checks: areas none"), lines[2])
+        self.assertIn("security reviewer agent: no", lines[2])
+        self.assertTrue(lines[3].startswith("tool-configs: tool configs T01: ok"), lines[3])
+        self.assertEqual(lines[4], "task T01: all four checks passed")
 
     def test_an_undeclared_lint_config_edit_is_refused_and_a_declared_one_passes(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
@@ -93,46 +93,34 @@ class CheckTask(RepoCase):
         self.assertIn("verify-lock: FAILED (exit 1)", out)
         self.assertIn("  tests locked: CHANGED", out)
         self.assertIn("  - tests/test_export.py", out)
+        self.assertIn("sizing: FAILED (exit 1)", out)
+        self.assertIn("files: 4 changed, 2 declared", out)
         self.assertIn("task T01: not passed", out)
 
+    def test_a_passing_sizing_check_still_shows_its_note_lines(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "tests/test_other.py", "assert 1\n")
+        code, out, err = self.check()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("sizing: sizing T01: ok", out)
+        self.assertIn("  - note: changed but not in the declared list: tests/test_other.py", out)
+        self.assertNotIn("run the script alone", out)
 
     def test_a_check_that_cannot_run_is_exit_2_never_a_pass(self):
         code, out, _ = run_script("check_task.py", self.spec, "--task", "T09", "--base", self.base, "--repo", self.repo,
                                   env=self.env)
         self.assertEqual(code, 2, out)
-        self.assertIn("select_checks: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("sizing: COULD NOT CHECK (exit 2)", out)
         self.assertNotIn("all four checks passed", out)
 
     def test_tail_keeps_only_the_last_lines_of_a_failing_check(self):
-        write(self.repo, "tests/test_export.py", "assert export() == 2\n")
-        code, out, _ = self.check("--tail", "1")
+        for name in ("a.py", "b.py", "c.py"):
+            write(self.repo, f"src/reports/{name}", "x = 1\n")
+        code, out, _ = self.check("--tail", "2")
         self.assertEqual(code, 1, out)
         self.assertIn("earlier line(s) left out", out)
         self.assertNotIn("  tests locked: CHANGED", out)
         self.assertIn("task T01: not passed", out)
-
-    def test_the_sizing_listing_and_the_agents_answer_run_through_the_same_call(self):
-        write(self.repo, "src/reports/export.py", "x = 1\n")
-        code, out, err = self.check("--sizing-files")
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("sizing: sizing T01: files declared 2, actual 1", out)
-        self.assertIn("  src/reports/export.py\tsource", out)
-        answer = write(self.spec, ".run/sizing-T01.json", json.dumps({
-            "task": "T01", "declared": 2, "actual": 1, "path": "small", "findings": [], "notes": [], "verdict": "ok"}))
-        code, out, err = self.check("--sizing-answer", answer)
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("sizing: sizing T01: ok (files declared 2, actual 1)", out)
-        write(self.spec, ".run/sizing-T01.json", json.dumps({
-            "task": "T01", "declared": 2, "actual": 1, "path": "small", "findings": ["files: 3 changed, 2 declared"],
-            "notes": [], "verdict": "exceeded"}))
-        code, out, _ = self.check("--sizing-answer", answer)
-        self.assertEqual(code, 1, out)
-        self.assertIn("sizing: FAILED (exit 1)", out)
-        self.assertIn("files: 3 changed, 2 declared", out)
-        write(self.spec, ".run/sizing-T01.json", "{}")
-        code, out, _ = self.check("--sizing-answer", answer)
-        self.assertEqual(code, 2, out)
-        self.assertIn("sizing: COULD NOT CHECK (exit 2)", out)
 
     def test_a_missing_option_is_an_input_error(self):
         self.assertEqual(run_script("check_task.py", self.spec, "--task", "T01")[0], 2)

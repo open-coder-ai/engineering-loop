@@ -164,7 +164,7 @@ class Odd(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", "needs /dev/stdin and /dev/null")
 class AsOnMain(RepoCase):
-    """What main accepted (a plan on /dev/stdin) gives the same exit code and output."""
+    """What main accepted (a plan on /dev/stdin, /dev/null as settings) gives the same exit code and output."""
 
     PLAN = ("# Plan\n\n### T01: a\n- Sizing: files [1: a.py] \u00b7 module [core] \u00b7 public interface [no] \u00b7 "
             "data or migration [no] \u00b7 config or CI [no] \u2192 [small]\n")
@@ -172,11 +172,17 @@ class AsOnMain(RepoCase):
     def sizing(self, plan, *more, stdin=None):
         return run_script("check_sizing.py", plan, "T01", "--base", self.base, "--repo", self.repo, *more, stdin=stdin)
 
-    def test_a_plan_on_stdin_gives_the_listing_a_plan_file_gives(self):
+    def test_a_plan_on_stdin_gives_the_verdict_a_plan_file_gives(self):
         path = write(self.repo, "plan.md", self.PLAN)
         by_file = self.sizing(path)
         self.assertEqual(self.sizing("/dev/stdin", stdin=self.PLAN), by_file)
-        self.assertEqual(by_file[0], 0)
+        self.assertEqual(by_file[0], 1)
+
+    def test_dev_null_as_the_settings_file_gives_what_an_empty_one_gives(self):
+        path = write(self.repo, "plan.md", self.PLAN)
+        empty = write(self.repo, "empty-settings.md", "")
+        self.assertEqual(self.sizing(path, "--settings", "/dev/null"), self.sizing(path, "--settings", empty))
+        self.assertEqual(self.sizing(path, "--settings", "/dev/null")[0], 1)
 
     def test_a_fingerprint_read_from_dev_stdin_is_recorded(self):
         spec = os.path.join(self.repo, "spec")

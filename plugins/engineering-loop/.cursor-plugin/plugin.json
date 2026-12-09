@@ -13,7 +13,6 @@
     "./skills/build/agents/implementer-agent.md",
     "./skills/build/agents/reviewer-agent.md",
     "./skills/build/agents/security-reviewer-agent.md",
-    "./skills/build/agents/sizing-reviewer-agent.md",
     "./skills/build/agents/test-author-agent.md",
     "./skills/plan/agents/explorer-agent.md",
     "./skills/plan/agents/plan-challenger-agent.md",
