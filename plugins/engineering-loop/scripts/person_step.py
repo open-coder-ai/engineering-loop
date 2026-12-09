@@ -70,12 +70,6 @@ def grant_path(name=GRANT_NAME):
     return os.path.join(home(), name)
 
 
-def script_word(name):
-    """Return the step script a program word names (check_backlog.py, project_run.py), else None."""
-    base = re.split(r"[/\\]", name)[-1]
-    return next((script for script in STEPS if base.casefold() == script.casefold()), None)
-
-
 def step_of(tokens):
     """Return (script, its words after the script) when a simple command runs a person's step, else None.
 
