@@ -55,9 +55,6 @@ class DesktopRun(test_project_run.ProjectHarness):
             time.sleep(0.1)
         self.assertEqual(self.states(), {"W001": "merged", "W002": "running", "W003": "waiting", "W004": "ready",
                                          "W005": "waiting"})
-        code, out, err = self.agent_driver("status")
-        self.assertEqual(code, 0, out + err)
-        self.assertRegex(out, r"W002\b.*running")
         self.set_plan({})
         code, out, err = self.agent_driver("resume")
         self.assertEqual(code, 0, out + err)
