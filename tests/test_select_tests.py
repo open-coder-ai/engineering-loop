@@ -318,7 +318,7 @@ class FollowsImports(unittest.TestCase):
                  "guard_scan.py": ("test_project_trust_more",),
                  "select_checks.py": ("test_dry_run", "test_dry_run_clean_guard"),
                  "check_coverage.py": ("test_dry_run",)}
-        edges = {"check_areas.json": "select_checks", "secret_files.json": "loop_gate", "headless.json": "project_run",
+        edges = {"check_areas.json": "select_checks", "secret_files.json": "gate_base", "headless.json": "project_run",
                  "gate_project_options.json": "gate_project_read", "guard_scan.py": "project_guard_run",
                  "select_checks.py": "dry_run", "check_coverage.py": "dry_run"}
         for name, reader in edges.items():

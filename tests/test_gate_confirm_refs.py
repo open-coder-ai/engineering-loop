@@ -15,6 +15,7 @@ from test_gate_trust import CONFIG, TrustBase
 sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 
 EVIL = "https://evil.example/x.git"
 RUNS = ("core.sshCommand", "core.fsmonitor", "core.pager", "core.editor", "sequence.editor", "diff.external",
@@ -100,7 +101,7 @@ class WindowsPaths(unittest.TestCase):
                              ("//./C:/s/a", "C:/s/a"), ("\\\\?\\UNC\\host\\share\\a", "\\\\host\\share\\a"),
                              ("//?/unc/host/share/a", "\\\\host/share/a")):
             self.assertEqual(gate_trust.local_path(given, True), plain, given)
-            with mock.patch.object(loop_gate, "WINDOWS", True):
+            with patch_gate("WINDOWS", True):
                 self.assertEqual(loop_gate.plain_name(given), plain, given)
         self.assertEqual(gate_trust.local_path("//?/srv/x", False), "//?/srv/x")
 
@@ -119,7 +120,7 @@ class WindowsPaths(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(loop_gate, "stdin_text", return_value=payload), \
                 mock.patch.object(loop_gate, "file_judged", side_effect=ValueError("path is on mount")), \
-                mock.patch.object(loop_gate, "watching", return_value=False), redirect_stdout(out):
+                patch_gate("watching", return_value=False), redirect_stdout(out):
             self.assertEqual(loop_gate.hook(), 0)  # hook, not hook_judged: it drops the call's git cache
         self.assertIn("could not finish checking", json.loads(out.getvalue())["permissionDecisionReason"])
 

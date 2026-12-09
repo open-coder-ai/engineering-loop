@@ -17,6 +17,7 @@ from test_state_integrity import StateGateBase
 sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 
 SLOW_GIT = """#!{python}
@@ -68,13 +69,13 @@ class GitCallsPerHook(StateGateBase):
                 self.assertEqual(repeated, {})
 
     def test_B5_a_long_command_with_a_slow_git_is_judged_within_the_hooks_time(self):
-        with mock.patch.object(loop_gate, "HOOK_BUDGET", 6):
+        with patch_gate("HOOK_BUDGET", 6):
             answer, calls = self.hook(LONG, seconds="0.5")
         self.assertIsNone(answer, answer and answer.get("hookSpecificOutput", answer))
         self.assertLessEqual(len(calls), 10)
 
     def test_B5_a_hook_whose_time_runs_out_still_refuses_what_it_could_not_check(self):
-        with mock.patch.object(loop_gate, "HOOK_BUDGET", 1):
+        with patch_gate("HOOK_BUDGET", 1):
             answer, _ = self.hook(LONG + " && git commit -m x", seconds="0.5")
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("Engineering loop: refused", answer["hookSpecificOutput"]["permissionDecisionReason"])
@@ -102,7 +103,7 @@ class OneCall(StateGateBase):
             """Fail where nothing inside the hook catches it."""
             raise KeyboardInterrupt
 
-        with mock.patch.object(loop_gate, "mark_hook_seen", side_effect=broken):
+        with patch_gate("mark_hook_seen", side_effect=broken):
             with self.assertRaises(KeyboardInterrupt):
                 self.judged("git status")
         self.assertEqual((loop_paths.GIT_CACHE, gate_trust.CACHE), (None, None))

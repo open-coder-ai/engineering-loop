@@ -14,6 +14,7 @@ from test_state_integrity import StateGateBase
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+from gate_patch import patch_gate
 import loop_paths  # noqa: E402
 
 
@@ -97,7 +98,7 @@ class HookSeenCount(StateGateBase):
                 failed.append(error)
 
         with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}), \
-                mock.patch.object(loop_gate, "write_json_atomically", write), \
+                patch_gate("write_json_atomically", write), \
                 mock.patch.object(loop_gate.time, "monotonic", lambda: clock[0]):
             workers = [threading.Thread(target=call) for _ in range(threads)]
             for worker in workers:

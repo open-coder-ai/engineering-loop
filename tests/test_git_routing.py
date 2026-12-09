@@ -34,14 +34,14 @@ ALLOWED = {
                                        "(hooks, fsmonitor and the specs repo's own config checked first); it runs nothing",
     ("loop_paths.py", "remote_settings"): "git config --local --get-regexp only reads remote settings from the repo's own "
                                           "config in a cleaned environment; it runs nothing and writes nothing",
-    ("loop_gate.py", "<module>"): "binds RUN_PROCESS to the process runner; the hook swaps it for run_in_time",
-    ("loop_gate.py", "run_in_time"): "the gate's bounded runner: it calls loop_paths.harden on every argv list before "
+    ("gate_base.py", "<module>"): "binds RUN_PROCESS to the process runner; the hook swaps it for run_in_time",
+    ("gate_base.py", "run_in_time"): "the gate's bounded runner: it calls loop_paths.harden on every argv list before "
                                      "RUN_PROCESS (EveryListedStartHolds checks that it does)",
-    ("loop_gate.py", "__enter__"): "saves subprocess.run so run_in_time can stand in for it for one hook call",
-    ("loop_gate.py", "builtins"): "git --list-cmds=builtins names no repository and reads none",
-    ("loop_gate.py", "head_of"): "gh pr view in the hook: a loop script's own call, inside run_in_time (so hardened "
+    ("gate_base.py", "__enter__"): "saves subprocess.run so run_in_time can stand in for it for one hook call",
+    ("gate_gitconfig.py", "builtins"): "git --list-cmds=builtins names no repository and reads none",
+    ("gate_judge_gh.py", "head_of"): "gh pr view in the hook: a loop script's own call, inside run_in_time (so hardened "
                                  "when the folder is in a specs repo) and bounded by the hook's deadline",
-    ("loop_gate.py", "base_of"): "same as head_of: gh pr view run through the hook's bounded, hardened runner",
+    ("gate_judge_gh.py", "base_of"): "same as head_of: gh pr view run through the hook's bounded, hardened runner",
     ("project_guard_run.py", "commits_of"): "runs in the throwaway checkout project_guard.py makes of the production "
                                             "repo, with the scan's own environment; never a specs repo",
     ("project_guard_run.py", "git"): "same checkout, same environment (the scan's fixed identity)",
@@ -168,7 +168,7 @@ class EveryStartIsRouted(unittest.TestCase):
         known = {(os.path.basename(path), function) for path in scanned_files()
                  for function, _, _, _ in routing_scan.starts(path)}
         for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command"), ("loop_git.py", "git"),
-                    ("gitchange.py", "run_git"), ("blobs.py", "start"), ("loop_gate.py", "run_in_time")):
+                    ("gitchange.py", "run_git"), ("blobs.py", "start"), ("gate_base.py", "run_in_time")):
             self.assertIn(key, known)
 
     def test_the_guard_scan_git_is_routed_not_listed(self):
@@ -192,7 +192,7 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_every_direct_git_call_site_asks_harden_for_a_snapshot(self):
         """P5c round 5: git reads a repository's own config at every command unless it runs on loop_paths' snapshot, so a
         call site that hardens an argv without `snapshot=` is raceable by a concurrent writer: it fails here."""
-        sites = (("loop_git.py", "git"), ("preflight.py", "run"), ("loop_gate.py", "run_in_time"),
+        sites = (("loop_git.py", "git"), ("preflight.py", "run"), ("gate_base.py", "run_in_time"),
                  (os.path.join("guard_checks", "gitchange.py"), "run_git"), (os.path.join("guard_checks", "blobs.py"), "start"),
                  ("loop_paths.py", "run_in"))
         for name, function in sites:
@@ -205,7 +205,7 @@ class EveryStartIsRouted(unittest.TestCase):
                 self.assertTrue(calls and all(self.asks_for_a_snapshot(call) for call in calls))
 
     def test_the_gates_bounded_runner_hardens_every_argv_before_it_starts_a_process(self):
-        with open(os.path.join(SCRIPTS, "loop_gate.py"), encoding="utf-8") as handle:
+        with open(os.path.join(SCRIPTS, "gate_base.py"), encoding="utf-8") as handle:
             tree = ast.parse(handle.read())
         function = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "run_in_time")
         harden = [node.lineno for node in ast.walk(function) if isinstance(node, ast.Call)
