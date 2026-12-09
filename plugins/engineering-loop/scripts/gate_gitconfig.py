@@ -451,9 +451,17 @@ def bare_option(options):
 GUARDED_SECTION = re.compile(
     r"^(?:core|remote|url|branch|include|includeif|credential|diff|merge|filter|gpg|sequence|difftool|mergetool|"
     r"sendemail|browser|pager|protocol|uploadpack|alias|push|extensions|interactive|gc|ssh|web|help|instaweb|guitool|"
-    r"man)$", re.IGNORECASE)
+    r"man|trailer|hook|lfs|init|safe)$", re.IGNORECASE)
+# Keys whose value is code git or git-lfs runs (a trailer or hook command, an lfs transfer agent, a template folder whose
+# hooks every new repo copies) or a folder git trusts (safe.directory). Section and key are case-insensitive, the
+# subsection (which may hold dots) is not read as a name.
+CODE_KEY = re.compile(
+    r"^(?:trailer\..+\.(?:command|cmd)|hook\..+\.(?:command|event)|lfs\.customtransfer\..+\.path|"
+    r"lfs\.standalonetransferagent|init\.templatedir|safe\.directory)$", re.IGNORECASE)
+LOCAL_IGNORED = re.compile(r"^safe\.directory$", re.IGNORECASE)
 GUARDED_KEY = re.compile(
-    r"^(?:core\.(?:bare|hookspath|worktree)|extensions\..+|remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
+    r"^(?:core\.(?:bare|hookspath|worktree)|extensions\..+|remote\..+\.(?:push|mirror)|push\.default)$|"
+    + CODE_KEY.pattern, re.IGNORECASE)
 
 
 def guarded_key(key):
@@ -473,6 +481,13 @@ def guarded_key(key):
                 or gate_trust.RUNS_KEY.match(key) or gate_commands.runs(key, None))
 
 
+def code_key(key):
+    """Say whether a key is one that runs code or widens trust (CODE_KEY), in any scope. A run-time part of the key is
+    read as a plain name: `trailer.$n.command` is one, `user.${K}` is not."""
+    key = key.strip()
+    return bool(CODE_KEY.match(RUNTIME_PART.sub("x", key) if UNREAD_WORD.search(key) else key))
+
+
 def guarded_section(name):
     """Say whether renaming or removing a section of the global or system config can touch a guarded setting."""
     first = name.strip().partition(".")[0]
@@ -480,7 +495,8 @@ def guarded_section(name):
 
 
 def widens_config(args):
-    """Say whether a git config command writes an include path, or writes the person's global or system settings in a
+    """Say whether a git config command writes an include path or a key that runs code or widens trust (CODE_KEY, in any
+    scope), or writes the person's global or system settings in a
     way that can reach what the loop guards in a repo: a guarded key, a section that holds one, an edit of the file, a
     word the gate cannot read. Another key (user.name, color.ui) there cannot change what the loop guards."""
     parsed = gate_config.parse(args)
@@ -488,6 +504,10 @@ def widens_config(args):
         return False
     if INCLUDE_KEY.match(gate_config.key(parsed)):
         return True
+    if code_key(gate_config.key(parsed)) and not (
+            LOCAL_IGNORED.match(gate_config.key(parsed).strip()) and not {"global", "system"} & set(parsed.scopes)
+            and not parsed.files):
+        return True  # git ignores safe.directory in a repo's own config, so only a wider write of it is refused
     if not {"global", "system"} & set(parsed.scopes):
         return False
     if parsed.action == "edit" or parsed.unreadable or parsed.files or not parsed.names:

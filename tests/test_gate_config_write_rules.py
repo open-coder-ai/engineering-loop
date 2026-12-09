@@ -100,6 +100,36 @@ CORPUS = (
     'git config alias.$name "$cmd"', "git config diff.$driver.textconv cat", 'git config --global alias.$name "$cmd"',
     'git config --global $K "$V"', 'git config --system $K "$V"', 'git config --global user.${K} "$V"',
     "git config --global branch.$b.rebase true")
+# W3-51b: keys whose value is code git (or git-lfs) runs, or a directory it trusts, spelled as git reads them: the
+# section and the key are case-insensitive, the subsection is not, and it may hold dots.
+CODE_KEYS = ("trailer.sign.command", "trailer.sign.cmd", "trailer.a.b.command", "TRAILER.Sign.COMMAND", "hook.pre.command",
+             "hook.a.b.command", "Hook.Pre.Command", "hook.pre.event", "lfs.customtransfer.agent.path",
+             "lfs.customTransfer.a.b.path", "LFS.CustomTransfer.x.PATH", "lfs.standalonetransferagent",
+             "LFS.StandaloneTransferAgent", "init.templateDir", "init.templatedir", "Init.TemplateDir", "safe.directory",
+             "SAFE.Directory")
+# What is not one: a neighbouring key of each section.
+OTHER_KEYS = ("trailer.where", "trailer.sign.key", "trailer.sign.ifexists", "hook.pre.enabled", "lfs.url",
+              "lfs.customtransfer.agent.args", "lfs.activitytimeout", "init.defaultBranch", "safe.bareRepository",
+              "trailers.x.command", "hooks.x.command", "xlfs.standalonetransferagent")
+# A write in each scope (apart from the key): none, --local, --global, --system, and the subcommand forms.
+SCOPE_FORMS = ("git config {k} v", "git config --local {k} v", "git config --global {k} v", "git config --system {k} v",
+               "git config --add {k} v", "git config --global --add {k} v", "git config --system --add {k} v",
+               "git config --unset {k}", "git config --system --unset {k}", "git config --replace-all {k} v",
+               "git config set {k} v", "git config set --global {k} v", "git config set --system {k} v",
+               "git config unset --system {k}", "GIT_CONFIG_GLOBAL=/x git config --global {k} v",
+               "GIT_CONFIG_SYSTEM=/x git config --system {k} v")
+
+
+def widening_forms(key):
+    """Return the write forms of a key that must be refused: all, but a local write of safe.directory (git ignores it)."""
+    ignored = key.lower() == "safe.directory"
+    return [form for form in SCOPE_FORMS if not ignored or "--global" in form or "--system" in form]
+
+
+# Reads of the same keys.
+READ_FORMS = ("git config --get {k}", "git config --get-all {k}", "git config --system --get {k}",
+              "git config --global --get {k}", "git config {k}", "git config get {k}", "git config get --system {k}",
+              "git config --system --get-regexp {k}")
 # Refused of the 69 from a repo's folder and from outside, counted at the base of this item (29 and 17) and now.
 REFUSED_INSIDE, REFUSED_OUTSIDE = 25, 17
 
@@ -188,6 +218,45 @@ class ConfigWriteRules(RepoCase):
         for command in REMOTE_PASS[:10]:
             with self.subTest(command=command):
                 self.assertEqual(gate_trust.config_refusal(loop_gate.words(command)[2:], self.repo), [], command)
+
+    # W3-51b: the keys that run code or widen trust are refused in every scope, like core.hooksPath.
+    def test_code_keys_are_widening_in_every_scope_and_form(self):
+        for key in CODE_KEYS:
+            for form in widening_forms(key):
+                command = form.format(k=key).split("git ", 1)[1]
+                with self.subTest(command=command):
+                    self.assertTrue(gate_gitconfig.widens_config(loop_gate.words("git " + command)[2:]), command)
+
+    def test_code_keys_are_refused_through_the_hook_in_every_scope_and_form(self):
+        self.refused([form.format(k=key) for key in CODE_KEYS for form in widening_forms(key)])
+
+    def test_neighbouring_keys_and_reads_of_the_code_keys_are_not_widening(self):
+        for key in OTHER_KEYS:
+            for form in SCOPE_FORMS:
+                command = form.format(k=key).split("git ", 1)[1]
+                with self.subTest(command=command):
+                    self.assertFalse(gate_gitconfig.widens_config(loop_gate.words("git " + command)[2:]), command)
+        for key in CODE_KEYS:
+            for form in READ_FORMS:
+                command = form.format(k=key).split("git ", 1)[1]
+                with self.subTest(command=command):
+                    self.assertFalse(gate_gitconfig.widens_config(loop_gate.words("git " + command)[2:]), command)
+
+    def test_a_local_safe_directory_write_passes(self):
+        # git honours safe.directory only from system, global and command-line config: a repo's own entry is ignored.
+        self.allowed(('git config --add safe.directory "$PWD"', "git config safe.directory /x", "git config --local SAFE.Directory /x",
+                      "git config --unset safe.directory"))
+        self.assertFalse(gate_gitconfig.widens_config(loop_gate.words('git config --add safe.directory "$PWD"')[2:]))
+        self.assertTrue(gate_gitconfig.widens_config(loop_gate.words("git config --file /x safe.directory y")[2:]))
+
+    def test_reads_of_the_code_keys_pass_the_hook(self):
+        self.allowed([form.format(k=key) for key in CODE_KEYS for form in READ_FORMS])
+
+    def test_code_key_constants_match_what_the_stage_end_check_imports(self):
+        for key in CODE_KEYS:
+            with self.subTest(key=key):
+                self.assertTrue(gate_gitconfig.GUARDED_KEY.match(key) or gate_gitconfig.INCLUDE_KEY.match(key), key)
+                self.assertTrue(gate_gitconfig.GUARDED_SECTION.match(key.partition(".")[0]), key)
 
     # The ordinary commands.
     def test_ordinary_git_config_commands_refused_inside_and_outside_a_loop_repo(self):

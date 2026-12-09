@@ -76,7 +76,7 @@ from gate_gitconfig import (  # noqa: F401
     config_unread_word, bare_write, plain_text, ifs_touched, assigned_names, LITERAL_WORD, literal, known_values,
     not_resolved, config_key_problem, SHELL_NAME, DYNAMIC, DYNAMIC_REFUSAL, dynamic_execution, config_write_in,
     only_held_literals, backstop, bare_option, widens_config, GUARDED_SECTION, GUARDED_KEY, guarded_key,
-    guarded_section, edits_in_place, removes_exec, skips_hooks, builtins,
+    CODE_KEY, LOCAL_IGNORED, code_key, guarded_section, edits_in_place, removes_exec, skips_hooks, builtins,
     long_flags, abbreviates, injects_config,
 )
 from gate_gitrepo import (  # noqa: F401
