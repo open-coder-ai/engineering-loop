@@ -1,4 +1,3 @@
-test_feature_overlap
 test_figure
 test_project_review_at_merge
 test_record_hidden

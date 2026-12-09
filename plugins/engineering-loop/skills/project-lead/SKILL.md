@@ -88,6 +88,14 @@ output and `status.json`:
     shell and --split when the project is laid out in splits, and one sentence why.
   - accept, unpark, clear-session and resume --lift-stop are a person's steps: you never run them.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause.
+
+Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,
+compare the running features' branch diffs. For each live feature of the split (not merged, dropped or shipped) with a
+pushed `loop/[feature]` branch, run `git fetch origin` in the production repo, then list the files it changed since its
+fork point (`git diff --name-only origin/[base]...origin/loop/[feature]`, where the base is `project/[split]` when it
+exists, else the default branch). Name every pair of features that changed the same file, with the file. A feature
+with no pushed branch yet is not an overlap, and a diff you cannot read is said so, never read as "no overlap". Tell
+the person the pairs; they decide the merge order. Change no status and no run for it.
 When no feature is left to start and none is running, go to step 4.
 
 ## 3. After a crash, a cut-off command or a new session
@@ -113,13 +121,15 @@ session is still alive; never delete a file in the loop's home to get past it. T
      (base the default branch, head the project branch, body file the record), for the person to run. When incomplete, it says a person must read the
      record before any pull request.
    Tell the person the report. It opens nothing and merges nothing; the gate refuses a stale record.
-2. The judging step: start one fresh sub-agent that ran no feature, and give it the record `project-verify.md`, the
+2. Add the overlaps you found (see the step 2 paragraph) under a `## Overlaps` heading at the end of `project-verify.md`,
+   one row `| Feature | Overlap |` for each pair, and leave the heading out when there are none.
+3. The judging step: start one fresh sub-agent that ran no feature, and give it the record `project-verify.md`, the
    production repo on the project branch and `project-mode.md`. It judges each row the record leaves to the final
    session's verifier agent from the code and the tests (pass, fail or cannot tell, each with a reason) and writes
    them in the record. Commit the judged record in the specs repo, by file, then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" check [project folder]` (layout 1; a split: its folder)
    and fix what it refuses.
-3. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
+4. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
    person opens and merges the final pull request; you run neither. For a split (P3c), the person's steps only, never yours
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]
    --repo [production repo] opens a finished split again; python [plugin scripts path]/loop_features.py ship [split]

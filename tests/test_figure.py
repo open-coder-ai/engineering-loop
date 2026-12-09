@@ -26,7 +26,6 @@ LIBRARIES = (
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
-    "feature_overlap.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P4 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn

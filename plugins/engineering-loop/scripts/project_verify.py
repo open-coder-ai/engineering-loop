@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 import check_backlog
-import feature_overlap
 import hidden_text
 import loop_paths
 import project_guard
@@ -282,7 +281,7 @@ def build(path, repo, commands):
                                          [(p, text, test, "", "cannot tell") for p, text, test in rules_of(inner)]),
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
-             *project_guard.section_lines(status), *test_change_lines(status), *feature_overlap.record_lines(status),
+             *project_guard.section_lines(status), *test_change_lines(status),
              "", "## Scope",
              "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
     return "\n".join(lines)

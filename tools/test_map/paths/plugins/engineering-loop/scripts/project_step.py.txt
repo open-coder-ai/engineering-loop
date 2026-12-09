@@ -21,7 +21,6 @@ test_project_item_driver_layout2
 test_project_lead
 test_project_step
 test_project_step_layout2
-test_project_step_overlap
 test_project_step_record
 test_run_trace
 test_skill_commands

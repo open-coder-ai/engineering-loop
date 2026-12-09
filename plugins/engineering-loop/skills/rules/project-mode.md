@@ -55,10 +55,16 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   layout-1 project (until P8 migrates it), or for a split
   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/[split] --feature [feature]` (read-only;
   exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no
-  `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split) and keep what
-  it prints: the item's screens' sections, the Components rows they use,
-  the Visual language and the mock paths, and, when `design.tokens.json` sits beside `design.md` (a split: `[split]/design.tokens.json`), its `## Tokens` block: the file's path and the tokens the Visual language names, handed on like the rest of the design text. The loop checks that file's shape only and cannot tell that a built screen uses a token. The spec lists each screen under Constraints by its `S` ID and turns each
-  State and each Control into a requirement or cites it; give the planner and the challenger the printed text; a task
+  `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split; it prints only
+  which screens the item names). The command refuses, it does not hand the design over: read `design.md` yourself and
+  keep, for the item's screens in the order it names them (a screen named twice once; leave out `<!-- -->`
+  comments), each screen's `## S..` section (up to the next `#` or `##`
+  heading), the Components rows whose "Where used" cell names one of them (a row of `S10` is not a row of `S1`), the
+  Visual language and the mock path of each screen under `design/`. When `design.tokens.json` sits beside `design.md`
+  (a split: `[split]/design.tokens.json`), read it too and keep a `## Tokens` block: the file's path and the tokens the
+  Visual language names, with type and value, handed on like the rest of the design text. The loop checks that file's
+  shape only and cannot tell that a built screen uses a token. The spec lists each screen under Constraints by its `S` ID and turns each
+  State and each Control into a requirement or cites it; give the planner and the challenger the printed text of those sections; a task
   that builds a screen cites its `S` ID and its mock path in its approach, so build reads them through the plan and
   decides nothing; the reviewer's `ui` Review and the verifier's `ui` Verify compare with the screen's section, and
   verify records each listed state as shown, not shown or cannot tell (not shown fails the requirement it belongs
