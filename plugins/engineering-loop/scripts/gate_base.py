@@ -224,6 +224,15 @@ class DryRun(str):
 CLOCK = {"deadline": None, "expired": False}
 
 
+def check_clock():
+    """Raise OutOfTime when the hook's deadline is spent: the splitter calls this as it works, so a command that takes
+    too long to read is refused as one the gate cannot read, wherever the time ran out."""
+    deadline = CLOCK["deadline"]
+    if deadline is not None and time.monotonic() >= deadline:
+        CLOCK["expired"] = True
+        raise OutOfTime("the hook's time is used up while the command was being read")
+
+
 def run_in_time(*args, **kwargs):
     """Run a process as subprocess.run does, but never past the hook's deadline; a spent clock stops the call."""
     deadline = CLOCK["deadline"]

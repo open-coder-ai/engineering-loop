@@ -1,5 +1,6 @@
 test_branch_grammar_single_source
 test_figure
+test_gate_judging_time
 test_gate_split
 test_git_routing
 test_select_tests

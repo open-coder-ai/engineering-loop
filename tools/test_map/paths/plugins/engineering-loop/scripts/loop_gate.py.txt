@@ -18,6 +18,7 @@ test_gate_dry_run_record
 test_gate_fail_closed
 test_gate_git_calls
 test_gate_git_options
+test_gate_judging_time
 test_gate_layout2
 test_gate_lazy_fetch
 test_gate_named_records
