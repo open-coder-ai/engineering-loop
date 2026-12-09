@@ -27,7 +27,7 @@ def build(root):
         handle.write("[broken\n")
     cases["config"] = (path, "", "config")
     path = repo(root, "owner")
-    for top, folders, files in os.walk(path):
+    for top, folders, files in os.walk(path, followlinks=False):
         for entry in [top, *[os.path.join(top, name) for name in folders + files]]:
             os.chown(entry, 1234, 1234, follow_symlinks=False)
     cases["owner"] = (path, "", "dubious-ownership")
@@ -59,6 +59,8 @@ def build(root):
 def main(root):
     """Write the two json files next to the repos and print where."""
     os.makedirs(root, exist_ok=True)
+    if os.path.islink(root) or os.listdir(root):
+        sys.exit(f"refusing {root}: it must be an empty folder, not a link")
     cases, given, expected = build(root), {}, {}
     for name, (path, git_dir, cause) in cases.items():
         env = {**os.environ, "GIT_DIR": git_dir} if git_dir else {k: v for k, v in os.environ.items() if k != "GIT_DIR"}
