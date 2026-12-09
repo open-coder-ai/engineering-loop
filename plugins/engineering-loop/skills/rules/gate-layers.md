@@ -17,7 +17,7 @@ shell variable cannot be matched. A way to evade the gate on purpose is recorded
 shape. A narrow strict allow list, or an OS sandbox, is the path to a stronger guarantee; that is a design change,
 measured by a strict dry run first.
 
-The verifier's runs through `run_in_checkout.py` run in the verify box on Linux with Landlock (network outside the machine, writes outside the checkout and temp folder, reads of the home folder except listed tool caches, new unix sockets and, from ABI 6, signals to other processes are stopped; `/proc/<pid>/cmdline` and `status`, git's config files read-only and, with `--allow-unix-sockets`, pathname unix sockets are not); elsewhere the command runs without it and one line says so; the other places that run approved test commands have no box.
+The verifier's runs through `run_in_checkout.py` run in the verify box on Linux with Landlock (network outside the machine, writes outside the checkout and temp folder, reads of the home folder except listed tool caches, new unix sockets and, from ABI 6, signals to other processes are stopped; `/proc/<pid>/cmdline` and `status` are not, and git's config files are read-only); elsewhere the command runs without it and one line says so; the other places that run approved test commands have no box.
 
 ### Limits
 
