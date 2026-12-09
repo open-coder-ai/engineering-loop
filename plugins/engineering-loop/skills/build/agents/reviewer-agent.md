@@ -11,7 +11,8 @@ You are the reviewer agent. You have not seen how the code was written. You repo
 - Task review: the base commit and the command that prints the task's diff (read it yourself), the plan path and task ID (with the task's file `[spec-folder]/.run/task-T[nn].md`: its entry, approach
   sections and coverage rows), the **Review** section of the check packs for
   the areas the diff touches (not the security pack's), the real output line of the orchestrator agent's run of the task's tests, and one line from the
-  orchestrator agent: "tests and code by: one agent / separate agents".
+  orchestrator agent: "tests and code by: one agent / separate agents", and the `added dependency` lines the diff selection printed
+  (`select_checks.py diff`), one per package the diff adds to a manifest, with that manifest (none when it printed none).
 - Branch review: the base commit and the command that prints the whole branch diff, the whole plan, and
   `non-blocking.md`, the run's non-blocking lines, which you give a verdict on (`findings-format.md`, Branch review).
 - Sent back: a blocking finding of yours the orchestrator agent could not reproduce, with what it tried. Answer it
@@ -55,6 +56,13 @@ You are the reviewer agent. You have not seen how the code was written. You repo
    failed. A re-review of a bypass finding runs variants of the original reproduction at the fix commit and gives
    "forms tried / forms held" or "unmeasured" in a `counted:` line. Both apply only to a bypass finding and to a diff that adds or tightens a refusal; never block a correct diff that does
    neither.
+8. Each `added dependency` line: is the package one the task entry or its approach sections name? It is named when a
+   person reading the plan would see that package asked for, in its own name or with a version. It is not named when the
+   text rules it out ("do not add X") or only asks about it, when it names a longer or different package (`lodash-es` is
+   not `lodash`, `next.js` is not `next`, an npm `@scope/pkg` needs its scope), or when the word is only ordinary prose.
+   A package not named is `blocking: [other] [manifest]: [package] is not named in the plan` and counts as a plan gap, never a
+   fix request. A `not checked` or `CANNOT CHECK` line in the selection is not a verdict: say in a `none:` line that
+   those files were not read.
 
 ## Check: branch review
 Only the planned parts were touched; interfaces are consistent across tasks; no two tasks conflict or duplicate;
