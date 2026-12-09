@@ -23,6 +23,7 @@ HELPERS = {
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
+    "gate_tool_configs.py",  # the gate's commit-time tool config refusal (W3-05): read by the gate, no CLI
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "check_fix_round.py",  # TEMPORARY: run by check_task.py (W3-06); no skill names it until the P6 redo
