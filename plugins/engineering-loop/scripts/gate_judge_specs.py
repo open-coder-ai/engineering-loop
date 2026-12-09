@@ -19,8 +19,8 @@ from gate_base import (
 from gate_shell import split_heredocs
 from gate_gitrefs import base_ref_file, git_folder_file
 from gate_gitrepo import (
-    copy_sources, directory_sources, hooks_folders, judges, known, local_remotes, name_in_use, nearest_folder, operands,
-    outside_run, plain_name, read_script, short_flags, specs_projects, state_file, watching,
+    copy_sources, directory_sources, hooks_folders, judges, known, local_remotes, name_in_use, nearest_folder,
+    operands, outside_run, plain_name, read_script, short_flags, specs_projects, state_file, watching, work_roots,
 )
 
 
@@ -225,8 +225,8 @@ class JudgeSpecs:
         line visits and the project folder of the host, with a linked worktree's main repo; read once."""
         if self.roots_seen is None:
             places = (self.start, *self.visited, os.environ.get("CLAUDE_PROJECT_DIR"))
-            self.roots_seen = {os.path.realpath(root) for place in places if place and os.path.isdir(place)
-                               for root in gate_trust.roots_of(place) if watching(root)}
+            self.roots_seen = {root for place in places if place and os.path.isdir(place)
+                               for root in work_roots(place) if watching(root)}
         return self.roots_seen
 
     def origins(self):

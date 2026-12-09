@@ -818,13 +818,71 @@ def inside(sandbox, url):
     return (path + os.sep).startswith(os.path.realpath(sandbox) + os.sep)
 
 
+def gitfile_dir(folder):
+    """Return the git folder a gitfile (a file named .git holding `gitdir: <path>`) at or above a folder names, read as
+    git reads it and without running git; None when the nearest .git is a folder, or there is none."""
+    top = os.path.realpath(folder)
+    for _ in range(64):
+        entry = os.path.join(top, ".git")
+        if os.path.isfile(entry):
+            try:
+                with open(entry, encoding="utf-8", errors="replace") as handle:
+                    first = handle.readline(4096)
+            except OSError:
+                return None
+            named = first[len("gitdir:"):].strip() if first.startswith("gitdir:") else ""
+            return os.path.realpath(os.path.join(top, os.path.expanduser(named))) if named else None
+        if os.path.lexists(entry) or os.path.dirname(top) == top:
+            return None
+        top = os.path.dirname(top)
+    return None
+
+
+def work_roots(folder):
+    """Return the real tops of the repo a folder is in and, for a linked worktree, of the repo it belongs to, read from
+    the file system as git finds them (a .git folder, or a gitfile and the commondir of the folder it names); no git
+    runs, so the gate's count of git calls is not spent."""
+    top = os.path.realpath(folder)
+    for _ in range(64):
+        entry = os.path.join(top, ".git")
+        if os.path.isdir(entry):
+            return [top]
+        if os.path.isfile(entry):
+            roots, named = [top], gitfile_dir(top)
+            try:
+                with open(os.path.join(named or "", "commondir"), encoding="utf-8") as handle:
+                    common = os.path.realpath(os.path.join(named, handle.readline().strip()))
+            except OSError:
+                return roots
+            return roots + ([os.path.dirname(common)] if os.path.basename(common) == ".git" else [])
+        if os.path.dirname(top) == top:
+            return []
+        top = os.path.dirname(top)
+    return []
+
+
 def local_remotes(repo):
     """Return the real paths of the folders on this machine that a repo's remotes (url and pushurl) name: a path or
-    a file:// address, a relative one read from the repo. A url git rewrites (url.*.insteadOf) is read as written."""
-    found = []
-    for line in (git(repo, "config", "--get-regexp", r"^remote\..*\.(push)?url$", check=False) or "").splitlines():
-        url = line.partition(" ")[2].strip()
-        if not url or re.match(r"^[\w+.-]+://", url) and not url.startswith("file://") or re.match(
+    a file:// address, a relative one read from the repo. The repo's own config file is read as text (no git runs; an
+    include, and a url that git rewrites with url.*.insteadOf, are read as written or not at all)."""
+    main = (work_roots(repo) or [repo])[-1]  # a linked worktree has the config of the repo it belongs to
+    config = os.path.join(main, ".git", "config")
+    found, section = [], ""
+    try:
+        with open(config, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        text = line.strip()
+        if text.startswith("["):
+            section = text.lower()
+            continue
+        key, _, url = text.partition("=")
+        url = url.strip().strip('"')
+        if not section.startswith("[remote ") or key.strip().lower() not in ("url", "pushurl") or not url:
+            continue
+        if re.match(r"^[\w+.-]+://", url) and not url.startswith("file://") or re.match(
                 r"^[^/\\]+@[^/]+:|^[\w.-]+:[^/\\]", url):
             continue
         found.append(os.path.realpath(os.path.join(repo, url[len("file://"):] if url.startswith("file://") else url)))

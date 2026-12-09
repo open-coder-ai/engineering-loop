@@ -10,7 +10,7 @@ from gate_base import (
 )
 from gate_ghwords import letters, loop_refs
 from gate_shell import option_pairs
-from gate_gitrepo import default_names, operands
+from gate_gitrepo import default_names, gitfile_dir, operands
 
 
 HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
@@ -69,26 +69,6 @@ def git_folder_file(path):
     at = next((index for index, part in enumerate(parts)
                if gate_records.GIT_NAME.match(gate_records.plain(part))), None)
     return None if at is None else (os.sep.join(parts[:at]) or os.sep, "/".join(parts[at:]))
-
-
-def gitfile_dir(folder):
-    """Return the git folder a gitfile (a file named .git holding `gitdir: <path>`) at or above a folder names, read as
-    git reads it and without running git; None when the nearest .git is a folder, or there is none."""
-    top = os.path.realpath(folder)
-    for _ in range(64):
-        entry = os.path.join(top, ".git")
-        if os.path.isfile(entry):
-            try:
-                with open(entry, encoding="utf-8", errors="replace") as handle:
-                    first = handle.readline(4096)
-            except OSError:
-                return None
-            named = first[len("gitdir:"):].strip() if first.startswith("gitdir:") else ""
-            return os.path.realpath(os.path.join(top, os.path.expanduser(named))) if named else None
-        if os.path.lexists(entry) or os.path.dirname(top) == top:
-            return None
-        top = os.path.dirname(top)
-    return None
 
 
 def base_ref_file(inner, repo, above=False, into=False):
