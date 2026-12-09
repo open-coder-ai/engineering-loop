@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import RepoCase, SYMLINKS, fake_gh, run_script, write
+from helpers import RepoCase, SYMLINKS, accept_config, fake_gh, run_script, write
 from test_loop_gate import SPEC, VERIFY
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
@@ -308,6 +308,7 @@ class Bypass(Blind):
                         f"tee {self.repo}/.git/hooks/commit-msg < /dev/null"):
             self.assertIn(says, self.hook(command, cwd=self.tools) or "", command)
         self.git("config", "core.hooksPath", "tracked-hooks")
+        accept_config(self.repo, self.env)  # a person's change, recorded as the read-back asks (W2-06c)
         for command in ("cp /bin/true tracked-hooks/pre-commit", "echo x > tracked-hooks/pre-push"):
             self.assertIn(says, self.hook(command) or "", command)
         self.git("config", "--unset", "core.hooksPath")
@@ -341,6 +342,7 @@ class PullRequestByNumber(Blind):
         self.assertTrue(any("pr view 12" in call and "-R o/r" in call for call in self.calls()))
         # V2 F2: a URL is asked about only when it is the origin's own (host, owner and name)
         self.git("remote", "add", "origin", f"https://github.com/o/{os.path.basename(self.repo)}.git")
+        accept_config(self.repo, self.env)  # a person's change, recorded as the read-back asks (W2-06c)
         link = f"gh pr merge https://github.com/o/{os.path.basename(self.repo)}/pull/12"
         self.assertIn("Run it from the branch", self.hook(link) or "")
         self.assertTrue(any(f"pr view https://github.com/o/{os.path.basename(self.repo)}/pull/12" in call

@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import test_loop_gate_blind_spots as base
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, accept_config, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -340,6 +340,7 @@ class Parsing(base.Blind):
             self.refused_from(command, says=says)
         self.assertIn(says, self.hook(f"rm {self.repo}/.git/hooks/pre-commit", cwd=self.tools) or "")
         self.git("config", "core.hooksPath", "tracked-hooks")
+        accept_config(self.repo, self.env)  # a person's change, recorded as the read-back asks (W2-06c)
         for command in ("rm tracked-hooks/pre-commit", "chmod -x tracked-hooks/pre-push"):
             self.assertIn(says, self.hook(command) or "", command)
         self.git("config", "--unset", "core.hooksPath")
