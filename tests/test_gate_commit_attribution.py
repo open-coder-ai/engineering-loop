@@ -54,7 +54,8 @@ class CommitAttribution(unittest.TestCase):
         self.assertNotIn("session_", done.stdout)
 
     def test_a_link_to_the_product_home_page_or_docs_passes(self):
-        for link in ("https://" + "claude" + ".ai", "https://" + "claude" + ".com/docs", "https://code.claude.com/docs"):
+        links = ("https://" + "claude" + ".ai", "https://" + "claude" + ".com/docs", "https://code.claude.com/docs")
+        for link in links:
             done = self.check(f"Fix the parser\n\nSee {link} for the docs.\n")
             self.assertEqual(done.returncode, 0, f"{link}: {done.stdout}{done.stderr}")
 
@@ -93,7 +94,8 @@ class CommitAttribution(unittest.TestCase):
         self.assertIn(done.returncode, (0, 2))
 
     def test_other_events_do_not_read_the_message(self):
-        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "check", "push", "--repo", self.repo],
+        script = os.path.join(SCRIPTS, "loop_gate.py")
+        done = subprocess.run([sys.executable, script, "check", "push", "--repo", self.repo],
                               capture_output=True, text=True)
         self.assertNotIn("agent-attribution", done.stdout)
 

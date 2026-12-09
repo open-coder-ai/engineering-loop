@@ -24,7 +24,7 @@ TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 
 
 def commit_message(path):
-    """Return the text of a commit-message file, or None when it cannot be opened; bytes that are not UTF-8 are replaced."""
+    """Return the text of a commit-message file, or None when it cannot be opened; non-UTF-8 bytes are replaced."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             return handle.read()
