@@ -1,0 +1,277 @@
+"""SC-3f: in folder mode (no git) ship writes a handoff folder a person applies; git mode is unchanged."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import test_verify_folder as folder_tests
+from helpers import run_script
+from test_verify_folder import put
+
+LOG = '{"kind": "stage", "stage": "ship"}\n'
+KEPT = '{"kind": "stage", "stage": "ship"}\n'
+PLAN = "# Plan\n\nR1 is covered by tests/check.txt.\n"
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def apply_diff(text, root):
+    """Apply a git-style diff of whole text files to a folder, as `git apply` or `patch -p1` would."""
+    rows, at = text.splitlines(True), 0
+    while at < len(rows):
+        rel = re.match(r"diff --git a/(.+) b/\1\n", rows[at]).group(1)
+        at += 1
+        kind = "modified"
+        while at < len(rows) and not rows[at].startswith(("@@", "diff --git")):
+            kind = {"new": "new", "dele": "deleted"}.get(rows[at][:3 if rows[at][0] == "n" else 4], kind)
+            at += 1
+        path = os.path.join(root, *rel.split("/"))
+        with open(path, "rb") if kind != "new" else open(os.devnull, "rb") as source:
+            old = source.read().decode("utf-8").splitlines(True) if kind != "new" else []
+        new, cursor = [], 0
+        while at < len(rows) and rows[at].startswith("@@"):
+            found = HUNK.match(rows[at])
+            first = int(found.group(1)) - (0 if found.group(2) == "0" else 1)
+            new += old[cursor:first]
+            cursor, at, before = first, at + 1, " "
+            while at < len(rows) and not rows[at].startswith(("@@", "diff --git")):
+                mark = rows[at][0]
+                if mark == "\\":
+                    if before in " +":
+                        new[-1] = new[-1].rstrip("\n")
+                elif mark == "+":
+                    new.append(rows[at][1:])
+                else:
+                    cursor += 1
+                    if mark == " ":
+                        new.append(old[cursor - 1])
+                before, at = mark, at + 1
+        new += old[cursor:]
+        if kind == "deleted":
+            os.remove(path)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as out:
+                out.write("".join(new).encode("utf-8"))
+
+
+class Ship(folder_tests.RecordBase):
+    """A folder with a baseline snapshot, a changed tree, a verified snapshot and the spec folder's stage files."""
+
+    def setUp(self):
+        """Change the tree, snapshot it, verify it, then write what ship writes after verify."""
+        super().setUp()
+        self.base = "1"
+        put(os.path.join(self.folder, "a.txt"), "one\ntwo\nthree\n")
+        put(os.path.join(self.folder, "new.txt"), "no newline at the end")
+        put(os.path.join(self.folder, "empty.txt"), "")
+        put(os.path.join(self.folder, "crlf.txt"), "a\r\nb\r\n")
+        os.remove(os.path.join(self.folder, "src", "b.txt"))
+        put(os.path.join(self.spec, "plan.md"), PLAN)
+        self.snapshot()
+        self.write_record()
+        put(os.path.join(self.spec, "run-summary.md"), "# Run summary\n")
+        put(os.path.join(self.spec, ".run", "run-log.jsonl"), LOG)
+        self.assertEqual(run_script("keep_run_log.py", self.spec)[0], 0)
+        self.target = os.path.join(self.spec, "handoff")
+
+    def ship(self, *extra, anchor=True):
+        """Run keep_run_log.py in folder mode; return (code, out, err)."""
+        args = ["--folder", self.folder, "--base", self.base] + (["--anchor", self.anchor()] if anchor else [])
+        return run_script("keep_run_log.py", self.spec, *args, *extra, env=self.env)
+
+    def tree(self, root):
+        """Return {relative path: bytes} of every file under a folder."""
+        found = {}
+        for top, _, names in os.walk(root):
+            for name in names:
+                path = os.path.join(top, name)
+                with open(path, "rb") as handle:
+                    found[os.path.relpath(path, root).replace(os.sep, "/")] = handle.read()
+        return found
+
+    def copy_of(self, number):
+        """Return a new folder holding snapshot `number`."""
+        dest = os.path.join(self.tmp, f"copy-{number}-{len(os.listdir(self.tmp))}")
+        code, _, err = run_script("folder_backend.py", "--state", self.state, "checkout", str(number), dest)
+        self.assertEqual((code, err), (0, ""))
+        return dest
+
+
+class Handoff(Ship):
+    """A normal folder-mode run ships, and what it writes is the spec, the plan, the diff, the record and the logs."""
+
+    def test_a_normal_run_ships_without_refusal(self):
+        code, out, err = self.ship()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("handoff:", out)
+
+    def test_the_folder_holds_exactly_these_files(self):
+        self.assertEqual(self.ship()[0], 0)
+        self.assertEqual(sorted(os.listdir(self.target)),
+                         ["change.diff", "plan.md", "run-log.jsonl", "run-summary.md", "spec.md", "verify.md"])
+
+    def test_the_copies_are_the_spec_folders_files(self):
+        self.assertEqual(self.ship()[0], 0)
+        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "run-log.jsonl"):
+            with open(os.path.join(self.spec, name), "rb") as source:
+                with open(os.path.join(self.target, name), "rb") as got:
+                    self.assertEqual(got.read(), source.read(), name)
+
+    def test_the_diff_applied_to_the_baseline_gives_the_shipped_tree(self):
+        self.assertEqual(self.ship()[0], 0)
+        baseline, shipped = self.copy_of(1), self.copy_of(self.latest())
+        self.assertNotEqual(self.tree(baseline), self.tree(shipped))
+        with open(os.path.join(self.target, "change.diff"), encoding="utf-8", newline="") as source:
+            apply_diff(source.read(), baseline)
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+
+    def test_a_real_patch_tool_applies_the_diff_the_same_way(self):
+        git = shutil.which("git")
+        if git is None:
+            self.skipTest("no git on this machine to apply a patch with")
+        self.assertEqual(self.ship()[0], 0)
+        baseline, shipped = self.copy_of(1), self.copy_of(self.latest())
+        done = subprocess.run([git, "apply", "--unsafe-paths", "--directory", baseline,
+                               os.path.join(self.target, "change.diff")], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+
+    def test_the_diff_names_the_files_of_the_change_set(self):
+        self.assertEqual(self.ship()[0], 0)
+        with open(os.path.join(self.target, "change.diff"), encoding="utf-8") as source:
+            named = sorted(re.findall(r"^diff --git a/(.+) b/", source.read(), re.MULTILINE))
+        code, out, err = run_script("folder_backend.py", "--state", self.state, "changed", "1", str(self.latest()))
+        self.assertEqual((code, err), (0, ""))
+        changed = sorted(line.split(" ", 1)[1] for line in out.splitlines() if line.split(" ", 1)[0] in (
+            "added", "removed", "modified"))
+        self.assertEqual(named, changed)
+
+    def test_a_second_run_replaces_the_first(self):
+        self.assertEqual(self.ship()[0], 0)
+        self.assertEqual(self.ship()[0], 0)
+        self.assertEqual(len(os.listdir(self.target)), 6)
+
+    def test_nothing_outside_the_handoff_folder_is_written(self):
+        before = self.tree(self.tmp)
+        self.assertEqual(self.ship()[0], 0)
+        after = self.tree(self.tmp)
+        added = {name for name in after if name not in before}
+        self.assertTrue(added and all("/specs/001-add/handoff/" in "/" + name for name in added), added)
+        self.assertEqual({name: data for name, data in before.items() if after.get(name) != data}, {})
+
+    def latest(self):
+        """Return the newest snapshot number."""
+        with open(os.path.join(self.state, "log.jsonl"), encoding="utf-8") as log:
+            return len(log.read().splitlines())
+
+
+class Refusals(Ship):
+    """Each refusal is one line, exit 2, and writes no handoff folder."""
+
+    def refused(self, words, written=False, **keyword):
+        """Run ship and assert one refusal line holding the words and no handoff folder."""
+        code, out, err = self.ship(**keyword)
+        self.assertEqual(code, 2, (out, err))
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertNotIn("Traceback", err)
+        for word in words:
+            self.assertIn(word, err)
+        self.assertEqual(os.path.exists(self.target), written)
+
+    def test_a_missing_verify_record_is_refused(self):
+        os.remove(os.path.join(self.spec, "verify.md"))
+        self.refused(["verify"])
+
+    def test_a_record_for_an_older_snapshot_is_refused(self):
+        put(os.path.join(self.folder, "a.txt"), "changed after verify\n")
+        self.snapshot()
+        self.refused(["verify record does not stand", "snapshot"])
+
+    def test_a_folder_edited_after_the_record_is_refused(self):
+        put(os.path.join(self.folder, "a.txt"), "edited, not snapshotted\n")
+        self.refused(["does not stand", "a.txt"])
+
+    def test_a_spec_edited_after_the_record_is_refused(self):
+        put(os.path.join(self.spec, "spec.md"), folder_tests.SPEC + "\nA new line.\n")
+        self.refused(["does not stand", "spec.md"])
+
+    def test_a_missing_plan_is_refused(self):
+        os.remove(os.path.join(self.spec, "plan.md"))
+        self.refused(["plan.md"])
+
+    def test_a_missing_run_summary_is_refused(self):
+        os.remove(os.path.join(self.spec, "run-summary.md"))
+        self.refused(["run-summary.md"])
+
+    def test_no_anchor_is_refused_by_the_arguments(self):
+        code, _, err = self.ship(anchor=False)
+        self.assertEqual(code, 2)
+        self.assertIn("--anchor", err)
+        self.assertFalse(os.path.exists(self.target))
+
+    def test_a_wrong_anchor_is_refused(self):
+        code, _, err = run_script("keep_run_log.py", self.spec, "--folder", self.folder, "--base", "1", "--anchor",
+                                  folder_tests.NOT_AN_ANCHOR, env=self.env)
+        self.assertEqual(code, 2)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertFalse(os.path.exists(self.target))
+
+    def test_a_folder_that_is_not_in_folder_mode_is_refused(self):
+        other = os.path.join(self.tmp, "other")
+        os.makedirs(other)
+        code, _, err = run_script("keep_run_log.py", self.spec, "--folder", other, "--base", "1", "--anchor",
+                                  self.anchor(), env=self.env)
+        self.assertEqual(code, 2)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+
+    def test_a_changed_binary_file_is_refused_because_a_diff_cannot_carry_it(self):
+        with open(os.path.join(self.folder, "blob.bin"), "wb") as out:
+            out.write(b"\0\1\2")
+        self.snapshot()
+        self.write_record()
+        self.refused(["blob.bin", "cannot be carried"])
+
+    def test_a_secret_named_file_is_refused(self):
+        put(os.path.join(self.folder, ".env"), "NAME=value\n")
+        self.snapshot()
+        self.write_record()
+        self.refused([".env", "secret"])
+
+    def test_a_secret_shaped_value_is_refused(self):
+        put(os.path.join(self.folder, "notes.txt"), "token gh" + "p_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5\n")
+        self.snapshot()
+        self.write_record()
+        self.refused(["secret", "notes.txt"])
+
+    def test_a_folder_that_holds_something_else_at_the_handoff_name_is_not_overwritten(self):
+        put(os.path.join(self.target, "mine.txt"), "keep\n")
+        self.refused(["handoff"], written=True)
+        self.assertTrue(os.path.exists(os.path.join(self.target, "mine.txt")))
+
+
+class GitMode(unittest.TestCase):
+    """Without --folder, keep_run_log.py is what it was: it keeps the log and writes no handoff folder."""
+
+    def test_the_kept_log_and_its_line_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as spec:
+            put(os.path.join(spec, ".run", "run-log.jsonl"), LOG)
+            code, out, err = run_script("keep_run_log.py", spec)
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(out, f"kept: 1 record(s) in {os.path.join(spec, 'run-log.jsonl')}\n")
+            with open(os.path.join(spec, "run-log.jsonl"), encoding="utf-8") as kept:
+                self.assertEqual(kept.read(), json.dumps(json.loads(KEPT), sort_keys=True) + "\n")
+            self.assertEqual(sorted(os.listdir(spec)), [".run", "run-log.jsonl"])
+
+    def test_the_folder_arguments_need_each_other(self):
+        with tempfile.TemporaryDirectory() as spec:
+            put(os.path.join(spec, ".run", "run-log.jsonl"), LOG)
+            for args in (("--folder", spec), ("--anchor", "a"), ("--base", "1")):
+                self.assertEqual(run_script("keep_run_log.py", spec, *args)[0], 2, args)
+            self.assertFalse(os.path.exists(os.path.join(spec, "run-log.jsonl")))
+
+
+if __name__ == "__main__":
+    unittest.main()

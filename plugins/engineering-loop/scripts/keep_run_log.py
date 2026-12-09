@@ -89,8 +89,18 @@ def main(argv):
     """Keep the log of the spec folder named on the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec_dir", help="the spec folder whose .run/run-log.jsonl is kept as run-log.jsonl")
+    parser.add_argument("--folder", help="folder mode (no git): also write the handoff folder for this project folder")
+    parser.add_argument("--anchor", help="with --folder: the head hash you kept (folder_backend.py head)")
+    parser.add_argument("--base", help="with --folder: the baseline snapshot number the handoff diff starts from")
     args = parser.parse_args(argv)
+    if args.folder and not (args.anchor and args.base):
+        parser.error("--folder needs --anchor and --base")
+    if not args.folder and (args.anchor or args.base):
+        parser.error("--anchor and --base need --folder")
     print(f"kept: {keep(args.spec_dir)} record(s) in {os.path.join(args.spec_dir, 'run-log.jsonl')}")
+    if args.folder:
+        import ship_folder
+        return ship_folder.run(args.spec_dir, args.folder, args.anchor, args.base)
     return 0
 
 
