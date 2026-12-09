@@ -463,14 +463,19 @@ class Round2(Ship):
         if "diff --git" not in text:  # only notes: there is no patch to apply
             done = subprocess.CompletedProcess([], 0, "", "")
         elif how == "git":
-            flags = ["--unidiff-zero"] if "# note: apply with git apply --unidiff-zero\n" in text else []
-            done = subprocess.run([shutil.which("git"), "apply", *flags, "--unsafe-paths", "--directory", baseline,
-                                   path], capture_output=True, text=True, check=False)
+            done = subprocess.run([shutil.which("git"), "apply", "--unsafe-paths", "--directory", baseline, path],
+                                  capture_output=True, text=True, check=False)
         else:
             with open(path, "rb") as source:
                 done = subprocess.run([shutil.which("patch") or "patch", "-p1", "-d", baseline], stdin=source,
                                       capture_output=True, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
+        zero = os.path.join(self.target, "change-zero.diff")
+        if os.path.exists(zero):  # the hunks with no context: git needs --unidiff-zero for them, patch does not
+            command = ([shutil.which("git"), "apply", "--unidiff-zero", "--unsafe-paths", "--directory", baseline, zero]
+                       if how == "git" else [shutil.which("patch") or "patch", "-p1", "-d", baseline, "-i", zero])
+            done = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
         for row in text.splitlines():
             found = re.match(r"# note: replace (\S+) with files/(\S+)$", row)
             if found:
@@ -586,6 +591,180 @@ class Round2(Ship):
         self.assertEqual(len(err.strip().splitlines()), 1, err)
         self.assertIn("project folder itself", err)
         self.assertNotIn("does not cover the live folder", err)
+
+
+GOLDEN = """diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1,3 @@
+ one
++two
++three
+diff --git a/crlf.txt b/crlf.txt
+new file mode 100644
+--- /dev/null
++++ b/crlf.txt
+@@ -0,0 +1,2 @@
++a\r
++b\r
+diff --git a/empty.txt b/empty.txt
+new file mode 100644
+diff --git a/new.txt b/new.txt
+new file mode 100644
+--- /dev/null
++++ b/new.txt
+@@ -0,0 +1 @@
++no newline at the end
+\\ No newline at end of file
+diff --git a/specs/001-add/plan.md b/specs/001-add/plan.md
+new file mode 100644
+--- /dev/null
++++ b/specs/001-add/plan.md
+@@ -0,0 +1,3 @@
++# Plan
++
++R1 is covered by tests/check.txt.
+diff --git a/specs/001-add/spec.md b/specs/001-add/spec.md
+new file mode 100644
+--- /dev/null
++++ b/specs/001-add/spec.md
+@@ -0,0 +1,7 @@
++# Spec
++
++## Requirements
++
++| ID | Requirement |
++|---|---|
++| R1 | It adds. |
+diff --git a/src/b.txt b/src/b.txt
+deleted file mode 100644
+--- a/src/b.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-two
+"""
+
+
+class Round3(Ship):
+    """Review of PR 324: zero-context hunks never reach plain `git apply`; note-only, spaced names, concurrent ships."""
+
+    ZERO = "change-zero.diff"
+    again, latest = Round2.again, Round2.latest
+
+    def read(self, name):
+        """Return the text of a file in the handoff folder."""
+        with open(os.path.join(self.target, name), encoding="utf-8", newline="") as source:
+            return source.read()
+
+    def git_apply(self, root, name, *flags):
+        """Run git apply on a handoff file against a folder; return the finished process."""
+        return subprocess.run([shutil.which("git"), "apply", *flags, "--unsafe-paths", "--directory", root,
+                               os.path.join(self.target, name)], capture_output=True, text=True, check=False)
+
+    def test_a_zero_context_hunk_goes_to_its_own_file_and_each_file_applies_as_named(self):
+        rows = [f"row {number}\n" for number in range(1, 10)]
+        rows[3] = Round2.SECRET
+        put(os.path.join(self.folder, "old.txt"), "".join(rows))
+        self.snapshot()
+        self.base = str(self.latest())
+        rows[2] = "changed\n"  # right above the secret line: no context can be kept
+        put(os.path.join(self.folder, "old.txt"), "".join(rows))
+        put(os.path.join(self.folder, "a.txt"), "one\nTWO\nthree\n")  # a change plain git apply handles
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        main, zero = self.read("change.diff"), self.read(self.ZERO)
+        self.assertNotRegex(main, r"(?m)^@@ -\d+,0 ")
+        self.assertNotIn("old.txt", "".join(row for row in main.splitlines(True) if row.startswith("diff --git")))
+        self.assertIn("diff --git a/old.txt", zero)
+        for text in (main, out):
+            self.assertIn(self.ZERO, text)
+            self.assertIn("--unidiff-zero", text)
+        baseline, shipped = self.copy_of(self.base), self.copy_of(self.latest())
+        self.assertEqual(self.git_apply(baseline, "change.diff").returncode, 0)
+        self.assertEqual(self.git_apply(baseline, self.ZERO, "--unidiff-zero").returncode, 0)
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+        self.assertNotIn(Round2.FRAGMENT, main + zero + out)
+
+    def test_plain_git_apply_of_the_diff_never_misapplies_an_insert_only_zero_context_hunk(self):
+        put(os.path.join(self.folder, "old.txt"), "a\n" + Round2.SECRET + "b\n")
+        self.snapshot()
+        self.base = str(self.latest())
+        put(os.path.join(self.folder, "old.txt"), "a\n" + Round2.SECRET + "X\nb\n")
+        put(os.path.join(self.folder, "a.txt"), "one\nTWO\nthree\n")
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        baseline, shipped = self.copy_of(self.base), self.copy_of(self.latest())
+        self.assertEqual(self.git_apply(baseline, "change.diff").returncode, 0)
+        with open(os.path.join(baseline, "old.txt"), encoding="utf-8") as source:
+            self.assertEqual(source.read(), "a\n" + Round2.SECRET + "b\n")  # left alone, never "a SECRET b X"
+        self.assertEqual(self.git_apply(baseline, self.ZERO, "--unidiff-zero").returncode, 0)
+        self.assertEqual(self.tree(baseline), self.tree(shipped))
+
+    def test_a_note_only_handoff_says_there_is_no_diff_to_apply(self):
+        put(os.path.join(self.folder, "old.txt"), Round2.SECRET)
+        self.snapshot()
+        self.base = str(self.latest())
+        os.remove(os.path.join(self.folder, "old.txt"))
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        text = self.read("change.diff")
+        self.assertNotIn("diff --git", text)
+        self.assertIn("no diff to apply", text.splitlines()[0])
+        self.assertIn("no diff to apply", out)
+
+    def test_replace_and_delete_notes_quote_a_name_with_a_space(self):
+        put(os.path.join(self.folder, "my old.txt"), "keep\n" + Round2.SECRET + "tail\n")
+        put(os.path.join(self.folder, "gone away.txt"), Round2.SECRET)
+        self.snapshot()
+        self.base = str(self.latest())
+        put(os.path.join(self.folder, "my old.txt"), "keep\ntail\n")
+        os.remove(os.path.join(self.folder, "gone away.txt"))
+        code, out, err = self.again()
+        self.assertEqual((code, err), (0, ""), out)
+        text = self.read("change.diff")
+        for note in ('# note: delete "gone away.txt"\n', '# note: replace "my old.txt" with "files/my old.txt"\n'):
+            self.assertIn(note, text)
+            self.assertIn(note[2:], out)
+        self.assertTrue(os.path.isfile(os.path.join(self.target, "files", "my old.txt")))
+
+    def test_a_run_with_no_secret_line_writes_the_same_handoff_as_before(self):
+        self.assertEqual(self.ship()[0], 0)
+        self.assertEqual(self.read("change.diff"), GOLDEN)
+        self.assertEqual(sorted(os.listdir(self.target)),
+                         ["change.diff", "plan.md", "run-log.jsonl", "run-summary.md", "spec.md", "verify.md"])
+
+    def stage(self, mark):
+        """Make a staging folder as ship does, holding a marker with this text; return its path."""
+        import ship_folder
+        left = os.path.join(self.spec, ".tmp-handoff-live")
+        put(os.path.join(left, ship_folder.MARK), mark)
+        put(os.path.join(left, "new", "spec.md"), "half written\n")
+        return left
+
+    def test_a_concurrent_ships_staging_folder_is_not_removed(self):
+        import time
+        import ship_folder
+        left = self.stage(f"{os.getpid()} {time.time()}")
+        ship_folder.clean(self.spec)
+        self.assertTrue(os.path.isdir(os.path.join(left, "new")))
+
+    def test_a_staging_folder_with_a_stale_or_empty_marker_is_removed(self):
+        import time
+        import ship_folder
+        for mark in (f"{os.getpid()} {time.time() - 7 * 86400}", "", "not a marker"):
+            left = self.stage(mark)
+            ship_folder.clean(self.spec)
+            self.assertFalse(os.path.exists(left), mark)
+
+    @unittest.skipUnless(os.name == "posix", "a process id is checked on posix only")
+    def test_a_staging_folder_of_a_process_that_has_ended_is_removed(self):
+        import time
+        import ship_folder
+        done = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True,
+                              check=True)
+        left = self.stage(f"{done.stdout.strip()} {time.time()}")
+        ship_folder.clean(self.spec)
+        self.assertFalse(os.path.exists(left))
 
 
 class GitMode(unittest.TestCase):
