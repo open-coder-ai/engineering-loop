@@ -11,7 +11,7 @@ on a fresh checkout, the guard scan and the final gate) and the person who merge
 layer only where it works (Claude Code enforces it; a rule with a `*` inside it, such as `Bash(git -C * rev-parse *)`,
 allows a wide set of commands; the list adds to the person's own Claude Code permissions, so a tool another settings
 source already allows still runs). Strict mode is experimental: in live dry run 8 (2026-12-01, Windows) its allow list
-denied 15 Bash calls and 1 PowerShell call that item sessions needed: no rule allows `status`, `log` or `diff` after
+denied 16 calls (15 Bash and 1 PowerShell, the judge session's included; `docs/runs.json`, `driver-8`): no rule allows `status`, `log` or `diff` after
 `git -C`, ordinary shell tools (`cd`, `grep`, `ls`) in compound commands match no rule, and a script path built from a
 shell variable cannot be matched. A way to evade the gate on purpose is recorded below as a limit, not closed shape by
 shape. A narrow strict allow list, or an OS sandbox, is the path to a stronger guarantee; that is a design change,
@@ -81,8 +81,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   a fresh checkout and the suite before each merge; the person's review of the project branch at merge.
 - **A session marker or a stop request changed in the real loop home.** Beside the hash record (`*.state.json`) the
   loop home holds one marker for each item whose session is being launched or runs (`*.session.json`), and a stop
-  request (`*.stop`). The gate refuses a session's write to `*.state.json` only. The rule that protects
-  `*.session.json` beside it is added by a later item; until then the markers are a limit. A deleted marker hides no
+  request (`*.stop`). The gate refuses a session's write, delete or move of all three (`RECORDS` and `MARK` in
+  `gate_records.py`; the project-active gate tests cover each). A deleted marker hides no
   session: each launch is also written in the hash record, under the project lock, before the session is started,
   and closed there when the session has ended, so a launch on record whose marker is gone is still refused. Only the
   person's `project_run.py clear-session --item [W00N]` closes a launch a killed run left; it refuses while the run or
@@ -92,8 +92,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `*.state.json`: `project_run.py stop` from an agent's shell never replaces a person's request, and once a step or
   the driver has read a person's request the stop is a fact of its own in `status.json` (`person_stop`), which no
   later stop, park or resume removes; only the person's `project_run.py resume --lift-stop` does. But a request
-  deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. Its
-  deletion is covered by the gate rule a later item adds, with the markers; until then it is a limit. Still holds:
+  deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. A write
+  by a command or file tool the gate reads is refused (the same rule); one it does not read is the limit. Still holds:
   the hash record, for the launches and for a stop already read; the person.
 - **A dry-run sandbox's stand-in preflight, taken by a step.** `project_step.py` has no preflight on its command
   line. In a dry-run sandbox led by an agent it runs `dry_run.py preflight` (the approval only; no git host, CI or
@@ -103,8 +103,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   production repo its `production` clone, beside its `origin.git`. A marker alone, a token that is not the recorded
   one, a sandbox led by the driver, another specs repo inside the sandbox, a production repo outside it and a real
   project all get the real preflight (tested). The limit: a caller that writes that record in the loop home, and
-  builds a folder of that shape with a marker of the same token, makes a step skip the real preflight there. The gate's rule for the loop home
-  does not name that file yet; a later item adds it. Still holds: every other check of the step (the approval hash,
+  builds a folder of that shape with a marker of the same token, makes a step skip the real preflight there. The gate refuses a session's write, delete or move of
+  that record by name (the gate records tests cover it), so the limit is a write it does not read. Still holds: every other check of the step (the approval hash,
   the hash record, the tests locks, the merge check on a fresh checkout, the suite before each merge) and the person.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
@@ -138,7 +138,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of `loop_features.py`, the
-  `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`,
+  `reopen` step of `project_step.py`, `loop_gate.py accept-config`, `retro_counts.py accept-ledger`,
+  `close_review.py accept-finding`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`
+  (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop
   home, one live grant for each session (a session's earlier unused grant is deleted when it asks again, under a lock),

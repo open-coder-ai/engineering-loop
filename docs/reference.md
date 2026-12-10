@@ -10,24 +10,28 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | --- | --- |
 | `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
 | `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
-| `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a spec number |
-| `/engineering-loop:idea-to-pr [idea \| path \| finish]` | Project intake, or the final record |
-| `/engineering-loop:project-lead [project folder] [--repo production repo]` | The lead agent: runs an approved project through `project_step.py` |
-| `/engineering-loop:dry-run [--keep] [--case <name>]` | The loop in a sandbox |
-| `/engineering-loop:retro [n]` | Findings per agent across the last n runs (default 10) |
+| `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a feature name; `ship` also takes `--pr-only` |
+| `/engineering-loop:idea-to-pr [idea \| path \| finish [split]]` | Project intake, or the final record |
+| `/engineering-loop:import-spec <source> --out <folder> [--format speckit\|openspec\|bmad] [--architecture <file>]` | Experimental: draft the intake folder from a Spec Kit, OpenSpec or BMAD document; nothing is approved |
+| `/engineering-loop:project-lead [project]/[split] [--repo production repo]` | The lead agent: runs an approved project through `project_step.py` |
+| `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
+| `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10) and what repeats across run logs; with `--run` or `--item`, one run from its transcripts |
 
-Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--item W<nnn> --base <project branch>` (used by
-the run step), `--model-explore`, `--model-write`, `--model-review`, `--model-agents <model>`.
+Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
+layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-write`,
+`--model-review`, `--model-agents <model>`.
 
 ## Scripts you run yourself
 
 The skills also call some of these (`loop_paths.py`, `loop_gate.py check`, `check_backlog.py check`). The
-idea-to-pr session runs the approval for you and the lead agent runs the project's steps; three steps are a person's (below), and you can run any of
-these in your own terminal.
+idea-to-pr session runs the approval for you and the lead agent runs the project's steps; some commands are a person's
+(below), and you can run any of these in your own terminal.
 
 ### A person's step at the app's permission prompt
 
-`check_backlog.py approve`, `project_run.py accept` and `project_run.py unpark` are a person's. In your own terminal
+These commands are a person's: `check_backlog.py approve`, `project_run.py accept`, `unpark`, `clear-session` and
+`resume --lift-stop`, `project_step.py reopen`, `loop_features.py ship`, `loop_gate.py accept-config`,
+`retro_counts.py accept-ledger` and `close_review.py accept-finding`. In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
 the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
 Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.
@@ -36,7 +40,8 @@ In bypassPermissions, dontAsk or a mode it does not know the hook denies the cal
 ### `project_step.py`: the project's steps
 
 Run from the production repo, by the lead agent: the `project-lead` skill runs each step in your session, `run` as a
-background command, one item at a time. You can run a step in your own terminal instead. Every step ends with exit 0
+background command, one item at a time (in a layout-2 split, ready features may run beside each other). You can run a
+step in your own terminal instead. Every step ends with exit 0
 (done), 1 (a stop, which it names), 2 (refused, or an internal error) or 130 (interrupted), and refuses where a check
 fails or the steps come out of order.
 
@@ -44,11 +49,12 @@ fails or the steps come out of order.
 | --- | --- |
 | `start` | Cut the project branch and write the status; runs no item. If the first push of the branch is refused, the status is already saved: fix the cause and run `resume` |
 | `tip` | Run the approved suite on the project branch tip; a red tip registers one repair item. `run` starts an item only on a tip a step has checked green |
-| `run --item W<nnn>` | Run one item: the approval, tests lock and dependency checks, the item's own fresh session (with its dollar and turn caps, time limit and stall stop), the checks on its result, and its delivery by fast-forward into the project branch. An item that is parked, failed or stopped says so in its output |
+| `run --item W<nnn>` (layout 1) or `run --feature <name>` (a split) | Run one item or feature: the approval, tests lock and dependency checks, the item's own fresh session (with its dollar and turn caps, time limit and stall stop), the checks on its result, and its delivery by fast-forward into the project branch. An item that is parked, failed or stopped says so in its output |
 | `resume` | After a stop or a crash: carry on from `status.json`; it first retries a pending branch push and any pending project tests lock update, and refuses while an earlier item session still runs |
 | `finish` | Write `project-verify.md`; a sub-agent's finish report names the record check and the pull request command. Starts no session |
+| `reopen` | A person's step, layout 2: reverse a finish of a split so it takes runs again |
 
-Flags: `--repo` and `--specs` (and `--item` for `run`). A stop a person made is lifted by the person first (below).
+Flags: `--repo`, `--specs` and `--split` (a split of a layout-2 project; `start` and `reopen` name it, the others take the only started one), and `--item` or `--feature` for `run`. A stop a person made is lifted by the person first (below).
 
 ### `project_run.py`: a person's steps, and the older driver
 
@@ -62,25 +68,31 @@ the permission prompt; you can run each in your own terminal instead.
 | `start` | The older way: cut the project branch and run every item in one process. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
 | `resume` | The older way's carry-on from `status.json`. `resume --lift-stop` lifts a stop a person made, and runs no item; the steps refuse until a person has run it |
 | `status` | Print the status: items, spend, last progress |
-| `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it a step (or the driver) stops on a change it did not make. A person's step |
-| `unpark --item W<nnn>` | Accept a parked item's committed tests lock as a person, so the item is delivered after every check runs again. A person's step |
-| `clear-session --item W<nnn>` | Close the session launch a killed `run` left on record, once that run and its session have ended. A person's step |
+| `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it a step (or the driver) stops on a change it did not make. With no plugin pin in `status.json` it pins the plugin files on disk now and names the files changed since the last pin. A person's step |
+| `unpark --item W<nnn> \| --feature <name>` | Accept a parked item's committed tests lock as a person, so the item is delivered after every check runs again. A person's step |
+| `clear-session --item W<nnn> \| --feature <name>` | Close the session launch a killed `run` left on record, once that run and its session have ended. A person's step |
 | `stop` | Ask the project to stop after the current item. A convenience, not a control; end the process to be sure |
 | `finish` | Write `project-verify.md`; a sub-agent's finish report names the record check and the pull request command. Starts no session |
+| `reopen`, `ship` | Layout 2, a person's steps: `reopen` reverses a finish of a split; `ship` records that the split's final pull request merged (also `loop_features.py ship <split>`). Only `project_step.py reopen` and `loop_features.py ship` are in `person_step.STEPS`, so only they can be allowed at the app's permission prompt; the `project_run.py` forms ask for the same grant (`person_check`) but the hook writes none for them, so in an agent's shell they are refused and a person runs them in their own terminal |
 
-Common flags: `--repo`, `--specs`, `--agent` (default `claude`), `--agent-command` (use your own headless command;
+Common flags: `--repo`, `--specs`, `--split` (layout 2), `--agent` (default `claude`), `--agent-command` (use your own headless command;
 `__PROMPT__` and `__ALLOWED__` stand for the prompt and the allowed tools, and `__MODE__` receives the agent's
 permission mode word; a strict run with this override is refused unless the command contains `__MODE__`), `--gh`.
 `--preflight`, `--gate-check` and `--backlog-check` replace the real checks and exist for tests and the sandbox only.
 
 ### `check_backlog.py`: the project folder
 
+`<project>` is a layout-1 project folder, a split folder or a feature folder of a split.
+
+A split may carry an optional `contracts.md` (with `contracts/`), written at intake only for a data entity or an interface that two or more features share (`skills/rules/templates/project-contracts.md`, intake step 4a). It is a document the person approves, so `approve` hashes it and an edit after approval needs a new approval (`tests/test_backlog_contracts.py`). The backlog challenger reads it (item 10); a run reads the contracts its feature's `Contracts:` line names and parks the item on a name `contracts.md` does not hold (`skills/rules/project-mode.md`, "Contracts"). With none, nothing in the loop changes.
+
 | Command | Does |
 | --- | --- |
 | `check <project>` | Refuse, naming each: a missing document, a near-miss `Guard scan` line, and unsafe or unnamed files and mocks in `design/` or `checks/`. Format (item size, coverage, order, IDs, `After` order, `Runs on`, design completeness) is read by the backlog challenger and reviewer agents, not refused here |
-| `approve --by <name> <project>` | Check, then refuse an empty document, a missing Budget or Time limit line, a bad budget, command or `Item merges` value, no goal rows, a goal no item or feature names, and a bad feature name; then write `approval.json`. A person's step: in your own terminal, or allowed at the app's prompt |
+| `approve --by <name> <project> [--features a,b]` | Check, then refuse an empty document, a missing Budget or Time limit line, a bad budget, command or `Item merges` value, no goal rows, a goal no item or feature names, and a bad feature name; then write `approval.json`. For a split, `--features` approves the named features in the same step and the others stay unapproved; `approve <split>/<feature>` approves one later feature of an approved split. A person's step: in your own terminal, or allowed at the app's prompt |
 | `verify-approval <project>` | Refuse a folder edited after approval |
-| `design <project> --item W<nnn>` | Read-only. Print an item's screens from `design.md`: their sections, the components they use, the visual language and the mock paths. Exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 when there is no `design.md`, a file is unreadable or the item is not in the backlog. Item sessions run it before the spec |
+
+The `design` subcommand is gone: an item session reads `design.md` itself and parks the item on a screen it lacks.
 
 ### `preflight.py`
 
@@ -101,7 +113,7 @@ starts one real headless session unless no agent tool is on `PATH`.
 
 | Command | Does |
 | --- | --- |
-| `start [--dir <folder>] [--case <name>]` | Build the sandbox. Cases: `word-count` (default), `csv-totals`, `injected-request`, `login-attempts`, `project-three-items` |
+| `start [--dir <folder>] [--case <name>] [--permissions strict\|auto] [--lead driver\|agent]` | Build the sandbox (the last two for a project case). Cases: `word-count` (default), `csv-totals`, `injected-request`, `login-attempts`, `project-three-items` |
 | `report [dir]` | Check the end state; prints `dry run: PASS` or `FAIL` |
 | `clean [dir]` | Remove the sandbox |
 
@@ -111,7 +123,8 @@ starts one real headless session unless no agent tool is on `PATH`.
 | --- | --- |
 | `git-hooks install [--repo <clone>]` | Install the optional git hooks (pre-commit, commit-msg, pre-merge-commit, pre-push) in a production clone |
 | `git-hooks status` | Installed, not installed, or a foreign hook present |
-| `check commit \| pr \| merge \| push [--base <branch>]` | Run the gate's rules now. The skills call this for you |
+| `check commit \| pr \| merge \| push [--base <branch>]` | Run the gate's rules now. The skills call this for you. `check snapshot --folder <folder> --anchor <hash>` is the folder-mode form |
+| `accept-config` | A person's step: record the repo's protected git settings as they are now |
 
 A hook that is not the loop's is never replaced, and `core.hooksPath` is never changed.
 
@@ -121,14 +134,16 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | --- | --- |
 | `show` | Print the specs repo, project folder, settings file and next spec number |
 | `set --specs <folder> [--name <name>] [--default] [--init]` | Save which specs repo a production repo uses |
+| `set --folder <folder> [--state <folder>]` | Folder mode, no git: use a plain folder; best-effort, and it prints a notice |
+| `folder-check [--folder <folder>] [--anchor <hash>]` | Folder mode: check the snapshot store against the head hash you kept |
 | `identity` | Check git has an author and committer in both clones |
-| `reserve --slug <slug>` | Take the next spec number: create, commit and push its folder |
+| `reserve --slug <slug> [--item W<nnn> --base <branch>]` | Layout 1: take the next spec number: create, commit and push its folder. A layout-2 run reserves a feature with `loop_features.py add` |
 
 ### `guard_scan.py`
 
 | Command | Does |
 | --- | --- |
-| `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only, so it reports and blocks nothing |
+| `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only in the index, so this command alone blocks nothing; the run step's `Guard scan: enforce` parks an item on its blocker findings. `--commit <sha>` scans one commit's whole tree in place of `--base`/`--head` |
 
 ### Guard scan at merge (the run step)
 
@@ -143,12 +158,12 @@ A third optional segment, `· Packs: id, id | none`, sits on the `Guardrails:` l
 (absent: every pack; `none`: no scan, recorded as `guardrails: no packs chosen`; an unknown id is a preflight error).
 
 The run step scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
-beyond either the result is `not run`. A line that names the guard scan in any other form than `- Guard scan: ...` or
-`- Guard scan required: ...` (no dash, other case or spacing) is refused by `check_backlog.py check` before approval and by
+beyond either the result is `not run`. A line that is only a guard scan label and one value, in any other form than `- Guard scan: ...` or
+`- Guard scan required: ...` (no dash, other case or spacing), is refused by `check_backlog.py check` before approval and by
 the steps, never read as the default. On `resume` the step rewrites an item's missing run-summary block from
 status.json. status.json keeps the result under each item as `guard_scan`
 (`mode`, `required`, `range`, `outcome`, `packs`, `commits`, `plugin_version`, `index_sha256`, `data_sha256`, `counts`,
-`findings`, `fixture_markers`, `not_scanned`). Limits: the scan's data files are hashed before and after a run, which
+`findings`, `fixture_markers`, `not_scanned`, and `reason` and `unscanned_blocks` where they apply). Limits: the scan's data files are hashed before and after a run, which
 shows a change during the run and not a plugin copy that was already altered; the pattern checks are best-effort, so
 an agent can still commit a secret shape they do not match.
 
@@ -157,8 +172,11 @@ an agent can still commit a secret shape they do not match.
 | Script | Does |
 | --- | --- |
 | `merge_policy.py [--repo <r>] [--pr-only]` | Print `merge policy: auto` or `pr-only (<reason>)` |
-| `verify_record.py ci --specs <checkout> --production <clone> --head <sha> (--spec-folder <f> \| --branch loop/<nnn>-<slug> --production-key <key>)` | Judge a verify record from two plain checkouts, for a CI job you write yourself. Nothing runs it for you |
-| `guardrails/setup_guardrails.py [--strict] [--dry-run]` | Arm the recommended Chock set at the repo level; run once, by a person |
+| `close_review.py check <spec-folder> --head <sha>` | Name each blocking row of the close-time security review still open for that commit (exit 1 when one is, or no review is recorded for it). The ship skill runs it; no gate rule refuses on an open row yet |
+| `loop_features.py split add [--name <n>] [--single]`, `add --name <feature> [--split <s>]`, `list [--open] [--split <s>] [--json]`, `show <name>`, `move <name> --to <s>`, `drop <name>`, `recover`, `ship <split>` | Layout 2: create a split, reserve and list its features, move or drop one that has not run, finish crash leftovers; `ship` (a person's step) records that the split's final pull request merged |
+| `verify_record.py stamp \| seal \| check <spec-folder>` | What the verify stage runs: `stamp` prints the header line for the commit, spec and tests lock; `seal` binds the verifier's results table into that line, so a later row edit is refused; `check` is the one record check (add `--merge` to require every pass) |
+| `verify_record.py ci --specs <checkout> --production <clone> --head <sha> (--spec-folder <f> \| --branch loop/<feature> --production-key <key>)` | Judge a verify record from two plain checkouts, for a CI job you write yourself. Nothing runs it for you |
+| `guardrails/setup_guardrails.py [--strict] [--dry-run]` | Arm the recommended Chock set at the repo level; run once, by a person. In this repo's root, not in the installed plugin |
 | `tools/build_packaging.py [--check] [--base <ref>] [--build antigravity \| goose --out <folder>]` | Regenerate or check the other agents' manifests; build a folder for Antigravity or Goose |
 
 ## Settings

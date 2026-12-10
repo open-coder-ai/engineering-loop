@@ -188,21 +188,6 @@ def count(value, unit):
     return None if found.group(1).lower() == "none" else float(found.group(1))
 
 
-def project_usd(budget):
-    """Return the optional project USD cap written as '[n] usd' on the Budget line: None when absent, else a float.
-
-    Raise Refused when the line names a usd amount that is not a positive finite number.
-    """
-    if not re.search(r"usd", budget or "", re.IGNORECASE):
-        return None
-    cap = count(budget, "usd")
-    if re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or cap == "missing" or (
-            cap is not None and (not math.isfinite(cap) or cap <= 0)):
-        raise Refused("preflight.md: the Budget line's '[n] usd' project cap is not a positive amount (write none, "
-                      "or leave the cap out)")
-    return cap
-
-
 def read_preflight(text):
     """Return what the driver acts on from the approved preflight.md, or raise Refused naming what is wrong."""
     branch = (field(text, "Project branch") or "").strip("[]` ")
@@ -216,14 +201,14 @@ def read_preflight(text):
     if hours is None:
         raise Refused("preflight.md has no 'Time limit per item: [n] hours' line with a positive number of hours")
     budget = setting(text, "Budget")
-    if re.search(r"-\s*\[?\s*\d", budget or ""):
-        raise Refused("preflight.md: the Budget line holds a negative or sign-prefixed number; write a positive "
-                      "number or none")
-    limits = {unit: count(budget, unit) for unit in ("sessions", "tokens", "hours")}
-    if budget is None or "missing" in limits.values():
-        raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n or none] sessions \u00b7 "
+    if budget is None:
+        raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n] sessions \u00b7 "
                       "[n or none] tokens \u00b7 [n or none] hours' line")
-    usd_cap = project_usd(budget)
+    problems = check_backlog.budget_problems(budget)  # the approval's own parse: one verdict for both
+    if problems:
+        raise Refused("; ".join(problems))
+    limits = {unit: check_backlog.budget_count(budget, unit) for unit in ("sessions", "tokens", "hours")}
+    usd_cap = check_backlog.budget_count(budget, "usd") if re.search(r"usd", budget, re.IGNORECASE) else None
     per_session = setting(text, "Per session")
     session_limits = {"turns": None, "usd": None} if per_session is None else {
         unit: count(per_session, unit) for unit in ("turns", "usd")}

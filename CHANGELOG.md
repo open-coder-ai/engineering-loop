@@ -19,8 +19,9 @@ Version 0.1.0.
   `backlog_runs_on.py` and `backlog_design.py` (with the `design` subcommand) are gone.
 - The loop: spec, plan, build, verify and ship stages, each a skill with its own inner loop, run in order by an
   orchestrator agent on a `loop/` branch, from an idea or an issue number to one verified pull request that a person
-  merges. Eleven agents (spec critic, explorer, planner, plan challenger, test author, implementer, builder, reviewer,
-  security reviewer, verifier and backlog challenger) each run in a fresh session so none checks its own work.
+  merges. Fifteen agents (spec critic, explorer, planner, plan challenger, plan reviewer, test author, implementer, builder,
+  reviewer, security reviewer, verifier, backlog challenger, design reviewer, runs-on reviewer and close security
+  reviewer) each run in a fresh session so none checks its own work.
 - Setup, retro and dry-run skills: setup picks the specs repo and the settings once per repo; retro reports findings per
   agent across recent runs; the dry run is a real run of the loop in a local sandbox on one of five built-in use cases,
   ends with a pass or fail report and pushes nothing to a git host.
@@ -82,11 +83,28 @@ Version 0.1.0.
   words. A settings line, `Commit subjects: own`, keeps a project's own rule. The gate reads the older tests-commit
   subjects too, so a run begun before the change still resolves. Nothing refuses a subject.
 
+- A close security reviewer agent reads the whole change after the last push, in its own session, and `close_review.py check` names each open blocking row for the head (`accept-finding` is a person's step); nothing stops ship on an open finding yet, so the orchestrator must fix or report it before handing over (#389, #388).
+- An example verify-record workflow for adopters, `docs/examples/verify-record.yml`, a copyable file that is not installed under `.github/workflows/`, with `docs/verify-record-check.md` (#392).
+- Folder mode (no git) gains, as scripts only and best-effort: `check_task.py` checks the tests lock in a folder, and `project_folder.py` holds the delivery primitives, which nothing calls yet (#383, #386).
+- `verify_record.py ci --merge` compares the spec's `tests-lock.json` and the stamp line of `verify.md` with the specs default branch and refuses a difference, naming the file (#399); CI runs the check on a forged and a genuine fixture (#401).
+- Intake proposes guardrail packs, and the guard scan honours a `Packs` segment; the prevent pack is listed as data, not enforced (#397).
+- Setup offers folder mode for a folder that is not a git repository (#379).
+- A fix round with an empty diff counts as a repeated failure (#387).
+- A seeded eval of the close security reviewer agent, fixtures only, no suite cases (#396).
+- `docs/runs.json` holds the measured dry-run records, the README support matrix is generated from `tools/vendors.json`, and `dry_run.py report` prints a witness line (#402).
+- A plan reviewer refuses an open `NEEDS CLARIFICATION` marker in a plan (#385).
+- Deny counts name every gate refusal by rule id, per session (#344, #362).
+
 ### Changed
+- A person's step now covers ten commands (`approve`, `accept`, `unpark`, `clear-session`, `resume --lift-stop`, `ship`, `reopen`, `accept-config`, `accept-ledger`, `accept-finding`), and a grant is one file per command line, valid for ten minutes in the session that was asked (`person_step.py`; no single PR).
+- Verify results are sealed: `verify_record.py seal [spec-folder]` binds the verifier's table into the stamp line, and `check`, the gate and CI refuse a table edited, added to or removed from after it was sealed (#391). **Records sealed before #391 are refused** ("verify.md carries no results seal"): a person re-verifies with a fresh verifier agent, then runs `verify_record.py seal [spec-folder]` and commits the record.
+- One state check replaces the base-ref refusals of #337: the driver parks an item when the project branch moved by something other than a delivery, unless a person accepted it (#375).
+- `check_backlog.py approve` refuses a budget that is not a plain finite positive number (`1e300`, `inf`, `nan`) (#381).
+- Checks that were scripts moved to agent text, each a G1 move: plan-stage checks to the plan reviewer (#367, #365), the run-once package warning to the security reviewer (#369), run-log and findings record shape (#371), the backlog and design format checks (#370), the sizing-exceeded refusal to a fact line (#366). `docs/reference.md` and `SECURITY.md` say which refusals remain code.
 - An added package is no longer checked against the plan's wording by a script. `select_checks.py diff` lists each
   added package with its manifest (`added dependency in [manifest]: [package]`), and the reviewer agent judges whether
   the task or its approach names it. A package from an unread manifest or a git or URL source is still reported as
-  not checked, and an unreadable manifest still exits 2.
+  not checked, and an unreadable manifest still exits 2 (#390).
 
 ### Removed
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
@@ -100,6 +118,9 @@ Version 0.1.0.
   workflow files and tell the person.
 
 ### Fixed
+- `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
+  other accepts: a minus sign on a value before a unit (`- [5] sessions`, `-[5] usd`) and `project [none] sessions` are
+  refused by both, a stray `-` elsewhere on the line refused by neither, and each refusal names the token.
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer
   passes it; the findings count check reads a finding with U+2028 or U+2029 inside it as one row; the gate asks git
   each question once per hook call, so a long command fits the hook's time; a hook-seen mark waits while the lock

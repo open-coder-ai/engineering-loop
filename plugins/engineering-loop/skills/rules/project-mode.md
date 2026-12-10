@@ -64,6 +64,16 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   verify records each listed state as shown, not shown or cannot tell (not shown fails the requirement it belongs
   to; cannot tell follows the rule under Verify). A design that contradicts a Must line parks the item. The run
   never edits `design.md` or a mock.
+- **Contracts (only when `[split]/contracts.md` exists and the feature's `Contracts:` line names one).** Without a
+  `contracts.md`, or with `Contracts: none`, no step of an item run changes. Otherwise, before the spec, read
+  `contracts.md` yourself (and the file in `[split]/contracts/` a contract names): keep each contract the line names
+  (`## C..` section, its row of the Interfaces table) and each entity it names (`### [entity]`), in the order named.
+  A name `contracts.md` does not hold parks the item. The spec lists each contract under Constraints by its `C` ID
+  (an entity by its name) and turns each Input, Output and Error into a requirement or cites it; give the planner and
+  the challenger the kept text; a task that builds or uses a contract cites its ID in its approach, so build
+  reads it through the plan and decides nothing; the reviewer's `api` and `data` Review and the verifier's `api` and
+  `data` Verify compare with it. A contract that contradicts a Must line, or an item that cannot be built without
+  changing a contract, parks the item. The run never edits `contracts.md` or a file in `contracts/`.
 - **Plan.** Give the explorer the spec's `Read:` line to start from, and the planner and the challenger `rules.md`,
   `decisions.md` and the packs in `[split]/checks/`. Park
   before any code when a decision marked "architectural impact: yes" cites nothing that covers it, when a guardrail

@@ -482,6 +482,8 @@
   "test_check_backlog_bounds.FollowUps.test_the_hash_cap_message_names_the_folder_the_file_and_what_to_move": 0.004,
   "test_check_backlog_bounds.FollowUps.test_the_mock_cap_message_says_what_to_do": 0.003,
   "test_check_backlog_bounds.FollowUps.test_the_walk_cap_message_names_the_folder_the_cap_and_what_to_move": 0.006,
+  "test_budget_one_verdict.OneBudgetVerdict.test_a_refusal_always_names_what_it_refused": 0.01,
+  "test_budget_one_verdict.OneBudgetVerdict.test_the_approval_and_the_driver_give_the_same_verdict_and_name_the_token": 0.01,
   "test_check_backlog_bounds.Ordinary.test_a_sparse_three_mb_file_is_hashed": 0.153,
   "test_check_backlog_bounds.Ordinary.test_many_entries_across_the_walk_are_hashed": 1.418,
   "test_check_backlog_bounds.Ordinary.test_mocks_over_two_mb_pass_check": 0.264,
@@ -6141,6 +6143,16 @@
   "test_dependency_gaps.SourceSettings.test_a_uv_find_links_change_gives_the_package_source_row": 0.061,
   "test_dependency_gaps.SourceSettings.test_a_uv_find_links_that_stays_gives_no_row": 0.063,
   "test_dependency_gaps.SwapDetail.test_a_long_value_is_cut_with_a_mark_and_two_long_values_differ": 0.14,
-  "test_dependency_gaps.SwapDetail.test_a_swap_row_names_the_old_and_the_new_source": 0.445
+  "test_dependency_gaps.SwapDetail.test_a_swap_row_names_the_old_and_the_new_source": 0.445,
+  "test_backlog_contracts.Approval.test_adding_a_file_to_contracts_after_approval_fails_verify_approval": 0.179,
+  "test_backlog_contracts.Text.test_intake_asks_for_only_what_two_features_share": 0.0,
+  "test_backlog_contracts.Unused.test_a_contracts_line_in_a_feature_is_not_a_fault_with_no_contracts_md": 0.164,
+  "test_backlog_contracts.Approval.test_editing_a_file_in_contracts_after_approval_fails_verify_approval": 0.149,
+  "test_backlog_contracts.Text.test_item_mode_changes_nothing_without_contracts_and_never_edits_them": 0.0,
+  "test_backlog_contracts.Unused.test_a_split_with_no_contracts_md_checks_exactly_as_before": 0.122,
+  "test_backlog_contracts.Approval.test_editing_contracts_md_after_approval_fails_verify_approval": 0.288,
+  "test_backlog_contracts.Text.test_the_challenger_checks_contracts_only_when_the_file_exists": 0.0,
+  "test_backlog_contracts.Approval.test_the_split_with_contracts_checks_approves_and_verifies": 0.184,
+  "test_backlog_contracts.Text.test_the_templates_carry_the_line_and_the_two_sections": 0.0
  }
 }

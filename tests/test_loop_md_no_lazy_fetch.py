@@ -15,7 +15,10 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 sys.path.insert(0, SCRIPTS)
 import loop_md
 
-IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+# No automatic background maintenance: its maintenance.lock appears and vanishes under a test that removes the git
+# folder. Passed per command, as tests/helpers.py does, so nothing is written to the repo's own config.
+IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+            "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
 HEAD_FILES = ["a/f0.txt", "a/f1.txt", "a/f2.txt", "b/g0.txt", "b/g1.txt"]
 FETCH_LINE = "the loop's git reads never fetch one"
 
