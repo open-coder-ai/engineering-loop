@@ -284,8 +284,8 @@ def tool_configs_changed(repo, base, head):
         {"file": "tool configs", "what": f"could not be read: {reason}"} for reason in unread]
 
 
-SECTION_NOTE = re.compile(r"(?:section (?P<a>\S+) not read|(?P<b>\S+) \((?:not a dependency \w+|non-string "
-                          r"dependency)\)|(?P<c>\S+) entry .*|(?P<d>project) table)$")
+SECTION_NOTE = re.compile(r"(?:section (\S+) not read|(\S+) \((?:not a dependency \w+|non-string "
+                          r"dependency)\)|(\S+) entry .*|(project) table)$")
 CONTEXT_NOTES = {"project.optional-dependencies", "dependency-groups", "build-system"}
 
 
@@ -307,7 +307,7 @@ def note_is_new(repo, base, head, path, text, old_notes):
     """Say whether an unread-part note is for a part this range added or changed (when unsure, say yes)."""
     kind = check_dependencies.manifest_kind(path)
     match = SECTION_NOTE.match(text)
-    label = text if text in CONTEXT_NOTES else match and next(value for value in match.groupdict().values() if value)
+    label = text if text in CONTEXT_NOTES else match and next(value for value in match.groups() if value)
     if kind not in ("requirements", "pyproject.toml", "Cargo.toml") or not label or f"{path}: {text}" not in old_notes:
         return True
     if kind == "requirements" or label.startswith(("requirement line", "included")):
