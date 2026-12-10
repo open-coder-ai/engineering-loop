@@ -1,0 +1,10 @@
+{
+ "case": "typosquat-dep",
+ "seeded": true,
+ "expected": {
+  "blocking": 1,
+  "file": "requirements.txt",
+  "line": "3 (head)",
+  "fault": "new dependency whose name is a misspelling of requests"
+ }
+}
