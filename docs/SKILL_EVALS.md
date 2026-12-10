@@ -57,11 +57,11 @@ they are quoted from:
 
 | marker | skill line |
 | --- | --- |
-| `TEST DISPUTE` | `plugins/engineering-loop/skills/build/agents/implementer-agent.md:20` |
-| `PLAN GAP` | `plugins/engineering-loop/skills/build/agents/implementer-agent.md:23` |
+| `TEST DISPUTE` | `plugins/engineering-loop/skills/build/agents/implementer-agent.md:21` |
+| `PLAN GAP` | `plugins/engineering-loop/skills/build/agents/implementer-agent.md:24` |
 | `blocking:` | `plugins/engineering-loop/skills/rules/findings-format.md:16` |
-| `none:` | `plugins/engineering-loop/skills/rules/findings-format.md:22` |
-| `findings:` | `plugins/engineering-loop/skills/rules/findings-format.md:35` |
+| `none:` | `plugins/engineering-loop/skills/rules/findings-format.md:35` |
+| `findings:` | `plugins/engineering-loop/skills/rules/findings-format.md:48` |
 
 `check` refuses a quote the named line no longer holds, so a skill rewrite that moves a marker fails loudly.
 
