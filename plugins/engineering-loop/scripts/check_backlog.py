@@ -15,6 +15,7 @@ import sys
 import unicodedata
 from html.parser import HTMLParser
 
+import approval_chain
 import loop_paths
 import person_step
 from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_rows, write_atomic
@@ -1223,9 +1224,15 @@ def coverage_findings(folder, approving=None):
 
 
 def approved_feature(folder):
-    """Say whether a feature folder holds an approval that matches it and its split's approved documents."""
+    """Say whether a feature folder holds an approval that matches it and its split's approved documents.
+
+    A feature merged under an earlier approval of an amended run is judged against the approval chain.
+    """
+    allowed = approval_chain.allowed_for(folder)
     try:
-        return not feature_approval_findings(folder)
+        found = feature_approval_findings(folder, allowed)
+        return not [one for one in found if not (allowed is not None and approval_chain.own_spec(folder)
+                                                 and one == "spec.md was added after approval")]
     except (ValueError, OSError):
         return False
 
@@ -1289,8 +1296,12 @@ def approval_findings(folder):
     return findings
 
 
-def feature_approval_findings(folder):
-    """Return the findings from comparing a feature with its approval.json; raise ValueError if it is unreadable."""
+def feature_approval_findings(folder, allowed=None):
+    """Return the findings from comparing a feature with its approval.json; raise ValueError if it is unreadable.
+
+    With `allowed` (a set of split contents: the approvals of a run that was amended), a feature approved with any of
+    them stands, and one approved with another is not in the approval chain. None: the split as approved now.
+    """
     target = os.path.join(folder, APPROVAL)
     split = os.path.dirname(folder)
     if not os.path.isfile(target):
@@ -1317,6 +1328,10 @@ def feature_approval_findings(folder):
         raise ValueError(str(error)) from None
     if current is None:
         findings.append(f"the split {os.path.basename(split)} has no approval.json: it is not approved")
+    elif allowed is not None:
+        if content not in allowed:
+            findings.append(f"the split {os.path.basename(split)}'s approval chain does not hold the documents this "
+                            "feature was approved with")
     elif current != content:
         findings.append(f"the split {os.path.basename(split)}'s documents are not the ones this feature was approved "
                         "with; check_backlog.py verify-approval on the split names what changed since its approval, "

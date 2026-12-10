@@ -141,7 +141,10 @@ What these do and do not prove, plainly:
   `finish` writes its header lines and, with P3c, closes the split at the branch head, so no feature runs until a
   person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull
   request merges, a person's loop_features.py ship [split] ends the split (both arrive with P3c). The record is outside the approval hash. `check`
-  vouches for the head, the approval and lock hashes, the feature table against the approved feature files and `status.json`,
+  vouches for the head, the approval and lock hashes (a run approved more than once also has one `Approvals in order`
+  line under the header, listing every approval in order; the driver writes it, and a record that drops one is refused;
+  a feature merged under an earlier approval is judged against that chain, and a goal only merged work covers still
+  counts when the features still to run are approved), the feature table against the approved feature files and `status.json`,
   the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
   and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the feature rows and the
   human-check rows exactly. It is the pull request body, read on GitHub, so it holds no HTML comment or tag, code fence

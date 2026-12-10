@@ -1,0 +1,224 @@
+"""Tests for the approval chain on a layout-2 split: merged features are judged against every approval of the run."""
+import json
+import os
+import re
+import sys
+import unittest
+
+from helpers import SCRIPTS, write
+from test_project_verify_layout2 import BRIEF, FEATURE, SplitRecord
+
+sys.path.insert(0, SCRIPTS)
+import check_backlog  # noqa: E402
+import loop_paths  # noqa: E402
+import project_run  # noqa: E402
+import project_verify  # noqa: E402
+
+GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden_project_verify_unamended.md")
+BRIEF2 = BRIEF + "| G2 | It imports | M1 |\n"
+GAMMA = "# Feature: gamma\n- After: none\n- Kind: feature\n- Goals: G2\n- Goal: gamma works.\n"
+
+
+def content_of(folder):
+    """Return the approved content of a split folder."""
+    return loop_paths.approved_content(os.path.join(folder, "approval.json"))
+
+
+class Amended(SplitRecord):
+    """Alpha and beta merged under approval 1; the brief then gains a goal, is approved again, gamma merges under 2."""
+
+    def setUp(self):
+        """Approve the split again with a second goal, add and merge gamma, and write a two-entry chain."""
+        super().setUp()
+        self.first = content_of(self.folder)
+        write(self.folder, "brief.md", BRIEF2)
+        files = {key: check_backlog.sha256(os.path.join(self.folder, key)) for key in ("brief.md", "preflight.md",
+                                                                                      "split.md")}
+        write(self.folder, "approval.json", json.dumps({"approved_by": "person:bob", "approved_at": "later",
+                                                        "files": files}))
+        self.second = content_of(self.folder)
+        path = write(self.folder, "gamma/feature.md", GAMMA)
+        self.approve(self.folder, "gamma", self.second, {"feature.md": check_backlog.sha256(path)})
+        self.item("alpha", self.first)
+        self.item("beta", self.first)
+        self.item("gamma", self.second)
+        write(self.repo, "src/gamma.py", "z = 1\n")
+        self.gamma = self.commit("gamma")
+        self.git("push", "-q", "origin", self.branch)
+        self.amend()
+
+    def item(self, name, split_content):
+        """Write the item.json the driver commits for a feature."""
+        write(self.folder, f"{name}/item.json", json.dumps({"feature": name, "base": self.branch, "feature_content": "f",
+                                                            "split_content": split_content}))
+
+    def amend(self, approvals=None):
+        """Write the status of the amended run, with the chain given or the two approvals."""
+        chain = approvals or [{"n": 1, "hash": self.first, "by": "person:alice", "at": "then", "amendment": None},
+                              {"n": 2, "hash": self.second, "by": "person:bob", "at": "later",
+                               "amendment": "A1: a second goal"}]
+        gamma = {**project_run.new_item(), "state": "merged", "commit": self.gamma, "spec": "gamma"}
+        self.set_status(gamma=gamma)
+        status = project_verify.read_status(self.folder)
+        status.update(approval=self.second, approvals=chain, delivered_tip=self.gamma)
+        write(self.folder, "status.json", json.dumps(status))
+        self.draft()
+
+
+class TheMeasuredCase(Amended):
+    """The case measured in the design record, 3.3: merged work under an earlier approval is not refused."""
+
+    def test_an_amended_run_with_alpha_merged_under_the_first_approval_stands(self):
+        code, out = self.check()
+        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+
+    def test_the_record_lists_every_approval_in_order(self):
+        text = self.record()
+        line = next(one for one in text.splitlines() if one.startswith("- Approvals in order:"))
+        self.assertIn(f"1 {self.first[:12]} by person:alice at then; 2 {self.second[:12]} by person:bob at later "
+                      "(amendment A1: a second goal)", line)
+        rows = {cells[0]: cells[3] for cells in project_verify.rows_of(text, "Every item")}
+        self.assertEqual((rows["alpha"], rows["gamma"]), ("merged under approval 1", "merged under approval 2"))
+
+    def test_a_record_that_drops_an_approval_is_refused(self):
+        text = self.record()
+        write(self.folder, project_verify.RECORD, re.sub(r"^- Approvals in order:.*\n", "", text, flags=re.M))
+        self.save()
+        self.refused("Approvals in order")
+
+    def test_a_record_that_lists_one_approval_too_few_is_refused(self):
+        text = self.record()
+        write(self.folder, project_verify.RECORD, re.sub(r"; 2 [^\n]*", "", text))
+        self.save()
+        self.refused("Approvals in order")
+
+
+class Negative(Amended):
+    """What still refuses with a chain."""
+
+    def test_a_feature_merged_under_a_hash_outside_the_chain_is_refused(self):
+        path = os.path.join(self.folder, "alpha", "approval.json")
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+        write(self.folder, "alpha/approval.json", json.dumps({**record, "split_content": "0" * 64}))
+        self.save()
+        self.refused("feature alpha: its approval no longer stands")
+
+    def test_an_item_whose_reservation_names_a_hash_outside_the_chain_is_refused(self):
+        self.item("alpha", "1" * 64)
+        self.save()
+        self.refused("its item.json was reserved under")
+
+    def test_a_merged_feature_edited_after_merge_is_refused(self):
+        write(self.folder, "alpha/feature.md", FEATURE.format(name="alpha") + "- Size: S\n")
+        self.save()
+        self.refused("feature alpha: its approval no longer stands: feature.md was changed after approval")
+
+    def test_an_unmerged_feature_under_an_old_hash_is_refused(self):
+        self.set_status(gamma={**project_run.new_item(), "state": "parked", "spec": "gamma"})
+        status = project_verify.read_status(self.folder)
+        status.update(approval=self.second, approvals=self.chain_of_two())
+        write(self.folder, "status.json", json.dumps(status))
+        path = os.path.join(self.folder, "gamma", "approval.json")
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+        write(self.folder, "gamma/approval.json", json.dumps({**record, "split_content": self.first}))
+        self.draft()
+        self.refused("feature gamma: its approval no longer stands")
+
+    def test_a_chain_whose_last_entry_is_not_the_pin_cannot_be_checked(self):
+        status = project_verify.read_status(self.folder)
+        status["approvals"] = self.chain_of_two()[::-1]
+        write(self.folder, "status.json", json.dumps(status))
+        self.save()
+        code, out = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn("approvals", out)
+
+    def chain_of_two(self):
+        """Return the two-entry chain of this scenario."""
+        return [{"n": 1, "hash": self.first, "by": "a", "at": "b", "amendment": None},
+                {"n": 2, "hash": self.second, "by": "a", "at": "b", "amendment": "A1: x"}]
+
+
+class Unamended(SplitRecord):
+    """A status with no approvals is a one-entry chain; its record is what it was."""
+
+    def test_the_record_of_an_unamended_run_is_the_golden(self):
+        text = self.record()
+        text = re.sub(r"\b[0-9a-f]{64}\b", "<sha256>", re.sub(r"\b[0-9a-f]{40}\b", "<sha1>", text))
+        with open(GOLDEN, encoding="utf-8", newline="") as handle:
+            self.assertEqual(text, handle.read())
+
+    def test_a_one_entry_chain_writes_the_same_record(self):
+        before = self.record()
+        status = project_verify.read_status(self.folder)
+        status["approvals"] = [{"n": 1, "hash": status["approval"], "by": "person:alice", "at": "then",
+                                "amendment": None}]
+        write(self.folder, "status.json", json.dumps(status))
+        self.draft()
+        self.assertEqual(self.record(), before)
+        self.assertEqual(self.check()[0], 0)
+
+    def test_a_one_entry_chain_with_an_approvals_line_in_the_record_is_refused(self):
+        write(self.folder, project_verify.RECORD, self.record().replace(
+            "\n- Permissions:", "\n- Approvals in order: 1 aaaaaaaaaaaa by x at y\n- Permissions:", 1))
+        self.save()
+        self.refused("Approvals in order")
+
+
+class Coverage(SplitRecord):
+    """A goal only merged work covers does not stop the approval of the features still to run."""
+
+    def setUp(self):
+        """Merge alpha under the first approval, then change the brief and approve the split and gamma again."""
+        super().setUp()
+        self.first = content_of(self.folder)
+        write(self.folder, "brief.md", BRIEF + "| G2 | It imports | M1 |\n")
+        files = {key: check_backlog.sha256(os.path.join(self.folder, key)) for key in ("brief.md", "preflight.md",
+                                                                                      "split.md")}
+        write(self.folder, "approval.json", json.dumps({"approved_by": "person:bob", "approved_at": "later",
+                                                        "files": files}))
+        self.second = content_of(self.folder)
+        write(self.folder, "alpha/feature.md", FEATURE.format(name="alpha").replace("Goals: G1", "Goals: G1, G2"))
+        write(self.folder, "beta/feature.md", FEATURE.format(name="beta").replace("Goals: G1", "Goals: G1"))
+        self.approve_features(("alpha", "beta"), self.first)
+        write(self.folder, "gamma/feature.md", GAMMA.replace("Goals: G2", "Goals: G1"))
+
+    def approve_features(self, names, content):
+        """Write each named feature's approval for its files as they are and the given split content."""
+        for name in names:
+            path = os.path.join(self.folder, name, "feature.md")
+            self.approve(self.folder, name, content, {"feature.md": check_backlog.sha256(path)})
+
+    def refusals(self):
+        """Return what approve --features gamma refuses on the split."""
+        return check_backlog.coverage_findings(self.folder, {"gamma"})
+
+    def chain(self, merged=True):
+        """Write the split's status: alpha merged (or not), with the two-entry chain."""
+        item = {**project_run.new_item(), "state": "merged" if merged else "parked", "commit": self.alpha}
+        status = self.driver_status(self.ctx_, items={"alpha": item})
+        status.update(approval=self.second, approvals=[{"n": 1, "hash": self.first}, {"n": 2, "hash": self.second}])
+        write(self.folder, "status.json", json.dumps(status))
+
+    def test_a_goal_only_a_merged_feature_names_is_covered_under_the_chain(self):
+        self.chain()
+        self.assertEqual(self.refusals(), [])
+
+    def test_the_same_goal_is_refused_when_that_feature_is_not_merged(self):
+        self.chain(merged=False)
+        self.assertEqual(self.refusals(), ["brief.md: goal G2 is named by no feature"])
+
+    def test_the_same_goal_is_refused_when_no_status_exists(self):
+        os.remove(os.path.join(self.folder, "status.json"))
+        self.assertEqual(self.refusals(), ["brief.md: goal G2 is named by no feature"])
+
+    def test_a_merged_feature_under_a_hash_outside_the_chain_covers_nothing(self):
+        self.chain()
+        self.approve_features(("alpha",), "0" * 64)
+        self.assertEqual(self.refusals(), ["brief.md: goal G2 is named by no feature"])
+
+
+if __name__ == "__main__":
+    unittest.main()
