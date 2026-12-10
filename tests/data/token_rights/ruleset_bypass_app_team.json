@@ -1,0 +1,1 @@
+{"id": 1, "bypass_actors": [{"actor_id": 123, "actor_type": "Integration", "bypass_mode": "always"}, {"actor_id": 9, "actor_type": "Team", "bypass_mode": "pull_request"}]}
