@@ -157,6 +157,13 @@ Two optional lines of the approved `preflight.md`, separate from the older `Guar
 A third optional segment, `· Packs: id, id | none`, sits on the `Guardrails:` line and names the packs of `guardrails/packs.json` the scan runs
 (absent: every pack; `none`: no scan, recorded as `guardrails: no packs chosen`; an unknown id is a preflight error).
 
+In an item session the build skill (step 5a) and the verify skill (step 5b) also run `guard_scan.py scan --repo . --base
+<base> --head HEAD --packs <ids>` on the task's diff, with the packs of the `Packs:` segment (absent: every pack; `none`,
+no preflight or `Guard scan: off`: the step is skipped with one line). A `blocking:` row is a blocker finding for a fix
+round (in verify, a fail); a `non-blocking:` row (the default `report` mode) is only listed in the report and the pull
+request body; a scan error (exit 2, an unknown or data-only pack id) is reported and never counted as clean. This is
+advisory: the scan at merge stays the enforcement.
+
 The run step scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
 beyond either the result is `not run`. A line that is only a guard scan label and one value, in any other form than `- Guard scan: ...` or
 `- Guard scan required: ...` (no dash, other case or spacing), is refused by `check_backlog.py check` before approval and by

@@ -554,7 +554,7 @@ driver does the same.
   its tip is the `commit` named, that the committed `verify.md` names that full 40-hex commit, that no other item holds
   it, and that the item descends from the project branch tip it started from (else the item is parked, "project branch
   moved"; nothing is rebased). It then runs `loop_gate.py check merge --base
-  project/[slug]` (the whole range, the verify record and the locked tests), the guard scan and, last, the approved test
+  project/[slug]` (the whole range, the verify record and the locked tests), the guard scan (the build and verify skills also run it early on a task's diff, advisory only: a `blocking:` row goes to a fix round, a `non-blocking:` row is only listed) and, last, the approved test
   commands on a fresh clone checked out at that exact commit (so the item's own tests never run before a check that could refuse it,
   and a ref moved meanwhile changes nothing that runs), set up for the gate with
   the production repo's origin and the project branch as `origin/project/[slug]`, and only when every check passes fast-forwards

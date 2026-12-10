@@ -7,7 +7,8 @@ a changed locked test, a write to the loop's state files. It reads commands best
 that deliberately hides a command in a shell construct the gate does not read is out of its scope. What holds against
 deliberate evasion, and does not depend on parsing bash, in auto mode (the recommended `Permissions:` mode) is two
 layers: the driver's own checks (the approval hash, the tests lock, the hash record of the status files, the merge check
-on a fresh checkout, the guard scan and the final gate) and the person who merges. Strict mode's allow list adds a third
+on a fresh checkout, the guard scan at merge and the final gate; the build and verify skills also run the scan on
+a task's diff, advisory only) and the person who merges. Strict mode's allow list adds a third
 layer only where it works (Claude Code enforces it; a rule with a `*` inside it, such as `Bash(git -C * rev-parse *)`,
 allows a wide set of commands; the list adds to the person's own Claude Code permissions, so a tool another settings
 source already allows still runs). Strict mode is experimental: in live dry run 8 (2026-12-01, Windows) its allow list
@@ -54,7 +55,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
 
 - **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a binary or
   tool that calls git itself, a script file a shell runs. Still holds: the driver's tests lock, merge check on a fresh
-  checkout, guard scan and final gate; strict mode's allow list, where it is used and works; the person who merges.
+  checkout, guard scan at merge (an item session's own scan is advisory) and final gate; strict mode's allow list, where it is used and works; the person who merges.
 - **Code built at run time that the reader does not follow.** Code kept in a variable that a later expansion runs (an
   arithmetic subscript, `${x@P}`), shell syntax the reader does not model (zsh-only forms), and any construct in a
   person's own session outside a known repo. Still holds: the driver's checks; strict mode's allow list, where it is

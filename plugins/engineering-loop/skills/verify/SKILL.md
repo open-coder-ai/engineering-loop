@@ -95,9 +95,19 @@ Verification is about one commit. It is run on the final candidate, and run agai
    file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
    answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
    reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).
+5b. **Guard scan.** Read the packs from the `Packs:` segment of the `Guardrails:` line in `preflight.md` (no segment:
+   every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs, or `Guard scan: off`,
+   skip the step with one line, "guard scan skipped: [why]", in the run summary: never a refusal. Otherwise run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo [checkout folder] --base [where the branch left
+   the default branch] --head HEAD --packs [ids, comma-separated]`. A row that starts `blocking:` is a blocker finding
+   (`blocking: [other] [row]`) and counts as a fail in step 6. A row that starts `non-blocking:` (the default `report`
+   mode lists what would block in enforce mode and exits 0) is information only: list it in the report and the PR body;
+   it is never a fail. `none:` adds nothing. A scan error (exit 2, `guardrails: not run`, an unknown or data-only pack
+   id such as `prevent`, or unreadable output) is reported with its text and is never counted as a clean result. The
+   driver's scan at merge stays the enforcement; this step is advisory.
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
-   - any fail, or a scope finding → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
+   - any fail, a scope finding, or a `blocking:` guard-scan row → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
      requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
      amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
      none. Then the build stage builds them, then this whole stage again with a **fresh**

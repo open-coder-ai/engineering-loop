@@ -89,7 +89,9 @@ in `guardrails/data/fixtures.json`, and every use is itself listed as a finding.
 **The run step runs it at merge.** After an item's session and the run step's own checks, and before it fast-forwards the
 project branch, the run step scans each commit of the item, oldest first, and the range as a whole, from the plugin's
 own directory with the plugin's own pack index (pinned by its sha256), in a scrubbed environment. The pass has 300
-seconds and at most 200 commits. No item session runs the scan, and a person can still run it in their own terminal.
+seconds and at most 200 commits. The build and verify skills also run the scan on the task's diff with the packs the
+preflight chose, advisory only: a `blocking:` row goes to a fix round, a `non-blocking:` row is only listed; a `Packs: none` item skips that step.
+The enforcement is the pass at merge. A person can still run it in their own terminal.
 The preflight line `Guard scan: report | enforce | off` (`report` when the line is absent) decides what a result does:
 
 | Mode | A blocker finding | A file or submodule the scan did not read | The scan did not run (timeout, exit 2, crash, bad output, missing script, too many commits) |
