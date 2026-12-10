@@ -4,7 +4,7 @@ Read this before you start the first agent of a session. The plugin dictates no 
 `model: inherit`. The user may choose a model for each of three groups of sub-agents, named by the kind of work:
 - **explore**: explorer-agent (reads and describes).
 - **write**: planner-agent, test-author-agent, implementer-agent, builder-agent (produce the plan, tests and code).
-- **review**: spec-critic-agent, plan-reviewer-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, verifier-agent, backlog-challenger-agent, design-reviewer-agent, runs-on-reviewer-agent
+- **review**: spec-critic-agent, plan-reviewer-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, close-security-reviewer-agent, verifier-agent, backlog-challenger-agent, design-reviewer-agent, runs-on-reviewer-agent
   (judge work they did not produce).
 
 For each group the value is, in this order: a flag on this run (`--model-explore`, `--model-write`,

@@ -13,7 +13,7 @@ Each pack has five sections, and each agent applies its own:
 | Plan | planner agent, plan challenger agent |
 | Tests | test author agent, builder agent |
 | Code | implementer agent, builder agent |
-| Review | reviewer agent, security reviewer agent |
+| Review | reviewer agent, security reviewer agent, close security reviewer agent |
 | Verify | verifier agent |
 
 - **The plan picks the packs.** The plan reviewer agent compares each task's Checks line with
@@ -44,6 +44,10 @@ Each pack has five sections, and each agent applies its own:
   prompt or evaluation files; it does not pick `.messages.create(` or `.completions.create(` alone (an SMS client
   uses the same name), `.converse(` alone, or a dependency manifest line (the dependencies pack covers a new SDK).
   A task that needs the pack anyway names `ai` on its `Checks:` line, which selects it.
+- **The close security reviewer agent** (`engineering-loop:close-security-reviewer-agent`) always runs, whatever a selection
+  says, on the whole change (base to head). It is given the Code and Review sections of the security pack, and of the
+  dependencies pack when a dependency changed, and the spec's requirements and constraints. It does not replace the
+  security reviewer agent, which keeps reviewing one task's diff.
 - The selection sees paths, lines added and lines removed, and the settings file's "Sensitive paths": any change to
   a file listed there, a deletion included, selects the security pack and the security reviewer agent. It prints why
   it picked each area. A pack that plainly applies and was not picked is a PLAN GAP: the planner adds it to the task's Checks.
