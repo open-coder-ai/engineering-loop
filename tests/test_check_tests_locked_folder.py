@@ -366,7 +366,6 @@ class Refusals(Base):
         self.refused(self.verify(self.snap(), "--head", "abc"), "cannot check", "--head")
 
     def test_a_tests_commit_is_git_only(self):
-        self.refused(self.tool("check", "--commit", "abc", "--folder", self.folder), "cannot check", "git")
         self.refused(self.tool("lock", self.spec, "--task", "T01", "--commit", "abc", "--folder", self.folder),
                      "cannot check", "git")
 

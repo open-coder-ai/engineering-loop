@@ -1,4 +1,4 @@
-"""The READMEs say what the code does: the preflight probe in the stage tables, and the merge policy's conditions."""
+"""The READMEs say what the code does: the preflight probe in the stage tables."""
 import contextlib
 import io
 import os
@@ -10,7 +10,6 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
-import merge_policy  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 READMES = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "plugins", "engineering-loop", "README.md")]
@@ -38,38 +37,6 @@ class StageTables(unittest.TestCase):
             for needle in ("probe agent (check 11)", "paid and counted like an item session", "skipped at `finish`",
                            "no agent tool is on PATH", "#project-steps-project_steppy"):
                 self.assertIn(needle, agents, path)
-
-
-class MergePolicySection(unittest.TestCase):
-    """The plugin README's merge-policy section lists the conditions merge_policy.py checks, and no others."""
-
-    def setUp(self):
-        """Read the section."""
-        self.text = section(read(READMES[1]), "Merge policy")
-
-    def test_no_condition_the_code_does_not_check_is_listed(self):
-        for stale in ("Verification check", "Verification app", "enforce_admins", "`strict`", "merge queue rule",
-                      "says `Merge policy: auto`;", "bypass"):
-            self.assertNotIn(stale, self.text)
-
-    def test_each_condition_the_code_checks_is_listed(self):
-        for needle in ("Item merges: auto", "approval.json", "on a loop branch", "git-hooks install",
-                       "hook-seen.json", "last 12 hours", "at least one status check on the project branch",
-                       "--pr-only", "merge-policy.md"):
-            self.assertIn(needle, self.text)
-
-    def test_the_rule_file_and_the_section_agree_auto_is_only_for_an_item(self):
-        rule = read(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "merge-policy.md"))
-        self.assertIn('"auto" is only ever the answer for an item into its project', rule)
-        self.assertIn("or for a run that is not an item of a project, it says `pr-only`", self.text)
-
-    def test_the_dead_settings_parts_are_gone_from_the_code(self):
-        self.assertFalse(hasattr(merge_policy, "POLICY"))
-        answer = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": ["ci"]}}}
-        self.assertEqual(merge_policy.required_by_branch(answer), [("ci", None)])
-        rules = [{"type": "merge_queue", "ruleset_id": 1}, {"type": "required_status_checks", "parameters": {
-            "required_status_checks": [{"context": "ci", "integration_id": 5}]}}]
-        self.assertEqual(merge_policy.required_by_rules(rules), [[("ci", 5)]])
 
 
 class PermissionAndMatcherClaims(unittest.TestCase):

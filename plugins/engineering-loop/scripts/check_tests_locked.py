@@ -1,4 +1,4 @@
-"""Check that test files are unchanged since the tests commit or hand-over, and keep a lock of them to the merge."""
+"""Record test files, lock them in the spec folder, and check the lock until the merge."""
 import argparse
 import contextlib
 import hashlib
@@ -179,46 +179,6 @@ def record(args):
     write_atomic(args.manifest, json.dumps({"files": hashes}, indent=2, sort_keys=True) + "\n")
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
     print(f"tests locked: recorded {len(hashes)} file(s) in {args.manifest}{left_out}")
-    return 0
-
-
-def changed_since_manifest(repo, manifest, raw=False):
-    """Return (locked file count, files whose content differs from the manifest)."""
-    hashes = load_manifest(manifest)
-    now = digests(repo, hashes, raw)
-    return len(hashes), sorted(name for name, value in hashes.items() if now[name] != value)
-
-
-def changed_since_commit(repo, commit, head):
-    """Return (locked file count, files the tests commit touched that differ at head or in the working tree)."""
-    locked = git(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
-                 "--end-of-options", commit)
-    if not locked:
-        stop(f"commit {commit} changed no files")
-    revisions = [commit, head] if head else [commit]
-    literal = [f":(literal){name}" for name in locked]
-    changed = git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions, "--", *literal)
-    return len(locked), sorted(changed)
-
-
-def check(args):
-    """Compare the locked files with now; exit 1 when any changed."""
-    if args.folder:
-        folder_setup(args)
-    if args.folder and not args.manifest:
-        raise loop_paths.CannotCheck("--commit reads a git history and this folder has no git: use --manifest")
-    if args.manifest:
-        count, changed = changed_since_manifest(args.repo, args.manifest, bool(args.folder))
-        since = f"hand-over ({args.manifest})"
-    else:
-        count, changed = changed_since_commit(args.repo, args.commit, args.head)
-        since = f"tests commit {args.commit}"
-    if changed:
-        print(f"tests locked: CHANGED ({len(changed)} of {count} file(s) since {since})")
-        for name in changed:
-            print(f"- {name}")
-        return 1
-    print(f"tests locked: ok ({count} file(s) unchanged since {since})")
     return 0
 
 
@@ -1361,12 +1321,6 @@ def main(argv=None):
     rec.add_argument("--manifest", required=True, help="where to write the manifest, under .run/handoff/T[nn]/")
     rec.add_argument("files", nargs="*", help="the test files (default: everything changed since HEAD)")
     rec.set_defaults(run=record)
-    chk = commands.add_parser("check", help="compare the test files with the manifest or the tests commit")
-    source = chk.add_mutually_exclusive_group(required=True)
-    source.add_argument("--manifest", help="full path: the manifest 'record' wrote")
-    source.add_argument("--commit", help="small path: the '[nnn] T[nn] tests: ...' commit")
-    chk.add_argument("--head", help="with --commit: compare this commit instead of the working tree")
-    chk.set_defaults(run=check)
     lck = commands.add_parser("lock", help="add a task's tests to the lock kept in the spec folder until the merge")
     lck.add_argument("spec_dir", help="the spec folder in the specs repo")
     lck.add_argument("--task", required=True, help="task ID, for example T01")
@@ -1390,7 +1344,7 @@ def main(argv=None):
     syn = commands.add_parser("project-sync", help="project mode: add every merged item the project lock is missing")
     syn.add_argument("project_dir", help="the 'project' folder in the project's folder of the specs repo")
     syn.set_defaults(run=project_sync)
-    for sub in (rec, chk, lck, ver):
+    for sub in (rec, lck, ver):
         sub.add_argument("--repo", default=".", help="the repository (default: current directory)")
         sub.add_argument("--folder", help="folder mode, no git: the plain folder chosen with loop_paths.py set "
                                           "--folder; best-effort, hashes of the bytes on disk (replaces --repo)")

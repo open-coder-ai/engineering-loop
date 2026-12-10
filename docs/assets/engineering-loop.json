@@ -89,7 +89,6 @@
         {"caption": "at close, whole change", "agents": [{"label": "close security reviewer agent", "file": "skills/ship/agents/close-security-reviewer-agent.md"}]}],
       "checks": [
         {"label": "run summary", "script": "collect_run_summary.py"},
-        {"label": "merge policy", "script": "merge_policy.py"},
         {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
         {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
       ],

@@ -194,8 +194,8 @@ class OverTwoMegabytes(RepoCase):
         spec = os.path.join(self.repo, "spec")
         big = write(spec, "tests-lock.json", " " * (loop_md.MAX_BYTES + 1))
         manifest = write(self.repo, "manifest.json", " " * (loop_md.MAX_BYTES + 1))
-        for argv, path in ((("verify-lock", spec), big), (("check", "--manifest", manifest, "--repo", self.repo),
-                                                         manifest)):
+        lock = ("lock", os.path.join(self.repo, "other"), "--task", "T01", "--manifest", manifest, "--repo", self.repo)
+        for argv, path in ((("verify-lock", spec), big), (lock, manifest)):
             code, _, err = run_script("check_tests_locked.py", *argv)
             self.assertEqual(code, 2, err)
             self.assertIn(f"cannot check {path}: it is over 2 MB", err)

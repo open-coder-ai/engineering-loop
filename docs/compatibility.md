@@ -67,7 +67,7 @@ Code ran it under is not recorded here.
 | --- | --- | --- |
 | Python 3.9 or later | None | The plugin README states the minimum. Live runs used 3.14.3; nothing was run on 3.9 |
 | git | Witnessed | Used in every dry run |
-| GitHub through `gh` | None | The dry runs push to a bare repository on disk, so pull requests, CI, branch protection and the merge policy's question to GitHub were never exercised. The merge policy's decisions are tested against stand-in answers |
+| GitHub through `gh` | None | The dry runs push to a bare repository on disk, so pull requests, CI, branch protection and preflight's question to GitHub about required checks were never exercised. That question is tested against stand-in answers |
 | Merge queue | None | Never exercised |
 | Folder mode (a folder with no git) | Tested | One test runs the scripts of spec, plan, build, verify and ship in a plain folder with no agent (`tests/test_folder_mode_e2e.py`). No agent has run it. It is best-effort: a change to your files is found when a snapshot is compared, never refused when it is written; the session hook refuses a write to the loop's own state files in the specs folder a recorded folder names with `--specs-folder` (none named, none judged) (`tests/test_gate_folder_mode.py`), and the guards that need git are absent |
 | The example verify-record workflow | Tested | A test checks that `docs/examples/verify-record.yml` pins its actions, uses `pull_request` with read-only permissions and builds a real `verify_record.py ci` command line. The example file itself is not run here; the `verify-record-dogfood` CI job runs the same `verify_record.py ci` on GitHub Actions against a forged and a genuine fixture. No check reads a real project's record, and no adopter has reported one |

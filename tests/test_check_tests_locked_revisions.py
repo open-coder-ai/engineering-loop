@@ -27,14 +27,6 @@ class OptionLikeRevision(RepoCase):
         self.assertFalse(os.path.exists(self.out), "git read the revision as --output and wrote a file")
         return err
 
-    def test_check_commit_is_not_an_option(self):
-        self.refused("check", "--commit=--output=" + self.out)
-        self.refused("check", "--commit=-x")
-
-    def test_check_head_is_not_an_option(self):
-        self.refused("check", "--commit", self.tests, "--head=--output=" + self.out)
-        self.refused("check", "--commit", self.tests, "--head=-x")
-
     def test_lock_commit_is_not_an_option(self):
         spec = os.path.join(self.repo, "spec")
         self.refused("lock", spec, "--task", "T01", "--commit=--output=" + self.out)

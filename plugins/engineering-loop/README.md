@@ -37,7 +37,7 @@ pointing the loop at a repo of your own.
   wall-clock time were not measured.
 
 It shows that an agent can follow the skills end to end in your tool and that the scripts and the gate work there.
-It shows nothing about GitHub (pull requests, CI, branch protection, the merge policy's question to GitHub) or
+It shows nothing about GitHub (pull requests, CI, branch protection, preflight's question to GitHub about required checks) or
 about a real project's size.
 
 **spec → plan → build → verify → ship**, run by an orchestrator agent (your main session) that starts independent
@@ -131,7 +131,7 @@ skills/
   project-lead/ SKILL.md                  leads an approved project from your session through project_step.py
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py
-            verify_record.py  verify_checkout.py  collect_run_summary.py  loop_gate.py  loop_git.py  merge_policy.py
+            verify_record.py  verify_checkout.py  collect_run_summary.py  loop_gate.py  loop_git.py
             dry_run.py  dry_run_cases/    the sandbox for a dry run, and its built-in use cases
             close_review.py  loop_features.py  project_step.py  the close review's stop, a split's features, the lead's steps
             folder_backend.py  loop_folder.py  verify_folder.py  ship_folder.py  keep_run_log.py  folder mode (no git)
@@ -165,7 +165,6 @@ the result and does its own check: both, not one instead of the other.
 | `close_review.py` | the close security review's stop: `check [spec-folder] --head [commit]` names each blocking finding of the close security reviewer agent's latest return for that commit that no person accepted, and exits 1 while one is open, when no review is recorded for the commit, or when the findings file no longer matches its recorded count. `accept-finding [spec-folder] --head [commit] --row [id] --reason [text]` is a person's step: in an agent's shell it runs only on the app's permission prompt grant, and the accepted row is kept in the loop's home for that commit only. Nothing calls `check` for you: the gate and `check pr` do not read it, and ship stops on an open finding only because its text says so | ship (standalone runs), by hand |
 | `loop_features.py` | a split's features: `split add`, `add --name [feature] --split [split]` (reserves the name and writes `feature.md`), `list`, `show`, `move`, `drop`, `recover`, and `ship`, a person's step that records the split's final pull request as merged | intake, the lead |
 | `folder_backend.py`, `loop_folder.py`, `verify_folder.py`, `ship_folder.py`, `keep_run_log.py` | folder mode, for a folder with no git, best-effort: `snapshot`, `head`, `verify` and the change sets keep a content manifest, a snapshot store and a chained log in a state folder outside the folder; a change to your files is found when a snapshot is compared, never refused when it is written (the session hook refuses only the loop's own state files, in the folder `--specs-folder` names), and the store proves nothing unless a person keeps the anchor (`head`) where the writer of the folder cannot write. The scripts of spec, plan, build, verify and ship have folder forms, run end to end by a test with no agent; `/engineering-loop:setup` offers folder mode for a folder that is not a git repository, records it and stops (the specs repo, the settings file and the git hooks are not set up for a plain folder yet); `project_folder.py` holds delivery primitives that nothing calls yet, so a project run has no folder mode | a person, then the stage scripts |
-| `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
 | `preflight.py` | project mode, before a run starts (`project_step.py` calls it at `start`, `resume` and `finish`, not per item; at `finish` check 11 is `SKIP` with the reason "finish starts no session"): prints one `PASS`, `FAIL` or `SKIP` line per check and exits 0 (none failed), 1 (any failed) or 2 (could not run); it never fixes anything, and each `FAIL` says what a person must do. The checks: 1 the approval matches the project folder; 2 git and `gh` work, origin is the production repo and the default branch is the one named, read from origin itself with `git ls-remote` (a local remote-tracking ref can outlive the branch); 3 the specs repo has a remote and a push to it would work; 4 no setting (`Item merges: auto`, `Merge policy: auto`) lets the loop push to the default branch (what GitHub enforces there is shown as information, never a `FAIL`); 5 what GitHub says about required status checks on the default branch (`PASS` when one is required, else `SKIP` with the reason; it never fails, and whether a workflow runs on pull requests is read by the agent from `.github/workflows`, step 7 of `idea-to-pr`); 6 each command in `preflight.md` runs and passes, as `suite_clone.command_argv` runs it, in a fresh clone of the production clone's HEAD cut off from its origin and without the dropped credentials, as the run step runs them (a failure names the variables dropped) (`SKIP` for one marked "after the skeleton item" or none); 7 each outside program is present at its minimum version (entries separated by `;`); 8 each key named is an environment variable or a CI secret (names only, a value is never printed, and an entry that is not a plain name is refused unshown); 9 the repo's `chock.lock` holds the policies named and `.chock/dependency-allowlist.txt` covers `decisions.md`'s allowed dependencies (`SKIP` for agent-level guardrails); 10 the loop's git hooks are installed; 11 the agent tool's headless command starts one non-interactive session in a throwaway clone on a `loop/` branch, asked to run a command the gate refuses, and the gate's refusal must appear in its output (`SKIP` when no agent tool is on PATH; this starts a real session, paid like an item session, with an item session's per-session limits and its dollars capped by what is left of the project's `usd` cap; `project_step.py` counts it, pass or fail); 12 the settings file's sensitive paths equal `rules.md`'s; 13 the settings file holds the budget and stop lines as the approved `preflight.md` states them. `preflight.py repo <project>` runs only checks 2, 3, 5 and 6, before any approval or backlog (intake runs it first, so the folder is approved once); there a command waiting for a skeleton item fails and the commands must run on origin's default branch | project mode, at `start`, `resume` and `finish` (without check 11's probe); each item re-checks only the approval |
 | `project_verify.py` | project mode, at the end: `stamp` prints the header lines `project-verify.md` must carry (the project branch head, the sha256 of `approval.json`, the sha256 of the project `tests-lock.json` or `none`, and the item counts); `check` refuses a record that is missing, malformed, stale (another head, approval or lock), not committed in the specs repo as on disk, or whose item table differs from `status.json` (a merged item's commit must be on the project branch in git); it also requires every command of `preflight.md`'s suite as a `pass` row and one row for each goal and each rule of the approved project. A person can rely on `check` for: the branch head, the approval hash, the lock hash, the item table against the approved backlog (every backlog item listed, extras only `R###` repair items) and against `status.json`, and each merged commit on the project branch (distinct, in one line), and the human-check table against the approved `human-checks.md` (each check once, with its text and items and no other cell, none added, and not inside a code fence, `<details>`, `<pre>` or lines indented as code). The Commands, goal and rule rows are self-reported by the final session: read the record before merging. A record that still holds the template's or the final step's stub rows is refused. `project_step.py finish` writes a draft (goal and rule rows `cannot tell`) and a sub-agent's finish report names the pull request command for a person; it opens and merges nothing. The record is `[project folder]/project-verify.md`, beside `project/`, because `verify-approval` refuses any added file inside it. The gate's rule 7 refuses `gh pr create` and a `gh api` POST to `repos/.../pulls` from a `project/` branch into the default branch unless `check` passes; for that rule (`project_verify.findings`) the project branch head is origin's: it fetches `+refs/heads/<project branch>:refs/remotes/origin/<project branch>` from origin and refuses (CannotCheck) when it cannot | the run step and the gate |
 | `dry_run.py` | not a check: `start` builds the sandbox for a dry run, `report` checks its end state and prints `dry run: PASS` or `FAIL`, `clean` removes it; the `project-three-items` case builds a project sandbox (the script approves its project folder, for the sandbox only, and says so) and `preflight` is the sandbox's stand-in for `preflight.py` | the dry-run skill |
@@ -344,31 +343,13 @@ Everything else, general safety such as secrets and destructive commands, is Cho
 
 ## Merge policy
 A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it. Into the default branch the policy is always `pr-only` and the gate refuses an agent's merge there; the conditions below apply to an item into a project branch.
-`scripts/merge_policy.py` decides, and prints one line, `merge policy: auto` or `merge policy: pr-only` with its
-reason (see [`merge-policy.md`](skills/rules/merge-policy.md)). It records nothing itself. Into the default branch,
-or for a run that is not an item of a project, it says `pr-only` whatever the settings file says: the settings
-file's `Merge policy:` line names no condition that could make it `auto`.
+No script decides it: the ship stage tells the person the reason the run stopped at a pull request (see
+[`merge-policy.md`](skills/rules/merge-policy.md)). An item of a project (a spec folder with `item.json`) is
+delivered to its project branch by the project driver, never by an agent; the run step still runs
+`loop_gate.py check merge --base [project branch]` before it merges an item. The ship stage never merges the loop
+branch into another branch (it only merges a moved default branch into the loop branch).
 
-For an item of a project (a spec folder with `item.json`), the target is the `project/` branch in that file, and it
-says `auto` only when the settings file can be read (its `Merge policy:` line is not consulted) and all of these hold:
-1. the policy is read from the approved project folder, never from the settings file:
-   `[project]/project/preflight.md` says `Item merges: auto`, `approval.json` is committed in the specs repo and lists
-   `preflight.md`, and the sha256 of `preflight.md` as committed equals the hash listed, with no uncommitted change.
-   The settings file's `Item merges` line is gone and is ignored;
-2. the production repo is on a loop branch;
-3. the loop's git hooks are installed in this clone, each byte for byte what `loop_gate.py git-hooks install` writes
-   for this plugin path;
-4. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your
-   own folder, `~/.engineering-loop/hook-seen.json`, never in either repo);
-5. GitHub requires at least one status check on the project branch, through classic protection or a ruleset. Which
-   check, which app posts it and whether the branch must be up to date are not judged.
-
-`--pr-only` makes it `pr-only` in every case. The run step still runs `loop_gate.py check merge --base [project branch]`
-before it merges an item; the ship stage never merges the loop branch into another branch (it only merges a moved
-default branch into the loop branch).
-
-An item's pull request into the default branch is refused by the gate whatever the settings say, and the default
-branch keeps the policy above unchanged. Otherwise the line is `pr-only`, with the reason, and the item is parked.
+An item's pull request into the default branch is refused by the gate whatever the settings say.
 
 `item.json` is fixed once reserved. The gate decides item mode from the specs repo's history: if any commit ever added
 `item.json` in this spec folder (the `NNN-` number, any slug), the run is an item, its base is the one in the first
@@ -384,19 +365,12 @@ together, and nothing in the loop can stop that. Only a person-only protection o
 CODEOWNERS on `*/project/**`, which GitHub does not offer on a free private repo) could. The final pull request to
 the default branch, merged by a person, stays the control.
 
-Anything else is `pr-only`, with the reason: the run is not an item, `item.json` is not usable, the approval or
-`preflight.md` does not hold, the approved `preflight.md` does not say `Item merges: auto`, the repo is not on a loop
-branch, the git hooks are not installed, there is no recent hook marker, GitHub requires no status check on the
-project branch or could not be asked, or `--pr-only` was passed. Today the hook condition can only hold in Claude Code.
-The marker is not proof: an agent with file access can write the file. It tells an agent with no hook from one with a
-hook; it does not stop a hostile agent.
-
 The loop's own check on GitHub is parked (see below), so the check GitHub requires on a project branch is one of
 your own CI's. Ship never merges; only a person merges into the default branch.
 
 ### What is verified locally and what needs GitHub
 Verified locally, by tests:
-- the policy's decisions, against GitHub-shaped answers from a stand-in `gh`;
+- preflight's question to GitHub about required checks, against GitHub-shaped answers from a stand-in `gh`;
 - the fresh checkout (`verify_checkout.py`, below) and its refusals;
 - the parser for "Ran and passed" cells.
 
@@ -506,8 +480,7 @@ person merges into the default branch.
 ## Settings
 The first run writes the project's settings file, `engineering-loop.md`, in its folder in the specs repo, from what
 it finds in the production repo (test commands, default branch, CI).
-`Merge policy` there is `pr-only`; `auto` applies only to an item into its project branch (see "Merge policy"), and
-`--pr-only` always stops at an open pull request.
+`Merge policy` there is `pr-only`: the run stops at an open pull request (see "Merge policy").
 `Sensitive paths` there lists the components where any change, a deletion included, gets the security pack and the
 security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
 folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
@@ -608,8 +581,8 @@ driver does the same.
 The loop never pushes to the production repo's default branch directly, force-pushes (the gate refuses a push with
 `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec or a `:branch` refspec), deletes data, touches secrets, weakens tests,
 disables CI checks, bypasses a guardrail tool such as Chock, or publishes, releases or deploys unless
-the settings file allows it. Only a person merges into the default branch; `auto` applies only to an item into its project branch, and the
-run step delivers it. Sub-agents never push, open or merge a pull request; only the orchestrator agent opens it.
+the settings file allows it. Only a person merges into the default branch; the
+project driver delivers an item. Sub-agents never push, open or merge a pull request; only the orchestrator agent opens it.
 
 ## Supported agents
 One set of skills, agent files and scripts, with no per-tool copies in the repo. The Claude Code manifest is written

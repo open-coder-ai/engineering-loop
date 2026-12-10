@@ -573,8 +573,6 @@ class StepOneFixes(unittest.TestCase):
         modes = " ".join(read(os.path.join(SKILLS, "rules", "project-mode.md")).split())
         self.assertIn("Base branch:", modes)
         self.assertIn("project branch, `project-mode.md`", verify)
-        policy = " ".join(read(os.path.join(SKILLS, "rules", "merge-policy.md")).split())
-        self.assertIn("It records nothing itself", policy)
         self.assertNotIn("confirmed with GitHub", modes)
         for stage in ("spec", "plan", "build", "verify"):
             self.assertIn("A stage used on its own", self.text(stage))

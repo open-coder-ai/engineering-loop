@@ -884,7 +884,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 - The `check` calls, which you run every time, and the person who merges a `pr-only` pull request.
 
 What the gate does not do: it is a check in this session, on this machine. Nothing on GitHub enforces the
-verification record yet: that is why the merge policy asks for GitHub's own required checks (`merge-policy.md`).
+verification record yet: that is why a person's merge is the control (`merge-policy.md`).
 
 ## The bar for a new refusal
 

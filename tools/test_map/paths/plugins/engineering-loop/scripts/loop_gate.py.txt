@@ -63,7 +63,6 @@ test_loop_gate_parsing
 test_loop_gate_refs
 test_loop_gate_unread
 test_manifests
-test_merge_policy
 test_never_rules
 test_no_git
 test_person_step

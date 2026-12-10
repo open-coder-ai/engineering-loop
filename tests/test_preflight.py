@@ -290,6 +290,75 @@ class DefaultBranch(Case):
         self.assertIn("ignored: only a person merges into main", message)
 
 
+FAKE_GH = """#!{python}
+import json, os, sys
+answers = json.loads(os.environ["FAKE_GH"])
+path = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "api" else ""
+answer = answers.get("rules") if "/rules/branches/" in path else answers.get("branch")
+if answer is None:
+    sys.exit(1)
+print(json.dumps(answer))
+"""
+APP = 15368
+NO_CHECKS = {"protected": False, "protection": {"enabled": False, "required_status_checks": {
+    "enforcement_level": "off", "contexts": [], "checks": []}}}
+CLASSIC = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
+    "enforcement_level": "non_admins", "strict": True, "contexts": ["verify"],
+    "checks": [{"context": "verify", "app_id": APP}]}}}
+RULESET = [{"type": "pull_request", "ruleset_id": 1}, {"type": "required_status_checks", "ruleset_id": 1,
+                                                         "parameters": {"required_status_checks": [
+                                                             {"context": "verify", "integration_id": APP}]}}]
+KEY = "github.com/some-owner/reports"
+
+
+class RequiresChecks(RepoCase):
+    """requires_checks asks GitHub, through gh, whether a branch requires a status check."""
+
+    def setUp(self):
+        """Put a stand-in gh in a PATH folder of its own."""
+        super().setUp()
+        bin_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(bin_dir.cleanup)
+        self.bin = bin_dir.name
+        self.gh = stand_in(self.bin, "gh", FAKE_GH)
+
+    def ask(self, key=KEY, **answers):
+        """Return what requires_checks says for a branch when the stand-in gh answers as given (None: it fails)."""
+        env = {"PATH": self.bin, "FAKE_GH": json.dumps(answers)}
+        with mock.patch.dict(os.environ, env):
+            return preflight.requires_checks(key, "project/demo")
+
+    def test_classic_protection_and_a_ruleset_each_count(self):
+        self.assertEqual(self.ask(branch=CLASSIC, rules=[]), (True, None))
+        self.assertEqual(self.ask(branch=NO_CHECKS, rules=RULESET), (True, None))
+
+    def test_a_branch_with_no_required_check_says_so(self):
+        self.assertEqual(self.ask(branch=NO_CHECKS, rules=[]),
+                         (False, "GitHub requires no status check on project/demo"))
+
+    def test_an_answer_gh_cannot_give_is_not_a_requirement(self):
+        self.assertEqual(self.ask(branch=None, rules=None),
+                         (False, "GitHub could not be asked about the required checks on project/demo"))
+
+    def test_a_repo_with_no_origin_says_no_remote(self):
+        key = preflight.loop_paths.project_key(self.repo)
+        self.assertEqual(key, self.repo)
+        enforced, why = self.ask(key, branch=CLASSIC, rules=[])
+        self.assertFalse(enforced)
+        self.assertIn("no remote", why)
+
+    def test_no_gh_on_path_says_no_gh(self):
+        os.remove(self.gh)
+        enforced, why = self.ask(branch=CLASSIC, rules=[])
+        self.assertFalse(enforced)
+        self.assertIn("no gh", why)
+
+    def test_a_key_that_is_not_a_github_repository_is_not_asked_about(self):
+        enforced, why = self.ask("example.com/some-owner/reports", branch=CLASSIC, rules=[])
+        self.assertFalse(enforced)
+        self.assertIn("not a github.com repository", why)
+
+
 class Ci(Case):
     """Check 5: GitHub's own answer about required checks, never a refusal."""
 
