@@ -90,6 +90,7 @@ Version 0.1.0.
 - Deny counts name every gate refusal by rule id, per session (#344, #362).
 
 ### Changed
+- A person's step now covers ten commands (`approve`, `accept`, `unpark`, `clear-session`, `resume --lift-stop`, `ship`, `reopen`, `accept-config`, `accept-ledger`, `accept-finding`), and a grant is one file per command line, valid for ten minutes in the session that was asked (`person_step.py`; no single PR).
 - Verify results are sealed: `verify_record.py seal [spec-folder]` binds the verifier's table into the stamp line, and `check`, the gate and CI refuse a table edited, added to or removed from after it was sealed (#391). **Records sealed before #391 are refused** ("verify.md carries no results seal"): a person re-verifies with a fresh verifier agent, then runs `verify_record.py seal [spec-folder]` and commits the record.
 - One state check replaces the base-ref refusals of #337: the driver parks an item when the project branch moved by something other than a delivery, unless a person accepted it (#375).
 - `check_backlog.py approve` refuses a budget that is not a plain finite positive number (`1e300`, `inf`, `nan`) (#381).
