@@ -290,17 +290,15 @@ CONTEXT_NOTES = {"project.optional-dependencies", "dependency-groups", "build-sy
 
 
 def walk(node, label):
-    """Return (found, value) for the dotted label under a TOML table; a key may hold dots."""
+    """Return every value the dotted label reaches under a TOML table; a key may hold dots, so there may be several."""
     if not label:
-        return True, node
-    parts = label.split(".")
+        return [node]
+    parts, found = label.split("."), []
     for count in range(1, len(parts) + 1):
         key = ".".join(parts[:count])
         if isinstance(node, dict) and key in node:
-            found, value = walk(node[key], ".".join(parts[count:]))
-            if found:
-                return True, value
-    return False, None
+            found += walk(node[key], ".".join(parts[count:]))
+    return found
 
 
 def note_is_new(repo, base, head, path, text, old_notes):
@@ -308,17 +306,29 @@ def note_is_new(repo, base, head, path, text, old_notes):
     kind = check_dependencies.manifest_kind(path)
     match = SECTION_NOTE.match(text)
     label = text if text in CONTEXT_NOTES else match and next(value for value in match.groups() if value)
-    if kind not in ("requirements", "pyproject.toml", "Cargo.toml") or not label or f"{path}: {text}" not in old_notes:
+    if f"{path}: {text}" not in old_notes or kind not in ("requirements", "pyproject.toml", "cargo.toml"):
         return True
-    if kind == "requirements" or label.startswith(("requirement line", "included")):
+    if kind == "requirements":
         return False  # the note carries the line itself, and the same line was there before
+    if not label:
+        return True
     try:
         old, new = (check_dependencies.parse_toml(check_dependencies.text_of(data, path))
                     for data in check_dependencies.read_manifest_pair(repo, base, head, path))
-        (was, before), (is_, after) = walk(old, label), walk(new, label)
+        before, after = walk(old, label), walk(new, label)
     except Exception:  # noqa: BLE001 - not sure: list it
         return True
-    return not (was and is_) or before != after
+    return len(before) != 1 or len(after) != 1 or before != after
+
+
+def stop_reason(error, printed):
+    """Return one short line saying why the fact call stopped: what a stop printed, else the error's own text."""
+    if isinstance(error, SystemExit):
+        lines = [line for line in printed.splitlines() if line.strip()]
+        text = lines[-1].strip().removeprefix("error: ") if lines else f"stopped (exit {error.code})"
+    else:
+        text = " ".join(str(error).split()) or type(error).__name__
+    return text[:200]
 
 
 def packages_added(repo, base, head):
@@ -330,8 +340,7 @@ def packages_added(repo, base, head):
             added, cannot, _, notes = check_dependencies.check_manifests(repo, base, head, files)
             old_notes = set(check_dependencies.check_manifests(repo, base, base, files)[3]) if notes else set()
     except (Exception, SystemExit) as error:  # noqa: BLE001 - a fact line never stops a delivery
-        reason = err.getvalue().strip().removeprefix("error: ") or error
-        return [{"file": "added packages", "what": f"not read: {reason}"}]
+        return [{"file": "added packages", "what": f"not read: {stop_reason(error, err.getvalue())}"}]
     shown = [note for note in notes if note_is_new(repo, base, head, *note.partition(": ")[::2], old_notes)]
     return [{"file": path, "what": name} for path, name in added] + [
         {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [

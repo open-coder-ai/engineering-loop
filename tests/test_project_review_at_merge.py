@@ -95,7 +95,7 @@ class ReviewAtMerge(LockedItem):
         self.verify_again()
         with mock.patch.object(project_verify.check_sizing, "changed_files", side_effect=SystemExit(2)):
             self.assertIsNone(self.deliver())
-        self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: 2"}])
+        self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: stopped (exit 2)"}])
 
     def test_a_manifest_the_fact_cannot_read_is_a_not_read_row(self):
         self.session_ended()
@@ -300,11 +300,62 @@ class UnreadParts(RepoCase):
         rows = project_verify.packages_added(self.repo, self.base, self.commit("gem"))
         self.assertIn("Gemfile", rows[0]["what"])
 
+    def between(self, path, old, new):
+        """Commit old then new at path; return packages_added over the two."""
+        write(self.repo, path, old)
+        self.git("add", "-A")
+        before = self.commit("base") if self.git("status", "--porcelain") else self.git("rev-parse", "HEAD")
+        write(self.repo, path, new)
+        return project_verify.packages_added(self.repo, before, self.commit("change"))
+
     def test_the_reason_a_stop_printed_is_the_row(self):
         rows = project_verify.packages_added(self.repo, "deadbeef", "HEAD")
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["what"].startswith("not read: "), rows)
         self.assertNotIn("not read: 2", rows[0]["what"])
+
+    def test_the_stop_reason_is_one_short_line(self):
+        def printing(*_):
+            print("first\nerror: the last line " + "x" * 300, file=sys.stderr)
+            sys.exit(2)
+        for effect, want in ((printing, "the last line "), (SystemExit(2), "stopped (exit 2)"),
+                             (OSError("a\n  b\n" + "y" * 300), "a b yyy")):
+            with mock.patch.object(project_verify.check_sizing, "changed_files", side_effect=effect):
+                what = project_verify.packages_added(self.repo, self.base, "HEAD")[0]["what"]
+            self.assertTrue(what.startswith("not read: " + want), what)
+            self.assertLessEqual(len(what), len("not read: ") + 200)
+            self.assertNotIn("\n", what)
+
+    def test_a_dotted_name_that_reaches_two_sections_is_listed(self):
+        text = '[tool.a.b.dependencies]\nx = 1\n[tool."a.b".dependencies]\ny = NUM\n'
+        rows = self.between("pyproject.toml", text.replace("NUM", "1"), text.replace("NUM", "2"))
+        self.assertEqual(len(rows), 1, rows)
+
+    def test_an_unread_section_the_walk_cannot_reach_is_listed(self):
+        text = '[project]\nname = "{}"\n[[tool.foo]]\ndependencies = ["x"]\n'
+        self.assertEqual(len(self.between("pyproject.toml", text.format("a"), text.format("b"))), 1)
+
+    def test_an_unread_section_the_range_deleted_is_listed(self):
+        rows = self.second(old=PYPROJECT.format(name="a", file="r.txt") + '[tool.pdm.dev-dependencies]\nx = 1\n')
+        self.assertEqual(len(rows), 2, rows)
+        self.assertIn("tool.pdm.dev-dependencies", rows[0]["what"])
+
+    def test_a_part_the_walk_cannot_compare_is_listed(self):
+        with mock.patch.object(project_verify, "walk", side_effect=ValueError("x")):
+            rows = self.second(name="b")
+        self.assertEqual(len(rows), 2, rows)
+
+    def test_a_cargo_rename_leaves_the_patch_section_unlisted_and_a_changed_one_listed(self):
+        text = '[package]\nname = "{}"\n[patch.crates-io]\nfoo = {{ path = "{}" }}\n'
+        self.assertEqual(self.between("Cargo.toml", text.format("a", "x"), text.format("b", "x")), [])
+        rows = self.between("Cargo.toml", text.format("b", "x"), text.format("b", "y"))
+        self.assertEqual(len(rows), 1, rows)
+
+    def test_a_requirements_bump_beside_an_unchanged_index_url_is_unlisted_and_a_changed_url_is_listed(self):
+        text = "requests=={}\n--index-url https://{}/simple\n"
+        self.assertEqual(self.between("requirements.txt", text.format(1, "a"), text.format(2, "a")), [])
+        rows = self.between("requirements.txt", text.format(2, "a"), text.format(2, "b"))
+        self.assertEqual(len(rows), 1, rows)
 
 
 class PackageRecord(unittest.TestCase):
