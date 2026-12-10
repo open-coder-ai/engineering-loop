@@ -303,7 +303,6 @@ def walk(node, label):
 
 
 REQUIREMENT_NOTES = ("included requirements ", "package source option ", "local requirement ", "requirement line ")
-LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum")
 
 
 def go_directive_lines(text, word):
@@ -333,32 +332,60 @@ def requirement_lines(text, start):
     return sorted({line for line in lines if line.startswith(start)})
 
 
-def note_is_new(repo, base, head, path, text, old_notes, old_path):
-    """Say whether an unread-part note is for a part this range added or changed (when unsure, say yes)."""
-    name = posixpath.basename(path).casefold()
-    if text == "not a supported format" and (name in LOCKFILES or name.endswith(".lock")):
-        return False  # a lockfile pins versions; the manifest next to it names the packages
+def leaves(node, prefix=""):
+    """Return {dotted key: value} for the scalar and list values of a TOML table."""
+    found = {}
+    for key, value in node.items():
+        if isinstance(value, dict):
+            found.update(leaves(value, f"{prefix}{key}."))
+        else:
+            found[f"{prefix}{key}"] = value
+    return found
+
+
+def one_change(before, after):
+    """Return 'key: old -> new' when two TOML tables differ in exactly one key, else ''."""
+    if not (isinstance(before, dict) and isinstance(after, dict)):
+        return ""
+    old, new = leaves(before), leaves(after)
+    keys = [key for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key)]
+    if len(keys) != 1:
+        return ""
+    key = keys[0]
+    values = [check_dependencies.shown(json.dumps(table[key]), 60) if key in table else "(none)"
+              for table in (old, new)]
+    return f"{check_dependencies.shown(key, 40)}: {values[0]} -> {values[1]}"
+
+
+def note_detail(repo, base, head, path, text, old_notes, old_path):
+    """Return None for an unread-part note the range did not add or change, else what changed ('' when unknown)."""
+    if text == "not a supported format" and check_dependencies.is_lockfile(path):
+        return None  # a lockfile pins versions; the manifest next to it names the packages
     kind = check_dependencies.manifest_kind(path)
     if f"{old_path}: {text}" not in old_notes or kind not in ("requirements", "pyproject.toml", "cargo.toml", "go.mod"):
-        return True
+        return ""
+    if kind == "pyproject.toml" and text.startswith("package source option "):
+        return None  # the note holds the whole value, so the same note at the base is the same setting
     try:
         pair = check_dependencies.read_manifest_pair(repo, base, head, path, old_path if old_path != path else None)
         old, new = (check_dependencies.text_of(data, path) for data in pair)
         if kind == "requirements":
             body = next(text[len(prefix):] for prefix in REQUIREMENT_NOTES if text.startswith(prefix))
             before, after = requirement_lines(old, body), requirement_lines(new, body)
-            return not before or before != after
+            return "" if not before or before != after else None
         if kind == "go.mod":
             word = re.fullmatch(r"section (\S+) directive not read", text).group(1)
             before, after = go_directive_lines(old, word), go_directive_lines(new, word)
-            return not before or before != after
+            return "" if not before or before != after else None
         label = text if text in CONTEXT_NOTES else None
         match = SECTION_NOTE.match(text)
         label = label or next(value for value in match.groups() if value)
         before, after = (walk(check_dependencies.parse_toml(value), label) for value in (old, new))
     except Exception:  # noqa: BLE001 - not sure: list it
-        return True
-    return len(before) != 1 or len(after) != 1 or before != after
+        return ""
+    if len(before) != 1 or len(after) != 1:
+        return ""
+    return one_change(before[0], after[0]) if before != after else None
 
 
 def stop_reason(error, printed):
@@ -371,10 +398,15 @@ def stop_reason(error, printed):
     return text[:200]
 
 
+MAX_PACKAGE_ROWS = 200
+
+
 def package_row(note):
     """Return the row for a note, labelled for what it says: a part not read, a source named, or a move not compared."""
     if re.search(r"is added from|now comes from|source of .* changed", note):
         return {"file": "added packages", "what": f"source noted: {note}"}
+    if re.search(r" moved into | is now bundled$", note):
+        return {"file": "added packages", "what": f"section noted: {note}"}
     if "moved manifest not compared" in note:
         return {"file": "added packages", "what": f"not compared: {note}"}
     return {"file": "added packages", "what": f"not read: {note}"}
@@ -396,11 +428,17 @@ def packages_added(repo, base, head):
                 old_notes = set(check_dependencies.check_manifests(repo, base, base, files + list(renames.values()))[3])
     except (Exception, SystemExit) as error:  # noqa: BLE001 - a fact line never stops a delivery
         return [{"file": "added packages", "what": f"not read: {stop_reason(error, err.getvalue())}"}]
-    shown = [note for note in notes if note_is_new(repo, base, head, *note.partition(": ")[::2], old_notes,
-                                                   renames.get(note.partition(": ")[0], note.partition(": ")[0]))]
-    return [{"file": path, "what": name} for path, name in added] + [
-        {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
-        package_row(note) for note in shown]
+    shown = []
+    for note in notes:
+        file_path, _, text = note.partition(": ")
+        detail = note_detail(repo, base, head, file_path, text, old_notes, renames.get(file_path, file_path))
+        if detail is not None:
+            shown.append(f"{note} ({detail})" if detail else note)
+    rows = [{"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
+        package_row(note) for note in shown] + [{"file": path, "what": name} for path, name in added]
+    if len(rows) > MAX_PACKAGE_ROWS + 1:  # a cap that hides one row would say less than the row
+        rows[MAX_PACKAGE_ROWS:] = [{"file": "added packages", "what": f"{len(rows) - MAX_PACKAGE_ROWS} more not shown"}]
+    return rows
 
 
 def tool_config_rows(status, key="tool_configs"):
@@ -433,8 +471,11 @@ PACKAGES = "Packages an item added"
 PACKAGES_INTRO = ("A package an item's commits added to a manifest the checker reads (package.json, requirements.txt, "
                   "pyproject.toml, Cargo.toml, go.mod): a fact for the person who merges, who looks at each. "
                   "Delivery did not stop for it. Not listed: a version, hash or feature change of a package "
-                  "already there, a changed source (git, path, registry) of one, a new package index, a lockfile "
-                  "change.")
+                  "already there, a branch, tag or commit of a git source, a file URL moved to another path on the "
+                  "same host, a path dependency pointed at another path, a package moved between sections (only "
+                  "package.json's move into dependencies is listed), a lockfile change. A source that moved to a "
+                  "git, URL or path, a new registry or index, and a bundled package are listed. After "
+                  f"{MAX_PACKAGE_ROWS} rows one row says how many more are not shown.")
 
 
 def package_lines(status):
