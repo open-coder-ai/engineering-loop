@@ -45,19 +45,14 @@ class CloseCase(unittest.TestCase):
         return os.path.join(self.spec, ".run", "handoff", "close", f"findings-close-security{suffix}.md")
 
     def review(self, text, head=HEAD, round_=1):
-        """Write one close review's run-log events and findings file the way begin, save-findings and end leave them
-        (begin refuses the agent's name until SEC-1a lists it in MODEL_GROUPS); return the findings file's path."""
+        """Run begin, save-findings and end for one close review of a head; return the findings file's path."""
         path = self.file(round_)
-        rel = os.path.relpath(path, self.spec).replace(os.sep, "/")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-        counts, _ = collect_run_summary.check_findings(text, path)
-        base = {"stage": "ship", "agent": AGENT_NAME, "task": "close", "head": head, "time": "2026-12-09 01:02 UTC"}
-        events = [{"kind": "start", "findings_file": rel, **base},
-                  {"kind": "agent", "read": rel, "blocking": counts[0], "non_blocking": counts[1], **base}]
-        with open(os.path.join(self.spec, ".run", "run-log.jsonl"), "a", encoding="utf-8") as handle:
-            handle.writelines(json.dumps(event, sort_keys=True) + "\n" for event in events)
+        common = [self.spec, "--stage", "ship", "--agent", AGENT_NAME, "--task", "close", "--head", head]
+        for step, extra, stdin in (("begin", ["--findings-file", path, "--settings", self.settings], None),
+                                   ("save-findings", None, text), ("end", ["--findings-file", path], None)):
+            args = [self.spec, path] if step == "save-findings" else common + extra
+            code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env, stdin=stdin)
+            self.assertEqual(code, 0, out + err)
         return path
 
     def check(self, head=HEAD):
