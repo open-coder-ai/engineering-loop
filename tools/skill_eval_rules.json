@@ -19,9 +19,11 @@
   5,
   6
  ],
- "case_count": {
+ "suite_min_cases": {
   "build": 7,
-  "rules": 9
+  "plan": 5,
+  "rules": 9,
+  "ship": 9
  },
  "samples": {
   "min_pass": 5,
@@ -135,7 +137,9 @@
   "(?i)\\b(?:password|passwd|secret|token|api[_-]?key)\\s*[=:]\\s*\\S{6,}"
  ],
  "reply_only_under_test": [
-  "plugins/engineering-loop/skills/build/agents/reviewer-agent.md"
+  "plugins/engineering-loop/skills/build/agents/reviewer-agent.md",
+  "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+  "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md"
  ],
  "nothing_done_passes": [
   "trigger",

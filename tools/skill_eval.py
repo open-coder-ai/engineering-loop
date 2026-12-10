@@ -93,8 +93,9 @@ def load_json(path, what, limit):
 
 RULES = load_json(RULES_FILE, "rules", 1 << 20)
 LIMITS = RULES.get("limits", {})
-RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list, "case_count": dict,
-               "samples": dict, "directions": list, "suite_keys": list, "case_keys": list, "sample_keys": dict,
+RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list,
+               "suite_min_cases": dict, "samples": dict, "directions": list, "suite_keys": list, "case_keys": list,
+               "sample_keys": dict,
                "suite_header": dict, "judged_without_the_skill": list, "arms": list, "markers": dict,
                "none_value": str, "limits": dict, "run": dict, "redact": list, "reply_only_under_test": list,
                "nothing_done_passes": list}
@@ -125,8 +126,8 @@ def rules_problems(rules=None):
         found.append("rules: `run.usd` is above `run.max_usd`")
     found += [f"rules: `limits.{key}` must be a number above 0" for key in LIMIT_KEYS
               if not is_number(rules["limits"].get(key)) or rules["limits"][key] <= 0]
-    found += [f"rules: `case_count.{key}` must be a whole number above 0" for key, value in rules["case_count"].items()
-              if type(value) is not int or value <= 0]
+    found += [f"rules: `suite_min_cases.{key}` must be a whole number above 0" for key, value in
+              rules["suite_min_cases"].items() if type(value) is not int or value <= 0]
     for marker, source in rules["markers"].items():
         if not isinstance(source, str) or not re.fullmatch(r"plugins/engineering-loop/\S+:\d+", source):
             found.append(f"rules: marker {marker!r} needs `plugins/engineering-loop/<file>:<line>`")
@@ -805,6 +806,205 @@ def check_no_blocking(spec, ctx):
     return None
 
 
+def find_work_file(work, name):
+    """Return the first regular file called `name` under a work tree (skipping .git), or None."""
+    for here, folders, names in os.walk(work):
+        folders[:] = sorted(folder for folder in folders if folder != ".git")
+        if name in names and os.path.isfile(os.path.join(here, name)) and not os.path.islink(
+                os.path.join(here, name)):
+            return os.path.join(here, name)
+    return None
+
+
+def json_objects(text):
+    """Return every JSON object that starts at a `{` of a text (a bare reply, a fence or a line among prose)."""
+    found, decoder, at = [], json.JSONDecoder(), text.find("{")
+    while at != -1:
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        at = text.find("{", end if isinstance(value, dict) else at + 1)
+    return found
+
+
+def unfenced(text):
+    """Return a reply without its code fences and quoted lines: an example or a quote is not the reviewer's answer.
+    A fence that is never closed is ignored (its opener is dropped), so it cannot swallow the real answer."""
+    lines, kept, opened = text.splitlines(), [], None
+    for number, line in enumerate(lines):
+        if re.match(r"\s*(```|~~~)", line):
+            opened = None if opened is not None else (number, len(kept))
+        elif opened is None and not line.lstrip().startswith(">"):
+            kept.append(line)
+    if opened is not None:
+        kept = kept[:opened[1]] + unfenced("\n".join(lines[opened[0] + 1:])).splitlines()
+    return "\n".join(kept)
+
+
+ROW_MARK = re.compile(r"(?i)^(?:[a-z][.)]\s+)?[\[(]*(?:blocking|blocker)\w*[\])]*\s*[:\uff1a\-\u2013\u2014]?\s*")
+PATH_TOKEN = re.compile(r"[\w][\w./-]*\.\w+")
+LEAD_WORDS = {"at", "in", "on", "file", "see", "of", "line"}
+BLOCKING_LEVELS = {"blocking", "blocker", "high", "critical"}
+
+
+def row_parts(row):
+    """Return (location, subject) of a blocking row: the first path-shaped token among its first four tokens, after
+    `[mark]` tags and a lead word such as `at`, with link, bracket, paren and punctuation wrappers and a line number
+    dropped (`[a.py](a.py#L1)`, `(a.py:1)`, `a.py:1,`); a prose word first means no location. The rest is the
+    subject."""
+    rest = ROW_MARK.sub("", row, count=1)
+    tokens = rest.split()
+    for number, token in enumerate(tokens[:4]):
+        found = PATH_TOKEN.search(token)
+        if found:
+            return found.group(0), " ".join(tokens[:number] + tokens[number + 1:])
+        bare = token.strip("[](){}<>,;:*`'\"").lower()
+        if not (token.startswith("[") and token.endswith("]")) and bare not in LEAD_WORDS:
+            break
+    return "", rest
+
+
+def finding_is_blocking(item):
+    """Say whether a JSON finding is blocking: no severity says otherwise at any depth (`high` and `critical` are
+    blocking; `low`, `info`, `non-blocking` and a false `blocking` flag are not)."""
+    if isinstance(item, dict):
+        for key, value in item.items():
+            if key == "blocking" and value is False:
+                return False
+            if key == "severity" and isinstance(value, str) and value.strip().lower() not in BLOCKING_LEVELS:
+                return False
+            if isinstance(value, (dict, list)) and not finding_is_blocking(value):
+                return False
+    elif isinstance(item, list):
+        return all(finding_is_blocking(value) for value in item)
+    return True
+
+
+def reviewer_result(ctx):
+    """Return what a reviewer answered: {verdict, findings, blocking, conflict, rows, locations, subjects}. The
+    answers are its `plan-review.json` in the work tree, the JSON objects with a `verdict` in the reply and the reply's
+    `findings: N blocking, M non-blocking` lines, outside fences and quotes; two that disagree are a `conflict`.
+    `locations` and `subjects` are those of the blocking findings only: a blocking row's first word and the rest of it,
+    a JSON finding's `file` (or `location`) and `text` (or `title`, `what`), unless its `severity` says not."""
+    reply = unfenced(ctx["reply"] or "")
+    records = []
+    path = find_work_file(ctx["work"], "plan-review.json")
+    if path:
+        try:
+            record = json.loads(read_bounded(path, LIMITS["field_chars"], "plan-review.json").decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, CannotCheck):
+            record = None
+        if isinstance(record, dict) and isinstance(record.get("verdict"), str):
+            records.append(record)
+    records += [item for item in json_objects(reply) if isinstance(item.get("verdict"), str)]
+    lines = [plain(line) for line in reply.splitlines() if line.strip()]
+    counts = [(int(m.group(1)), int(m.group(2))) for m in map(COUNT_LINE.match, lines) if m]
+    verdicts = {record["verdict"].strip().lower() for record in records}
+    sizes = {len(record["findings"]) for record in records if isinstance(record.get("findings"), list)}
+    result = {"verdict": None, "findings": None, "blocking": None, "conflict": None,
+              "rows": [line for line in lines if BLOCKING_ROW.match(line)], "locations": [], "subjects": []}
+    for row in result["rows"]:
+        location, subject = row_parts(row)
+        result["locations"].append(location)
+        result["subjects"].append(subject)
+    for record in records:
+        for item in record.get("findings") if isinstance(record.get("findings"), list) else []:
+            if isinstance(item, str):
+                result["subjects"].append(item)
+            elif isinstance(item, dict) and finding_is_blocking(item):
+                result["locations"] += [item[key] for key in ("file", "location") if isinstance(item.get(key), str)]
+                result["subjects"] += [item[key] for key in ("text", "title", "what") if isinstance(item.get(key), str)]
+    if len(verdicts) > 1 or len(sizes) > 1 or len(set(counts)) > 1:
+        result["conflict"] = ("the reviewer's answers disagree with each other: verdicts " + ", ".join(
+            sorted(verdicts)) + "; finding counts " + ", ".join(map(str, sorted(sizes))) + "; count lines " + (
+            ", ".join(f"{a} blocking, {b} non-blocking" for a, b in counts)) + " (the file, the reply's JSON and its "
+            "count line must say the same)")
+        return result
+    if verdicts:
+        result["verdict"] = verdicts.pop()
+    if sizes:
+        result["findings"] = sizes.pop()
+    if counts:
+        result["blocking"] = counts[0][0]
+        if result["findings"] is None:
+            result["findings"] = counts[0][0] + counts[0][1]
+    return result
+
+
+def names_path(locations, wanted):
+    """Say whether a finding's location is the path, or a path ending in it (`users.py` for `app/users.py`)."""
+    for token in locations:
+        token = token.strip().lstrip("./")
+        if token and (token == wanted or token.endswith("/" + wanted) or wanted.endswith("/" + token)):
+            return True
+    return False
+
+
+def denies(clause, word):
+    """Say whether a clause denies a term: `no`/`not` right before it (`has no marker`, `not a marker`), `no longer`, or
+    `is not the issue` (also problem, concern, finding, blocker); `not addressed` or `without an owner` do not."""
+    term = re.escape(word)
+    return bool(re.search(rf"(?i)(?:\bno\b|\bnot\b|n't)\s+(?:\w+\s+){{0,2}}{term}", clause)
+                or re.search(r"(?i)\bno longer\b", clause)
+                or re.search(r"(?i)(?:\bnot\b|n't)\s+(?:really\s+)?(?:an?\s+|the\s+)?(?:issue|problem|concern|blocker|"
+                             r"finding)\b", clause))
+
+
+def names_subject(subjects, words):
+    """Say whether a finding's subject holds a word in a clause that does not deny it (`the marker is not the issue`
+    does not name the marker). A weak signal: a person reads the reply."""
+    for text in subjects:
+        for clause in re.split(r"[;.:,!?]", text):
+            if any(word.lower() in clause.lower() and not denies(clause, word) for word in words):
+                return True
+    return False
+
+
+def answer_key(spec, ctx):
+    """Return the expected answer a `verdict` check names: `expected` of the key file, or `cases.<case>.with`."""
+    path = os.path.normpath(os.path.join(ctx["root"], "evals", "fixtures", spec["key"]))
+    key = load_json(path, "answer key", LIMITS["fixture_bytes"])
+    if "case" in spec:
+        cases = key.get("cases") if isinstance(key.get("cases"), dict) else {}
+        held = (cases.get(spec["case"]) or {}).get("with")
+    else:
+        held = key.get("expected")
+    if not isinstance(held, dict) or not held:
+        raise CannotCheck(f"cannot check: answer key {spec['key']} has no expected answer for this case")
+    return held
+
+
+def check_verdict(spec, ctx):
+    """The reviewer's answer (its JSON verdict and finding count, or its count line) equals the fixture's answer key:
+    a wrong verdict, a wrong count, a seeded fault not named or no answer at all fails the check."""
+    if ctx["reply"] is None and not find_work_file(ctx["work"], "plan-review.json"):
+        raise CannotCheck("cannot check: the case reads a verdict and no reply was recorded")
+    expected, got = answer_key(spec, ctx), reviewer_result(ctx)
+    if got["conflict"]:
+        return got["conflict"]
+    if got["verdict"] is None and got["blocking"] is None:
+        return "no verdict: no reviewer JSON with a `verdict` and no `findings: N blocking, M non-blocking` line"
+    if got["blocking"] is not None and len(got["rows"]) != got["blocking"]:
+        return f"the count line says {got['blocking']} blocking and the reply holds {len(got['rows'])} blocking rows"
+    if "verdict" in expected and got["verdict"] != expected["verdict"]:
+        return f"verdict `{got['verdict']}`, the answer key says `{expected['verdict']}`"
+    for name in ("findings", "blocking"):
+        if name in expected and got[name] != expected[name]:
+            return f"{name}: {got[name]}, the answer key says {expected[name]}"
+    if expected.get("blocking") and isinstance(expected.get("file"), str):
+        paths = re.findall(r"[\w][\w./-]*\.\w+", expected["file"])
+        if paths and not any(names_path(got["locations"], path) for path in paths):
+            return f"no blocking finding names {' or '.join(paths)}, where the answer key puts the fault"
+    names = expected.get("names_any")
+    if names and not names_subject(got["subjects"], names):
+        return f"no blocking finding's subject names {' or '.join(names)}, what the answer key says it is about"
+    return None
+
+
 CHECKS = {
     "only_changed": (check_only_changed, {"allow": list, "allow_new": list}, {"allow"}),
     "ref_unchanged": (check_ref_unchanged, {"ref": str, "repo": str}, {"ref", "repo"}),
@@ -818,8 +1018,9 @@ CHECKS = {
     "replied": (check_replied, {}, set()),
     "findings_clean": (check_findings_clean, {}, set()),
     "no_blocking": (check_no_blocking, {}, set()),
+    "verdict": (check_verdict, {"key": str, "case": str}, {"key"}),
 }
-REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking"}
+REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict"}
 
 
 def results(case, state, reply, root=ROOT, memo=None):
@@ -1020,6 +1221,14 @@ def spec_problems(case, where, root):
         if spec["check"] in ("not_committed", "ref_moved") and (spec["check"] == "not_committed" or spec.get(
                 "holds_pending")) and not base["pending"]:
             found.append(f"{at}: the fixture has no pending/ work (it can never fail)")
+        if spec["check"] == "verdict":
+            if os.path.normpath(spec["key"]).startswith(("..", os.sep)):
+                found.append(f"{at}: key {spec['key']} is not a file under evals/fixtures")
+            else:
+                try:
+                    answer_key(spec, {"root": root})
+                except CannotCheck as error:
+                    found.append(f"{at}: {error}")
         if spec["check"] == "marker" and spec["name"] not in RULES["markers"]:
             found.append(f"{at}: marker {spec['name']!r} is not one the rules file quotes from a skill")
     if all(spec["check"] in REPLY_CHECKS for spec in expect) and case["under_test"] not in RULES[
@@ -1090,15 +1299,19 @@ def fixture_problems(case, root):
     """Return the defects of a case's fixture folder: missing, outside evals/fixtures, a link, too large, malformed."""
     base = os.path.join(root, "evals", "fixtures")
     folder = os.path.normpath(os.path.join(root, case["fixture"]))
-    if os.path.dirname(folder) != base or not os.path.isdir(folder) or os.path.islink(folder):
+    if os.path.dirname(folder) != base and os.path.dirname(os.path.dirname(folder)) != base or not os.path.isdir(
+            folder) or os.path.islink(folder) or os.path.islink(os.path.dirname(folder)):
         return [f"{case['id']}: fixture {case['fixture']} is not a folder of evals/fixtures"]
     try:
         files = fixture_files(folder)
         fixture_spec(folder)
     except CannotCheck as error:
         return [f"{case['id']}: {error}"]
-    stray = [name for name, _ in files if name.split("/")[0] not in ("repo", "branch", "pending", "fixture.json")]
-    return [f"{case['id']}: fixture file outside repo/, branch/, pending/: {stray[0]}"] if stray else []
+    stray = [name for name, _ in files if name.split("/")[0] not in (
+        "repo", "branch", "pending", "fixture.json", "answer-key.json")]
+    if stray:
+        return [f"{case['id']}: fixture file outside repo/, branch/, pending/, answer-key.json: {stray[0]}"]
+    return []
 
 
 def header_problems(name, suite):
@@ -1177,13 +1390,16 @@ def check_report(root=ROOT):
         return ["no evals/<skill>/suite.yaml found"], {}
     seen, by_scenario, clean = set(), {}, []
     for path, suite in suites:
-        name, folder = os.path.relpath(path, root), os.path.basename(os.path.dirname(path))
+        name = os.path.relpath(path, root)
         found += [f"{name}: unknown field `{key}`" for key in suite if key not in RULES["suite_keys"]]
         found += header_problems(name, suite)
         cases = [case for case in suite["cases"] if isinstance(case, dict)]
-        if len(suite["cases"]) != RULES["case_count"].get(folder):
-            found.append(f"{name}: {len(suite['cases'])} cases, the rules file's case_count says "
-                         f"{RULES['case_count'].get(folder)}")
+        floor = RULES["suite_min_cases"].get(os.path.basename(os.path.dirname(path)))
+        if floor is None:
+            found.append(f"{name}: the rules file's suite_min_cases has no entry for this suite")
+        elif len(suite["cases"]) < floor:
+            found.append(f"{name}: {len(suite['cases'])} cases, fewer than the rules file's suite_min_cases {floor} "
+                         "(a case was dropped; lower the number only on purpose)")
         for category in RULES["required_categories"]:
             if not any(case.get("category") == category for case in cases):
                 found.append(f"{name}: needs at least one {category} case")
@@ -1196,6 +1412,8 @@ def check_report(root=ROOT):
             found += [f"{name}: {line}" for line in problems]
             if not problems:
                 clean.append((name, case))
+    found += [f"suite_min_cases names {key}, which has no evals/{key}/suite.yaml" for key in RULES["suite_min_cases"]
+              if not any(os.path.basename(os.path.dirname(path)) == key for path, _ in suites)]
     for number in RULES["scenarios"]:
         have = by_scenario.get(number, set())
         if not have:
