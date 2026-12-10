@@ -12,6 +12,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- `project_run.py amend --split S` opens an amendment of an approved layout-2 split, as a person's step. It refuses
+  unless the driver is stopped (a live driver, run or session, and a closed or shipped split, refuse), while an
+  amendment is open, and on a layout-1 project ("migrate first"). It appends the skeleton block to the split's
+  `amendments.md` (the next number, the date, the previous approval and the features with their states) and records the
+  open amendment in `status.json`; `resume`, the next item and `finish` refuse until `resume --approval` re-pins.
+  `amendments.md` holds one block per re-pin (A1 opens approval 2), so a feature-only change is not recorded in it. It edits no
+  document and starts no session. `check_backlog.py check` refuses a malformed `amendments.md` (a placeholder left,
+  numbers out of order, a name that is no feature, a previous approval that is not a sha256) and is unchanged for a
+  split with none. The re-pin now also prints the files the amendment changed, and reads who approved and when from
+  the same text its hash came from.
 - `project_run.py resume --approval HASH` re-pins a layout-2 run to an amended approval, as a person's step. It re-pins
   only when an amendment is open, the hash is the approved content on disk, the approval check passes, the amendment
   record names the pin, every merged feature is intact and every unmerged feature is approved against the new
