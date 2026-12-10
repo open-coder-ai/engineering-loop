@@ -62,6 +62,7 @@
         "check_task",
         "check_tests_locked",
         "collect_run_summary",
+        "guard_scan",
         "keep_run_log",
         "loop_gate",
         "loop_git",
