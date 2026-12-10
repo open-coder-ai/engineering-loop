@@ -48,7 +48,8 @@ class VerifyRecord(RepoCase):
     def record(self, rows=(R1, R2), header=None):
         """Write verify.md with the given header (default: a fresh stamp) and rows."""
         write(self.spec, "verify.md", "# Verify 001: Export\n\n" + (header or self.stamp()) + "\n" + TABLE + "\n".join(rows) + "\n")
-        seal(self.spec)
+        if header is None or verify_record.STAMP_LINE.match(header):  # only a line in the stamp's form can be sealed
+            seal(self.spec)
 
     def check(self, *extra):
         """Run the check and return (exit code, output)."""
