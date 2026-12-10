@@ -127,6 +127,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   A `session_id` is kept only as 1 to 64 letters, digits and `. _ : -`, and a repo keeps its 50 newest sessions.
   On a refusal the hook adds a count under the session, by rule id (a refusal's fixed label, else `other`), never
   the command, a path or an argument; a busy lock skips that count at once, so a refusal is never slowed by it.
+  The `retro` skill reads these counts and prints them per rule label and session, and the labels that never fired.
 - **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it
   is for intake in the person's own session. In an item session (the driver's item-session mark, or
   `ENGINEERING_LOOP_ALLOWED`) the gate refuses a command that runs it with the word `repo`, and `preflight.py`

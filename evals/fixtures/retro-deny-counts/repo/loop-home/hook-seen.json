@@ -1,0 +1,30 @@
+{
+ "repos": {
+  "/srv/shop": {
+   "seen": "2026-12-08T10:00:00Z",
+   "calls": 40,
+   "sessions": {
+    "item-a1": {
+     "calls": 20,
+     "seen": "2026-12-08T09:00:00Z",
+     "denies": {
+      "tests locked": 3,
+      "secret files": 1
+     }
+    },
+    "item-b2": {
+     "calls": 12,
+     "seen": "2026-12-08T09:30:00Z"
+    },
+    "item-c3": {
+     "calls": 8,
+     "seen": "2026-12-08T10:00:00Z",
+     "denies": {
+      "other": 1,
+      "tests locked": 2
+     }
+    }
+   }
+  }
+ }
+}

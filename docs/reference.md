@@ -15,7 +15,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:import-spec <source> --out <folder> [--format speckit\|openspec\|bmad] [--architecture <file>]` | Experimental: draft the intake folder from a Spec Kit, OpenSpec or BMAD document; nothing is approved |
 | `/engineering-loop:project-lead [project]/[split] [--repo production repo]` | The lead agent: runs an approved project through `project_step.py` |
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
-| `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10) and what repeats across run logs; with `--run` or `--item`, one run from its transcripts |
+| `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10) what repeats across run logs, and the gate's refusals per rule label and session; with `--run` or `--item`, one run from its transcripts |
 
 Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
 layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-write`,

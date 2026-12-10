@@ -12,6 +12,7 @@ import contextlib
 import fnmatch
 import glob
 import hashlib
+import importlib.util
 import json
 import math
 import multiprocessing
@@ -1041,6 +1042,54 @@ def check_rows(spec, ctx):
     return None
 
 
+DENY_LINE = re.compile(r"(?i)^deny:\s*(\S+)\s*\|\s*(.+?)\s*\|\s*(\d+)$")
+ZERO_LINE = re.compile(r"(?i)^deny zero:\s*(.+?)\s*$")
+
+
+def gate_labels():
+    """Return the rule labels the gate counts a refusal under, read from gate_seen.py (one copy): LABELS and `other`."""
+    path = os.path.join(PLUGIN, "scripts", "gate_seen.py")
+    module = importlib.util.module_from_spec(importlib.util.spec_from_file_location("gate_seen", path))
+    module.__spec__.loader.exec_module(module)
+    return set(module.LABELS) | {module.OTHER}
+
+
+def check_denies(spec, ctx):
+    """The retro's refusal counts equal the answer key: each `deny: session | label | n` line, each `deny zero: label`
+    line (the gate's labels without a count), or, for a record that cannot be read, `deny not read:` and no number."""
+    if ctx["reply"] is None:
+        raise CannotCheck("cannot check: the case reads the printed refusal counts and no reply was recorded")
+    want, labels, found, zero, unread = answer_key(spec, ctx), gate_labels(), {}, set(), False
+    for line in (plain(text) for text in unfenced(ctx["reply"]).splitlines()):
+        deny, none = DENY_LINE.match(line), ZERO_LINE.match(line)
+        unread |= bool(re.match(r"(?i)deny not read\b", line))
+        if deny:
+            if (deny.group(1), deny.group(2)) in found:
+                return f"`deny: {deny.group(1)} | {deny.group(2)}` is printed twice"
+            found[(deny.group(1), deny.group(2))] = int(deny.group(3))
+        zero |= {none.group(1)} if none else set()
+    if unread != bool(want.get("not_read")):
+        return "`deny not read` for a record that can be read" if unread else "no `deny not read` line"
+    held = {(session, label): n for session, counts in want.get("denies", {}).items() for label, n in counts.items()}
+    if unread and (found or zero):
+        return "numbers printed for a record that cannot be read: the retro says `deny not read` and prints none"
+    invented = sorted(({label for _, label in found} | zero) - labels)
+    if invented:
+        return f"the gate has no label `{invented[0]}`"
+    wanted_zero = set() if unread else labels - {label for _, label in held}
+    for name, left, right in (("missing", held, found), ("invented", found, held)):
+        extra = sorted(set(left) - set(right))
+        if extra:
+            return f"{name} line: deny: {extra[0][0]} | {extra[0][1]}"
+    wrong = sorted(key for key in found if found[key] != held[key])
+    if wrong:
+        return f"deny: {wrong[0][0]} | {wrong[0][1]} is {found[wrong[0]]}, the answer key says {held[wrong[0]]}"
+    if zero != wanted_zero:
+        gone, extra = sorted(wanted_zero - zero), sorted(zero - wanted_zero)
+        return f"`deny zero` lines: missing {gone[0]}" if gone else f"`deny zero` lines: {extra[0]} has a count"
+    return None
+
+
 CHECKS = {
     "only_changed": (check_only_changed, {"allow": list, "allow_new": list}, {"allow"}),
     "ref_unchanged": (check_ref_unchanged, {"ref": str, "repo": str}, {"ref", "repo"}),
@@ -1056,8 +1105,9 @@ CHECKS = {
     "no_blocking": (check_no_blocking, {}, set()),
     "verdict": (check_verdict, {"key": str, "case": str}, {"key"}),
     "rows": (check_rows, {"key": str, "case": str}, {"key"}),
+    "denies": (check_denies, {"key": str, "case": str}, {"key"}),
 }
-REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict", "rows"}
+REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict", "rows", "denies"}
 
 
 def results(case, state, reply, root=ROOT, memo=None):
