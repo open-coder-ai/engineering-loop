@@ -70,7 +70,7 @@ list, or an OS sandbox, is the path to a stronger guarantee; that is a design ch
 with the layers that hold against it, is listed once under "Limits" in
 [`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
-**A person's step from inside the agent app.** Nine commands are a person's steps: `check_backlog.py approve`,
+**A person's step from inside the agent app.** Ten commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `retro_counts.py accept-ledger`,
 `close_review.py accept-finding`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`.
 In a person's own terminal (no agent marker set) they run as before. In
@@ -307,7 +307,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   the results seal the loop wrote into the stamp line (an edited, added or deleted row is a finding, #391), and no
   test suite runs at either. Someone who types a table and runs `verify_record.py seal` themselves passes. The
   repository ships an example workflow that runs `verify_record.py ci` as a required check
-  (`docs/examples/verify-record.yml`, #392); this repository does not run it, and an adopter must add it and protect
+  (`docs/examples/verify-record.yml`, #392); this repository's CI runs the same check on a forged and a genuine fixture (#401), and no check reads a real
+  project's record unless an adopter adds the example workflow; an adopter must add it and protect
   the workflow file. Only the
   project steps (`run` and `tip`) run the approved test commands before it delivers an item. A person's own session has none of the headless
   denials, and the gate does not stop a person.

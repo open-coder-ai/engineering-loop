@@ -17,8 +17,8 @@ item) have merged, and so has #341 (the loop writes Conventional Commits subject
 - Write decisions in the MADR form.
 - Run the Release workflow once and fix what that shows: the owner starts it by hand, and it has not run. The other
   workflows have run on GitHub.
-- Keep new files under 250 lines and split the large scripts one at a time. No test enforces the limit, and 46 of the 94
-  files in `plugins/engineering-loop/scripts/` are over it.
+- Keep new files under 250 lines and split the large scripts one at a time. No test enforces the limit, and 47 of the 94
+  `.py` files in `plugins/engineering-loop/scripts/` are over it.
 - Small fixes found in the dry runs: clean up a discarded verifier checkout, correct a judge prompt in the run
   script, and stop a stage row listing an agent as both run and skipped.
 

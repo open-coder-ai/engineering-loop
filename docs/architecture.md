@@ -85,7 +85,7 @@ Intake writes the project folder; a person approves it; the lead agent leads the
 | The loop's state files | The gate refuses an agent's shell or file-tool write to them; a step stops the project if `status.json`, `status.md` or the project `tests-lock.json` changed outside a step | A change the gate does not see is caught only by the steps' hash record, for those three files |
 | Item delivery | The run step checks git, the record, the approval and the lock itself, not the agent's word | The commands, goal and rule rows of `project-verify.md` are written by the final session |
 | Independence | Maker and checker are never the same session; agents pass files, not conversation | Sub-agents share the session's credentials and network; separate ones are not verified in any agent |
-| GitHub | Its own branch protection and CI. The repo carries workflows for CI, CodeQL, OpenSSF Scorecard, a security scan, a sign-off check, stale issues and a manual-only release; every one but the release has a run on GitHub (`gh run list`, 2026-12-10) | No check on GitHub reads the verify record; one was built and parked |
+| GitHub | Its own branch protection and CI. The repo carries workflows for CI, CodeQL, OpenSSF Scorecard, a security scan, a sign-off check, stale issues and a manual-only release; every one but the release has a run on GitHub (`gh run list`, 2026-12-10) | The dogfood job runs `verify_record.py ci` on a forged and a genuine fixture (#401); no check on GitHub reads a real project's record; one was built and parked |
 
 ## Packaging
 
