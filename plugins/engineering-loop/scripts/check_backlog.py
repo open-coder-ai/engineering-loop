@@ -22,7 +22,6 @@ from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_
 
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
 RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
-ITEM_MERGES = ("pr-only", "auto")
 COMMAND_PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
 COMMAND_FORMAT = "a program name followed by plain words of letters, digits, '-', '_', '.', '/'"
 TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
@@ -957,18 +956,18 @@ def settings_lines(preflight):
     """Return ([(label, value)] the approved preflight.md sets, findings), read as check reads them."""
     budget = re.search(r"^\s*-\s*Budget:\s*(.*)$", preflight, re.MULTILINE)
     found = {"Project budget": budget.group(1).split("<!--")[0].strip() if budget else None}
-    for label in ("Project branch", "Item merges", "Time limit per item", "Stop after", "Rule tests"):
+    for label in ("Project branch", "Time limit per item", "Stop after", "Rule tests"):
         value = preflight_value(preflight, label)
         value = value.split("<!--")[0].strip() if value else value
         found[label] = f"`{value}`" if label == "Rule tests" and value and value.lower() != "none" else value
     runs = budget_runs(found["Project budget"] or "")
     lines, problems = [], []
-    for label in ("Project branch", "Item merges", "Time limit per item", "Budget", "Stop after", "Rule tests"):
+    for label in ("Project branch", "Time limit per item", "Budget", "Stop after", "Rule tests"):
         if any(f"{label}:" in line and UNSAFE.search(line.rstrip("\r")) for line in preflight.split("\n")):
             problems.append(f"preflight.md: {label} holds a control character; it cannot go in the settings file")
     if problems:
         return lines, problems
-    for label in ("Project branch", "Item merges", "Time limit per item", "Project budget", "Stop after", "Rule tests"):
+    for label in ("Project branch", "Time limit per item", "Project budget", "Stop after", "Rule tests"):
         value = found[label]
         if value:
             lines.append((label, value))
@@ -1328,9 +1327,6 @@ def approve_refusals(scope, folder, approving=None):
     found += [f"preflight.md: the line '{label}:' is missing" for label in ("Budget", "Time limit per item")
               if preflight_value(text, label) is None]
     found += budget_findings(text) + command_findings(text)
-    merges = preflight_value(text, "Item merges")
-    if merges is not None and merges not in ITEM_MERGES:
-        found.append(f"preflight.md: Item merges '{merges}' is not pr-only or auto")
     if not goals_of(read_text(os.path.join(folder, "brief.md"))):
         found.append("brief.md: no goal rows (G1, G2, ...) under '## Goals'")
     if scope == "split":

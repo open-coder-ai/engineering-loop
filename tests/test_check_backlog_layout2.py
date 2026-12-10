@@ -378,11 +378,13 @@ class Review(Layout2):
                     break
                 self.assertEqual((code, "Budget has no positive" in out), (1, True), (fault, out))
                 self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
-        self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1") + "- Item merges: always\n"})
-        for path, args in ((self.split, ()), (self.split, ("--features", "project-skeleton")),
-                           (self.feature("lock-key"), ())):
-            code, out = self.approve(*args, path=path)
-            self.assertEqual((code, "Item merges 'always' is not pr-only or auto" in out), (1, True), (path, out))
+        for which, args in (("split", ()), ("split", ("--features", "project-skeleton,lock-key")), ("lock-key", ())):
+            self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1")
+                          + "- Item merges: always\n"})
+            if which != "split":
+                self.assertEqual(self.approve(path=self.split)[0], 0)
+            code, out = self.approve(*args, path=self.split if which == "split" else self.feature(which))
+            self.assertEqual((code, "Item merges" in out), (0, False), (which, args, out))
         self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1") + (
             "- Commands allowed without a prompt: `git`\n")})
         code, out = self.approve()

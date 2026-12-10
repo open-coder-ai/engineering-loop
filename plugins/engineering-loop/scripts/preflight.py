@@ -468,10 +468,7 @@ def check_default_branch(ctx):
     """Check 4: nothing in the settings lets the loop push to the default branch; GitHub's own rules are information."""
     text = ctx["pre"]
     default = plain(raw(text, "Default branch")) or "main"
-    branch, merges = plain(raw(text, "Project branch")), plain(raw(text, "Item merges")).lower()
-    if merges == "auto" and (branch == default or not branch.startswith("project/")):
-        return "FAIL", (f"'Item merges: auto' aims at {branch or 'no project branch'}, not a project/ branch; a person "
-                        "must set it to pr-only and approve again")
+    branch = plain(raw(text, "Project branch"))
     if branch and not loop_paths.PROJECT_BRANCH.match(branch):
         return "FAIL", (f"the project branch '{branch}' is not one the loop accepts (item sessions refuse it as "
                         "--base); a person must write project/ then lowercase letters, digits and single hyphens, "
@@ -480,6 +477,8 @@ def check_default_branch(ctx):
     found = re.search(r"^\s*-\s*Merge policy:\s*(.*)$", settings, re.MULTILINE)
     left = found and plain(found.group(1).split("<!--")[0]).lower() == "auto"
     ignored = f"; 'Merge policy: auto' in the settings is ignored: only a person merges into {default}" if left else ""
+    if raw(text, "Item merges"):
+        ignored += "; 'Item merges' in preflight.md is ignored: the driver delivers items by fast-forward"
     enforced, why = ctx["rules"](loop_paths.project_key(ctx["root"]), default)
     seen = f"GitHub requires a status check on {default}" if enforced else f"GitHub rules not confirmed ({why})"
     return "PASS", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"

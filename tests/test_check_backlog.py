@@ -518,12 +518,12 @@ class Approval(Folder):
             return handle.read()
 
     def test_approve_writes_the_preflight_lines_into_the_settings_file_and_prints_them(self):
-        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: pr-only\n- Lint: `ruff` · Rule tests: `make rules`\n")
+        folder = self.build(preflight_md=PREFLIGHT + "- Lint: `ruff` · Rule tests: `make rules`\n")
         write(self.root, "demo/engineering-loop.md", "- Default branch: [main]\n- Stop after: 9\n")
         code, out = self.approve(folder)
         self.assertEqual(code, 0, out)
         text = self.settings(folder)
-        for line in ("- Project branch: project/demo", "- Item merges: pr-only", "- Time limit per item: 2 hours",
+        for line in ("- Project branch: project/demo", "- Time limit per item: 2 hours",
                      "- Stop after: 3 items failed or parked in a row"):
             self.assertIn(line, text)
             self.assertIn(line, out)
@@ -548,11 +548,12 @@ class Approval(Folder):
         self.assertEqual(self.approve(folder)[0], 0)
         self.assertIn("- Budget per run: [80] agent runs \u00b7 [50000] tokens", self.settings(folder))
 
-    def test_approve_copies_the_line_check_reads_not_one_hidden_in_another_line(self):
-        folder = self.build(preflight_md=PREFLIGHT + "- Note: y\u00b7Item merges: auto\n- Item merges: pr-only\n")
-        self.assertEqual(self.approve(folder)[0], 0)
-        self.assertIn("- Item merges: pr-only", self.settings(folder))
-        self.assertNotIn("auto", self.settings(folder))
+    def test_approve_no_longer_copies_an_item_merges_line_into_the_settings_file(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: pr-only\n")
+        code, out = self.approve(folder)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Item merges", self.settings(folder))
+        self.assertNotIn("Item merges", out)
 
     def test_approve_refuses_a_value_with_a_control_character_and_writes_nothing(self):
         for char in ("\x0b", "\x85", "\u2028", "\u2029", "\x1b", "\x7f", "\x00"):
@@ -563,11 +564,21 @@ class Approval(Folder):
             self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), repr(char))
             self.assertIsNone(self.settings(folder))
 
-    def test_approve_refuses_an_item_merges_value_that_is_not_allowed(self):
-        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: always\n")
-        code, out = self.approve(folder)
-        self.assertEqual((code, "Item merges 'always' is not pr-only or auto" in out), (1, True), out)
-        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+    def test_approve_does_not_refuse_an_item_merges_line_whatever_its_value(self):
+        for value in ("always", "auto", "pr-only"):
+            folder = self.build(preflight_md=PREFLIGHT + f"- Item merges: {value}\n")
+            code, out = self.approve(folder)
+            self.assertEqual(code, 0, (value, out))
+            self.assertTrue(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_a_folder_approved_before_the_setting_went_still_passes_verify_approval_and_approves_again(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: auto\n")
+        write(self.root, "demo/engineering-loop.md", "- Project branch: project/demo\n- Item merges: auto\n")
+        self.assertEqual(self.approve(folder)[0], 0)
+        self.assertEqual(check_backlog.verify(folder), 0)
+        text = self.settings(folder)
+        self.assertEqual((text.count("- Item merges: auto"), text.count("Project branch")), (1, 1))
+        self.assertEqual(self.approve(folder)[0], 0)
 
     def test_approve_refuses_a_money_or_time_limit_that_is_not_positive_and_a_broad_command(self):
         for bad in ("project -5 sessions", "project 0 sessions", "project 2.5 sessions"):

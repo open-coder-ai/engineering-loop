@@ -18,7 +18,6 @@
   here, and the driver builds the tool rule from it itself. The driver also allows the loop's own scripts and
   `git -C`; list no bare `python` for them. Write each prefix as the session will run it (the skills write
   `python`). Delete this line when you fill the file in.
-- Item merges: pr-only
   Only a person sets this. `auto` also needs GitHub to require a status check on the project branch,
   the loop's git hooks installed and a recent hook marker.
 - Models: explore [inherit] · write [inherit] · review [inherit]
