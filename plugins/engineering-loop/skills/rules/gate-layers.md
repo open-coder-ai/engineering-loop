@@ -143,8 +143,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
-- **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of `loop_features.py`, the
-  `reopen` step of `project_step.py`, `loop_gate.py accept-config`,
+- **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
+  `project_step.py reopen`, `loop_gate.py accept-config`,
   `close_review.py accept-finding`, and `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's

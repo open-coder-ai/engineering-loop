@@ -152,3 +152,22 @@ What these do and do not prove, plainly:
   For the gate's final pull request rule (`project_verify.findings`) the project branch head is origin's: it fetches
   `+refs/heads/<project branch>:refs/remotes/origin/<project branch>` from origin and refuses (CannotCheck) when it
   cannot.
+
+## Changing an approved project
+A split a run has started is changed only through `idea-to-pr`'s Amend section: `project_run.py amend`, the edit,
+`check`, the person's `approve`, then `project_run.py resume --approval HASH`, which re-pins the run and starts no
+item. The limit of an agent that can rewrite the specs repo is stated plainly under "Item files" and holds here too.
+The limits of the route:
+- `approve`, `amend`, `resume --approval HASH` and `accept` are a person's steps by the same one-use grant. That is
+  a speed bump, not a lock: it stops an agent that runs one by mistake. An agent that unsets `CLAUDECODE`, `AI_AGENT` and
+  `CHOCK_AGENT_COMMIT` in its own shell can run them. Only the person's own terminal and the final pull request a
+  person merges are the control.
+- An item run that proposes or makes an amendment parks: it has no grant for `amend` or `resume --approval HASH`, and an
+  edit of a split document fails `verify-approval` at delivery.
+- There is no step to abandon an open amendment. While one is open `resume`, the next item and `finish` refuse. The
+  only exits are `approve` and then a person's `resume --approval HASH`, or a hand edit of `status.json` and then `accept`.
+- The permission prompt shows the command line (the hash), not what changed: the review is at `approve`, in the
+  person's own terminal. `resume --approval HASH` prints the amendment's What and the changed files after it re-pins.
+- The `amending` mark in `status.json` is a refusal flag the record does not vouch for: a hand edit can set or clear
+  it, which only adds or removes the one-line refusal; it cannot move the approval.
+- Whether a changed rule makes merged code wrong is a judgment of the challenger and the person, not a check.

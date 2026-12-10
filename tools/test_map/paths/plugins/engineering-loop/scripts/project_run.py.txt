@@ -1,3 +1,4 @@
+test_amend_text
 test_check_backlog
 test_command_census
 test_confirmation2_commands

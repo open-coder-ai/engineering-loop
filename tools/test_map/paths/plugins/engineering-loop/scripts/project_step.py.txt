@@ -1,3 +1,4 @@
+test_amend_text
 test_dry_run_agent
 test_figure
 test_gate_layout2
