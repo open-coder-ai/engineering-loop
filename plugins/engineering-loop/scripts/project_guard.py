@@ -37,7 +37,22 @@ def read_settings(text):
                          "(one line; leave it out for no)")
     if mode == "off" and answer == "yes":
         raise ValueError("preflight.md says 'Guard scan: off' and 'Guard scan required: yes', which cannot both hold")
+    if answer == "yes" and read_packs(text) == []:
+        raise ValueError("preflight.md says 'Guard scan required: yes' and 'Packs: none': a required scan with no "
+                         "packs chosen cannot hold (leave required out, or choose a pack)")
     return mode, answer == "yes"
+
+
+LOOSE_PACKS = re.compile(r"(?:^[ \t]*[-*]?[ \t]*|\u00b7[ \t]*)(packs[ \t]*:)", re.IGNORECASE | re.MULTILINE)
+EXACT_PACKS = re.compile(r"(?:^[ \t]*-[ \t]*|\u00b7[ \t]*)Packs:", re.MULTILINE)
+
+
+def near_misses(text):
+    """Return each spelling of a `Packs:` label at the start of a line or after a dot that is not the exact segment."""
+    exact = {found.end() - len("Packs:") for found in EXACT_PACKS.finditer(text)}
+    lines = text.splitlines()
+    return [lines[text.count("\n", 0, found.start(1))].strip()[:80] for found in LOOSE_PACKS.finditer(text)
+            if found.start(1) not in exact]
 
 
 def read_packs(text):
@@ -46,6 +61,11 @@ def read_packs(text):
     The segment sits on the `Guardrails:` line. Raise ValueError for a repeat, an empty value or an id not in the index.
     """
     found = values(text, "Packs")
+    spelled = near_misses(text)
+    if spelled:
+        raise ValueError(f"preflight.md has '{spelled[0]}', which looks like the 'Packs:' segment but is not written "
+                         "as '· Packs: id, id' or '· Packs: none' (exact spelling and case, on the Guardrails line); "
+                         "it would be read as absent and every pack would run")
     if not found:
         return None
     if len(found) > 1:
@@ -54,6 +74,8 @@ def read_packs(text):
     if value.lower() == "none":
         return []
     chosen = [name.strip("[]` ") for name in value.split(",")]
+    if len(chosen) > 1 and any(name.lower() == "none" for name in chosen):
+        raise ValueError(f"preflight.md has 'Packs: {value}': none cannot be combined with pack ids")
     try:
         with open(INDEX, encoding="utf-8") as handle:
             known = [pack["id"] for pack in json.load(handle)["packs"]]

@@ -4,7 +4,8 @@ import re
 from project_guard_run import LIST_LIMIT, clean
 
 HEADING = "Guard scan at merge (written by the driver)"
-ALL_SCANNED = "The driver ran the guard scan on every commit of each item before it merged the item."
+ALL_SCANNED = ("The driver ran the guard scan on every commit of each item, with the packs each row lists, before "
+               "it merged the item.")
 SOURCE = ("status.json is the hash-protected source of truth: this section and each item's run-summary block must "
           "equal the lines the driver writes from it, and the person who merges this pull request reads them. Findings "
           "and file names are shown as code, with ` < > [ ] written as \\x escapes.")
@@ -41,8 +42,8 @@ def intro(records):
     if scanned == len(records):
         return INTRO
     return (f"This is the driver's guard scan record of each item: the scan ran on every commit of {scanned} of the "
-            f"{len(records)} item(s) here before the merge; for the others it did not (off, not run or skipped), as "
-            f"their rows say. {SOURCE}")
+            f"{len(records)} item(s) here before the merge, with the packs each row lists; for the others it did not "
+            f"(off, not run or skipped), as their rows say. {SOURCE}")
 
 
 def listed(rows, what):

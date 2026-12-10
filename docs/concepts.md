@@ -101,7 +101,9 @@ The preflight line `Guard scan: report | enforce | off` (`report` when the line 
 Which packs run is chosen at intake. The intake skill reads `guardrails/packs.json`, proposes each pack whose
 `propose_when` words fit the brief, and the person confirms. The choice is the optional `· Packs: id, id` segment of the
 preflight's `Guardrails:` line (`Policies:` stays Chock's). With no segment every pack runs; with `Packs: none` no scan
-runs and the records say `guardrails: no packs chosen`, not that a scan was clean; an id not in the index is refused.
+runs and the records say `guardrails: no packs chosen`, not that a scan was clean; an id not in the index, `none` mixed
+with ids, `Guard scan required: yes` with `Packs: none`, and a near-miss spelling (`packs:`, `Packs :`, a bare `Packs:` line) are
+refused, where the segment would otherwise be ignored.
 `preflight.md` is in the approval hash, so a change after approval fails `verify-approval`. The hook's own refusals are
 listed in `guardrails/prevent.json` as the "prevent" pack. It is always on and never in `Packs:`; a test keeps the list
 equal to the gate-tier rows of `never_rules.json`.

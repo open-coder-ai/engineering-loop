@@ -79,6 +79,67 @@ class Segment(unittest.TestCase):
             project_guard.read_packs(preflight(Guardrails=f"agent · Packs: {PACKS[0]}") + f"- Packs: {PACKS[0]}\n")
 
 
+class Refusals(unittest.TestCase):
+    """A choice the reader cannot honour, or would silently ignore, is refused where the preflight is read."""
+
+    def test_a_required_scan_with_no_packs_is_refused_in_every_mode_but_not_when_required_is_left_out(self):
+        for mode in ("report", "enforce", "off"):
+            with self.assertRaises(ValueError, msg=mode) as caught:
+                project_guard.read_settings(preflight(Guardrails="agent · Packs: none", **{
+                    "Guard scan": mode, "Guard scan required": "yes"}))
+            self.assertIn("required", str(caught.exception))
+            if mode != "off":
+                self.assertIn("Packs: none", str(caught.exception))
+        with self.assertRaises(project_run.Refused):
+            project_run.read_preflight(preflight(Guardrails="agent · Packs: none", **{"Guard scan required": "yes"}))
+        for needed in ("no", None):
+            self.assertEqual(project_guard.read_settings(preflight(Guardrails="agent · Packs: none", **{
+                "Guard scan": "enforce", "Guard scan required": needed})), ("enforce", False))
+        self.assertEqual(project_guard.read_settings(preflight(Guardrails=f"agent · Packs: {PACKS[0]}", **{
+            "Guard scan": "enforce", "Guard scan required": "yes"})), ("enforce", True))
+
+    def test_an_unknown_pack_fails_the_preflight_probe_check_and_names_it(self):
+        where = tempfile.gettempdir()
+        ctx = {"pre": preflight(Guardrails="agent · Packs: no-such-pack"), "folder": where, "agent": "claude",
+               "agent_command": None}
+        word, why = checks.probe_agent(ctx, os.path.join(where, "settings.json"))
+        self.assertEqual(word, "FAIL")
+        self.assertIn("no-such-pack", why)
+
+    def test_none_with_ids_is_said_to_be_a_bad_mix_not_an_unknown_pack(self):
+        for value in (f"none, {PACKS[0]}", f"{PACKS[0]}, none"):
+            with self.assertRaises(ValueError, msg=value) as caught:
+                project_guard.read_packs(preflight(Guardrails=f"agent · Packs: {value}"))
+            self.assertIn("cannot be combined", str(caught.exception))
+            self.assertNotIn("not in the pack index", str(caught.exception))
+
+    def test_a_near_miss_spelling_is_refused_naming_it_and_the_exact_forms_are_not(self):
+        for line in ("agent · packs: none", "agent · Packs : none", "agent · PACKS: none", "agent · packs:none"):
+            with self.assertRaises(ValueError, msg=line) as caught:
+                project_guard.read_packs(preflight(Guardrails=line))
+            self.assertIn(line.split("·")[1].strip()[:6], str(caught.exception))
+        for extra in ("  Packs: none\n", "packs: none\n", "- packs : none\n"):
+            with self.assertRaises(ValueError, msg=extra):
+                project_guard.read_packs(preflight() + extra)
+        for fine in ("agent · Packs: none", f"none · Policies: none · Packs: {PACKS[0]} · Dependency allowlist: x"):
+            project_guard.read_packs(preflight(Guardrails=fine))
+        project_guard.read_packs(preflight() + "A line that says, in prose, packs: are described elsewhere.\n")
+
+    def test_no_shipped_template_or_fixture_preflight_is_refused_for_its_packs_spelling(self):
+        roots = [os.path.join(PLUGIN, "skills", "rules", "templates"), os.path.join(PLUGIN, "scripts"),
+                 os.path.dirname(os.path.abspath(__file__))]
+        seen = 0
+        for root in roots:
+            for folder, _, names in os.walk(root):
+                for name in names:
+                    if name.endswith(".md") and ("preflight" in name or "preflight" in folder):
+                        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                            text = handle.read()
+                        seen += 1
+                        self.assertEqual(project_guard.near_misses(text), [], os.path.join(folder, name))
+        self.assertGreater(seen, 5)
+
+
 class ReadByTheDriver(unittest.TestCase):
     """project_run.read_preflight carries the choice to the merge step, and refuses a bad one."""
 
