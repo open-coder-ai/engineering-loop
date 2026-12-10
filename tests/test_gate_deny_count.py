@@ -1,5 +1,5 @@
-"""W3-10: the hook counts each refusal by rule id for its session, with no command text; the gate refuses an agent's
-edit of the retro ledger (retro_counts.py's file) and lets the script write it."""
+"""W3-10: the hook counts each refusal by rule id for its session, with no command text. The gate no longer protects
+the retro ledger (retro-ledger.json): it is an ordinary file; the agent-marker and close-review record rules stay."""
 import json
 import os
 import subprocess
@@ -16,7 +16,6 @@ import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 
 SECRET_WORD = "zq-marker-7731"
-RETRO = os.path.join(SCRIPTS, "retro_counts.py")
 
 
 class RuleIds(Round3):
@@ -125,8 +124,8 @@ class Bounds(Counting):
         self.assertEqual(entry["calls"], 5)
 
 
-class Ledger(Round3):
-    """The retro ledger in the specs repo: an agent does not edit it, the script does."""
+class Records(Round3):
+    """The loop home's records, the agent-marker rule, and the retro ledger the gate leaves alone."""
 
     def setUp(self):
         super().setUp()
@@ -142,72 +141,30 @@ class Ledger(Round3):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if done.stdout.strip() else ""
 
-    def test_a_file_tool_write_is_refused(self):
+    def test_the_retro_ledger_is_an_ordinary_file_an_agent_may_edit(self):
+        notes = os.path.join(self.repo, "notes.txt")
         for tool in ("Write", "Edit", "MultiEdit"):
-            found = self.file_tool(tool, self.ledger)
-            self.assertIn("retro ledger", found, tool)
-        self.assertEqual(self.file_tool("Write", os.path.join(self.repo, "notes.txt")), "")
-
-    def test_a_shell_write_or_removal_is_refused(self):
+            self.assertEqual(self.file_tool(tool, self.ledger), "", tool)
         for command in (f"echo x > {self.ledger}", f"rm {self.ledger}", f"sed -i s/proposed/applied/ {self.ledger}",
-                        f"mv {self.ledger} {self.ledger}.old", f"cp /dev/stdin {self.ledger}",
-                        f"python3 -c \"open('{self.ledger}', 'w').write('x')\""):
-            self.denied(command, "retro ledger")
-
-    def test_git_forms_that_name_the_ledger_are_refused_and_the_same_on_other_files_pass(self):
-        rel = os.path.join(self.name, "retro-ledger.json")
-        other = os.path.join(self.name, "notes.md")
-        write(os.path.dirname(self.ledger), "notes.md", "x\n")
-        for form in ("checkout -- {}", "checkout HEAD -- {}", "restore {}", "restore --source=HEAD~1 {}",
-                     "checkout-index -f -- {}", "apply --include={} change.diff", "apply --include {} change.diff"):
-            self.denied(f"git -C {self.specs} " + form.format(rel), "retro ledger")
-            self.denied(f"cd {self.specs} && git " + form.format(rel), "retro ledger")
-            self.silent(f"git -C {self.specs} " + form.format(other))
-        self.denied(f"cd {os.path.dirname(self.ledger)} && patch retro-ledger.json change.diff", "retro ledger")
-        self.silent(f"cd {os.path.dirname(self.ledger)} && patch notes.md change.diff")
-        self.silent(f"git -C {self.specs} status {rel}")
-
-    def test_a_revert_that_names_no_file_but_covers_the_ledger_is_refused(self):
-        folder = os.path.dirname(self.ledger)
-        os.makedirs(os.path.join(self.specs, "other"), exist_ok=True)
-        write(os.path.join(self.specs, "other"), "keep.md", "x\n")
-        write(self.specs, "empty.txt", "x\n")
-        base = f"git -C {self.specs} "
-        for form in ("checkout HEAD -- .", "checkout -f", "checkout --force", "restore .", f"restore {self.name}",
-                     f"restore {self.name}/", "restore --source=HEAD~1 -- .", "restore '*/retro-ledger.json'",
-                     f"restore {self.name}/retro-led*", "restore --pathspec-from-file=paths.txt",
-                     "checkout-index -a -f", f"checkout {self.name}"):
-            self.denied(base + form, "retro ledger")
-        for form in ("checkout HEAD~1 -- ':(glob)**'", "restore ':(glob)**'", "restore ':(top,glob)**'",
-                     "restore ':(icase)RETRO-LEDGER.json'", "restore ':!other'", "checkout -- ':/'"):
-            self.denied(base + form, "retro ledger")
-        self.denied(f"cd {folder} && git restore .", "retro ledger")
-        self.denied(f"cd {folder} && git checkout -- .", "retro ledger")
-        for form in ("restore other", "restore other/keep.md", "restore empty.txt", "checkout -- other", "status",
-                     "diff HEAD", "checkout -b side"):
-            self.silent(base + form)
-        self.silent("git restore ':(glob)**'", cwd=self.repo)  # magic in the production repo is not read
-        self.silent("git restore notes.txt")  # elsewhere: the production repo
-        self.silent("git checkout -f", cwd=self.repo)
+                        f"cp {self.ledger} {notes}", f"git -C {self.specs} checkout -- {self.name}/retro-ledger.json",
+                        f"git -C {self.specs} restore .",
+                        f"cd {os.path.dirname(self.ledger)} && patch retro-ledger.json c.diff"):
+            self.silent(command)
+        record = os.path.join(self.home, "retro-ledger-seen.json")
+        self.assertEqual(self.file_tool("Write", record), "")
+        self.silent(f"echo {{}} > {record}")
 
     def test_clearing_an_agent_marker_for_a_person_step_is_refused_whatever_runs_it(self):
-        step = f"python3 {RETRO} accept-ledger {self.ledger}"
+        step = "python3 project_run.py accept --repo ."
         for command in (f"(sleep 1; echo 4) | env -u CLAUDECODE -u AI_AGENT -u CHOCK_AGENT_COMMIT script -qec '{step}' "
                         "/dev/null", f"env -i {step}", f"CLAUDECODE= {step}", f"unset CLAUDECODE; {step}",
                         f"env --unset=AI_AGENT {step}", f"AI_AGENT='' {step}", f"CHOCK_AGENT_COMMIT=0 {step}",
                         "env -u CLAUDECODE python3 project_run.py accept --repo .",
                         f"export CLAUDECODE=; bash -c '{step}'"):
             self.denied(command, "person step")
-        for command in (f"env -u FOO python3 {RETRO} --help", "env -u CLAUDECODE python3 other.py",
-                        f"CLAUDECODE=1 python3 {RETRO} --help", f"python3 {RETRO} --help", "unset FOO"):
+        for command in ("env -u FOO python3 project_run.py --help", "env -u CLAUDECODE python3 other.py",
+                        "CLAUDECODE=1 python3 project_run.py --help", "python3 project_run.py --help", "unset FOO"):
             self.silent(command)
-
-    def test_the_record_of_what_the_script_wrote_is_protected_in_the_loop_home(self):
-        record = os.path.join(self.home, "retro-ledger-seen.json")
-        write(self.home, "retro-ledger-seen.json", "{}\n")
-        for command in (f"echo {{}} > {record}", f"rm {record}", f"cp /dev/stdin {record}"):
-            self.denied(command, "retro-ledger-seen.json")
-        self.assertIn("retro-ledger-seen.json", self.file_tool("Write", record))
 
     def test_the_record_of_the_accepted_close_review_rows_is_protected_in_the_loop_home(self):
         record = os.path.join(self.home, "close-review-accepted.json")
@@ -232,24 +189,3 @@ class Ledger(Round3):
             self.skipTest(f"no hard links here: {error}")
         self.assertNotEqual(self.file_tool("Write", link), "")
         self.denied(f"echo {{}} > {link}", "refused")
-
-    def test_the_script_and_a_read_are_not_refused(self):
-        runs = os.path.join(self.specs, self.name)
-        for command in (f"python3 {RETRO} {runs} --ledger {self.ledger}", f"cat {self.ledger}",
-                        f"grep proposed {self.ledger}", f"python3 {RETRO} {runs} --ledger {self.ledger} --threshold 2",
-                        f"python3 {RETRO} --help"):
-            self.silent(command)
-
-    def test_the_retro_skill_command_and_ordinary_neighbours_are_not_refused(self):
-        folder = os.path.join(self.specs, self.name)
-        skill = (f'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/retro_counts.py" {folder} '
-                 f"--ledger {folder}/retro-ledger.json")
-        notes = os.path.join(self.repo, "notes.txt")
-        for command in (skill, f"{skill} | tee {notes}", f"{skill} > {notes}", f"{skill} && rm -f {notes}",
-                        f"cd {folder} && python3 {RETRO} . --ledger retro-ledger.json",
-                        f"cp {self.ledger} {notes}", f"diff {self.ledger} {notes}"):
-            self.silent(command, env={**self.env, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS)})
-
-    def test_a_file_of_that_name_outside_a_specs_repo_is_not_protected(self):
-        self.silent(f"echo x > {os.path.join(self.repo, 'retro-ledger.json')}")
-        self.assertEqual(self.file_tool("Write", os.path.join(self.repo, "retro-ledger.json")), "")

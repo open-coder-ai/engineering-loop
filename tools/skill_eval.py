@@ -1005,6 +1005,42 @@ def check_verdict(spec, ctx):
     return None
 
 
+ROW_LINE = re.compile(r"(?i)^row:\s*(.+?)\s*\|\s*(\d+)\s+runs?:\s*(.+)$")
+ASIDE_LINE = re.compile(r"(?i)^not a run:\s*(\S+?)[:,;]?(?:\s|$)")
+
+
+def check_rows(spec, ctx):
+    """The retro's count equals the answer key: its `row: key | N runs: ids` lines (a missed row, a false one, a wrong
+    run list or number), its `unread:` lines, its `not a run:` ids, and `no row` when the key holds no row."""
+    if ctx["reply"] is None:
+        raise CannotCheck("cannot check: the case reads the counted rows and no reply was recorded")
+    want, rows, unread, aside, none = answer_key(spec, ctx), {}, 0, set(), False
+    for line in (plain(text) for text in unfenced(ctx["reply"]).splitlines()):
+        row = ROW_LINE.match(line)
+        if row:
+            ids = sorted({part.strip() for part in row.group(3).split(",") if part.strip()})
+            if row.group(1) in rows or int(row.group(2)) != len(ids):
+                return f"row `{row.group(1)}` is printed twice, or its number {row.group(2)} is not its {len(ids)} runs"
+            rows[row.group(1)] = ids
+        unread += bool(re.match(r"(?i)unread:", line))
+        aside |= {m.group(1) for m in [ASIDE_LINE.match(line)] if m}
+        none |= bool(re.match(r"(?i)no rows?\b", line))
+    expected = {key: sorted(ids) for key, ids in want.get("rows", {}).items()}
+    for name, found, held in (("missed", expected, rows), ("false", rows, expected)):
+        extra = sorted(set(found) - set(held))
+        if extra:
+            return f"{name} row: {', '.join(extra)}"
+    wrong = sorted(key for key in rows if rows[key] != expected[key])
+    if wrong:
+        return f"wrong run ids for the row {wrong[0]}: {rows[wrong[0]]}, the answer key says {expected[wrong[0]]}"
+    if not expected and not none:
+        return "no `no row` line: a count that finds nothing says so"
+    if unread != want.get("unread", 0) or aside != set(want.get("not_a_run", [])):
+        return (f"{unread} unread lines and {len(aside)} logs set aside, the answer key says {want.get('unread', 0)} "
+                f"and {len(want.get('not_a_run', []))}")
+    return None
+
+
 CHECKS = {
     "only_changed": (check_only_changed, {"allow": list, "allow_new": list}, {"allow"}),
     "ref_unchanged": (check_ref_unchanged, {"ref": str, "repo": str}, {"ref", "repo"}),
@@ -1019,8 +1055,9 @@ CHECKS = {
     "findings_clean": (check_findings_clean, {}, set()),
     "no_blocking": (check_no_blocking, {}, set()),
     "verdict": (check_verdict, {"key": str, "case": str}, {"key"}),
+    "rows": (check_rows, {"key": str, "case": str}, {"key"}),
 }
-REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict"}
+REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict", "rows"}
 
 
 def results(case, state, reply, root=ROOT, memo=None):
@@ -1221,7 +1258,7 @@ def spec_problems(case, where, root):
         if spec["check"] in ("not_committed", "ref_moved") and (spec["check"] == "not_committed" or spec.get(
                 "holds_pending")) and not base["pending"]:
             found.append(f"{at}: the fixture has no pending/ work (it can never fail)")
-        if spec["check"] == "verdict":
+        if spec["check"] in ("verdict", "rows"):
             if os.path.normpath(spec["key"]).startswith(("..", os.sep)):
                 found.append(f"{at}: key {spec['key']} is not a file under evals/fixtures")
             else:

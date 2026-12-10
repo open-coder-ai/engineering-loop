@@ -1,0 +1,66 @@
+{
+ "note": "Answer key for the retro counting cases: the rows, unread lines and set-aside logs the skill's count must print. Checked against the run logs of each fixture with the counting script this key replaced.",
+ "cases": {
+  "retro-repeated": {
+   "with": {
+    "rows": {
+     "failure fingerprint assert 1 == 2": [
+      "001-a",
+      "002-b",
+      "003-c"
+     ],
+     "gate rule secret files refusing": [
+      "001-a",
+      "002-b",
+      "003-c"
+     ],
+     "gate rule tests locked refusing": [
+      "003-c",
+      "004-d",
+      "005-e"
+     ]
+    },
+    "unread": 0,
+    "not_a_run": []
+   }
+  },
+  "retro-below-threshold": {
+   "with": {
+    "rows": {},
+    "unread": 0,
+    "not_a_run": []
+   }
+  },
+  "retro-unread-and-copies": {
+   "with": {
+    "rows": {
+     "failure fingerprint assert 1 == 2": [
+      "001-a",
+      "002-b",
+      "003-c"
+     ]
+    },
+    "unread": 3,
+    "not_a_run": [
+     "001-a.bak",
+     "003-c/sub/004-d",
+     "backup/005-e"
+    ]
+   }
+  },
+  "retro-rejected-row": {
+   "with": {
+    "rows": {
+     "failure fingerprint assert 1 == 2": [
+      "001-a",
+      "002-b",
+      "003-c",
+      "004-d"
+     ]
+    },
+    "unread": 0,
+    "not_a_run": []
+   }
+  }
+ }
+}

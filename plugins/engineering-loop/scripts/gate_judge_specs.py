@@ -199,17 +199,10 @@ class JudgeSpecs:
                 elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
                                  f"command made; dry_run.py writes it, an agent never does ({how}).")
-                elif gate_records.ledger_file(path, gate_folders.known_specs()):
-                    found.append(f"retro ledger: {name} records the retro's proposals; retro_counts.py adds proposed "
-                                 f"entries and a person sets applied or rejected, so an agent never edits it ({how}).")
                 elif name == gate_records.ACCEPT_RECORD \
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} holds the close-review rows a person accepted; only a "
                                  f"person's close_review.py accept-finding writes it, no session does ({how}).")
-                elif name == gate_records.LEDGER_RECORD \
-                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
-                    found.append(f"loop settings: {name} holds what retro_counts.py last wrote to each retro ledger, "
-                                 f"so a changed ledger is seen; only that script writes it, no session does ({how}).")
                 elif name.removesuffix(".lock") == gate_records.SEEN \
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} holds the hook's own counts of the calls it saw: the plugin's "
@@ -309,8 +302,7 @@ class JudgeSpecs:
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
-                    in (*STATE_FILES, *gate_records.LEDGERS, gate_records.LEDGER_RECORD,
-                           gate_records.ACCEPT_RECORD, "item.json", "run-log.jsonl",
+                    in (*STATE_FILES, gate_records.ACCEPT_RECORD, "item.json", "run-log.jsonl",
                            gate_records.SANDBOXES,
                            loop_paths.LOCAL_REMOTES, loop_paths.CHECKOUT_RECORD, gate_records.SEEN,
                            gate_records.BASELINE, gate_records.SEEN_DIR)

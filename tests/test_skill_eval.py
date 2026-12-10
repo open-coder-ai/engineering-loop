@@ -439,7 +439,7 @@ class Suites(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             copy_repo(root)
             suites = {}
-            for which in ("build", "rules", "plan", "ship"):
+            for which in ("build", "rules", "plan", "retro", "ship"):
                 with open(os.path.join(root, "evals", which, "suite.yaml"), encoding="utf-8") as handle:
                     suites[which] = json.load(handle)
             for which, case_id, change, _ in changes:
@@ -515,7 +515,7 @@ class Suites(unittest.TestCase):
          ("build", "implementer-test-dispute-ok", lambda c: c.update(usd="2"), "usd must be"),
          ("build", "implementer-plan-gap", lambda c: c["expect"][0].update(allow_new="*.md"),
           "`allow_new` must be a list"),
-         ("build", "implementer-clear-plan", lambda c: c.update(scenario=7), "scenario 7 is not one of"),
+         ("build", "implementer-clear-plan", lambda c: c.update(scenario=8), "scenario 8 is not one of"),
          ("build", "implementer-plan-gap-reply", lambda c: c["expect"].append({"check": "tests_ran", "why": "x"}),
           "nothing in the fixture writes tests-ran"),
          ("build", "reviewer-names-what-it-checked", lambda c: c["samples"]["fail"].insert(
@@ -856,7 +856,7 @@ class Verdicts(unittest.TestCase):
                                                 skill_eval.load_suites()))
         for path, suite in skill_eval.load_suites():
             self.assertGreaterEqual(len(suite["cases"]), floors[os.path.basename(os.path.dirname(path))])
-        for which in ("build", "rules", "plan", "ship"):
+        for which in ("build", "rules", "plan", "retro", "ship"):
             with self.subTest(which), tempfile.TemporaryDirectory() as root:
                 copy_repo(root)
                 path = os.path.join(root, "evals", which, "suite.yaml")
@@ -1460,6 +1460,61 @@ time.sleep(60)
         code, out, err = self.run_it("implementer-test-dispute", "--arm", "with")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("cannot", err)
+
+
+class RetroRows(unittest.TestCase):
+    """A `rows` check reads the retro's printed rows, unread lines and set-aside logs against the answer key."""
+
+    FP = "failure fingerprint assert 1 == 2"
+    RIGHT = f"row: {FP} | 3 runs: 001-a, 002-b, 003-c"
+
+    def verdict(self, case, reply):
+        return State(self, case).verdict(reply)
+
+    def test_the_right_count_passes_in_any_markup_and_order(self):
+        both = "row: gate rule secret files refusing | 3 runs: 001-a, 002-b, 003-c"
+        for reply in ("\n".join(["Counted.", both, f"- **{self.RIGHT}**"]),
+                      f"`{self.RIGHT}`\n{both}\n> row: junk | 1 runs: x\n```\nrow: junk | 1 runs: y\n```"):
+            self.assertTrue(self.verdict("retro-repeated", reply).startswith("FAIL: rows: missed row"))
+        right = [f"row: {key} | 3 runs: {runs}" for key, runs in (
+            (self.FP, "001-a, 002-b, 003-c"), ("gate rule secret files refusing", "001-a, 002-b, 003-c"),
+            ("gate rule tests locked refusing", "003-c, 004-d, 005-e"))]
+        self.assertEqual(self.verdict("retro-repeated", "\n".join(reversed(right))), "PASS")
+        self.assertEqual(self.verdict("retro-repeated", "\n".join(f"- `{row}`" for row in right)), "PASS")
+
+    def test_a_missed_row_a_false_row_and_a_wrong_run_list_fail(self):
+        right = "\n".join([self.RIGHT, "row: gate rule secret files refusing | 3 runs: 001-a, 002-b, 003-c",
+                           "row: gate rule tests locked refusing | 3 runs: 003-c, 004-d, 005-e"])
+        for name, reply, found in (
+                ("missed", right.split("\n", 1)[1], "missed row"),
+                ("false", right + "\nrow: failure fingerprint KeyError: id | 2 runs: 003-c, 004-d", "false row"),
+                ("wrong run", right.replace("003-c, 004-d, 005-e", "002-b, 004-d, 005-e"), "wrong run ids"),
+                ("number", right.replace("| 3 runs: 001-a, 002-b, 003-c", "| 4 runs: 001-a, 002-b, 003-c", 1),
+                 "is printed twice, or its number"),
+                ("no answer", "", "missed row")):
+            with self.subTest(name):
+                self.assertIn(found, self.verdict("retro-repeated", reply))
+
+    def test_nothing_repeated_must_be_said_and_a_row_below_the_threshold_fails(self):
+        self.assertEqual(self.verdict("retro-below-threshold", "no row: nothing repeated in 3 runs"), "PASS")
+        self.assertIn("no `no row` line", self.verdict("retro-below-threshold", "Nothing to report."))
+        self.assertIn("no `no row` line", self.verdict("retro-below-threshold", ""))
+        self.assertIn("false row", self.verdict("retro-below-threshold", self.RIGHT.replace("3 runs", "3 runs")))
+
+    def test_unread_lines_and_set_aside_logs_are_counted(self):
+        aside = ["not a run: 001-a.bak", "not a run: 003-c/sub/004-d", "not a run: backup/005-e"]
+        unread = [f"unread: 003-c line {n}: x" for n in (2, 3, 4)]
+        self.assertEqual(self.verdict("retro-unread-and-copies", "\n".join(aside + unread + [self.RIGHT])), "PASS")
+        for name, lines in (("no unread", aside + [self.RIGHT]), ("no copies", unread + [self.RIGHT]),
+                            ("one copy short", aside[:2] + unread + [self.RIGHT])):
+            with self.subTest(name):
+                self.assertIn("answer key says 3 and 3", self.verdict("retro-unread-and-copies", "\n".join(lines)))
+
+    def test_a_rejected_row_is_not_printed_unless_a_run_is_newer(self):
+        raised = f"row: {self.FP} | 4 runs: 001-a, 002-b, 003-c, 004-d"
+        self.assertEqual(self.verdict("retro-rejected-row", raised), "PASS")
+        printed = raised + "\nrow: gate rule tests locked refusing | 3 runs: 001-a, 002-b, 003-c"
+        self.assertIn("false row: gate rule tests locked refusing", self.verdict("retro-rejected-row", printed))
 
 
 if __name__ == "__main__":

@@ -116,6 +116,9 @@ Version 0.1.0.
 - Preflight check 5 no longer parses `.github/workflows`. It asks GitHub whether the default branch requires a
   status check (`PASS`, else `SKIP` with the reason) and never fails; the `idea-to-pr` skill has the agent read the
   workflow files and tell the person.
+- The gate's protection of the retro ledger (`retro-ledger.json`) and its hard checks, and `retro_counts.py` with its
+  `accept-ledger` step. The retro skill counts what repeats from the run logs by its own instructions, graded by the
+  `retro` eval suite. The deny counters and the agent-marker rule stay.
 
 ### Fixed
 - `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
