@@ -286,11 +286,12 @@ def packages_added(repo, base, head):
     """Return [{file, what}] for each package the commits base..head added; a failed read is a 'not read' row."""
     try:
         files = check_sizing.changed_files(repo, base, head)
-        added, cannot, _, _ = check_dependencies.check_manifests(repo, base, head, files)
-    except Exception as error:  # noqa: BLE001 - a fact line never stops a delivery
+        added, cannot, _, notes = check_dependencies.check_manifests(repo, base, head, files)
+    except (Exception, SystemExit) as error:  # noqa: BLE001 - a fact line never stops a delivery
         return [{"file": "added packages", "what": f"not read: {error}"}]
     return [{"file": path, "what": name} for path, name in added] + [
-        {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot]
+        {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
+        {"file": "added packages", "what": f"not read: {note}"} for note in notes]
 
 
 def tool_config_rows(status, key="tool_configs"):

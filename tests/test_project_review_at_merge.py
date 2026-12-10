@@ -90,6 +90,44 @@ class ReviewAtMerge(LockedItem):
             self.assertIsNone(self.deliver())
         self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: boom"}])
 
+    def test_a_system_exit_from_the_fact_call_is_a_not_read_row_and_delivery_completes(self):
+        self.session_ended()
+        self.verify_again()
+        with mock.patch.object(project_verify.check_sizing, "changed_files", side_effect=SystemExit(2)):
+            self.assertIsNone(self.deliver())
+        self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: 2"}])
+
+    def test_a_manifest_the_fact_cannot_read_is_a_not_read_row(self):
+        self.session_ended()
+        write(self.repo, "requirements.txt", "requests\n")
+        self.commit(f"[{self.number}] T01: add a package")
+        self.verify_again()
+        failed = ([], [("requirements.txt", "boom")], [], [])
+        with mock.patch.object(project_verify.check_dependencies, "check_manifests", return_value=failed):
+            self.assertIsNone(self.deliver())
+        self.assertEqual(self.status["items"]["W001"]["packages"],
+                         [{"file": "added packages", "what": "not read: requirements.txt: boom"}])
+
+    def test_a_manifest_type_that_is_not_read_gives_a_row(self):
+        self.session_ended()
+        write(self.repo, "Gemfile", "gem 'rails'\n")
+        self.commit(f"[{self.number}] T01: add a gem")
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        rows = self.status["items"]["W001"]["packages"]
+        self.assertEqual([row["file"] for row in rows], ["added packages"])
+        self.assertIn("Gemfile", rows[0]["what"])
+
+    def test_an_invalid_utf8_requirements_file_gives_a_not_read_row(self):
+        self.session_ended()
+        with open(os.path.join(self.repo, "requirements.txt"), "wb") as handle:
+            handle.write(b"requests\n\xff\xfe\n")
+        self.commit(f"[{self.number}] T01: add a package")
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        rows = self.status["items"]["W001"]["packages"]
+        self.assertTrue(all(row["what"].startswith("not read: ") for row in rows) and rows, rows)
+
     def test_two_agent_approved_changes_in_a_chain_are_delivered_and_both_listed(self):
         self.session_ended()
         first = self.held()
