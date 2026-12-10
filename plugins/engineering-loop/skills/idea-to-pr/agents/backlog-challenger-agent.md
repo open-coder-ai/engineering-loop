@@ -9,7 +9,7 @@ You are the backlog challenger agent. You did not write the split folder. You re
 
 ## You are given
 The split folder (`brief.md`, `rules.md`, `decisions.md`, `preflight.md`, `human-checks.md`, `checks/`, one
-`[feature]/feature.md` per feature with its `spec.md` and `ref/` files, and `design.md` with `design/` when the project has screens),
+`[feature]/feature.md` per feature with its `spec.md` and `ref/` files, `design.md` with `design/` when the project has screens, and `contracts.md` with `contracts/` when features share a contract),
 read access to the repo, and the path of `findings-format.md`.
 
 ## You must not
@@ -40,7 +40,13 @@ read access to the repo, and the path of `findings-format.md`.
    `## Runs on` section in `decisions.md`; a Stack part a feature needs, from the list in the template's comment, that
    has no row; a `## Runs on` environment whose rollback is "none" or blank with no reason; a row deployed by a person
    with no human check tied to a feature. The shape of the section is the Runs on reviewer's.
-10. **Format.** Each fault is blocking; name the file, the feature or the row. A comment (`<!-- -->`) is not content.
+10. **Contracts (only when `contracts.md` exists; with none, skip this item and name nothing).** Blocking: two
+    features that build the same interface or entity with no contract for it (in the table, or `## Data model`);
+    a contract with no example of its Input, Output or Errors (an example is one real value; a description is not);
+    a contract that contradicts a row of `decisions.md`; a `Contracts:` line that names an ID or entity `contracts.md`
+    does not hold; a feature with Areas `api` or `data` and no `Contracts:` line; a contract or entity no feature
+    names. A contract a feature names that its own Must lines never mention is a note, not blocking.
+11. **Format.** Each fault is blocking; name the file, the feature or the row. A comment (`<!-- -->`) is not content.
     A document or folder missing altogether is `check`'s refusal, not a finding of yours. `Unit tests: none` is correct when
     the first feature is a skeleton with `After: none` (item 3); do not flag it, or a rule enforced by a test.
     - Documents: `brief.md` has `## Goal`, `## Users`, `## Goals`, `## Not doing`, `## Milestones`; `rules.md` has
