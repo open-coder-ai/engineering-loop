@@ -2268,6 +2268,29 @@ def add_to_project_lock(ctx, spec, name, verified=None):
         print("warning: the project tests lock commit was not pushed", file=sys.stderr)
 
 
+def foreign_since(repo, status, start, tip):
+    """Return a commit after `start`, up to `tip`, that no driver delivered and no person has accepted, else None.
+
+    A driver's delivery is a merged item's commits (its base..commit in status.json, which every feature's driver of
+    the project writes under the anchor and the hash record). A commit is accepted once the range that holds it is no
+    longer in status["outside"], where a person removed it. Anything git cannot read is not provably the driver's.
+    """
+    code, text = run_git(repo, "rev-list", tip, f"^{start}")
+    if code != 0:
+        return tip
+    held = set()
+    for entry in status["items"].values():
+        base, commit = entry.get("base"), entry.get("commit")
+        if entry.get("state") == "merged" and FULL.match(str(base)) and FULL.match(str(commit)):
+            held.update(run_git(repo, "rev-list", commit, f"^{base}")[1].split())
+    kept = set()
+    for one in status.get("outside") or []:
+        if isinstance(one, dict) and FULL.match(str(one.get("from"))) and FULL.match(str(one.get("to"))):
+            code, text_in = run_git(repo, "rev-list", one["to"], f"^{one['from']}")
+            kept.update(text_in.split() if code == 0 else [one["to"]])
+    return next((sha for sha in text.split() if sha not in held and sha in kept), None)
+
+
 def deliver(ctx, status, item, result, spec):
     """Check a merged claim from git, run the checks on a fresh checkout, fast-forward the project branch.
 
@@ -2305,6 +2328,9 @@ def deliver(ctx, status, item, result, spec):
         return "parked", (f"the item's commit {commit[:12]} is already on {branch}: it reached the project branch "
                           "without the driver, so none of the driver's checks ran on it")
     start = status["items"][item].get("base")
+    if start and is_ancestor(repo, start, commit) and not is_ancestor(repo, start, tip):  # a branch only moves forward
+        return "parked", (f"the project branch was at {start} when the item started and is at {tip} now, which does "
+                          "not contain it: the base ref moved by something other than a delivery")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
         return "parked", "project branch moved"
     ctx.pop("test_changes", None)  # set by tests_lock_park below for this delivery only
@@ -2344,6 +2370,10 @@ def deliver(ctx, status, item, result, spec):
             return "failed", f"the suite fails on the item tip: {failing}"
     if spec_lock(spec) != verified:
         return "parked", "the item's tests-lock.json changed while its delivery checks ran; a person must check it"
+    foreign = foreign_since(repo, status, start, tip) if start and tip != start else None
+    if foreign:  # a person's accept clears it; a rerun or a catch-up does not
+        return "parked", (f"project branch moved outside the driver: it was at {start} when the item started and is at "
+                          f"{tip} now; {foreign} is a commit no driver delivered, and its checks did not run on it")
     entry = status["items"][item]
     entry.update(delivering=commit, spec=name, spec_lock=verified)  # saved before the branch moves: resume reconciles
     if ctx.get("status"):
@@ -2364,6 +2394,10 @@ def deliver(ctx, status, item, result, spec):
     entry.pop("tool_configs", None)
     if found:
         entry["tool_configs"] = found
+    added = project_verify.packages_added(repo, tip, commit)  # a fact for the person who merges; it parks nothing
+    entry.pop("packages", None)
+    if added:
+        entry["packages"] = added
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
     entry["lock_pending"] = True  # the branch has moved; merged once its lock is in
     add_to_project_lock(ctx, spec, name, verified)

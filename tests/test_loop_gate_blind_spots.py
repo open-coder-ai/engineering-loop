@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import RepoCase, SYMLINKS, accept_config, fake_gh, run_script, write
+from helpers import RepoCase, SYMLINKS, accept_config, fake_gh, run_script, seal, write
 from test_loop_gate import SPEC, VERIFY
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
@@ -377,6 +377,7 @@ class PullRequestByNumber(Blind):
         code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, err)
         write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()))
+        seal(self.spec)
         remote = tempfile.TemporaryDirectory()
         self.addCleanup(remote.cleanup)
         bare = os.path.join(remote.name, os.path.basename(self.repo))

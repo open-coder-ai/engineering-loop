@@ -63,7 +63,7 @@ class Safety(GitCase):
             # W2-44e: GIT_NO_LAZY_FETCH on every git; no transport at all for a command that contacts no remote
             loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS",
                          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL",
-                         "GIT_CONFIG_NOSYSTEM", "GIT_NO_LAZY_FETCH")
+                         "GIT_CONFIG_NOSYSTEM", "GIT_NO_LAZY_FETCH", "GIT_GRAFT_FILE")  # W2-41: info/grafts off
             self.assertFalse([name for name in env if name.startswith("GIT_") and name not in loops_own
                               and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))], argv)
             self.assertNotEqual(env.get("GIT_DIR"), "elsewhere")

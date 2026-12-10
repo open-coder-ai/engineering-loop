@@ -3,6 +3,7 @@ test_check_task
 test_diff_text_hardened
 test_e2e_run
 test_figure
+test_folder_mode_e2e
 test_folder_scripts
 test_git_routing
 test_lazy_fetch_direct

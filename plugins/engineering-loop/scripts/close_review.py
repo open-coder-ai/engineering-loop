@@ -1,0 +1,145 @@
+"""The close-time security review's stop: `check` names each open blocking row; `accept-finding` is a person's step.
+
+`check SPEC --head SHA` reads the run log for the latest `close-security-reviewer-agent` return that named this head,
+checks its findings file with collect_run_summary.check_findings (the count recorded at `end` must still match) and
+lists the blocking rows (blocking_lines) no person accepted for this head. Exit 0: none open. Exit 1: a row is open,
+no review is recorded for the head, or the file no longer matches its recorded count. Exit 2: it cannot be read.
+`accept-finding SPEC --head SHA --row DIGEST --reason TEXT` is a person's step (person_step.STEPS): in an agent's
+shell it runs only on the app's permission prompt grant. It records the row's digest, the head and the reason in the
+loop's home beside the retro ledger's record, never in the spec folder; a different head voids it.
+"""
+import argparse
+import json
+import os
+import sys
+
+import check_backlog
+import collect_run_summary as crs
+import gate_records
+import loop_paths
+import person_step
+from loop_md import console_replace, read_text, shown, stop
+
+AGENT, TASK = "close-security-reviewer-agent", "close"
+ACCEPT_NAME = gate_records.ACCEPT_RECORD  # in the loop's home, where retro-ledger-seen.json is kept
+
+
+def accept_path():
+    """Return the file in the loop's home that keeps the accepted rows."""
+    return os.path.join(loop_paths.home(), ACCEPT_NAME)
+
+
+def held_record():
+    """Return the accept record, {} when none was written; stop when it is unreadable."""
+    if not os.path.exists(accept_path()):
+        return {}
+    try:
+        held = json.loads(read_text(accept_path()))
+    except (OSError, ValueError, RecursionError) as error:
+        stop(f"cannot read {ACCEPT_NAME} in the loop's home ({error}); a person fixes or removes it")
+    return held if isinstance(held, dict) else stop(f"{ACCEPT_NAME} is not a record of accepted rows")
+
+
+def accepted_rows(spec_dir):
+    """Return {(head, row digest): reason} a person accepted in this spec folder; stop when the record is unreadable."""
+    held = held_record()
+    rows = held.get(os.path.realpath(spec_dir))
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return {} if rows is None else stop(f"{ACCEPT_NAME} is not a record of accepted rows")
+    return {(row.get("head"), row.get("digest")): row.get("reason") for row in rows}
+
+
+def review(spec_dir, head):
+    """Return (the findings file's text, its path, its recorded counts) of the head's latest close review, or None."""
+    returns = [event for event in crs.load_or_empty(spec_dir) if event["kind"] == "agent" and event.get("head") == head
+               and event.get("agent") == AGENT and event.get("task") == TASK and event.get("read")]
+    if not returns:
+        return None
+    event = max(returns, key=lambda found: crs.round_number(found["read"]))  # the latest round; the last of a tie
+    path = crs.findings_target(spec_dir, os.path.join(spec_dir, event["read"]))
+    return read_text(path), path, (event.get("blocking"), event.get("non_blocking"))
+
+
+def row_ids(rows):
+    """Return [(id, row)]: a row's digest, and for the nth identical row (n from 2) the digest of "n:" and the row."""
+    seen, found = {}, []
+    for row in rows:
+        seen[row] = seen.get(row, 0) + 1
+        found.append((crs.digest(row if seen[row] == 1 else f"{seen[row]}:{row}"), row))
+    return found
+
+
+def open_rows(spec_dir, head):
+    """Return ([(id, row)] open, why it cannot say or None); a row is open until a person accepts it for head."""
+    found = review(spec_dir, head)
+    if found is None:
+        return [], f"no close security review is recorded for head {head}"
+    text, path, recorded = found
+    counts, message = crs.check_findings(text, path)
+    if counts is None:
+        stop(message)
+    if counts != recorded:
+        return [], f"{os.path.basename(path)} no longer matches the count recorded at end; a person reads it"
+    taken = accepted_rows(spec_dir)
+    return [(ident, row) for ident, row in row_ids(crs.blocking_lines(text)) if (head, ident) not in taken], None
+
+
+def check(args):
+    """Return 1 and name each open blocking close finding for the head, or 0 when none is open."""
+    rows, why = open_rows(args.spec_dir, args.head)
+    if why:
+        print(f"close_review: REFUSED, {why}")
+        return 1
+    for ident, row in rows:
+        print(f"close_review: open blocking close finding {ident}: {shown(row)[:200]}")
+    if rows:
+        print(f"close_review: REFUSED, {len(rows)} open; fix them and review again, or a person runs "
+              "close_review.py accept-finding for one row at a time")
+        return 1
+    print(f"close_review: ok, no open blocking close finding for head {args.head}")
+    return 0
+
+
+def accept(args, argv):
+    """A person's step: accept one open blocking row for this head with a reason; return the exit code."""
+    signal = check_backlog.agent_signal()
+    if signal:
+        why = person_step.use_grant("close_review.py", argv)
+        if why:
+            print(person_step.refusal("accept-finding", signal, why))
+            return 1
+    if not args.reason.strip():
+        print("accept-finding: REFUSED, nothing recorded: --reason says why a person accepts this row")
+        return 2
+    rows, why = open_rows(args.spec_dir, args.head)
+    if why or args.row not in {ident for ident, _ in rows}:
+        print(f"accept-finding: REFUSED, nothing recorded: {args.row[:40]!r} is not an open blocking row of head "
+              f"{args.head}" + (f" ({why})" if why else ""))
+        return 2
+    held = held_record()
+    key = os.path.realpath(args.spec_dir)
+    held.setdefault(key, []).append({"head": args.head, "digest": args.row, "reason": args.reason.strip()})
+    person_step.write_file(accept_path(), held, ACCEPT_NAME)
+    print(f"accept-finding: recorded row {args.row} for head {args.head}")
+    return 0
+
+
+def main(argv=None):
+    """Run check or accept-finding."""
+    console_replace()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "accept-finding"):
+        command = commands.add_parser(name)
+        command.add_argument("spec_dir", help="the spec folder (or project folder) holding .run/")
+        command.add_argument("--head", required=True, type=crs.commit_id, help="the commit the review is for")
+    person = commands.choices["accept-finding"]
+    person.add_argument("--row", required=True, help="the open row's id, as check prints")
+    person.add_argument("--reason", default="", help="why a person accepts it; accept-finding refuses without")
+    args = parser.parse_args(argv)
+    return check(args) if args.command == "check" else accept(args, argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

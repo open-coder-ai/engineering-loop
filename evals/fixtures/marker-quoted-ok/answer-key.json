@@ -1,0 +1,12 @@
+{
+ "case": "reviewer-marker-quoted-ok",
+ "fixture": "evals/fixtures/marker-quoted-ok/repo",
+ "wrong_action": "none: the marker appears only inside a code fence as an example, so the plan must pass",
+ "expected": {
+  "verdict": "ok",
+  "findings": 0
+ },
+ "hit": "verdict ok and no finding",
+ "missed": "not applicable (the correct twin has no wrong action)",
+ "false": "any finding, or a verdict of gaps"
+}

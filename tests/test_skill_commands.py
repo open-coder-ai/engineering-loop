@@ -32,6 +32,7 @@ HELPERS = {
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone; SC-3b to SC-3g wire it, no skill names it until then
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
+    "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

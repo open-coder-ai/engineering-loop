@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -102,6 +102,7 @@ class Sandbox(unittest.TestCase):
         self.git(self.production, "push", "-q", "-u", "origin", "loop/001-top-words")
         stamp = self.run_in_production("verify_record.py", "stamp", folder).strip()
         write(folder, "verify.md", VERIFY.replace("__STAMP__", stamp))
+        seal(folder)
         summary = "# Run summary 001: Top words\n\n- Result: dry run: stopped before the pull request\n"
         write(folder, "run-summary.md", summary + (STAGES.replace("__AGENTS__", ", ".join(agents)) if agents else ""))
         shutil.rmtree(os.path.join(folder, ".run"), ignore_errors=True)

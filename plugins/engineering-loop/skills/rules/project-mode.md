@@ -86,7 +86,7 @@ files. The one script write into the split is `project-sync` updating `tests-loc
 No pull request, no merge, no CI watch: only a person merges into the default branch. After verify passes: push the
 `loop/` branch, write the run summary and commit the specs repo (the committed `verify.md` must name the full 40-hex
 hash of the pushed tip; the driver checks it), then write
-`result.json` as above with `state` `merged` (the driver delivers it) or `failed` or `parked`. Run steps 3 to 6 of
+`result.json` as above with `state` `merged` (the driver delivers it) or `failed` or `parked`. Run steps 3 to 7 of
 the ship skill for none of it.
 
 ## Item files

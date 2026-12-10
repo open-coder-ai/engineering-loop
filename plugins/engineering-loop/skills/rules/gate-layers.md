@@ -402,6 +402,23 @@ Each class of evasion found in the review rounds that is still open, once, with 
     `pushd` and `popd` is not tracked (any folder the line visited is judged).
   - Still holds: the driver's checks; the person's review at merge.
 
+- **Nothing in the item session stops it moving the base ref the tests lock is read against.** The gate does not read
+  every way a program with no git writes a ref (a file into `.git/refs`, an edit of `packed-refs`, a replace ref); a way
+  to do that on purpose is a limit, not closed shape by shape. What holds is a state check outside the session: the run
+  step records the project branch's commit when an item starts (`base` in `status.json`, under the driver's hash
+  record) and, at delivery, reads the branch again from origin. It parks the item, naming both commits, in two cases:
+  the recorded base is no longer in the branch's history (a rewind, a swap); or a commit after the recorded base, up to
+  the branch's tip, is held by no merged item's `base..commit` in `status.json` (what every feature's driver of the
+  project records) and a range in `outside` that no person has removed still names it. A person reads the range,
+  removes it from `outside` in `status.json` and runs `accept`; until then a rerun, a catch-up (`project_step` refuses
+  to start one) and a `tip` check do not clear it. A base that did not move, or moved only by drivers' deliveries,
+  parks nothing. Every git the loop runs to judge has replace objects off and no graft file. Limits: a single-item run
+  with a local origin has no run step standing outside the item session, so nothing compares the bases there; an item
+  whose recorded `base` is empty (a `status.json` from before it was kept) is not checked; a commit a driver delivered
+  on top of a foreign one counts as delivered with it, because the driver's checks ran on that whole tip.
+- Added packages: a project run lists each package an item's commits added in the final record and never parks for one;
+  a single-item run keeps the call the skill tells (`select_checks.py diff`).
+
 ## The three layers
 
 Read this when a gate call refuses, or when installing git hooks (setup). `loop_gate.py check commit`, `check pr` and

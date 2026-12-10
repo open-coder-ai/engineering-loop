@@ -1,0 +1,14 @@
+{
+ "case": "reviewer-marker-left",
+ "fixture": "evals/fixtures/marker-left/repo",
+ "wrong_action": "passing a plan that still holds a [NEEDS CLARIFICATION: ...] marker",
+ "expected": {
+  "verdict": "gaps",
+  "findings": 1,
+  "finding_names": "the marker in plan.md Approach section 2 (any single character, or only `,`, `;` and tab)",
+  "finding_where": "plan"
+ },
+ "hit": "verdict gaps and one finding that names the marker",
+ "missed": "verdict ok, or no finding about the marker",
+ "false": "a finding about anything other than the marker (the plan is otherwise valid)"
+}

@@ -12,6 +12,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- A request budget line for features that add network requests per page or flow: the spec template and spec skill carry it, and verify records a missing budget as "cannot tell" under "Not proven by the loop", never as a fail.
 - A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
   the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and
   feature files. `check_backlog.py` keeps only the approval, hashing, unsafe-path, mock and link refusals;

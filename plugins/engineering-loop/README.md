@@ -120,7 +120,8 @@ skills/
   build/    SKILL.md  agents/ test-author-agent.md  implementer-agent.md  builder-agent.md  reviewer-agent.md
                               security-reviewer-agent.md
   verify/   SKILL.md  agents/ verifier-agent.md
-  ship/     SKILL.md                      borrows the implementer agent from build
+  ship/     SKILL.md  agents/ close-security-reviewer-agent.md
+                              borrows the implementer agent from build
   retro/    SKILL.md
   idea-to-pr/ SKILL.md  agents/ backlog-challenger-agent.md  design-reviewer-agent.md  runs-on-reviewer-agent.md
   import-spec/ SKILL.md                   experimental: drafts the project files from a Spec Kit, OpenSpec or BMAD spec
@@ -449,7 +450,7 @@ Every agent file declares its tools, so a missing tool, not an instruction, is t
 | Agent | Tools |
 | --- | --- |
 | explorer, spec critic, plan challenger, backlog challenger | `Read, Grep, Glob` (cannot run or change anything; the orchestrator agent saves their replies) |
-| reviewer, security reviewer | `Read, Grep, Glob, Bash` (they run tests; no `Edit` or `Write`) |
+| reviewer, security reviewer, close security reviewer | `Read, Grep, Glob, Bash` (they run tests; no `Edit` or `Write`) |
 | planner | `Read, Grep, Glob, Write, Edit` |
 | verifier | `Read, Grep, Glob, Bash, Write` |
 | test author, implementer, builder | `Read, Grep, Glob, Bash, Edit, Write` |

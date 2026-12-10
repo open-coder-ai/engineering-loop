@@ -28,7 +28,8 @@
     "./skills/idea-to-pr/agents/design-reviewer-agent.md",
     "./skills/idea-to-pr/agents/runs-on-reviewer-agent.md",
     "./skills/spec/agents/spec-critic-agent.md",
-    "./skills/verify/agents/verifier-agent.md"
+    "./skills/verify/agents/verifier-agent.md",
+    "./skills/ship/agents/close-security-reviewer-agent.md"
   ],
   "hooks": "./hooks/claude-hooks.json"
 }

@@ -609,6 +609,10 @@ def claimed(ctx, status, backlog, item):
         raise run.Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
     run.settle(status, backlog)
     catching = run.layout2(ctx) and catch_up(status, item)
+    start = (status["items"].get(item) or {}).get("base")
+    if catching and start and run.foreign_since(ctx["production"], status, start, run.project_tip(ctx, status)):
+        raise NotNow(f"{item} is parked: the project branch holds a commit no driver delivered since it started; "
+                     "a person reads it, removes the range from \"outside\" in status.json and runs accept")
     if item not in ready(status) and not catching:
         state = (status["items"].get(item) or {}).get("state", "not an item of this project")
         raise NotNow(f"{item} cannot run now ({state}); items that can: {', '.join(ready(status)) or 'none'}")
