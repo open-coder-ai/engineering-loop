@@ -69,7 +69,7 @@ LABELS = ("item approval", "project approval", "split approval", "feature approv
           "feature checkout", "verify checkout", "git config", "git config could not be read",
           "git config --global or --system", "git config --global, --system or an include path", "gh api write",
           "cannot check", "loop state", "not on a loop branch", "the gate cannot read this command",
-          "the gate could not check this commit", "the gate could not check this push")
+          "the gate could not check this commit", "the gate could not check this push", "folder mode")
 OTHER = "other"
 DENIES = "denies"  # in a session's entry: {rule id: count}, never a command, a path or an argument
 

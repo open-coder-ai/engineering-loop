@@ -756,9 +756,42 @@ def named_elsewhere(repo, branches):
     return next((name for name in branches if name != current), None)
 
 
+def folder_root(where):
+    """Return the recorded folder-mode folder a path is in (loop_paths.py set --folder), else None."""
+    try:
+        real = os.path.realpath(where)
+        return next((top for top in loop_paths.folder_records() if loop_paths.inside(real, top)), None)
+    except (OSError, loop_paths.CannotCheck):
+        return None
+
+
+def folder_projects(where):
+    """Return the specs folder a recorded folder-mode project names (set --folder --specs-folder) when where is in the
+    recorded folder or in that specs folder, else []: only a folder the person named holds the loop's state files."""
+    try:
+        real = os.path.realpath(where)
+        return [os.path.realpath(entry["specs"]) for top, entry in loop_paths.folder_records().items()
+                if isinstance(entry.get("specs"), str) and (loop_paths.inside(real, top)
+                                                           or loop_paths.inside(real, entry["specs"]))]
+    except (OSError, loop_paths.CannotCheck):
+        return []
+
+
+def folder_record_error():
+    """Return why the folder-mode record cannot be read, naming the file and the repair, or '' when it can."""
+    try:
+        loop_paths.folder_records()
+        return ""
+    except loop_paths.CannotCheck as error:
+        return (f"folder mode: {error}. Repair: ask a person to fix or delete {loop_paths.FOLDER_MODE} in the loop's "
+                f"home and run `loop_paths.py set --folder <folder>` again; until then a write of a state file is "
+                f"refused.")
+
+
 def watching(repo):
-    """Say whether the loop knows this folder, on any branch or a detached HEAD, or holds it in a dry run."""
-    return known(repo) or dry_run_sandbox(repo) is not None
+    """Say whether the loop knows this folder, on any branch or a detached HEAD, holds it in a dry run, or records it
+    as a folder-mode project."""
+    return known(repo) or dry_run_sandbox(repo) is not None or folder_root(repo) is not None
 
 
 def watching_command(command, repo):

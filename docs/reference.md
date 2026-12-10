@@ -134,7 +134,7 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | --- | --- |
 | `show` | Print the specs repo, project folder, settings file and next spec number |
 | `set --specs <folder> [--name <name>] [--default] [--init]` | Save which specs repo a production repo uses |
-| `set --folder <folder> [--state <folder>]` | Folder mode, no git: use a plain folder; best-effort, and it prints a notice |
+| `set --folder <folder> [--state <folder>] [--specs-folder <folder>]` | Folder mode, no git: use a plain folder; best-effort, and it prints a notice. `--specs-folder` names the folder whose state files the hook refuses to write |
 | `folder-check [--folder <folder>] [--anchor <hash>]` | Folder mode: check the snapshot store against the head hash you kept |
 | `identity` | Check git has an author and committer in both clones |
 | `reserve --slug <slug> [--item W<nnn> --base <branch>]` | Layout 1: take the next spec number: create, commit and push its folder. A layout-2 run reserves a feature with `loop_features.py add` |

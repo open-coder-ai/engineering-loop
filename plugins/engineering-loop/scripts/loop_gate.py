@@ -95,7 +95,7 @@ from gate_gitrepo import (  # noqa: F401
     commit_subject, NONBLOCK, MESSAGE_BYTES, HEREDOC_OPERATOR, CAT_HEREDOC, heredoc_subject,
     directory_sources, sweep, default_names, outside_run, state_file, specs_projects, number_in_use, name_in_use,
     plain_name, feeds_writer, programs_flat, DRY_RUN_RECORD, recorded_sandboxes, dry_run_sandbox, inside, pushed_to,
-    named_elsewhere, watching, watching_command, command_folders,
+    named_elsewhere, watching, watching_command, command_folders, folder_root, folder_projects, folder_record_error,
 )
 from gate_gitrefs import (  # noqa: F401
     HEADS, PROJECT_REF, CURRENT_BRANCH, named_branches, rewritten_ref, branch_switch, creates_from, local_branch,
@@ -137,7 +137,7 @@ from gate_judge_gh import (  # noqa: F401
 )
 from gate_judge_core import JudgeCore
 from gate_judge_git import JudgeGit
-from gate_judge_specs import JudgeSpecs
+from gate_judge_specs import JudgeSpecs, held_state_files, state_parent  # noqa: F401
 from gate_judge_gh import JudgeGh
 from gate_judge_l2 import JudgeL2
 

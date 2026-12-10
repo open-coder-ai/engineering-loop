@@ -76,7 +76,7 @@ class Switch(Folder):
 
     def test_notice_names_what_folder_mode_does_not_promise(self):
         out = self.chosen()
-        for words in ("best-effort", "does NOT refuse a change when it is written", "stage end", "keep the anchor",
+        for words in ("best-effort", "does NOT refuse a change to your files when it is written", "loop's own state files", "needs git", "stage end", "keep the anchor",
                       "head", "folder-check"):
             self.assertIn(words.lower(), out.lower())
 
@@ -94,6 +94,23 @@ class Switch(Folder):
 
     def test_folder_that_is_not_a_folder_is_refused(self):
         self.refused("set", "--folder", os.path.join(self.tmp, "nope"), words=("cannot check", "not a folder"))
+
+    def test_specs_folder_is_recorded_beside_the_state_folder(self):
+        specs = os.path.join(self.folder, "specs")
+        os.makedirs(specs)
+        code, _, err = self.paths("set", "--folder", self.folder, "--specs-folder", specs)
+        self.assertEqual((code, err), (0, ""))
+        with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)[self.folder]["specs"], os.path.realpath(specs))
+
+    def test_specs_folder_that_is_not_a_folder_is_refused(self):
+        self.refused("set", "--folder", self.folder, "--specs-folder", os.path.join(self.tmp, "nope"),
+                     words=("cannot check", "not a folder"))
+
+    def test_specs_folder_without_folder_is_refused(self):
+        code, _, err = self.paths("set", "--specs-folder", self.folder)
+        self.assertEqual(code, 2, err)
+        self.assertIn("--specs-folder goes with --folder", err)
 
     def test_specs_and_folder_together_are_refused(self):
         self.refused("set", "--folder", self.folder, "--specs", self.tmp, words=("not both",))
