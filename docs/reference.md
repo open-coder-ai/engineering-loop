@@ -171,7 +171,6 @@ an agent can still commit a secret shape they do not match.
 
 | Script | Does |
 | --- | --- |
-| `merge_policy.py [--repo <r>] [--pr-only]` | Print `merge policy: auto` or `pr-only (<reason>)` |
 | `close_review.py check <spec-folder> --head <sha>` | Name each blocking row of the close-time security review still open for that commit (exit 1 when one is, or no review is recorded for it). The ship skill runs it; no gate rule refuses on an open row yet |
 | `loop_features.py split add [--name <n>] [--single]`, `add --name <feature> [--split <s>]`, `list [--open] [--split <s>] [--json]`, `show <name>`, `move <name> --to <s>`, `drop <name>`, `recover`, `ship <split>` | Layout 2: create a split, reserve and list its features, move or drop one that has not run, finish crash leftovers; `ship` (a person's step) records that the split's final pull request merged |
 | `verify_record.py stamp \| seal \| check <spec-folder>` | What the verify stage runs: `stamp` prints the header line for the commit, spec and tests lock; `seal` binds the verifier's results table into that line, so a later row edit is refused; `check` is the one record check (add `--merge` to require every pass) |

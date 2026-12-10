@@ -12,7 +12,6 @@ CASES = (
     ("loop_paths.py", ("show",)),
     ("collect_run_summary.py", ("progress", "feat", "--stage", "spec")),
     ("check_coverage.py", ("feat",)),
-    ("merge_policy.py", ("--repo", ".")),
     ("loop_features.py", ("list",)),
     ("loop_git.py", ("status", ".")),
 )

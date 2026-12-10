@@ -109,8 +109,7 @@ they mean nothing outside the loop and so cannot already be installed anywhere:
    exist in that branch's spec folder in the specs repo.
 4. **Verified before merge.** `verify.md` in the spec folder is well-formed, names the exact commit, the spec
    and the tests lock it verified, and its table is the one `verify_record.py seal` sealed; every requirement is `pass`; the branch is pushed and the default branch has
-   not moved. Only a person merges into the default branch; `scripts/merge_policy.py` says `auto` only for an item into its
-   project branch, and the loop stops at the pull request.
+   not moved. Only a person merges into the default branch, and the loop stops at the pull request.
 5. **No secret-named files.** A commit, push, pull request or merge that adds or renames to a file named in
    `scripts/secret_files.json` is refused, and so is an untracked file that `git add -A` would pick up. Private key
    names are refused and `.pub` public keys are allowed.

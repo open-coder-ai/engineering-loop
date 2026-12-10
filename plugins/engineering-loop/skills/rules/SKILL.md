@@ -102,7 +102,7 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
 `SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, `loop_features.py` reserves a
-feature name, `select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
+feature name, `select_checks.py` picks the check packs for a task, and
 `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
@@ -225,7 +225,7 @@ On a branch that is not `loop/[feature]`, `check pr` and `check merge` answer "n
 checked" (exit 2): that is not a pass. A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
 by fixing the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These five
 are not Chock policies and need no Chock. The gate is a check in this session, on this machine. Nothing on GitHub
-enforces the verification record yet: that is why the merge policy asks for GitHub's own required checks.
+enforces the verification record yet: that is why a person's merge is the control.
 
 ## Files: nothing of the loop goes into the production repo
 Two repos, never mixed:

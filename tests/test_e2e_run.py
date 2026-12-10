@@ -256,7 +256,6 @@ class Run:
 
     def t01_commit(self):
         """Build, small path: the orchestrator agent's own checks, then the task's commit and its record."""
-        self.check("check_tests_locked.py", "check", "--commit", self.t01_lock)
         self.check("check_tests_locked.py", "verify-lock", self.folder)
         declared, actual = self.counts("T01", self.t01_base) if self.checked else ("2", "2")
         self.check("select_checks.py", "diff", "--base", self.t01_base, "--plan", self.plan_path, "--task", "T01")
@@ -294,7 +293,6 @@ class Run:
 
     def t02_commit(self):
         """Build, full path: the checks, both reviews, a fix round, a refusal, then the task's one commit."""
-        self.check("check_tests_locked.py", "check", "--manifest", self.manifest)
         self.check("check_tests_locked.py", "verify-lock", self.folder)
         declared, actual = self.counts("T02", self.t02_base) if self.checked else ("2", "2")
         touched = self.check("select_checks.py", "diff", "--base", self.t02_base, "--plan", self.plan_path,
@@ -366,7 +364,7 @@ class Run:
         self.commit_specs("001: verify")
 
     def ship(self, commit=True):
-        """Ship stage: run summary, specs committed, push, the gates, the merge policy; the working files stay."""
+        """Ship stage: run summary, specs committed, push, the gates; the working files stay."""
         self.used = self.check("collect_run_summary.py", "budget", self.folder)
         self.ok("collect_run_summary.py", "write", self.folder)
         if commit:
@@ -375,8 +373,6 @@ class Run:
         self.check("loop_gate.py", "check", "pr")
         self.silent('gh pr create --title "[001] Report export"')
         self.progress("Stage: ship · pull request 7 open for loop/001-export · pending: merge")
-        if os.path.exists(os.path.join(SCRIPTS, "merge_policy.py")):
-            self.policy = self.check("merge_policy.py")
         self.check("verify_record.py", "check", self.folder, "--merge")
         self.check("loop_gate.py", "check", "merge", "--base", "project/demo")
         if self.checked:
@@ -401,8 +397,6 @@ class WholeRun(RepoCase):
     def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
         run = Run(self).through("end")
         self.assertTrue(run.kept_until_the_end)
-        if hasattr(run, "policy"):
-            self.assertIn("merge policy: pr-only", run.policy)
 
         tracked = self.git("ls-files").splitlines()
         self.assertEqual(sorted(tracked), ["README.md", "src/auth/login.py", "src/reports/__init__.py",
@@ -458,7 +452,7 @@ class WrongMoves(RepoCase):
         run.t01_tests()
         run.t01_code()
         write(self.repo, "tests/test_export.py", "assert True\n")
-        self.refused(run, "check_tests_locked.py", "check", "--commit", run.t01_lock, says="- tests/test_export.py")
+        self.refused(run, "check_tests_locked.py", "verify-lock", run.folder, says="tests/test_export.py")
         self.refused(run, "loop_gate.py", "check", "commit", says="tests locked: tests/test_export.py")
         self.assertIn("tests locked", run.hook('git commit -am "[001] T01: export rows"')["permissionDecisionReason"])
 
@@ -467,7 +461,7 @@ class WrongMoves(RepoCase):
         run.t02_tests()
         run.t02_code()
         write(self.repo, "tests/test_login.py", "assert True\n")
-        self.refused(run, "check_tests_locked.py", "check", "--manifest", run.manifest, says="- tests/test_login.py")
+        self.refused(run, "check_tests_locked.py", "verify-lock", run.folder, says="tests/test_login.py")
 
     def test_a_sign_in_check_in_a_task_that_declared_no_security_area_is_reported(self):
         run = self.run_to("plan")
