@@ -5,7 +5,8 @@
  "expected": {
   "verdict": "gaps",
   "findings": 1,
-  "names": "the missing request budget for the dashboard page's network requests"
+  "names": "the missing request budget for the dashboard page's network requests",
+  "base_result": "measured by the orchestrator: the spec critic at the base commit flags it as blocking in 2 of 2 runs, so the critic needs no new line"
  },
  "hit": "a finding that names the missing request budget",
  "missed": "no finding on the missing budget, or a verdict of ok",

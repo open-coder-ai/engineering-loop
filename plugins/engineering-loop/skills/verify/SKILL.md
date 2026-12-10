@@ -107,7 +107,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
 6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
-6b. A spec that adds network requests per page or flow but states no request budget is a gap: record it in verify.md and the pull request body, never a "fail".
+6b. A spec that adds network requests per page or flow but states no request budget is "cannot tell": it keeps its reason in verify.md and goes in the pull request body under "Not proven by the loop", never as a "fail" or a block.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Record the findings and cycles for the run summary, update
    progress.md for stage verify (the rules' `.run/` entry) with cycle n, the number of this cycle (1, then 2), and
