@@ -348,7 +348,17 @@ def findings(folder, known, tree=False):
     git_dir, now = found
     repos, state = load_baseline()
     old = repos.get(git_dir)
-    if state == "unreadable" or not isinstance(old, dict) or set(old) != set(now):
+    if unsettled(state, old, now):
+        # The first sight of a repo writes its marker, then its baseline, under the lock; this read took no lock, so it
+        # may have fallen between the two. Read again once the writer has let go; a refusal stands only if it still
+        # holds.
+        try:
+            with locked():
+                repos, state = load_baseline()
+        except StoreFailed as error:
+            raise CannotCheck(f"cannot check {git_dir}: {error}; {error.fix}") from error
+        old = repos.get(git_dir)
+    if unsettled(state, old, now):
         # Only a clean "never read" (no marker, and no unreadable record) is a first sight. A baseline that is gone or
         # unreadable, or a marker that cannot be checked, is a repo that may have been read: refused, never re-recorded.
         if state != "unreadable" and seen_state(git_dir) == "unseen":
@@ -367,6 +377,11 @@ def findings(folder, known, tree=False):
         if code != 0:
             out.append(unreadable_finding(folder, (error.splitlines() or ["git failed"])[0]))
     return out
+
+
+def unsettled(state, old, now):
+    """Return whether the baseline holds no usable reading of this repo to compare the new one with."""
+    return state == "unreadable" or not isinstance(old, dict) or set(old) != set(now)
 
 
 def accept(repo, argv, known):

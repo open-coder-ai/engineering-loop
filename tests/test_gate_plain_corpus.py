@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
@@ -20,6 +21,17 @@ sys.path.insert(0, SCRIPTS)
 import gate_unread  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "gate_plain_corpus.json")
+SHOWN = 400  # characters of one refusal the mismatch message shows
+
+
+def mismatch(found, known, took):
+    """Return the message of a failed sweep: each unexpected refusal with its text (first SHOWN characters) and the
+    seconds the hook took, so a refusal seen once names its cause."""
+    lines = [f"{key[0]} | {key[1]} | hook took {took.get(key, 0):.1f}s | {found[key][:SHOWN]!r}"
+             for key in sorted(found) if key not in known]
+    return "the commands the gate refused, against known_refusals\n" + "\n".join(lines)
+
+
 PLACES = ("__SPECS__", "__SPECFILE__", "__FOLDER__", "__HOME__", "__STATUS__", "__SCRIPTS__")
 WORKERS = 4
 
@@ -50,9 +62,16 @@ class Cells:
         """Return the hook's refusal text for one command, or "" when it is silent."""
         return self.answer(self.fill(command), {**env, **kind_env})
 
+    def timed(self, command, env, kind_env):
+        """Return (the refusal text, the seconds the hook took) for one command."""
+        began = time.monotonic()
+        text = self.asked(command, env, kind_env)
+        return text, time.monotonic() - began
+
     def sweep(self, project):
         """Return {(cell, command): refusal text} for each command the hook did not pass, in this layout and project."""
         found = {}
+        self.took = {}
         env = self.cell_env()
         item = {gate_unread.ITEM_SESSION: "1"}
         kinds = (("lead", "main", {}), ("loop branch", BRANCH, {}), ("item session", BRANCH, item))
@@ -60,8 +79,9 @@ class Cells:
             self.git("checkout", "-q", branch)
             cell = f"{self.layout} / {project} / {kind}"
             with ThreadPoolExecutor(WORKERS) as pool:
-                answers = list(pool.map(lambda command: self.asked(command, env, extra), commands()))
-            found.update({(cell, command): text for command, text in zip(commands(), answers) if text})
+                answers = list(pool.map(lambda command: self.timed(command, env, extra), commands()))
+            found.update({(cell, command): text for command, (text, _) in zip(commands(), answers) if text})
+            self.took.update({(cell, command): seconds for command, (_, seconds) in zip(commands(), answers)})
         return found
 
     def check(self, project):
@@ -69,7 +89,7 @@ class Cells:
         found = self.sweep(project)
         known = {(item["cell"], item["command"]): item["refusal"] for item in load()["known_refusals"]
                  if item["cell"].startswith(f"{self.layout} / {project} /")}
-        self.assertEqual(sorted(found), sorted(known), "the commands the gate refused, against known_refusals")
+        self.assertEqual(sorted(found), sorted(known), mismatch(found, known, self.took))
         for key, text in known.items():
             self.assertIn(text, found[key], key)
 
@@ -160,6 +180,18 @@ class Data(unittest.TestCase):
             for word in PLACES:
                 stripped = stripped.replace(word, "")
             self.assertNotRegex(stripped, r"__[A-Z]+__", command)
+
+    def test_a_mismatch_message_carries_the_refusal_text_and_time(self):
+        key = ("cell", "git status")
+        text = "Engineering loop: refused. forced " + "x" * 1000
+        message = mismatch({key: text}, {}, {key: 12.34})
+        self.assertIn("cell | git status | hook took 12.3s", message)
+        self.assertIn("Engineering loop: refused. forced", message)
+        self.assertNotIn("x" * (SHOWN + 1), message)
+        self.assertEqual(mismatch({key: text}, {key: text}, {}), mismatch({}, {}, {}))
+        with self.assertRaises(AssertionError) as caught:
+            self.assertEqual(sorted([key]), [], mismatch({key: text}, {}, {key: 1.0}))
+        self.assertIn("forced", str(caught.exception))
 
     def test_known_refusals_are_whole_entries(self):
         for item in load()["known_refusals"]:

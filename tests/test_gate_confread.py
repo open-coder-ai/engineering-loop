@@ -875,6 +875,39 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
 
+    def test_a_second_hook_between_the_marker_and_the_baseline_refuses_nothing(self):
+        """The first sight has written the marker and not yet the baseline; a second hook that reads the baseline then
+        must wait for the writer, not refuse a correct command. The writer waits up to 3 s for that hook's answer, so a
+        hook that does not wait is answered before the baseline is written."""
+        real, started, answered, got = gate_confread.write_json_atomically, threading.Event(), threading.Event(), []
+
+        def writer(path, data):
+            started.set()
+            answered.wait(3)
+            real(path, data)
+
+        def second():
+            started.wait(10)
+            got.append(gate_confread.findings(self.repo, lambda folder: True))
+            answered.set()
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "write_json_atomically", writer):
+            thread = threading.Thread(target=second)
+            thread.start()
+            first = gate_confread.findings(self.repo, lambda folder: True)
+            thread.join(30)
+        self.assertEqual((first, got), ([], [[]]))
+
+    def test_a_marker_with_no_baseline_is_still_refused_after_the_second_look(self):
+        """Nothing writes the baseline: the wait ends at once (no lock is held) and the repo is refused."""
+        with mock.patch.dict(os.environ, self.env):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(os.path.join(self.repo, ".git"))), exist_ok=True)
+            with open(gate_confread.marker_path(os.path.join(self.repo, ".git")), "w", encoding="utf-8"):
+                pass
+            found = gate_confread.findings(self.repo, lambda folder: True)
+        self.assertTrue(found and "accept-config" in found[0], found)
+
+
 class TwoRepoFirstSightsAtOnce(ReadBack):
     """Processes that first see different repos at the same moment each keep their entry."""
 
