@@ -212,10 +212,10 @@ nothing. The first command is the person's, and so is every approval: you never 
    rerun `check`. Its amendment checks are advisory: the person reads them with the record.
 6. **Approve and re-pin.** Show the person the record and what changed. They approve in their own terminal, as
    Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature
-   needs the person's approval again after a split change), then run
-   `python [plugin scripts path]/project_run.py resume --approval HASH --split [split] --repo [production repo]`, `HASH`
-   being the first 12 or more hex digits of the sha256 of the files map in the split's new `approval.json` (a wrong
-   12-digit word refuses and prints the first 12 of it, condition 2). It runs no item; the lead then runs plain
+   needs the person's approval again after a split change). `approve` prints `approved content: HASH` (12 hex digits)
+   and, while an amendment is open, the next command; the person copies `HASH` from there and runs
+   `python [plugin scripts path]/project_run.py resume --approval HASH --split [split] --repo [production repo]`.
+   Nobody computes, guesses or tries a hash. It runs no item; the lead then runs plain
    `resume`. Commit the amended folder by file, as Intake step 10 says.
 
 A feature-only change (a new feature, or an edit of an unstarted feature's own files, with no split document

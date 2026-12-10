@@ -87,7 +87,7 @@ item, starts its own fresh agent session, checks the result and alone delivers i
 Your steps are three: approve the folder at the prompt, lift a park on an item's tests lock at the prompt, and open and
 merge that pull request. Four more exist only for a fault or an amendment, as the `project-lead` skill says: lifting a stop you made
 (`project_run.py resume --lift-stop`), opening an amendment of the approved split (`project_run.py amend`), re-pinning
-the amended approval (`project_run.py resume --approval HASH`) and clearing the launch of a killed run
+the amended approval (`project_run.py resume --approval HASH`, the HASH printed by `approve`) and clearing the launch of a killed run
 (`project_run.py clear-session`).
 
  A new project first needs a one-time setup by you,

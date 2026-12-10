@@ -167,7 +167,8 @@ The limits of the route:
 - There is no step to abandon an open amendment. While one is open `resume`, the next item and `finish` refuse. The
   only exits are `approve` and then a person's `resume --approval HASH`, or a hand edit of `status.json` and then `accept`.
 - The permission prompt shows the command line (the hash), not what changed: the review is at `approve`, in the
-  person's own terminal. `resume --approval HASH` prints the amendment's What and the changed files after it re-pins.
+  person's own terminal. `approve` prints the HASH (`approved content: <12 hex>`) and, with an amendment open, the
+  whole `resume --approval HASH` command; nobody computes or guesses it. `resume --approval HASH` prints the amendment's What and the changed files after it re-pins.
 - The `amending` mark in `status.json` is a refusal flag the record does not vouch for: a hand edit can set or clear
   it, which only adds or removes the one-line refusal; it cannot move the approval.
 - Whether a changed rule makes merged code wrong is a judgment of the challenger and the person, not a check.

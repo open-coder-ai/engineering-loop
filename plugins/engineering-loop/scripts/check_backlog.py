@@ -1003,6 +1003,15 @@ def stamp():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def open_amendment(folder):
+    """Say whether the split's status.json (in the split folder, where project_run reads it) holds an open amendment."""
+    try:
+        with open(os.path.join(folder, "status.json"), encoding="utf-8") as handle:
+            return isinstance(json.load(handle).get("amending"), dict)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def approve_split(path, who, names):
     """Approve a split's documents and the features named: nothing is written unless every one of them passes."""
     folder = scope_of(path)[1]
@@ -1034,8 +1043,10 @@ def approve_split(path, who, names):
     phase = re.search(r"^-\s.*?\bPhase:\s*(.+?)\s*$", brief, re.MULTILINE)
     staged = os.path.join(folder, ".approval.json.new")
     try:  # the features first and the split last: a failure leaves no split approval covering unwritten features
-        write_record(staged, {"approved_by": who.strip(), "approved_at": stamp(),
-                              "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files})
+        record = {"approved_by": who.strip(), "approved_at": stamp(),
+                  "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files}
+        write_record(staged, record)
+        shown_hash = approval_chain.content_of(json.dumps(record, indent=2) + "\n")[:12]  # the text just written
         content = loop_paths.approved_content(staged)
         for name in names:
             write_record(os.path.join(features[name], APPROVAL), {
@@ -1047,6 +1058,10 @@ def approve_split(path, who, names):
             os.remove(staged)
         raise
     print(f"approved: {APPROVAL} written in {folder} ({len(files)} file(s) hashed)")
+    print(f"approved content: {shown_hash}")
+    if open_amendment(folder):
+        print(f"next: project_run.py resume --approval {shown_hash} --split {os.path.basename(folder)} "
+              "--repo <production repo>")
     if not names:
         print("features approved: none (approve each with: check_backlog.py approve <split>/<feature> --by <name>)")
     write_atomic(settings, text)
