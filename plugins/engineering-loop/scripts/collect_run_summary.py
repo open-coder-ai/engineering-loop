@@ -16,7 +16,7 @@ import loop_paths
 from loop_md import MAX_BYTES, console_replace, read, read_text, shown, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
-REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
+REVIEWERS = ("reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
 MODEL_GROUPS = {
     "explore": ("explorer-agent",),
     "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
@@ -70,7 +70,7 @@ FIELDS = (
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
     "withdrawn", "stood", "lines", "reply", "withdrawn_lines",
     "read", "code_added", "code_removed", "test_added", "test_removed", "pack_item", "line", "dropped_bytes",
-    "dropped_sha256", "plan_template",
+    "dropped_sha256", "plan_template", "head",
 )
 PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
 
@@ -496,6 +496,13 @@ def lowest(flag, limit):
     if flag is None:
         return limit
     return flag if limit is None else min(flag, limit)
+
+
+def commit_id(text):
+    """Argparse type: a commit id in hex, 7 to 64 characters, lowercased."""
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a commit id (7 to 64 hex characters)")
+    return text.lower()
 
 
 def whole(text):
@@ -1372,6 +1379,7 @@ def main(argv=None):
         command.add_argument("--agent", required=True, help="agent name, for example reviewer-agent")
         command.add_argument("--task", help="task ID, for example T01")
         command.add_argument("--model", help="the model the agent was started with, or 'inherit'")
+        command.add_argument("--head", type=commit_id, help="the commit the agent reviewed (close_review.py reads it)")
         command.add_argument("--findings-file", help=(
             "begin: the one findings-*.md under [spec-folder]/.run/handoff/ the agent may save; end: the saved file, "
             "its count is checked and recorded"))

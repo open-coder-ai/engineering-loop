@@ -403,7 +403,7 @@ class JudgeGit:
         matches; the pattern is matched against the names the home keeps."""
         home, found = os.path.realpath(loop_paths.home()), []
         names = (gate_records.BASELINE, gate_records.BASELINE + ".lock", gate_records.SEEN, gate_records.SEEN + ".lock",
-                 gate_records.LEDGER_RECORD, gate_records.SEEN_DIR)
+                 gate_records.LEDGER_RECORD, gate_records.ACCEPT_RECORD, gate_records.SEEN_DIR)
         tokens = [token for token in args if token[:1] != "-"] if program in PERMISSION_PROGRAMS \
             else written_paths(program, args)  # written_paths knows the writers, not every permission program
         for token in tokens:
@@ -606,7 +606,8 @@ class JudgeGit:
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
         for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, loop_paths.CHECKOUT_RECORD,
-                     gate_records.SEEN, gate_records.BASELINE, gate_records.LEDGER_RECORD, *person_step.GRANT_NAMES):
+                     gate_records.SEEN, gate_records.BASELINE, gate_records.LEDGER_RECORD, gate_records.ACCEPT_RECORD,
+                     *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))

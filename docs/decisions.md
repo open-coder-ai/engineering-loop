@@ -23,6 +23,7 @@ a later entry can supersede an earlier one.
 | 2026-11-27 | The gate's hook matcher also includes MultiEdit and NotebookEdit | So Write, Edit, MultiEdit and NotebookEdit all reach the hook; this supersedes the 2026-11-26 row's note that the last two were not matched. A tool that is not in the hook matcher is not seen; the steps' hash record is the second layer | `hooks/claude-hooks.json`, [Changelog](../CHANGELOG.md) |
 | 2026-11-27 | No file over 250 lines, tests included; new files obey now | Small files are easier to review | [Roadmap](roadmap.md) |
 | 2026-11-27 | The internal handoff notes leave the public tree | They were working notes, not documentation | This change |
+| 2026-12-10 | Keep the name engineering-loop | The maintainer's decision (G-16) | [README](../README.md) |
 
 ## What a decision here is not
 
