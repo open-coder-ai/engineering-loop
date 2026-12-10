@@ -563,13 +563,14 @@ driver does the same.
   completion: it denied 16 calls, 15 Bash and 1 PowerShell, the judge's included (`docs/runs.json`, `driver-8`; no rule allows `status`, `log` or `diff` after `git -C`,
   ordinary shell tools in compound commands, script paths built from a shell variable).
 - **Session environment.** The driver starts each item session with the variables named in
-  `scripts/session_env.json` (PATH, HOME, locale, proxy and CA names, and the agent's own login names: for `claude`
-  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CONFIG_DIR`) and
-  those preflight's `Session environment:` line lists, and no others. A GitHub or cloud token, or
-  `ENGINEERING_LOOP_HOME`, in the shell that started the driver does not reach the session unless that line names it.
-  A person who keeps the loop home outside `~/.engineering-loop` names `ENGINEERING_LOOP_HOME` there, or the session's
-  scripts look in the default home. Names only, never values. Whether `claude -p` logs in from this list alone is
-  unmeasured on a live session.
+  `scripts/session_env.json` and no others: PATH, HOME, locale, proxy and CA names, git and ssh names
+  (`SSH_AUTH_SOCK`, `GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL`, `GNUPGHOME`, `GPG_TTY`), `ENGINEERING_LOOP_HOME` (a path: the
+  session must resolve the same loop home as the driver), the agent-shell markers, the login names of the preflight's
+  agent (`claude`: its API-key, token, Bedrock and Vertex names; also codex, cursor, devin, antigravity, droid, kimi and
+  goose; each name's source is in the file, and every vendor list is unmeasured against a live login), and the names
+  preflight's `Session environment:` line lists. A GitHub token or any other credential of the shell that started the
+  driver does not reach the session unless it is on the list or that line. An agent the file has no entry for, or an
+  `--agent-command`, prints one note naming that line; it is never a refusal. Names only, never values.
 - **What it trusts.** The unit-test commands, the budget, the time limit and the project branch come only from
   `preflight.md`, whose hash is checked against `approval.json` before every item. The settings file is not read for
   them. Each test command runs as the gate reads it, because a person approved its exact text; no other value goes

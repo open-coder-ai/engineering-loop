@@ -91,7 +91,7 @@ def load(path):
         return json.load(handle)
 
 
-def name_session_variables(test, names="WORLD, ENGINEERING_LOOP_HOME"):
+def name_session_variables(test, names="WORLD"):
     """Name what a stand-in session reads in the case's preflight.md 'Session environment:' line; approve it again."""
     inner = os.path.join(test.folder, "project")
     with open(os.path.join(inner, "preflight.md"), "a", encoding="utf-8", newline="\n") as handle:

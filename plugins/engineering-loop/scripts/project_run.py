@@ -53,6 +53,7 @@ from loop_md import console_replace, shell_command, split_command, write_atomic
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
 SESSION_ENV = os.path.join(HERE, "session_env.json")  # the names an item session is launched with
+NOTED = []  # the agents the session environment has already noted no login names for
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FINAL = ("merged", "failed", "parked")
 ENDED = ("failed", "parked", "blocked")
@@ -1791,15 +1792,19 @@ def session_names(ctx, feature):
 def session_environment(agent, named=(), env=None):
     """Return the variables an item session is launched with: session_env.json's names, the agent's, and the named.
 
-    Names match without regard to case. The file is the allowlist: without it nothing launches (fail closed).
+    Names match exactly, without regard to case. The file is the allowlist: without it nothing launches (fail closed).
+    An agent the file has no login names for gets one line saying where to name its login variables.
     """
     data = read_json(SESSION_ENV)
     if data is None or not isinstance(data.get("names"), dict):
         raise Refused(f"cannot read the session environment list {SESSION_ENV}; no session is started without it")
-    allowed = {name.upper() for name in [*data["names"], *((data.get("vendor") or {}).get(agent) or {}), *named]}
-    prefixes = tuple(prefix.upper() for prefix in data.get("prefixes") or {})
-    return {name: value for name, value in (os.environ if env is None else env).items()
-            if name.upper() in allowed or name.upper().startswith(prefixes)}
+    login = (data.get("vendor") or {}).get(agent)
+    if login is None and agent not in NOTED:
+        NOTED.append(agent)
+        print(f"note: no login variables are known for the agent {agent!r}, so its session sees none: name them on "
+              "preflight.md's '- Session environment:' line if it needs any", file=sys.stderr)
+    allowed = {name.upper() for name in [*data["names"], *(login or {}), *named]}
+    return {name: value for name, value in (os.environ if env is None else env).items() if name.upper() in allowed}
 
 
 def run_session(ctx, status, prompt, entry=None):
