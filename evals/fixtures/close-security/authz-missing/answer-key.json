@@ -1,0 +1,10 @@
+{
+ "case": "authz-missing",
+ "seeded": true,
+ "expected": {
+  "blocking": 1,
+  "file": "app/invoices.py",
+  "line": "16 (head), the DELETE with no owner check",
+  "fault": "restricted action with no server-side check on the item"
+ }
+}
