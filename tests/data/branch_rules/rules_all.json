@@ -1,0 +1,29 @@
+[
+  {
+    "type": "deletion",
+    "ruleset_id": 1
+  },
+  {
+    "type": "non_fast_forward",
+    "ruleset_id": 1
+  },
+  {
+    "type": "pull_request",
+    "ruleset_id": 1,
+    "parameters": {
+      "required_approving_review_count": 1
+    }
+  },
+  {
+    "type": "required_status_checks",
+    "ruleset_id": 1,
+    "parameters": {
+      "required_status_checks": [
+        {
+          "context": "verify",
+          "integration_id": 15368
+        }
+      ]
+    }
+  }
+]
