@@ -52,6 +52,8 @@ from loop_md import console_replace, shell_command, split_command, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
+SESSION_ENV = os.path.join(HERE, "session_env.json")  # the names an item session is launched with
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FINAL = ("merged", "failed", "parked")
 ENDED = ("failed", "parked", "blocked")
 WORK_ID = re.compile(r"^W\d+$")
@@ -217,6 +219,13 @@ def read_preflight(text):
             for unit, value in session_limits.items()):
         raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
                       "positive whole number of turns and a positive amount, or none")
+    named = setting(text, "Session environment")
+    session_env = [] if named is None else [name for name in re.split(r"[\s,`\[\]]+", named) if name]
+    session_env = [] if [name.lower() for name in session_env] == ["none"] else session_env
+    bad = [name for name in session_env if not ENV_NAME.match(name)]
+    if bad:
+        raise Refused(f"preflight.md has 'Session environment:' naming {bad[0]!r}, which is not a variable name "
+                      "(list names only, separated by commas, or none)")
     after = re.search(r"\d+", field(text, "Stop after") or "")
     stall = stall_minutes(field(text, "Stall after"))
     permissions = permission_mode(field(text, "Permissions"))
@@ -233,6 +242,7 @@ def read_preflight(text):
                 command.strip() for command in re.findall(r"`([^`]+)`", value)])
     return {"branch": branch, "default": default, "hours": hours, "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
+            "session_env": session_env,
             "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
             "guard_scan": guard_scan, "guard_scan_required": guard_scan_required, "guard_packs": guard_packs,
             "suite": suite, "later": later}
@@ -1778,6 +1788,20 @@ def session_names(ctx, feature):
     return {FEATURE_ENV: feature or "", "CLAUDE_PROJECT_DIR": os.path.realpath(ctx["work"])}
 
 
+def session_environment(agent, named=(), env=None):
+    """Return the variables an item session is launched with: session_env.json's names, the agent's, and the named.
+
+    Names match without regard to case. The file is the allowlist: without it nothing launches (fail closed).
+    """
+    data = read_json(SESSION_ENV)
+    if data is None or not isinstance(data.get("names"), dict):
+        raise Refused(f"cannot read the session environment list {SESSION_ENV}; no session is started without it")
+    allowed = {name.upper() for name in [*data["names"], *((data.get("vendor") or {}).get(agent) or {}), *named]}
+    prefixes = tuple(prefix.upper() for prefix in data.get("prefixes") or {})
+    return {name: value for name, value in (os.environ if env is None else env).items()
+            if name.upper() in allowed or name.upper().startswith(prefixes)}
+
+
 def run_session(ctx, status, prompt, entry=None):
     """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
@@ -1809,8 +1833,9 @@ def run_session(ctx, status, prompt, entry=None):
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
+                env = session_environment(ctx["agent"], ctx["cfg"].get("session_env", []))
                 process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
-                                           stderr=err, env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
+                                           stderr=err, env={**env, loop_paths.ENV_SPECS: ctx["specs"],
                                                             run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
                                                             gate_unread.ITEM_SESSION: "1",
                                                             **session_names(ctx, held)}, **flags)
