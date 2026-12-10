@@ -16,6 +16,7 @@ Only Claude Code gets a pre-action hook (`plugins/engineering-loop/hooks/claude-
 the loop's gate refuses before it runs; every other agent has none, so there the same rules are checked only after
 the fact: at commit and push where a person installed the loop's git hooks, and when the skills call
 `loop_gate.py check pr` and `check merge`; no CI job runs them.
+You can add one for the verify record yourself: [Run the verify record as a required check](verify-record-check.md).
 
 ## Two ways to start
 
@@ -30,6 +31,7 @@ A direct run stays as it is: it needs no intake. The table says what each way ha
 | Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
 | Approval hashed over every reviewed file | No | Yes (`approval.json`) |
 | Guard scan run by the run step at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
+| Close security review of the whole diff, after the last push | Yes, once (it stops nothing by itself; see below) | No: an item opens no pull request |
 
 Neither way merges for you.
 
@@ -71,56 +73,81 @@ the spec and plan, write tests before code, review each task and verify every re
 commit. The run ends at an open, verified pull request. Only you merge it; the loop never merges into your
 default branch.
 
-Each stage also runs alone (`/engineering-loop:spec`, `:plan`, `:build`, `:verify`, `:ship`). `--no-questions`
+Two things in that run are new to know. The verifier's table is sealed into `verify.md`'s stamp line
+(`verify_record.py seal`) and any later edit to a row is refused, so a record written before the seal existed is
+refused until a fresh verifier agent has verified again and the record is sealed. And after the last push a close
+security reviewer agent reads the whole diff in its own session and its findings go in the pull request body.
+`close_review.py check` names each blocking finding still open; nothing in the gate or in `check pr` stops the hand
+over on one, so read them before you merge. A person accepts a finding with `close_review.py accept-finding`, which
+the app asks you to allow at its prompt.
+
+Each stage also runs alone (`/engineering-loop:spec`, `:plan`, `:build`, `:verify`, `:ship`).
+
+For a folder that is not a git repository there is a best-effort folder mode: `loop_paths.py set --folder <folder>`
+records it and prints what it does not do. It finds a change only when a snapshot is compared, never when it is
+written, and its snapshot store proves nothing unless you keep the anchor (`folder_backend.py head`) somewhere the
+writer of the folder cannot write. The scripts have folder forms and ship writes a handoff folder for you to read
+and apply; `/engineering-loop:setup` does not offer it yet, and project mode has no folder form. `--no-questions`
 makes a run ask nothing; its assumptions are listed at the top of the spec.
 
 ## 3. Run a whole project
 
 Project mode is the loop's main use: one approval, then a run through a backlog that a lead agent leads and the items run unattended.
 
-1. **Intake.** `/engineering-loop:idea-to-pr <idea or path to your documents>` talks with you and writes a project
-   folder in the specs repo: brief, rules, decisions, backlog, preflight and human checks (plus a UX design when
-   the project has screens; an item that builds a screen is handed that screen's part of the design). It asks for the
-   requirements first, the design second (when there are screens) and the stack and where it runs after that.
-   `check_backlog.py check` refuses only a missing document, a near-miss `Guard scan` line, and the unsafe files or
-   mocks in `design/` and `checks/`; `approve` also refuses an empty document and a missing budget, time limit,
-   goal row or goal coverage. The format (item size, coverage, order, IDs, `After` order, `Runs on` and the like) is
-   read by a backlog challenger agent that attacks the folder in a fresh session, at most two rounds; the script
-   does not refuse on it.
-2. **Approve once, yourself.** Read the folder. The session then runs
-   `check_backlog.py approve <project folder> --by <name>`, and the app asks you at its permission prompt: your Allow
-   is your approval, Deny stops it. The plugin's hook asks for that one call (in the default, acceptEdits, auto and
+1. **Intake.** `/engineering-loop:idea-to-pr <idea or path to your documents>` asks which split the work belongs to
+   (the default name is `release-N`) and talks with you. It writes a split folder in the specs repo,
+   `[project]/[split]/`: brief, rules, decisions, preflight and human checks (plus a UX design when the project has
+   screens), and one `feature.md` for each feature, with its goal, its `Must` lines and its `After` order. A feature
+   that builds a screen is handed that screen's part of the design. It asks for the requirements first, the design
+   second (when there are screens) and the stack and where it runs after that. `check_backlog.py check` refuses only
+   a missing document, a near-miss `Guard scan` line, and the unsafe files or mocks in `design/` and `checks/`;
+   `approve` also refuses an empty document, a missing budget or time limit, a command that is not allowed, a
+   feature name the layout does not accept and a goal no feature names. The format (feature size, coverage, order,
+   IDs, `After` order, `Runs on` and the like) is read by agents in fresh sessions, at most two rounds: the backlog
+   challenger agent, the design reviewer agent when there are screens and the runs-on reviewer agent when
+   `decisions.md` has a `## Runs on` section. The scripts do not refuse on what they find. A project folder from
+   before splits (`[project]/project/`, items `W001`) still runs; new intake writes splits.
+2. **Approve, yourself.** Read the split and each feature file. The session then runs
+   `check_backlog.py approve <split folder> --features <a,b> --by <name>`, and the app asks you at its permission
+   prompt: your Allow is your approval, Deny stops it. A feature you do not name is not approved; approve a later
+   one with `approve <split folder>/<feature> --by <name>`. The plugin's hook asks for that one call (in the default, acceptEdits, auto and
    plan modes; it denies the call in a mode with no prompt) and the script runs only after your Allow. The approval
-   records the sha256 of every file you reviewed, so any later edit needs a new approval. The session commits
-   `approval.json` and the settings file, by file. You can instead run the same command in your own terminal and
+   records the sha256 of every file you reviewed, so any later edit needs a new approval. The session commits the
+   split's and each feature's `approval.json` and the settings file, by file. You can instead run the same command in your own terminal and
    tell the session.
-3. **Preflight.** The session runs `check_backlog.py verify-approval` and `preflight.py check`, and reports each
+3. **Preflight.** The session runs `check_backlog.py verify-approval` (for the split and each approved feature) and
+   `preflight.py check`, and reports each
    `FAIL`; it starts nothing until every check passes. Preflight does not fix anything; each `FAIL` says what you
    must do.
 4. **The lead agent.** `/engineering-loop:project-lead` makes your session the project's lead. It runs, from the
-   production repo, `project_step.py start` (cuts `project/<slug>` from your default branch; it runs no item) and
-   `tip` (checks the suite on the branch), then `run --item <W00N>` for each ready backlog item, as a background
-   command with the longest time limit its tool allows, one item at a time:
+   production repo, `project_step.py start --split <split>` (cuts `project/<split>` from your default branch; it runs
+   no feature) and `tip` (checks the suite on the branch), then `run --feature <feature>` for each ready feature (every
+   feature in its `After` line merged), as a background command with the longest time limit its tool allows. You
+   name the feature; the lead never picks one for you:
 
    ```
-   python <plugin>/scripts/project_step.py run --item W001
+   python <plugin>/scripts/project_step.py run --feature csv-export
    ```
 
-   Each `run` makes its checks, starts one fresh headless session for the item (which runs the single-feature loop
-   on its own `loop/` branch), checks the result and delivers a passing item to the project branch by
-   fast-forward, with no pull request and no change to your default branch. The lead decides which item runs next
-   and reads each exit; the gate refuses the other ways to move the project branch that it can read (its limits are in
+   (A project folder from before splits takes `run --item W001`, one item at a time.)
+
+   Each `run` makes its checks, starts one fresh headless session for the feature (which runs the single-feature loop
+   on its own `loop/<feature>` branch), checks the result and delivers a passing feature to the project branch by
+   fast-forward, with no pull request and no change to your default branch. The lead reads each exit and, with you, decides which feature runs next; the gate refuses the other ways to move the project branch that it can read (its limits are in
    [SECURITY.md](../SECURITY.md)). If a background command ends
    before its step does, the lead runs `project_step.py resume`, which carries on from `status.json`, then `tip`, and
    goes on with the remaining items. You can also run any step in your own terminal.
 5. **Stops.** A step stops by itself (exit 1, and it names the stop) at the project budget, after a set number of
    failed or parked items in a row, when the branch is red after one repair item, and on a stall; `project_run.py
-   stop` asks the project to stop after the current item. The lead tells you which stop it was. An item parked on a
-   change to its locked tests needs you: the lead runs `project_run.py unpark --item <W00N>` and you approve it at
+   stop` asks the project to stop after the current item. The lead tells you which stop it was. A feature parked on a
+   change to its locked tests needs you: the lead runs `project_run.py unpark --feature <feature>` (`--item <W00N>` in
+   a folder from before splits) and you approve it at
    the prompt, which accepts that item's committed tests lock; then it runs `resume` and the item again. Any other
    stop the lead reports to you to settle, and it runs `finish` only when you say so.
-6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md`; a sub-agent's finish report names the
-   pull request command. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
+6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md` in the split folder and closes the
+   split (a person's `project_step.py reopen` takes runs again); a sub-agent's finish report names the
+   pull request command. The record lists, as facts for you and refusing nothing, each package the features added
+   and each lint, formatter, type-check, coverage or test-runner setting they changed. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
    opens and merges nothing. You read the record, fill it in, and open and merge the one pull request. The gate
    refuses that pull request without a current record.
 
@@ -135,8 +162,8 @@ remote itself, and fixes nothing. For a new repository the session drafts the bo
 folders and one passing test) and plans the items on top of it; you commit it and push the default branch, which
 the gate lets only a person do.
 
-An item that needs a person (an ambiguous requirement, a guardrail refusal only you can clear) is parked, not
-guessed. An item that depends on a failed item is blocked.
+A feature that needs a person (an ambiguous requirement, a guardrail refusal only you can clear) is parked, not
+guessed. A feature that depends on a failed one is blocked.
 
 ## What has been run
 

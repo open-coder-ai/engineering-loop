@@ -69,12 +69,14 @@ Code ran it under is not recorded here.
 | git | Witnessed | Used in every dry run |
 | GitHub through `gh` | None | The dry runs push to a bare repository on disk, so pull requests, CI, branch protection and the merge policy's question to GitHub were never exercised. The merge policy's decisions are tested against stand-in answers |
 | Merge queue | None | Never exercised |
-| Chock | None | Preflight's Chock check (the lock and the allowlist) has unit tests. `setup_guardrails.py` has none, and every dry run ran with Chock off |
+| Folder mode (a folder with no git) | Tested | One test runs the scripts of spec, plan, build, verify and ship in a plain folder with no agent (`tests/test_folder_mode_e2e.py`). No agent has run it. It is best-effort: a change is found when a snapshot is compared, never refused when it is written |
+| The example verify-record workflow | Tested | A test checks that `docs/examples/verify-record.yml` pins its actions, uses `pull_request` with read-only permissions and builds a real `verify_record.py ci` command line. It has not run on GitHub: this repo does not run it and no adopter has reported one |
+| Chock | Tested, in part | Preflight's Chock check (the lock and the allowlist) has unit tests. `setup_guardrails.py` has three, which cover only its failure exits (a policy add or the final check failing); nothing runs it against a real Chock install, and every dry run ran with Chock off |
 
 ## The six project dry runs
 
 The built-in `project-three-items` case ran six times, 2026-11-24 to 2026-11-26, on Windows with PowerShell 5.1.
-The last two merged 3 of 3 items in auto permission mode, and run 6 passed 23 of 23 report checks. They ran in a
+Runs 3, 4 and 6 merged 3 of 3 items (3 and 4 in strict permission mode, 6 in auto mode), and runs 3 and 6 passed 23 of 23 report checks. They ran in a
 sandbox, not on a real repository. The table and notes are in [Live project dry runs](dry-runs.md).
 
 ## Report what you saw
