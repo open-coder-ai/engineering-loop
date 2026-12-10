@@ -36,9 +36,6 @@ The loop's guardrails are scripts and hashes, not instructions to the model: the
 | Guardrails | `guardrails/` (repo root) | `setup_guardrails.py` and the recommended Chock set; optional, run by a person |
 | Guardrail scan | `scripts/guard_scan.py`, `scripts/guard_checks/`, `plugins/engineering-loop/guardrails/packs.json` and `data/` | Scans a git range with the packs in the index and reports what the change adds. One pack, `loop-basics`, report-only in the index. The run step runs it at merge on every commit of an item (`scripts/project_guard.py`, `project_guard_run.py`, `project_guard_text.py`); a person can also run it |
 
-The build and verify skills also run the guard scan on a task's diff, advisory only; the run step's scan at merge is the
-enforcement.
-
 ## One run
 
 1. `loop_features.py add --name <feature> --split single` reserves the feature, creates its spec folder in the specs
@@ -55,6 +52,9 @@ enforcement.
    verifier's results table into that line, so a later row edit is refused.
 6. The gate is asked before each commit, pull request and merge. Ship opens the pull request, runs the close-time
    security review (`close_review.py check` names an open blocking row; no gate rule refuses on one yet) and stops.
+
+The build and verify stages also run the guard scan on a task's diff, advisory only: a `blocking:` row goes to a fix
+round and a `non-blocking:` row is only listed. The run step's scan at merge is the enforcement.
 
 ## One project
 
