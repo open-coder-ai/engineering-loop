@@ -1,6 +1,7 @@
 """Tests for G1-11b: a source swap, a section move and a lockfile name in the packages record, and its row cap."""
 import json
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -274,40 +275,109 @@ class CapOrder(Gaps):
         self.assertEqual(rows[-1]["what"], "2 more not shown")
 
 
+HOSTILE = ("<img src=x>", "<script>alert(1)</script>", "me@evil.com", "WWW.Evil.com", "Www.x.com", "HTTPS://h/r.git",
+           "a\u202eb", "a\u200bb", "a\x85b", "a\u2028b", "a\u2029b", "a\x1bb", "a`b", "[x](http://y)", "git+https://h/r")
+ESCAPED = {"<img src=x>": "\\<img src=x>", "me@evil.com": "me\\@evil.com", "WWW.Evil.com": "WWW\\.Evil.com",
+           "Www.x.com": "Www\\.x.com", "HTTPS://h/r.git": "HTTPS\\://h/r.git", "a\u202eb": "a\\u202eb",
+           "a\u200bb": "a\\u200bb", "a\x85b": "a\\x85b", "a\u2028b": "a\\u2028b", "a\u2029b": "a\\u2029b",
+           "a\x1bb": "a\\x1bb", "a`b": "a\\`b", "[x](http://y)": "[x]\\(http\\://y)"}
+
+
+def is_inert(text):
+    """Return whether text holds no raw tag, hidden character, unescaped link, URL, email or code span."""
+    return not re.search(r"(?<!\\)<|[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]"
+                         r"|(?<!\\)`|\]\(|(?<!\\)://|(?i:www)\.|[\w.+-]@[\w-]+\.[A-Za-z]", text)
+
+
+def status_of(rows):
+    """Return a status.json shape holding one item with these package rows."""
+    return {"items": {"W001": {"packages": [{"file": file, "what": what} for file, what in rows]}}}
+
+
 class CellValues(unittest.TestCase):
-    """G1-11c: a value in a table cell is shown as text, never read as a link, a code span or a control byte."""
+    """G1-11c: a value in a table cell is shown as text, never read as a tag, link, code span or hidden character."""
 
     def test_an_ordinary_value_is_unchanged(self):
-        for value in ("requests[security]>=2.0", "@scope/pkg (1.2 -> 1.3)", "left-pad", "a b"):
+        for value in ("requests[security]>=2.0", "@scope/pkg (1.2 -> 1.3)", "left-pad@1.3.0", "pkg@1.2.3", "left-pad",
+                      "a b", "a>=1,<2"):
+            self.assertEqual(project_verify.cell(value, True), project_verify.cell(project_verify.plain(value)))
+        for value in ("requests[security]>=2.0", "@scope/pkg (1.2 -> 1.3)", "left-pad@1.3.0", "pkg@1.2.3", "a b"):
             self.assertEqual(project_verify.cell(value, True), value)
         self.assertEqual(project_verify.cell("a | b", True), "a \\| b")
 
-    def test_special_values_are_inert(self):
-        cases = {"\x1b[31m": "\\x1b[31m", "a`b": "a\\`b", "[x](http://y)": "[x]\\(http\\://y)",
-                 "git+https://h/r.git": "git+https\\://h/r.git", "www.example.com": "www\\.example.com"}
-        for value, shown in cases.items():
+    def test_each_hostile_value_is_inert(self):
+        for value in HOSTILE:
+            self.assertTrue(is_inert(project_verify.cell(value, True)), (value, project_verify.cell(value, True)))
+        for value, shown in ESCAPED.items():
             self.assertEqual(project_verify.cell(value, True), shown)
-        for value in cases:
-            self.assertNotIn("\x1b", project_verify.cell(value, True))
-            self.assertNotRegex(project_verify.cell(value, True), r"(?<!\\)://")
+
+    def test_a_hidden_character_is_shown_not_deleted(self):
+        for value in ("a\x85b", "a\u2028b", "a\u2029b", "a\u200bb", "a\u202eb", "a\U000e0001b"):
+            out = project_verify.cell(value, True)
+            self.assertEqual(len(re.findall(r"\\[xuU]", out)), 1, out)
+            self.assertTrue(out.startswith("a") and out.endswith("b"))
+        self.assertEqual(project_verify.cell("a\tb\nc", True), "a b c")
+
+
+class CallSites(RepoCase):
+    """G1-11c: the record's package table and its check both use the inert form; dropping either is caught."""
+
+    def lines(self, rows=HOSTILE):
+        """Return the record's package lines for a status holding rows with each hostile name."""
+        return project_verify.package_lines(status_of([(f"m{n}", value) for n, value in enumerate(rows)]))
+
+    def test_the_package_table_shows_every_hostile_name_inert(self):
+        table_rows = [line for line in self.lines() if line.startswith("| W001")]
+        self.assertEqual(len(table_rows), len(HOSTILE))
+        for line in table_rows:
+            self.assertTrue(is_inert(line), line)
+
+    def test_the_check_accepts_the_driver_rows_and_refuses_a_raw_copy(self):
+        status = status_of([(f"m{n}", value) for n, value in enumerate(HOSTILE)])
+        text = "\n".join(project_verify.package_lines(status))
+        self.assertEqual(project_verify.package_problems(text, status), [])
+        raw = "\n".join(["", f"## {project_verify.PACKAGES}", "", "| Item | Manifest | Package |", "| --- | --- | --- |"] + [
+            f"| W001 | m{n} | {project_verify.cell(project_verify.plain(value))} |" for n, value in enumerate(HOSTILE)])
+        self.assertNotEqual(project_verify.package_problems(raw, status), [])
 
 
 class PriorityCut(Gaps):
-    """G1-11c: the cut line says how many of the cut rows are source or not-read rows."""
+    """G1-11c: the cut line says how many of the cut rows are source, section, not-compared or not-read rows."""
+
+    def cut(self, old, new, limit=2):
+        """Return packages_added's rows for the change with the cap lowered to limit."""
+        self.between("requirements.txt", old, new)
+        with mock.patch.object(project_verify, "MAX_PACKAGE_ROWS", limit):
+            return project_verify.packages_added(self.repo, self.commit_before, self.commit_after)
+
+    def swaps(self, count, host="evil"):
+        """Return requirements text of count packages from a host."""
+        return "".join(f"a{n} @ https://{host}/a{n}.whl\n" for n in range(count))
 
     def test_a_cut_of_plain_additions_is_worded_as_before(self):
-        self.between("requirements.txt", "base\n", "base\n" + "".join(f"p{n}\n" for n in range(5)))
-        with mock.patch.object(project_verify, "MAX_PACKAGE_ROWS", 2):
-            rows = project_verify.packages_added(self.repo, self.commit_before, self.commit_after)
+        rows = self.cut("base\n", "base\n" + "".join(f"p{n}\n" for n in range(5)))
         self.assertEqual(rows[-1]["what"], "3 more not shown")
 
     def test_a_cut_of_swap_rows_says_so(self):
-        old = "".join(f"a{n} @ https://x/a{n}.whl\n" for n in range(4))
-        new = "".join(f"a{n} @ https://evil/a{n}.whl\n" for n in range(4)) + "q\n"
-        self.between("requirements.txt", old, new)
-        with mock.patch.object(project_verify, "MAX_PACKAGE_ROWS", 2):
-            rows = project_verify.packages_added(self.repo, self.commit_before, self.commit_after)
-        self.assertEqual(rows[-1]["what"], "3 more not shown (2 of them source or not-read rows)")
+        rows = self.cut(self.swaps(4, "x"), self.swaps(4) + "q\n")
+        self.assertEqual(rows[-1]["what"], "3 more not shown (2 of them are source, section, not-compared or "
+                                           "not-read rows)")
+
+    def test_rows_at_the_limit_all_priority_give_no_note(self):
+        rows = self.cut(self.swaps(2, "x"), self.swaps(2))
+        self.assertEqual(len(rows), 2)
+        self.assertNotIn("not shown", " ".join(row["what"] for row in rows))
+
+    def test_one_row_over_the_limit_is_shown_not_noted(self):
+        rows = self.cut(self.swaps(3, "x"), self.swaps(3))
+        self.assertEqual(len(rows), 3)
+        self.assertNotIn("not shown", " ".join(row["what"] for row in rows))
+
+    def test_all_rows_priority_and_cut_with_no_tail(self):
+        rows = self.cut(self.swaps(5, "x"), self.swaps(5))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[-1]["what"], "3 more not shown (3 of them are source, section, not-compared or "
+                                           "not-read rows)")
 
 
 class RecordText(unittest.TestCase):
