@@ -33,6 +33,7 @@ HELPERS = {
     "verify_folder.py",  # TEMPORARY (SC-3e): imported by verify_checkout.py and verify_record.py; no skill names it until then
     "ship_folder.py",  # TEMPORARY (SC-3f): imported by keep_run_log.py; no command of its own
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
+    "approval_chain.py",  # library: the approval chain readers of check_backlog.py and project_verify.py; no command
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

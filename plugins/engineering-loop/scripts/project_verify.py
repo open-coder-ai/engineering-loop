@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 
+import approval_chain
 import check_backlog
 import check_dependencies
 import check_sizing
@@ -157,14 +158,17 @@ def counts_line(status):
 
 
 def stamp_lines(path, repo):
-    """Return the two header lines the record must carry for the project branch as it is now."""
+    """Return the header lines the record must carry for the project branch as it is now.
+
+    A run approved more than once carries a third, the line listing every approval in order.
+    """
     folder, inner = folders(path)
     status = read_status(folder)
     approval = approved_of(inner)
     if approval is None:
         raise CannotCheck(f"{os.path.join(inner, 'approval.json')} is missing: the project is not approved")
-    return (f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
-            f"Project lock: sha256 {lock_hash(inner)}\n{counts_line(status)}")
+    return "\n".join([f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
+                      f"Project lock: sha256 {lock_hash(inner)}", counts_line(status), *approvals_of(status)])
 
 
 def cell(value):
@@ -225,10 +229,39 @@ def permissions_line(status):
     return "- Permissions: " + (shown or "none yet")
 
 
-def item_rows(status):
-    """Return the 'Every item' rows the status says: ID, state, commit verified, reason."""
-    return [[name, item["state"], item.get("commit") or "", item.get("reason") or ""]
+def item_rows(status, under=None):
+    """Return the 'Every item' rows the status says: ID, state, commit verified, reason.
+
+    `under` is {feature: approval number} for a feature merged under one of an amended run's approvals; its reason
+    names that number.
+    """
+    under = under or {}
+    return [[name, item["state"], item.get("commit") or "",
+             "; ".join(one for one in (item.get("reason") or "", f"merged under approval {under[name]}"
+                                       if name in under else "") if one)]
             for name, item in status["items"].items()]
+
+
+def approvals_of(status):
+    """Return the record's 'Approvals in order' line as a list of zero or one lines; CannotCheck on a bad chain."""
+    try:
+        line = approval_chain.approvals_line(status)
+    except approval_chain.ChainError as error:
+        raise CannotCheck(str(error)) from error
+    return [line] * (line is not None)
+
+
+def merged_under(folder, status):
+    """Return {feature: number of the approval it was reserved under} for an amended run's merged features."""
+    try:
+        if len(approval_chain.chain(status)) < 2:
+            return {}
+        names = [name for name in approval_chain.merged(status) if is_split(folder)]
+        found = {name: approval_chain.number_of(status, approval_chain.reserved_content(os.path.join(folder, name)))
+                 for name in names}
+    except approval_chain.ChainError as error:
+        raise CannotCheck(str(error)) from error
+    return {name: number for name, number in found.items() if number}
 
 
 TEST_CHANGES = "Test changes an agent approved"
@@ -514,7 +547,8 @@ def build(path, repo, commands):
                                           for g, text, named in goals_of(inner)]),
              "", "## Every rule", *table(("ID", "Rule", "Rule test (file)", "Ran and passed", "Result"),
                                          [(p, text, test, "", "cannot tell") for p, text, test in rules_of(inner)]),
-             "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
+             "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"),
+                                                          item_rows(status, merged_under(inner, status))),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
              *project_guard.section_lines(status), *test_change_lines(status),
              *tool_config_lines(status), *package_lines(status),
@@ -559,6 +593,10 @@ def header_problems(text, status, repo, inner, head=None):
         found.append("'Project lock: sha256' must be followed by the hash of tests-lock.json, or none.")
     elif lock != lock_hash(inner):
         found.append("tests-lock.json is not the project lock that was verified. Verify again.")
+    wanted = approvals_of(status)
+    if [line.rstrip() for line in re.findall(r"^- Approvals in order:.*$", text, re.MULTILINE)] != wanted:
+        found.append("the 'Approvals in order' line is not the approvals status.json records: it lists every approval "
+                     "of an amended run, once, in order, and none for a run approved once. Verify again.")
     shown = COUNTS.search(text)
     if not shown:
         found.append("the 'Items: n · Merged: n · Failed: n · Parked: n · Blocked: n' line is missing.")
@@ -567,12 +605,12 @@ def header_problems(text, status, repo, inner, head=None):
     return found
 
 
-def item_problems(text, status):
+def item_problems(text, status, under=None):
     """Return what is wrong with the item table: each row equal to status.json."""
     found, table_ = [], rows_of(text, "Every item")
     seen = [cells[0] for cells in table_]
     found += [f"item table: {name} is listed more than once." for name in dict.fromkeys(seen) if seen.count(name) > 1]
-    for name, state, commit, reason in item_rows(status):
+    for name, state, commit, reason in item_rows(status, under):
         rows = [cells + [""] * (4 - len(cells)) for cells in table_ if cells[0] == name]
         if not rows:
             found.append(f"item table: {name} is in status.json but has no row.")
@@ -742,9 +780,15 @@ def feature_problems(folder, status):
     """Return what is wrong with each feature's own approval in a split: its files, its split content, its presence.
 
     A feature the status lists must be approved. One with an approval.json must still match it and the split content
-    approved now, listed or not. An unapproved folder the status does not list is a draft the record leaves out.
+    approved now, listed or not. An unapproved folder the status does not list is a draft the record leaves out. A
+    feature merged under an earlier approval of an amended run is judged against the approval chain: its split content
+    and its committed item.json must be one of the approvals, and a feature not merged is judged against the last.
     """
     import loop_features
+    try:
+        chain, merged = approval_chain.contents(status), approval_chain.merged(status)
+    except approval_chain.ChainError as error:
+        raise CannotCheck(str(error)) from error
     found, names = [], {name: path for name, path in loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE).items()}
     for name, path in names.items():
         listed = name in status["items"]
@@ -754,17 +798,49 @@ def feature_problems(folder, status):
         if not os.path.isfile(record):
             found += [f"feature {name}: the status lists it but it has no approval.json."] * listed
             continue
+        allowed = chain if name in merged else None
         try:
-            problems = check_backlog.feature_approval_findings(path)
+            problems = check_backlog.feature_approval_findings(path, allowed)
             content = json.loads(read(record) or "")["split_content"]
         except (ValueError, KeyError, TypeError) as error:
             raise CannotCheck(f"the approval of the feature {name} cannot be read: {error}") from error
         if (status["items"].get(name) or {}).get("own_spec"):
             problems = [one for one in problems if one != "spec.md was added after approval"]
-        if content != status.get("approval"):
+        if content not in (chain if name in merged else {status.get("approval")}):
             problems.append("it was approved with split documents other than the ones approved now")
+        reserved = approval_chain.reserved_content(path) if name in merged else None
+        if reserved is not None and reserved not in chain:
+            problems.append("its item.json was reserved under split documents outside the approval chain")
+        elif reserved is not None and reserved != content:
+            problems.append(f"its item.json was reserved under approval {approval_chain.number_of(status, reserved)} "
+                            f"but its approval is under approval {approval_chain.number_of(status, content)}")
         found += [f"feature {name}: its approval no longer stands: {one}." for one in problems]
     return found
+
+
+def history_problems(folder, status):
+    """Return a finding for each earlier approval of an amended run that no approval.json the specs repo held had.
+
+    A chain status.json holds is trusted here only for the approvals the split's committed history shows: a
+    hand-written entry names a content nobody approved.
+    """
+    try:
+        entries = approval_chain.chain(status)
+    except approval_chain.ChainError as error:
+        raise CannotCheck(str(error)) from error
+    if len(entries) < 2:
+        return []
+    if git_out(folder, "rev-parse", "--is-shallow-repository") != "false":
+        raise CannotCheck("the specs repo is a shallow clone (or its depth is unknown), so the approvals of an amended "
+                          "run cannot be checked against its history; fetch the full history")
+    commits = git_out(folder, "log", "--format=%H", "--", loop_paths.APPROVAL_FILE)
+    if commits is None:
+        raise CannotCheck("the history of the split's approval.json cannot be read, so its approval chain cannot be "
+                          "checked")
+    held = {approval_chain.content_of(git_out(folder, "show", f"{commit}:./{loop_paths.APPROVAL_FILE}") or "")
+            for commit in commits.split()}
+    return [f"approvals: entry {one['n']} ({one['hash'][:12]}) is no approval the split's history holds."
+            for one in entries[:-1] if one["hash"] not in held]
 
 
 def split_branch_problems(folder, status):
@@ -812,7 +888,8 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     found += [f"project approval: {line}." for line in approval]
     head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
     found += split_branch_problems(folder, status) + (feature_problems(folder, status) if is_split(folder) else [])
-    found += header_problems(text, status, repo, inner, head) + item_problems(text, status)
+    found += history_problems(folder, status) if is_split(folder) else []
+    found += header_problems(text, status, repo, inner, head) + item_problems(text, status, merged_under(inner, status))
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)

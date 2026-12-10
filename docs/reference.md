@@ -106,7 +106,7 @@ starts one real headless session unless no agent tool is on `PATH`.
 
 | Command | Does |
 | --- | --- |
-| `stamp <folder>` | Print the header lines the final record must carry |
+| `stamp <folder>` | Print the header lines the final record must carry (a project approved more than once also gets the `Approvals in order` line) |
 | `check <folder>` | Refuse a record that is malformed, stale, or unequal to `status.json` |
 
 ### `dry_run.py`

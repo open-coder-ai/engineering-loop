@@ -51,6 +51,7 @@ LIBRARIES = (
     "close_review.py",  # TEMPORARY (SEC-1c): the close review's stop; drawn when SEC-1d and SEC-1e wire it into ship and finish
     "ship_folder.py",  # TEMPORARY (SC-3f): library of keep_run_log.py's folder mode; not drawn
     "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
+    "approval_chain.py",  # library: approval chain readers of check_backlog.py and project_verify.py; not drawn
 )
 
 
