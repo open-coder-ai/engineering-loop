@@ -23,6 +23,9 @@ The loop's guardrails are scripts and hashes, not instructions to the model: the
 
 ![Where the loop's guardrails connect, and what each one protects. An agent's calls, the lead's in your session or an item's in its own fresh session (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry), pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a project branch moved by an agent's call, a push to the default branch, a force push or delete, a pull request for a project item, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The run step, project_step.py run, checks, launches and merges one item, and sets the item session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The run step itself checks the approval hash, the tests lock, a hash record of the status files (a change between steps stops the project), a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. Your steps are three: you approve at the permission prompt, lift a tests-lock park at the prompt, and open and merge the final pull request; you also accept a status change and see fixture markers. Each run step check protects one thing: the approved plan, the tests, the loop's records, the project branch (verified items only, moved by the run step only), secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](assets/guardrails.png)
 
+The build and verify stages also run the guard scan on a task's diff, advisory only: a `blocking:` row goes to a fix
+round and a `non-blocking:` row is only listed. The run step's scan at merge is the enforcement.
+
 ## The parts
 
 | Part | Where | What it is |
@@ -52,9 +55,6 @@ The loop's guardrails are scripts and hashes, not instructions to the model: the
    verifier's results table into that line, so a later row edit is refused.
 6. The gate is asked before each commit, pull request and merge. Ship opens the pull request, runs the close-time
    security review (`close_review.py check` names an open blocking row; no gate rule refuses on one yet) and stops.
-
-The build and verify stages also run the guard scan on a task's diff, advisory only: a `blocking:` row goes to a fix
-round and a `non-blocking:` row is only listed. The run step's scan at merge is the enforcement.
 
 ## One project
 
