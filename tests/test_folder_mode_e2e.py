@@ -77,6 +77,8 @@ class Pipeline(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.folder = os.path.join(self.tmp, "work")
         self.state = os.path.join(self.tmp, "state")
+        self.specs_folder = os.path.join(self.tmp, "loop-specs")
+        os.makedirs(self.specs_folder)
         self.parent = os.path.join(self.tmp, "checkouts")
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.tmp, "home")}
         self.spec = os.path.join(self.folder, "specs", "001-export")
@@ -137,6 +139,7 @@ class Pipeline(unittest.TestCase):
     def set_mode(self):
         """Step 1: loop_paths.py set --folder records folder mode and prints the best-effort notice."""
         out = self.ok("loop_paths.py", "set", "--folder", self.folder, "--state", self.state,
+                      "--specs-folder", self.specs_folder,
                       words=("folder mode (best-effort)", "Keep the anchor"))
         self.assertIn("Limit:", out)
         self.assertFalse(os.path.exists(os.path.join(self.folder, ".git")))

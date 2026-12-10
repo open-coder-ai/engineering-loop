@@ -41,7 +41,7 @@ orchestrator agent. No sub-agents are needed here.
     person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
     nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is
     written; the hook refuses only a write to the loop's own state files in the specs folder and a delete of a folder
-    holding them, and with no specs folder named no state file is judged. Also say that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
+    holding them. Setup always asks for the specs folder: `set --folder <folder>` refuses without one. Also say that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
     git repository in the production folder. In a plain folder `loop_paths.py show`,
     `loop_paths.py set --specs <folder>` and `loop_paths.py identity` each stop with exit 2, "is not inside a git
     repository", and `loop_gate.py git-hooks status` and `loop_gate.py git-hooks install` each stop with exit 2, "git

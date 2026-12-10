@@ -28,7 +28,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   PowerShell call is refused as in git mode. A write to a state file (`approval.json`, `status.json`,
   `tests-lock.json`, `item.json`) and a delete of a folder above one are refused only in the specs folder the record
   names with `--specs-folder`, wherever the session works (it may lie outside the recorded folder), and a second
-  `set --folder <folder>` without the option keeps the one recorded; with none named no state file is judged, and the recorded folder itself is never
+  `set --folder <folder>` without the option keeps the one recorded (`--specs-folder` is required the first time: `set --folder <folder>` refuses without one), and the recorded folder itself is never
   searched, so production code with a `project/` folder is not touched. Every rule that needs git is absent there:
   the push, merge and commit rules, the git hooks, the tests-lock check at a commit. A write into the snapshot store,
   and a script that opens a locked test for writing, are not judged in any mode. A record that cannot be read refuses

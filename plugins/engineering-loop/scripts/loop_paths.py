@@ -2408,11 +2408,13 @@ def save_folder(args):
     saved = folder_records()
     if "specs" not in entry and isinstance(saved.get(folder, {}).get("specs"), str):
         entry["specs"] = saved[folder]["specs"]  # set again without --specs-folder keeps the one recorded
+    if "specs" not in entry:  # no specs folder leaves every state file unjudged: refuse before writing anything
+        raise CannotCheck("folder mode needs --specs-folder <folder>: the folder that holds the loop's state files")
     saved[folder] = entry
     os.makedirs(home(), exist_ok=True)
     write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
     print(f"saved: folder mode for {folder}, snapshots kept in {state}")
-    print(f"specs folder (the hook refuses a write to its state files): {entry.get('specs', 'none recorded')}")
+    print(f"specs folder (the hook refuses a write to its state files): {entry['specs']}")
     print(FOLDER_NOTICE.format(state=state, folder=folder))
     return 0
 
@@ -2807,8 +2809,8 @@ def main(argv=None):
     sav.add_argument("--specs", help="folder of the specs repo: a clone, outside the production repo")
     sav.add_argument("--folder", help="folder mode, no git: a plain folder; best-effort, see the notice it prints")
     sav.add_argument("--state", help="with --folder: where snapshots are kept (default: under the loop's own folder)")
-    sav.add_argument("--specs-folder", help="with --folder: the folder that holds the loop's state files, which the "
-                     "hook then refuses to write")
+    sav.add_argument("--specs-folder", help="with --folder, required unless one is recorded: the folder that holds "
+                     "the loop's state files, which the hook then refuses to write")
     sav.add_argument("--name", help="folder name for this project in the specs repo (default: the repo's name)")
     sav.add_argument("--default", action="store_true", help="also use this specs repo for repos with none saved")
     sav.add_argument("--init", action="store_true", help="create the folder as a new local git repository if needed")
