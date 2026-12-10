@@ -1,5 +1,6 @@
 """List the packages a diff adds to dependency manifests, each with its manifest, as facts for the reviewer."""
 import fnmatch
+import hashlib
 import json
 import os
 import posixpath
@@ -79,6 +80,14 @@ def unparsed_manifest_reason(path):
     if name in names or any(fnmatch.fnmatchcase(name, pattern) for pattern in globs):
         return "not a supported format"
     return None
+
+
+def shown(value, limit=80):
+    """Return a value on one line, cut at LIMIT with a '…' and a short hash of the whole so a cut never hides a change."""
+    text = " ".join(str(value).split())
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}…#{hashlib.sha256(text.encode()).hexdigest()[:6]}"
 
 
 def note_section(notes, path, what):
@@ -431,6 +440,9 @@ def audit_toml_sections(data, read, notes, path):
     visit(data, ())
 
 
+UV_SOURCE_KEYS = ("find-links", "index-url", "extra-index-url")
+
+
 def parse_pyproject(text, notes=None, path="pyproject.toml", sources=None):
     """Return the package names in pyproject.toml dependency tables."""
     data = parse_toml(text)
@@ -492,6 +504,9 @@ def parse_pyproject(text, notes=None, path="pyproject.toml", sources=None):
     uv = tool.get("uv", {})
     if isinstance(uv, dict) and "dev-dependencies" in uv:
         read_list(uv["dev-dependencies"], "tool.uv.dev-dependencies")
+    for key in UV_SOURCE_KEYS if isinstance(uv, dict) else ():
+        if key in uv:
+            note_section(notes, path, f"package source option tool.uv.{key} = {shown(json.dumps(uv[key]), 120)}")
     pdm = tool.get("pdm", {})
     if isinstance(pdm, dict) and "dev-dependencies" in pdm:
         pdm_dev = pdm["dev-dependencies"]
@@ -757,7 +772,8 @@ def manifest_additions(path, old_data, new_data, notes=None):
                     notes.append(f"{path}: {name} is added from a git or URL source; "
                                  "the plan names the package, not that source")
             elif new_sources[name] != old_sources.get(name):
-                notes.append(f"{path}: source of {name} changed")
+                notes.append(f"{path}: source of {name} changed: {shown(old_sources.get(name) or 'registry', 60)} -> "
+                             f"{shown(new_sources[name], 60)}")
     if kind == "package.json" and notes is not None:
         old_specs = package_json_specs(old_text) if old_data is not None else {}
         for name, spec in sorted(package_json_specs(new_text).items()):

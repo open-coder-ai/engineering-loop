@@ -97,6 +97,85 @@ class SourceSwaps(Gaps):
         self.git("mv", "Cargo.toml", "sub/Cargo.toml")
         self.assertEqual(project_verify.packages_added(self.repo, before, self.commit("rename")), [])
 
+class SwapDetail(Gaps):
+    """A swap row says what moved: the old and the new source, cut with a mark when long."""
+
+    def what(self, path, old, new):
+        """Return the one row's text for the change."""
+        rows = self.between(path, old, new)
+        self.assertEqual(len(rows), 1, rows)
+        return rows[0]["what"]
+
+    def test_a_swap_row_names_the_old_and_the_new_source(self):
+        toml = "[dependencies]\n{}\n"
+        cases = (
+            ("requirements.txt", "a @ https://x/a.whl\n", "a @ https://evil/a.whl\n", "x -> evil"),
+            ("requirements.txt", "-e git+https://x/a#egg=a\n", "-e git+https://evil/a#egg=a\n", "x/a -> evil/a"),
+            ("requirements.txt", "a\n", "a @ https://evil/a.whl\n", "registry -> evil"),
+            ("Cargo.toml", toml.format('a = {git = "https://x/a"}'), toml.format('a = {git = "https://evil/a"}'),
+             "x/a -> evil/a"),
+            ("Cargo.toml", toml.format('a = {path = "../a"}'), toml.format('a = {git = "https://x/a"}'),
+             "path -> x/a"),
+            ("Cargo.toml", toml.format('a = "1"'), toml.format('a = {version = "1", registry = "evil"}'),
+             "registry -> registry:evil"),
+            ("pyproject.toml", '[tool.poetry.dependencies]\na = {git = "https://x/a"}\n',
+             '[tool.poetry.dependencies]\na = {git = "https://evil/a"}\n', "x/a -> evil/a"),
+        )
+        for path, old, new, want in cases:
+            with self.subTest(path=path, new=new):
+                self.setUp()
+                self.assertTrue(self.what(path, old, new).endswith(f"source of a changed: {want}"), want)
+
+    def test_a_long_value_is_cut_with_a_mark_and_two_long_values_differ(self):
+        long = "h" * 100
+        texts = []
+        for tail in ("1", "2"):
+            self.setUp()
+            texts.append(self.what("requirements.txt", "a @ https://x/a.whl\n",
+                                   f"a @ https://{long}{tail}.com/a.whl\n"))
+        self.assertIn("…#", texts[0])
+        self.assertNotIn(long, texts[0])
+        self.assertNotEqual(texts[0], texts[1])
+
+
+class SourceSettings(Gaps):
+    """A setting that names where packages come from."""
+
+    BASE = '[project]\nname = "a"\n'
+
+    def test_a_uv_find_links_change_gives_the_package_source_row(self):
+        old = self.BASE + '[tool.uv]\nfind-links = ["https://x/wheels"]\n'
+        rows = self.between("pyproject.toml", old, old.replace("https://x", "https://evil"))
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("package source option tool.uv.find-links", rows[0]["what"])
+        self.assertIn("evil", rows[0]["what"])
+
+    def test_a_uv_find_links_that_stays_gives_no_row(self):
+        old = self.BASE + '[tool.uv]\nfind-links = ["https://x/wheels"]\n'
+        self.none("pyproject.toml", old, old.replace('name = "a"', 'name = "b"'))
+
+    def test_a_changed_key_of_a_source_table_shows_old_and_new(self):
+        cases = (
+            ("Cargo.toml", '[source.crates-io]\nreplace-with = "{}"\n', "vendored", "evil", "replace-with:"),
+            ("Cargo.toml", '[patch.crates-io]\nfoo = {{ git = "https://{}/foo" }}\n', "x", "evil", "git:"),
+            ("pyproject.toml", '[tool.uv.sources]\na = {{ git = "https://{}/a" }}\n', "x", "evil", "a.git:"),
+        )
+        for path, text, old, new, key in cases:
+            with self.subTest(path=path):
+                self.setUp()
+                rows = self.between(path, text.format(old), text.format(new))
+                self.assertEqual(len(rows), 1, rows)
+                self.assertIn(f"{key} ", rows[0]["what"])
+                self.assertIn(f'"{old}" -> "{new}"' if key.startswith("replace") else f"{old}/", rows[0]["what"])
+                self.assertIn(new, rows[0]["what"].split(" -> ")[-1])
+
+    def test_a_section_with_two_changed_keys_stays_a_bare_row(self):
+        text = '[source.crates-io]\nreplace-with = "{}"\nregistry = "{}"\n'
+        rows = self.between("Cargo.toml", text.format("a", "b"), text.format("c", "d"))
+        self.assertEqual(len(rows), 1, rows)
+        self.assertTrue(rows[0]["what"].endswith("section source not read"), rows)
+
+
 class LockfileNames(Gaps):
     """A lockfile pins versions; the manifest beside it names the packages."""
 
@@ -172,6 +251,25 @@ class RowCap(Gaps):
         rows = self.between("requirements.txt", "base\n", "base\n" + text)
         self.assertEqual(len(rows), project_verify.MAX_PACKAGE_ROWS)
         self.assertNotIn("more not shown", rows[-1]["what"])
+
+
+class CapOrder(Gaps):
+    """The cap can only cut plain additions."""
+
+    def test_a_swap_among_many_new_packages_is_shown(self):
+        extra = "".join(f"p{number}\n" for number in range(250))
+        rows = self.between("requirements.txt", "a @ https://x/a.whl\n", "a @ https://evil/a.whl\n" + extra)
+        self.assertEqual(len(rows), project_verify.MAX_PACKAGE_ROWS + 1)
+        self.assertIn("source of a changed", rows[0]["what"])
+        self.assertTrue(rows[-1]["what"].endswith("more not shown"), rows[-1])
+
+    def test_one_row_over_the_cap_is_shown_not_hidden(self):
+        count = project_verify.MAX_PACKAGE_ROWS + 1
+        rows = self.between("requirements.txt", "base\n", "base\n" + "".join(f"p{n}\n" for n in range(count)))
+        self.assertEqual(len(rows), count)
+        self.assertNotIn("more not shown", rows[-1]["what"])
+        rows = self.between("requirements.txt", "base\n", "base\n" + "".join(f"q{n}\n" for n in range(count + 1)))
+        self.assertEqual(rows[-1]["what"], "2 more not shown")
 
 
 class RecordText(unittest.TestCase):

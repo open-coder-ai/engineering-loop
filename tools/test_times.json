@@ -6125,6 +6125,14 @@
   "test_verify_forged_record.ForgedRecord.test_seal_refuses_a_record_with_no_stamp_line_or_no_rows": 0.088,
   "test_verify_forged_record.ForgedRecord.test_setup_the_stamp_works_the_test_script_exits_1_and_the_honest_fail_row_is_refused_to_merge": 0.273,
   "test_yagni_sm2.DependencyManifests.test_an_added_package_is_listed_with_its_manifest_whether_or_not_the_plan_names_it": 0.123,
-  "test_yagni_sm2.DependencyManifestsCommitMode.test_an_added_package_is_listed_with_its_manifest_whether_or_not_the_plan_names_it": 0.127
+  "test_yagni_sm2.DependencyManifestsCommitMode.test_an_added_package_is_listed_with_its_manifest_whether_or_not_the_plan_names_it": 0.127,
+  "test_dependency_gaps.CapOrder.test_a_swap_among_many_new_packages_is_shown": 0.069,
+  "test_dependency_gaps.CapOrder.test_one_row_over_the_cap_is_shown_not_hidden": 0.09,
+  "test_dependency_gaps.SourceSettings.test_a_changed_key_of_a_source_table_shows_old_and_new": 0.192,
+  "test_dependency_gaps.SourceSettings.test_a_section_with_two_changed_keys_stays_a_bare_row": 0.071,
+  "test_dependency_gaps.SourceSettings.test_a_uv_find_links_change_gives_the_package_source_row": 0.061,
+  "test_dependency_gaps.SourceSettings.test_a_uv_find_links_that_stays_gives_no_row": 0.063,
+  "test_dependency_gaps.SwapDetail.test_a_long_value_is_cut_with_a_mark_and_two_long_values_differ": 0.14,
+  "test_dependency_gaps.SwapDetail.test_a_swap_row_names_the_old_and_the_new_source": 0.445
  }
 }
