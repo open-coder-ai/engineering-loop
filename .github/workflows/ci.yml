@@ -146,6 +146,38 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: python tools/test_shards.py $env:SHARD 16
 
+  verify-record-dogfood:
+    # S-B11: the verify-record check of docs/examples/verify-record.yml (`verify_record.py ci`, run from a checkout of the
+    # pull request's base so the pull request cannot edit the script that judges it) on two committed fixtures: a record
+    # forged by hand after its seal must be refused (exit 1 and the finding), a genuine one must pass. The job is green
+    # only when both happen. A push or a run by hand has no base, so it uses the commit itself.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: checker
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: head
+          persist-credentials: false
+      - name: A forged record is refused
+        run: |
+          status=0
+          bash head/tests/fixtures/verify_record_dogfood/judge.sh checker forged > "$RUNNER_TEMP/forged.log" || status=$?
+          cat "$RUNNER_TEMP/forged.log"
+          echo "forged record: exit code $status (expected 1)"
+          test "$status" -eq 1
+          grep -F "is not the row that was sealed" "$RUNNER_TEMP/forged.log"
+          grep -F "engineering-loop: not verified:" "$RUNNER_TEMP/forged.log"
+      - name: A genuine record passes
+        run: |
+          bash head/tests/fixtures/verify_record_dogfood/judge.sh checker genuine | tee "$RUNNER_TEMP/genuine.log"
+          echo "genuine record: exit code 0"
+          grep -Fx "engineering-loop: verified" "$RUNNER_TEMP/genuine.log"
+
   plugin-validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
