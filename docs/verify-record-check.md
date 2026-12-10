@@ -33,8 +33,11 @@ workflow from a repo the pull request cannot edit would also close this; that op
 
 ## What it does not prove
 
-`ci` cannot tell a forged record from a genuine one. It checks the record's form, staleness and lock digests at the
-head commit. Re-running the named tests is a separate item, not done yet.
+`ci` cannot tell a forged record from a genuine one. It checks the record's form, its staleness against the head
+commit (commit, spec hash and tests-lock hash), that the table still matches the results seal the loop's `seal` step
+bound into the stamp line (an edited, added or deleted row is a finding), that no locked test changed, that the
+production repo holds no loop files or secret-named files, and, with `--merge`, that every requirement is a pass.
+Someone who types a table and runs `seal` themselves passes. Re-running the named tests is a separate item, not done yet.
 
 ## Comparison with the specs default branch (`--merge`)
 
