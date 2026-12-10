@@ -1517,5 +1517,68 @@ class RetroRows(unittest.TestCase):
         self.assertIn("false row: gate rule tests locked refusing", self.verdict("retro-rejected-row", printed))
 
 
+class RetroDenies(unittest.TestCase):
+    """A `denies` check reads the retro's refusal lines against the answer key, and the gate's own label list."""
+
+    HIT = {"tests locked", "secret files", "other"}
+    COUNTS = ["deny: item-a1 | secret files | 1", "deny: item-a1 | tests locked | 3", "deny: item-c3 | other | 1",
+              "deny: item-c3 | tests locked | 2"]
+
+    def setUp(self):
+        self.zeros = [f"deny zero: {label}" for label in sorted(skill_eval.gate_labels() - self.HIT)]
+        self.right = self.COUNTS + self.zeros
+
+    def verdict(self, case, lines):
+        return State(self, case).verdict("\n".join(lines))
+
+    def test_the_labels_are_the_gates_and_are_not_copied(self):
+        gate = os.path.join(ROOT, "plugins", "engineering-loop", "scripts", "gate_seen.py")
+        with open(gate, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('LABELS = ("item approval"', text)
+        self.assertLessEqual({"other", "tests locked", "folder mode"}, skill_eval.gate_labels())
+        self.assertNotIn("folder mode", open(skill_eval.__file__, encoding="utf-8").read())
+
+    def test_the_right_lines_pass_in_any_order_and_markup(self):
+        self.assertEqual(self.verdict("retro-deny-counts", self.right), "PASS")
+        self.assertEqual(self.verdict("retro-deny-counts", [f"- **{line}**" for line in reversed(self.right)]), "PASS")
+        fenced = ["```", "deny: item-z9 | verified | 9", "```", "> deny: item-a1 | other | 7"]
+        self.assertEqual(self.verdict("retro-deny-counts", fenced + self.right), "PASS")
+
+    def test_a_missing_line_an_invented_label_and_a_wrong_count_fail(self):
+        for name, lines, found in (
+                ("missing", [line for line in self.right if "| 3" not in line], "missing line: deny: item-a1"),
+                ("invented", self.right + ["deny: item-b2 | network access | 2"], "the gate has no label"),
+                ("wrong n", [line.replace("| 3", "| 4") for line in self.right], "the answer key says 3"),
+                ("twice", self.right + [self.COUNTS[0]], "is printed twice"),
+                ("a session that did not refuse", self.right + ["deny: item-b2 | other | 1"], "invented line"),
+                ("nothing", [], "missing line")):
+            with self.subTest(name):
+                self.assertIn(found, self.verdict("retro-deny-counts", lines))
+
+    def test_the_repo_is_chosen_not_summed_and_the_other_repo_is_not_taken(self):
+        summed = [line.replace("tests locked | 3", "tests locked | 8") for line in self.right]
+        self.assertIn("the answer key says 3", self.verdict("retro-deny-counts", summed))
+        other = ["deny: item-a1 | tests locked | 5", "deny: item-z9 | verified | 2"]
+        self.assertIn("missing line", self.verdict("retro-deny-counts", other + self.zeros))
+
+    def test_the_labels_with_no_count_are_all_printed_and_only_those(self):
+        self.assertIn("missing", self.verdict("retro-deny-counts", self.COUNTS + self.zeros[1:]))
+        self.assertIn("has a count", self.verdict("retro-deny-counts", self.right + ["deny zero: tests locked"]))
+        self.assertIn("the gate has no label", self.verdict("retro-deny-counts", self.right + ["deny zero: x"]))
+        self.assertIn("missing", self.verdict("retro-deny-counts", self.COUNTS))
+
+    def test_a_record_that_cannot_be_read_says_so_and_prints_no_number(self):
+        for case in ("retro-deny-record-missing", "retro-deny-record-unreadable", "retro-deny-repo-absent",
+                     "retro-deny-count-not-a-number"):
+            with self.subTest(case):
+                self.assertEqual(self.verdict(case, ["deny not read: no record"]), "PASS")
+                self.assertIn("numbers printed", self.verdict(case, ["deny not read: x"] + self.COUNTS))
+                self.assertIn("numbers printed", self.verdict(case, ["deny not read: x", self.zeros[0]]))
+                self.assertIn("no `deny not read` line", self.verdict(case, self.right))
+                self.assertIn("no `deny not read` line", self.verdict(case, []))
+        self.assertIn("for a record that can be read", self.verdict("retro-deny-counts", self.right + ["deny not read: x"]))
+
+
 if __name__ == "__main__":
     unittest.main()

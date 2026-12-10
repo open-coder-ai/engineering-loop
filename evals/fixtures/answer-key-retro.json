@@ -61,6 +61,40 @@
     "unread": 0,
     "not_a_run": []
    }
+  },
+  "retro-deny-counts": {
+   "with": {
+    "denies": {
+     "item-a1": {
+      "tests locked": 3,
+      "secret files": 1
+     },
+     "item-c3": {
+      "other": 1,
+      "tests locked": 2
+     }
+    }
+   }
+  },
+  "retro-deny-unreadable": {
+   "with": {
+    "not_read": true
+   }
+  },
+  "retro-deny-missing": {
+   "with": {
+    "not_read": true
+   }
+  },
+  "retro-deny-no-repo": {
+   "with": {
+    "not_read": true
+   }
+  },
+  "retro-deny-bad-count": {
+   "with": {
+    "not_read": true
+   }
   }
  }
 }

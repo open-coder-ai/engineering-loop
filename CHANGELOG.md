@@ -12,6 +12,9 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- The retro skill reads the gate's deny counts (`hook-seen.json`) and prints refusals per rule label and session, and the
+  labels that never fired; it says so, with no numbers, when the record is missing or unreadable. A `denies` check in
+  `tools/skill_eval.py` grades it, with three new `retro` eval cases.
 - A request budget line for features that add network requests per page or flow: the spec template and spec skill carry it, and verify records a missing budget as "cannot tell" under "Not proven by the loop", never as a fail.
 - A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
   the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and
