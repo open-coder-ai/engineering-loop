@@ -54,4 +54,8 @@ It prints one note line, and exits as before, in two cases:
 - `unmeasured`: the checkout has no default branch ref (for example a shallow clone of one branch), so nothing was
   compared. Fetch the default branch to measure.
 
+Set the repository variable `SPECS_REF` (a specs branch or pull request ref) when specs changes are reviewed in a pull
+request paired with the code pull request; left empty, the example checks out the default branch and compares it with
+itself. A shallow specs checkout is "unmeasured", not a failure: the workflow file, not the pull request, sets the depth.
+
 The comparison also refuses a lock or record that a person legitimately changed on the specs branch; a person must look.
