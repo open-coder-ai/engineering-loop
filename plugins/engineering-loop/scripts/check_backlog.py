@@ -1087,9 +1087,32 @@ def preflight_field(text, name):
 
 
 def budget_minus(value, unit):
-    """Return the text of a minus sign written on a number that sits before the unit (-5, - [5], -[5]), else ''."""
-    found = re.search(rf"-\s*\[?\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", value or "", re.IGNORECASE)
-    return found.group(0) if found else ""
+    """Return the text of a minus sign written on a number that sits before the unit (-5, - [5], -[5]), else ''.
+
+    Scans back from each unit word, so a long run of spaces or digits costs one pass, not one per start.
+    """
+    for hit in re.finditer(unit, value or "", re.IGNORECASE):
+        end = hit.start()
+        while end and value[end - 1].isspace():
+            end -= 1
+        closed = end and value[end - 1] == "]"
+        end -= bool(closed)
+        while end and value[end - 1].isspace():
+            end -= 1
+        start = end
+        while start and (value[start - 1].isdecimal() or value[start - 1] == "."):
+            start -= 1
+        if not re.fullmatch(r"\d+(?:\.\d+)?", value[start:end]):
+            continue
+        while start and value[start - 1].isspace():
+            start -= 1
+        if start and value[start - 1] == "[":
+            start -= 1
+            while start and value[start - 1].isspace():
+                start -= 1
+        if start and value[start - 1] == "-":
+            return value[start - 1:hit.end()]
+    return ""
 
 
 def budget_named(value, unit, none_ok=True):

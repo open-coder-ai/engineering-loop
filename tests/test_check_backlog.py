@@ -751,6 +751,12 @@ class Approval(Folder):
                 f"\n- Per session: {word} turns \u00b7 {word} usd\n")
             self.assertLess(time.monotonic() - start, 1.0, word[:3])
             self.assertTrue(found, word[:3])
+        for shape in ("-1" + " " * 200000, "-" + " " * 200000 + "[1", "-[ " + "1" * 200000, "-" * 200000):
+            start = time.monotonic()
+            found = check_backlog.budget_findings(
+                f"- Budget: per item [80] agent runs \u00b7 project 5 sessions \u00b7 {shape} tokens \u00b7 none hours\n")
+            self.assertLess(time.monotonic() - start, 1.0, shape[:5])
+            self.assertTrue(found, shape[:5])
 
     def test_a_number_approve_accepts_is_the_number_project_run_reads(self):
         for unit in ("sessions", "tokens", "hours", "usd", "turns"):
