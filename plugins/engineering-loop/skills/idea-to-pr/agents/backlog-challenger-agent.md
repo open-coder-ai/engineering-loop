@@ -44,8 +44,9 @@ read access to the repo, and the path of `findings-format.md`.
     features that build the same interface or entity with no contract for it (in the table, or `## Data model`);
     a contract with no example of its Input, Output or Errors (an example is one real value; a description is not);
     a contract that contradicts a row of `decisions.md`; a `Contracts:` line that names an ID or entity `contracts.md`
-    does not hold; a feature with Areas `api` or `data` and no `Contracts:` line; a contract or entity no feature
-    names. A contract a feature names that its own Must lines never mention is a note, not blocking.
+    does not hold. Notes, never blocking: a feature with Areas `api` or `data` and no `Contracts:` line (it may have
+    nothing to do with a contract; say only that the line is missing); a contract or entity no feature names; a
+    contract a feature names that its own Must lines never mention.
 11. **Format.** Each fault is blocking; name the file, the feature or the row. A comment (`<!-- -->`) is not content.
     A document or folder missing altogether is `check`'s refusal, not a finding of yours. `Unit tests: none` is correct when
     the first feature is a skeleton with `After: none` (item 3); do not flag it, or a rule enforced by a test.

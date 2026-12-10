@@ -6,8 +6,8 @@
      Screens: the screen IDs of design.md the item builds (S1, S2), or none. Only when the folder has a design.md,
      where an item with Areas ui must have the line; with no design.md, delete the line.
      Contracts: the contract IDs (C1, C2) and entity names of contracts.md the item builds or uses, or none. Only
-     when the folder has a contracts.md, where an item with Areas api or data must have the line; with no
-     contracts.md, delete the line. -->
+     when the folder has a contracts.md, where an item with Areas api or data should have the line (the
+     challenger notes a missing one); with no contracts.md, delete the line. -->
 
 ## M1: [milestone name]
 

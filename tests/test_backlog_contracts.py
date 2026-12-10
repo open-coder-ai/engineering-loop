@@ -90,9 +90,13 @@ class Text(unittest.TestCase):
     def test_the_challenger_checks_contracts_only_when_the_file_exists(self):
         text = read("idea-to-pr", "agents", "backlog-challenger-agent.md")
         self.assertIn("(only when `contracts.md` exists", text)
-        for blocking in ("build the same interface or entity with no contract", "no example", "contradicts a row",
-                         "`Contracts:` line that names", "Areas `api` or `data` and no `Contracts:` line"):
-            self.assertIn(blocking, text)
+        blocking, notes = text[text.index("10. **Contracts"):text.index("11. **Format")].split("Notes, never blocking:")
+        for phrase in ("build the same interface or entity with no contract", "no example", "contradicts a row",
+                       "`Contracts:` line that names"):
+            self.assertIn(phrase, blocking)
+        for phrase in ("Areas `api` or `data` and no `Contracts:` line", "no feature names"):
+            self.assertIn(phrase, notes)
+            self.assertNotIn(phrase, blocking)
 
     def test_item_mode_changes_nothing_without_contracts_and_never_edits_them(self):
         text = read("rules", "project-mode.md")
