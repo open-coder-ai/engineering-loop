@@ -73,7 +73,7 @@ the permission prompt; you can run each in your own terminal instead.
 | `clear-session --item W<nnn> \| --feature <name>` | Close the session launch a killed `run` left on record, once that run and its session have ended. A person's step |
 | `stop` | Ask the project to stop after the current item. A convenience, not a control; end the process to be sure |
 | `finish` | Write `project-verify.md`; a sub-agent's finish report names the record check and the pull request command. Starts no session |
-| `reopen`, `ship` | Layout 2, a person's steps: `reopen` reverses a finish of a split; `ship` records that the split's final pull request merged (also `loop_features.py ship <split>`) |
+| `reopen`, `ship` | Layout 2, a person's steps: `reopen` reverses a finish of a split; `ship` records that the split's final pull request merged (also `loop_features.py ship <split>`). Only `project_step.py reopen` and `loop_features.py ship` are in `person_step.STEPS`, so only they can be allowed at the app's permission prompt; the `project_run.py` forms ask for the same grant (`person_check`) but the hook writes none for them, so in an agent's shell they are refused and a person runs them in their own terminal |
 
 Common flags: `--repo`, `--specs`, `--split` (layout 2), `--agent` (default `claude`), `--agent-command` (use your own headless command;
 `__PROMPT__` and `__ALLOWED__` stand for the prompt and the allowed tools, and `__MODE__` receives the agent's

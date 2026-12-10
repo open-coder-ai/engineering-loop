@@ -62,8 +62,8 @@ mode) is two layers: the run step's own checks (the approval hash, the tests loc
 the merge check on a fresh checkout, the guard scan and the final gate) and the person who merges. Strict mode's allow
 list adds a third layer only where it works (Claude Code enforces it; a rule with a `*` inside it allows a wide set of
 commands; the list adds to the person's own Claude Code permissions, so a tool another settings source already allows
-still runs). Strict mode is experimental: in a recorded live dry run on Windows its allow list denied 15 Bash calls
-and 1 PowerShell call that item sessions needed: no rule allows `status`, `log` or `diff` after `git -C`, ordinary shell
+still runs). Strict mode is experimental: in a recorded live dry run on Windows its allow list denied 16 calls (15 Bash
+and 1 PowerShell, the judge session's included; `docs/runs.json`, `driver-8`): no rule allows `status`, `log` or `diff` after `git -C`, ordinary shell
 tools (`cd`, `grep`, `ls`) in compound commands match no rule, and a script path built from a shell variable cannot be
 matched. A way to evade the gate on purpose is recorded as a limit, not closed shape by shape. A narrow strict allow
 list, or an OS sandbox, is the path to a stronger guarantee; that is a design change. Each class of evasion still open,

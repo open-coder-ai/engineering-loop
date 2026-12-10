@@ -10,8 +10,8 @@
   [{"t": "governed", "accent": true}, {"t": " pull request"}]
  ],
  "description": [
-  [{"t": "You approve the plan once. A lead agent runs each backlog"}],
-  [{"t": "item in its own fresh session, and "}, {"t": "a script checks every item", "em": true}],
+  [{"t": "You approve the plan once. A lead agent runs each item of the plan"}],
+  [{"t": "in its own fresh session, and "}, {"t": "a script checks every item", "em": true}],
   [{"t": "before it merges", "em": true}, {"t": ". You open and merge one pull request."}]
  ],
  "steps": [
@@ -21,7 +21,7 @@
  "aside": "your steps are three: approve the folder, lift a park, open and merge the pull request",
  "ring": {
   "word": "RUN",
-  "caption": ["one item, then the next,", "until the backlog is done"],
+  "caption": ["each item of the plan in its own", "fresh session, until it is done"],
   "nodes": ["checks", "item session", "merge check", "guard scan", "deliver"],
   "lit": 2
  }
