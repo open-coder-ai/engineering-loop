@@ -808,8 +808,33 @@ def feature_problems(folder, status):
         reserved = approval_chain.reserved_content(path) if name in merged else None
         if reserved is not None and reserved not in chain:
             problems.append("its item.json was reserved under split documents outside the approval chain")
+        elif reserved is not None and reserved != content:
+            problems.append(f"its item.json was reserved under approval {approval_chain.number_of(status, reserved)} "
+                            f"but its approval is under approval {approval_chain.number_of(status, content)}")
         found += [f"feature {name}: its approval no longer stands: {one}." for one in problems]
     return found
+
+
+def history_problems(folder, status):
+    """Return a finding for each earlier approval of an amended run that no approval.json the specs repo held had.
+
+    A chain status.json holds is trusted here only for the approvals the split's committed history shows: a
+    hand-written entry names a content nobody approved.
+    """
+    try:
+        entries = approval_chain.chain(status)
+    except approval_chain.ChainError as error:
+        raise CannotCheck(str(error)) from error
+    if len(entries) < 2:
+        return []
+    commits = git_out(folder, "log", "--format=%H", "--", loop_paths.APPROVAL_FILE)
+    if commits is None:
+        raise CannotCheck("the history of the split's approval.json cannot be read, so its approval chain cannot be "
+                          "checked")
+    held = {approval_chain.content_of(git_out(folder, "show", f"{commit}:./{loop_paths.APPROVAL_FILE}") or "")
+            for commit in commits.split()}
+    return [f"approvals: entry {one['n']} ({one['hash'][:12]}) is no approval the split's history holds."
+            for one in entries[:-1] if one["hash"] not in held]
 
 
 def split_branch_problems(folder, status):
@@ -857,6 +882,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     found += [f"project approval: {line}." for line in approval]
     head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
     found += split_branch_problems(folder, status) + (feature_problems(folder, status) if is_split(folder) else [])
+    found += history_problems(folder, status) if is_split(folder) else []
     found += header_problems(text, status, repo, inner, head) + item_problems(text, status, merged_under(inner, status))
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)

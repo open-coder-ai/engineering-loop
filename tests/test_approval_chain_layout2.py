@@ -9,9 +9,11 @@ from helpers import SCRIPTS, write
 from test_project_verify_layout2 import BRIEF, FEATURE, SplitRecord
 
 sys.path.insert(0, SCRIPTS)
+import approval_chain  # noqa: E402
 import check_backlog  # noqa: E402
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
+import project_trust  # noqa: E402
 import project_verify  # noqa: E402
 
 GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden_project_verify_unamended.md")
@@ -139,6 +141,67 @@ class Negative(Amended):
         """Return the two-entry chain of this scenario."""
         return [{"n": 1, "hash": self.first, "by": "a", "at": "b", "amendment": None},
                 {"n": 2, "hash": self.second, "by": "a", "at": "b", "amendment": "A1: x"}]
+
+
+class OnlyHeadRefuses(Amended):
+    """What the base and an earlier head let through: a chain nobody approved, and a feature merged under a mix."""
+
+    def test_a_hand_written_chain_naming_a_hash_nobody_approved_is_refused(self):
+        fake = "ab" * 32
+        path = os.path.join(self.folder, "alpha", "approval.json")
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+        write(self.folder, "alpha/approval.json", json.dumps({**record, "split_content": fake}))
+        self.item("alpha", fake)
+        self.amend([{"n": 1, "hash": fake, "by": "x", "at": "y", "amendment": None},
+                    {"n": 2, "hash": self.second, "by": "x", "at": "y", "amendment": "A1: x"}])
+        self.refused(f"entry 1 ({fake[:12]}) is no approval the split's history holds")
+
+    def test_an_item_reserved_under_one_approval_while_its_approval_names_another_is_refused(self):
+        self.item("gamma", self.first)
+        self.save()
+        self.refused("feature gamma: its approval no longer stands: its item.json was reserved under approval 1 "
+                     "but its approval is under approval 2")
+
+    def test_a_name_that_runs_over_two_lines_is_one_line_in_the_record(self):
+        status = project_verify.read_status(self.folder)
+        status["approvals"][1]["by"] = "person:bob\n- Items: 9"
+        write(self.folder, "status.json", json.dumps(status))
+        self.draft()
+        self.assertIn("by person:bob - Items: 9 at later", self.record())
+        self.assertEqual(self.check()[0], 0)
+
+
+class Readers(unittest.TestCase):
+    """The chain readers refuse a chain nothing can vouch for, and the anchor holds the chain."""
+
+    PIN = "c" * 64
+
+    def status(self, approvals):
+        """Return a status whose pin is the last hash."""
+        return {"approval": self.PIN, "approvals": approvals, "items": {}}
+
+    def test_a_number_that_is_a_bool_is_refused(self):
+        with self.assertRaises(approval_chain.ChainError):
+            approval_chain.chain(self.status([{"n": True, "hash": self.PIN}]))
+
+    def test_the_same_approval_twice_is_refused(self):
+        with self.assertRaises(approval_chain.ChainError):
+            approval_chain.chain(self.status([{"n": 1, "hash": self.PIN}, {"n": 2, "hash": self.PIN}]))
+
+    def test_a_hash_with_a_trailing_newline_is_refused(self):
+        with self.assertRaises(approval_chain.ChainError):
+            approval_chain.chain({"approval": self.PIN + "\n", "approvals": [{"n": 1, "hash": self.PIN + "\n"}]})
+
+    def test_a_status_with_no_approvals_is_one_entry(self):
+        self.assertEqual([one["n"] for one in approval_chain.chain({"approval": self.PIN})], [1])
+
+    def test_the_anchor_holds_the_chain(self):
+        status = {"approval": self.PIN, "items": {}}
+        anchor = project_trust.anchor_of(status)
+        self.assertIsNone(project_trust.anchor_problem(status, anchor))
+        status["approvals"] = [{"n": 1, "hash": self.PIN}]
+        self.assertIn("approvals", project_trust.anchor_problem(status, anchor))
 
 
 class Unamended(SplitRecord):

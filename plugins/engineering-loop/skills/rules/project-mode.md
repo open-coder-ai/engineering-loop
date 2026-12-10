@@ -142,7 +142,7 @@ What these do and do not prove, plainly:
   person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull
   request merges, a person's loop_features.py ship [split] ends the split (both arrive with P3c). The record is outside the approval hash. `check`
   vouches for the head, the approval and lock hashes (a run approved more than once also has one `Approvals in order`
-  line under the header, listing every approval in order; the driver writes it, and a record that drops one is refused;
+  line under the header, listing every approval in order; the driver writes it, a record that drops one is refused, and so is an earlier approval no committed `approval.json` of the split ever held;
   a feature merged under an earlier approval is judged against that chain, and a goal only merged work covers still
   counts when the features still to run are approved), the feature table against the approved feature files and `status.json`,
   the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
