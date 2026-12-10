@@ -34,4 +34,33 @@ workflow from a repo the pull request cannot edit would also close this; that op
 ## What it does not prove
 
 `ci` cannot tell a forged record from a genuine one. It checks the record's form, staleness and lock digests at the
-head commit. Re-running the named tests and comparing with the specs default branch are separate items, not done yet.
+head commit. Re-running the named tests is a separate item, not done yet.
+
+## Comparison with the specs default branch (`--merge`)
+
+Under `--merge`, `ci` also compares two files of the spec folder with the same folder on the specs repo's default
+branch, and refuses a difference, naming the file:
+
+- `tests-lock.json`: its text, with CRLF read as LF;
+- `verify.md`: its stamp line (commit, spec hash, lock hash and results seal), not the table.
+
+The default branch is read from refs the specs checkout already holds, with no fetch: `origin/HEAD` (unless it only
+names the branch that was cloned), then `origin/main`, `origin/master`, `main`, `master`. The example fetches the full
+history of the specs repo, so those refs are there. The comparison means something only when the specs checkout is the
+change under review (a specs branch or pull request): a checkout of the default branch itself has nothing to compare.
+It prints one note line, and exits as before, in two cases:
+
+- `not compared`: the default branch holds no entry for the spec (a new spec), or lacks one of the two files (the note
+  names it), or the checkout is the default branch itself (set `SPECS_REF`). When a new spec has no entry but spec
+  folders that the default branch has are missing from the checkout, the note lists them: a move cannot be told from a
+  new spec;
+- `unmeasured`: the checkout has no default branch ref (for example a shallow clone of one branch), so nothing was
+  compared. Fetch the default branch to measure.
+
+Set the repository variable `SPECS_REF` (a specs branch or pull request ref) when specs changes are reviewed in a pull
+request paired with the code pull request; left empty, the example checks out the default branch and compares it with
+itself. A shallow specs checkout is "unmeasured", not a failure: the workflow file, not the pull request, sets the depth.
+
+The comparison also refuses a lock or record that a person legitimately changed on the specs branch; a person must look.
+A reviewed lock or record change passes once the specs pull request is merged into the specs default branch and the code
+pull request's check is run again.

@@ -14,7 +14,7 @@
 - CI: [GitHub Actions workflow names, or "none"]
 - Merge policy: [pr-only | auto]        <!-- pr-only (the default): stop at an open, verified pull request. auto does not apply to the default branch: only a person merges into it. -->
 - Allowed without asking: [nothing | publish package | create release | deploy to: …]
-- Guardrails: [repo: policy (tier), … · agent: plugin, … | none (instructions only)]
+- Guardrails: [repo: policy (tier), … · agent: plugin, … | none (instructions only)]   <!-- Chock only. The guard-scan packs a split runs are the `Packs:` segment of its approved preflight.md -->
 - Guardrail offer: [not needed: already present | repo | agent | both | none | not asked] on [date]   <!-- asked once, only when Chock is at neither level; the answer is honored and not asked again -->
 - Template for new projects: [owner/template or "none"]
 - Paths the loop must not change: [list or "none"]

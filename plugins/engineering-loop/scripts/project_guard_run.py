@@ -198,8 +198,11 @@ def fields(found, index, digest, count, data, mode="report"):
             "unscanned_blocks": any(pack.get("unscanned", "fail") == "fail" for pack in index)}
 
 
-def scan(tree, base, head, mode="report"):
-    """Scan every commit of base..head, and the range as a whole, with the plugin's own scan and pack index."""
+def scan(tree, base, head, mode="report", packs=None):
+    """Scan every commit of base..head, and the range as a whole, with the plugin's own scan and pack index.
+
+    packs is None for every pack in the index, else the ids the preflight's `Packs:` segment chose.
+    """
     try:
         with open(INDEX, "rb") as handle:
             raw = handle.read()
@@ -207,6 +210,12 @@ def scan(tree, base, head, mode="report"):
         names = [pack["id"] for pack in index]
     except (OSError, ValueError, KeyError, TypeError) as error:
         return not_run(f"the plugin's pack index cannot be read: {error}")
+    if packs is not None:
+        unknown = [name for name in packs if name not in names]
+        if unknown or not packs:
+            return not_run(f"the chosen pack(s) {', '.join(unknown) or 'none'} are not in the pack index")
+        index = [pack for pack in index if pack["id"] in packs]
+        names = [pack["id"] for pack in index]
     if not os.path.isfile(SCAN):
         return not_run("guard_scan.py is missing from the plugin")
     commits = commits_of(tree, base, head)
