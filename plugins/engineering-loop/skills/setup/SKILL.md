@@ -38,7 +38,11 @@ orchestrator agent. No sub-agents are needed here.
   - *folder mode*: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder [folder]`. Show the
     person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
     nothing without it. Say that folder mode finds a change at a stage end and refuses none when it is written,
-    that the guards named under *git init* are absent in it, and skip step 5 (there is no clone to put hooks in).
+    that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
+    git repository in the production folder, and in a plain folder `loop_paths.py show`, `loop_paths.py set --specs`,
+    `loop_paths.py identity` and `loop_gate.py git-hooks` each stop with exit 2, "is not inside a git repository".
+    Say that folder mode is recorded and that the specs repo, the settings file and the git hooks are not set up for
+    a plain folder yet. Run none of them and do not work round the refusal.
   A git repository is not asked this: git mode stays the default and nothing here changes for it.
 
 ## 2. Where the specs go
