@@ -81,14 +81,16 @@ security reviewer agent reads the whole diff in its own session and its findings
 over on one, so read them before you merge. A person accepts a finding with `close_review.py accept-finding`, which
 the app asks you to allow at its prompt.
 
-Each stage also runs alone (`/engineering-loop:spec`, `:plan`, `:build`, `:verify`, `:ship`).
+Each stage also runs alone (`/engineering-loop:spec`, `:plan`, `:build`, `:verify`, `:ship`). `--no-questions`
+makes a run ask nothing; its assumptions are listed at the top of the spec.
 
 For a folder that is not a git repository there is a best-effort folder mode: `loop_paths.py set --folder <folder>`
 records it and prints what it does not do. It finds a change only when a snapshot is compared, never when it is
-written, and its snapshot store proves nothing unless you keep the anchor (`folder_backend.py head`) somewhere the
+written, and its snapshot store proves nothing unless you keep the anchor (`folder_backend.py --state <dir> head`, the form `set --folder` prints) somewhere the
 writer of the folder cannot write. The scripts have folder forms and ship writes a handoff folder for you to read
-and apply; `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and, when you choose folder mode, only records it and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. Project mode has no folder form. `--no-questions`
-makes a run ask nothing; its assumptions are listed at the top of the spec.
+and apply; `/engineering-loop:setup` offers it for a folder that is not a git
+repository (git init is its recommended answer). If you choose folder mode it only records it and stops: the specs
+repo, the settings file and the git hooks are not set up for a plain folder yet. Project mode has no folder form.
 
 ## 3. Run a whole project
 

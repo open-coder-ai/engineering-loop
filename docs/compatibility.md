@@ -70,8 +70,8 @@ Code ran it under is not recorded here.
 | GitHub through `gh` | None | The dry runs push to a bare repository on disk, so pull requests, CI, branch protection and the merge policy's question to GitHub were never exercised. The merge policy's decisions are tested against stand-in answers |
 | Merge queue | None | Never exercised |
 | Folder mode (a folder with no git) | Tested | One test runs the scripts of spec, plan, build, verify and ship in a plain folder with no agent (`tests/test_folder_mode_e2e.py`). No agent has run it. It is best-effort: a change is found when a snapshot is compared, never refused when it is written |
-| The example verify-record workflow | Tested | A test checks that `docs/examples/verify-record.yml` pins its actions, uses `pull_request` with read-only permissions and builds a real `verify_record.py ci` command line. It has not run on GitHub: this repo does not run it and no adopter has reported one |
-| Chock | Tested, in part | Preflight's Chock check (the lock and the allowlist) has unit tests. `setup_guardrails.py` has three, which cover only its failure exits (a policy add or the final check failing); nothing runs it against a real Chock install, and every dry run ran with Chock off |
+| The example verify-record workflow | Tested | A test checks that `docs/examples/verify-record.yml` pins its actions, uses `pull_request` with read-only permissions and builds a real `verify_record.py ci` command line. The example file itself is not run here; the `verify-record-dogfood` CI job runs the same `verify_record.py ci` on GitHub Actions against a forged and a genuine fixture. No check reads a real project's record, and no adopter has reported one |
+| Chock | Tested, in part | Preflight's Chock check (the lock and the allowlist) has unit tests. `setup_guardrails.py` has three: a success (it prints the next step and exits 0), a failed policy add and a failed final check; nothing runs it against a real Chock install, and every dry run ran with Chock off |
 
 ## The project dry runs
 
