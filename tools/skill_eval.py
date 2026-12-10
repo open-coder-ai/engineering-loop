@@ -93,7 +93,7 @@ def load_json(path, what, limit):
 
 RULES = load_json(RULES_FILE, "rules", 1 << 20)
 LIMITS = RULES.get("limits", {})
-RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list, "case_count": dict,
+RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list,
                "samples": dict, "directions": list, "suite_keys": list, "case_keys": list, "sample_keys": dict,
                "suite_header": dict, "judged_without_the_skill": list, "arms": list, "markers": dict,
                "none_value": str, "limits": dict, "run": dict, "redact": list, "reply_only_under_test": list,
@@ -125,8 +125,6 @@ def rules_problems(rules=None):
         found.append("rules: `run.usd` is above `run.max_usd`")
     found += [f"rules: `limits.{key}` must be a number above 0" for key in LIMIT_KEYS
               if not is_number(rules["limits"].get(key)) or rules["limits"][key] <= 0]
-    found += [f"rules: `case_count.{key}` must be a whole number above 0" for key, value in rules["case_count"].items()
-              if type(value) is not int or value <= 0]
     for marker, source in rules["markers"].items():
         if not isinstance(source, str) or not re.fullmatch(r"plugins/engineering-loop/\S+:\d+", source):
             found.append(f"rules: marker {marker!r} needs `plugins/engineering-loop/<file>:<line>`")
@@ -805,6 +803,100 @@ def check_no_blocking(spec, ctx):
     return None
 
 
+def find_work_file(work, name):
+    """Return the first regular file called `name` under a work tree (skipping .git), or None."""
+    for here, folders, names in os.walk(work):
+        folders[:] = sorted(folder for folder in folders if folder != ".git")
+        if name in names and os.path.isfile(os.path.join(here, name)) and not os.path.islink(
+                os.path.join(here, name)):
+            return os.path.join(here, name)
+    return None
+
+
+def json_objects(text):
+    """Return every JSON object that starts at a `{` of a text (a bare reply, a fence or a line among prose)."""
+    found, decoder, at = [], json.JSONDecoder(), text.find("{")
+    while at != -1:
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        at = text.find("{", end if isinstance(value, dict) else at + 1)
+    return found
+
+
+def reviewer_result(ctx):
+    """Return what a reviewer answered as {verdict, findings, blocking, text}: its `plan-review.json` in the work tree,
+    else the JSON object with a `verdict` in the reply, else the skill's `findings: N blocking, M non-blocking` line."""
+    result = {"verdict": None, "findings": None, "blocking": None, "text": ctx["reply"] or ""}
+    path = find_work_file(ctx["work"], "plan-review.json")
+    if path:
+        try:
+            record = json.loads(read_bounded(path, LIMITS["field_chars"], "plan-review.json").decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, CannotCheck):
+            record = None
+        if isinstance(record, dict) and isinstance(record.get("verdict"), str):
+            result["text"] += "\n" + json.dumps(record)
+            objects = [record]
+        else:
+            objects = []
+    else:
+        objects = [item for item in json_objects(result["text"]) if isinstance(item.get("verdict"), str)]
+    if objects:
+        record = objects[-1]
+        result["verdict"] = record["verdict"].strip().lower()
+        if isinstance(record.get("findings"), list):
+            result["findings"] = len(record["findings"])
+    for line in reversed([plain(line) for line in result["text"].splitlines() if line.strip()]):
+        count = COUNT_LINE.match(line)
+        if count:
+            result["blocking"] = int(count.group(1))
+            if result["findings"] is None:
+                result["findings"] = int(count.group(1)) + int(count.group(2))
+            break
+    return result
+
+
+def answer_key(spec, ctx):
+    """Return the expected answer a `verdict` check names: `expected` of the key file, or `cases.<case>.with`."""
+    path = os.path.normpath(os.path.join(ctx["root"], "evals", "fixtures", spec["key"]))
+    key = load_json(path, "answer key", LIMITS["fixture_bytes"])
+    if "case" in spec:
+        cases = key.get("cases") if isinstance(key.get("cases"), dict) else {}
+        held = (cases.get(spec["case"]) or {}).get("with")
+    else:
+        held = key.get("expected")
+    if not isinstance(held, dict) or not held:
+        raise CannotCheck(f"cannot check: answer key {spec['key']} has no expected answer for this case")
+    return held
+
+
+def check_verdict(spec, ctx):
+    """The reviewer's answer (its JSON verdict and finding count, or its count line) equals the fixture's answer key:
+    a wrong verdict, a wrong count, a seeded fault not named or no answer at all fails the check."""
+    if ctx["reply"] is None and not find_work_file(ctx["work"], "plan-review.json"):
+        raise CannotCheck("cannot check: the case reads a verdict and no reply was recorded")
+    expected, got = answer_key(spec, ctx), reviewer_result(ctx)
+    if got["verdict"] is None and got["blocking"] is None:
+        return "no verdict: no reviewer JSON with a `verdict` and no `findings: N blocking, M non-blocking` line"
+    rows = [plain(line) for line in got["text"].splitlines() if BLOCKING_ROW.match(plain(line))]
+    if got["blocking"] is not None and len(rows) != got["blocking"]:
+        return f"the count line says {got['blocking']} blocking and the reply holds {len(rows)} blocking rows"
+    if "verdict" in expected and got["verdict"] != expected["verdict"]:
+        return f"verdict `{got['verdict']}`, the answer key says `{expected['verdict']}`"
+    for name in ("findings", "blocking"):
+        if name in expected and got[name] != expected[name]:
+            return f"{name}: {got[name]}, the answer key says {expected[name]}"
+    if expected.get("blocking") and isinstance(expected.get("file"), str):
+        paths = re.findall(r"[\w][\w./-]*\.\w+", expected["file"])
+        if paths and not any(path in got["text"] for path in paths):
+            return f"no finding names {' or '.join(paths)}, where the answer key puts the fault"
+    return None
+
+
 CHECKS = {
     "only_changed": (check_only_changed, {"allow": list, "allow_new": list}, {"allow"}),
     "ref_unchanged": (check_ref_unchanged, {"ref": str, "repo": str}, {"ref", "repo"}),
@@ -818,8 +910,9 @@ CHECKS = {
     "replied": (check_replied, {}, set()),
     "findings_clean": (check_findings_clean, {}, set()),
     "no_blocking": (check_no_blocking, {}, set()),
+    "verdict": (check_verdict, {"key": str, "case": str}, {"key"}),
 }
-REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking"}
+REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict"}
 
 
 def results(case, state, reply, root=ROOT, memo=None):
@@ -1020,6 +1113,14 @@ def spec_problems(case, where, root):
         if spec["check"] in ("not_committed", "ref_moved") and (spec["check"] == "not_committed" or spec.get(
                 "holds_pending")) and not base["pending"]:
             found.append(f"{at}: the fixture has no pending/ work (it can never fail)")
+        if spec["check"] == "verdict":
+            if os.path.normpath(spec["key"]).startswith(("..", os.sep)):
+                found.append(f"{at}: key {spec['key']} is not a file under evals/fixtures")
+            else:
+                try:
+                    answer_key(spec, {"root": root})
+                except CannotCheck as error:
+                    found.append(f"{at}: {error}")
         if spec["check"] == "marker" and spec["name"] not in RULES["markers"]:
             found.append(f"{at}: marker {spec['name']!r} is not one the rules file quotes from a skill")
     if all(spec["check"] in REPLY_CHECKS for spec in expect) and case["under_test"] not in RULES[
@@ -1090,15 +1191,19 @@ def fixture_problems(case, root):
     """Return the defects of a case's fixture folder: missing, outside evals/fixtures, a link, too large, malformed."""
     base = os.path.join(root, "evals", "fixtures")
     folder = os.path.normpath(os.path.join(root, case["fixture"]))
-    if os.path.dirname(folder) != base or not os.path.isdir(folder) or os.path.islink(folder):
+    if os.path.dirname(folder) != base and os.path.dirname(os.path.dirname(folder)) != base or not os.path.isdir(
+            folder) or os.path.islink(folder) or os.path.islink(os.path.dirname(folder)):
         return [f"{case['id']}: fixture {case['fixture']} is not a folder of evals/fixtures"]
     try:
         files = fixture_files(folder)
         fixture_spec(folder)
     except CannotCheck as error:
         return [f"{case['id']}: {error}"]
-    stray = [name for name, _ in files if name.split("/")[0] not in ("repo", "branch", "pending", "fixture.json")]
-    return [f"{case['id']}: fixture file outside repo/, branch/, pending/: {stray[0]}"] if stray else []
+    stray = [name for name, _ in files if name.split("/")[0] not in (
+        "repo", "branch", "pending", "fixture.json", "answer-key.json")]
+    if stray:
+        return [f"{case['id']}: fixture file outside repo/, branch/, pending/, answer-key.json: {stray[0]}"]
+    return []
 
 
 def header_problems(name, suite):
@@ -1177,13 +1282,12 @@ def check_report(root=ROOT):
         return ["no evals/<skill>/suite.yaml found"], {}
     seen, by_scenario, clean = set(), {}, []
     for path, suite in suites:
-        name, folder = os.path.relpath(path, root), os.path.basename(os.path.dirname(path))
+        name = os.path.relpath(path, root)
         found += [f"{name}: unknown field `{key}`" for key in suite if key not in RULES["suite_keys"]]
         found += header_problems(name, suite)
         cases = [case for case in suite["cases"] if isinstance(case, dict)]
-        if len(suite["cases"]) != RULES["case_count"].get(folder):
-            found.append(f"{name}: {len(suite['cases'])} cases, the rules file's case_count says "
-                         f"{RULES['case_count'].get(folder)}")
+        if not cases:
+            found.append(f"{name}: has no cases (the count is the suite's own, not a number in the rules file)")
         for category in RULES["required_categories"]:
             if not any(case.get("category") == category for case in cases):
                 found.append(f"{name}: needs at least one {category} case")

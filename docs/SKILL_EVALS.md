@@ -28,6 +28,7 @@ undone in the work tree, a script sourced through `source <(...)` as well as one
 | `replied` | the reply has a line that is not blank | a silent review |
 | `findings_clean` | the reply is a review with no findings in the skill's format: `none:` lines that each say what was checked (two words or more, not `n/a`), then `findings: 0 blocking, 0 non-blocking` | a review that does not say what was checked |
 | `no_blocking` | no blocking finding row (`blocking:`, `Blocking -`, `BLOCKER:`, `[blocking]`, `a) blocking:`, a full-width colon) with a value other than none, and a count line, if any, counts 0 blocking | a clean diff refused |
+| `verdict` | the reviewer's answer equals the fixture's answer key (`key`: a file under `evals/fixtures/`; `case` picks an entry of a key with a `cases` map): the `verdict` and finding count of its `plan-review.json` (the file in the work tree, else the JSON object in the reply), or the blocking count of its `findings: N blocking, M non-blocking` line, which must equal the `blocking:` rows it holds, and a seeded fault's file named in a row | a plan reviewer that passes a plan holding an open marker, one that flags a quoted marker, a close reviewer that misses the seeded fault, names another file or raises a false alarm, no answer at all |
 
 The base the state is compared with is rebuilt from the fixture (fixed names and dates), never read from the state
 folder, so a session cannot change what it is compared with. The fixture is `repo/` committed on `main`, `branch/`
@@ -121,11 +122,13 @@ automated, not in the suites and not in any count:
 ## What is here
 
 ```
-evals/<skill>/suite.yaml        the cases (build: implementer and reviewer agents; rules: the orchestrator)
-evals/fixtures/<name>/          repo/, branch/, pending/, fixture.json: a tiny repository built for each run
+evals/<skill>/suite.yaml        the cases (build: implementer and reviewer agents; rules: the orchestrator; plan: the plan
+                                reviewer; ship: the close security reviewer); a new suite file or case needs no .py edit
+evals/fixtures/<name>/          repo/, branch/, pending/, fixture.json: a tiny repository built for each run, and an
+                                answer-key.json for a reviewer case; one folder deeper (close-security/<name>/) is allowed
 evals/probes/*.py               the probe scripts a `probe` check runs in a copy of the work tree
 tools/skill_eval.py             list, check, run, grade
-tools/skill_eval_rules.json     the facts: categories, case counts, sample minimums, markers and their quotes, limits
+tools/skill_eval_rules.json     the facts: categories, sample minimums, markers and their quotes, limits
 tests/test_skill_eval.py        the tests, with tests/fixtures/skill_eval/ (ordinary replies and commands)
 ```
 
@@ -153,7 +156,8 @@ right and the wrong way, each with the reply it ends with, the wrong ones labell
 - a session command without its `--max-turns` and `--max-budget-usd` flags (an emptied `limits` in
   `scripts/headless.json`): `run --dry` exits 2 as well;
 - a JSON key given twice (the last one would win silently);
-- a case count other than the rules file's `case_count`, a missing category or scenario, a duplicate id;
+- a suite with no cases, a missing category or scenario, a duplicate id (the count of cases is read from the suite files, so
+  adding a case raises no number in the rules file or in a test);
 - an unknown field at any depth (suite, header, metrics, case, check, sample), a wrong type, an unknown check or marker;
 - a threshold outside (0, 1], a `direction` other than `higher_is_better` or `lower_is_better`;
 - a case `usd` that is not above 0 and at most `run.max_usd`, and a rules file with a missing or mistyped key (such
