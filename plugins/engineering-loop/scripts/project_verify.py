@@ -172,8 +172,10 @@ def stamp_lines(path, repo):
 
 
 def cell(value):
-    """Return text safe inside a table cell."""
-    return " ".join(str(value or "").replace("|", "\\|").split())
+    """Return text safe inside a table cell: a pipe, a control byte, a backtick and a link or URL are made inert."""
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", lambda found: f"\\x{ord(found.group()):02x}", str(value or ""))
+    text = text.replace("`", "\\`").replace("](", "]\\(").replace("://", "\\://").replace("www.", "www\\.")
+    return " ".join(text.replace("|", "\\|").split())
 
 
 def table(head, rows):
@@ -470,7 +472,10 @@ def packages_added(repo, base, head):
     rows = [{"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
         package_row(note) for note in shown] + [{"file": path, "what": name} for path, name in added]
     if len(rows) > MAX_PACKAGE_ROWS + 1:  # a cap that hides one row would say less than the row
-        rows[MAX_PACKAGE_ROWS:] = [{"file": "added packages", "what": f"{len(rows) - MAX_PACKAGE_ROWS} more not shown"}]
+        cut = len(rows) - MAX_PACKAGE_ROWS
+        first = len(cannot) + len(shown)  # source, section and not-read rows come first; only the tail is cut
+        priority = f" ({first - MAX_PACKAGE_ROWS} of them source or not-read rows)" if first > MAX_PACKAGE_ROWS else ""
+        rows[MAX_PACKAGE_ROWS:] = [{"file": "added packages", "what": f"{cut} more not shown{priority}"}]
     return rows
 
 

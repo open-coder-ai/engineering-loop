@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, write
 
@@ -19,7 +20,8 @@ class Gaps(RepoCase):
         write(self.repo, path, old)
         before = self.commit("base")
         write(self.repo, path, new)
-        return project_verify.packages_added(self.repo, before, self.commit("change"))
+        self.commit_before, self.commit_after = before, self.commit("change")
+        return project_verify.packages_added(self.repo, before, self.commit_after)
 
     def one_row(self, path, old, new, start="source noted: "):
         """Assert the change gives exactly one row, beginning start."""
@@ -270,6 +272,42 @@ class CapOrder(Gaps):
         self.assertNotIn("more not shown", rows[-1]["what"])
         rows = self.between("requirements.txt", "base\n", "base\n" + "".join(f"q{n}\n" for n in range(count + 1)))
         self.assertEqual(rows[-1]["what"], "2 more not shown")
+
+
+class CellValues(unittest.TestCase):
+    """G1-11c: a value in a table cell is shown as text, never read as a link, a code span or a control byte."""
+
+    def test_an_ordinary_value_is_unchanged(self):
+        for value in ("requests[security]>=2.0", "@scope/pkg (1.2 -> 1.3)", "left-pad", "a b"):
+            self.assertEqual(project_verify.cell(value), value)
+        self.assertEqual(project_verify.cell("a | b"), "a \\| b")
+
+    def test_special_values_are_inert(self):
+        cases = {"\x1b[31m": "\\x1b[31m", "a`b": "a\\`b", "[x](http://y)": "[x]\\(http\\://y)",
+                 "git+https://h/r.git": "git+https\\://h/r.git", "www.example.com": "www\\.example.com"}
+        for value, shown in cases.items():
+            self.assertEqual(project_verify.cell(value), shown)
+        for value in cases:
+            self.assertNotIn("\x1b", project_verify.cell(value))
+            self.assertNotRegex(project_verify.cell(value), r"(?<!\\)://")
+
+
+class PriorityCut(Gaps):
+    """G1-11c: the cut line says how many of the cut rows are source or not-read rows."""
+
+    def test_a_cut_of_plain_additions_is_worded_as_before(self):
+        self.between("requirements.txt", "base\n", "base\n" + "".join(f"p{n}\n" for n in range(5)))
+        with mock.patch.object(project_verify, "MAX_PACKAGE_ROWS", 2):
+            rows = project_verify.packages_added(self.repo, self.commit_before, self.commit_after)
+        self.assertEqual(rows[-1]["what"], "3 more not shown")
+
+    def test_a_cut_of_swap_rows_says_so(self):
+        old = "".join(f"a{n} @ https://x/a{n}.whl\n" for n in range(4))
+        new = "".join(f"a{n} @ https://evil/a{n}.whl\n" for n in range(4)) + "q\n"
+        self.between("requirements.txt", old, new)
+        with mock.patch.object(project_verify, "MAX_PACKAGE_ROWS", 2):
+            rows = project_verify.packages_added(self.repo, self.commit_before, self.commit_after)
+        self.assertEqual(rows[-1]["what"], "3 more not shown (2 of them source or not-read rows)")
 
 
 class RecordText(unittest.TestCase):
