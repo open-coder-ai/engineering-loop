@@ -84,6 +84,8 @@ permission mode word; a strict run with this override is refused unless the comm
 
 `<project>` is a layout-1 project folder, a split folder or a feature folder of a split.
 
+A split may carry an optional `contracts.md` (with `contracts/`), written at intake only for a data entity or an interface that two or more features share (`skills/rules/templates/project-contracts.md`, intake step 4a). It is a document the person approves, so `approve` hashes it and an edit after approval needs a new approval (`tests/test_backlog_contracts.py`). The backlog challenger reads it (item 10); a run reads the contracts its feature's `Contracts:` line names and parks the item on a name `contracts.md` does not hold (`skills/rules/project-mode.md`, "Contracts"). With none, nothing in the loop changes.
+
 | Command | Does |
 | --- | --- |
 | `check <project>` | Refuse, naming each: a missing document, a near-miss `Guard scan` line, and unsafe or unnamed files and mocks in `design/` or `checks/`. Format (item size, coverage, order, IDs, `After` order, `Runs on`, design completeness) is read by the backlog challenger and reviewer agents, not refused here |
