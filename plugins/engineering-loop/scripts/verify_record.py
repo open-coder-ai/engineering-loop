@@ -70,9 +70,10 @@ LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
 TEXT_FORM = "Hashed: text, LF line endings"
 SEALED = re.compile(r"·\s*Results:\s*sha256\s+([0-9a-f]{64})\s+rows((?:\s+[0-9a-f]{10})*)\s*(?:·|$)")
 SEAL_FIELD = re.compile(r"\s*·\s*Results:.*$")
-STAMP_LINE = re.compile(r"^.*(?:Commit|Snapshot) verified:.*$", re.MULTILINE)
+STAMP_LINE = re.compile(r"^- (?:Commit verified: \S+|Snapshot verified: \S+ · Manifest: sha256 \S+) · Spec: sha256 .*$",
+                        re.MULTILINE)
 STAMP_ORDER = ("verified:", "Spec:", "Tests lock:", "Results:")
-RESEAL = "Verify again with a fresh verifier agent, then run verify_record.py seal [spec-folder]."
+RESEAL = "Re-verify with a fresh verifier agent, then run verify_record.py seal [spec-folder]."
 TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
 BRANCH_NAME = loop_paths.FEATURE_BRANCH
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
@@ -213,16 +214,19 @@ def results_digest(digests):
 
 def results_findings(text):
     """Return why the table is not the one the loop sealed: a missing seal, or each row added, gone or changed."""
-    lines = [found.group(0) for found in STAMP_LINE.finditer(text)]
+    found_at = list(STAMP_LINE.finditer(text))
+    lines = [found.group(0) for found in found_at]
     if len(lines) > 1:
-        return [f"verify.md has {len(lines)} stamp lines; it must carry exactly the one the loop printed. {RESEAL}"]
+        numbers = ", ".join(str(text.count("\n", 0, found.start()) + 1) for found in found_at)
+        return [f"verify.md has {len(lines)} stamp lines (lines {numbers}); it must carry exactly the one the loop "
+                f"printed. {RESEAL}"]
     sealed = SEALED.search(lines[0]) if lines else None
     where = [lines[0].find(word) for word in STAMP_ORDER] if lines else []
     if sealed is not None and (min(where) < 0 or where != sorted(where)):
         return [f"verify.md stamp line has its fields out of order or missing. {RESEAL}"]
     if sealed is None:
         return ["verify.md carries no results seal (an older stamp, or the record was never sealed), so the table "
-                f"cannot be trusted as written. Re-verify: {RESEAL}"]
+                f"cannot be trusted as written. {RESEAL}"]
     stamped, now = sealed.group(2).split(), row_digests(text)
     if stamped == now and sealed.group(1) == results_digest(now):
         return []

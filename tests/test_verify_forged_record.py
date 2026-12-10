@@ -221,15 +221,29 @@ class ForgedRecord(RepoCase):
         genuine = self.record().split("\n")[2]
         now = self.git("rev-parse", "HEAD")
         self.edit_row(genuine, genuine + "\n" + genuine.replace(now, "a" * 40))
-        says = "verify.md has 2 stamp lines"
+        says = "verify.md has 2 stamp lines (lines 3, 4)"
         self.refused_by_both(says, says)
+
+    def test_prose_that_mentions_a_stamp_phrase_is_not_a_second_stamp_line(self):
+        self.write_record(self.stamp(), sealed=True)
+        sentences = ("The record says Commit verified: abc earlier.", "Snapshot verified: n/a", "- Commit verified: n/a")
+        for sentence in sentences:
+            with open(os.path.join(self.spec, "verify.md"), "a", encoding="utf-8") as handle:
+                handle.write("\n" + sentence + "\n")
+            for extra in ((), ("--merge",)):
+                self.assertEqual(self.check(*extra)[0], 0, (sentence, extra))
+                self.assertEqual(self.ci(*extra), (0, ["engineering-loop: verified"]), (sentence, extra))
 
     def test_a_stamp_line_with_its_fields_reordered_is_refused(self):
         self.write_record(self.stamp(), sealed=True)
         genuine = self.record().split("\n")[2]
         fields = genuine.split(" · ")
-        fields[1], fields[2] = fields[2], fields[1]
-        self.edit_row(genuine, " · ".join(fields))
+        spec_first = fields[:1] + [fields[2], fields[1]] + fields[3:]  # no longer the form the loop prints
+        self.edit_row(genuine, " · ".join(spec_first))
+        says = "carries no results seal"
+        self.refused_by_both(says, says)
+        results_early = fields[:2] + [fields[-1]] + fields[2:-1]  # the loop's form, its Results field moved up
+        self.edit_row(self.record().split("\n")[2], " · ".join(results_early))
         says = "stamp line has its fields out of order"
         self.refused_by_both(says, says)
 
@@ -252,7 +266,7 @@ class ForgedRecord(RepoCase):
         for command in (self.check, self.ci):
             code, lines = command("--merge")
             self.assertEqual(code, 1, lines)
-            self.assertTrue(any("carries no results seal" in line and "Re-verify:" in line for line in lines), lines)
+            self.assertTrue(any("carries no results seal" in line and "Re-verify with a fresh verifier" in line for line in lines), lines)
 
     def test_seal_refuses_a_record_with_no_stamp_line_or_no_rows(self):
         write(self.spec, "verify.md", "# Verify: Export\n\n" + TABLE)

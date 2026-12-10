@@ -97,7 +97,8 @@ class LoopGate(RepoCase):
         code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, err)
         write(self.spec, "verify.md", text.replace("__STAMP__", stamp.strip()))
-        seal(self.spec)
+        if stamp.strip() in text.replace("__STAMP__", stamp.strip()):  # a test that typed its own header is not sealed
+            seal(self.spec)
 
     def push(self):
         """Push the branch to a remote, creating the remote on first use."""

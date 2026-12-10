@@ -132,8 +132,10 @@ def fake_gh(case, env):
 
 
 def seal(spec_dir):
-    """Seal a verify.md the way the loop does after the verifier wrote it; a file with no stamp or rows stays as is."""
-    return run_script("verify_record.py", "seal", spec_dir)[0]
+    """Seal a verify.md the way the loop does after the verifier wrote it; a seal that fails fails the test."""
+    code, out, err = run_script("verify_record.py", "seal", spec_dir)
+    if code != 0:
+        raise AssertionError(f"seal exited {code}: {out}{err}")
 
 
 def write(root, name, text):
