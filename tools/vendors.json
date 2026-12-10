@@ -1,5 +1,13 @@
 {
   "claude": {
+    "display": "Claude Code",
+    "witnessed": {
+      "date": "2026-12-04",
+      "version": "Claude Code 2.1.336",
+      "result": "PASS",
+      "by": "a worker session in a Claude Code cloud container",
+      "run": "lead-3"
+    },
     "headless": {
       "command": [
         "claude",
@@ -160,6 +168,8 @@
     }
   },
   "cursor": {
+    "display": "Cursor",
+    "witnessed": "not witnessed",
     "manifest": ".cursor-plugin/plugin.json",
     "fields": {
       "skills": "./skills/"
@@ -169,6 +179,8 @@
     "basis": "manifest path and skills declaration: agentseam packaging.json (verified 2026-08-29) and chock-cursor-plugins; agents field: cursor.com/docs/reference/plugins, read 2026-11-21; not installed"
   },
   "codex": {
+    "display": "Codex",
+    "witnessed": "not witnessed",
     "manifest": ".codex-plugin/plugin.json",
     "fields": {
       "skills": "./skills"
@@ -176,6 +188,8 @@
     "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed"
   },
   "devin": {
+    "display": "Devin",
+    "witnessed": "not witnessed",
     "manifest": ".devin-plugin/plugin.json",
     "fields": {
       "skills": "skills"
@@ -183,6 +197,8 @@
     "basis": "agentseam packaging.json (vendor docs read 2026-09-21) and chock-devin-plugins; sub-agents load only from a root agents/ folder, which this layout does not have; not installed"
   },
   "antigravity": {
+    "display": "Antigravity",
+    "witnessed": "not witnessed",
     "build_only": true,
     "manifest": "plugin.json",
     "manifest_keys": [
@@ -197,6 +213,8 @@
     "basis": "agentseam vendors/antigravity.json and Chock's plugin store for Antigravity (antigravity.google/docs/cli/plugins, read 2026-10-12): a root plugin.json allowing only name and description, skills at skills/<name>/SKILL.md, installed from a local folder with agy plugin install; it does not load Claude plugins; not installed"
   },
   "droid": {
+    "display": "Factory Droid",
+    "witnessed": "not witnessed",
     "manifest": ".factory-plugin/plugin.json",
     "keys": [
       "name",
@@ -209,6 +227,8 @@
     "basis": "Chock's plugin store for Factory Droid (docs.factory.com/harness/plugins, read 2026-10-12): a .factory-plugin/ folder, a marketplace file read first at .factory-plugin/marketplace.json, skills at skills/<name>/SKILL.md; Droid reads no field of plugin.json; not installed"
   },
   "kimi": {
+    "display": "Kimi Code",
+    "witnessed": "not witnessed",
     "manifest": "kimi.plugin.json",
     "keys": [
       "name",
@@ -221,6 +241,8 @@
     "basis": "Chock's plugin store for Kimi Code (kimi.com/code/docs, plugins page read 2026-10-12): kimi.plugin.json at the plugin root with name, version, description and skills; installed from a local folder in its TUI; not installed"
   },
   "goose": {
+    "display": "Goose",
+    "witnessed": "not witnessed",
     "build_only": true,
     "manifest": null,
     "copies": [
@@ -229,5 +251,17 @@
       "guardrails"
     ],
     "basis": "Chock's plugin store and install record for goose (goose-docs.ai, read 2026-10-12): no manifest needed, skills at skills/<name>/SKILL.md, a folder under ~/.agents/plugins/ is discovered as a user plugin; goose plugin install takes a git URL only; not installed"
+  },
+  "copilot": {
+    "display": "Copilot",
+    "witnessed": "not witnessed"
+  },
+  "openhands": {
+    "display": "OpenHands",
+    "witnessed": "not witnessed"
+  },
+  "grok": {
+    "display": "Grok",
+    "witnessed": "not witnessed"
   }
 }

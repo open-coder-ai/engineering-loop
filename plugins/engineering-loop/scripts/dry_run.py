@@ -693,6 +693,26 @@ def lead(args):
     return 0 if ended == 0 else 1
 
 
+def installed_version():
+    """Return the version `claude --version` prints, or "unmeasured" when it cannot be run or read."""
+    try:
+        said = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=20, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return "unmeasured"
+    found = re.search(r"\d+\.\d+\.\d+", said)
+    return found.group(0) if found else "unmeasured"
+
+
+def witness_line(args, sandbox, failed):
+    """Return the one line a person pastes into an issue to add a witness: tool, version, case, result, date."""
+    tool = re.sub(r"[^\w .-]", "", args.tool)[:40] or "unmeasured"
+    version = re.sub(r"[^\w.+-]", "", args.tool_version or "")[:30] if args.tool_version else \
+        (installed_version() if tool == "Claude Code" else "unmeasured")
+    day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    return (f"witness: tool={tool}; version={version or 'unmeasured'}; case={marked_case(sandbox)['name']}; "
+            f"result={'FAIL' if failed else 'PASS'}; date={day}")
+
+
 def report(args):
     """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
     sandbox = sandbox_of(args.dir)
@@ -704,6 +724,7 @@ def report(args):
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'FAIL' if failed else 'PASS'} ({len(results) - len(failed)} of {len(results)} checks passed)")
+    print(witness_line(args, sandbox, failed))
     return 1 if failed else 0
 
 
@@ -773,6 +794,8 @@ def main(argv=None):
     rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     rep.add_argument("--lead", choices=("agent",), help="a project case only: run the agent-led check whatever the "
                      "record of start says")
+    rep.add_argument("--tool", default="Claude Code", help="the agent tool the dry run used, for the witness line")
+    rep.add_argument("--tool-version", help="that tool's version (default for Claude Code: claude --version)")
     rep.set_defaults(run=report)
     lea = commands.add_parser("lead", help="run the session that leads an agent-led project dry run")
     lea.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
