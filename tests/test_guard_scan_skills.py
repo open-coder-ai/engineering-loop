@@ -3,7 +3,7 @@ import os
 import re
 import unittest
 
-from guard_fixtures import AWS, GitCase
+from guard_fixtures import ALL, AWS, GitCase
 from test_skill_commands import SKILLS, read
 
 COMMAND = re.compile(r'guard_scan\.py" scan --repo (?:\.|\[checkout folder\]) --base \[[^\]]+\] --head HEAD --packs \[ids, comma-separated\]',
@@ -39,13 +39,13 @@ class SeededScan(GitCase):
         """A diff that adds one credential prints one row for the fix round; a clean diff prints only a none: line."""
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"app.py": f'KEY = "{AWS}"\n'}, "adds a key")
-        code, out, _ = self.scan(base, head, "--no-header", packs="loop-basics")
+        code, out, _ = self.scan(base, head, "--no-header", packs=ALL)
         rows = [line for line in out.splitlines() if line.startswith(("blocking:", "non-blocking:"))]
         self.assertEqual(code, 0, out)
         self.assertEqual(len(rows), 1, out)
         self.assertIn("[secrets/credential-pattern] app.py:1", rows[0])
         clean = self.commit({"notes.txt": "plain text\n"}, "clean")
-        code, out, _ = self.scan(head, clean, "--no-header", packs="loop-basics")
+        code, out, _ = self.scan(head, clean, "--no-header", packs=ALL)
         self.assertEqual(code, 0, out)
         self.assertEqual([l for l in out.splitlines() if l.startswith(("blocking:", "non-blocking:"))], [])
         self.assertIn("none:", out)
