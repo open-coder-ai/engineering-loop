@@ -98,6 +98,15 @@ progress.md that the baseline was red; verify still needs the suite green.
 
    Then confirm that every new dependency in the diff resolves and installs. The `added dependency` lines list each
    package the diff adds; the reviewer judges whether the plan names it (step 6).
+5a. **Guard scan.** Read the packs from the `Packs:` segment of the `Guardrails:` line in the item's approved
+   `preflight.md` (no segment: every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs,
+   or `Guard scan: off`, skip the step and write one line, "guard scan skipped: [why]", in the run summary: a skip is
+   never a refusal. Otherwise run `python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo . --base [commit
+   the task started from] --head HEAD --packs [ids, comma-separated]`. Every row it prints that is not a `none:` line is
+   a blocker finding: give the rows to the fix round (step 7), each as `blocking: [other] [row]`. A clean scan
+   (`none:` and 0 findings) adds nothing. A scan error (exit 2, `guardrails: not run`, or output you cannot read) is
+   reported in the run summary with its text and is never counted as a clean result. The driver's scan at merge stays
+   the enforcement; this step only finds it earlier.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
