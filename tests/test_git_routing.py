@@ -60,6 +60,7 @@ ALLOWED = {
                                          "staged files in a temporary folder; no git, no repository folder",
     ("dry_run.py", "script"): "starts one of this plugin's own python scripts (no git itself) in a dry run's sandbox",
     ("dry_run.py", "cli_run"): "starts python on a case's own step in the sandbox's production folder",
+    ("dry_run.py", "installed_version"): "claude --version names no repository and reads none; it only prints a number",
     ("dry_run.py", "checks"): "the case's own test command in the sandbox's production folder",
     ("dry_run_agent.py", "run_lead"): "the dry run's lead agent in the sandbox's production folder; the sandbox's "
                                       "specs repo is reached only through the loop's scripts, which route their git",
