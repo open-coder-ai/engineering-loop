@@ -54,6 +54,7 @@ class StrictDryRun(Sandbox):
         self.env["WORLD"] = write(self.sandbox, "world.json", json.dumps({
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "locker": os.path.join(SCRIPTS, "check_tests_locked.py"), "denials": DENIALS}))
+        project.name_session_variables(self)
         return out
 
     def preflight_mode(self):
