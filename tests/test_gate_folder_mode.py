@@ -165,15 +165,17 @@ class SpecsFolderOutside(Hook):
 
 
 class RecordedWithoutSpecsFolder(Hook):
-    """A folder recorded with no --specs-folder names no state files, so none is judged."""
+    """Folder mode with no --specs-folder is refused, so no recorded folder leaves its state files unjudged."""
 
-    def test_no_state_file_is_judged_but_powershell_is(self):
+    def test_set_without_specs_folder_is_refused_and_records_nothing(self):
         folder = self.folders["unrecorded"]
         code, _, err = run_script("loop_paths.py", "set", "--folder", folder, env=self.env)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 2)
+        self.assertIn("folder mode needs --specs-folder", err)
+        with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as record:
+            self.assertNotIn(folder, json.load(record))
         path = os.path.join(folder, "specs", "project", "approval.json")
         self.assertEqual(self.call("unrecorded", "Write", file_path=path, content="{}"), "")
-        self.assertIn("reads only Bash", self.call("unrecorded", "PowerShell", command="ls"))
 
 
 class BrokenRecord(Hook):
@@ -236,7 +238,9 @@ class BrokenRecord(Hook):
                             ("Bash", {"command": f"echo x > {record}"}), ("Bash", {"command": f"rm {record}"})):
             self.assertIn("folder-mode.json holds the folders", self.call("unrecorded", tool, **given), given)
         os.remove(record)
-        code, out, err = run_script("loop_paths.py", "set", "--folder", self.folders["unrecorded"], env=self.env)
+        folder = self.folders["unrecorded"]
+        code, out, err = run_script("loop_paths.py", "set", "--folder", folder, "--specs-folder",
+                                    os.path.join(folder, "specs"), env=self.env)
         self.assertEqual(code, 0, err)
         self.assertTrue(os.path.exists(record), out)
 

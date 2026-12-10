@@ -34,13 +34,16 @@ class FolderCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.folder = os.path.join(self.tmp, "work")
         self.home, self.state = os.path.join(self.tmp, "home"), os.path.join(self.tmp, "state")
+        self.specs_folder = os.path.join(self.tmp, "loop-specs")
+        os.makedirs(self.specs_folder)
         self.parent = os.path.join(self.tmp, "checkouts")
         os.makedirs(self.parent)
         put(os.path.join(self.folder, "a.txt"), "one\n")
         put(os.path.join(self.folder, "src", "b.txt"), "two\n")
         put(os.path.join(self.folder, "tests", "check.txt"), "t\n")
         self.env = {"ENGINEERING_LOOP_HOME": self.home}
-        self.assertEqual(self.paths("set", "--folder", self.folder, "--state", self.state)[0], 0)
+        self.assertEqual(self.paths("set", "--folder", self.folder, "--state", self.state,
+                                    "--specs-folder", self.specs_folder)[0], 0)
         self.snapshot()
 
     def paths(self, *args):

@@ -40,11 +40,14 @@ class Folder(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.folder = os.path.realpath(os.path.join(self.tmp, "work"))
         self.state = os.path.join(self.tmp, "state")
+        self.specs_folder = os.path.join(self.tmp, "loop-specs")
+        os.makedirs(self.specs_folder)
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.tmp, "home")}
         self.spec = os.path.join(self.tmp, "specs", "001-export")
         write(self.folder, "src/rows.py", "rows = []\n")
         write(self.spec, "plan.md", PLAN)
         code, out, err = run_script("loop_paths.py", "set", "--folder", self.folder, "--state", self.state,
+                                    "--specs-folder", self.specs_folder,
                                     env=self.env)
         self.assertEqual((code, err), (0, ""), out)
         self.snapshot()
