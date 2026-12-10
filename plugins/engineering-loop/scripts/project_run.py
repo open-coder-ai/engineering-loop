@@ -2902,6 +2902,12 @@ def person_stop(ctx, status, doing):
     status.pop(PERSON_STOP)
 
 
+def refuse_amending(status):
+    """Raise Refused while an amendment is open: no item starts and no resume goes on until a person re-pins."""
+    if isinstance(status.get("amending"), dict):
+        raise Refused("an amendment is open: finish it, approve, then `project_run.py resume --approval <hash>`")
+
+
 def next_item(ctx, status, backlog, preflight=False):
     """Make every check the driver makes before it starts an item; return (item, its session prompt).
 
@@ -2909,6 +2915,7 @@ def next_item(ctx, status, backlog, preflight=False):
     whether the suite just ran green on the tip), status saved: finish comes next. A stop condition raises Stopped.
     """
     refuse_closed(status, "starting an item")
+    refuse_amending(status)
     check_project(ctx, status["approval"])
     reconcile_delivery(ctx, status)
     retry_locks(ctx, status)
@@ -3122,6 +3129,7 @@ def reopen_project(ctx, backlog, one_session=True):
     """
     status = load_status(ctx)
     check_plugin(status, ctx)  # before anything of the plugin runs again
+    refuse_amending(status)
     record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
     session = status.get("session") or {}
     if one_session and project_trust.same_process(session.get("pid"), session.get("start"), alive):
@@ -3377,8 +3385,12 @@ def repin_conditions(ctx, status, backlog, given):
         refuse_live(ctx, status, "re-pinning")
     except Refused as error:
         raise refuse(1, str(error))
-    text = read(os.path.join(ctx["project_dir"], "approval.json"))  # one read: the hash and the record's by and at
-    now, record = approval_chain.content_of(text or ""), read_json(os.path.join(ctx["project_dir"], "approval.json"))
+    text = read(os.path.join(ctx["project_dir"], "approval.json")) or ""  # one read: the hash and the record's by, at
+    now = approval_chain.content_of(text)
+    try:
+        record = json.loads(text)
+    except ValueError:
+        record = None
     if now is None:
         raise refuse(2, "approval.json is missing or holds no files map: there is no approved content on disk")
     if not (re.fullmatch(r"[0-9a-f]{12,64}", given) and now.startswith(given)):
@@ -3409,7 +3421,23 @@ def repin_conditions(ctx, status, backlog, given):
         if stale:
             raise refuse(6, f"feature {item['id']} needs approval again ({'; '.join(stale)}): the person runs "
                             f"check_backlog.py approve {ctx['project_dir']} --features {item['id']}")
-    return now, record or {}, last
+    return now, record if isinstance(record, dict) else {}, last
+
+
+def files_changed(status, new):
+    """Return the files that differ between the approval the amendment opened under and the new one, as a line.
+
+    The earlier files map is the one amend recorded as `previous_files`; it is used only when it hashes to the pin, so
+    a hand edit of status.json cannot put other files in what a person reads before allowing the re-pin.
+    """
+    old = (status.get("amending") or {}).get("previous_files")
+    if not isinstance(old, dict) or approval_chain.content_of(json.dumps({"files": old})) != status["approval"]:
+        return "not recorded for this amendment (amend writes them with the amendment)"
+    new = new if isinstance(new, dict) else {}
+    found = [f"{name} (added)" for name in new if name not in old] + [f"{name} (removed)" for name in old
+                                                                       if name not in new] + [
+        f"{name} (changed)" for name in new if name in old and new[name] != old[name]]
+    return ", ".join(sorted(found, key=lambda one: one.rsplit(" (", 1)[0])) or "none"
 
 
 def re_pin(args):
@@ -3433,6 +3461,7 @@ def re_pin(args):
         status["approvals"] = [*approval_chain.chain(status), {
             "n": number, "hash": now, "by": record.get("approved_by"), "at": record.get("approved_at"),
             "amendment": what}]
+        changed = files_changed(status, record.get("files"))
         status["approval"] = now
         status.pop("amending")
         save(ctx, status)
@@ -3440,9 +3469,94 @@ def re_pin(args):
     finally:
         drop_lock(ctx)
     print(f"re-pinned: the run is under approval {number} ({now[:12]}); amendment {what}")
+    print(f"changed files: {changed}")
     print("to run: " + (", ".join(item["id"] for item in backlog if status["items"].get(item["id"], {}).get(
         "state") != "merged") or "none"))
     print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver)")
+    return 0
+
+
+def amend_skeleton(number, previous, states):
+    """Return the block amend appends to amendments.md: the facts it writes, and placeholders for the person to fill.
+
+    `states` maps each feature to its state in status.json; check_backlog.amendment_findings refuses the block while a
+    placeholder is left. Merged features change only by a new feature; the others, parked and failed ones too, may be
+    amended.
+    """
+    merged = [name for name, state in states.items() if state == "merged"]
+    open_ones = [f"{name} ({state})" for name, state in states.items() if state != "merged"]
+    title, what, why, changed, covers = check_backlog.AMEND_PLACEHOLDERS
+    return (f"## A{number}: {title}\n- Date: {now()[:10]}\n- Previous approval: {previous}\n"
+            f"- Merged features (they change only by a new feature): {', '.join(merged) or 'none'}\n"
+            f"- Amendable features (not merged): {', '.join(open_ones) or 'none'}\n"
+            f"- What: {what}\n- Why: {why}\n- Features changed: {changed}\n- Merged work: {covers}\n")
+
+
+def amend(args):
+    """Open, as a person, an amendment of the approved split; it edits no document and starts no session.
+
+    It is a person's step, as accept is. It refuses on a layout-1 project, while a driver, a run or a session lives, on
+    a closed or shipped split and while an amendment is open. Then it appends the skeleton block to amendments.md (the
+    next number, the date, the pin, the features and their states) and records `amending` in status.json, so resume and
+    the next item refuse until `resume --approval` re-pins the amended approval.
+    """
+    person_check("amend", args)
+    try:
+        layout = loop_paths.resolve(args.repo, args.specs).get("layout")
+    except loop_paths.NotSet as error:
+        raise Refused(str(error))
+    if layout != 2:
+        raise Refused("amend is for a split of a layout-2 specs folder; this project is laid out in layout 1 "
+                      "(backlog.md): migrate it to splits first")
+    ctx = context(args)
+    backlog = parse_features(ctx["project_dir"])
+    path = os.path.join(ctx["project_dir"], check_backlog.AMENDMENTS)
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        refuse_closed(status, "an amendment")
+        if isinstance(status.get("amending"), dict):
+            raise Refused(f"amendment A{status['amending'].get('n')} is already open: finish it, approve, then "
+                          "`project_run.py resume --approval <hash>`")
+        session = status.get("session") or {}
+        if project_trust.same_process(session.get("pid"), session.get("start"), alive):
+            raise Refused(f"a session (process {session['pid']}) is still running: amend once it has ended")
+        refuse_live(ctx, status, "an amendment")
+        try:
+            number = len(approval_chain.chain(status))
+        except approval_chain.ChainError as error:
+            raise Refused(str(error))
+        last = amendment_block(ctx["project_dir"])
+        if (last[0] if last else 0) != number - 1:
+            raise Refused(f"amendments.md ends at A{last[0] if last else 0} and the run holds {number} approval(s): "
+                          f"the next amendment is A{number}; a person puts the record right first")
+        if os.path.islink(path):
+            raise Refused(f"{path} is a symbolic link: a person replaces it with the file")
+        states = {name: (entry or {}).get("state") for name, entry in status["items"].items()
+                  if not name.startswith("repair-")}
+        states.update({item["id"]: "approved, not started" for item in backlog if item["id"] not in states})
+        files = (read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}).get("files")
+        status["amending"] = {"n": number, "previous": status["approval"],
+                              **({"previous_files": files} if isinstance(files, dict) else {})}
+        before = read(path)
+        kept = (before if before.endswith("\n") else before + "\n") + "\n" if before else ""
+        write_atomic(path, kept + amend_skeleton(number, status["approval"], dict(sorted(states.items()))))
+        try:
+            save(ctx, status)
+        except BaseException:
+            if before is None:
+                os.remove(path)
+            else:
+                write_atomic(path, before)
+            raise
+        publish(ctx, f"project status: amendment A{number} opened")
+    finally:
+        drop_lock(ctx)
+    print(f"amend: A{number} is open in {path} (it follows approval {number}, {status['approval'][:12]})")
+    print("to do: change the split's documents and its unstarted features (a merged feature changes only by a new "
+          "feature), fill in the block, then check_backlog.py check and approve")
+    print(f"       {ctx['project_dir']} --by <you> --features <the unstarted ones>, then "
+          f"project_run.py resume --approval <hash> {WHERE}")
     return 0
 
 
@@ -3568,6 +3682,8 @@ def main(argv=None):
         ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),
+        ("amend", amend, "open, as a person, an amendment of an approved layout-2 split: write its record's skeleton "
+                         "in amendments.md; resume and the next item refuse until resume --approval re-pins it"),
         ("unpark", unpark, "accept a parked item's committed tests lock as a person (its tests_accepted in "
                            "status.json), so resume delivers it after every check runs again"),
         ("clear-session", clear_session, "close, as a person, the session launch a killed run left for an item, "

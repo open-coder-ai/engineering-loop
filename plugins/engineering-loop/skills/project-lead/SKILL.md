@@ -88,7 +88,8 @@ output and `status.json`:
   - Give it the printed refusal, the production repo path and the split name; it reads only status.json.
   - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
     shell and --split when the project is laid out in splits, and one sentence why.
-  - accept, unpark, clear-session, resume --lift-stop and resume --approval are a person's steps: you never run them.
+  - accept, amend, unpark, clear-session, resume --lift-stop and resume --approval are a person's steps: you never
+    run them.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause.
 
 Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,

@@ -1,7 +1,7 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Ten commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
-`loop_gate.py accept-config`, `project_run.py` `accept`, `unpark`, `clear-session`, `resume --lift-stop` and
+Eleven commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
+`loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop` and
 `resume --approval`, and `close_review.py accept-finding`. In a person's own terminal they run as they always have.
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
 the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
@@ -18,7 +18,8 @@ import time
 
 import loop_paths
 
-STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume"),
+STEPS = {"check_backlog.py": ("approve",),
+         "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",),
          "close_review.py": ("accept-finding",)}
 FLAGGED = {"resume": ("--lift-stop", "--approval")}  # a command that is a person's step only with one of these words
@@ -39,6 +40,8 @@ WHAT = {
     "approve": "approve the project folder {target}: check it, then write approval.json with the hash of each file "
                "and the settings it sets",
     "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
+    "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
+             "every resume and next item until you have changed the documents, approved them and re-pinned",
     "unpark": "accept the committed tests lock of parked item {target}, so resume delivers it after every check "
               "runs again",
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
@@ -151,7 +154,7 @@ def target(words):
             value("--head"), value("--row"), value("--reason"))), "?")
         return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
                 f"reason: {value('--reason') or '?'}")
-    if words[0] == "reopen":
+    if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"
 

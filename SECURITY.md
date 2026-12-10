@@ -80,9 +80,10 @@ Bedrock and Vertex names. The lists for the other agents are unmeasured; an agen
 `--agent-command`, gets one note naming the preflight line. Files are not covered: the session runs as the person and
 can read their credential files. See `gate-layers.md`.
 
-**A person's step from inside the agent app.** Ten commands are a person's steps: `check_backlog.py approve`,
+**A person's step from inside the agent app.** Eleven commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`,
-`close_review.py accept-finding`, and `project_run.py` `accept`, `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval`.
+`close_review.py accept-finding`, and `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
+and `resume --approval`.
 In a person's own terminal (no agent marker set) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
 allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,

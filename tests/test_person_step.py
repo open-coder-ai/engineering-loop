@@ -92,6 +92,26 @@ class Hook(unittest.TestCase):
         self.assertIn("re-pin the run of repo prod", said["permissionDecisionReason"])
         self.assertNotIn("lift the stop", said["permissionDecisionReason"])
 
+    def test_amend_asks_in_every_mode_that_asks_and_records_a_grant_for_its_exact_line(self):
+        for command in ("python3 project_run.py amend --split release-1 --repo .",
+                        "python3 ../scripts/project_run.py amend --repo . --split=release-1"):
+            for mode in MODES_THAT_ASK:
+                said = self.answer(command, mode)
+                self.assertEqual(said and said["hookSpecificOutput"]["permissionDecision"], "ask", (command, mode))
+                self.assertIn("a person's step (project_run.py amend)", said["permissionDecisionReason"])
+                self.assertTrue(self.grant()["step"].endswith("amend"))
+
+    def test_the_prompt_names_the_split_amend_opens_an_amendment_of(self):
+        said = self.answer("python3 project_run.py amend --split release-1 --repo prod")
+        self.assertIn("open an amendment of the approved split release-1 in repo prod", said["permissionDecisionReason"])
+
+    def test_amend_is_denied_where_no_prompt_is_assured_and_is_no_step_for_project_step(self):
+        for mode in MODES_WITHOUT_PROMPT:
+            said = self.answer("python3 project_run.py amend --split release-1", mode)
+            self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "deny", mode)
+        self.assertIsNone(self.grant())
+        self.assertIsNone(self.answer("python3 project_step.py amend --split release-1"))
+
     def test_a_mode_without_a_prompt_is_denied_and_no_grant_is_written(self):
         for mode in MODES_WITHOUT_PROMPT:
             said = self.answer("python3 project_run.py unpark --item W002", mode)
