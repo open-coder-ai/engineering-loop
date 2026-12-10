@@ -243,9 +243,9 @@ def item_hours(value):
 
 
 def budget_tokens(value, unit):
-    """Return ([the value written before each use of a unit, at most two or up to the first odd one], why), linear.
+    """Return ([the first value written before a unit], why) in one linear pass, as project_run.py reads the first.
 
-    A value is exactly one bracketed group, or a bare run (cut at spaces, the dot mark and , ( ) / ; :) holding a
+    A value is exactly one bracketed group, or a bare run (cut at spaces, the middle dot and , ( ) / ; :) holding a
     digit or ending in none. A unit word with no value in front is prose. why names a word glued onto a unit after a
     value (tokens2): project_run.py reads that as the unit.
     """
@@ -284,8 +284,7 @@ def budget_tokens(value, unit):
         word = re.compile(r"\w*").match(value, hit.end()).group(0)
         if word:
             return found, f"`{value[hit.start():hit.end()]}{word}` after a value is not the unit `{unit}`"
-        if len(found) == 2 or not re.fullmatch(r"\d+(?:\.\d+)?|none", token, re.IGNORECASE):
-            return found, ""
+        return found, ""
     return found, ""
 
 
@@ -311,7 +310,7 @@ def budget_note(value, unit):
     """Return ': <what is wrong>' naming the word or value that budget_count refused, or '' when nothing names it."""
     found, why = budget_tokens(value, unit)
     odd = [token for token in found if not re.fullmatch(r"\d+(?:\.\d+)?|none", token, re.IGNORECASE)]
-    why = why or (f"`{odd[0]}` is not a plain number" if odd else "the unit is written twice" if len(found) > 1 else "")
+    why = why or (f"`{odd[0]}` is not a plain number" if odd else "")
     return f": {why}" if why else ""
 
 

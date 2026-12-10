@@ -609,19 +609,19 @@ class Approval(Folder):
 
     def test_approve_refuses_a_number_read_as_another_than_the_one_written(self):
         sessions = "project 400 sessions"
-        for bad in ("[1/2] sessions", "[1,500] sessions", "[\u22125] sessions", "[5] sessions [8] sessions"):
+        for bad in ("[1/2] sessions", "[1,500] sessions", "[\u22125] sessions"):
             self.refuses_budget(edit(PREFLIGHT, sessions, "project " + bad), "Budget has no positive number of sessions",
                                 bad)
-        for bad in ("[1,500] tokens", "[1/2] tokens", "[5] tokens [8] tokens"):
+        for bad in ("[1,500] tokens", "[1/2] tokens"):
             self.refuses_budget(edit(PREFLIGHT, "none tokens", bad), "Budget has no positive number of tokens", bad)
-        for bad in ("[5] hours [8] hours", "[1,5] hours"):
+        for bad in ("[1,5] hours",):
             self.refuses_budget(edit(PREFLIGHT, "none hours", bad), "Budget has no positive number of hours", bad)
-        for bad in ("[1/2] usd", "[1,5] usd", "[\u22125] usd", "[5] usd [8] usd"):
+        for bad in ("[1/2] usd", "[1,5] usd", "[\u22125] usd"):
             self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {bad}"), "Budget has a usd cap", bad)
-        for bad in ("[1,5] agent runs", "[5] agent runs [8] agent runs"):
+        for bad in ("[1,5] agent runs", "[3] agent runsx"):
             self.refuses_budget(edit(PREFLIGHT, "80 agent runs", bad), "positive whole number of agent runs", bad)
         for bad in ("[1/2] turns \u00b7 none usd", "[1,5] turns \u00b7 none usd", "5 turns \u00b7 [1/2] usd",
-                    "5 turns \u00b7 [\u22125] usd", "[5] turns [8] turns \u00b7 none usd"):
+                    "5 turns \u00b7 [\u22125] usd"):
             self.refuses_budget(PREFLIGHT + f"- Per session: {bad}\n", "Per session has no positive", bad)
 
     def test_approve_accepts_plain_bracketed_and_unbracketed_budget_numbers(self):
@@ -650,7 +650,6 @@ class Approval(Folder):
     def test_the_finding_names_the_word_or_value_it_refused(self):
         for old, text, phrase in (("none tokens", "[1000] tokens2 \u00b7 [5] tokens", "`tokens2` after a value is not the unit"),
                                   ("none tokens", "~5 tokens", "`~5` is not a plain number"),
-                                  ("none tokens", "[5] tokens [8] tokens", "the unit is written twice"),
                                   ("project 400 sessions", "project 1,500 sessions", "`1,500` is not a plain number")):
             self.refuses_budget(edit(PREFLIGHT, old, text), phrase, text)
         self.refuses_budget(edit(PREFLIGHT, "none hours", "none hours \u00b7 $10 usd"), "`$10` is not a plain number", "$")
@@ -711,11 +710,38 @@ class Approval(Folder):
         self.assertEqual(self.approve(self.build(preflight_md=text))[0], 0)
 
     def test_repeated_units_in_one_unspaced_run_are_read_in_linear_time(self):
-        head = "- Budget: per item [80] agent runs \u00b7 project [5] sessions \u00b7 [none] tokens \u00b7 [2] hours "
-        for unit, count in (("usd,", 40000), ("sessions", 20000), ("5usd", 20000), ("1,", 100000), ("]usd", 50000)):
+        head = "- Budget: per item [80] agent runs \u00b7 "  # no value before the repeats, so every one is looked at
+        for unit, count in (("usd,", 40000), ("sessions", 20000), ("5usd", 20000), ("1,", 100000), ("]usd", 50000),
+                            ("tokens", 20000), ("hoursusd", 10000), ("turns", 20000)):
             start = time.monotonic()
             check_backlog.budget_findings(head + unit * count + "\n- Per session: " + unit * count + "\n")
             self.assertLess(time.monotonic() - start, 1.0, unit)
+
+    def test_the_first_well_formed_value_of_a_unit_is_the_one_read_and_prose_after_it_is_not_judged(self):
+        lines = ("- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours \u00b7 note: 5 sessions max",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours (the 2 hours cover all runs)",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours \u00b7 [10] usd (about 5 sessions)",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [none] tokens \u00b7 [5] hours [8] hours",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [none] tokens \u00b7 none hours \u00b7 [5] usd [8] usd")
+        for line in lines:
+            self.assertEqual(check_backlog.budget_findings(line + "\n- Time limit per item: 1 hours\n"), [], line)
+        for unit in ("sessions", "tokens", "hours", "usd", "turns"):
+            text = f"[5] {unit} (about 8 {unit}) \u00b7 [8] {unit}"
+            self.assertEqual((check_backlog.budget_count(text, unit), project_run.count(text, unit)), (5.0, 5.0), unit)
+
+    def test_a_bracket_with_no_opening_a_mark_before_a_unit_and_any_case_of_none(self):
+        for unit in ("sessions", "tokens", "hours", "turns"):
+            text, _ = self.with_value(unit, f"x5] {unit}")
+            self.refuses_budget(text, "is not a plain number", unit)
+        for mark in ("\u00b7", ",", "(", "/", ";", ":"):
+            line = f"5 {mark}usd \u00b7 [5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd"
+            self.assertEqual(check_backlog.budget_findings(f"- Budget: [3] agent runs \u00b7 {line}\n"), [], mark)
+        for spelling in ("None", "NONE", "[None]", "[NONE]"):
+            line = f"[3] agent runs \u00b7 [5] sessions \u00b7 {spelling} tokens \u00b7 {spelling} hours \u00b7 {spelling} usd"
+            self.assertEqual(check_backlog.budget_findings(f"- Budget: {line}\n- Per session: {spelling} turns \u00b7 "
+                                                           f"{spelling} usd\n"), [], spelling)
+        colon = "- Budget: [3] agent runs \u00b7 5 sessions:100000 tokens:2 hours\n"
+        self.assertEqual(check_backlog.budget_findings(colon), [])
 
     def test_a_long_unbroken_word_in_a_budget_line_is_read_in_linear_time(self):
         for word in ("a" * 20000, "9" * 20000, "]" * 20000, "[" * 20000):
