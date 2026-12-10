@@ -174,8 +174,11 @@ jobs:
           grep -F "engineering-loop: not verified:" "$RUNNER_TEMP/forged.log"
       - name: A genuine record passes
         run: |
-          bash head/tests/fixtures/verify_record_dogfood/judge.sh checker genuine | tee "$RUNNER_TEMP/genuine.log"
-          echo "genuine record: exit code 0"
+          status=0
+          bash head/tests/fixtures/verify_record_dogfood/judge.sh checker genuine > "$RUNNER_TEMP/genuine.log" || status=$?
+          cat "$RUNNER_TEMP/genuine.log"
+          echo "genuine record: exit code $status (expected 0)"
+          test "$status" -eq 0
           grep -Fx "engineering-loop: verified" "$RUNNER_TEMP/genuine.log"
 
   plugin-validate:

@@ -74,3 +74,9 @@ class DogfoodJob(unittest.TestCase):
         self.assertIn('grep -F "is not the row that was sealed"', text)
         self.assertIn('grep -F "engineering-loop: not verified:"', text)
         self.assertIn('grep -Fx "engineering-loop: verified"', text)
+
+    def test_the_genuine_step_requires_exit_0_and_does_not_pipe_the_judge(self):
+        step = job("verify-record-dogfood").split("A genuine record passes")[1]
+        self.assertIn('genuine > "$RUNNER_TEMP/genuine.log" || status=$?', step)
+        self.assertIn('test "$status" -eq 0', step)
+        self.assertNotIn("| tee", step)
