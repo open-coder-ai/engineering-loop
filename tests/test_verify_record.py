@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import verify_record  # noqa: E402
@@ -48,6 +48,7 @@ class VerifyRecord(RepoCase):
     def record(self, rows=(R1, R2), header=None):
         """Write verify.md with the given header (default: a fresh stamp) and rows."""
         write(self.spec, "verify.md", "# Verify 001: Export\n\n" + (header or self.stamp()) + "\n" + TABLE + "\n".join(rows) + "\n")
+        seal(self.spec)
 
     def check(self, *extra):
         """Run the check and return (exit code, output)."""
@@ -269,6 +270,7 @@ class VerifyRecord(RepoCase):
         fenced = TABLE.replace("## Every requirement\n", "## Every requirement\n\n```sh\n# a comment\n```\n\n")
         text = "# Verify 001: Export\n\n" + self.stamp() + "\n" + fenced + "\n".join((R1, R2)) + "\n"
         write(self.spec, "verify.md", text)
+        seal(self.spec)
         self.assertEqual(self.check("--merge")[0], 0)
 
     def test_a_requirement_proven_by_running_the_program_names_the_command(self):

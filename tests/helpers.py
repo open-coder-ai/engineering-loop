@@ -131,6 +131,11 @@ def fake_gh(case, env):
     return folder.name
 
 
+def seal(spec_dir):
+    """Seal a verify.md the way the loop does after the verifier wrote it; a file with no stamp or rows stays as is."""
+    return run_script("verify_record.py", "seal", spec_dir)[0]
+
+
 def write(root, name, text):
     """Write a file under root, creating its folders."""
     path = os.path.join(root, name)

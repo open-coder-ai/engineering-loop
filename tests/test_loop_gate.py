@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -97,6 +97,7 @@ class LoopGate(RepoCase):
         code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, err)
         write(self.spec, "verify.md", text.replace("__STAMP__", stamp.strip()))
+        seal(self.spec)
 
     def push(self):
         """Push the branch to a remote, creating the remote on first use."""
