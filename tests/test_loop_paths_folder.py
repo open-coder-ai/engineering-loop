@@ -76,7 +76,7 @@ class Switch(Folder):
 
     def test_notice_names_what_folder_mode_does_not_promise(self):
         out = self.chosen()
-        for words in ("best-effort", "does NOT refuse a change when it is written", "stage end", "keep the anchor",
+        for words in ("best-effort", "does NOT refuse a change to your files when it is written", "loop's own state files", "needs git", "stage end", "keep the anchor",
                       "head", "folder-check"):
             self.assertIn(words.lower(), out.lower())
 

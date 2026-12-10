@@ -85,8 +85,8 @@ Each stage also runs alone (`/engineering-loop:spec`, `:plan`, `:build`, `:verif
 makes a run ask nothing; its assumptions are listed at the top of the spec.
 
 For a folder that is not a git repository there is a best-effort folder mode: `loop_paths.py set --folder <folder>`
-records it and prints what it does not do. It finds a change only when a snapshot is compared, never when it is
-written, and its snapshot store proves nothing unless you keep the anchor (`folder_backend.py --state <dir> head`, the form `set --folder` prints) somewhere the
+records it and prints what it does not do. It finds a change to your files only when a snapshot is compared, never when it is
+written; the session hook does refuse a write to the loop's own state files (approval.json, tests-lock.json and the like) and a delete of the folder that holds them, and every guard that needs git is absent. Its its snapshot store proves nothing unless you keep the anchor (`folder_backend.py --state <dir> head`, the form `set --folder` prints) somewhere the
 writer of the folder cannot write. The scripts have folder forms and ship writes a handoff folder for you to read
 and apply; `/engineering-loop:setup` offers it for a folder that is not a git
 repository (git init is its recommended answer). If you choose folder mode it only records it and stops: the specs

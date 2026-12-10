@@ -37,7 +37,8 @@ orchestrator agent. No sub-agents are needed here.
     git hooks of step 5, and the tests lock that a commit records.
   - *folder mode*: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder <folder>`. Show the
     person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
-    nothing without it. Say that folder mode finds a change at a stage end and refuses none when it is written,
+    nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is written (the hook refuses only a write to
+    the loop's own state files and a delete of the folder holding them),
     and that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
     git repository in the production folder. In a plain folder `loop_paths.py show`,
     `loop_paths.py set --specs <folder>` and `loop_paths.py identity` each stop with exit 2, "is not inside a git

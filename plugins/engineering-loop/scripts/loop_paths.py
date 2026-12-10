@@ -2337,8 +2337,11 @@ def identity(args):
 
 FOLDER_MODE = "folder-mode.json"
 FOLDER_NOTICE = (
-    "folder mode (best-effort): this folder is not under git. It does NOT refuse a change when it is written: a change "
-    "is found only when a snapshot is compared at a stage end, and a change made and put back in between is not seen. "
+    "folder mode (best-effort): this folder is not under git. It does NOT refuse a change to your files when it is "
+    "written: a change is found only when a snapshot is compared at a stage end, and a change made and put back in "
+    "between is not seen. The session hook does refuse, as in git mode, a write to the loop's own state files "
+    "(approval.json, status.json, tests-lock.json, item.json) and a delete of a folder that holds them, and it reads "
+    "no PowerShell; every guard that needs git (push, merge and commit rules, hooks) is absent.\n"
     "The snapshot store is files the writer of this folder may be able to write too, so it proves nothing until you "
     "keep the anchor.\n"
     "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "

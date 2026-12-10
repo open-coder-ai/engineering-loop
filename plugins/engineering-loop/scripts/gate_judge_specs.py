@@ -16,8 +16,8 @@ from gate_base import (
 )
 from gate_shell import split_heredocs
 from gate_gitrepo import (
-    hooks_folders, judges, known, name_in_use, nearest_folder, operands, outside_run, plain_name, read_script,
-    short_flags, specs_projects, state_file,
+    folder_projects, hooks_folders, judges, known, name_in_use, nearest_folder, operands, outside_run, plain_name,
+    read_script, short_flags, specs_projects, state_file,
 )
 
 
@@ -89,6 +89,11 @@ class JudgeSpecs:
                 runs.append((top, folder, self.run_folder(paths, branch.group(1)) if branch else None))
         return runs
 
+    def state_runs(self, where):
+        """Return specs_runs(where, any_branch=True), or, in a recorded folder-mode project (it has no specs repo), the
+        folders that may hold state files as (folder, folder, None): state files are judged there as in git mode."""
+        return self.specs_runs(where, any_branch=True) or [(top, top, None) for top in folder_projects(where)]
+
     def specs_rules(self, word, args, where):
         """Return the findings for staging or committing in the specs repo of a loop run: only the run's own folder."""
         runs = self.specs_runs(where)
@@ -147,7 +152,7 @@ class JudgeSpecs:
                 if ref and self.project_mode(ref[0]):
                     found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
-            runs = self.specs_runs(where, any_branch=True)
+            runs = self.state_runs(where)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
                 found += gate_layout2.grant_refusal(place, how)
                 found += gate_layout2.specs_git_refusal(place, gate_folders.known_specs(), how)
@@ -249,7 +254,7 @@ class JudgeSpecs:
         if built or any(gate_folders.GLOB.search(word) for word in words):
             places += gate_folders.known_specs()
         files = list(dict.fromkeys(path for where in dict.fromkeys(places)
-                                   for _, project, run in self.specs_runs(where, any_branch=True)
+                                   for _, project, run in self.state_runs(where)
                                    for path in gate_folders.run_files(project, run)))
         plain = [word for word in expanded if word[:1] != "-"]
         plain = plain[:max((index for index, word in enumerate(plain) if not EXPANSION.search(word)), default=0) + 1]

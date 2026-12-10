@@ -58,6 +58,7 @@
   "test_gate_core_bare": 23.8,
   "test_gate_differential": 76.0,
   "test_gate_fail_closed": 10.0,
+  "test_gate_folder_mode": 22.0,
   "test_gate_git_calls": 4.8,
   "test_gate_git_newer": 2.0,
   "test_gate_git_options": 35.5,

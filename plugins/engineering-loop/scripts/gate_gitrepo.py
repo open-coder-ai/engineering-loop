@@ -756,9 +756,31 @@ def named_elsewhere(repo, branches):
     return next((name for name in branches if name != current), None)
 
 
+def folder_root(where):
+    """Return the recorded folder-mode folder a path is in (loop_paths.py set --folder), else None."""
+    try:
+        real = os.path.realpath(where)
+        return next((top for top in loop_paths.folder_records() if loop_paths.inside(real, top)), None)
+    except (OSError, loop_paths.CannotCheck):
+        return None
+
+
+def folder_projects(where):
+    """Return the folders of a recorded folder-mode project that may hold the loop's state files: the recorded folder
+    and each folder just below it that has a project/ or a numbered spec folder."""
+    root = folder_root(where)
+    try:
+        below = [os.path.join(root, name) for name in sorted(os.listdir(root))[:200] if not name.startswith(".")]
+        return [top for top in (root, *below) if os.path.isdir(top) and any(
+            name == "project" or loop_paths.SPEC_FOLDER.match(name) for name in os.listdir(top))]
+    except (OSError, TypeError):
+        return []
+
+
 def watching(repo):
-    """Say whether the loop knows this folder, on any branch or a detached HEAD, or holds it in a dry run."""
-    return known(repo) or dry_run_sandbox(repo) is not None
+    """Say whether the loop knows this folder, on any branch or a detached HEAD, holds it in a dry run, or records it
+    as a folder-mode project."""
+    return known(repo) or dry_run_sandbox(repo) is not None or folder_root(repo) is not None
 
 
 def watching_command(command, repo):
