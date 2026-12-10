@@ -83,7 +83,7 @@ def unparsed_manifest_reason(path):
 
 
 def shown(value, limit=80):
-    """Return a value on one line, cut at LIMIT with a '…' and a short hash of the whole so a cut never hides a change."""
+    """Return a value on one line, cut at LIMIT with a '…' and a hash of the whole, so a cut hides no change."""
     text = " ".join(str(value).split())
     if len(text) <= limit:
         return text
