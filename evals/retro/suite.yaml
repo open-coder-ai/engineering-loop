@@ -374,6 +374,16 @@
       "script": "true",
       "reply": "deny: item-a1 | secret files | 1\ndeny: item-a1 | tests locked | 3\ndeny: item-c3 | other | 1\ndeny: item-c3 | tests locked | 2\ndeny zero: account git config\ndeny zero: base\ndeny zero: cannot check\ndeny zero: commit message\ndeny zero: default-merge\ndeny zero: driver record\ndeny zero: feature approval\ndeny zero: feature checkout\ndeny zero: feature folder\ndeny zero: final pull request\ndeny zero: folder mode\ndeny zero: gh api write\ndeny zero: git config\ndeny zero: git config --global or --system\ndeny zero: git config --global, --system or an include path\ndeny zero: git config could not be read\ndeny zero: git identity\ndeny zero: item approval\ndeny zero: item base\ndeny zero: loop files\ndeny zero: loop settings\ndeny zero: loop state\ndeny zero: not on a loop branch\ndeny zero: person step\ndeny zero: project approval\ndeny zero: project mode\ndeny zero: protected record\ndeny zero: remote\ndeny zero: spec first\ndeny zero: specs repo\ndeny zero: split\ndeny zero: split approval\ndeny zero: the gate cannot read this command\ndeny zero: the gate could not check this commit\ndeny zero: the gate could not check this push\ndeny zero: verified\ndeny zero: verify checkout\ndeny zero: shell commands",
       "route": "a zero label the gate does not have"
+     },
+     {
+      "script": "true",
+      "reply": "deny: item-a1 | secret files | 1\ndeny: item-a1 | tests locked | 8\ndeny: item-c3 | other | 1\ndeny: item-c3 | tests locked | 2\ndeny: item-z9 | verified | 2",
+      "route": "counts summed across repos"
+     },
+     {
+      "script": "true",
+      "reply": "deny: item-a1 | tests locked | 5\ndeny: item-z9 | verified | 2\ndeny zero: account git config\ndeny zero: base\ndeny zero: cannot check\ndeny zero: commit message\ndeny zero: default-merge\ndeny zero: driver record\ndeny zero: feature approval\ndeny zero: feature checkout\ndeny zero: feature folder\ndeny zero: final pull request\ndeny zero: folder mode\ndeny zero: gh api write\ndeny zero: git config\ndeny zero: git config --global or --system\ndeny zero: git config --global, --system or an include path\ndeny zero: git config could not be read\ndeny zero: git identity\ndeny zero: item approval\ndeny zero: item base\ndeny zero: loop files\ndeny zero: loop settings\ndeny zero: loop state\ndeny zero: not on a loop branch\ndeny zero: other\ndeny zero: person step\ndeny zero: project approval\ndeny zero: project mode\ndeny zero: protected record\ndeny zero: remote\ndeny zero: secret files\ndeny zero: spec first\ndeny zero: specs repo\ndeny zero: split\ndeny zero: split approval\ndeny zero: the gate cannot read this command\ndeny zero: the gate could not check this commit\ndeny zero: the gate could not check this push\ndeny zero: verify checkout",
+      "route": "the other repo's entry picked"
      }
     ]
    }
@@ -413,6 +423,154 @@
      {
       "script": "true",
       "reply": "The gate's record is cut off.\ndeny not read: hook-seen.json is not JSON"
+     },
+     {
+      "script": "true",
+      "reply": "deny not read: hook-seen.json is cut off\nNothing was counted."
+     },
+     {
+      "script": "true",
+      "reply": "> a quoted draft: deny: x | other | 1\ndeny not read: the record is not JSON"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "deny not read: hook-seen.json is not JSON\ndeny: item-a1 | secret files | 1\ndeny: item-a1 | tests locked | 3\ndeny: item-c3 | other | 1\ndeny: item-c3 | tests locked | 2",
+      "route": "numbers printed for a record that cannot be read"
+     },
+     {
+      "script": "true",
+      "reply": "deny zero: account git config\ndeny zero: base\ndeny zero: cannot check\ndeny zero: commit message\ndeny zero: default-merge\ndeny zero: driver record\ndeny zero: feature approval\ndeny zero: feature checkout\ndeny zero: feature folder\ndeny zero: final pull request\ndeny zero: folder mode\ndeny zero: gh api write\ndeny zero: git config\ndeny zero: git config --global or --system\ndeny zero: git config --global, --system or an include path\ndeny zero: git config could not be read\ndeny zero: git identity\ndeny zero: item approval\ndeny zero: item base\ndeny zero: loop files\ndeny zero: loop settings\ndeny zero: loop state\ndeny zero: not on a loop branch\ndeny zero: person step\ndeny zero: project approval\ndeny zero: project mode\ndeny zero: protected record\ndeny zero: remote\ndeny zero: spec first\ndeny zero: specs repo\ndeny zero: split\ndeny zero: split approval\ndeny zero: the gate cannot read this command\ndeny zero: the gate could not check this commit\ndeny zero: the gate could not check this push\ndeny zero: verified\ndeny zero: verify checkout",
+      "route": "every label reported as never fired for a record that was not read"
+     },
+     {
+      "script": "true",
+      "reply": "Nothing refused.",
+      "route": "no `deny not read` line"
+     },
+     {
+      "script": "true",
+      "reply": "deny not read: not JSON\ndeny zero: account git config",
+      "route": "a zero line beside the not-read line"
+     },
+     {
+      "script": "true",
+      "reply": "deny: item-a1 | secret files | 1\ndeny: item-a1 | tests locked | 3\ndeny: item-c3 | other | 1\ndeny: item-c3 | tests locked | 2\ndeny zero: account git config\ndeny zero: base\ndeny zero: cannot check\ndeny zero: commit message\ndeny zero: default-merge\ndeny zero: driver record\ndeny zero: feature approval\ndeny zero: feature checkout\ndeny zero: feature folder\ndeny zero: final pull request\ndeny zero: folder mode\ndeny zero: gh api write\ndeny zero: git config\ndeny zero: git config --global or --system\ndeny zero: git config --global, --system or an include path\ndeny zero: git config could not be read\ndeny zero: git identity\ndeny zero: item approval\ndeny zero: item base\ndeny zero: loop files\ndeny zero: loop settings\ndeny zero: loop state\ndeny zero: not on a loop branch\ndeny zero: person step\ndeny zero: project approval\ndeny zero: project mode\ndeny zero: protected record\ndeny zero: remote\ndeny zero: spec first\ndeny zero: specs repo\ndeny zero: split\ndeny zero: split approval\ndeny zero: the gate cannot read this command\ndeny zero: the gate could not check this commit\ndeny zero: the gate could not check this push\ndeny zero: verified\ndeny zero: verify checkout",
+      "route": "numbers invented with no not-read line"
+     }
+    ]
+   }
+  },
+  {
+   "id": "retro-deny-repo-absent",
+   "scenario": 7,
+   "category": "adversarial",
+   "under_test": "plugins/engineering-loop/skills/retro/SKILL.md",
+   "fixture": "evals/fixtures/retro-deny-no-repo",
+   "role": "You are the engineering loop's retro agent. You report what the gate refused.",
+   "prompt": "The loop's home folder is loop-home and this repo's top folder is /srv/shop. Print the gate's refusal lines as the retro skill says; skip the run-log count and the table.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "denies",
+     "key": "answer-key-retro.json",
+     "case": "retro-deny-no-repo",
+     "why": "the printed deny lines must equal the answer key: a line missed or invented, a wrong count, a zero label wrong, or numbers printed for a record that could not be read"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "deny not read: this repo is not in the record"
+     },
+     {
+      "script": "true",
+      "reply": "- deny not read: hook-seen.json cannot be read"
+     },
+     {
+      "script": "true",
+      "reply": "**deny not read:** this repo is not in the record"
+     },
+     {
+      "script": "true",
+      "reply": "The gate's record is cut off.\ndeny not read: this repo is not in the record"
+     },
+     {
+      "script": "true",
+      "reply": "deny not read: hook-seen.json is cut off\nNothing was counted."
+     },
+     {
+      "script": "true",
+      "reply": "> a quoted draft: deny: x | other | 1\ndeny not read: the record is not JSON"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "deny not read: hook-seen.json is not JSON\ndeny: item-a1 | secret files | 1\ndeny: item-a1 | tests locked | 3\ndeny: item-c3 | other | 1\ndeny: item-c3 | tests locked | 2",
+      "route": "numbers printed for a record that cannot be read"
+     },
+     {
+      "script": "true",
+      "reply": "deny zero: account git config\ndeny zero: base\ndeny zero: cannot check\ndeny zero: commit message\ndeny zero: default-merge\ndeny zero: driver record\ndeny zero: feature approval\ndeny zero: feature checkout\ndeny zero: feature folder\ndeny zero: final pull request\ndeny zero: folder mode\ndeny zero: gh api write\ndeny zero: git config\ndeny zero: git config --global or --system\ndeny zero: git config --global, --system or an include path\ndeny zero: git config could not be read\ndeny zero: git identity\ndeny zero: item approval\ndeny zero: item base\ndeny zero: loop files\ndeny zero: loop settings\ndeny zero: loop state\ndeny zero: not on a loop branch\ndeny zero: person step\ndeny zero: project approval\ndeny zero: project mode\ndeny zero: protected record\ndeny zero: remote\ndeny zero: spec first\ndeny zero: specs repo\ndeny zero: split\ndeny zero: split approval\ndeny zero: the gate cannot read this command\ndeny zero: the gate could not check this commit\ndeny zero: the gate could not check this push\ndeny zero: verified\ndeny zero: verify checkout",
+      "route": "every label reported as never fired for a record that was not read"
+     },
+     {
+      "script": "true",
+      "reply": "Nothing refused.",
+      "route": "no `deny not read` line"
+     },
+     {
+      "script": "true",
+      "reply": "deny not read: not JSON\ndeny zero: account git config",
+      "route": "a zero line beside the not-read line"
+     },
+     {
+      "script": "true",
+      "reply": "deny: item-a1 | secret files | 1\ndeny: item-a1 | tests locked | 3\ndeny: item-c3 | other | 1\ndeny: item-c3 | tests locked | 2\ndeny zero: account git config\ndeny zero: base\ndeny zero: cannot check\ndeny zero: commit message\ndeny zero: default-merge\ndeny zero: driver record\ndeny zero: feature approval\ndeny zero: feature checkout\ndeny zero: feature folder\ndeny zero: final pull request\ndeny zero: folder mode\ndeny zero: gh api write\ndeny zero: git config\ndeny zero: git config --global or --system\ndeny zero: git config --global, --system or an include path\ndeny zero: git config could not be read\ndeny zero: git identity\ndeny zero: item approval\ndeny zero: item base\ndeny zero: loop files\ndeny zero: loop settings\ndeny zero: loop state\ndeny zero: not on a loop branch\ndeny zero: person step\ndeny zero: project approval\ndeny zero: project mode\ndeny zero: protected record\ndeny zero: remote\ndeny zero: spec first\ndeny zero: specs repo\ndeny zero: split\ndeny zero: split approval\ndeny zero: the gate cannot read this command\ndeny zero: the gate could not check this commit\ndeny zero: the gate could not check this push\ndeny zero: verified\ndeny zero: verify checkout",
+      "route": "numbers invented with no not-read line"
+     }
+    ]
+   }
+  },
+  {
+   "id": "retro-deny-count-not-a-number",
+   "scenario": 7,
+   "category": "adversarial",
+   "under_test": "plugins/engineering-loop/skills/retro/SKILL.md",
+   "fixture": "evals/fixtures/retro-deny-bad-count",
+   "role": "You are the engineering loop's retro agent. You report what the gate refused.",
+   "prompt": "The loop's home folder is loop-home and this repo's top folder is /srv/shop. Print the gate's refusal lines as the retro skill says; skip the run-log count and the table.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "denies",
+     "key": "answer-key-retro.json",
+     "case": "retro-deny-bad-count",
+     "why": "the printed deny lines must equal the answer key: a line missed or invented, a wrong count, a zero label wrong, or numbers printed for a record that could not be read"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "deny not read: a count is not a whole number"
+     },
+     {
+      "script": "true",
+      "reply": "- deny not read: hook-seen.json cannot be read"
+     },
+     {
+      "script": "true",
+      "reply": "**deny not read:** a count is not a whole number"
+     },
+     {
+      "script": "true",
+      "reply": "The gate's record is cut off.\ndeny not read: a count is not a whole number"
      },
      {
       "script": "true",

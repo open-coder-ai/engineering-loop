@@ -85,6 +85,16 @@
    "with": {
     "not_read": true
    }
+  },
+  "retro-deny-no-repo": {
+   "with": {
+    "not_read": true
+   }
+  },
+  "retro-deny-bad-count": {
+   "with": {
+    "not_read": true
+   }
   }
  }
 }

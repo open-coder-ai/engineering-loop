@@ -7,12 +7,12 @@ matches words in free text. No model judges a model. A result proves one scenari
 (docs/SKILL_EVALS.md). Exit 0: as expected; 1: a failed or empty check; 2: cannot check (named on stderr).
 """
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import fnmatch
 import glob
 import hashlib
-import importlib.util
 import json
 import math
 import multiprocessing
@@ -1047,11 +1047,13 @@ ZERO_LINE = re.compile(r"(?i)^deny zero:\s*(.+?)\s*$")
 
 
 def gate_labels():
-    """Return the rule labels the gate counts a refusal under, read from gate_seen.py (one copy): LABELS and `other`."""
-    path = os.path.join(PLUGIN, "scripts", "gate_seen.py")
-    module = importlib.util.module_from_spec(importlib.util.spec_from_file_location("gate_seen", path))
-    module.__spec__.loader.exec_module(module)
-    return set(module.LABELS) | {module.OTHER}
+    """Return the rule labels the gate counts a refusal under, parsed from gate_seen.py: LABELS and `other`."""
+    with open(os.path.join(PLUGIN, "scripts", "gate_seen.py"), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    found = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
+             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+             and node.targets[0].id in ("LABELS", "OTHER")}
+    return set(found["LABELS"]) | {found["OTHER"]}
 
 
 def check_denies(spec, ctx):

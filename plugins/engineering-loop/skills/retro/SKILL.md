@@ -38,16 +38,17 @@ e) A run counts once for a key however often the key appears in it. Print each k
 
 The gate's refusals, by hand and with no script. `hook-seen.json` in the loop's home folder (`$ENGINEERING_LOOP_HOME`,
 else `~/.engineering-loop`) holds the gate's own count of what it refused: `{"repos": {[repo top folder]: {"sessions":
-{[session id]: {"denies": {[rule label]: [n]}}}}}}`. Read the entry of this repo (`git rev-parse --show-toplevel`),
+{[session id]: {"denies": {[rule label]: [n]}}}}}}`. Read only the entry whose key is the realpath of `git rev-parse --show-toplevel` (the
+writer keys it that way; a symlinked path is resolved first), never a sum over repos,
 with or without a run log, and print:
 
 f) `deny: [session id] | [rule label] | [n]` for each label with a count of 1 or more in each session's `denies`
-   (sessions in file order, labels sorted); a session with no `denies` prints nothing.
+   (sessions in file order, labels sorted); a session with no `denies`, or an empty one, prints nothing: it counts as zero.
 g) `deny zero: [label]` for each label with no count in any session, taken from the labels the gate counts under: the
    `LABELS` tuple of `scripts/gate_seen.py` read from the file (never from memory), and `other`. Sorted.
 h) With no file, a file that is not JSON, no entry for this repo, a `sessions` that is not an object, or a `denies`
-   that is not an object of whole numbers, print `deny not read: [reason]` and no `deny:` or `deny zero:` line. Never
-   fill in a number; the record is not read.
+   that is not an object of whole numbers (a text, fraction or negative count), print `deny not read: [reason]` (for no entry: `this repo is not in the record`) and no
+   `deny:` or `deny zero:` line. Never fill in a number or a zero; the record is not read.
 i) The gate keeps the 50 newest sessions of a repo (`KEPT` in `gate_seen.py`). With 50 sessions in the entry, print
    `deny window: 50 newest sessions; older ones are dropped`: the counts are not the whole history. A count is also a
    floor: a refusal the gate could not lock the file for is not counted. Each `n` counts refusal lines, so a call

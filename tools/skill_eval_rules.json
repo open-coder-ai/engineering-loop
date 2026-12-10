@@ -23,7 +23,7 @@
  "suite_min_cases": {
   "build": 7,
   "plan": 13,
-  "retro": 7,
+  "retro": 9,
   "rules": 9,
   "ship": 9
  },

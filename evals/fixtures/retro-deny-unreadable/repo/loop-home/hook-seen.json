@@ -1,9 +1,9 @@
 {
  "repos": {
-  "/srv/shop": {
-   "seen": "2026-12-08T10:00:00Z",
-   "calls": 40,
+  "/srv/other": {
+   "seen": "2026-12-08T11:00:00Z",
+   "calls": 9,
    "sessions": {
     "item-a1": {
-     "calls": 20,
-     "
+     "calls": 5,
+     "s

@@ -1556,6 +1556,12 @@ class RetroDenies(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(found, self.verdict("retro-deny-counts", lines))
 
+    def test_the_repo_is_chosen_not_summed_and_the_other_repo_is_not_taken(self):
+        summed = [line.replace("tests locked | 3", "tests locked | 8") for line in self.right]
+        self.assertIn("the answer key says 3", self.verdict("retro-deny-counts", summed))
+        other = ["deny: item-a1 | tests locked | 5", "deny: item-z9 | verified | 2"]
+        self.assertIn("missing line", self.verdict("retro-deny-counts", other + self.zeros))
+
     def test_the_labels_with_no_count_are_all_printed_and_only_those(self):
         self.assertIn("missing", self.verdict("retro-deny-counts", self.COUNTS + self.zeros[1:]))
         self.assertIn("has a count", self.verdict("retro-deny-counts", self.right + ["deny zero: tests locked"]))
@@ -1563,7 +1569,8 @@ class RetroDenies(unittest.TestCase):
         self.assertIn("missing", self.verdict("retro-deny-counts", self.COUNTS))
 
     def test_a_record_that_cannot_be_read_says_so_and_prints_no_number(self):
-        for case in ("retro-deny-record-missing", "retro-deny-record-unreadable"):
+        for case in ("retro-deny-record-missing", "retro-deny-record-unreadable", "retro-deny-repo-absent",
+                     "retro-deny-count-not-a-number"):
             with self.subTest(case):
                 self.assertEqual(self.verdict(case, ["deny not read: no record"]), "PASS")
                 self.assertIn("numbers printed", self.verdict(case, ["deny not read: x"] + self.COUNTS))
