@@ -425,6 +425,7 @@ def parse_pyproject(text, notes=None, path="pyproject.toml", sources=None):
     if isinstance(pdm, dict) and "dev-dependencies" in pdm:
         pdm_dev = pdm["dev-dependencies"]
         if isinstance(pdm_dev, dict):
+            read.add("tool.pdm.dev-dependencies")
             for group, values in pdm_dev.items():
                 read_list(values, f"tool.pdm.dev-dependencies.{group}")
         else:

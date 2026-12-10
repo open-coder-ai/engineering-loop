@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, review_plan, run_script, write, allow_remote
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, seal, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -356,6 +356,7 @@ class Run:
         self.case.addCleanup(shutil.rmtree, checkout, True)
         self.case.assertEqual(prepared[1], "commit: " + self.case.git("rev-parse", "HEAD"))
         write(self.folder, "verify.md", text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip()))
+        seal(self.folder)
         self.ok("verify_checkout.py", "status", checkout)
         self.ok("verify_checkout.py", "clean", checkout)
         self.check("check_coverage.py", self.folder)
@@ -510,6 +511,7 @@ class WrongMoves(RepoCase):
                       run.hook("gh pr merge --squash")["permissionDecisionReason"])
         stamp = run.ok("verify_record.py", "stamp", run.folder).strip()
         write(run.folder, "verify.md", VERIFY.replace("__STAMP__", stamp))
+        seal(run.folder)
         run.commit_specs("001: verified again")
         run.ok("verify_record.py", "check", run.folder, "--merge")
         run.ok("loop_gate.py", "check", "merge", "--base", "project/demo")

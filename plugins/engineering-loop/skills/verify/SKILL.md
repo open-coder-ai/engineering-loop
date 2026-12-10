@@ -73,7 +73,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,
    `target/`, `node_modules/`, a `.pyc` beside its tracked source); put what it lists in the record as what setup
    produced. `clean` removes only a checkout `prepare` recorded.
-5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
+5. **Check it yourself.** First `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" seal [spec-folder]`: it binds the verifier's table into the stamp line, and any later edit to a row is refused; never seal a table you did not get from the verifier. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
    its output; it is the one record check (form, then the stamp: current commit, spec and lock file) and the same
    decision the gate makes. Do not read `templates/verify.md`; the check says what is wrong. A refusal goes back to
    the same verifier agent as a fix round; a report your check shows wrong is recorded on that return
@@ -107,6 +107,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
 6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
+6b. A spec that adds network requests per page or flow but states no request budget is "cannot tell": it keeps its reason in verify.md and goes in the pull request body under "Not proven by the loop", never as a "fail" or a block.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Record the findings and cycles for the run summary, update
    progress.md for stage verify (the rules' `.run/` entry) with cycle n, the number of this cycle (1, then 2), and
