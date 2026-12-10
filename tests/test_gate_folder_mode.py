@@ -230,9 +230,15 @@ class BrokenRecord(Hook):
         path = os.path.join(self.folders["unrecorded"], "001-export", "tests-lock.json")
         self.assertIn("folder-mode.json", self.call("unrecorded", "Write", file_path=path, content="{}"))
 
-    def test_a_write_to_the_record_itself_is_not_refused_by_the_gate(self):
-        self.assertEqual(self.call("unrecorded", "Write", file_path=os.path.join(self.home, "folder-mode.json"),
-                                   content="{}"), "")
+    def test_a_session_cannot_write_or_delete_the_record_and_set_still_can(self):
+        record = os.path.join(self.home, "folder-mode.json")
+        for tool, given in (("Write", {"file_path": record, "content": "{}"}),
+                            ("Bash", {"command": f"echo x > {record}"}), ("Bash", {"command": f"rm {record}"})):
+            self.assertIn("folder-mode.json holds the folders", self.call("unrecorded", tool, **given), given)
+        os.remove(record)
+        code, out, err = run_script("loop_paths.py", "set", "--folder", self.folders["unrecorded"], env=self.env)
+        self.assertEqual(code, 0, err)
+        self.assertTrue(os.path.exists(record), out)
 
     def test_malformed_json(self):
         self.check("malformed")

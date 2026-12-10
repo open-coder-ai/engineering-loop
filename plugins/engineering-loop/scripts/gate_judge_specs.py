@@ -186,6 +186,9 @@ class JudgeSpecs:
                 elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
                                  f"repos; loop_paths.py set writes it, an agent never does ({how}).")
+                elif name == loop_paths.FOLDER_MODE and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} holds the folders chosen for folder mode and the specs folder "
+                                 f"each names; loop_paths.py set --folder writes it, an agent never does ({how}).")
                 elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} lists the local paths git may use as a remote (its hooks run "
                                  f"on this machine); the driver writes it, an agent never does ({how}).")
