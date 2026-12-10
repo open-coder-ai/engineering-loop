@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -28,6 +29,9 @@ time.sleep(float(os.environ.get("SLOW_GIT_SECONDS", "0")))
 sys.exit(subprocess.run([{git!r}, *sys.argv[1:]], check=False).returncode)
 """
 LONG = " && ".join(f"git status --short && ls src{n} && python3 -m unittest tests.test_{n}" for n in range(15))
+CALL_LIMIT = 10  # the most git calls a long command may cost in one hook call
+GIT_COST = 3.0  # seconds of the hook's clock one git call is charged in the slow-git test
+BUDGET = 45  # the hook's budget in that test: CALL_LIMIT * GIT_COST = 30 s of it is git, 15 s is headroom
 HEREDOC = "python3 - <<'PY'\n" + "".join(f"import os\nprint(os.getcwd(), {n})\n" for n in range(40)) + "PY"
 
 
@@ -45,8 +49,23 @@ class GitCallsPerHook(StateGateBase):
         self.log = os.path.join(tools.name, "git.log")
         self.env = {**self.env, "PATH": tools.name + os.pathsep + os.environ["PATH"], "SLOW_GIT_LOG": self.log}
 
-    def hook(self, command, seconds="0"):
-        """Run the hook in this process on a Bash call; return (the parsed answer or None, the git calls it made)."""
+    def clock(self, cost):
+        """Return a monotonic clock that runs `cost` seconds ahead for every git call the stand-in has noted, so a slow
+        git is charged to the hook's time without sleeping, and a loaded machine cannot change what it is charged."""
+        real = time.monotonic
+
+        def monotonic():
+            """Real time plus the cost of the git calls made so far."""
+            try:
+                with open(self.log, encoding="utf-8") as handle:
+                    return real() + cost * len(handle.read().splitlines())
+            except OSError:
+                return real()
+        return monotonic
+
+    def hook(self, command, seconds="0", git_cost=0.0):
+        """Run the hook in this process on a Bash call; return (the parsed answer or None, the git calls it made).
+        `seconds` makes each git really sleep; `git_cost` charges each git call to the hook's clock without sleeping."""
         with open(self.log, "w", encoding="utf-8"):
             pass
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
@@ -54,7 +73,8 @@ class GitCallsPerHook(StateGateBase):
         out = io.StringIO()
         loop_gate.known.cache_clear()
         with mock.patch.dict(os.environ, {**self.env, "SLOW_GIT_SECONDS": seconds}), \
-                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), contextlib.redirect_stdout(out):
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), contextlib.redirect_stdout(out), \
+                mock.patch("time.monotonic", self.clock(git_cost) if git_cost else time.monotonic):
             loop_gate.main(["hook"])
         with open(self.log, encoding="utf-8") as handle:
             calls = handle.read().splitlines()
@@ -68,11 +88,21 @@ class GitCallsPerHook(StateGateBase):
                 repeated = {call: count for call, count in collections.Counter(calls).items() if count > 1}
                 self.assertEqual(repeated, {})
 
+    def test_B5_a_long_command_asks_git_a_bounded_number_of_times(self):
+        """Property 1, with no slow git and the hook's real budget: the count does not depend on how fast git is."""
+        answer, calls = self.hook(LONG)
+        self.assertIsNone(answer)
+        self.assertLessEqual(len(calls), CALL_LIMIT)
+
     def test_B5_a_long_command_with_a_slow_git_is_judged_within_the_hooks_time(self):
-        with patch_gate("HOOK_BUDGET", 6):
-            answer, calls = self.hook(LONG, seconds="0.5")
+        """Property 2: every git call costs GIT_COST seconds of the hook's clock (charged, not slept), so the bounded
+        number of calls costs at most CALL_LIMIT * GIT_COST = 30 s of a 45 s budget. The 15 s left is for the hook's own
+        work, which takes well under 1 s unloaded, so load cannot spend it; a gate that asked git 16 times or more
+        (16 * 3 = 48 s) would run out of time and be refused, and this test would fail."""
+        with patch_gate("HOOK_BUDGET", BUDGET):
+            answer, calls = self.hook(LONG, git_cost=GIT_COST)
         self.assertIsNone(answer, answer and answer.get("hookSpecificOutput", answer))
-        self.assertLessEqual(len(calls), 10)
+        self.assertLessEqual(len(calls), CALL_LIMIT)
 
     def test_B5_a_hook_whose_time_runs_out_still_refuses_what_it_could_not_check(self):
         with patch_gate("HOOK_BUDGET", 1):
