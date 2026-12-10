@@ -21,6 +21,21 @@ def run(script, *args, repo):
     return result.returncode, (result.stdout + result.stderr).splitlines()
 
 
+def snapshot_lock(spec_dir, repo, snapshot):
+    """Return (exit code, lines) for the locked files as the named snapshot holds them; the live folder is not read."""
+    import check_tests_locked
+    try:
+        held = check_tests_locked.locked_files(check_tests_locked.load_lock(spec_dir))
+        files = loop_folder.stored(loop_folder.mode(repo)[1], snapshot)[1]
+    except SystemExit:
+        return 2, [f"cannot read snapshot {snapshot} or the lock, so the locked files were not checked in it"]
+    bad = sorted(name for name, value in held.items() if (files.get(name) or {}).get("sha256") != value)
+    if not bad:
+        return 0, [f"tests locked: ok ({len(held)} locked file(s) unchanged in snapshot {snapshot})"]
+    return 1, [f"tests locked: CHANGED ({len(bad)} of {len(held)} locked file(s) differ in snapshot {snapshot})"] + [
+        f"- {name}" for name in bad]
+
+
 def one_line(name, lines):
     """Return the single line a passing check shows; a diff check shows its packs and its security answer."""
     if name != "select_checks":
@@ -41,6 +56,7 @@ def main(argv=None):
     parser.add_argument("--task", required=True, help="task ID, for example T01")
     parser.add_argument("--base", required=True, help="the commit the task started from")
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
+    parser.add_argument("--anchor", help="folder mode: the head hash you kept (folder_backend.py head); required there")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
     parser.add_argument("--tail", type=int, default=0, help="on a failure print only the last N lines of its text")
@@ -49,8 +65,11 @@ def main(argv=None):
     plan = os.path.join(spec_dir, "plan.md")
     head = ["--head", args.head] if args.head else []
     extra = head + (["--settings", args.settings] if args.settings else [])
+    folder = bool(loop_folder.mode(repo))
+    lock_args = (["verify-lock", spec_dir, "--folder", repo] + (["--anchor", args.anchor] if args.anchor else [])
+                 if folder else ["verify-lock", spec_dir, "--repo", repo] + head)
     checks = [
-        ("verify-lock", "check_tests_locked.py", ["verify-lock", spec_dir, "--repo", repo] + head),
+        ("verify-lock", "check_tests_locked.py", lock_args),
         ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo] + head),
         ("select_checks", "select_checks.py", ["diff", "--base", args.base, "--plan", plan, "--task", args.task,
                                                "--repo", repo] + extra),
@@ -58,11 +77,13 @@ def main(argv=None):
     ]
     worst = 0
     for name, script, arguments in checks:
-        if name == "tool-configs" and loop_folder.mode(repo):
+        if name == "tool-configs" and folder:
             code, lines = 2, [("tool configs are compared with git only; this folder is in folder mode, "
                                "so none was checked")]
         else:
             code, lines = run(script, *arguments, repo=repo)
+            if name == "verify-lock" and folder and args.head and code == 0:
+                code, lines = snapshot_lock(spec_dir, repo, args.head)
         if code == 0:
             print(f"{name}: {one_line(name, lines)}")
             for line in lines[1:]:
