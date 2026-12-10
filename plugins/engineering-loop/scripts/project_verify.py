@@ -9,6 +9,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import unicodedata
 
 import approval_chain
 import check_backlog
@@ -171,15 +172,29 @@ def stamp_lines(path, repo):
                       f"Project lock: sha256 {lock_hash(inner)}", counts_line(status), *approvals_of(status)])
 
 
-def cell(value):
-    """Return text safe inside a table cell."""
-    return " ".join(str(value or "").replace("|", "\\|").split())
+def visible(char):
+    """Return a character, or a visible escape for a control, format, line or paragraph separator one."""
+    if char in "\t\n" or unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp"):
+        return char
+    code = ord(char)
+    return f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}" if code < 0x10000 else f"\\U{code:08x}"
 
 
-def table(head, rows):
+def cell(value, inert=False):
+    """Return text safe inside a table cell; inert shows hidden characters and stops a tag, span, link or URL acting."""
+    text = str(value or "")
+    if inert:
+        text = "".join(map(visible, text.replace("\\", "\\\\").replace("<", "\\<")))
+        text = text.replace("`", "\\`").replace("](", "]\\(").replace("://", "\\://")
+        text = re.sub(r"(?i)www\.", lambda found: found.group()[:3] + "\\.", text)
+        text = re.sub(r"(?<=[\w.+-])@(?=[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b)", "\\\\@", text)
+    return " ".join(text.replace("|", "\\|").split())
+
+
+def table(head, rows, inert=False):
     """Return a markdown table."""
     lines = ["| " + " | ".join(head) + " |", "| " + " | ".join("---" for _ in head) + " |"]
-    return lines + ["| " + " | ".join(cell(value) for value in row) + " |" for row in rows]
+    return lines + ["| " + " | ".join(cell(value, inert) for value in row) + " |" for row in rows]
 
 
 def rows_of(text, heading):
@@ -470,7 +485,11 @@ def packages_added(repo, base, head):
     rows = [{"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
         package_row(note) for note in shown] + [{"file": path, "what": name} for path, name in added]
     if len(rows) > MAX_PACKAGE_ROWS + 1:  # a cap that hides one row would say less than the row
-        rows[MAX_PACKAGE_ROWS:] = [{"file": "added packages", "what": f"{len(rows) - MAX_PACKAGE_ROWS} more not shown"}]
+        cut = len(rows) - MAX_PACKAGE_ROWS
+        first = len(cannot) + len(shown)  # source, section, not-compared and not-read rows come first; the tail is cut
+        lost = first - MAX_PACKAGE_ROWS
+        priority = f" ({lost} of them are source, section, not-compared or not-read rows)" if lost > 0 else ""
+        rows[MAX_PACKAGE_ROWS:] = [{"file": "added packages", "what": f"{cut} more not shown{priority}"}]
     return rows
 
 
@@ -517,12 +536,13 @@ def package_lines(status):
     if not rows:
         return ["", f"## {PACKAGES}", "", PACKAGES_INTRO]
     return ["", f"## {PACKAGES}", "", PACKAGES_INTRO, "",
-            *table(("Item", "Manifest", "Package"), [[plain(value) for value in row] for row in rows])]
+            *table(("Item", "Manifest", "Package"), rows, True)]
 
 
 def package_problems(text, status):
     """Return what differs between the record's added packages and the ones status.json records."""
-    want = [[cell(plain(value)).replace("\\|", "|") for value in row] for row in tool_config_rows(status, "packages")]
+    want = [[cell(value, True).replace("\\|", "|") for value in row]
+            for row in tool_config_rows(status, "packages")]
     have = [[value.replace("\\|", "|") for value in cells] for cells in rows_of(text, PACKAGES)]
     if want != have:
         return [f"the section '## {PACKAGES}' is not the rows status.json records ({len(want)} package(s)); copy the "
