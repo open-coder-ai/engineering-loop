@@ -46,7 +46,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   command that writes it. `filter.*.clean`, `smudge` and `process` are kept, except the exact values
   that the local install of git-lfs writes. A repo the gate has read has a second record (`config-seen/` in the loop home, beside
   `config-baseline.json`, both refused to every command and file tool): a baseline that is missing or unreadable for such a
-  repo is refused until a person runs `accept-config`, never re-recorded. A check that finds no usable baseline reads it again under the baseline's lock before it refuses (a first sight writes the marker, then the baseline, under that lock), and refuses if the lock is not free within about 5 seconds. A command that deletes both through a form
+  repo is refused until a person runs `accept-config`, never re-recorded. A check that finds no usable baseline reads the baseline and the marker again together under the baseline's lock before it refuses or records a first sight (a first sight writes the marker, then the baseline, under that lock), and refuses if the lock is not free within about 5 seconds. A command that deletes both through a form
   the judge cannot read still resets it (the same limit as `hook-seen.json`). An include file whose content changes while
   its directive stays the same, used in the same command, is not seen.
   A person who sets a kept key on purpose (a remote, an editor, `core.hooksPath` by an installer such as husky) runs

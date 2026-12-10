@@ -284,25 +284,30 @@ def store(git_dir, reading, replace=False):
     with no baseline, which is refused, never one that is unseen with a baseline. An unreadable baseline file is
     replaced only by a person's accept-config (replace)."""
     with locked():
-        repos, state = load_baseline()
-        if state == "unreadable" and not replace:
-            raise StoreFailed(baseline_path(), "cannot be read", "a person who has checked the repo's settings runs "
-                              "accept-config (loop_gate.py accept-config --repo <the repo>)")
-        repos[git_dir] = reading
-        folder = os.path.dirname(marker_path(git_dir))
-        try:
-            os.makedirs(folder, exist_ok=True)
-            with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
-                handle.write(git_dir + "\n")
-        except OSError as error:
-            raise StoreFailed(folder, "cannot be written", "a person makes the folder writable, then reruns the "
-                              "command") from error
-        try:
-            write_json_atomically(baseline_path(), {"repos": repos})
-        except OSError as error:
-            raise StoreFailed(baseline_path(), "cannot be written", "a person makes the loop home writable, then "
-                              "reruns the command") from error
+        record(git_dir, reading, replace)
     return True
+
+
+def record(git_dir, reading, replace=False):
+    """Do store's work; the caller holds the baseline's lock (locked)."""
+    repos, state = load_baseline()
+    if state == "unreadable" and not replace:
+        raise StoreFailed(baseline_path(), "cannot be read", "a person who has checked the repo's settings runs "
+                          "accept-config (loop_gate.py accept-config --repo <the repo>)")
+    repos[git_dir] = reading
+    folder = os.path.dirname(marker_path(git_dir))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(marker_path(git_dir), "w", encoding="utf-8") as handle:
+            handle.write(git_dir + "\n")
+    except OSError as error:
+        raise StoreFailed(folder, "cannot be written", "a person makes the folder writable, then reruns the "
+                          "command") from error
+    try:
+        write_json_atomically(baseline_path(), {"repos": repos})
+    except OSError as error:
+        raise StoreFailed(baseline_path(), "cannot be written", "a person makes the loop home writable, then "
+                          "reruns the command") from error
 
 
 def shown(values):
@@ -349,27 +354,23 @@ def findings(folder, known, tree=False):
     repos, state = load_baseline()
     old = repos.get(git_dir)
     if unsettled(state, old, now):
-        # The first sight of a repo writes its marker, then its baseline, under the lock; this read took no lock, so it
-        # may have fallen between the two. Read again once the writer has let go; a refusal stands only if it still
-        # holds.
+        # A first sight writes its marker, then its baseline, under the lock; the read above took none, so it may have
+        # fallen between the two. The baseline and the marker are read again together under the lock, and the choice
+        # between a first sight and a refusal is made from that one reading. A baseline that is gone or unreadable, or a
+        # marker that cannot be checked, is a repo that may have been read: refused, never re-recorded.
         try:
             with locked():
                 repos, state = load_baseline()
-        except StoreFailed as error:
+                old = repos.get(git_dir)
+                if unsettled(state, old, now):
+                    if state == "unreadable" or seen_state(git_dir) != "unseen":
+                        return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, "
+                                f"and its baseline {baseline_path()} is missing or unreadable; a person who has "
+                                f"checked them runs `python loop_gate.py accept-config --repo {folder}`"]
+                    record(git_dir, now)  # the lock is held once, for the read and the write
+                    return []
+        except StoreFailed as error:  # a first sight that cannot be recorded is not one that can be passed
             raise CannotCheck(f"cannot check {git_dir}: {error}; {error.fix}") from error
-        old = repos.get(git_dir)
-    if unsettled(state, old, now):
-        # Only a clean "never read" (no marker, and no unreadable record) is a first sight. A baseline that is gone or
-        # unreadable, or a marker that cannot be checked, is a repo that may have been read: refused, never re-recorded.
-        if state != "unreadable" and seen_state(git_dir) == "unseen":
-            try:
-                store(git_dir, now)
-            except StoreFailed as error:  # a first sight that cannot be recorded is not one that can be passed
-                raise CannotCheck(f"cannot check {git_dir}: {error}; {error.fix}") from error
-            return []
-        return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, and its baseline "
-                f"{baseline_path()} is missing or unreadable; a person who has checked them runs `python "
-                f"loop_gate.py accept-config --repo {folder}`"]
     out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
            f"runs `python loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
     if tree and not now["bare"]:

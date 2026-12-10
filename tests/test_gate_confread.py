@@ -905,6 +905,39 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         self.assertTrue(reached, "the reader did not wait for the lock")
         self.assertEqual(got, [[]])
 
+    def test_a_writer_between_the_baseline_read_and_the_marker_check_refuses_nothing(self):
+        """The reader has read the baseline (no entry); then another hook's whole first sight runs, and only then does
+        the reader look at the marker. The marker and the baseline must be read in one hold of the lock, so the writer
+        waits and the reader records the first sight. The writer is let in at the marker check; the reader goes on
+        when the writer is done or has been seen waiting for the lock (10 s cap): no timing decides."""
+        git_dir = os.path.join(self.repo, ".git")
+        settled, writer = threading.Event(), []
+        real_seen, real_taken = gate_confread.seen_state, gate_confread.lock_taken
+
+        def watching(descriptor):
+            taken = real_taken(descriptor)
+            if not taken and threading.current_thread() is not threading.main_thread():
+                settled.set()  # the writer found the lock held
+            return taken
+
+        def first_sight():
+            gate_confread.store(git_dir, gate_confread.readback(self.repo)[1])
+            settled.set()
+
+        def checking(path):
+            thread = threading.Thread(target=first_sight)
+            writer.append(thread)
+            thread.start()
+            settled.wait(10)
+            return real_seen(path)
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "seen_state", checking), \
+                mock.patch.object(gate_confread, "lock_taken", watching):
+            found = gate_confread.findings(self.repo, lambda folder: True)
+            writer[0].join(30)
+            repos, state = gate_confread.load_baseline()
+        self.assertEqual((found, state, list(repos)), ([], "ok", [git_dir]))
+
     def test_a_marker_with_no_baseline_is_still_refused_after_the_second_look(self):
         """Nothing writes the baseline: the second look finds the lock free and the repo is refused."""
         git_dir = os.path.join(self.repo, ".git")
