@@ -8,9 +8,8 @@ and merges nothing: it pushes its own `loop/` branch, and the project driver del
 final pull request to the default branch is opened and merged by a person; `project_run.py finish` prints its
 command.
 
-`python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py"` prints one line, "merge policy: auto" or
-"merge policy: pr-only" with the reason. It records nothing itself: the ship step records the line in
-progress.md's Merge policy field. "auto" is only ever the answer for an item into its project
-branch, and it still means the driver merges, never an agent. Never decide it yourself, and never work towards making
+No script prints a merge policy. The answer is always "merge policy: pr-only (only a person merges into the default
+branch)": the ship step records that line in progress.md's Merge policy field, and the project driver, never an
+agent, delivers an item into its project branch. Never decide it yourself, and never work towards making
 it say auto: do not edit the settings file's merge policy, branch protection or the hook file. A requirement that is
 "cannot tell" is a pull request for a person.

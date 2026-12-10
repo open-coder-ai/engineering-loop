@@ -127,13 +127,12 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    blocking close finding that is neither fixed nor reported to the person: fix it with an implementer agent as step 4
    does (at most three rounds, then verify, push and review the new whole diff), or stop and report it. A refusal in
    code is later work.
-6. **Hand over.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py" --repo .`, or
-   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`. Record its line
-   in progress.md's Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after
-   the last push, and fix what it refuses: the pull request you hand over must carry a record for its current
-   commit. Then leave the pull request open and green and tell the user the reason the policy printed. Never merge
-   it: only a person merges into the default branch, and an item or the project's final pull request is delivered by
-   the driver (`project-mode.md`). Do not try to change the reason.
+6. **Hand over.** Record `merge policy: pr-only (only a person merges into the default branch)` in progress.md's
+   Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after the last push, and
+   fix what it refuses: the pull request you hand over must carry a record for its current commit. Then leave the
+   pull request open and green and tell the user that only a person merges it. Never merge it: only a person
+   merges into the default branch, and an item or the project's final pull request is delivered by the driver
+   (`project-mode.md`). Do not try to change the line.
 7. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
    the settings file allows it.
 8. **End of the run**, handed over as an open pull request: write the summary again as in step 1, so CI fix rounds
