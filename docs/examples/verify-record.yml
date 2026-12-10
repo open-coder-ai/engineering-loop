@@ -1,6 +1,9 @@
 # Example adopter workflow: judge a pull request's verify record with `verify_record.py ci`.
 # Copy this file to .github/workflows/verify-record.yml in YOUR repo; it is not run from here.
-# The checker scripts come from a checkout of the pull request's BASE commit, never from the pull request.
+# The checker scripts come from a pinned commit of the plugin repo (replace __ENGINEERING_LOOP_SHA__ with a full
+# 40-character commit SHA), never from the pull request. Only where this repo carries the plugin itself (this
+# plugin's own dogfood job), check out `${{ github.event.pull_request.base.sha }}` of this repo instead.
+# The check is only as strong as protection of THIS file: a pull request runs the workflow from its merge ref.
 name: verify-record
 
 on:
@@ -14,15 +17,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       SPECS_REPO: ${{ vars.SPECS_REPO }}
       SPEC_FOLDER: ${{ vars.SPEC_FOLDER }}
     steps:
-      - name: Check out the checker at the base commit
+      - name: Fail early when a repository variable is empty
+        run: |
+          test -n "$SPECS_REPO" || { echo "set the repository variable SPECS_REPO"; exit 1; }
+          test -n "$SPEC_FOLDER" || { echo "set the repository variable SPEC_FOLDER"; exit 1; }
+      - name: Check out the checker at a pinned plugin commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          repository: open-coder-ai/engineering-loop
+          ref: __ENGINEERING_LOOP_SHA__
           path: checker
           persist-credentials: false
       - name: Check out the production repo at the pull request head
@@ -37,6 +44,7 @@ jobs:
         with:
           repository: ${{ vars.SPECS_REPO }}
           path: specs
+          fetch-depth: 0
           persist-credentials: false
       - name: Judge the verify record
         run: >-

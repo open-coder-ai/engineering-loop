@@ -22,11 +22,30 @@ def example():
         return strip_comments(handle.read())
 
 
+def ci_text():
+    """Return the example's `verify_record.py ci` command as one string, however the YAML lays it out."""
+    text = example()
+    lines = text[text.rindex("python3", 0, text.index("verify_record.py ci")):].splitlines()
+    words = [lines[0]]
+    for line in lines[1:]:
+        if not line.strip() or re.match(r"\s*(-\s|[\w-]+:(\s|$))", line):
+            break
+        words.append(line.strip())
+    return " ".join(words)
+
+
 def ci_words():
-    """Return the example's `verify_record.py ci` command as words, with its variables filled in."""
-    run = re.search(r"run: >-\n((?:[ \t]+\S.*\n)+)", example()).group(1)
-    text = " ".join(run.split()).replace("$HEAD_SHA", HEAD).replace("$SPEC_FOLDER", "proj/001-x")
-    return shlex.split(text.replace('"', "'"))
+    """Return the example's ci command as words, with its variables filled in."""
+    text = ci_text().replace("$HEAD_SHA", HEAD).replace("$SPEC_FOLDER", "proj/001-x")
+    return shlex.split(text)
+
+
+def step(path):
+    """Return the text of the step that checks out into `path`."""
+    steps = re.split(r"(?m)^\s+- name:", example())
+    found = [text for text in steps if re.search(rf"(?m)^\s+path: {path}$", text)]
+    assert len(found) == 1, path
+    return found[0]
 
 
 class ExampleWorkflow(unittest.TestCase):
@@ -51,10 +70,28 @@ class ExampleWorkflow(unittest.TestCase):
         self.assertRegex(text, r"needs: verify-record\n\s+if: always\(\)")
         self.assertIn('test "$RESULT" = "success"', text)
 
-    def test_the_checker_comes_from_the_base_commit_not_the_pull_request(self):
+    def test_the_checker_comes_from_a_pinned_plugin_commit_not_the_pull_request(self):
+        found = step("checker")
+        self.assertIn("repository: open-coder-ai/engineering-loop", found)
+        self.assertRegex(found, r"ref: __ENGINEERING_LOOP_SHA__\n")
+        self.assertNotIn("github.event.pull_request", found)
+
+    def test_the_sha_placeholder_is_the_only_one(self):
+        self.assertEqual(re.findall(r"__[A-Z0-9_]+__", example()), ["__ENGINEERING_LOOP_SHA__"])
+
+    def test_the_script_the_example_runs_exists_in_this_tree(self):
+        script = re.search(r"python3 (checker/\S+verify_record\.py) ci", ci_text()).group(1)
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, script[len("checker/"):])), script)
+
+    def test_the_specs_checkout_has_full_history(self):
+        self.assertRegex(step("specs"), r"(?m)^\s+fetch-depth: 0$")
+
+    def test_an_empty_repository_variable_fails_before_any_checkout(self):
         text = example()
-        self.assertRegex(text, r"ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}\n\s+path: checker")
-        self.assertIn("python3 checker/plugins/engineering-loop/scripts/verify_record.py ci", text)
+        first = text.index("test -n")
+        self.assertLess(first, text.index("actions/checkout"))
+        for name in ("SPECS_REPO", "SPEC_FOLDER"):
+            self.assertIn(f'test -n "${name}"', text)
 
 
 class ExampleCommand(unittest.TestCase):
