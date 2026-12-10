@@ -68,8 +68,8 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    corrected; fill in the fields left in brackets. Keep `.run/` for now; step 8 commits a copy of its log, never `.run/` itself. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
-   **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 6 do not apply.
-   **Folder mode** (no git): skip steps 2 to 6 and write the handoff folder with `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder] --folder [dir] --anchor [hash] --base [snapshot]`; it refuses unless the verify record stands.
+   **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 7 do not apply.
+   **Folder mode** (no git): skip steps 2 to 7 and write the handoff folder with `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder] --folder [dir] --anchor [hash] --base [snapshot]`; it refuses unless the verify record stands.
 3. **Pull request.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Look for a pull request that already exists for the branch (`gh pr list --head loop/[nnn]-[slug] --state all

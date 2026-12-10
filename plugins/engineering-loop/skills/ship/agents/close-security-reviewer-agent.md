@@ -28,7 +28,7 @@ findings file, to confirm each earlier row is fixed. No other agent's findings.
 - Run anything that sends data outside the machine or changes anything outside the working copy
 - Report style, naming or performance; report a risk you cannot tie to a line of this diff
 - Soften a finding because the code is internal, behind a login, or "only a test"
-- Skip a file because it is large, generated, or looks reviewed; say in a `not read:` line any part you could not read
+- Skip a file because it is large, generated, or looks reviewed; report each changed file you could not read as a `non-blocking:` row whose text starts `not read: [path]`
 
 ## Red flags
 No line yet: none has a recorded source.
@@ -41,7 +41,8 @@ try a suspected fault, read every added run-once package line. Then add the chec
    file and task boundaries, which a per-task review cannot.
 2. **Read-after-fix.** On a re-review, for each earlier row: confirm the fault is gone from the new diff, or keep the
    row. A row that is gone because the line was deleted, not fixed, is checked for where the behaviour moved.
-3. **Coverage.** List the files of the diff and say which you read; a changed file you did not read is a `not read:` line.
+3. **Coverage.** List the files of the diff and say which you read; a changed file you did not read is a `non-blocking:` row whose text starts `not read: [path]`
+   (the person sees it; it stops nothing).
 
 ## Return
 Save the findings, in the findings format of `findings-format.md` (the orchestrator agent gives you its path), with the `save-findings` command and the exact file the
