@@ -111,7 +111,7 @@ class Switch(Folder):
         code, out, err = self.paths("set", "--folder", self.folder, "--state", self.state)
         self.assertEqual((code, out), (2, ""))
         self.assertIn("folder mode needs --specs-folder <folder>", err)
-        self.assertFalse(os.path.exists(os.path.join(self.home, "folder-mode.json")))
+        self.assertFalse(os.path.exists(self.home))
         self.assertFalse(os.path.exists(self.state))
 
     def test_set_again_without_specs_folder_exits_0_and_keeps_the_recorded_one(self):

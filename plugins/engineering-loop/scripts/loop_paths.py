@@ -2414,7 +2414,7 @@ def save_folder(args):
     os.makedirs(home(), exist_ok=True)
     write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
     print(f"saved: folder mode for {folder}, snapshots kept in {state}")
-    print(f"specs folder (the hook refuses a write to its state files): {entry.get('specs', 'none recorded')}")
+    print(f"specs folder (the hook refuses a write to its state files): {entry['specs']}")
     print(FOLDER_NOTICE.format(state=state, folder=folder))
     return 0
 

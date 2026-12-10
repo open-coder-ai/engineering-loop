@@ -165,7 +165,19 @@ class SpecsFolderOutside(Hook):
 
 
 class RecordedWithoutSpecsFolder(Hook):
-    """Folder mode with no --specs-folder is refused, so no recorded folder leaves its state files unjudged."""
+    """A record with no specs entry (written before FM-4a2, or by hand) names no state files, so none is judged."""
+
+    def test_no_state_file_is_judged_but_powershell_is(self):
+        folder = self.folders["unrecorded"]
+        record = os.path.join(self.home, "folder-mode.json")
+        with open(record, encoding="utf-8") as source:
+            saved = json.load(source)
+        saved[folder] = {"state": os.path.join(self.tmp, "state-unrecorded")}
+        with open(record, "w", encoding="utf-8") as out:
+            json.dump(saved, out)
+        path = os.path.join(folder, "specs", "project", "approval.json")
+        self.assertEqual(self.call("unrecorded", "Write", file_path=path, content="{}"), "")
+        self.assertIn("reads only Bash", self.call("unrecorded", "PowerShell", command="ls"))
 
     def test_set_without_specs_folder_is_refused_and_records_nothing(self):
         folder = self.folders["unrecorded"]
@@ -174,8 +186,6 @@ class RecordedWithoutSpecsFolder(Hook):
         self.assertIn("folder mode needs --specs-folder", err)
         with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as record:
             self.assertNotIn(folder, json.load(record))
-        path = os.path.join(folder, "specs", "project", "approval.json")
-        self.assertEqual(self.call("unrecorded", "Write", file_path=path, content="{}"), "")
 
 
 class BrokenRecord(Hook):
