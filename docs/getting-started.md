@@ -87,7 +87,7 @@ For a folder that is not a git repository there is a best-effort folder mode: `l
 records it and prints what it does not do. It finds a change only when a snapshot is compared, never when it is
 written, and its snapshot store proves nothing unless you keep the anchor (`folder_backend.py head`) somewhere the
 writer of the folder cannot write. The scripts have folder forms and ship writes a handoff folder for you to read
-and apply; `/engineering-loop:setup` does not offer it yet, and project mode has no folder form. `--no-questions`
+and apply; `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and, when you choose folder mode, only records it and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. Project mode has no folder form. `--no-questions`
 makes a run ask nothing; its assumptions are listed at the top of the spec.
 
 ## 3. Run a whole project
@@ -167,10 +167,12 @@ guessed. A feature that depends on a failed one is blocked.
 
 ## What has been run
 
-The sixth live project dry run (2026-11-26; Claude Code 2.1.332, a development build of the plugin, Windows PowerShell 5.1) merged all
-three items of the built-in case on the first attempt, with no command denied to an item session; the driver
-(the loop that was then the only way to run a project) reported 1 h 22 min 5 s wall clock. That is one small case in a sandbox, not an average and not a real repository.
-The history of all six is in [Live project dry runs](dry-runs.md).
+[docs/runs.json](runs.json) lists 15 live dry runs of the built-in `project-three-items` case, 12 led by the driver
+(2026-11-24 to 2026-12-02) and 3 led by an agent (2026-12-04): 6 ended PASS, 8 ended FAIL and 1 has no report. The last,
+on 2026-12-04 (Claude Code 2.1.336, Linux, led by a lead agent), merged all three items and passed 29 of 29 report
+checks; the lead's own wall clock was 19 min 57 s, which leaves out the item sessions, and its tokens are
+unmeasured. That is one small case in a sandbox, not an average and not a real repository. The first six runs are
+in [Live project dry runs](dry-runs.md).
 
 ## Next
 

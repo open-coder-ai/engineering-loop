@@ -24,7 +24,7 @@ First run, in your project (to try the loop first without touching any repo of y
 One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own
 loop. No release will be made until the first real project has run on the agent-led loop.
 
-Its test suite runs on Linux. Its live runs with Claude Code were witnessed on Windows with PowerShell 5.1, but the
+Its test suite runs on Linux. Its live runs with Claude Code (15, listed in [docs/runs.json](docs/runs.json)) were witnessed on Windows, on WSL Ubuntu and on Linux, but the
 Windows test suite and strict mode are not green, so Windows is not supported yet (see
 [Compatibility](docs/compatibility.md)). macOS is untested, and ten other agents are packaged but not tested.
 
@@ -65,7 +65,7 @@ What the figure does not draw:
 | A direct run, with no intake | `/engineering-loop:run [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
 | Ship, for a direct run | `/engineering-loop:ship` | implementer agent for CI fixes, then a fresh verifier agent; the close security reviewer agent once, after the last push | an open, verified pull request, with the close review's findings listed in its body; a person merges it (see "Merge policy" in the plugin README) |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
-| A folder with no git (folder mode, best-effort) | `loop_paths.py set --folder [folder]`, then each script's folder form; setup does not offer it yet | the same agents | the scripts find a change when a snapshot is compared, and refuse nothing when it is written; ship writes a handoff folder for a person to read and apply. Single-feature runs only: project mode has no folder form yet |
+| A folder with no git (folder mode, best-effort) | `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and runs `loop_paths.py set --folder [folder]`; then each script's folder form | the same agents | the scripts find a change when a snapshot is compared, and refuse nothing when it is written; ship writes a handoff folder for a person to read and apply. Setup only records the choice and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. Single-feature runs only: project mode has no folder form yet |
 | Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
 
 See [Architecture](docs/architecture.md) for each stage in detail.
