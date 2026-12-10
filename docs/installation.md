@@ -103,8 +103,10 @@ Why the project branches get no pull request and no required checks: the run ste
 branch by fast-forward push, not through a pull request (`docs/reference.md`). A rule that requires a pull request or
 a check on that branch is expected to refuse the run step's own push (vendor docs, untested here), so the project
 ruleset blocks deletion and rewriting only. The default branch is where a person merges the one pull request the
-project ends with. Preflight will therefore print `rule project/<name> pull request required: absent`; that is the
-expected line for this setup, not a finding.
+project ends with. Preflight will therefore print `rule project/<name> pull request required: absent` once the project
+branch exists, and `unmeasured` before it does (classic protection answers 404 for a branch not created yet, and a rule
+nothing shows is then `unmeasured`, never `absent`; `docs/reference.md`). The same holds for `required status checks`
+on the project branch. Both are the expected lines for this setup, not findings.
 
 The required check's `integration_id` is the id of the GitHub App that reports the check. A required check without it
 accepts a check of that name from any source (vendor docs, untested here). Preflight prints the id GitHub holds for
@@ -216,7 +218,7 @@ lines after the checks:
 - The required-checks line names each check with `integration_id <n>`; it should match the id in your JSON.
 - `token:` says whether the token is an admin of the repo and whether a ruleset's bypass actors cover it. A line
   starting `WARN token: admin` means this token can merge past the rules, so the rules alone do not stop it; use the
-  separate identity above. `token: ... unmeasured` means GitHub did not say.
+  separate identity above. `token: unmeasured (...)` means GitHub did not say.
 
 These lines report what GitHub answered to preflight's reads. They do not show that a push would be refused; no test or
 recorded run here makes that push.
