@@ -804,7 +804,9 @@ class Command(Case):
         self.assertEqual([line.split()[0] for line in lines[:13]].count("PASS") + [
             line.split()[0] for line in lines[:13]].count("SKIP"), 13, out)
         self.assertEqual([line.split()[1] for line in lines[:13]], [str(n) for n in range(1, 14)])
-        self.assertTrue(lines[13].startswith("preflight: "))
+        self.assertEqual([line.split()[0] for line in lines[13:17]], ["rule"] * 4, out)
+        self.assertIn("unmeasured", lines[13])
+        self.assertTrue(lines[17].startswith("preflight: "))
 
     def test_the_driver_calls_it_with_only_the_folder(self):
         code, out, err = self.preflight(self.folder)
@@ -864,8 +866,9 @@ class Command(Case):
         code, out, err = self.preflight("repo", self.folder)
         self.assertEqual(code, 0, out + err)
         lines = out.splitlines()
-        self.assertEqual([line.split()[1] for line in lines[:-1]], ["2", "3", "5", "6"], out)
-        self.assertEqual([line.split()[0] for line in lines[:-1]], ["PASS", "PASS", "SKIP", "PASS"], out)
+        self.assertEqual([line.split()[1] for line in lines[:4]], ["2", "3", "5", "6"], out)
+        self.assertEqual([line.split()[0] for line in lines[:-1]],
+                         ["PASS", "PASS", "SKIP", "PASS", "rule", "rule", "rule", "rule"], out)
         self.assertEqual(lines[-1], "preflight: 3 PASS, 0 FAIL, 1 SKIP")
 
     def test_B5_repo_fails_on_a_new_repository_with_no_default_branch_no_ci_and_no_test(self):

@@ -1,0 +1,21 @@
+{
+  "url": "https://api.github.com/repos/some-owner/reports/branches/main/protection",
+  "required_status_checks": {
+    "strict": false,
+    "contexts": [
+      "lint"
+    ],
+    "checks": [
+      {
+        "context": "lint",
+        "app_id": -1
+      }
+    ]
+  },
+  "allow_deletions": {
+    "enabled": true
+  },
+  "allow_force_pushes": {
+    "enabled": true
+  }
+}
