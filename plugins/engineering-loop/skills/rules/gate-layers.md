@@ -26,11 +26,14 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A
   PowerShell call is refused as in git mode. A write to a state file (`approval.json`, `status.json`,
   `tests-lock.json`, `item.json`) and a delete of a folder above one are refused only in the specs folder the record
-  names with `--specs-folder`; with none named no state file is judged, and the recorded folder itself is never
+  names with `--specs-folder`, wherever the session works (it may lie outside the recorded folder), and a second
+  `set --folder <folder>` without the option keeps the one recorded; with none named no state file is judged, and the recorded folder itself is never
   searched, so production code with a `project/` folder is not touched. Every rule that needs git is absent there:
   the push, merge and commit rules, the git hooks, the tests-lock check at a commit. A write into the snapshot store,
   and a script that opens a locked test for writing, are not judged in any mode. A record that cannot be read refuses
-  only a write of those four names and a delete of a folder holding one, naming the file and the repair.
+  only a write of those four names inside a `project/` or numbered spec folder, in any folder, and a delete of a
+  folder holding one, naming the file and the repair. The record itself, in the loop's home, is not guarded by the
+  gate: a session can overwrite or delete it, which drops the specs folder.
 - **The read-back of protected git settings sees the state before and after a command, not between.** `gate_confread`
   reads the settings the text judge refuses to write (core.bare, core.hooksPath, core.fsmonitor, a key that names a program
   git runs, an include directive) with git itself, before every shell command and at each stage-end check, and

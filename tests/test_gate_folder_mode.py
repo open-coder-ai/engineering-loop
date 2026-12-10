@@ -6,6 +6,7 @@ was never recorded is judged as before: nothing."""
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -43,8 +44,11 @@ class Hook(unittest.TestCase):
             self.state = json.load(record)[self.folders["recorded"]]["state"]
 
     def call(self, which, tool, **given):
-        """Run the hook on one call made in a folder and return its refusal text, or "" when it allows."""
-        folder = self.folders[which]
+        """Run the hook on one call made in a named folder and return its refusal text, or "" when it allows."""
+        return self.call_in(self.folders[which], tool, **given)
+
+    def call_in(self, folder, tool, **given):
+        """Run the hook on one call made with a folder as its cwd; return its refusal text, or "" when it allows."""
         env = {**self.env, "CLAUDE_PROJECT_DIR": folder}
         payload = {"session_id": "s", "cwd": folder, "hook_event_name": "PreToolUse", "tool_name": tool,
                    "tool_input": given}
@@ -137,6 +141,29 @@ class RecordedFolder(Hook):
             self.assertEqual(self.call("recorded", tool, **given), "", given)
 
 
+class SpecsFolderOutside(Hook):
+    """A specs folder outside the recorded folder is judged wherever the session works."""
+
+    def test_judged_from_the_recorded_folder_from_the_specs_folder_and_from_anywhere_else(self):
+        folder, specs = self.folders["unrecorded"], os.path.join(self.tmp, "outside-specs")
+        os.makedirs(os.path.join(specs, "project"))
+        code, _, err = run_script("loop_paths.py", "set", "--folder", folder, "--specs-folder", specs, env=self.env)
+        self.assertEqual(code, 0, err)
+        target = os.path.join(specs, "project", "approval.json")
+        for cwd in (folder, specs, self.tmp):
+            self.assertIn("approval.json is the loop's own state",
+                          self.call_in(cwd, "Write", file_path=target, content="{}"), cwd)
+
+    def test_set_again_without_specs_folder_keeps_the_recorded_one_and_prints_it(self):
+        folder, specs = self.folders["unrecorded"], os.path.join(self.folders["unrecorded"], "specs")
+        run_script("loop_paths.py", "set", "--folder", folder, "--specs-folder", specs, env=self.env)
+        code, out, err = run_script("loop_paths.py", "set", "--folder", folder, env=self.env)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"specs folder (the hook refuses a write to its state files): {specs}", out)
+        self.assertIn("approval.json is the loop's own state", self.call(
+            "unrecorded", "Write", file_path=os.path.join(specs, "project", "approval.json"), content="{}"))
+
+
 class RecordedWithoutSpecsFolder(Hook):
     """A folder recorded with no --specs-folder names no state files, so none is judged."""
 
@@ -177,6 +204,35 @@ class BrokenRecord(Hook):
                             ("Bash", {"command": "git push origin main"}),
                             ("PowerShell", {"command": "ls"})):
             self.assertEqual(self.call("unrecorded", tool, **given), "", given)
+
+    def test_other_work_stays_allowed_in_any_folder_while_the_record_is_broken(self):
+        self.breaks("malformed")
+        plain = os.path.join(self.tmp, "clean")  # no spec folder in it: `rm -rf .` there deletes no state file
+        repo = os.path.join(self.tmp, "repo")
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        for place in (plain, repo):
+            os.makedirs(os.path.join(place, "web", "node_modules", "pkg"))
+        for place in (plain, repo):
+            web = os.path.join(place, "web")
+            with open(os.path.join(web, "status.json"), "w", encoding="utf-8") as out:
+                out.write("{}\n")
+            with open(os.path.join(web, "node_modules", "pkg", "status.json"), "w", encoding="utf-8") as out:
+                out.write("{}\n")
+            for tool, given in (("Bash", {"command": "echo x > web/status.json"}),
+                                ("Bash", {"command": "sed -i s/a/b/ web/status.json"}),
+                                ("Bash", {"command": "rm -rf web"}), ("Bash", {"command": "rm -rf ."}),
+                                ("Write", {"file_path": os.path.join(web, "status.json"), "content": "{}"}),
+                                ("Write", {"file_path": os.path.join(web, "item.json"), "content": "{}"})):
+                self.assertEqual(self.call_in(place, tool, **given), "", (place, given))
+
+    def test_a_numbered_spec_folder_is_still_refused_while_the_record_is_broken(self):
+        self.breaks("malformed")
+        path = os.path.join(self.folders["unrecorded"], "001-export", "tests-lock.json")
+        self.assertIn("folder-mode.json", self.call("unrecorded", "Write", file_path=path, content="{}"))
+
+    def test_a_write_to_the_record_itself_is_not_refused_by_the_gate(self):
+        self.assertEqual(self.call("unrecorded", "Write", file_path=os.path.join(self.home, "folder-mode.json"),
+                                   content="{}"), "")
 
     def test_malformed_json(self):
         self.check("malformed")

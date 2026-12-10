@@ -35,11 +35,13 @@ orchestrator agent. No sub-agents are needed here.
   - *git init* (recommended): run `git init` in the folder and carry on as for any git repository. Git keeps the
     guards that read commits, merges and pushes: the gate's refusals to push or merge into the default branch, the
     git hooks of step 5, and the tests lock that a commit records.
-  - *folder mode*: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder <folder>`. Show the
+  - *folder mode*: ask the person which folder will hold the loop's own state files (approval.json,
+    tests-lock.json; their specs folder, which may be outside the project folder), then run `python
+    "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder <folder> --specs-folder <specs folder>`. Show the
     person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
-    nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is written (with `--specs-folder <folder>` the hook
-    also refuses a write to the loop's own state files there and a delete of the folder holding them),
-    and that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
+    nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is
+    written; the hook refuses only a write to the loop's own state files in the specs folder and a delete of a folder
+    holding them, and with no specs folder named no state file is judged. Also say that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
     git repository in the production folder. In a plain folder `loop_paths.py show`,
     `loop_paths.py set --specs <folder>` and `loop_paths.py identity` each stop with exit 2, "is not inside a git
     repository", and `loop_gate.py git-hooks status` and `loop_gate.py git-hooks install` each stop with exit 2, "git

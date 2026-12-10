@@ -137,7 +137,7 @@ from gate_judge_gh import (  # noqa: F401
 )
 from gate_judge_core import JudgeCore
 from gate_judge_git import JudgeGit
-from gate_judge_specs import JudgeSpecs, held_state_files  # noqa: F401
+from gate_judge_specs import JudgeSpecs, held_state_files, state_parent  # noqa: F401
 from gate_judge_gh import JudgeGh
 from gate_judge_l2 import JudgeL2
 

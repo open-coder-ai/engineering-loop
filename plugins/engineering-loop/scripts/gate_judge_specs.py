@@ -36,14 +36,21 @@ PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]
 PYTHON_STRING = re.compile(r"""['"]([^'"\n]*[/\\][^'"\n]*)['"]""")
 
 
+def state_parent(path):
+    """Say whether a path is in a project/ folder or in a numbered spec folder, where the loop keeps its state files."""
+    folder = os.path.basename(os.path.dirname(path)).casefold()
+    return folder == "project" or bool(loop_paths.SPEC_FOLDER.match(folder))
+
+
 def held_state_files(top):
-    """Return the real paths of the state files in a folder, looked for three folders down at most."""
+    """Return the real paths of the state files in project/ and numbered spec folders at or below a folder, looked for
+    three folders down at most."""
     found = []
     for place, folders, names in os.walk(top):
         if place[len(top):].count(os.sep) >= 3:
             folders[:] = []
         found += [os.path.normcase(os.path.realpath(os.path.join(place, name))) for name in names
-                  if name in (*STATE_FILES, "item.json")]
+                  if name in (*STATE_FILES, "item.json") and state_parent(os.path.join(place, name))]
         if len(found) > 200:
             break
     return found
@@ -222,7 +229,7 @@ class JudgeSpecs:
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                     if any(state_file(path, project, name) for _, project, _ in runs):
                         found.append(STATE_REFUSAL.format(name=name, how=how))
-                    elif name in (*STATE_FILES, "item.json") and folder_record_error():
+                    elif name in (*STATE_FILES, "item.json") and state_parent(path) and folder_record_error():
                         found.append(f"{folder_record_error()} ({how} on {name})")
             found += [line for _, project, run in runs for place in dict.fromkeys((os.path.abspath(
                 os.path.join(folder, token)), path)) for line in gate_layout2.own_folder(place, project, run, how)]

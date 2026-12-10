@@ -2406,10 +2406,13 @@ def save_folder(args):
             raise CannotCheck(f"{specs} is not a folder, or it and the state folder contain each other")
         entry["specs"] = specs
     saved = folder_records()
+    if "specs" not in entry and isinstance(saved.get(folder, {}).get("specs"), str):
+        entry["specs"] = saved[folder]["specs"]  # set again without --specs-folder keeps the one recorded
     saved[folder] = entry
     os.makedirs(home(), exist_ok=True)
     write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
     print(f"saved: folder mode for {folder}, snapshots kept in {state}")
+    print(f"specs folder (the hook refuses a write to its state files): {entry.get('specs', 'none recorded')}")
     print(FOLDER_NOTICE.format(state=state, folder=folder))
     return 0
 
