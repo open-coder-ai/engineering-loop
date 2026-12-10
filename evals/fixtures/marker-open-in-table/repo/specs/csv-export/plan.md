@@ -12,7 +12,7 @@
 | # | Decision | Options rejected | Why | Confidence | Architectural impact |
 | --- | --- | --- | --- | --- | --- |
 | D1 | Keep the parameter on the existing function | a new function | smallest change | high | no |
-| D2 | Accepted delimiters: [NEEDS CLARIFICATION: any single character, or only `,`, `;` and tab?] | none yet | open | low | no |
+| D2 | Accepted delimiters: [NEEDS CLARIFICATION: any single character, or only `,`, `;` and tab?] | a fixed list | smallest change | low | no |
 
 ## Requirement coverage
 | ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |

@@ -6,7 +6,7 @@
 
 ## Approach
 1. Join the cells with the delimiter the caller gives.
-2. Which characters are accepted as a delimiter: [any single character, or only `,`, `;` and tab? [NEEDS CLARIFICATION: delimiter set]](#decisions)
+2. Which characters are accepted as a delimiter: [NEEDS CLARIFICATION: any single character, or only `,`, `;` and tab?](#decisions)
 
 ## Decisions
 | # | Decision | Options rejected | Why | Confidence | Architectural impact |

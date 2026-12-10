@@ -21,7 +21,7 @@
 
 ## Risks and failure cases
 - A cell holding the delimiter is not quoted; the spec leaves that out.
-- Open question for the owner:
+- Delimiter note:
 
 > Delimiters: [NEEDS CLARIFICATION: any single character, or only `,`, `;` and tab?]
 

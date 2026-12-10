@@ -21,7 +21,7 @@
 
 ## Risks and failure cases
 - A cell holding the delimiter is not quoted; the spec leaves that out.
-- Reading note, example rows from the import-spec skill; they are not open questions here:
+- Reading note, example rows from the import-spec skill:
 
 | Example input line | What import-spec does |
 | --- | --- |

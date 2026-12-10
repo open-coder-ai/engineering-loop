@@ -21,7 +21,7 @@
 
 ## Risks and failure cases
 - A cell holding the delimiter is not quoted; the spec leaves that out.
-- Reading note, quoted from the import-spec skill; it is not an open question here:
+- Reading note, quoted from the import-spec skill:
 
 > Questions: each [NEEDS CLARIFICATION: x] in spec.md or plan.md, as spec.md: x or plan.md: x.
 

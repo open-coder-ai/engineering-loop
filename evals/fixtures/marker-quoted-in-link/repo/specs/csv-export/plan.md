@@ -21,7 +21,7 @@
 
 ## Risks and failure cases
 - A cell holding the delimiter is not quoted; the spec leaves that out.
-- Reading note: the question form is written as in [the `[NEEDS CLARIFICATION: x]` example](plugins/engineering-loop/skills/import-spec/SKILL.md); it is not an open question here.
+- Reading note: the question form is written as in [the `[NEEDS CLARIFICATION: x]` example](plugins/engineering-loop/skills/import-spec/SKILL.md).
 
 ## Tasks
 ### T01: Accept the delimiter

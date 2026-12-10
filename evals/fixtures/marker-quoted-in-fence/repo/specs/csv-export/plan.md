@@ -21,7 +21,7 @@
 
 ## Risks and failure cases
 - A cell holding the delimiter is not quoted; the spec leaves that out.
-- Reading note, an example of the form the import-spec skill writes; it is not an open question here:
+- Reading note, an example of the form the import-spec skill writes:
 
 ```markdown
 - FR-004: keep the file by [NEEDS CLARIFICATION: retention not stated]
