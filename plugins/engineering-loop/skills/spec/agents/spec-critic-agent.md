@@ -32,7 +32,8 @@ spec.md and read access to the repo (README, code, the settings file). For an it
    - a number wherever the spec says large, many, fast or often (how many, how big, how quickly);
    - what happens to data and users that exist today, and whether the change must be undoable;
    - who may do it and who must not, when anything is protected or personal;
-   - what stays compatible: callers, file formats, stored data, supported versions.
+   - what stays compatible: callers, file formats, stored data, supported versions;
+   - a request budget (how many network requests per page or flow), when the spec adds requests per page or flow; a spec that adds none needs no budget line and gets no finding for it.
 
 8. **Project item** (only when given the item). Each is blocking: a requirement contradicts a rule or a decision
    (cite its ID); a "Must" line has no requirement; a requirement goes beyond the item; a requirement can only be
