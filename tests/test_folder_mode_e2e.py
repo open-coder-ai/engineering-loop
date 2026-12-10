@@ -215,6 +215,7 @@ class Pipeline(unittest.TestCase):
                         "--anchor", self.anchor(), words=(f"Snapshot verified: {number}", "local run"))
         self.assertNotRegex(stamp, r"\bCI\b")
         put(os.path.join(self.spec, "verify.md"), f"# Verify\n\n{stamp.strip()}\n\n{TABLE}{ROW}")
+        self.ok("verify_record.py", "seal", self.spec)
         self.ok("verify_record.py", "check-folder", self.spec, "--folder", self.folder, "--anchor", self.anchor(),
                 "--merge", words=("local run",))
         self.ok("verify_checkout.py", "clean", checkout)

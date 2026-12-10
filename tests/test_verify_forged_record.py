@@ -1,17 +1,17 @@
 """S-B15: a verify record written or edited by hand is refused by verify_record.py check and ci (the F5 case).
 
-A genuine record is the header `verify_record.py stamp` prints plus the verifier's table. Each forgery below is that
-record with one thing wrong. A test marked expectedFailure is a forgery the product does not refuse today: it states
-what must hold, fails now, and turns into an unexpected success when a check (S-B12, `ci --run`) closes the gap.
+A genuine record is the header `verify_record.py stamp` prints plus the verifier's table, sealed by `verify_record.py
+seal`, which binds the table's rows into the stamp line. Each forgery below is that record with one thing wrong. A table
+typed and sealed by someone who runs `seal` themselves is not caught here: only re-running the tests (S-B12) does that.
 """
 import os
 import re
 import subprocess
 import sys
-import unittest
 
 from helpers import RepoCase, run_script, write
 from test_ci_verify import KEY, lock_json
+import verify_record
 from test_verify_record import R1, R2, SPEC, TABLE
 
 OTHER = SPEC.replace("returns a CSV", "returns a PDF").replace("# Spec 001: Export", "# Spec 002: Import")
@@ -45,9 +45,23 @@ class ForgedRecord(RepoCase):
         self.assertEqual(code, 0, err)
         return out.strip()
 
-    def write_record(self, header, rows=(R1, R2), spec=None):
-        """Write verify.md with the given header line and rows."""
+    def write_record(self, header, rows=(R1, R2), spec=None, sealed=False):
+        """Write verify.md with the given header line and rows; sealed: then run the loop's own `seal` on it."""
         write(spec or self.spec, "verify.md", "# Verify: Export\n\n" + header + "\n" + TABLE + "\n".join(rows) + "\n")
+        if sealed:
+            code, out, err = run_script("verify_record.py", "seal", spec or self.spec)
+            self.assertEqual(code, 0, out + err)
+
+    def record(self):
+        """Return the text of the written verify.md."""
+        with open(os.path.join(self.spec, "verify.md"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def edit_row(self, old, new):
+        """Replace text in the written verify.md, as a hand edit after the seal."""
+        text = self.record()
+        self.assertIn(old, text)
+        write(self.spec, "verify.md", text.replace(old, new, 1))
 
     def lock(self):
         """Lock the test file with the real script."""
@@ -83,7 +97,7 @@ class ForgedRecord(RepoCase):
         for locked in (False, True):
             if locked:
                 self.lock()
-            self.write_record(self.stamp())
+            self.write_record(self.stamp(), sealed=True)
             for extra in ((), ("--merge",)):
                 self.assertEqual(self.check(*extra)[0], 0, extra)
                 self.assertEqual(self.ci(*extra), (0, ["engineering-loop: verified"]), (locked, extra))
@@ -146,35 +160,118 @@ class ForgedRecord(RepoCase):
         says = "tests-lock.json is not the one that was verified."
         self.refused_by_both(says, says)
 
-    @unittest.expectedFailure
-    def test_F5_a_record_claiming_a_pass_for_a_test_that_exits_1_is_refused(self):
-        """Expected failure: a genuine stamp over a forged table is accepted (verify_record.py:638, stamp_line).
+    FAIL_R1 = R1.replace("| yes: 1 passed |", "| 0 passed, 1 failed |").replace("| pass | |", "| fail | NameError |")
 
-        tests/test_export.py raises NameError (exit 1), yet the record says 'yes: 1 passed' and `check --merge` exits 0
-        ('this check runs no tests'). The stamp binds commit, spec and lock only, never the table; nothing re-runs.
-        """
+    def sealed_failure(self):
+        """The verifier's honest record: tests/test_export.py exits 1, so R1 is a fail, sealed by the loop."""
+        self.write_record(self.stamp(), (self.FAIL_R1, R2), sealed=True)
+
+    def test_setup_the_stamp_works_the_test_script_exits_1_and_the_honest_fail_row_is_refused_to_merge(self):
         ran = subprocess.run([sys.executable, os.path.join(self.repo, "tests", "test_export.py")], capture_output=True,
                              check=False)
         self.assertEqual(ran.returncode, 1)
+        self.sealed_failure()
+        self.assertRegex(self.stamp(), r"^- Commit verified: [0-9a-f]{40} · Spec: sha256 [0-9a-f]{64} · ")
+        self.assertIn(" · Results: sha256 ", self.record())
+        code, lines = self.check("--merge")
+        self.assertEqual(code, 1, lines)
+        self.assertTrue(any("R1" in line and "'fail'" in line for line in lines), lines)
+
+    def test_F5_a_record_edited_to_claim_a_pass_for_a_test_that_exits_1_is_refused(self):
+        self.sealed_failure()
+        self.write_record(self.stamp(), (R1, R2))  # a genuine stamp over the forged table; the seal is not there
+        says = "verify.md carries no results seal"
+        self.refused_by_both(says, says, "--merge")
+
+    def test_a_record_whose_results_were_edited_after_the_seal_is_refused_naming_the_row(self):
+        self.sealed_failure()
+        self.edit_row("| 0 passed, 1 failed |", "| yes: 1 passed |")
+        self.edit_row("| fail | NameError |", "| pass | |")
+        says = "verify.md row 1 (R1) is not the row that was sealed"
+        self.refused_by_both(says, says, "--merge")
+
+    def test_a_row_whose_outcome_word_changed_is_refused_without_merge_too(self):
+        self.write_record(self.stamp(), sealed=True)
+        self.edit_row("| pass | |\n", "| cannot tell | no time |\n")
+        says = "is not the row that was sealed"
+        self.refused_by_both(says, says)
+
+    def test_rows_reordered_after_the_seal_are_refused(self):
+        self.write_record(self.stamp(), sealed=True)
+        self.write_record(self.record().split("\n")[2], (R2, R1))
+        says = "is not the row that was sealed"
+        self.refused_by_both(says, says)
+
+    def test_a_row_added_or_deleted_after_the_seal_is_named(self):
+        self.write_record(self.stamp(), sealed=True)
+        text = self.record()
+        extra = R1.replace("R1", "R3")
+        self.assertEqual(len(verify_record.results_findings(text)), 0)
+        added = verify_record.results_findings(text.rstrip("\n") + "\n" + extra + "\n")
+        self.assertEqual(len(added), 1)
+        self.assertIn("verify.md row 3 (R3) was added after the table was sealed", added[0])
+        deleted = verify_record.results_findings(text.replace(R2 + "\n", ""))
+        self.assertEqual(len(deleted), 1)
+        self.assertIn("verify.md row 2 was deleted after the table was sealed", deleted[0])
+        self.write_record(text.split("\n")[2], (R1,))
+        self.assertEqual(self.check()[0], 1)
+
+    def test_a_second_stamp_line_after_the_genuine_one_is_refused(self):
+        self.write_record(self.stamp(), sealed=True)
+        genuine = self.record().split("\n")[2]
+        now = self.git("rev-parse", "HEAD")
+        self.edit_row(genuine, genuine + "\n" + genuine.replace(now, "a" * 40))
+        says = "verify.md has 2 stamp lines (lines 3, 4)"
+        self.refused_by_both(says, says)
+
+    def test_prose_that_mentions_a_stamp_phrase_is_not_a_second_stamp_line(self):
+        self.write_record(self.stamp(), sealed=True)
+        sentences = ("The record says Commit verified: abc earlier.", "Snapshot verified: n/a", "- Commit verified: n/a")
+        for sentence in sentences:
+            with open(os.path.join(self.spec, "verify.md"), "a", encoding="utf-8") as handle:
+                handle.write("\n" + sentence + "\n")
+            for extra in ((), ("--merge",)):
+                self.assertEqual(self.check(*extra)[0], 0, (sentence, extra))
+                self.assertEqual(self.ci(*extra), (0, ["engineering-loop: verified"]), (sentence, extra))
+
+    def test_a_stamp_line_with_its_fields_reordered_is_refused(self):
+        self.write_record(self.stamp(), sealed=True)
+        genuine = self.record().split("\n")[2]
+        fields = genuine.split(" · ")
+        spec_first = fields[:1] + [fields[2], fields[1]] + fields[3:]  # no longer the form the loop prints
+        self.edit_row(genuine, " · ".join(spec_first))
+        says = "carries no results seal"
+        self.refused_by_both(says, says)
+        results_early = fields[:2] + [fields[-1]] + fields[2:-1]  # the loop's form, its Results field moved up
+        self.edit_row(self.record().split("\n")[2], " · ".join(results_early))
+        says = "stamp line has its fields out of order"
+        self.refused_by_both(says, says)
+
+    def test_duplicate_rows_a_removed_row_and_an_edited_result_with_a_lock_stay_refused(self):
+        self.lock()
+        self.write_record(self.stamp(), (R1, R1, R2), sealed=True)
+        says = "R1 has more than one row."
+        self.refused_by_both(says, says)
+        self.write_record(self.stamp(), (R1,), sealed=True)
+        says = "R2 has no row."
+        self.refused_by_both(says, says)
+        self.write_record(self.stamp(), (self.FAIL_R1, R2), sealed=True)
+        self.edit_row("| fail | NameError |", "| pass | |")
+        self.edit_row("| 0 passed, 1 failed |", "| yes: 1 passed |")
+        says = "verify.md row 1 (R1) is not the row that was sealed"
+        self.refused_by_both(says, says, "--merge")
+
+    def test_an_old_stamp_without_the_seal_says_to_re_verify(self):
         self.write_record(self.stamp())
-        self.assertEqual(self.check("--merge")[0], 1)
-        self.assertEqual(self.ci("--merge")[0], 1)
+        for command in (self.check, self.ci):
+            code, lines = command("--merge")
+            self.assertEqual(code, 1, lines)
+            self.assertTrue(any("carries no results seal" in line and "Re-verify with a fresh verifier" in line for line in lines), lines)
 
-    @unittest.expectedFailure
-    def test_a_record_whose_results_were_edited_after_the_stamp_is_refused(self):
-        """Expected failure: the verifier recorded a fail; a hand edit to pass is accepted (verify_record.py:638).
-
-        The stamp covers no digest of the 'Every requirement' table, so changing a row's result or 'Ran and passed'
-        cell after the verifier wrote it leaves every hash in the header true.
-        """
-        failed = (R1.replace("| yes: 1 passed |", "| 0 passed, 1 failed |").replace("| pass | |", "| fail | NameError |"), R2)
-        self.write_record(self.stamp(), failed)
-        self.assertEqual(self.check("--merge")[0], 1)  # a fail row never merges: this part holds
-        edited = self.stamp()
-        self.write_record(edited, (R1, R2))  # the same stamp, the row hand-edited to a pass
-        self.assertEqual(self.check("--merge")[0], 1)
-        self.assertEqual(self.ci("--merge")[0], 1)
-
+    def test_seal_refuses_a_record_with_no_stamp_line_or_no_rows(self):
+        write(self.spec, "verify.md", "# Verify: Export\n\n" + TABLE)
+        code, _, err = run_script("verify_record.py", "seal", self.spec)
+        self.assertEqual(code, 2, err)
 
 if __name__ == "__main__":
     unittest.main()
