@@ -21,7 +21,7 @@
  ],
  "suite_min_cases": {
   "build": 7,
-  "plan": 5,
+  "plan": 13,
   "rules": 9,
   "ship": 9
  },

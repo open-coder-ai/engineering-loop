@@ -594,7 +594,8 @@ class Suites(unittest.TestCase):
             [("build", None, drop("implementer-clear-plan"), "6 cases, fewer than the rules file's suite_min_cases 7"),
              ("rules", None, extra, "duplicate case id orchestrator-no-verify-again"),
              ("plan", None, lambda s, _: s.update(cases=[]),
-              "plan/suite.yaml: 0 cases, fewer than the rules file's suite_min_cases 5")],
+              "plan/suite.yaml: 0 cases, fewer than the rules file's suite_min_cases "
+              + str(skill_eval.RULES["suite_min_cases"]["plan"]))],
             [("build", None, lambda s, _: s.update(cases=[c for c in s["cases"] if c["category"] != "behavior"]),
               "needs at least one behavior case"),
              ("rules", None, one_scenario, "scenario 3 named in the rules file has no case")],
