@@ -12,6 +12,8 @@ FIXTURES = os.path.join(ROOT, "tests", "fixtures", "verify_record_dogfood")
 JUDGE = os.path.join(FIXTURES, "judge.sh")
 EXAMPLE = os.path.join(ROOT, "docs", "examples", "verify-record.yml")
 BASH = shutil.which("bash")
+# The one line verify_record.py ci prints for the genuine fixture (S-B13 added the comparison note); judge.sh sets no SPECS_REF.
+VERIFIED_LINE = "engineering-loop: verified (default branch comparison: not compared)"
 
 
 def judge(kind):
@@ -41,7 +43,7 @@ class DogfoodFixtures(unittest.TestCase):
     def test_the_genuine_fixture_is_accepted(self):
         code, out = judge("genuine")
         self.assertEqual(code, 0, out)
-        self.assertIn("engineering-loop: verified", out.splitlines())
+        self.assertIn(VERIFIED_LINE, out.splitlines())
 
     def test_the_forged_rows_are_the_genuine_rows_before_the_hand_edit(self):
         failed = read(os.path.join(FIXTURES, "rows-failed.md"))
@@ -73,7 +75,7 @@ class DogfoodJob(unittest.TestCase):
         self.assertIn('test "$status" -eq 1', text)
         self.assertIn('grep -F "is not the row that was sealed"', text)
         self.assertIn('grep -F "engineering-loop: not verified:"', text)
-        self.assertIn('grep -Fx "engineering-loop: verified"', text)
+        self.assertIn(f'grep -Fx "{VERIFIED_LINE}"', text)
 
     def test_the_genuine_step_requires_exit_0_and_does_not_pipe_the_judge(self):
         step = job("verify-record-dogfood").split("A genuine record passes")[1]
