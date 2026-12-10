@@ -39,7 +39,7 @@ orchestrator agent. No sub-agents are needed here.
     person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
     nothing without it. Say that folder mode finds a change at a stage end and refuses none when it is written,
     that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
-    git repository in the production folder, and in a plain folder `loop_paths.py show`, `loop_paths.py set --specs`,
+    git repository in the production folder, and in a plain folder `loop_paths.py show`, `loop_paths.py set --specs [folder]`,
     `loop_paths.py identity` and `loop_gate.py git-hooks` each stop with exit 2, "is not inside a git repository".
     Say that folder mode is recorded and that the specs repo, the settings file and the git hooks are not set up for
     a plain folder yet. Run none of them and do not work round the refusal.
