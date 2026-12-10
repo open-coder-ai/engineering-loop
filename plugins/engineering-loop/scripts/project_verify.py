@@ -158,14 +158,17 @@ def counts_line(status):
 
 
 def stamp_lines(path, repo):
-    """Return the two header lines the record must carry for the project branch as it is now."""
+    """Return the header lines the record must carry for the project branch as it is now.
+
+    A run approved more than once carries a third, the line listing every approval in order.
+    """
     folder, inner = folders(path)
     status = read_status(folder)
     approval = approved_of(inner)
     if approval is None:
         raise CannotCheck(f"{os.path.join(inner, 'approval.json')} is missing: the project is not approved")
-    return (f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
-            f"Project lock: sha256 {lock_hash(inner)}\n{counts_line(status)}")
+    return "\n".join([f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
+                      f"Project lock: sha256 {lock_hash(inner)}", counts_line(status), *approvals_of(status)])
 
 
 def cell(value):
@@ -536,7 +539,7 @@ def build(path, repo, commands):
     folder, inner = folders(path)
     status = read_status(folder)
     lines = [f"# Project verify: {status.get('project') or 'project'}", "",
-             stamp_lines(path, repo), *approvals_of(status), permissions_line(status), "",
+             stamp_lines(path, repo), permissions_line(status), "",
              "## Commands run (real output)",
              *table(("Command", "Result", "Notes"), [(c, "pass", n) for c, n in commands]),
              "", "## Every goal", *table(("ID", "Goal", "Items", "Result", "Reason"),
@@ -827,6 +830,9 @@ def history_problems(folder, status):
         raise CannotCheck(str(error)) from error
     if len(entries) < 2:
         return []
+    if git_out(folder, "rev-parse", "--is-shallow-repository") != "false":
+        raise CannotCheck("the specs repo is a shallow clone (or its depth is unknown), so the approvals of an amended "
+                          "run cannot be checked against its history; fetch the full history")
     commits = git_out(folder, "log", "--format=%H", "--", loop_paths.APPROVAL_FILE)
     if commits is None:
         raise CannotCheck("the history of the split's approval.json cannot be read, so its approval chain cannot be "

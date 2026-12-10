@@ -3239,6 +3239,8 @@
   "test_approval_chain_layout2.Readers.test_a_status_with_no_approvals_is_one_entry": 0.0,
   "test_approval_chain_layout2.Readers.test_the_anchor_holds_the_chain": 0.0,
   "test_approval_chain_layout2.Readers.test_the_same_approval_twice_is_refused": 0.0,
+  "test_approval_chain_layout2.StampAndShallow.test_a_shallow_clone_cannot_be_told_and_is_not_a_finding": 0.356,
+  "test_approval_chain_layout2.StampAndShallow.test_the_stamp_prints_the_approvals_line_an_amended_run_requires": 0.368,
   "test_loop_paths_folder.Switch.test_state_inside_the_folder_is_refused": 0.074,
   "test_loop_paths_folder.Switch.test_state_without_folder_is_refused": 0.064,
   "test_loop_paths_folder.Usage.test_folder_backend_is_imported_only_when_folder_mode_runs": 0.001,

@@ -2,7 +2,9 @@
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 from helpers import SCRIPTS, write
@@ -170,6 +172,29 @@ class OnlyHeadRefuses(Amended):
         self.draft()
         self.assertIn("by person:bob - Items: 9 at later", self.record())
         self.assertEqual(self.check()[0], 0)
+
+
+class StampAndShallow(Amended):
+    """A stamped record passes on an amended run; a shallow clone cannot be told, never a false refusal."""
+
+    def test_the_stamp_prints_the_approvals_line_an_amended_run_requires(self):
+        stamp = project_verify.stamp_lines(self.folder, self.repo)
+        self.assertEqual(stamp.splitlines()[2], approval_chain.approvals_line(project_verify.read_status(self.folder)))
+        lines = self.record().split("\n")
+        write(self.folder, project_verify.RECORD, "\n".join(lines[:2] + stamp.split("\n") + lines[5:]))
+        self.save()
+        self.assertEqual(self.check()[0], 0)
+
+    def test_a_shallow_clone_cannot_be_told_and_is_not_a_finding(self):
+        clone = tempfile.TemporaryDirectory()
+        self.addCleanup(clone.cleanup)
+        target = os.path.join(clone.name, "specs")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + self.specs, target], check=True,
+                       capture_output=True)
+        code, out = self.check(os.path.join(target, os.path.relpath(self.folder, self.specs)))
+        self.assertEqual(code, 2, out)
+        self.assertIn("shallow", out)
+        self.assertNotIn("no approval the split's history holds", out)
 
 
 class Readers(unittest.TestCase):
