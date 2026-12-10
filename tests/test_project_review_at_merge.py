@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, RepoCase, write
 from test_project_deliver_locks import TEST, LockedItem
 
 sys.path.insert(0, SCRIPTS)
@@ -270,6 +270,41 @@ class ToolConfigRecord(unittest.TestCase):
         status = {"items": {"W001": {"state": "merged"}}}
         self.assertEqual(project_verify.tool_config_lines(status), [])
         self.assertEqual(project_verify.tool_config_problems("# record\n", status), [])
+
+
+PYPROJECT = ('[project]\nname = "{name}"\n[tool.hatch.build.sources]\nsrc = "x"\n'
+             '[tool.setuptools.dynamic]\ndependencies = {{file = ["{file}"]}}\n')
+
+
+class UnreadParts(RepoCase):
+    """A note row appears only for an unread part the item's range added or changed."""
+
+    def second(self, name="a", file="r.txt", old=None):
+        """Commit a base pyproject, then one that differs by name or file; return packages_added over the two."""
+        write(self.repo, "pyproject.toml", old or PYPROJECT.format(name="a", file="r.txt"))
+        before = self.commit("base")
+        write(self.repo, "pyproject.toml", PYPROJECT.format(name=name, file=file))
+        return project_verify.packages_added(self.repo, before, self.commit("change"))
+
+    def test_a_rename_that_leaves_the_unread_sections_alone_gives_no_row(self):
+        self.assertEqual(self.second(name="b"), [])
+
+    def test_a_change_to_an_unread_section_gives_its_row(self):
+        rows = self.second(file="other.txt")
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("tool.setuptools.dynamic", rows[0]["what"])
+        self.assertTrue(rows[0]["what"].startswith("not read: pyproject.toml: "))
+
+    def test_a_new_manifest_of_an_unread_type_gives_its_row(self):
+        write(self.repo, "Gemfile", "gem 'rails'\n")
+        rows = project_verify.packages_added(self.repo, self.base, self.commit("gem"))
+        self.assertIn("Gemfile", rows[0]["what"])
+
+    def test_the_reason_a_stop_printed_is_the_row(self):
+        rows = project_verify.packages_added(self.repo, "deadbeef", "HEAD")
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["what"].startswith("not read: "), rows)
+        self.assertNotIn("not read: 2", rows[0]["what"])
 
 
 class PackageRecord(unittest.TestCase):

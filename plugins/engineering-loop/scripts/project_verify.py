@@ -1,6 +1,8 @@
 """Write and check a project's final record, project-verify.md, stamped with the branch head, approval and lock."""
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -282,16 +284,58 @@ def tool_configs_changed(repo, base, head):
         {"file": "tool configs", "what": f"could not be read: {reason}"} for reason in unread]
 
 
-def packages_added(repo, base, head):
-    """Return [{file, what}] for each package the commits base..head added; a failed read is a 'not read' row."""
+SECTION_NOTE = re.compile(r"(?:section (?P<a>\S+) not read|(?P<b>\S+) \((?:not a dependency \w+|non-string "
+                          r"dependency)\)|(?P<c>\S+) entry .*|(?P<d>project) table)$")
+CONTEXT_NOTES = {"project.optional-dependencies", "dependency-groups", "build-system"}
+
+
+def walk(node, label):
+    """Return (found, value) for the dotted label under a TOML table; a key may hold dots."""
+    if not label:
+        return True, node
+    parts = label.split(".")
+    for count in range(1, len(parts) + 1):
+        key = ".".join(parts[:count])
+        if isinstance(node, dict) and key in node:
+            found, value = walk(node[key], ".".join(parts[count:]))
+            if found:
+                return True, value
+    return False, None
+
+
+def note_is_new(repo, base, head, path, text, old_notes):
+    """Say whether an unread-part note is for a part this range added or changed (when unsure, say yes)."""
+    kind = check_dependencies.manifest_kind(path)
+    match = SECTION_NOTE.match(text)
+    label = text if text in CONTEXT_NOTES else match and next(value for value in match.groupdict().values() if value)
+    if kind not in ("requirements", "pyproject.toml", "Cargo.toml") or not label or f"{path}: {text}" not in old_notes:
+        return True
+    if kind == "requirements" or label.startswith(("requirement line", "included")):
+        return False  # the note carries the line itself, and the same line was there before
     try:
-        files = check_sizing.changed_files(repo, base, head)
-        added, cannot, _, notes = check_dependencies.check_manifests(repo, base, head, files)
+        old, new = (check_dependencies.parse_toml(check_dependencies.text_of(data, path))
+                    for data in check_dependencies.read_manifest_pair(repo, base, head, path))
+        (was, before), (is_, after) = walk(old, label), walk(new, label)
+    except Exception:  # noqa: BLE001 - not sure: list it
+        return True
+    return not (was and is_) or before != after
+
+
+def packages_added(repo, base, head):
+    """Return [{file, what}] for each package the commits base..head added; a part not read is a 'not read' row."""
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            files = check_sizing.changed_files(repo, base, head)
+            added, cannot, _, notes = check_dependencies.check_manifests(repo, base, head, files)
+            old_notes = set(check_dependencies.check_manifests(repo, base, base, files)[3]) if notes else set()
     except (Exception, SystemExit) as error:  # noqa: BLE001 - a fact line never stops a delivery
-        return [{"file": "added packages", "what": f"not read: {error}"}]
+        reason = err.getvalue().strip().removeprefix("error: ") or error
+        return [{"file": "added packages", "what": f"not read: {reason}"}]
+    shown = [note for note in notes if note_is_new(repo, base, head, *note.partition(": ")[::2], old_notes)]
     return [{"file": path, "what": name} for path, name in added] + [
         {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
-        {"file": "added packages", "what": f"not read: {note}"} for note in notes]
+        {"file": "added packages", "what": f"not read: {note}"} for note in shown]
 
 
 def tool_config_rows(status, key="tool_configs"):
