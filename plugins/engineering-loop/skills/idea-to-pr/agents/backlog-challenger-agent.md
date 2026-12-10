@@ -73,7 +73,7 @@ of the merged features, from `status.json`.
       whole number or `none` of tokens, a positive number (a fraction is fine) or `none` of hours, and a usd cap that
       is positive or `none` when it names one; Per session, when present, names both turns and usd: a positive whole
       number or `none` of turns and a positive number or `none` of usd (`40 turns` alone, or `2.5 turns`, is blocking);
-      Time limit per item is a positive number of hours. Item merges is `pr-only` or `auto`.
+      Time limit per item is a positive number of hours.
 
 ## Amendment checks
 Only when `amendments.md` exists in the split; with none, skip this section and name nothing. Read the last block

@@ -54,7 +54,7 @@ def preflight_text(**changes):
         "Outside programs": "none", "Keys and accounts": "none",
         "Guardrails": "none · Policies: none · Dependency allowlist: not used",
         "Agent tool": "claude · Commands allowed without a prompt: `git status`, `git add`, "
-                      "`git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`, `python3 -m unittest`", "Item merges": "pr-only",
+                      "`git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`, `python3 -m unittest`",
         "Budget": "per item [80] agent runs · project [80] sessions · [none] tokens · [none] hours",
         "Time limit per item": "1 hours", "Stop after": "[3] items failed or parked in a row",
     }
@@ -267,10 +267,12 @@ class DefaultBranch(Case):
         self.assertEqual(status, "PASS")
         self.assertIn("GitHub rules not confirmed (none)", message)
 
-    def test_fails_when_item_merges_auto_aims_at_the_default_branch(self):
-        self.set_preflight(**{"Project branch": "main", "Item merges": "auto"})
-        status, message = self.status(preflight.check_default_branch)
-        self.assertEqual((status, "Item merges: auto" in message), ("FAIL", True))
+    def test_an_item_merges_line_of_any_value_is_noted_as_ignored_not_a_failure(self):
+        for value in ("auto", "pr-only", "always"):
+            self.set_preflight(**{"Item merges": value})
+            status, message = self.status(preflight.check_default_branch)
+            self.assertEqual(status, "PASS", (value, message))
+            self.assertIn("'Item merges' in preflight.md is ignored: the driver delivers items by fast-forward", message)
 
     def test_fails_when_the_project_branch_is_one_the_loop_refuses(self):
         for branch in ("project/Demo", "project/my_app", "project/v1.2"):
@@ -278,9 +280,19 @@ class DefaultBranch(Case):
             status, message = self.status(preflight.check_default_branch)
             self.assertEqual((status, branch in message), ("FAIL", True), branch)
 
-    def test_item_merges_auto_on_a_project_branch_is_not_refused(self):
-        self.set_preflight(**{"Item merges": "auto"})
-        self.assertEqual(self.status(preflight.check_default_branch)[0], "PASS")
+    def test_a_folder_without_an_item_merges_line_has_no_ignored_note(self):
+        status, message = self.status(preflight.check_default_branch)
+        self.assertEqual((status, "Item merges" in message), ("PASS", False))
+
+    def test_a_folder_approved_before_the_setting_went_still_passes_every_check_it_reads(self):
+        for value in ("auto", "pr-only"):
+            self.set_preflight(**{"Item merges": value})
+            with open(self.settings, "a", encoding="utf-8") as handle:
+                handle.write(f"- Item merges: {value}\n")
+            self.approve()
+            for check in (preflight.check_approval, preflight.check_default_branch, preflight.check_budget):
+                status, message = self.status(check)
+                self.assertEqual(status, "PASS", (value, check.__name__, message))
 
     def test_a_leftover_merge_policy_auto_is_information_not_a_failure(self):
         with open(self.settings, "a", encoding="utf-8") as handle:
