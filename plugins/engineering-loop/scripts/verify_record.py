@@ -830,14 +830,14 @@ def default_ref(specs):
 
 
 def default_differs(folder, ref, prefix):
-    """Return (findings, compared): the lock or record stamp that differs from the default branch's; compared is
-    False when the default branch holds neither file."""
-    found, compared = [], False
+    """Return (findings, notes): the lock or record stamp that differs from the default branch's, and a note for each
+    file the default branch lacks (not compared)."""
+    found, notes = [], []
     for name, label in (("tests-lock.json", "tests locked: "), ("verify.md", "verified: ")):
         there = git_out(folder, "show", f"{ref}:{prefix}{name}")
         if there is None:
-            continue  # the default branch has no such file: nothing to compare
-        compared = True
+            notes.append(f"{BRANCH_NOTE}{name} not compared (the default branch has no {name} for this spec)")
+            continue
         here = (read(os.path.join(folder, name)) or "").replace("\r\n", "\n")
         there = there.decode("utf-8", "replace").replace("\r\n", "\n")
         if name == "verify.md":
@@ -847,11 +847,21 @@ def default_differs(folder, ref, prefix):
             what = "stamp line" if name == "verify.md" else "content"
             found.append(f"{label}{name} {what} differs from the specs default branch ({ref.split('/', 2)[-1]}); "
                          "a person must look")
-    return found, compared
+    return found, notes
+
+
+def missing_here(folder, ref, prefix):
+    """Return the sibling spec folders the default branch has under the spec's parent that this checkout lacks."""
+    parent = prefix.rstrip("/").rpartition("/")[0]
+    tree = f"{ref}:{parent}" if parent else f"{ref}^{{tree}}"
+    there = git_out(folder, "ls-tree", "--full-tree", "-d", "--name-only", tree)
+    here = os.path.dirname(os.path.abspath(folder))
+    return sorted(name for name in (there or b"").decode("utf-8", "replace").split("\n")
+                  if name and not name.startswith(".") and not os.path.isdir(os.path.join(here, name)))
 
 
 def default_branch(folder):
-    """Compare the lock and the record stamp with the specs default branch; return (findings, note or None).
+    """Compare the lock and the record stamp with the specs default branch; return (findings, notes).
 
     No network: only refs the checkout already holds. A new spec is 'not compared'; no ref is 'unmeasured'.
     """
@@ -861,11 +871,19 @@ def default_branch(folder):
     if ref is None:
         shallow = (git_out(folder, "rev-parse", "--is-shallow-repository") or b"").strip() == b"true"
         why = "shallow checkout without the default branch" if shallow else "no default branch in this checkout"
-        return [], f"{BRANCH_NOTE}unmeasured ({why}; fetch it)"
-    found, compared = default_differs(folder, ref, prefix.decode("utf-8", "replace").strip())
-    if not compared:
-        return [], f"{BRANCH_NOTE}not compared (the default branch has no entry for this spec)"
-    return found, None
+        return [], [f"{BRANCH_NOTE}unmeasured ({why}; fetch it)"]
+    if git_out(folder, "rev-parse", f"{ref}^{{commit}}") == git_out(folder, "rev-parse", "HEAD"):
+        return [], [f"{BRANCH_NOTE}not compared (the checkout is the default branch; "
+                    "set SPECS_REF to compare a specs PR)"]
+    prefix = prefix.decode("utf-8", "replace").strip()
+    if git_out(folder, "cat-file", "-e", f"{ref}:{prefix.rstrip('/')}") is None:
+        gone = missing_here(folder, ref, prefix)
+        name = prefix.rstrip("/").rpartition("/")[2]
+        names = ", ".join(gone[:5]) + (", ..." if len(gone) > 5 else "")
+        moved = f", and {names} exist there but not here" if gone else ""
+        tail = "; a move cannot be told from a new spec" if gone else ""
+        return [], [f"{BRANCH_NOTE}not compared ({name} has no entry on the default branch{moved}{tail})"]
+    return default_differs(folder, ref, prefix)
 
 
 def ci(args):
@@ -889,7 +907,7 @@ def ci(args):
             raise CannotJudge("the commit is not in the production repo")
         folder = ci_spec_folder(args, specs)
         found, no_history, moved, cannot = ci_findings(folder, production, commit, args.merge)
-        extra, branch_note = default_branch(folder) if args.merge else ([], None)
+        extra, branch_notes = default_branch(folder) if args.merge else ([], [])
         found += extra
     except CannotJudge as error:
         print(summary("could not judge:", str(error)))
@@ -903,15 +921,14 @@ def ci(args):
     note = f"; {HISTORY_NOTE}" if no_history else ""
     if no_history:
         print(f"engineering-loop: note: {HISTORY_NOTE}")
-    if branch_note:
+    for branch_note in branch_notes:
         print(f"engineering-loop: note: {branch_note}")
     if lines:
         print(summary("not verified:", f"{len(lines)} finding(s){note}; first: {lines[0]}"))
         return 1
     notes = [text for text, said in ((HISTORY_NOTE, no_history), (MOVED_NOTE, moved),
-                                     (check_tests_locked.LOCK_UNREADABLE, cannot),
-                                     (branch_note, branch_note))
-             if said]
+                                     (check_tests_locked.LOCK_UNREADABLE, cannot)) if said]
+    notes += [note.partition(" (")[0] for note in branch_notes]
     print(summary("verified", f"({'; '.join(notes)})" if notes else ""))
     return 0
 

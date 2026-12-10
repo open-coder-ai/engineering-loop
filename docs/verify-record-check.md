@@ -47,10 +47,13 @@ branch, and refuses a difference, naming the file:
 The default branch is read from refs the specs checkout already holds, with no fetch: `origin/HEAD` (unless it only
 names the branch that was cloned), then `origin/main`, `origin/master`, `main`, `master`. The example fetches the full
 history of the specs repo, so those refs are there. The comparison means something only when the specs checkout is the
-change under review (a specs branch or pull request): a checkout of the default branch itself compares equal to itself.
+change under review (a specs branch or pull request): a checkout of the default branch itself has nothing to compare.
 It prints one note line, and exits as before, in two cases:
 
-- `not compared`: the default branch holds no entry for the spec (a new spec), or neither file;
+- `not compared`: the default branch holds no entry for the spec (a new spec), or lacks one of the two files (the note
+  names it), or the checkout is the default branch itself (set `SPECS_REF`). When a new spec has no entry but spec
+  folders that the default branch has are missing from the checkout, the note lists them: a move cannot be told from a
+  new spec;
 - `unmeasured`: the checkout has no default branch ref (for example a shallow clone of one branch), so nothing was
   compared. Fetch the default branch to measure.
 
@@ -59,3 +62,5 @@ request paired with the code pull request; left empty, the example checks out th
 itself. A shallow specs checkout is "unmeasured", not a failure: the workflow file, not the pull request, sets the depth.
 
 The comparison also refuses a lock or record that a person legitimately changed on the specs branch; a person must look.
+A reviewed lock or record change passes once the specs pull request is merged into the specs default branch and the code
+pull request's check is run again.
