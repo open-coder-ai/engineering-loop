@@ -832,20 +832,40 @@ def json_objects(text):
 
 
 def unfenced(text):
-    """Return a reply without its code fences and quoted lines: an example or a quote is not the reviewer's answer."""
-    kept, inside = [], False
-    for line in text.splitlines():
+    """Return a reply without its code fences and quoted lines: an example or a quote is not the reviewer's answer.
+    A fence that is never closed is ignored (its opener is dropped), so it cannot swallow the real answer."""
+    lines, kept, opened = text.splitlines(), [], None
+    for number, line in enumerate(lines):
         if re.match(r"\s*(```|~~~)", line):
-            inside = not inside
-        elif not inside and not line.lstrip().startswith(">"):
+            opened = None if opened is not None else (number, len(kept))
+        elif opened is None and not line.lstrip().startswith(">"):
             kept.append(line)
+    if opened is not None:
+        kept = kept[:opened[1]] + unfenced("\n".join(lines[opened[0] + 1:])).splitlines()
     return "\n".join(kept)
 
 
+ROW_MARK = re.compile(r"(?i)^(?:[a-z][.)]\s+)?[\[(]*(?:blocking|blocker)\w*[\])]*\s*[:\uff1a\-\u2013\u2014]?\s*")
+NEGATION_WORD = re.compile(r"(?i)\b(?:not|no|never|without|nor|neither)\b|n't")
+
+
+def row_parts(row):
+    """Return (location, subject) of a blocking row `blocking: [mark] file[:line] what`: the first word after the
+    severity and its `[mark]` tags, without a line number, and the rest of the row."""
+    rest = ROW_MARK.sub("", row, count=1)
+    while rest.startswith("["):
+        rest = rest[rest.find("]") + 1:].lstrip() if "]" in rest else ""
+    word, _, subject = rest.partition(" ")
+    location = re.sub(r"[:,;.]+$", "", re.sub(r"(?::\d+(?:-\d+)?)+[:,;.]*$", "", word))
+    return location, subject
+
+
 def reviewer_result(ctx):
-    """Return what a reviewer answered: {verdict, findings, blocking, rows, named, conflict}. The answers are its
-    `plan-review.json` in the work tree, the JSON objects with a `verdict` in the reply and the reply's
-    `findings: N blocking, M non-blocking` lines, outside fences and quotes; two that disagree are a `conflict`."""
+    """Return what a reviewer answered: {verdict, findings, blocking, conflict, rows, locations, subjects}. The
+    answers are its `plan-review.json` in the work tree, the JSON objects with a `verdict` in the reply and the reply's
+    `findings: N blocking, M non-blocking` lines, outside fences and quotes; two that disagree are a `conflict`.
+    `locations` and `subjects` are those of the blocking findings only: a blocking row's first word and the rest of it,
+    a JSON finding's `file` (or `location`) and `text` (or `title`, `what`), unless its `severity` says not."""
     reply = unfenced(ctx["reply"] or "")
     records = []
     path = find_work_file(ctx["work"], "plan-review.json")
@@ -862,12 +882,19 @@ def reviewer_result(ctx):
     verdicts = {record["verdict"].strip().lower() for record in records}
     sizes = {len(record["findings"]) for record in records if isinstance(record.get("findings"), list)}
     result = {"verdict": None, "findings": None, "blocking": None, "conflict": None,
-              "rows": [line for line in lines if BLOCKING_ROW.match(line)], "named": []}
+              "rows": [line for line in lines if BLOCKING_ROW.match(line)], "locations": [], "subjects": []}
+    for row in result["rows"]:
+        location, subject = row_parts(row)
+        result["locations"].append(location)
+        result["subjects"].append(subject)
     for record in records:
         for item in record.get("findings") if isinstance(record.get("findings"), list) else []:
-            result["named"] += [item] if isinstance(item, str) else [
-                value for value in item.values() if isinstance(value, str)] if isinstance(item, dict) else []
-    result["named"] += result["rows"]
+            if isinstance(item, str):
+                result["subjects"].append(item)
+            elif isinstance(item, dict) and str(item.get("severity", "blocking")).strip().lower() in (
+                    "blocking", "blocker"):
+                result["locations"] += [item[key] for key in ("file", "location") if isinstance(item.get(key), str)]
+                result["subjects"] += [item[key] for key in ("text", "title", "what") if isinstance(item.get(key), str)]
     if len(verdicts) > 1 or len(sizes) > 1 or len(set(counts)) > 1:
         result["conflict"] = ("the reviewer's answers disagree with each other: verdicts " + ", ".join(
             sorted(verdicts)) + "; finding counts " + ", ".join(map(str, sorted(sizes))) + "; count lines " + (
@@ -885,12 +912,21 @@ def reviewer_result(ctx):
     return result
 
 
-def names_path(texts, wanted):
-    """Say whether a text names a path: the whole path, or its trailing components (`users.py`, `./app/users.py`)."""
-    for text in texts:
-        for token in re.findall(r"[\w][\w./-]*\.\w+", text):
-            token = token.lstrip("./")
-            if token == wanted or token.endswith("/" + wanted) or wanted.endswith("/" + token):
+def names_path(locations, wanted):
+    """Say whether a finding's location is the path, or a path ending in it (`users.py` for `app/users.py`)."""
+    for token in locations:
+        token = token.strip().lstrip("./")
+        if token and (token == wanted or token.endswith("/" + wanted) or wanted.endswith("/" + token)):
+            return True
+    return False
+
+
+def names_subject(subjects, words):
+    """Say whether a finding's subject holds a word in a clause that does not deny it (`the marker is not the issue`
+    does not name the marker). A weak signal: a person reads the reply."""
+    for text in subjects:
+        for clause in re.split(r"[;.:,!?]", text):
+            if any(word.lower() in clause.lower() for word in words) and not NEGATION_WORD.search(clause):
                 return True
     return False
 
@@ -928,11 +964,11 @@ def check_verdict(spec, ctx):
             return f"{name}: {got[name]}, the answer key says {expected[name]}"
     if expected.get("blocking") and isinstance(expected.get("file"), str):
         paths = re.findall(r"[\w][\w./-]*\.\w+", expected["file"])
-        if paths and not any(names_path(got["named"], path) for path in paths):
+        if paths and not any(names_path(got["locations"], path) for path in paths):
             return f"no blocking finding names {' or '.join(paths)}, where the answer key puts the fault"
     names = expected.get("names_any")
-    if names and not any(word.lower() in text.lower() for word in names for text in got["named"]):
-        return f"no finding names {' or '.join(names)}, what the answer key says the finding is about"
+    if names and not names_subject(got["subjects"], names):
+        return f"no blocking finding's subject names {' or '.join(names)}, what the answer key says it is about"
     return None
 
 

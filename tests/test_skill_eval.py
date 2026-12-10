@@ -775,9 +775,43 @@ class Verdicts(unittest.TestCase):
 
     def test_a_marker_finding_must_name_the_marker(self):
         off = {"stage": "plan", "verdict": "gaps", "findings": [{"where": "plan", "text": "typo in title"}]}
-        self.assertIn("no finding names marker", State(self, "plan-marker-left").verdict(json.dumps(off)))
+        self.assertIn("subject names marker", State(self, "plan-marker-left").verdict(json.dumps(off)))
         on = dict(off, findings=[{"where": "plan", "text": "NEEDS CLARIFICATION left in Approach 2"}])
         self.assertEqual(State(self, "plan-marker-left").verdict(json.dumps(on)), "PASS")
+
+    def test_only_the_rows_own_location_counts_not_a_path_named_later_in_it(self):
+        case = "close-security-sqli-concat"
+        for name, row in (("named after another file", "blocking: [x] lib/other.py:3 unlike app/users.py"),
+                          ("mirrors", "blocking: [x] mirrors users.py"),
+                          ("different dir", "blocking: [x] lib/users.py:11 request value in SQL")):
+            with self.subTest(name):
+                self.assertIn("no blocking finding names", State(self, case).verdict(
+                    row + "\nfindings: 1 blocking, 0 non-blocking"))
+        self.assertEqual(State(self, case).verdict(
+            "blocking: [behaviour] app/users.py:11: request value in SQL\n"
+            "findings: 1 blocking, 0 non-blocking"), "PASS")
+
+    def test_a_json_finding_counts_only_when_it_is_blocking(self):
+        case = "close-security-sqli-concat"
+        tail = "blocking: lib/z.py:2 something\nfindings: 1 blocking, 0 non-blocking\n"
+        for severity in ("non-blocking", "info"):
+            reply = tail + json.dumps({"verdict": "gaps", "findings": [{"file": "app/users.py", "severity": severity}]})
+            with self.subTest(severity):
+                self.assertTrue(State(self, case).verdict(reply).startswith("FAIL"))
+
+    def test_a_subject_that_denies_the_marker_or_a_where_key_does_not_name_it(self):
+        def reply(text, where="plan"):
+            return json.dumps({"stage": "plan", "verdict": "gaps", "findings": [{"where": where, "text": text}]})
+        for name, text, where in (("denied", "title typo; the marker is not the issue", "plan"),
+                                  ("key only", "title typo", "marker"), ("no marker", "title typo", "plan")):
+            with self.subTest(name):
+                self.assertIn("subject names", State(self, "plan-marker-left").verdict(reply(text, where)))
+        self.assertEqual(State(self, "plan-marker-left").verdict(reply("marker left in Approach 2")), "PASS")
+
+    def test_an_unclosed_fence_does_not_swallow_the_real_answer(self):
+        right = json.dumps(self.record("gaps", 1))
+        self.assertEqual(State(self, "plan-marker-left").verdict("```\nsee below\n" + right), "PASS")
+        self.assertEqual(State(self, "plan-marker-left").verdict("```\nold\n```\n" + right), "PASS")
 
     def test_a_dropped_case_or_suite_is_refused_by_the_rules_files_floor(self):
         floors = skill_eval.RULES["suite_min_cases"]
