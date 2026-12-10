@@ -1,5 +1,6 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
+import bisect
 import datetime
 import decimal
 import errno
@@ -242,30 +243,50 @@ def item_hours(value):
 
 
 def budget_tokens(value, unit):
-    """Return ([the value written before each use of a unit], why): linear, prose that repeats a unit is ignored.
+    """Return ([the value written before each use of a unit, at most two or up to the first odd one], why), linear.
 
-    A value is a bracketed group or a bare run holding a digit, or none. A unit word with no value in front is prose.
-    why names a word glued onto a unit after a value (tokens2): project_run.py reads that as the unit.
+    A value is exactly one bracketed group, or a bare run (cut at spaces, the dot mark and , ( ) / ; :) holding a
+    digit or ending in none. A unit word with no value in front is prose. why names a word glued onto a unit after a
+    value (tokens2): project_run.py reads that as the unit.
     """
-    value, found, why = value or "", [], ""
-    for match in re.finditer(unit, value, re.IGNORECASE):
-        head = value[:match.start()].rstrip()
-        if head.endswith("]"):
-            token = head[max(head.rfind("[", 0, len(head) - 1), 0):].strip("[]").strip()
-        else:
-            start = len(head)
-            while start and not head[start - 1].isspace() and head[start - 1] not in "\u00b7[]":
-                start -= 1
-            token = head[start:]
-            glue = max(token.rfind(mark) for mark in ",()/;:")
-            token = token if glue > 0 and token[glue - 1] in "0123456789." else token[glue + 1:]
-            if not (re.search(r"\d", token) or token.lower() == "none"):
+    value = value or ""
+    hits = list(re.finditer(unit, value, re.IGNORECASE))
+    if not hits:
+        return [], ""
+    starts = [run.start() for run in re.finditer(r"[^\s\u00b7\[\],()/;:]+", value)]
+    opens, closes, digits = (
+        [mark.start() for mark in re.finditer(pattern, value)] for pattern in (r"\[", r"\]", r"\d"))
+    found = []
+    for hit in hits:
+        end = hit.start()
+        while end and value[end - 1].isspace():
+            end -= 1
+        if end and value[end - 1] == "]":
+            index = bisect.bisect_left(opens, end - 1) - 1
+            opened = opens[index] if index >= 0 else 0
+            whole = index >= 0 and closes[bisect.bisect_right(closes, opened)] == end - 1
+            token = value[opened + 1:end - 1].strip() if whole else value[opened:end]
+        elif end and value[end - 1] not in "\u00b7[,()/;:":
+            begin = starts[bisect.bisect_right(starts, end - 1) - 1]
+            first = bisect.bisect_left(digits, begin)
+            numeric = first < len(digits) and digits[first] < end
+            if not numeric and value[max(begin, end - 4):end].lower() != "none":
                 continue
-        word = re.match(r"\w*", value[match.end():]).group(0)
-        if word and not why:
-            why = f"`{value[match.start():match.end()]}{word}` after a value is not the unit `{unit}`"
+            token = value[begin:end]
+            if numeric and begin > 1 and value[begin - 1] in ",()/;:" and value[begin - 2] in "0123456789.":
+                reach = begin - 1
+                while reach and value[reach - 1] in "0123456789.,()/;:":
+                    reach -= 1
+                token = value[reach:end]
+        else:
+            continue
         found.append(token)
-    return found, why
+        word = re.compile(r"\w*").match(value, hit.end()).group(0)
+        if word:
+            return found, f"`{value[hit.start():hit.end()]}{word}` after a value is not the unit `{unit}`"
+        if len(found) == 2 or not re.fullmatch(r"\d+(?:\.\d+)?|none", token, re.IGNORECASE):
+            return found, ""
+    return found, ""
 
 
 def budget_count(value, unit):
