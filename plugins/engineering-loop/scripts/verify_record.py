@@ -81,6 +81,8 @@ TEST_FOLDERS = ("test", "tests", "spec", "specs", "__tests__")
 SUMMARY_LIMIT = 140
 HISTORY_NOTE = "lock history: not available in this checkout"
 MOVED_NOTE = "locked test changed, see record"
+BRANCH_NOTE = "default branch comparison: "
+DEFAULT_REFS = ("refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master")
 TAIL = "Verified by a fresh agent that took no part in the build"
 MAX_BYTES = 2 * 1024 * 1024
 NET_TIMEOUT = 120
@@ -808,6 +810,64 @@ def ci_findings(folder, production, commit, merge, history=None):
     return found, kept and (history is None or history.shallow or not locks), moved and not merge, cannot and not merge
 
 
+def git_out(repo, *args):
+    """Return the stdout bytes of a read-only git command in repo, or None when it fails."""
+    result = loop_paths.run_in(repo, list(args), capture_output=True, check=False, timeout=NET_TIMEOUT)
+    return result.stdout if result.returncode == 0 else None
+
+
+def default_ref(specs):
+    """Return the full name of the default branch ref already in the specs checkout (no fetch), or None."""
+    named = git_out(specs, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    current = git_out(specs, "symbolic-ref", "-q", "HEAD")
+    named = named.decode("utf-8", "replace").strip() if named else ""
+    if current and named == "refs/remotes/origin/" + current.decode("utf-8", "replace").strip()[len("refs/heads/"):]:
+        named = ""  # a clone of one branch points origin/HEAD at that branch, so it does not name the default
+    for ref in ([named] if named else []) + list(DEFAULT_REFS):
+        if git_out(specs, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}") is not None:
+            return ref
+    return None
+
+
+def default_differs(folder, ref, prefix):
+    """Return (findings, compared): the lock or record stamp that differs from the default branch's; compared is
+    False when the default branch holds neither file."""
+    found, compared = [], False
+    for name, label in (("tests-lock.json", "tests locked: "), ("verify.md", "verified: ")):
+        there = git_out(folder, "show", f"{ref}:{prefix}{name}")
+        if there is None:
+            continue  # the default branch has no such file: nothing to compare
+        compared = True
+        here = (read(os.path.join(folder, name)) or "").replace("\r\n", "\n")
+        there = there.decode("utf-8", "replace").replace("\r\n", "\n")
+        if name == "verify.md":
+            here, there = (found_.group(0) if found_ else None for found_ in
+                           (STAMP_LINE.search(here), STAMP_LINE.search(there)))
+        if here is None or here != there:
+            what = "stamp line" if name == "verify.md" else "content"
+            found.append(f"{label}{name} {what} differs from the specs default branch ({ref.split('/', 2)[-1]}); "
+                         "a person must look")
+    return found, compared
+
+
+def default_branch(folder):
+    """Compare the lock and the record stamp with the specs default branch; return (findings, note or None).
+
+    No network: only refs the checkout already holds. A new spec is 'not compared'; no ref is 'unmeasured'.
+    """
+    top = git_out(folder, "rev-parse", "--show-toplevel")
+    prefix = git_out(folder, "rev-parse", "--show-prefix")
+    ref = default_ref(folder) if top is not None and prefix is not None else None
+    if ref is None:
+        shallow = (git_out(folder, "rev-parse", "--is-shallow-repository") or b"").strip() == b"true"
+        why = "shallow checkout without the default branch" if shallow else "no default branch in this checkout"
+        return [], f"{BRANCH_NOTE}unmeasured ({why}; fetch it)"
+    found, compared = default_differs(folder, ref, prefix.decode("utf-8", "replace").strip())
+    if not compared:
+        return [], f"{BRANCH_NOTE}not compared (the default branch has no entry for this spec)"
+    return found, None
+
+
 def ci(args):
     """Judge a record from two plain checkouts against a commit; print the findings, then one summary line."""
     specs, production = os.path.abspath(args.specs), os.path.abspath(args.production)
@@ -827,7 +887,10 @@ def ci(args):
             raise CannotJudge("the commit is not in the production repo") from error
         if known != commit:
             raise CannotJudge("the commit is not in the production repo")
-        found, no_history, moved, cannot = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge)
+        folder = ci_spec_folder(args, specs)
+        found, no_history, moved, cannot = ci_findings(folder, production, commit, args.merge)
+        extra, branch_note = default_branch(folder) if args.merge else ([], None)
+        found += extra
     except CannotJudge as error:
         print(summary("could not judge:", str(error)))
         return 2
@@ -840,11 +903,15 @@ def ci(args):
     note = f"; {HISTORY_NOTE}" if no_history else ""
     if no_history:
         print(f"engineering-loop: note: {HISTORY_NOTE}")
+    if branch_note:
+        print(f"engineering-loop: note: {branch_note}")
     if lines:
         print(summary("not verified:", f"{len(lines)} finding(s){note}; first: {lines[0]}"))
         return 1
     notes = [text for text, said in ((HISTORY_NOTE, no_history), (MOVED_NOTE, moved),
-                                     (check_tests_locked.LOCK_UNREADABLE, cannot)) if said]
+                                     (check_tests_locked.LOCK_UNREADABLE, cannot),
+                                     (branch_note, branch_note))
+             if said]
     print(summary("verified", f"({'; '.join(notes)})" if notes else ""))
     return 0
 

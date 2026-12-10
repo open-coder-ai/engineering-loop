@@ -34,4 +34,24 @@ workflow from a repo the pull request cannot edit would also close this; that op
 ## What it does not prove
 
 `ci` cannot tell a forged record from a genuine one. It checks the record's form, staleness and lock digests at the
-head commit. Re-running the named tests and comparing with the specs default branch are separate items, not done yet.
+head commit. Re-running the named tests is a separate item, not done yet.
+
+## Comparison with the specs default branch (`--merge`)
+
+Under `--merge`, `ci` also compares two files of the spec folder with the same folder on the specs repo's default
+branch, and refuses a difference, naming the file:
+
+- `tests-lock.json`: its text, with CRLF read as LF;
+- `verify.md`: its stamp line (commit, spec hash, lock hash and results seal), not the table.
+
+The default branch is read from refs the specs checkout already holds, with no fetch: `origin/HEAD` (unless it only
+names the branch that was cloned), then `origin/main`, `origin/master`, `main`, `master`. The example fetches the full
+history of the specs repo, so those refs are there. The comparison means something only when the specs checkout is the
+change under review (a specs branch or pull request): a checkout of the default branch itself compares equal to itself.
+It prints one note line, and exits as before, in two cases:
+
+- `not compared`: the default branch holds no entry for the spec (a new spec), or neither file;
+- `unmeasured`: the checkout has no default branch ref (for example a shallow clone of one branch), so nothing was
+  compared. Fetch the default branch to measure.
+
+The comparison also refuses a lock or record that a person legitimately changed on the specs branch; a person must look.

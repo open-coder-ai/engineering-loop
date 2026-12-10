@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -445,6 +446,51 @@ class CiVerify(RepoCase):
         note = "this spec's lock history holds a version that cannot be read"
         self.assertEqual(self.ci(head=newer), (0, [f"engineering-loop: verified ({note})"]))
         self.refused(note, "--merge", head=newer)
+
+    def topic(self):
+        """Leave the default branch (main) as it is and continue on a topic branch in the specs repo."""
+        self.git("checkout", "-q", "-b", "topic", repo=self.specs)
+
+    def test_s_b13_a_changed_lock_under_merge_is_refused_naming_the_file_and_not_without_merge(self):
+        write(self.repo, "tests/test_other.py", "assert other() == 2\n")
+        self.commit("more tests")
+        self.finished()
+        self.topic()
+        self.lock("tests/test_other.py", task="T02")
+        self.record()
+        self.save("a second task locked")
+        lines = self.refused("tests locked: tests-lock.json content differs from the specs default branch (main)",
+                             "--merge")
+        self.assertTrue(any("verified: verify.md stamp line differs" in line for line in lines), lines)
+        self.assertEqual(self.ci()[0], 0)
+
+    def test_s_b13_identical_content_under_merge_exits_zero(self):
+        self.finished()
+        self.topic()
+        self.assertEqual(self.ci("--merge"), (0, ["engineering-loop: verified"]))
+
+    def test_s_b13_a_spec_the_default_branch_lacks_is_not_compared_and_not_refused(self):
+        self.finished()
+        self.topic()
+        shutil.copytree(self.spec, os.path.join(self.project, "002-new"))
+        self.save("a new spec")
+        self.name = f"{os.path.basename(self.project)}/002-new"
+        code, lines = self.ci("--merge")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("engineering-loop: note: default branch comparison: not compared "
+                      "(the default branch has no entry for this spec)", lines)
+
+    def test_s_b13_a_shallow_checkout_without_the_default_branch_says_unmeasured(self):
+        self.finished()
+        self.topic()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        clone = os.path.join(folder.name, "clone")
+        self.git("clone", "-q", "--depth", "1", "--branch", "topic", f"file://{self.specs}", clone, repo=self.specs)
+        code, lines = self.ci("--merge", specs=clone)
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(any("default branch comparison: unmeasured (shallow checkout" in line for line in lines), lines)
+        self.assertFalse(any("not compared" in line for line in lines), lines)
 
     @SYMLINKS
     def test_a_locked_test_replaced_by_a_symlink_with_the_same_text_is_a_failure_at_the_commit(self):
