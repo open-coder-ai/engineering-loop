@@ -79,6 +79,21 @@ class Segment(unittest.TestCase):
             project_guard.read_packs(preflight(Guardrails=f"agent · Packs: {PACKS[0]}") + f"- Packs: {PACKS[0]}\n")
 
 
+class ReadByTheDriver(unittest.TestCase):
+    """project_run.read_preflight carries the choice to the merge step, and refuses a bad one."""
+
+    def test_the_config_holds_none_for_no_segment_a_list_or_an_empty_list(self):
+        self.assertIsNone(project_run.read_preflight(preflight())["guard_packs"])
+        for value, want in ((PACKS[0], [PACKS[0]]), ("none", [])):
+            line = f"agent · Policies: none · Packs: {value}"
+            self.assertEqual(project_run.read_preflight(preflight(Guardrails=line))["guard_packs"], want, value)
+
+    def test_an_unknown_pack_is_a_preflight_refusal_naming_it(self):
+        with self.assertRaises(project_run.Refused) as caught:
+            project_run.read_preflight(preflight(Guardrails="agent · Packs: no-such-pack"))
+        self.assertIn("no-such-pack", str(caught.exception))
+
+
 class Scanned(GitCase):
     """The driver scans every pack with no segment, only the chosen ones with one, and none with `none`."""
 
