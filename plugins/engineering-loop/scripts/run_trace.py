@@ -43,8 +43,8 @@ ITEM = re.compile(r"^[A-Za-z]\d{1,9}$")
 # The harness's own refusal of a tool call, and the gate's own prefixes. Both are matched at the start of the first line
 # of a tool result that carries the error marker (the gate's also directly after a hook label), never inside command
 # output ("Permission denied" from gcc or ssh is an ordinary error). Witnessed in real transcripts: the auto mode
-# classifier denial, and "PreToolUse:Bash hook error: Engineering loop: refused." (org-plan spike 2026-12-04), and a
-# "hook error: [command]: text" label (org-plan 2026-09-04). UNVERIFIED: the other harness wordings, from memory.
+# classifier denial, and "PreToolUse:Bash hook error: Engineering loop: refused." (observed 2026-12-04), and a
+# "hook error: [command]: text" label (observed 2026-09-04). UNVERIFIED: the other harness wordings, from memory.
 DENIED = re.compile(r"\s*(Permission for this action was denied by the Claude Code auto mode classifier"
                     r"|Permission to use .{0,200} has been denied|The user doesn't want to proceed with this tool"
                     r"|This command requires approval|Claude requested permissions to use .{0,200}but you haven't)",
