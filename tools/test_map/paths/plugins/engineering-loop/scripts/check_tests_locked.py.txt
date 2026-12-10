@@ -10,6 +10,7 @@ test_dry_run_project
 test_dry_run_strict
 test_e2e_run
 test_folder_mode_e2e
+test_folder_scripts
 test_gate_layout2
 test_gate_own_specs
 test_gate_snapshot

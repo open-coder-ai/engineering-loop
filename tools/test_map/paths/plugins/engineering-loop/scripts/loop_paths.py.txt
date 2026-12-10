@@ -54,6 +54,7 @@ test_no_git
 test_project_base_moved
 test_project_children
 test_project_deliver
+test_project_folder
 test_project_item
 test_project_item_driver_layout2
 test_project_publish_lock
