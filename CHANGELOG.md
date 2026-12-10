@@ -16,7 +16,8 @@ Version 0.1.0.
   unless the driver is stopped (a live driver, run or session, and a closed or shipped split, refuse), while an
   amendment is open, and on a layout-1 project ("migrate first"). It appends the skeleton block to the split's
   `amendments.md` (the next number, the date, the previous approval and the features with their states) and records the
-  open amendment in `status.json`; `resume` and the next item refuse until `resume --approval` re-pins. It edits no
+  open amendment in `status.json`; `resume`, the next item and `finish` refuse until `resume --approval` re-pins.
+  `amendments.md` holds one block per re-pin (A1 opens approval 2), so a feature-only change is not recorded in it. It edits no
   document and starts no session. `check_backlog.py check` refuses a malformed `amendments.md` (a placeholder left,
   numbers out of order, a name that is no feature, a previous approval that is not a sha256) and is unchanged for a
   split with none. The re-pin now also prints the files the amendment changed, and reads who approved and when from

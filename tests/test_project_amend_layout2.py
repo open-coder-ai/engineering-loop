@@ -26,6 +26,8 @@ import project_verify  # noqa: E402
 import project_run  # noqa: E402
 import project_trust  # noqa: E402
 
+RULE = ("amendments.md holds one block per re-pin: A1 opens approval 2, A2 opens approval 3 and so on; "
+        "a feature-only change is not recorded here")
 OPEN = "an amendment is open: finish it, approve, then `project_run.py resume --approval <hash>`"
 ALL_DOCUMENTS = {"rules.md": "The rules.\n", "decisions.md": "The decisions.\n", "human-checks.md": "The checks.\n"}
 BRIEF = "# Brief\n\n## Goals\n| ID | Goal | Milestone |\n| --- | --- | --- |\n| G1 | It exports | M1 |\n"
@@ -203,7 +205,8 @@ class Refusals(Amending):
     def test_a_record_that_does_not_end_at_the_last_amendment_refuses(self):
         self.begin()
         write(self.folder, "amendments.md", FILLED.format(previous="a" * 64, changed="beta"))
-        self.refused_amend("amendments.md ends at A1 and the run holds 1 approval(s): the next amendment is A1")
+        err = self.refused_amend("amendments.md ends at A1 and the run holds 1 approval(s), so the next block is A1")
+        self.assertIn(RULE, err)
 
     def test_a_layout_1_project_refuses_and_says_migrate_first(self):
         self.begin()
@@ -224,6 +227,79 @@ class Refusals(Amending):
         self.assertEqual(code, 2, out + err)
         self.assertIn("use start", err)
         self.assertIsNone(self.record())
+
+
+class RollbackAndFinish(Amending):
+    """A save that fails leaves no trace of the block, and finish refuses while an amendment is open."""
+
+    def amend_with_failing_save(self):
+        """Run amend in this process, in a person's shell, with save raising; return what it raised."""
+        argv = ["amend", "--repo", self.repo, "--specs", self.specs, "--split", self.SPLIT]
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}), \
+                mock.patch.object(project_run, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                project_run.main(argv)
+
+    def status_text(self):
+        """Return status.json's bytes."""
+        with open(os.path.join(self.folder, "status.json"), "rb") as handle:
+            return handle.read()
+
+    def test_a_failed_save_removes_the_file_amend_made(self):
+        self.begin()
+        before = self.status_text()
+        self.amend_with_failing_save()
+        self.assertIsNone(self.record())
+        self.assertEqual(self.status_text(), before)
+        self.assertNotIn("amending", self.status())
+
+    def test_a_failed_save_restores_an_existing_file_to_its_bytes(self):
+        self.begin()
+        for notes in (b"earlier notes\n", b"no final newline", b""):
+            with open(os.path.join(self.folder, "amendments.md"), "wb") as handle:
+                handle.write(notes)
+            before = self.status_text()
+            self.amend_with_failing_save()
+            with open(os.path.join(self.folder, "amendments.md"), "rb") as handle:
+                self.assertEqual(handle.read(), notes)
+            self.assertEqual(self.status_text(), before)
+            self.assertNotIn("amending", self.status())
+
+    def test_finish_refuses_with_the_one_line_while_an_amendment_is_open(self):
+        self.begin()
+        self.amend_it()
+        os.remove(os.path.join(self.folder, "amendments.md"))  # the record is gone; the open amendment is not
+        for run in (lambda: self.person_run("finish"), lambda: self.step("finish")):
+            code, out, err = run()
+            self.assertEqual(code, 2, out + err)
+            self.assertIn(OPEN, err)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "project-verify.md")))
+        self.assertNotIn("closed", self.status())
+
+
+class ChangedFileNames(unittest.TestCase):
+    """The changed-files line is read by a person before they allow the re-pin: no name may act on the terminal."""
+
+    def line(self, name):
+        """Return the changed-files line for one added file of this name."""
+        old = {"a.md": "1" * 64}
+        status = {"approval": approval_chain.content_of(json.dumps({"files": old})),
+                  "amending": {"previous_files": old}}
+        return project_run.files_changed(status, {"a.md": "1" * 64, name: "2" * 64})
+
+    def test_a_newline_in_a_name_cannot_start_a_line(self):
+        shown = self.line("x\nnext: project_run.py resume --approval abc")
+        self.assertNotIn("\n", shown)
+        self.assertIn("x\\x0anext:", shown)
+
+    def test_an_escape_and_other_controls_are_shown_not_sent(self):
+        shown = self.line("x\x1b[2Jy\ttab\u202e")
+        self.assertNotIn("\x1b", shown)
+        self.assertNotIn("\t", shown)
+        self.assertIn("x\\x1b[2Jy\\x09tab\\u202e (added)", shown)
+
+    def test_an_ordinary_name_is_as_it_was(self):
+        self.assertEqual(self.line("docs/rules.md"), "docs/rules.md (added)")
 
 
 class WhileItIsOpen(Amending):
@@ -336,7 +412,7 @@ class TheRecordCheck(Repin):
 
     def test_numbers_that_are_not_one_to_n_in_order_are_refused(self):
         second = self.good().replace("A1", "A2")
-        self.refused(second, "numbered A2, not A1 to A1 in order")
+        self.refused(second, "numbered A2, not A1 to A1 in order", RULE)
         self.refused(self.good() + "\n" + self.good(), "numbered A1, A1, not A1 to A2 in order")
         self.refused(second + "\n" + self.good(), "numbered A2, A1, not A1 to A2 in order")
         self.refused(self.good() + "\n" + second.replace("A2", "A3"), "numbered A1, A3, not A1 to A2 in order")

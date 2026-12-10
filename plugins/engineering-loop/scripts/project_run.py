@@ -3434,10 +3434,15 @@ def files_changed(status, new):
     if not isinstance(old, dict) or approval_chain.content_of(json.dumps({"files": old})) != status["approval"]:
         return "not recorded for this amendment (amend writes them with the amendment)"
     new = new if isinstance(new, dict) else {}
-    found = [f"{name} (added)" for name in new if name not in old] + [f"{name} (removed)" for name in old
-                                                                       if name not in new] + [
-        f"{name} (changed)" for name in new if name in old and new[name] != old[name]]
-    return ", ".join(sorted(found, key=lambda one: one.rsplit(" (", 1)[0])) or "none"
+    found = [(name, "added") for name in new if name not in old] + [(name, "removed") for name in old
+                                                                     if name not in new] + [
+        (name, "changed") for name in new if name in old and new[name] != old[name]]
+    return ", ".join(f"{shown_name(name)} ({how})" for name, how in sorted(found)) or "none"
+
+
+def shown_name(name):
+    """Return a file name with every control character (a newline and a tab too) as a visible \\x escape."""
+    return "".join(f"\\x{ord(one):02x}" if one in "\t\n" else project_verify.visible(one) for one in str(name))
 
 
 def re_pin(args):
@@ -3474,6 +3479,9 @@ def re_pin(args):
         "state") != "merged") or "none"))
     print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver)")
     return 0
+
+
+AMEND_RULE = check_backlog.AMEND_RULE
 
 
 def amend_skeleton(number, previous, states):
@@ -3528,8 +3536,8 @@ def amend(args):
             raise Refused(str(error))
         last = amendment_block(ctx["project_dir"])
         if (last[0] if last else 0) != number - 1:
-            raise Refused(f"amendments.md ends at A{last[0] if last else 0} and the run holds {number} approval(s): "
-                          f"the next amendment is A{number}; a person puts the record right first")
+            raise Refused(f"amendments.md ends at A{last[0] if last else 0} and the run holds {number} approval(s), so "
+                          f"the next block is A{number}. {AMEND_RULE}")
         if os.path.islink(path):
             raise Refused(f"{path} is a symbolic link: a person replaces it with the file")
         states = {name: (entry or {}).get("state") for name, entry in status["items"].items()
@@ -3656,6 +3664,7 @@ def close_project(ctx):
     check_plugin(status, ctx)  # before anything of the plugin runs again
     if status.get("shipped"):
         refuse_closed(status, "finish")
+    refuse_amending(status)
     person_stop(ctx, status, "finish")
     refuse_live(ctx, status, "finish")
     status["stopped"] = None

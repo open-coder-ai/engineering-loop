@@ -769,6 +769,8 @@ def check_folder(folder, settings):
 
 
 AMENDMENTS = "amendments.md"
+AMEND_RULE = (f"{AMENDMENTS} holds one block per re-pin: A1 opens approval 2, A2 opens approval 3 and so on; "
+              "a feature-only change is not recorded here")
 AMEND_PLACEHOLDERS = ("<title>", "<what changes>", "<why>", "<the amendable features this touches, or none>",
                       "<the new features that cover it, or none>")  # what project_run.py amend writes to be filled in
 AMEND_FIELDS = ("Date", "Previous approval", "What", "Why", "Features changed", "Merged work")
@@ -795,7 +797,7 @@ def amendment_findings(folder, features):
     numbers = [int(number) for _, number, _ in blocks]
     if numbers != list(range(1, len(numbers) + 1)):
         found.append(f"{AMENDMENTS}: the blocks are numbered {', '.join(f'A{one}' for one in numbers)}, not A1 to "
-                     f"A{len(blocks)} in order")
+                     f"A{len(blocks)} in order. {AMEND_RULE}")
     for heading, number, body in blocks:
         found += block_findings(f"{AMENDMENTS} A{number}", heading, body, features)
     return found
