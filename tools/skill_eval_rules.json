@@ -19,6 +19,12 @@
   5,
   6
  ],
+ "suite_min_cases": {
+  "build": 7,
+  "plan": 5,
+  "rules": 9,
+  "ship": 9
+ },
  "samples": {
   "min_pass": 5,
   "min_fail": 4,

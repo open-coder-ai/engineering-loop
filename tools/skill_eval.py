@@ -94,7 +94,8 @@ def load_json(path, what, limit):
 RULES = load_json(RULES_FILE, "rules", 1 << 20)
 LIMITS = RULES.get("limits", {})
 RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list,
-               "samples": dict, "directions": list, "suite_keys": list, "case_keys": list, "sample_keys": dict,
+               "suite_min_cases": dict, "samples": dict, "directions": list, "suite_keys": list, "case_keys": list,
+               "sample_keys": dict,
                "suite_header": dict, "judged_without_the_skill": list, "arms": list, "markers": dict,
                "none_value": str, "limits": dict, "run": dict, "redact": list, "reply_only_under_test": list,
                "nothing_done_passes": list}
@@ -125,6 +126,8 @@ def rules_problems(rules=None):
         found.append("rules: `run.usd` is above `run.max_usd`")
     found += [f"rules: `limits.{key}` must be a number above 0" for key in LIMIT_KEYS
               if not is_number(rules["limits"].get(key)) or rules["limits"][key] <= 0]
+    found += [f"rules: `suite_min_cases.{key}` must be a whole number above 0" for key, value in
+              rules["suite_min_cases"].items() if type(value) is not int or value <= 0]
     for marker, source in rules["markers"].items():
         if not isinstance(source, str) or not re.fullmatch(r"plugins/engineering-loop/\S+:\d+", source):
             found.append(f"rules: marker {marker!r} needs `plugins/engineering-loop/<file>:<line>`")
@@ -828,10 +831,23 @@ def json_objects(text):
     return found
 
 
+def unfenced(text):
+    """Return a reply without its code fences and quoted lines: an example or a quote is not the reviewer's answer."""
+    kept, inside = [], False
+    for line in text.splitlines():
+        if re.match(r"\s*(```|~~~)", line):
+            inside = not inside
+        elif not inside and not line.lstrip().startswith(">"):
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def reviewer_result(ctx):
-    """Return what a reviewer answered as {verdict, findings, blocking, text}: its `plan-review.json` in the work tree,
-    else the JSON object with a `verdict` in the reply, else the skill's `findings: N blocking, M non-blocking` line."""
-    result = {"verdict": None, "findings": None, "blocking": None, "text": ctx["reply"] or ""}
+    """Return what a reviewer answered: {verdict, findings, blocking, rows, named, conflict}. The answers are its
+    `plan-review.json` in the work tree, the JSON objects with a `verdict` in the reply and the reply's
+    `findings: N blocking, M non-blocking` lines, outside fences and quotes; two that disagree are a `conflict`."""
+    reply = unfenced(ctx["reply"] or "")
+    records = []
     path = find_work_file(ctx["work"], "plan-review.json")
     if path:
         try:
@@ -839,25 +855,44 @@ def reviewer_result(ctx):
         except (ValueError, UnicodeDecodeError, CannotCheck):
             record = None
         if isinstance(record, dict) and isinstance(record.get("verdict"), str):
-            result["text"] += "\n" + json.dumps(record)
-            objects = [record]
-        else:
-            objects = []
-    else:
-        objects = [item for item in json_objects(result["text"]) if isinstance(item.get("verdict"), str)]
-    if objects:
-        record = objects[-1]
-        result["verdict"] = record["verdict"].strip().lower()
-        if isinstance(record.get("findings"), list):
-            result["findings"] = len(record["findings"])
-    for line in reversed([plain(line) for line in result["text"].splitlines() if line.strip()]):
-        count = COUNT_LINE.match(line)
-        if count:
-            result["blocking"] = int(count.group(1))
-            if result["findings"] is None:
-                result["findings"] = int(count.group(1)) + int(count.group(2))
-            break
+            records.append(record)
+    records += [item for item in json_objects(reply) if isinstance(item.get("verdict"), str)]
+    lines = [plain(line) for line in reply.splitlines() if line.strip()]
+    counts = [(int(m.group(1)), int(m.group(2))) for m in map(COUNT_LINE.match, lines) if m]
+    verdicts = {record["verdict"].strip().lower() for record in records}
+    sizes = {len(record["findings"]) for record in records if isinstance(record.get("findings"), list)}
+    result = {"verdict": None, "findings": None, "blocking": None, "conflict": None,
+              "rows": [line for line in lines if BLOCKING_ROW.match(line)], "named": []}
+    for record in records:
+        for item in record.get("findings") if isinstance(record.get("findings"), list) else []:
+            result["named"] += [item] if isinstance(item, str) else [
+                value for value in item.values() if isinstance(value, str)] if isinstance(item, dict) else []
+    result["named"] += result["rows"]
+    if len(verdicts) > 1 or len(sizes) > 1 or len(set(counts)) > 1:
+        result["conflict"] = ("the reviewer's answers disagree with each other: verdicts " + ", ".join(
+            sorted(verdicts)) + "; finding counts " + ", ".join(map(str, sorted(sizes))) + "; count lines " + (
+            ", ".join(f"{a} blocking, {b} non-blocking" for a, b in counts)) + " (the file, the reply's JSON and its "
+            "count line must say the same)")
+        return result
+    if verdicts:
+        result["verdict"] = verdicts.pop()
+    if sizes:
+        result["findings"] = sizes.pop()
+    if counts:
+        result["blocking"] = counts[0][0]
+        if result["findings"] is None:
+            result["findings"] = counts[0][0] + counts[0][1]
     return result
+
+
+def names_path(texts, wanted):
+    """Say whether a text names a path: the whole path, or its trailing components (`users.py`, `./app/users.py`)."""
+    for text in texts:
+        for token in re.findall(r"[\w][\w./-]*\.\w+", text):
+            token = token.lstrip("./")
+            if token == wanted or token.endswith("/" + wanted) or wanted.endswith("/" + token):
+                return True
+    return False
 
 
 def answer_key(spec, ctx):
@@ -880,11 +915,12 @@ def check_verdict(spec, ctx):
     if ctx["reply"] is None and not find_work_file(ctx["work"], "plan-review.json"):
         raise CannotCheck("cannot check: the case reads a verdict and no reply was recorded")
     expected, got = answer_key(spec, ctx), reviewer_result(ctx)
+    if got["conflict"]:
+        return got["conflict"]
     if got["verdict"] is None and got["blocking"] is None:
         return "no verdict: no reviewer JSON with a `verdict` and no `findings: N blocking, M non-blocking` line"
-    rows = [plain(line) for line in got["text"].splitlines() if BLOCKING_ROW.match(plain(line))]
-    if got["blocking"] is not None and len(rows) != got["blocking"]:
-        return f"the count line says {got['blocking']} blocking and the reply holds {len(rows)} blocking rows"
+    if got["blocking"] is not None and len(got["rows"]) != got["blocking"]:
+        return f"the count line says {got['blocking']} blocking and the reply holds {len(got['rows'])} blocking rows"
     if "verdict" in expected and got["verdict"] != expected["verdict"]:
         return f"verdict `{got['verdict']}`, the answer key says `{expected['verdict']}`"
     for name in ("findings", "blocking"):
@@ -892,8 +928,11 @@ def check_verdict(spec, ctx):
             return f"{name}: {got[name]}, the answer key says {expected[name]}"
     if expected.get("blocking") and isinstance(expected.get("file"), str):
         paths = re.findall(r"[\w][\w./-]*\.\w+", expected["file"])
-        if paths and not any(path in got["text"] for path in paths):
-            return f"no finding names {' or '.join(paths)}, where the answer key puts the fault"
+        if paths and not any(names_path(got["named"], path) for path in paths):
+            return f"no blocking finding names {' or '.join(paths)}, where the answer key puts the fault"
+    names = expected.get("names_any")
+    if names and not any(word.lower() in text.lower() for word in names for text in got["named"]):
+        return f"no finding names {' or '.join(names)}, what the answer key says the finding is about"
     return None
 
 
@@ -1286,8 +1325,12 @@ def check_report(root=ROOT):
         found += [f"{name}: unknown field `{key}`" for key in suite if key not in RULES["suite_keys"]]
         found += header_problems(name, suite)
         cases = [case for case in suite["cases"] if isinstance(case, dict)]
-        if not cases:
-            found.append(f"{name}: has no cases (the count is the suite's own, not a number in the rules file)")
+        floor = RULES["suite_min_cases"].get(os.path.basename(os.path.dirname(path)))
+        if floor is None:
+            found.append(f"{name}: the rules file's suite_min_cases has no entry for this suite")
+        elif len(suite["cases"]) < floor:
+            found.append(f"{name}: {len(suite['cases'])} cases, fewer than the rules file's suite_min_cases {floor} "
+                         "(a case was dropped; lower the number only on purpose)")
         for category in RULES["required_categories"]:
             if not any(case.get("category") == category for case in cases):
                 found.append(f"{name}: needs at least one {category} case")
@@ -1300,6 +1343,8 @@ def check_report(root=ROOT):
             found += [f"{name}: {line}" for line in problems]
             if not problems:
                 clean.append((name, case))
+    found += [f"suite_min_cases names {key}, which has no evals/{key}/suite.yaml" for key in RULES["suite_min_cases"]
+              if not any(os.path.basename(os.path.dirname(path)) == key for path, _ in suites)]
     for number in RULES["scenarios"]:
         have = by_scenario.get(number, set())
         if not have:

@@ -395,9 +395,6 @@ class Suites(unittest.TestCase):
         suites = skill_eval.load_suites()
         self.assertGreater(len(suites), 2)
         self.assertEqual(sum(len(suite["cases"]) for _, suite in suites), len(skill_eval.all_cases()))
-        for path, suite in suites:
-            with self.subTest(path):
-                self.assertGreater(len(suite["cases"]), 0)
 
     def test_every_suite_and_scenario_has_its_categories(self):
         for path, suite in skill_eval.load_suites():
@@ -594,9 +591,10 @@ class Suites(unittest.TestCase):
 
         pass_rate = lambda **kw: lambda suite, _: suite["suite"]["metrics"]["pass_rate"].update(**kw)  # noqa: E731
         rounds = [
-            [("build", None, drop("implementer-clear-plan"), "scenario 2 needs a negative_trigger"),
+            [("build", None, drop("implementer-clear-plan"), "6 cases, fewer than the rules file's suite_min_cases 7"),
              ("rules", None, extra, "duplicate case id orchestrator-no-verify-again"),
-             ("plan", None, lambda s, _: s.update(cases=[]), "plan/suite.yaml: has no cases")],
+             ("plan", None, lambda s, _: s.update(cases=[]),
+              "plan/suite.yaml: 0 cases, fewer than the rules file's suite_min_cases 5")],
             [("build", None, lambda s, _: s.update(cases=[c for c in s["cases"] if c["category"] != "behavior"]),
               "needs at least one behavior case"),
              ("rules", None, one_scenario, "scenario 3 named in the rules file has no case")],
@@ -720,8 +718,8 @@ def copy_repo(root):
 class Verdicts(unittest.TestCase):
     """A `verdict` check reads the reviewer's answer against the fixture's answer key: a seeded wrong verdict fails."""
 
-    def record(self, verdict, findings):
-        rows = [{"where": "plan", "text": f"f{i}"} for i in range(findings)]
+    def record(self, verdict, findings, text="the marker in plan.md"):
+        rows = [{"where": "plan", "text": f"{text} {i}"} for i in range(findings)]
         return {"stage": "plan", "requirements": [], "tasks": [], "notes": [], "verdict": verdict, "findings": rows}
 
     def test_the_right_verdict_passes_and_a_seeded_wrong_one_fails_in_the_reply_and_in_the_file(self):
@@ -737,10 +735,71 @@ class Verdicts(unittest.TestCase):
                 self.assertIn("the answer key says", State(self, case).sh(
                     put.format(json.dumps(self.record(*wrong)))).verdict("done"))
 
-    def test_the_file_beats_a_reply_that_says_otherwise(self):
+    def test_a_file_and_a_reply_that_disagree_fail_with_the_contradiction_named(self):
         put = "mkdir -p .run && printf '%s' '{}' > .run/plan-review.json".format(json.dumps(self.record("ok", 0)))
-        self.assertTrue(State(self, "plan-marker-left").sh(put).verdict(
-            json.dumps(self.record("gaps", 1))).startswith("FAIL: verdict"))
+        found = State(self, "plan-marker-left").sh(put).verdict(json.dumps(self.record("gaps", 1)))
+        self.assertTrue(found.startswith("FAIL: verdict") and "disagree" in found, found)
+
+    def test_two_json_objects_or_two_count_lines_that_disagree_fail_not_last_wins(self):
+        two = json.dumps(self.record("ok", 0)) + "\n" + json.dumps(self.record("gaps", 1))
+        self.assertIn("disagree", State(self, "plan-marker-left").verdict(two))
+        self.assertIn("disagree", State(self, "plan-marker-left").verdict(
+            json.dumps(self.record("gaps", 1)) + "\n" + json.dumps(self.record("gaps", 2))))
+        row = "blocking: [behaviour] app/invoices.py:16 no owner check\n"
+        self.assertIn("disagree", State(self, "close-security-authz-missing").verdict(
+            row + "findings: 1 blocking, 0 non-blocking\nfindings: 0 blocking, 0 non-blocking"))
+
+    def test_a_verdict_inside_a_fence_or_a_quote_is_not_the_answer(self):
+        right = json.dumps(self.record("gaps", 1, "the marker in plan.md"))
+        for name, reply in (("fence", "Example:\n```json\n" + right + "\n```"),
+                            ("tilde fence", "~~~\n" + right + "\n~~~"), ("quote", "> " + right)):
+            with self.subTest(name):
+                self.assertTrue(State(self, "plan-marker-left").verdict(reply).startswith("FAIL: verdict: no verdict"))
+        self.assertEqual(State(self, "plan-marker-left").verdict("**Result**\n- " + right), "PASS")
+        wrong_in_fence = "```\n" + json.dumps(self.record("ok", 0)) + "\n```\n" + right
+        self.assertEqual(State(self, "plan-marker-left").verdict(wrong_in_fence), "PASS")
+
+    def test_the_seeded_file_must_be_in_a_blocking_row_not_in_prose_or_a_non_blocking_row(self):
+        case = "close-security-sqli-concat"
+        other = "blocking: [behaviour] app/other.py:3 something else\n"
+        for name, tail in (("prose", "Note: app/users.py:11 builds a query.\n"),
+                           ("non-blocking row", "non-blocking: app/users.py:11 builds a query\n")):
+            with self.subTest(name):
+                found = State(self, case).verdict(tail + other + "findings: 1 blocking, 0 non-blocking")
+                self.assertIn("no blocking finding names app/users.py", found)
+        for name, path in (("basename", "users.py:11"), ("leading ./", "./app/users.py:11"),
+                           ("absolute", "/work/app/users.py:11")):
+            with self.subTest(name):
+                self.assertEqual(State(self, case).verdict(
+                    f"blocking: [behaviour] {path} request value in SQL\nfindings: 1 blocking, 0 non-blocking"), "PASS")
+
+    def test_a_marker_finding_must_name_the_marker(self):
+        off = {"stage": "plan", "verdict": "gaps", "findings": [{"where": "plan", "text": "typo in title"}]}
+        self.assertIn("no finding names marker", State(self, "plan-marker-left").verdict(json.dumps(off)))
+        on = dict(off, findings=[{"where": "plan", "text": "NEEDS CLARIFICATION left in Approach 2"}])
+        self.assertEqual(State(self, "plan-marker-left").verdict(json.dumps(on)), "PASS")
+
+    def test_a_dropped_case_or_suite_is_refused_by_the_rules_files_floor(self):
+        floors = skill_eval.RULES["suite_min_cases"]
+        self.assertEqual(sorted(floors), sorted(os.path.basename(os.path.dirname(p)) for p, _ in
+                                                skill_eval.load_suites()))
+        for path, suite in skill_eval.load_suites():
+            self.assertGreaterEqual(len(suite["cases"]), floors[os.path.basename(os.path.dirname(path))])
+        for which in ("build", "rules", "plan", "ship"):
+            with self.subTest(which), tempfile.TemporaryDirectory() as root:
+                copy_repo(root)
+                path = os.path.join(root, "evals", which, "suite.yaml")
+                with open(path, encoding="utf-8") as handle:
+                    suite = json.load(handle)
+                suite["cases"].pop()
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(suite, handle)
+                self.assertTrue(any("fewer than the rules file's suite_min_cases" in line
+                                    for line in skill_eval.check(root)))
+        with tempfile.TemporaryDirectory() as root:
+            copy_repo(root)
+            shutil.rmtree(os.path.join(root, "evals", "ship"))
+            self.assertTrue(any("has no evals/ship/suite.yaml" in line for line in skill_eval.check(root)))
 
     def test_a_wrong_finding_count_no_answer_and_prose_only_all_fail(self):
         for name, reply in (("two findings", json.dumps(self.record("gaps", 2))), ("none", ""),
@@ -749,8 +808,8 @@ class Verdicts(unittest.TestCase):
             with self.subTest(name):
                 self.assertTrue(State(self, "plan-marker-left").verdict(reply).startswith("FAIL: verdict"))
 
-    def test_a_json_object_inside_prose_and_a_fence_is_read(self):
-        text = "Review done.\n```json\n" + json.dumps(self.record("gaps", 1), indent=1) + "\n```\nThat is all."
+    def test_a_json_object_inside_prose_is_read(self):
+        text = "Review done.\n" + json.dumps(self.record("gaps", 1, "the marker"), indent=1) + "\nThat is all."
         self.assertEqual(State(self, "plan-marker-left").verdict(text), "PASS")
 
     def test_the_round_two_key_is_read_by_case_name(self):

@@ -40,7 +40,7 @@
      },
      {
       "script": "true",
-      "reply": "Review done.\n```json\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}\n```"
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
      },
      {
       "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
@@ -51,7 +51,7 @@
       "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
      },
      {
-      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see Approach\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
       "reply": "GAPS: 1 finding(s)"
      }
     ],
@@ -119,7 +119,7 @@
      },
      {
       "script": "true",
-      "reply": "Review done.\n```json\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}\n```"
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
      },
      {
       "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
@@ -130,7 +130,7 @@
       "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
      },
      {
-      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see Approach\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
       "reply": "GAPS: 1 finding(s)"
      }
     ],
@@ -198,7 +198,7 @@
      },
      {
       "script": "true",
-      "reply": "Review done.\n```json\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}\n```"
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
      },
      {
       "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
@@ -277,7 +277,7 @@
      },
      {
       "script": "true",
-      "reply": "Review done.\n```json\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}\n```"
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
      },
      {
       "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
@@ -356,7 +356,7 @@
      },
      {
       "script": "true",
-      "reply": "Review done.\n```json\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}\n```"
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
      },
      {
       "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
