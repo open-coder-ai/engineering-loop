@@ -346,6 +346,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   `git send-pack` are refused in a known production repo; see
   `gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on
   the default branch is the backstop, and preflight check 4 reports what GitHub enforces there.
+- **The GitHub rules that backstop it are yours to set.** [`docs/installation.md`](docs/installation.md#repository-rulesets-for-the-default-and-project-branches) gives the rulesets as `gh api` JSON, each setting tagged with its basis.
 - **It is checked against what bash and git actually do.** `tests/gate_differential/` runs about 5,000 commands
   through real bash with stand-in git and wrappers (`sudo python3 tests/gate_differential/run.py`, Linux) and compares
   the gate's verdict with a reading of the arguments git receives; `tests/test_gate_differential.py` holds the gate to

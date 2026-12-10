@@ -656,3 +656,5 @@ Claude Code (the other agents: see the table above):
     /plugin install engineering-loop@engineering-loop
 
 Needs: `git`, the GitHub CLI (`gh`) signed in, Python 3.9 or later and the repo's own toolchain. Chock is optional.
+
+Repository rulesets for the default and project branches: [Installation](../../docs/installation.md#repository-rulesets-for-the-default-and-project-branches).
