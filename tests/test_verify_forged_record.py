@@ -10,10 +10,13 @@ import subprocess
 import sys
 
 from helpers import RepoCase, run_script, write
-from test_ci_verify import KEY, lock_json
+from test_ci_verify import KEY, SAME_NOTE, lock_json
 import verify_record
 from test_verify_record import R1, R2, SPEC, TABLE
 
+VERIFIED = ["engineering-loop: verified"]
+# Under --merge the specs checkout is the default branch itself, which ci says it did not compare.
+MERGED = [SAME_NOTE, "engineering-loop: verified (default branch comparison: not compared)"]
 OTHER = SPEC.replace("returns a CSV", "returns a PDF").replace("# Spec 001: Export", "# Spec 002: Import")
 
 
@@ -100,7 +103,7 @@ class ForgedRecord(RepoCase):
             self.write_record(self.stamp(), sealed=True)
             for extra in ((), ("--merge",)):
                 self.assertEqual(self.check(*extra)[0], 0, extra)
-                self.assertEqual(self.ci(*extra), (0, ["engineering-loop: verified"]), (locked, extra))
+                self.assertEqual(self.ci(*extra), (0, MERGED if extra else VERIFIED), (locked, extra))
 
     def test_a_record_naming_a_commit_it_was_not_run_on_is_refused(self):
         genuine = self.stamp()
@@ -232,7 +235,7 @@ class ForgedRecord(RepoCase):
                 handle.write("\n" + sentence + "\n")
             for extra in ((), ("--merge",)):
                 self.assertEqual(self.check(*extra)[0], 0, (sentence, extra))
-                self.assertEqual(self.ci(*extra), (0, ["engineering-loop: verified"]), (sentence, extra))
+                self.assertEqual(self.ci(*extra), (0, MERGED if extra else VERIFIED), (sentence, extra))
 
     def test_a_stamp_line_with_its_fields_reordered_is_refused(self):
         self.write_record(self.stamp(), sealed=True)

@@ -3,6 +3,8 @@
 # The checker scripts come from a pinned commit of the plugin repo (replace __ENGINEERING_LOOP_SHA__ with a full
 # 40-character commit SHA), never from the pull request. Only where this repo carries the plugin itself (this
 # plugin's own dogfood job), check out `${{ github.event.pull_request.base.sha }}` of this repo instead.
+# Optional repository variable SPECS_REF: the specs branch or pull request ref under review; empty means the default
+# branch. Set it so `ci --merge` can compare the lock and record with the specs default branch (fetch-depth 0 below).
 # The check is only as strong as protection of THIS file: a pull request runs the workflow from its merge ref.
 name: verify-record
 
@@ -43,6 +45,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ vars.SPECS_REPO }}
+          ref: ${{ vars.SPECS_REF }}
           path: specs
           fetch-depth: 0
           persist-credentials: false
