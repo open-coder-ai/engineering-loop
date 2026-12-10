@@ -145,15 +145,6 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | --- | --- |
 | `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only in the index, so this command alone blocks nothing; the run step's `Guard scan: enforce` parks an item on its blocker findings. `--commit <sha>` scans one commit's whole tree in place of `--base`/`--head` |
 
-### Guard scan in an item session (build and verify)
-
-The build skill (step 5a) and the verify skill (step 5b) run `scan --repo . --base <base> --head HEAD --packs <ids>` on the
-task's diff, with the packs of the preflight's `Packs:` segment (no segment: every pack in the index). `Packs: none`, no
-preflight or `Guard scan: off` skips the step with one line. A row that starts `blocking:` is a blocker finding for a
-fix round (in verify, a fail); a `non-blocking:` row (the default `report` mode) is listed in the report and the pull
-request body and starts nothing. A scan error (exit 2, an unknown or data-only pack id) is reported and never counted as
-clean. This is advisory: the scan at merge below stays the enforcement.
-
 ### Guard scan at merge (the run step)
 
 Two optional lines of the approved `preflight.md`, separate from the older `Guardrails: repo | agent | none` line:
@@ -165,6 +156,13 @@ Two optional lines of the approved `preflight.md`, separate from the older `Guar
 
 A third optional segment, `· Packs: id, id | none`, sits on the `Guardrails:` line and names the packs of `guardrails/packs.json` the scan runs
 (absent: every pack; `none`: no scan, recorded as `guardrails: no packs chosen`; an unknown id is a preflight error).
+
+In an item session the build skill (step 5a) and the verify skill (step 5b) also run `guard_scan.py scan --repo . --base
+<base> --head HEAD --packs <ids>` on the task's diff, with the packs of the `Packs:` segment (absent: every pack; `none`,
+no preflight or `Guard scan: off`: the step is skipped with one line). A `blocking:` row is a blocker finding for a fix
+round (in verify, a fail); a `non-blocking:` row (the default `report` mode) is only listed in the report and the pull
+request body; a scan error (exit 2, an unknown or data-only pack id) is reported and never counted as clean. This is
+advisory: the scan at merge stays the enforcement.
 
 The run step scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
 beyond either the result is `not run`. A line that is only a guard scan label and one value, in any other form than `- Guard scan: ...` or

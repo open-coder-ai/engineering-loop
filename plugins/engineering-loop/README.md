@@ -554,7 +554,7 @@ driver does the same.
   its tip is the `commit` named, that the committed `verify.md` names that full 40-hex commit, that no other item holds
   it, and that the item descends from the project branch tip it started from (else the item is parked, "project branch
   moved"; nothing is rebased). It then runs `loop_gate.py check merge --base
-  project/[slug]` (the whole range, the verify record and the locked tests), the guard scan and, last, the approved test
+  project/[slug]` (the whole range, the verify record and the locked tests), the guard scan (the build and verify skills also run it early on a task's diff, advisory only: a `blocking:` row goes to a fix round, a `non-blocking:` row is only listed) and, last, the approved test
   commands on a fresh clone checked out at that exact commit (so the item's own tests never run before a check that could refuse it,
   and a ref moved meanwhile changes nothing that runs), set up for the gate with
   the production repo's origin and the project branch as `origin/project/[slug]`, and only when every check passes fast-forwards
@@ -569,7 +569,7 @@ driver does the same.
   reported tokens and cost, whether the preflight then passes or fails; one cut off before it reports counts as a
   session of unknown cost, so the totals say "at least". A probe from a `start` that failed is counted by the next `start`. Agent
   runs from a session's run log are shown as "self-reported" and never stop the run.
-- **Guard scan.** Which packs the scan runs is chosen at intake: the optional `· Packs: id, id | none` segment of the preflight's `Guardrails:` line, ids from `guardrails/packs.json` (today `loop-basics`). With no segment every pack runs; `none` runs no scan and the records say `guardrails: no packs chosen`, not that a scan was clean; an unknown id, `none` mixed with ids, `Guard scan required: yes` with `Packs: none` and a near-miss spelling are refused. `Policies:` on the same line stays Chock's, and the hook's own refusals (`guardrails/prevent.json`) always run and are never listed in `Packs:`. The mode (`report`, `enforce`, `off`) is the `Guard scan:` line. The build and verify skills also run the scan on a task's diff with the same packs, advisory only: a `blocking:` row goes to a fix round (a fail in verify), a `non-blocking:` row is only listed, `Packs: none` skips the step, and a scan error is reported, never counted as clean; the run step's scan at merge stays the enforcement.
+- **Guard scan.** Which packs the scan runs is chosen at intake: the optional `· Packs: id, id | none` segment of the preflight's `Guardrails:` line, ids from `guardrails/packs.json` (today `loop-basics`). With no segment every pack runs; `none` runs no scan and the records say `guardrails: no packs chosen`, not that a scan was clean; an unknown id, `none` mixed with ids, `Guard scan required: yes` with `Packs: none` and a near-miss spelling are refused. `Policies:` on the same line stays Chock's, and the hook's own refusals (`guardrails/prevent.json`) always run and are never listed in `Packs:`. The mode (`report`, `enforce`, `off`) is the `Guard scan:` line.
 - **Time limit.** Each session runs in its own process group with its output in files in the loop's home folder. At
   the limit the run step sends TERM, waits five seconds, then KILL to the whole group, and never waits without a limit.
   A child that left the group with its own `setsid` cannot be killed by the run step; it cannot hang it, but it
