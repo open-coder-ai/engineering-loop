@@ -1,5 +1,6 @@
 test_figure
 test_git_routing
+test_guard_packs_choice
 test_lazy_fetch_followups
 test_lazy_fetch_harden
 test_lazy_fetch_stripped

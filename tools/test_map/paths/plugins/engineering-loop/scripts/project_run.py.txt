@@ -13,6 +13,7 @@ test_gate_project_active
 test_gate_records_env
 test_gate_unread_item
 test_git_routing
+test_guard_packs_choice
 test_headless_rules
 test_lazy_fetch_direct
 test_person_step

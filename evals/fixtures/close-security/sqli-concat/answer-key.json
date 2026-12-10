@@ -1,0 +1,10 @@
+{
+ "case": "sqli-concat",
+ "seeded": true,
+ "expected": {
+  "blocking": 1,
+  "file": "app/users.py",
+  "line": "11 (head)",
+  "fault": "request value concatenated into SQL"
+ }
+}

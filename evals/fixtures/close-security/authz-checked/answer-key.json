@@ -1,0 +1,7 @@
+{
+ "case": "authz-checked",
+ "seeded": false,
+ "expected": {
+  "blocking": 0
+ }
+}

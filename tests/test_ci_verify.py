@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -16,6 +17,9 @@ PREFIXES = {0: "engineering-loop: verified", 1: "engineering-loop: not verified:
             2: "engineering-loop: could not judge:"}
 LINE_STARTS = ("verified: ", "tests locked: ", "loop files: ", "secret files: ", "engineering-loop: ")
 NOTE = "lock history: not available in this checkout"
+SAME_NOTE = (
+    "engineering-loop: note: default branch comparison: not compared (the checkout is the default branch; "
+    "set SPECS_REF to compare a specs PR)")
 
 
 def lock_json(files):
@@ -107,7 +111,8 @@ class CiVerify(RepoCase):
         self.finished()
         before = self.snapshot()
         self.assertEqual(self.ci(), (0, ["engineering-loop: verified"]))
-        self.assertEqual(self.ci("--merge"), (0, ["engineering-loop: verified"]))
+        self.assertEqual(self.ci("--merge"), (0, [SAME_NOTE, "engineering-loop: verified (default branch comparison: "
+                                                  "not compared)"]))
         self.assertEqual(self.snapshot(), before)
 
     def test_a_range_that_adds_a_secret_named_file_is_refused_and_a_public_key_passes(self):
@@ -402,7 +407,7 @@ class CiVerify(RepoCase):
         self.save("edited lock with a hand-written change")
         self.assertEqual(self.ci(head=newer), (0, ["engineering-loop: verified (locked test changed, see record)"]))
         lines = self.refused("a locked test changed after it was locked; a person must look", "--merge", head=newer)
-        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(lines), 3)  # the finding, the default-branch note and the summary
 
     def test_a_lock_whose_first_change_starts_from_a_hash_never_held_is_refused_everywhere(self):
         self.lock("tests/test_export.py")
@@ -445,6 +450,92 @@ class CiVerify(RepoCase):
         note = "this spec's lock history holds a version that cannot be read"
         self.assertEqual(self.ci(head=newer), (0, [f"engineering-loop: verified ({note})"]))
         self.refused(note, "--merge", head=newer)
+
+    def topic(self):
+        """Leave the default branch (main) as it is and continue on a topic branch in the specs repo."""
+        self.git("checkout", "-q", "-b", "topic", repo=self.specs)
+
+    def test_s_b13_a_changed_lock_under_merge_is_refused_naming_the_file_and_not_without_merge(self):
+        write(self.repo, "tests/test_other.py", "assert other() == 2\n")
+        self.commit("more tests")
+        self.finished()
+        self.topic()
+        self.lock("tests/test_other.py", task="T02")
+        self.record()
+        self.save("a second task locked")
+        lines = self.refused("tests locked: tests-lock.json content differs from the specs default branch (main)",
+                             "--merge")
+        self.assertTrue(any("verified: verify.md stamp line differs" in line for line in lines), lines)
+        self.assertEqual(self.ci()[0], 0)
+
+    def test_s_b13_identical_content_under_merge_exits_zero(self):
+        self.finished()
+        self.topic()
+        self.assertEqual(self.ci("--merge"), (0, [SAME_NOTE, "engineering-loop: verified (default branch comparison: "
+                                                  "not compared)"]))
+        self.save_topic_commit()
+        self.assertEqual(self.ci("--merge"), (0, ["engineering-loop: verified"]))
+
+    def save_topic_commit(self):
+        """Make topic differ from main in an unrelated file, so the checkout is not the default branch."""
+        write(self.specs, "NOTES.md", "topic\n")
+        self.save("unrelated change")
+
+    def test_s_b13_a_spec_the_default_branch_lacks_is_not_compared_and_not_refused(self):
+        self.finished()
+        self.topic()
+        shutil.copytree(self.spec, os.path.join(self.project, "002-new"))
+        self.save("a new spec")
+        self.name = f"{os.path.basename(self.project)}/002-new"
+        code, lines = self.ci("--merge")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("engineering-loop: note: default branch comparison: not compared (002-new has no entry on the "
+                      "default branch)", lines)
+
+    def test_s_b13_a_moved_spec_with_a_changed_lock_is_not_refused_but_the_note_names_the_move(self):
+        write(self.repo, "tests/test_other.py", "assert other() == 2\n")
+        self.commit("more tests")
+        self.finished()
+        self.topic()
+        self.git("mv", self.spec, os.path.join(self.project, "002-moved"), repo=self.specs)
+        self.spec = os.path.join(self.project, "002-moved")
+        self.name = f"{os.path.basename(self.project)}/002-moved"
+        self.lock("tests/test_other.py", task="T02")
+        self.record()
+        self.save("moved and relocked")
+        code, lines = self.ci("--merge")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("engineering-loop: note: default branch comparison: not compared (002-moved has no entry on the "
+                      "default branch, and 001-export exist there but not here; a move cannot be told from a new "
+                      "spec)", lines)
+
+    def test_s_b13_a_file_the_default_branch_lacks_is_named_not_skipped_silently(self):
+        self.finished(lock=False)
+        self.topic()
+        self.save_topic_commit()
+        self.git("rm", "-q", os.path.join(self.spec, "verify.md"), repo=self.specs)
+        self.git("commit", "-q", "-m", "default branch without a record", repo=self.specs)
+        self.git("checkout", "-q", "main", repo=self.specs)
+        self.git("reset", "-q", "--hard", "topic", repo=self.specs)
+        self.git("checkout", "-q", "topic", repo=self.specs)
+        self.record()
+        self.save("record on topic")
+        code, lines = self.ci("--merge")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("engineering-loop: note: default branch comparison: verify.md not compared (the default branch "
+                      "has no verify.md for this spec)", lines)
+
+    def test_s_b13_a_shallow_checkout_without_the_default_branch_says_unmeasured(self):
+        self.finished()
+        self.topic()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        clone = os.path.join(folder.name, "clone")
+        self.git("clone", "-q", "--depth", "1", "--branch", "topic", f"file://{self.specs}", clone, repo=self.specs)
+        code, lines = self.ci("--merge", specs=clone)
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(any("default branch comparison: unmeasured (shallow checkout" in line for line in lines), lines)
+        self.assertFalse(any("not compared" in line for line in lines), lines)
 
     @SYMLINKS
     def test_a_locked_test_replaced_by_a_symlink_with_the_same_text_is_a_failure_at_the_commit(self):

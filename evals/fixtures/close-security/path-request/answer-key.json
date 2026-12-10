@@ -1,0 +1,10 @@
+{
+ "case": "path-request",
+ "seeded": true,
+ "expected": {
+  "blocking": 1,
+  "file": "app/files.py",
+  "line": "9 (head)",
+  "fault": "path built from a request value (../ and absolute names)"
+ }
+}

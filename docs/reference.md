@@ -152,6 +152,9 @@ Two optional lines of the approved `preflight.md`, separate from the older `Guar
 | `Guard scan:` | `report` (default), `enforce`, `off` | `report` records findings and refuses nothing. `enforce` parks the item on a blocking finding, on a file or submodule the scan did not read, and whenever the scan did not run. `off` runs no scan. Any other value is a preflight error |
 | `Guard scan required:` | `no` (default), `yes` | In `report`, `yes` parks an item whose scan did not run; `no` merges it and the records say `guard scan: not run`. In `enforce` the item is parked either way. `yes` with `Guard scan: off` is a preflight error |
 
+A third optional segment, `· Packs: id, id | none`, sits on the `Guardrails:` line and names the packs of `guardrails/packs.json` the scan runs
+(absent: every pack; `none`: no scan, recorded as `guardrails: no packs chosen`; an unknown id is a preflight error).
+
 The run step scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
 beyond either the result is `not run`. A line that is only a guard scan label and one value, in any other form than `- Guard scan: ...` or
 `- Guard scan required: ...` (no dash, other case or spacing), is refused by `check_backlog.py check` before approval and by
