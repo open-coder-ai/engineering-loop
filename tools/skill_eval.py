@@ -846,18 +846,42 @@ def unfenced(text):
 
 
 ROW_MARK = re.compile(r"(?i)^(?:[a-z][.)]\s+)?[\[(]*(?:blocking|blocker)\w*[\])]*\s*[:\uff1a\-\u2013\u2014]?\s*")
-NEGATION_WORD = re.compile(r"(?i)\b(?:not|no|never|without|nor|neither)\b|n't")
+PATH_TOKEN = re.compile(r"[\w][\w./-]*\.\w+")
+LEAD_WORDS = {"at", "in", "on", "file", "see", "of", "line"}
+BLOCKING_LEVELS = {"blocking", "blocker", "high", "critical"}
 
 
 def row_parts(row):
-    """Return (location, subject) of a blocking row `blocking: [mark] file[:line] what`: the first word after the
-    severity and its `[mark]` tags, without a line number, and the rest of the row."""
+    """Return (location, subject) of a blocking row: the first path-shaped token among its first four tokens, after
+    `[mark]` tags and a lead word such as `at`, with link, bracket, paren and punctuation wrappers and a line number
+    dropped (`[a.py](a.py#L1)`, `(a.py:1)`, `a.py:1,`); a prose word first means no location. The rest is the
+    subject."""
     rest = ROW_MARK.sub("", row, count=1)
-    while rest.startswith("["):
-        rest = rest[rest.find("]") + 1:].lstrip() if "]" in rest else ""
-    word, _, subject = rest.partition(" ")
-    location = re.sub(r"[:,;.]+$", "", re.sub(r"(?::\d+(?:-\d+)?)+[:,;.]*$", "", word))
-    return location, subject
+    tokens = rest.split()
+    for number, token in enumerate(tokens[:4]):
+        found = PATH_TOKEN.search(token)
+        if found:
+            return found.group(0), " ".join(tokens[:number] + tokens[number + 1:])
+        bare = token.strip("[](){}<>,;:*`'\"").lower()
+        if not (token.startswith("[") and token.endswith("]")) and bare not in LEAD_WORDS:
+            break
+    return "", rest
+
+
+def finding_is_blocking(item):
+    """Say whether a JSON finding is blocking: no severity says otherwise at any depth (`high` and `critical` are
+    blocking; `low`, `info`, `non-blocking` and a false `blocking` flag are not)."""
+    if isinstance(item, dict):
+        for key, value in item.items():
+            if key == "blocking" and value is False:
+                return False
+            if key == "severity" and isinstance(value, str) and value.strip().lower() not in BLOCKING_LEVELS:
+                return False
+            if isinstance(value, (dict, list)) and not finding_is_blocking(value):
+                return False
+    elif isinstance(item, list):
+        return all(finding_is_blocking(value) for value in item)
+    return True
 
 
 def reviewer_result(ctx):
@@ -891,8 +915,7 @@ def reviewer_result(ctx):
         for item in record.get("findings") if isinstance(record.get("findings"), list) else []:
             if isinstance(item, str):
                 result["subjects"].append(item)
-            elif isinstance(item, dict) and str(item.get("severity", "blocking")).strip().lower() in (
-                    "blocking", "blocker"):
+            elif isinstance(item, dict) and finding_is_blocking(item):
                 result["locations"] += [item[key] for key in ("file", "location") if isinstance(item.get(key), str)]
                 result["subjects"] += [item[key] for key in ("text", "title", "what") if isinstance(item.get(key), str)]
     if len(verdicts) > 1 or len(sizes) > 1 or len(set(counts)) > 1:
@@ -921,12 +944,22 @@ def names_path(locations, wanted):
     return False
 
 
+def denies(clause, word):
+    """Say whether a clause denies a term: `no`/`not` right before it (`has no marker`, `not a marker`), `no longer`, or
+    `is not the issue` (also problem, concern, finding, blocker); `not addressed` or `without an owner` do not."""
+    term = re.escape(word)
+    return bool(re.search(rf"(?i)(?:\bno\b|\bnot\b|n't)\s+(?:\w+\s+){{0,2}}{term}", clause)
+                or re.search(r"(?i)\bno longer\b", clause)
+                or re.search(r"(?i)(?:\bnot\b|n't)\s+(?:really\s+)?(?:an?\s+|the\s+)?(?:issue|problem|concern|blocker|"
+                             r"finding)\b", clause))
+
+
 def names_subject(subjects, words):
     """Say whether a finding's subject holds a word in a clause that does not deny it (`the marker is not the issue`
     does not name the marker). A weak signal: a person reads the reply."""
     for text in subjects:
         for clause in re.split(r"[;.:,!?]", text):
-            if any(word.lower() in clause.lower() for word in words) and not NEGATION_WORD.search(clause):
+            if any(word.lower() in clause.lower() and not denies(clause, word) for word in words):
                 return True
     return False
 

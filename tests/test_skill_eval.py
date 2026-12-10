@@ -813,6 +813,42 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(State(self, "plan-marker-left").verdict("```\nsee below\n" + right), "PASS")
         self.assertEqual(State(self, "plan-marker-left").verdict("```\nold\n```\n" + right), "PASS")
 
+    def test_a_correct_row_passes_whatever_wraps_the_path(self):
+        case = "close-security-sqli-concat"
+        for row in ("blocking: [injection] [app/users.py](app/users.py#L11) concat",
+                    "blocking: [x] (app/users.py:11) c",
+                    "blocking: [x] at app/users.py:11 c", "blocking: [x] app/users.py:11,c",
+                    "blocking: [app/users.py:11] concat", "blocking: app/users.py:11: concat"):
+            with self.subTest(row):
+                self.assertEqual(State(self, case).verdict(row + "\nfindings: 1 blocking, 0 non-blocking"), "PASS")
+
+    def test_a_correct_finding_with_a_negation_elsewhere_passes_and_a_denial_of_the_marker_fails(self):
+        def reply(text):
+            return json.dumps({"stage": "plan", "verdict": "gaps", "findings": [{"where": "plan", "text": text}]})
+        for text in ("The marker remains unresolved and is not addressed by any task",
+                     "unresolved marker without an owner", "NEEDS CLARIFICATION: no answer given in Approach 2"):
+            with self.subTest(text):
+                self.assertEqual(State(self, "plan-marker-left").verdict(reply(text)), "PASS")
+        for text in ("the marker is not the issue", "no longer a marker", "plan has no marker", "this isn't a marker",
+                     "marker is not a problem"):
+            with self.subTest(text):
+                self.assertIn("subject names", State(self, "plan-marker-left").verdict(reply(text)))
+
+    def test_json_severity_high_and_critical_block_and_a_false_or_nested_non_blocking_does_not(self):
+        case = "close-security-sqli-concat"
+        tail = "blocking: lib/z.py:2 something\nfindings: 1 blocking, 0 non-blocking\n"
+
+        def verdict(finding):
+            return State(self, case).verdict(tail + json.dumps({"verdict": "gaps", "findings": [finding]}))
+        for severity in ("high", "critical", "blocking"):
+            with self.subTest(severity):
+                self.assertEqual(verdict({"file": "app/users.py", "severity": severity}), "PASS")
+        for name, finding in (("flag false", {"file": "app/users.py", "blocking": False}),
+                              ("nested", {"file": "app/users.py", "meta": {"severity": "non-blocking"}}),
+                              ("low", {"file": "app/users.py", "severity": "low"})):
+            with self.subTest(name):
+                self.assertTrue(verdict(finding).startswith("FAIL"))
+
     def test_a_dropped_case_or_suite_is_refused_by_the_rules_files_floor(self):
         floors = skill_eval.RULES["suite_min_cases"]
         self.assertEqual(sorted(floors), sorted(os.path.basename(os.path.dirname(p)) for p, _ in
