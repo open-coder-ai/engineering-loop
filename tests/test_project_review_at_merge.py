@@ -415,7 +415,8 @@ class PackageRecord(unittest.TestCase):
     def test_no_package_means_a_section_that_says_what_is_not_listed_and_no_finding(self):
         status = {"items": {"W001": {"state": "merged"}}}
         text = "\n".join(project_verify.package_lines(status))
-        for words in ("version, hash or feature", "package index", "lockfile", "source (git, path, registry)"):
+        for words in ("version, hash or feature", "lockfile", "branch, tag or commit", "another path on the same host",
+                      "only package.json's move into dependencies", "new registry or index", "more are not shown"):
             self.assertIn(words, text)
         self.assertEqual(project_verify.package_problems(text, status), [])
         self.assertEqual(project_verify.package_problems("# record\n", status), [])

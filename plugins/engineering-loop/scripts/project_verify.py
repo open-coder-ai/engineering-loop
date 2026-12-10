@@ -303,7 +303,6 @@ def walk(node, label):
 
 
 REQUIREMENT_NOTES = ("included requirements ", "package source option ", "local requirement ", "requirement line ")
-LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum")
 
 
 def go_directive_lines(text, word):
@@ -335,8 +334,7 @@ def requirement_lines(text, start):
 
 def note_is_new(repo, base, head, path, text, old_notes, old_path):
     """Say whether an unread-part note is for a part this range added or changed (when unsure, say yes)."""
-    name = posixpath.basename(path).casefold()
-    if text == "not a supported format" and (name in LOCKFILES or name.endswith(".lock")):
+    if text == "not a supported format" and check_dependencies.is_lockfile(path):
         return False  # a lockfile pins versions; the manifest next to it names the packages
     kind = check_dependencies.manifest_kind(path)
     if f"{old_path}: {text}" not in old_notes or kind not in ("requirements", "pyproject.toml", "cargo.toml", "go.mod"):
@@ -371,10 +369,15 @@ def stop_reason(error, printed):
     return text[:200]
 
 
+MAX_PACKAGE_ROWS = 200
+
+
 def package_row(note):
     """Return the row for a note, labelled for what it says: a part not read, a source named, or a move not compared."""
     if re.search(r"is added from|now comes from|source of .* changed", note):
         return {"file": "added packages", "what": f"source noted: {note}"}
+    if re.search(r" moved into | is now bundled$", note):
+        return {"file": "added packages", "what": f"section noted: {note}"}
     if "moved manifest not compared" in note:
         return {"file": "added packages", "what": f"not compared: {note}"}
     return {"file": "added packages", "what": f"not read: {note}"}
@@ -398,9 +401,12 @@ def packages_added(repo, base, head):
         return [{"file": "added packages", "what": f"not read: {stop_reason(error, err.getvalue())}"}]
     shown = [note for note in notes if note_is_new(repo, base, head, *note.partition(": ")[::2], old_notes,
                                                    renames.get(note.partition(": ")[0], note.partition(": ")[0]))]
-    return [{"file": path, "what": name} for path, name in added] + [
+    rows = [{"file": path, "what": name} for path, name in added] + [
         {"file": "added packages", "what": f"not read: {path}: {reason}"} for path, reason in cannot] + [
         package_row(note) for note in shown]
+    if len(rows) > MAX_PACKAGE_ROWS:
+        rows[MAX_PACKAGE_ROWS:] = [{"file": "added packages", "what": f"{len(rows) - MAX_PACKAGE_ROWS} more not shown"}]
+    return rows
 
 
 def tool_config_rows(status, key="tool_configs"):
@@ -433,8 +439,11 @@ PACKAGES = "Packages an item added"
 PACKAGES_INTRO = ("A package an item's commits added to a manifest the checker reads (package.json, requirements.txt, "
                   "pyproject.toml, Cargo.toml, go.mod): a fact for the person who merges, who looks at each. "
                   "Delivery did not stop for it. Not listed: a version, hash or feature change of a package "
-                  "already there, a changed source (git, path, registry) of one, a new package index, a lockfile "
-                  "change.")
+                  "already there, a branch, tag or commit of a git source, a file URL moved to another path on the "
+                  "same host, a path dependency pointed at another path, a package moved between sections (only "
+                  "package.json's move into dependencies is listed), a lockfile change. A source that moved to a "
+                  "git, URL or path, a new registry or index, and a bundled package are listed. After "
+                  f"{MAX_PACKAGE_ROWS} rows one row says how many more are not shown.")
 
 
 def package_lines(status):

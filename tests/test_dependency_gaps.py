@@ -1,0 +1,188 @@
+"""Tests for G1-11b: a source swap, a section move and a lockfile name in the packages record, and its row cap."""
+import json
+import os
+import sys
+import unittest
+
+from helpers import SCRIPTS, RepoCase, write
+
+sys.path.insert(0, SCRIPTS)
+import check_dependencies  # noqa: E402
+import project_verify  # noqa: E402
+
+
+class Gaps(RepoCase):
+    """packages_added over two commits of one file."""
+
+    def between(self, path, old, new):
+        """Commit old then new at path; return packages_added over the two."""
+        write(self.repo, path, old)
+        before = self.commit("base")
+        write(self.repo, path, new)
+        return project_verify.packages_added(self.repo, before, self.commit("change"))
+
+    def one_row(self, path, old, new, start="source noted: "):
+        """Assert the change gives exactly one row, beginning start."""
+        rows = self.between(path, old, new)
+        self.assertEqual(len(rows), 1, rows)
+        self.assertTrue(rows[0]["what"].startswith(start), rows)
+
+    def none(self, path, old, new):
+        """Assert the change gives no row."""
+        self.assertEqual(self.between(path, old, new), [])
+
+
+class SourceSwaps(Gaps):
+    """A package already there that comes from somewhere else now."""
+
+    def test_each_swap_of_an_existing_package_gives_a_row(self):
+        toml = "[dependencies]\n{}\n"
+        cases = (
+            ("requirements.txt", "-e git+https://x/a#egg=a\n", "-e git+https://evil/a#egg=a\n"),
+            ("requirements.txt", "a @ https://x/a.whl\n", "a @ https://evil/a.whl\n"),
+            ("requirements.txt", "git+https://github.com/x/a#egg=a\n", "git+https://github.com/evil/a#egg=a\n"),
+            ("pyproject.toml", '[project]\ndependencies = ["a @ https://x/a.whl"]\n',
+             '[project]\ndependencies = ["a @ https://evil/a.whl"]\n'),
+            ("Cargo.toml", toml.format('a = {git = "https://x/a"}'), toml.format('a = {git = "https://evil/a"}')),
+            ("Cargo.toml", toml.format('a = {path = "../a"}'), toml.format('a = {git = "https://x/a"}')),
+            ("Cargo.toml", toml.format('a = {version = "1"}'), toml.format('a = {version = "1", registry = "evil"}')),
+            ("pyproject.toml", '[tool.poetry.dependencies]\na = {git = "https://x/a"}\n',
+             '[tool.poetry.dependencies]\na = {git = "https://evil/a"}\n'),
+            ("pyproject.toml", '[tool.poetry.dependencies]\na = "1"\n',
+             '[tool.poetry.dependencies]\na = {version = "1", source = "evil"}\n'),
+        )
+        for path, old, new in cases:
+            with self.subTest(path=path, new=new):
+                self.setUp()
+                self.one_row(path, old, new)
+
+    def test_a_new_uv_index_section_gives_a_row(self):
+        base = '[project]\nname = "a"\n'
+        self.one_row("pyproject.toml", base, base + '[[tool.uv.index]]\nname = "e"\nurl = "https://evil/simple"\n',
+                     "not read: ")
+
+    def test_changes_that_keep_the_source_give_no_row(self):
+        toml = "[dependencies]\n{}\n"
+        cases = (
+            ("requirements.txt", "-e git+https://x/a@v1#egg=a\n", "-e git+https://x/a.git@v2#egg=a\n"),
+            ("requirements.txt", "a @ https://x/a-1.whl\n", "a @ https://x/dist/a-2.whl\n"),
+            ("requirements.txt", "a @ https://x/a.whl\nb\n", "b\na @ https://x/a.whl\n"),
+            ("requirements.txt", "a @ https://x/a.whl\n", "a   @   https://x/a.whl   # note\n"),
+            ("requirements.txt", "a==1\n", "a==2\n"),
+            ("pyproject.toml", '[project]\ndependencies = ["a @ https://x/a-1.whl"]\n',
+             '[project]\ndependencies = ["a @ https://X/a-2.whl"]\n'),
+            ("Cargo.toml", toml.format('a = {git = "https://x/a", tag = "1"}'),
+             toml.format('a = {git = "https://x/a.git", tag = "2"}')),
+            ("Cargo.toml", toml.format('a = {version = "1", registry = "r"}'),
+             toml.format('a = {version = "2", registry = "r"}')),
+            ("Cargo.toml", toml.format('a = {path = "../a"}'), toml.format('a = {path = "../a", version = "2"}')),
+            ("pyproject.toml", '[tool.poetry.dependencies]\na = {git = "https://x/a", rev = "1"}\n',
+             '[tool.poetry.dependencies]\na = {git = "https://x/a", rev = "2"}\n'),
+            ("pyproject.toml", '[tool.poetry.dependencies]\na = {git = "https://x/a"}\n',
+             '[tool.poetry.dependencies]\n\na   =   {git = "https://x/a"}\n'),
+            ("pyproject.toml", '[project]\nname = "a"\n[[tool.uv.index]]\nname = "e"\nurl = "https://i/simple"\n',
+             '[project]\nname = "b"\n[[tool.uv.index]]\nname = "e"\nurl = "https://i/simple"\n'),
+        )
+        for path, old, new in cases:
+            with self.subTest(path=path, new=new):
+                self.setUp()
+                self.none(path, old, new)
+
+    def test_a_same_content_rename_gives_no_row(self):
+        write(self.repo, "a/requirements.txt", "a @ https://x/a.whl\n")
+        write(self.repo, "Cargo.toml", '[dependencies]\na = {git = "https://x/a"}\n')
+        before = self.commit("base")
+        self.git("mv", "a/requirements.txt", "a/requirements-dev.txt")
+        os.makedirs(os.path.join(self.repo, "sub"))
+        self.git("mv", "Cargo.toml", "sub/Cargo.toml")
+        self.assertEqual(project_verify.packages_added(self.repo, before, self.commit("rename")), [])
+
+class LockfileNames(Gaps):
+    """A lockfile pins versions; the manifest beside it names the packages."""
+
+    def test_a_lockfile_listed_in_the_data_gives_no_row(self):
+        for name in ("bun.lockb", "gradle.lockfile", "packages.lock.json", "go.work.sum", "Package.resolved",
+                     "package-lock.json", "go.sum", "Cargo.lock", "sub/PACKAGE.RESOLVED"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.none(name, "a\n", "b\n")
+
+    def test_the_lockfile_list_is_data(self):
+        with open(check_dependencies.MANIFEST_NAMES_FILE, encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertIn("package.resolved", data["lockfiles"])
+        self.assertTrue(check_dependencies.is_lockfile("x/Package.resolved"))
+        self.assertFalse(check_dependencies.is_lockfile("Gemfile"))
+
+    def test_a_manifest_that_is_not_a_lockfile_still_gives_a_row(self):
+        self.one_row("Gemfile", "gem 'a'\n", "gem 'b'\n", "not read: ")
+
+
+class SectionMoves(Gaps):
+    """A package that was already there, now in a section that ships."""
+
+    PKG = '{{"devDependencies": {dev}, "dependencies": {dep}{extra}}}'
+
+    def pkg(self, dev="{}", dep="{}", extra=""):
+        """Return a package.json text."""
+        return self.PKG.format(dev=dev, dep=dep, extra=extra)
+
+    def test_a_move_from_dev_to_runtime_gives_a_row(self):
+        self.one_row("package.json", self.pkg(dev='{"a": "1"}'), self.pkg(dep='{"a": "1"}'), "section noted: ")
+
+    def test_a_new_bundled_dependency_gives_a_row(self):
+        dep = '{"a": "1"}'
+        self.one_row("package.json", self.pkg(dep=dep), self.pkg(dep=dep, extra=', "bundleDependencies": ["a"]'),
+                     "section noted: ")
+        self.setUp()
+        self.one_row("package.json", self.pkg(dep=dep), self.pkg(dep=dep, extra=', "bundledDependencies": true'),
+                     "section noted: ")
+
+    def test_changes_that_move_nothing_into_a_runtime_section_give_no_row(self):
+        both = '{"a": "1", "b": "1"}'
+        flip = '{"b": "1", "a": "1"}'
+        cases = (
+            (self.pkg(dep='{"a": "1"}'), self.pkg(dev='{"a": "1"}')),
+            (self.pkg(dev=both), self.pkg(dev=flip)),
+            (self.pkg(dev='{"a": "1"}'), self.pkg(dev='{"a": "2"}')),
+            (self.pkg(dep=both, extra=', "bundleDependencies": ["a", "b"]'),
+             self.pkg(dep=both, extra=', "bundleDependencies": ["b", "a"]')),
+            (self.pkg(dep=both), json.dumps(json.loads(self.pkg(dep=flip)), indent=4)),
+            (self.pkg(dep='{"a": "1"}', extra=', "bundleDependencies": true'),
+             self.pkg(dep='{"a": "2"}', extra=', "bundleDependencies": true')),
+        )
+        for old, new in cases:
+            with self.subTest(new=new):
+                self.setUp()
+                self.none("package.json", old, new)
+
+
+class RowCap(Gaps):
+    """A big change ends in one honest row, not a row for each package."""
+
+    def test_rows_over_the_cap_end_with_one_row_saying_how_many_are_not_shown(self):
+        count = project_verify.MAX_PACKAGE_ROWS + 25
+        text = "".join(f"p{number}\n" for number in range(count))
+        rows = self.between("requirements.txt", "base\n", "base\n" + text)
+        self.assertEqual(len(rows), project_verify.MAX_PACKAGE_ROWS + 1)
+        self.assertEqual(rows[-1], {"file": "added packages", "what": "25 more not shown"})
+
+    def test_rows_at_the_cap_are_all_shown(self):
+        text = "".join(f"p{number}\n" for number in range(project_verify.MAX_PACKAGE_ROWS))
+        rows = self.between("requirements.txt", "base\n", "base\n" + text)
+        self.assertEqual(len(rows), project_verify.MAX_PACKAGE_ROWS)
+        self.assertNotIn("more not shown", rows[-1]["what"])
+
+
+class RecordText(unittest.TestCase):
+    """The record's 'not listed' text says what the checker does not do."""
+
+    def test_the_text_does_not_claim_what_is_now_listed(self):
+        text = project_verify.PACKAGES_INTRO
+        self.assertNotIn("a changed source (git, path, registry) of one", text)
+        self.assertNotIn("a new package index", text)
+        self.assertIn("Not listed:", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

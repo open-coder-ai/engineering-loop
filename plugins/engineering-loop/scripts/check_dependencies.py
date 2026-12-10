@@ -6,6 +6,7 @@ import posixpath
 import re
 import stat
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 import loop_md
 import loop_paths
@@ -56,6 +57,19 @@ def unread_manifest_patterns():
     with open(MANIFEST_NAMES_FILE, encoding="utf-8") as handle:
         data = json.load(handle)
     return frozenset(name.casefold() for name in data["names"]), tuple(name.casefold() for name in data["globs"])
+
+
+@lru_cache(maxsize=1)
+def lockfile_names():
+    """Return the lockfile base names, lower case, from the data file: they pin versions, never name a package."""
+    with open(MANIFEST_NAMES_FILE, encoding="utf-8") as handle:
+        return frozenset(name.casefold() for name in json.load(handle)["lockfiles"])
+
+
+def is_lockfile(path):
+    """Return whether a path is a lockfile the data file lists, or a *.lock file."""
+    name = posixpath.basename(path).casefold()
+    return name in lockfile_names() or name.endswith(".lock")
 
 
 def unparsed_manifest_reason(path):
@@ -135,6 +149,31 @@ NON_REGISTRY_SPEC = re.compile(
     r"^(?:git\+|git:|github:|gitlab:|bitbucket:|gist:|https?:|file:|link:|portal:|workspace:|[\w.-]+/[\w.-]+(?:#.*)?$)")
 
 
+RUNTIME_SECTIONS = ("dependencies", "optionalDependencies")
+
+
+def package_json_sections(text):
+    """Return {name: sections} the plain dependency sections of package.json put each name in."""
+    data = parse_json(text)
+    found = {}
+    for key in PACKAGE_JSON_SECTIONS if isinstance(data, dict) else ():
+        if isinstance(data.get(key), dict):
+            for name in data[key]:
+                found.setdefault(name, set()).add(key)
+    return found
+
+
+def bundled_names(text):
+    """Return the names package.json bundles: a list, or True for all of its dependencies."""
+    data = parse_json(text)
+    bundled = {}
+    for key in ("bundleDependencies", "bundledDependencies"):
+        if isinstance(data, dict) and isinstance(data.get(key), (list, bool)):
+            bundled[key] = data[key]
+    names = {name for value in bundled.values() if isinstance(value, list) for name in value if isinstance(name, str)}
+    return names | ({"*"} if True in bundled.values() else set())
+
+
 def package_json_specs(text):
     """Return {name: spec} for the plain dependency sections of package.json."""
     data = parse_json(text)
@@ -206,9 +245,41 @@ def requirement_name(text):
     return found.group(1)
 
 
+def url_identity(url):
+    """Return where a URL or VCS reference points, without its version: host and repo for a VCS, host for a file."""
+    vcs = re.match(r"(?:git|hg|svn|bzr)\+", url)
+    parts = urlsplit(url[vcs.end():] if vcs else url)
+    host = parts.netloc.rpartition("@")[2].casefold()
+    if not vcs:
+        return host or parts.path
+    path = re.sub(r"(?:\.git)?/?(?:@[^/]*)?$", "", parts.path)
+    return f"{host}{path}"
+
+
 def direct_requirement(text):
-    """Return whether a requirement comes from a URL, VCS or direct reference, not the package index."""
-    return bool(re.search(r"@\s*\S|://|^(?:git|hg|svn|bzr)\+", text.strip()))
+    """Return where a requirement comes from when it is a URL, VCS or direct reference, else None for the index."""
+    text = text.strip()
+    if not re.search(r"@\s*\S|://|^(?:git|hg|svn|bzr)\+", text):
+        return None
+    direct = re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]+\])?\s*@\s*(\S+)", text)
+    return url_identity(direct.group(1) if direct else text.split()[0].split("#")[0])
+
+
+def table_source(spec):
+    """Return where a Cargo or poetry dependency table comes from (git or URL host, path, registry), else None."""
+    if isinstance(spec, list):
+        return "|".join(sorted({found for found in map(table_source, spec) if found})) or None
+    if not isinstance(spec, dict):
+        return None
+    for key in ("git", "url"):
+        if key in spec:
+            return url_identity("git+" + str(spec[key]) if key == "git" else str(spec[key]))
+    if "path" in spec:
+        return "path"
+    for key in ("registry", "source"):
+        if key in spec:
+            return f"{key}:{spec[key]}"
+    return None
 
 
 def local_requirement(line):
@@ -323,13 +394,13 @@ def keyed_dependency_names(table, context, cargo=False, notes=None, path=None, s
         renamed = spec.get("package") if cargo and isinstance(spec, dict) else None
         found.add(renamed if isinstance(renamed, str) else name)
         if sources is not None:
-            sources[renamed if isinstance(renamed, str) else name] = (
-                isinstance(spec, dict) and any(key in spec for key in ("git", "path", "url")))
+            sources[renamed if isinstance(renamed, str) else name] = table_source(spec)
     return found
 
 
 DEPENDENCY_SECTION = re.compile(
-    r"dependenc|requires(?!-python)|override|constraint|patch|replace|source|before-(?:build|all|test)", re.IGNORECASE)
+    r"dependenc|requires(?!-python)|override|constraint|patch|replace|source|index|before-(?:build|all|test)",
+    re.IGNORECASE)
 
 
 def audit_toml_sections(data, read, notes, path):
@@ -682,9 +753,10 @@ def manifest_additions(path, old_data, new_data, notes=None):
             if not new_sources[name]:
                 continue
             if old_data is None or name not in old:
-                notes.append(f"{path}: {name} is added from a git or URL source; "
-                             "the plan names the package, not that source")
-            elif not old_sources.get(name):
+                if not new_sources[name].startswith(("registry:", "source:")):
+                    notes.append(f"{path}: {name} is added from a git or URL source; "
+                                 "the plan names the package, not that source")
+            elif new_sources[name] != old_sources.get(name):
                 notes.append(f"{path}: source of {name} changed")
     if kind == "package.json" and notes is not None:
         old_specs = package_json_specs(old_text) if old_data is not None else {}
@@ -695,6 +767,16 @@ def manifest_additions(path, old_data, new_data, notes=None):
                 notes.append(f"{path}: {name} is added from {spec[:80]}; the plan names the package, not that source")
             elif spec != old_specs[name]:
                 notes.append(f"{path}: {name} now comes from {spec[:80]}")
+    if kind == "package.json" and notes is not None:
+        old_sections = package_json_sections(old_text) if old_data is not None else {}
+        for name, sections in sorted(package_json_sections(new_text).items()):
+            if name in old_sections and sections.intersection(RUNTIME_SECTIONS) and not (
+                    old_sections[name].intersection(RUNTIME_SECTIONS)):
+                notes.append(f"{path}: {name} moved into {', '.join(sorted(sections))} from "
+                             f"{', '.join(sorted(old_sections[name]))}")
+        old_bundled = bundled_names(old_text) if old_data is not None else set()
+        for name in sorted(bundled_names(new_text) - old_bundled):
+            notes.append(f"{path}: {'every dependency' if name == '*' else name} is now bundled")
     if kind in ("requirements", "pyproject.toml"):
         old = {python_name(name) for name in old}
         new = {python_name(name) for name in new}
