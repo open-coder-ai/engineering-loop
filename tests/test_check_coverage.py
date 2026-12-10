@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 
-from helpers import RepoCase, can_symlink, review_plan, run_script, write
+from helpers import RepoCase, can_symlink, review_plan, run_script, seal, write
 
 
 _REPO = []
@@ -230,6 +230,7 @@ class SameDecisionAsTheGate(RepoCase):
         rows = ("| R1 | w | tests/test_export.py | 1 passed | e | pass | |",
                 f"| R2 | w | {tests} | {ran} | e | {result} | {reason} |")
         write(self.spec, "verify.md", "# Verify 001: Export\n\n" + stamp + "\n" + TABLE + "\n".join(rows) + "\n")
+        seal(self.spec)
         coverage = run_script("check_coverage.py", self.spec, "--repo", self.repo)[0]
         return coverage, run_script("verify_record.py", "check", self.spec, "--repo", self.repo)[0]
 

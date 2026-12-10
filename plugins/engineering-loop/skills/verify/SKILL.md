@@ -73,7 +73,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,
    `target/`, `node_modules/`, a `.pyc` beside its tracked source); put what it lists in the record as what setup
    produced. `clean` removes only a checkout `prepare` recorded.
-5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
+5. **Check it yourself.** First `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" seal [spec-folder]`: it binds the verifier's table into the stamp line, and any later edit to a row is refused; never seal a table you did not get from the verifier. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
    its output; it is the one record check (form, then the stamp: current commit, spec and lock file) and the same
    decision the gate makes. Do not read `templates/verify.md`; the check says what is wrong. A refusal goes back to
    the same verifier agent as a fix round; a report your check shows wrong is recorded on that return

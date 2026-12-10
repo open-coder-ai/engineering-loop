@@ -7,7 +7,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
+from helpers import SCRIPTS, RepoCase, run_script, stand_in, seal, write, allow_remote
 from test_loop_gate import SPEC, VERIFY
 from test_merge_policy import FAKE_GH as POLICY_GH
 
@@ -136,6 +136,7 @@ class ItemRepo(RepoCase):
         code, stamp, err = run_script("verify_record.py", "stamp", folder, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, err)
         write(folder, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()) + RULES)
+        seal(folder)
         self.git("push", "-q", "-u", "origin", "HEAD")
         self.git("add", "-A", repo=self.specs)
         self.git("commit", "-q", "-m", "verify", repo=self.specs)

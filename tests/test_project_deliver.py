@@ -4,7 +4,7 @@ import os
 import sys
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, run_script, seal, write
 from test_loop_gate import SPEC, VERIFY
 from test_project_item import BASE, RULES, ItemRepo
 
@@ -71,6 +71,7 @@ class DeliverCase(ItemRepo):
         code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, err)
         write(self.spec, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()) + RULES)
+        seal(self.spec)
         self.git("push", "-q", "origin", "HEAD")
         self.commit_specs()
         self.tip = self.git("rev-parse", "HEAD")
