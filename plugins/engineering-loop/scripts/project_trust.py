@@ -17,7 +17,8 @@ SKIPPED = ("__pycache__", ".pytest_cache")
 SUBREAPER, ADOPTED = 36, {"on": False}  # PR_SET_CHILD_SUBREAPER: the driver's orphans become its children
 QUIET, SETTLE, QUICK = 0.5, 10.0, 3  # quiet seconds after a kill; seconds before giving up; empty looks to pass
 ANCHORED = ("sessions", "usd")
-EXACT = ("plugin_sha256", "delivered_tip", "outside", "items", "started_at", "streak", "ended", "closed", "shipped")
+EXACT = ("plugin_sha256", "delivered_tip", "outside", "items", "started_at", "streak", "ended", "closed", "shipped",
+         "approvals")
 LAYOUT_2 = ("ended", "closed", "shipped")  # the keys only a layout-2 split's status holds
 ITEM_FACTS = ("state", "commit", "base", "lock_pending")  # each item's, in the anchor
 UNPARSED = -2  # the parent and group of a process whose stat cannot be parsed
@@ -200,7 +201,7 @@ def derived_streak(ended):
 def anchor_of(status):
     """Return the facts the record keeps beside the hashes: the approval, the totals that only grow, the plugin pin,
     each item's state, commit, base and lock_pending, the delivered tip, the ranges outside, the start and streak
-    (and, in layout 2, the ended list and the closed and shipped marks)."""
+    (and, in layout 2, the ended list and the closed and shipped marks), and the approval chain."""
     totals = status.get("totals") or {}
     items = status.get("items") if isinstance(status.get("items"), dict) else {}
     return {"approval": status.get("approval"), **{name: totals.get(name) or 0 for name in ANCHORED},
@@ -208,6 +209,7 @@ def anchor_of(status):
             "outside": status.get("outside") or [], "started_at": totals.get("started_at"),
             "streak": status.get("streak"),  # layout 2 below: a hand edit cannot clear a close or drop a failure
             **{key: json.loads(json.dumps(status.get(key))) for key in LAYOUT_2},  # copies, not the status's own
+            "approvals": json.loads(json.dumps(status.get("approvals"))),  # the chain: a hand-written one is refused
             "items": {name: [entry.get(key) for key in ITEM_FACTS] for name, entry in items.items()
                       if isinstance(entry, dict)}}
 
