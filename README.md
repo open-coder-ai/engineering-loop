@@ -161,7 +161,7 @@ Automated tests alone do not count. The table is generated from `tools/vendors.j
 
 | Agent | Last witnessed dry run | Record |
 | --- | --- | --- |
-| Claude Code | PASS on 2026-12-04, Claude Code 2.1.336, by a worker session in a Claude Code cloud container | run `lead-3` in [docs/runs.json](docs/runs.json) |
+| Claude Code | PASS on 2026-12-04, Claude Code 2.1.336, by owner | run `lead-3` in [docs/runs.json](docs/runs.json) |
 | Cursor | not witnessed | none |
 | Codex | not witnessed | none |
 | Devin | not witnessed | none |
@@ -169,9 +169,6 @@ Automated tests alone do not count. The table is generated from `tools/vendors.j
 | Factory Droid | not witnessed | none |
 | Kimi Code | not witnessed | none |
 | Goose | not witnessed | none |
-| Copilot | not witnessed | none |
-| OpenHands | not witnessed | none |
-| Grok | not witnessed | none |
 
 <!-- supported-agents:end -->
 

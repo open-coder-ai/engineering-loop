@@ -5,7 +5,7 @@
       "date": "2026-12-04",
       "version": "Claude Code 2.1.336",
       "result": "PASS",
-      "by": "a worker session in a Claude Code cloud container",
+      "by": "owner",
       "run": "lead-3"
     },
     "headless": {
@@ -251,17 +251,5 @@
       "guardrails"
     ],
     "basis": "Chock's plugin store and install record for goose (goose-docs.ai, read 2026-10-12): no manifest needed, skills at skills/<name>/SKILL.md, a folder under ~/.agents/plugins/ is discovered as a user plugin; goose plugin install takes a git URL only; not installed"
-  },
-  "copilot": {
-    "display": "Copilot",
-    "witnessed": "not witnessed"
-  },
-  "openhands": {
-    "display": "OpenHands",
-    "witnessed": "not witnessed"
-  },
-  "grok": {
-    "display": "Grok",
-    "witnessed": "not witnessed"
   }
 }

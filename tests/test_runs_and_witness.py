@@ -138,8 +138,7 @@ class SupportedAgents(unittest.TestCase):
     def test_a_witness_matches_the_run_it_names_and_every_other_tool_is_not_witnessed(self):
         runs = {run["id"]: run for run in load_runs()}
         vendors = json.loads(read("tools", "vendors.json"))
-        for name in ("claude", "cursor", "copilot", "codex", "devin", "droid", "kimi", "openhands", "grok", "goose",
-                     "antigravity"):
+        for name in ("claude", "cursor", "codex", "devin", "droid", "kimi", "goose", "antigravity"):
             self.assertIn(name, vendors)
         witnessed = []
         for name, vendor in vendors.items():
@@ -167,10 +166,9 @@ class SupportedAgents(unittest.TestCase):
     def test_the_readme_table_lists_every_tool_and_is_current(self):
         readme = read("README.md")
         table = readme.split(packaging.TABLE_BEGIN)[1].split(packaging.TABLE_END)[0]
-        for name in ("Claude Code", "Cursor", "Copilot", "Codex", "Devin", "Factory Droid", "Kimi Code", "OpenHands",
-                     "Grok", "Goose", "Antigravity"):
+        for name in ("Claude Code", "Cursor", "Codex", "Devin", "Factory Droid", "Kimi Code", "Goose", "Antigravity"):
             self.assertRegex(table, rf"\| {name} \| ")
-        self.assertEqual(table.count("not witnessed"), 10)
+        self.assertEqual(table.count("not witnessed"), 7)
         self.assertEqual(packaging.expected()["README.md"], readme)
 
     def test_check_refuses_a_hand_edited_table_and_a_readme_without_the_markers(self):

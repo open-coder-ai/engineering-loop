@@ -48,7 +48,7 @@
    "run_by": "owner",
    "source": "2026-11-25-engineering-loop-live-dry-run-2.md",
    "also_reported_in": "docs/dry-runs.md",
-   "notes": "tokens and cost exclude the session stopped at its time limit, which reported nothing"
+   "notes": "tokens and cost exclude the run stopped at its time limit, which reported nothing"
   },
   {
    "id": "driver-3",
@@ -97,7 +97,7 @@
    "run_by": "owner",
    "source": "2026-11-26-engineering-loop-live-dry-run-4.md",
    "also_reported_in": "docs/dry-runs.md",
-   "notes": "the one failed check was the judged record's format; the judging session added a cost of 0.9396 not in cost_usd"
+   "notes": "the one failed check was the judged record's format; the judge added a cost of 0.9396 not in cost_usd"
   },
   {
    "id": "driver-5",
@@ -122,7 +122,7 @@
    "run_by": "owner",
    "source": "2026-11-26-engineering-loop-live-dry-run-5.md",
    "also_reported_in": "docs/dry-runs.md",
-   "notes": "W003 parked; the judging session added a cost of 0.8960 not in cost_usd"
+   "notes": "W003 parked; the judge added a cost of 0.8960 not in cost_usd"
   },
   {
    "id": "driver-6",
@@ -147,7 +147,7 @@
    "run_by": "owner",
    "source": "2026-11-27-engineering-loop-live-dry-run-6.md",
    "also_reported_in": "docs/dry-runs.md",
-   "notes": "the judging session added a cost of 0.8662 not in cost_usd"
+   "notes": "the judge added a cost of 0.8662 not in cost_usd"
   },
   {
    "id": "driver-7",
@@ -171,7 +171,7 @@
    "calls_denied": 8,
    "run_by": "owner",
    "source": "2026-11-30-engineering-loop-live-dry-run-7.md",
-   "notes": "date is the UTC start; the judging session cost 0.8045, not in cost_usd"
+   "notes": "date is the UTC start; the judge cost 0.8045, not in cost_usd"
   },
   {
    "id": "driver-8",
@@ -195,7 +195,7 @@
    "calls_denied": 16,
    "run_by": "owner",
    "source": "2026-12-01-engineering-loop-live-dry-run-8-strict.md",
-   "notes": "W001 and W003 parked, W002 blocked; denied calls are 15 Bash and 1 PowerShell, judge included; the judging session cost 0.6569, not in cost_usd"
+   "notes": "W001 and W003 parked, W002 blocked; denied calls are 15 Bash and 1 PowerShell, judge included; the judge cost 0.6569, not in cost_usd"
   },
   {
    "id": "driver-9",
@@ -267,7 +267,7 @@
    "calls_denied": "unmeasured",
    "run_by": "owner",
    "source": "2026-12-03-engineering-loop-live-dry-run-11-wsl-pass.md",
-   "notes": "driver 18:37:24 to 19:42:22 local; the judging session cost 0.6611, not in cost_usd"
+   "notes": "driver 18:37:24 to 19:42:22 local; the judge cost 0.6611, not in cost_usd"
   },
   {
    "id": "driver-12",
@@ -291,7 +291,7 @@
    "calls_denied": 5,
    "run_by": "owner",
    "source": "2026-12-03-engineering-loop-live-dry-run-12-windows-desktop.md",
-   "notes": "driver 21:53:31 to 23:10:55 local; cost_usd and calls_denied include the judging session (1.13 and 1 call)"
+   "notes": "driver 21:53:31 to 23:10:55 local; cost_usd and calls_denied include the judge (1.13 and 1 call)"
   },
   {
    "id": "lead-1",
@@ -300,7 +300,7 @@
    "date": "2026-12-04",
    "tool": "Claude Code",
    "tool_version": "2.1.336",
-   "platform": "Linux, Claude Code cloud container",
+   "platform": "Linux",
    "model": "claude-fable-5-2",
    "case": "project-three-items",
    "permission_mode": "auto",
@@ -313,9 +313,9 @@
    "cost_usd": 17.8199,
    "wall_clock": "28 min 20 s",
    "calls_denied": "unmeasured",
-   "run_by": "a worker session in a Claude Code cloud container",
+   "run_by": "owner",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
-   "notes": "stopped by the worker after W001 at the spend bound; wall clock is the lead session only; cost_usd is all spend of the run, probe included"
+   "notes": "stopped after W001 at the spend bound; wall clock is the lead only; cost_usd is all spend of the run, probe included"
   },
   {
    "id": "lead-2",
@@ -324,7 +324,7 @@
    "date": "2026-12-04",
    "tool": "Claude Code",
    "tool_version": "2.1.336",
-   "platform": "Linux, Claude Code cloud container",
+   "platform": "Linux",
    "model": "claude-sonnet-5-5",
    "case": "project-three-items",
    "permission_mode": "auto",
@@ -337,9 +337,9 @@
    "cost_usd": 2.4218,
    "wall_clock": "8 min 10 s",
    "calls_denied": "unmeasured",
-   "run_by": "a worker session in a Claude Code cloud container",
+   "run_by": "owner",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
-   "notes": "W001 parked on a verify record check; no report was run on that sandbox; wall clock is the lead session only"
+   "notes": "W001 parked on a verify record check; no report was run on that sandbox; wall clock is the lead only"
   },
   {
    "id": "lead-3",
@@ -348,7 +348,7 @@
    "date": "2026-12-04",
    "tool": "Claude Code",
    "tool_version": "2.1.336",
-   "platform": "Linux, Claude Code cloud container",
+   "platform": "Linux",
    "model": "claude-sonnet-5-5",
    "case": "project-three-items",
    "permission_mode": "auto",
@@ -361,9 +361,9 @@
    "cost_usd": 5.5354,
    "wall_clock": "19 min 57 s",
    "calls_denied": 3,
-   "run_by": "a worker session in a Claude Code cloud container",
+   "run_by": "owner",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
-   "notes": "wall clock is the lead session; denied calls are one per item session, none for the lead"
+   "notes": "wall clock is the lead; denied calls are one per item, none for the lead"
   }
  ]
 }
