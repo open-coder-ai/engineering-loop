@@ -875,37 +875,70 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
 
 
-    def test_a_second_hook_between_the_marker_and_the_baseline_refuses_nothing(self):
-        """The first sight has written the marker and not yet the baseline; a second hook that reads the baseline then
-        must wait for the writer, not refuse a correct command. The writer waits up to 3 s for that hook's answer, so a
-        hook that does not wait is answered before the baseline is written."""
-        real, started, answered, got = gate_confread.write_json_atomically, threading.Event(), threading.Event(), []
+    def test_a_second_hook_between_the_marker_and_the_baseline_waits_and_passes(self):
+        """A writer holds the lock with the marker written and no baseline yet. The reader must reach for the lock (it
+        waits), and once the writer has recorded the baseline it finds nothing to refuse. No timing decides this: the
+        writer goes on only when the reader has tried the lock, or after 10 s, when the test fails."""
+        git_dir = os.path.join(self.repo, ".git")
+        tried, got, real = threading.Event(), [], gate_confread.lock_taken
 
-        def writer(path, data):
-            started.set()
-            answered.wait(3)
-            real(path, data)
+        def watching(descriptor):
+            taken = real(descriptor)
+            if not taken:
+                tried.set()
+            return taken
 
-        def second():
-            started.wait(10)
+        def reader():
             got.append(gate_confread.findings(self.repo, lambda folder: True))
-            answered.set()
 
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "write_json_atomically", writer):
-            thread = threading.Thread(target=second)
-            thread.start()
-            first = gate_confread.findings(self.repo, lambda folder: True)
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "lock_taken", watching):
+            reading = gate_confread.readback(self.repo)[1]
+            with gate_confread.locked():
+                os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+                with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8") as handle:
+                    handle.write(git_dir + "\n")
+                thread = threading.Thread(target=reader)
+                thread.start()
+                reached = tried.wait(10)
+                gate_confread.write_json_atomically(gate_confread.baseline_path(), {"repos": {git_dir: reading}})
             thread.join(30)
-        self.assertEqual((first, got), ([], [[]]))
+        self.assertTrue(reached, "the reader did not wait for the lock")
+        self.assertEqual(got, [[]])
 
     def test_a_marker_with_no_baseline_is_still_refused_after_the_second_look(self):
-        """Nothing writes the baseline: the wait ends at once (no lock is held) and the repo is refused."""
+        """Nothing writes the baseline: the second look finds the lock free and the repo is refused."""
+        git_dir = os.path.join(self.repo, ".git")
         with mock.patch.dict(os.environ, self.env):
-            os.makedirs(os.path.dirname(gate_confread.marker_path(os.path.join(self.repo, ".git"))), exist_ok=True)
-            with open(gate_confread.marker_path(os.path.join(self.repo, ".git")), "w", encoding="utf-8"):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+            with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
                 pass
             found = gate_confread.findings(self.repo, lambda folder: True)
-        self.assertTrue(found and "accept-config" in found[0], found)
+        self.assertTrue(found and "is missing or unreadable" in found[0], found)
+
+    def test_a_baseline_without_this_repos_entry_is_still_refused_after_the_second_look(self):
+        """The baseline holds another repo only, and this repo's marker is there: refused, nothing recorded."""
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+            with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
+                pass
+            gate_confread.write_json_atomically(gate_confread.baseline_path(), {"repos": {"/elsewhere/.git": {}}})
+            found = gate_confread.findings(self.repo, lambda folder: True)
+            repos = gate_confread.load_baseline()[0]
+        self.assertTrue(found and "is missing or unreadable" in found[0], found)
+        self.assertEqual(list(repos), ["/elsewhere/.git"])
+
+    def test_a_lock_held_past_the_wait_refuses_the_second_look(self):
+        """The writer never lets go: the reader gives up after the lock's bounded wait and refuses (fails closed)."""
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "LOCK_TRIES", 3), \
+                mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+            with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
+                pass
+            with gate_confread.locked():
+                with self.assertRaises(gate_confread.CannotCheck):
+                    gate_confread.findings(self.repo, lambda folder: True)
 
 
 class TwoRepoFirstSightsAtOnce(ReadBack):
