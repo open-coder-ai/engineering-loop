@@ -23,7 +23,7 @@ The verifier's runs through `run_in_checkout.py` run in the verify box on Linux 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
-- **In a folder recorded with `loop_paths.py set --folder`, the hook judges the path-based rules only.** A write to
+- **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A write to
   a state file (`approval.json`, `status.json`, `tests-lock.json`, `item.json`), a delete of a folder above one, and a
   PowerShell call are refused as in git mode; they are looked for in the recorded folder and in each folder just below
   it that holds a `project/` or a numbered spec folder, so a spec folder outside the recorded folder, or one not yet
