@@ -422,7 +422,8 @@ def bypass_text(ctx, base, branch, admin):
         return f"ruleset bypass: none (no ruleset applies to {branch})"
     parts = []
     for number in ids:
-        actors = (gh_json(ctx["gh"], f"{base}/rulesets/{number}") or {}).get("bypass_actors")
+        answer = gh_json(ctx["gh"], f"{base}/rulesets/{number}")
+        actors = answer.get("bypass_actors") if isinstance(answer, dict) else None
         if not isinstance(actors, list) or not all(isinstance(actor, dict) for actor in actors):
             parts.append(f"ruleset {number} bypass: unmeasured (bypass actors not readable)")
             continue
@@ -442,8 +443,9 @@ def token_rights(ctx):
     if base is None or no_gh(ctx):
         return [f"token: unmeasured ({why or 'no gh: the gh command is not on PATH, so GitHub was not asked'})"]
     repo = gh_json(ctx["gh"], base)
-    admin = repo.get("permissions", {}).get("admin") if isinstance(repo, dict) else None
-    if not isinstance(admin, bool) or not isinstance(repo.get("permissions"), dict):
+    permissions = repo.get("permissions") if isinstance(repo, dict) else None
+    admin = permissions.get("admin") if isinstance(permissions, dict) else None
+    if not isinstance(admin, bool):
         return ["token: unmeasured (the repo answer did not say whether the token is an admin)"]
     name = base.removeprefix("repos/")
     bypass = bypass_text(ctx, base, plain(raw(ctx["pre"], "Default branch")) or "main", admin)

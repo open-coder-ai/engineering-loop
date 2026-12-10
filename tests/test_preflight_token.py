@@ -66,6 +66,16 @@ class TokenRights(RepoCase):
         self.assertTrue(line.startswith("token: unmeasured"), line)
         self.assertNotIn("WARN", line)
 
+    def test_a_permissions_that_is_not_an_object_is_unmeasured_not_a_crash(self):
+        for repo in ("repo_permissions_null.json", "repo_permissions_list.json"):
+            [line] = self.lines(repo, **GOT)
+            self.assertTrue(line.startswith("token: unmeasured"), line)
+
+    def test_a_ruleset_answer_that_is_not_an_object_is_unmeasured_not_a_crash(self):
+        for ruleset in ("ruleset_list.json", "ruleset_string.json"):
+            [line] = self.lines("repo_not_admin.json", rules=RULES, ruleset=ruleset)
+            self.assertIn("ruleset 1 bypass: unmeasured (bypass actors not readable)", line)
+
     def test_an_admin_role_bypass_covers_the_token(self):
         [line] = self.lines("repo_admin.json", rules=RULES, ruleset="ruleset_bypass_admin_role.json")
         self.assertIn("ruleset 1 bypass: repository role admin covers the token", line)
