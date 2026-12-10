@@ -22,6 +22,9 @@
 ## Questions for the plan (only when the request seems to need more than it asks)
 - [A question, never a requirement]
 
+## Request budget (only if the spec adds network requests per page or flow; otherwise leave this section out)
+- [Per page or flow: how many requests, at most, and what each is for]
+
 ## Not doing
 - [What is deliberately out of scope]
 

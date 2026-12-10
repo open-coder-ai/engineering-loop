@@ -228,7 +228,7 @@ unless `--confirm-paid` is given. Before running:
   (`run`) and the case's `turns`; `--max-turns` and `--max-budget-usd` ride on the flags in `scripts/headless.json`.
 - Whether `claude --plugin-dir` loads the plugin under `claude -p` is unmeasured until the first paid run.
 
-Record each run as a dated discovery record in org-plan: the case, the tool and version, the date, both lines of
+Record each run as a dated record kept with the project's planning notes: the case, the tool and version, the date, both lines of
 `grade` and the transcript's session id. That record, not this page, is the evidence.
 
 ## False refusals

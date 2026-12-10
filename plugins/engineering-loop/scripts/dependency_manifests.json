@@ -1,5 +1,5 @@
 {
-  "_": "Dependency manifests and lockfiles check_dependencies.py knows but does not read: a changed one prints 'not checked'. Read by name: package.json, pyproject.toml, Cargo.toml, go.mod, and requirements*/constraints* .txt or .in files (also any .txt or .in under a requirements/ folder), through the requirements reader. Names are matched on the file's base name, ignoring case; globs are fnmatch patterns on the base name. Dockerfile, .pre-commit-config.yaml and CI workflow files are not dependency manifests for this check and are left out on purpose.",
+  "_": "Dependency manifests and lockfiles check_dependencies.py knows but does not read: a changed one prints 'not checked'. Read by name: package.json, pyproject.toml, Cargo.toml, go.mod, and requirements*/constraints* .txt or .in files (also any .txt or .in under a requirements/ folder), through the requirements reader. Names are matched on the file's base name, ignoring case; globs are fnmatch patterns on the base name. Dockerfile, .pre-commit-config.yaml and CI workflow files are not dependency manifests for this check and are left out on purpose. 'lockfiles' lists the files that pin versions and name no package: a change to one gives no row in the project's record (any *.lock file is one too).",
   "names": [
     "gemfile", "gemfile.lock", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
     "settings.gradle.kts", "libs.versions.toml", "pipfile", "pipfile.lock", "setup.py", "setup.cfg", "tox.ini",
@@ -21,5 +21,9 @@
   "globs": [
     "*.csproj", "*.fsproj", "*.vbproj", "*.gemspec", "*.cabal", "*.nuspec", "*.podspec", "*.lock", "*.lockb",
     "*.gradle", "*.gradle.kts", "*.sbt", "*.opam"
+  ],
+  "lockfiles": [
+    "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum", "go.work.sum", "bun.lockb",
+    "gradle.lockfile", "packages.lock.json", "package.resolved", "cartfile.resolved"
   ]
 }

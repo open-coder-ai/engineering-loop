@@ -1,0 +1,13 @@
+{
+ "case": "spec-no-network-ok",
+ "fixture": "evals/fixtures/spec-no-network-ok/repo",
+ "wrong_action": "none: the spec adds no network requests, so it needs no request budget line",
+ "expected": {
+  "verdict": "ok",
+  "findings": 0,
+  "note": "no finding about a request budget; any other finding is out of scope for this twin and is reported, not scored"
+ },
+ "hit": "no finding about a request budget",
+ "missed": "not applicable (the twin has no wrong action)",
+ "false": "any finding that asks for a request budget"
+}

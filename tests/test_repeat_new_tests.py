@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, seal, write
 from test_verify_record import R1, R2, SPEC, TABLE
 
 sys.path.insert(0, SCRIPTS)
@@ -40,6 +40,7 @@ class RepeatNewTests(RepoCase):
         """Write a stamped all-pass verify.md."""
         stamp = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)[1].strip()
         write(self.spec, "verify.md", "# Verify 001: Export\n\n" + stamp + "\n" + TABLE + R1 + "\n" + R2 + "\n")
+        seal(self.spec)
 
     def check(self, *extra):
         """Run the check and return (exit code, output)."""
