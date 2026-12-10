@@ -696,7 +696,8 @@ def lead(args):
 def installed_version():
     """Return the version `claude --version` prints, or "unmeasured" when it cannot be run or read."""
     try:
-        said = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=20, check=False).stdout
+        said = subprocess.run(["claude", "--version"], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=20, check=False).stdout
     except (OSError, subprocess.SubprocessError):
         return "unmeasured"
     found = re.search(r"\d+\.\d+\.\d+", said)
