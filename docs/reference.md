@@ -29,8 +29,8 @@ idea-to-pr session runs the approval for you and the lead agent runs the project
 
 ### A person's step at the app's permission prompt
 
-These commands are a person's: `check_backlog.py approve`, `project_run.py accept`, `unpark`, `clear-session` and
-`resume --lift-stop`, `project_step.py reopen`, `loop_features.py ship`, `loop_gate.py accept-config` and
+These commands are a person's: `check_backlog.py approve`, `project_run.py accept`, `unpark`, `clear-session`,
+`resume --lift-stop` and `resume --approval`, `project_step.py reopen`, `loop_features.py ship`, `loop_gate.py accept-config` and
 `close_review.py accept-finding`. In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
 the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
@@ -66,7 +66,7 @@ the permission prompt; you can run each in your own terminal instead.
 | Command | Does |
 | --- | --- |
 | `start` | The older way: cut the project branch and run every item in one process. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
-| `resume` | The older way's carry-on from `status.json`. `resume --lift-stop` lifts a stop a person made, and runs no item; the steps refuse until a person has run it |
+| `resume` | The older way's carry-on from `status.json`. `resume --lift-stop` lifts a stop a person made, and runs no item; the steps refuse until a person has run it. `resume --approval HASH` (`project_run.py` only, layout 2) re-pins a run to an amended approval, only when its six conditions hold, and runs no item; plain `resume` then carries on under the new approval |
 | `status` | Print the status: items, spend, last progress |
 | `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it a step (or the driver) stops on a change it did not make. With no plugin pin in `status.json` it pins the plugin files on disk now and names the files changed since the last pin. A person's step |
 | `unpark --item W<nnn> \| --feature <name>` | Accept a parked item's committed tests lock as a person, so the item is delivered after every check runs again. A person's step |

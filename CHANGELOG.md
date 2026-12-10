@@ -12,6 +12,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- `project_run.py resume --approval HASH` re-pins a layout-2 run to an amended approval, as a person's step. It re-pins
+  only when an amendment is open, the hash is the approved content on disk, the approval check passes, the amendment
+  record names the pin, every merged feature is intact and every unmerged feature is approved against the new
+  documents; otherwise it refuses and names the condition. It runs no item, `project_step.py` has no such flag, and a
+  layout-2 `start` now records the first entry of the approval chain in `status.json`.
 - The retro skill reads the gate's deny counts (`hook-seen.json`) and prints refusals per rule label and session, and the
   labels that never fired; it says so, with no numbers, when the record is missing or unreadable. A `denies` check in
   `tools/skill_eval.py` grades it, with three new `retro` eval cases.
