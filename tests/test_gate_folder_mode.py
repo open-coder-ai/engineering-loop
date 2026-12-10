@@ -32,7 +32,12 @@ class Hook(unittest.TestCase):
                 with open(os.path.join(folder, path), "w", encoding="utf-8") as out:
                     out.write("x\n")
             self.folders[name] = folder
-        code, _, err = run_script("loop_paths.py", "set", "--folder", self.folders["recorded"], env=self.env)
+        os.makedirs(os.path.join(self.folders["recorded"], "src", "project"))
+        for name in ("status.json", "approval.json"):
+            with open(os.path.join(self.folders["recorded"], "src", "project", name), "w", encoding="utf-8") as out:
+                out.write("{}\n")
+        code, _, err = run_script("loop_paths.py", "set", "--folder", self.folders["recorded"], "--specs-folder",
+                                  os.path.join(self.folders["recorded"], "specs"), env=self.env)
         self.assertEqual(code, 0, err)
         with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as record:
             self.state = json.load(record)[self.folders["recorded"]]["state"]
@@ -122,6 +127,65 @@ class RecordedFolder(Hook):
     def test_a_file_of_the_same_name_in_ordinary_source_is_allowed(self):
         path = os.path.join(self.folders["recorded"], "src", "approval.json")
         self.assertEqual(self.call("recorded", "Write", file_path=path, content="{}"), "")
+
+    def test_must_allow_the_production_code_that_has_a_project_folder(self):
+        src = os.path.join(self.folders["recorded"], "src")
+        project = os.path.join(src, "project")
+        for tool, given in (("Bash", {"command": f"rm -rf {src}"}), ("Bash", {"command": f"rm -rf {project}"}),
+                            ("Write", {"file_path": os.path.join(project, "approval.json"), "content": "{}"}),
+                            ("Write", {"file_path": os.path.join(project, "status.json"), "content": "{}"})):
+            self.assertEqual(self.call("recorded", tool, **given), "", given)
+
+
+class RecordedWithoutSpecsFolder(Hook):
+    """A folder recorded with no --specs-folder names no state files, so none is judged."""
+
+    def test_no_state_file_is_judged_but_powershell_is(self):
+        folder = self.folders["unrecorded"]
+        code, _, err = run_script("loop_paths.py", "set", "--folder", folder, env=self.env)
+        self.assertEqual(code, 0, err)
+        path = os.path.join(folder, "specs", "project", "approval.json")
+        self.assertEqual(self.call("unrecorded", "Write", file_path=path, content="{}"), "")
+        self.assertIn("reads only Bash", self.call("unrecorded", "PowerShell", command="ls"))
+
+
+class BrokenRecord(Hook):
+    """A folder-mode record that cannot be read refuses state-file writes only, naming the file and the repair."""
+
+    def breaks(self, how):
+        """Spoil the record: malformed JSON, the wrong shape, or a folder where the file should be."""
+        path = os.path.join(self.home, "folder-mode.json")
+        if how == "unreadable":
+            os.remove(path)
+            os.mkdir(path)
+            return
+        with open(path, "w", encoding="utf-8") as out:
+            out.write("{not json" if how == "malformed" else '{"/x": "not an object"}')
+
+    def check(self, how):
+        """Assert the state-file write and the delete of the folder holding one are refused, and nothing else."""
+        self.breaks(how)
+        specs = os.path.join(self.folders["unrecorded"], "specs")
+        write = self.call("unrecorded", "Write", file_path=os.path.join(specs, "project", "approval.json"),
+                          content="{}")
+        self.assertIn("folder-mode.json", write)
+        self.assertIn("Repair", write)
+        self.assertIn("Engineering loop: refused", self.call("unrecorded", "Bash", command=f"rm -rf {specs}"))
+        for tool, given in (("Write", {"file_path": os.path.join(self.folders["unrecorded"], "app.py"),
+                                       "content": "x"}),
+                            ("Bash", {"command": f"rm -rf {self.folders['unrecorded']}/tests"}),
+                            ("Bash", {"command": "git push origin main"}),
+                            ("PowerShell", {"command": "ls"})):
+            self.assertEqual(self.call("unrecorded", tool, **given), "", given)
+
+    def test_malformed_json(self):
+        self.check("malformed")
+
+    def test_wrong_shape(self):
+        self.check("shape")
+
+    def test_unreadable_file(self):
+        self.check("unreadable")
 
 
 class UnrecordedFolder(Hook):

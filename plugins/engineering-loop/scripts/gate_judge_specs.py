@@ -16,8 +16,8 @@ from gate_base import (
 )
 from gate_shell import split_heredocs
 from gate_gitrepo import (
-    folder_projects, hooks_folders, judges, known, name_in_use, nearest_folder, operands, outside_run, plain_name,
-    read_script, short_flags, specs_projects, state_file,
+    folder_projects, folder_record_error, hooks_folders, judges, known, name_in_use, nearest_folder, operands,
+    outside_run, plain_name, read_script, short_flags, specs_projects, state_file,
 )
 
 
@@ -34,6 +34,19 @@ PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]
 
 
 PYTHON_STRING = re.compile(r"""['"]([^'"\n]*[/\\][^'"\n]*)['"]""")
+
+
+def held_state_files(top):
+    """Return the real paths of the state files in a folder, looked for three folders down at most."""
+    found = []
+    for place, folders, names in os.walk(top):
+        if place[len(top):].count(os.sep) >= 3:
+            folders[:] = []
+        found += [os.path.normcase(os.path.realpath(os.path.join(place, name))) for name in names
+                  if name in (*STATE_FILES, "item.json")]
+        if len(found) > 200:
+            break
+    return found
 
 
 class JudgeSpecs:
@@ -209,6 +222,8 @@ class JudgeSpecs:
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                     if any(state_file(path, project, name) for _, project, _ in runs):
                         found.append(STATE_REFUSAL.format(name=name, how=how))
+                    elif name in (*STATE_FILES, "item.json") and folder_record_error():
+                        found.append(f"{folder_record_error()} ({how} on {name})")
             found += [line for _, project, run in runs for place in dict.fromkeys((os.path.abspath(
                 os.path.join(folder, token)), path)) for line in gate_layout2.own_folder(place, project, run, how)]
             if not found:
@@ -256,6 +271,9 @@ class JudgeSpecs:
         files = list(dict.fromkeys(path for where in dict.fromkeys(places)
                                    for _, project, run in self.state_runs(where)
                                    for path in gate_folders.run_files(project, run)))
+        if folder_record_error():  # no recorded folder can be told: a folder that holds a state file is one
+            files += [file for word in words for path in gate_folders.named(word, folder) if os.path.isdir(path)
+                      for file in held_state_files(path)]
         plain = [word for word in expanded if word[:1] != "-"]
         plain = plain[:max((index for index, word in enumerate(plain) if not EXPANSION.search(word)), default=0) + 1]
         copies = program in ("cp", "ln", "install") or program == "rsync" and not any(

@@ -766,15 +766,26 @@ def folder_root(where):
 
 
 def folder_projects(where):
-    """Return the folders of a recorded folder-mode project that may hold the loop's state files: the recorded folder
-    and each folder just below it that has a project/ or a numbered spec folder."""
-    root = folder_root(where)
+    """Return the specs folder a recorded folder-mode project names (set --folder --specs-folder) when where is in the
+    recorded folder or in that specs folder, else []: only a folder the person named holds the loop's state files."""
     try:
-        below = [os.path.join(root, name) for name in sorted(os.listdir(root))[:200] if not name.startswith(".")]
-        return [top for top in (root, *below) if os.path.isdir(top) and any(
-            name == "project" or loop_paths.SPEC_FOLDER.match(name) for name in os.listdir(top))]
-    except (OSError, TypeError):
+        real = os.path.realpath(where)
+        return [os.path.realpath(entry["specs"]) for top, entry in loop_paths.folder_records().items()
+                if isinstance(entry.get("specs"), str) and (loop_paths.inside(real, top)
+                                                           or loop_paths.inside(real, entry["specs"]))]
+    except (OSError, loop_paths.CannotCheck):
         return []
+
+
+def folder_record_error():
+    """Return why the folder-mode record cannot be read, naming the file and the repair, or '' when it can."""
+    try:
+        loop_paths.folder_records()
+        return ""
+    except loop_paths.CannotCheck as error:
+        return (f"folder mode: {error}. Repair: ask a person to fix or delete {loop_paths.FOLDER_MODE} in the loop's "
+                f"home and run `loop_paths.py set --folder <folder>` again; until then a write of a state file is "
+                f"refused.")
 
 
 def watching(repo):

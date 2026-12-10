@@ -2340,8 +2340,9 @@ FOLDER_NOTICE = (
     "folder mode (best-effort): this folder is not under git. It does NOT refuse a change to your files when it is "
     "written: a change is found only when a snapshot is compared at a stage end, and a change made and put back in "
     "between is not seen. The session hook does refuse, as in git mode, a write to the loop's own state files "
-    "(approval.json, status.json, tests-lock.json, item.json) and a delete of a folder that holds them, and it reads "
-    "no PowerShell; every guard that needs git (push, merge and commit rules, hooks) is absent.\n"
+    "(approval.json, status.json, tests-lock.json, item.json) and a delete of a folder that holds them, but only in "
+    "the folder that `set --folder <folder> --specs-folder <specs>` names, and it reads no PowerShell; every guard "
+    "that needs git (push, merge and commit rules, hooks) is absent.\n"
     "The snapshot store is files the writer of this folder may be able to write too, so it proves nothing until you "
     "keep the anchor.\n"
     "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "
@@ -2398,8 +2399,14 @@ def save_folder(args):
     state = os.path.realpath(os.path.expanduser(args.state or default))
     if inside(state, folder) or inside(folder, state):
         raise CannotCheck("the state folder and the project folder must not contain each other")
+    entry = {"state": state}
+    if args.specs_folder:
+        specs = os.path.realpath(os.path.expanduser(args.specs_folder))
+        if not os.path.isdir(specs) or inside(state, specs) or inside(specs, state):
+            raise CannotCheck(f"{specs} is not a folder, or it and the state folder contain each other")
+        entry["specs"] = specs
     saved = folder_records()
-    saved[folder] = {"state": state}
+    saved[folder] = entry
     os.makedirs(home(), exist_ok=True)
     write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
     print(f"saved: folder mode for {folder}, snapshots kept in {state}")
@@ -2439,8 +2446,8 @@ def save(args):
             print("error: set takes --specs or --folder, not both", file=sys.stderr)
             return 2
         return run_folder(save_folder, args)
-    if args.state:
-        print("error: --state goes with --folder", file=sys.stderr)
+    if args.state or args.specs_folder:
+        print(f"error: {'--state' if args.state else '--specs-folder'} goes with --folder", file=sys.stderr)
         return 2
     if not args.specs:
         print("error: set needs --specs (a git specs repo) or --folder (a plain folder, no git)", file=sys.stderr)
@@ -2797,6 +2804,8 @@ def main(argv=None):
     sav.add_argument("--specs", help="folder of the specs repo: a clone, outside the production repo")
     sav.add_argument("--folder", help="folder mode, no git: a plain folder; best-effort, see the notice it prints")
     sav.add_argument("--state", help="with --folder: where snapshots are kept (default: under the loop's own folder)")
+    sav.add_argument("--specs-folder", help="with --folder: the folder that holds the loop's state files, which the "
+                     "hook then refuses to write")
     sav.add_argument("--name", help="folder name for this project in the specs repo (default: the repo's name)")
     sav.add_argument("--default", action="store_true", help="also use this specs repo for repos with none saved")
     sav.add_argument("--init", action="store_true", help="create the folder as a new local git repository if needed")

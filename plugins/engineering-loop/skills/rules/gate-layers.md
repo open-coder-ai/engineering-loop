@@ -23,14 +23,14 @@ The verifier's runs through `run_in_checkout.py` run in the verify box on Linux 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
-- **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A write to
-  a state file (`approval.json`, `status.json`, `tests-lock.json`, `item.json`), a delete of a folder above one, and a
-  PowerShell call are refused as in git mode; they are looked for in the recorded folder and in each folder just below
-  it that holds a `project/` or a numbered spec folder, so a spec folder outside the recorded folder, or one not yet
-  made, is not known to the gate. Every rule that needs git is absent there: the push, merge and commit rules, the git
-  hooks, the tests-lock check at a commit. A write into the snapshot store, and a script that opens a locked test for
-  writing, are not judged in any mode. A folder-mode record the gate cannot read judges nothing, as a folder with no
-  record does.
+- **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A
+  PowerShell call is refused as in git mode. A write to a state file (`approval.json`, `status.json`,
+  `tests-lock.json`, `item.json`) and a delete of a folder above one are refused only in the specs folder the record
+  names with `--specs-folder`; with none named no state file is judged, and the recorded folder itself is never
+  searched, so production code with a `project/` folder is not touched. Every rule that needs git is absent there:
+  the push, merge and commit rules, the git hooks, the tests-lock check at a commit. A write into the snapshot store,
+  and a script that opens a locked test for writing, are not judged in any mode. A record that cannot be read refuses
+  only a write of those four names and a delete of a folder holding one, naming the file and the repair.
 - **The read-back of protected git settings sees the state before and after a command, not between.** `gate_confread`
   reads the settings the text judge refuses to write (core.bare, core.hooksPath, core.fsmonitor, a key that names a program
   git runs, an include directive) with git itself, before every shell command and at each stage-end check, and
