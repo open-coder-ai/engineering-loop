@@ -1,7 +1,7 @@
 ---
 name: idea-to-pr
-description: Project intake for the engineering loop. Turn an idea or existing documents into an approved split (brief, rules, decisions, preflight, human checks) with one feature file per feature, checked by an independent backlog challenger agent; or, with `finish`, prepare the final record of a split run. Use before a project run, never inside one.
-argument-hint: "[idea | path to documents | finish [split]]"
+description: Project intake for the engineering loop. Turn an idea or existing documents into an approved split (brief, rules, decisions, preflight, human checks) with one feature file per feature, checked by an independent backlog challenger agent; or, with `finish`, prepare the final record of a split run; or, with `amend`, change an approved split a run has started, by an amendment a person approves. Use before a project run, never inside one.
+argument-hint: "[idea | path to documents | finish [split] | amend [split]]"
 ---
 
 # Engineering loop: idea-to-pr
@@ -27,6 +27,42 @@ If the input is `finish [split]`, run only this. It starts no session, opens not
 4. Dispatch the project-lead skill's finish-report sub-agent and show the person its report: the record check command,
    to run once the record is filled in, and the command that opens the pull request (the gate refuses the pull request without a
    current record). Only a person opens and merges the final pull request; you run neither.
+
+## Amend
+If the input is `amend [split]`, run only this: it changes the documents or features of a split a run has started
+(an approved split nothing has run is edited and approved again, Intake step 10). It starts no session and merges
+nothing. The first command is the person's, and so is every approval: you never run `project_run.py amend`,
+`project_run.py resume --approval HASH` or `check_backlog.py approve` for it.
+1. **Ask.** What changes and why, and which unstarted features it touches (a parked or failed feature counts as
+   unstarted).
+2. **What it means for merged work.** Merged work changes only by new features, never by editing a merged feature's
+   block, spec or locked tests; a rule that changes is met for merged code by a new feature that covers it, which
+   goes under `Merged work` in the record. A locked test changes only by the lock's approved-correction route, as
+   `rules/SKILL.md` says; the amendment is not that route. Settle with the person which new features cover what.
+3. **Open it.** Tell the person to run, in their own terminal (a person's step, `gate-layers.md`):
+   `python [plugin scripts path]/project_run.py amend --split [split] --repo [production repo]`. It refuses while a
+   driver, a run or a session lives and while an amendment is open, and it writes the skeleton block of
+   `[split]/amendments.md` with the number, date, previous approval and feature states: never type a hash. Until the
+   amendment is approved and re-pinned, `resume` and the next item refuse with one line.
+4. **Fill and edit.** Fill the block's What, Why, Features changed (unmerged features, or none) and Merged work (new
+   features that cover it, or none). Edit the documents and feature files; add a new feature as Intake step 7 does.
+5. **Check.** Run `check` as Intake step 9 does, then start `engineering-loop:backlog-challenger-agent` with the split
+   folder, `amendments.md` and the names of the merged features from `status.json`, so it runs the amendment checks;
+   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md`, fix each blocking finding at the folder and
+   rerun `check`. Its amendment checks are advisory: the person reads them with the record.
+6. **Approve and re-pin.** Show the person the record and what changed. They approve in their own terminal, as
+   Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature
+   needs the person's approval again after a split change), then run
+   `python [plugin scripts path]/project_run.py resume --approval HASH --split [split] --repo [production repo]`, `HASH`
+   being the first 12 or more hex digits of the sha256 of the files map in the split's new `approval.json` (a wrong
+   12-digit word refuses and prints the first 12 of it, condition 2). It runs no item; the lead then runs plain
+   `resume`. Commit the amended folder by file, as Intake step 10 says.
+
+A feature-only change (a new feature, or an edit of an unstarted feature's own files, with no split document
+changed) is not an amendment. A feature-only change does not re-pin and is not recorded in `amendments.md`, which
+holds one block per re-pin. Record its reason in the new or changed feature's own `spec.md`: its feature approval
+covers it, and `check` accepts it with no finding. The person approves that feature with `approve
+[project]/[split]/[feature] --by [name]`.
 
 ## Intake
 First ask which split this work belongs to, offering the default `release-N`; never guess when several open splits
