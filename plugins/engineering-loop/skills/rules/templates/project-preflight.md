@@ -6,7 +6,11 @@
 - CI: [workflow names] · Runs on pull requests into: [main, project/**]
 - Outside programs: [name, minimum version, needed locally and in CI]
 - Keys and accounts: [names only, never values]
-- Guardrails: [repo | agent | none] · Policies: [ids] · Dependency allowlist: [in place | not used]
+- Guardrails: [repo | agent | none] · Policies: [ids] · Packs: [ids | none] · Dependency allowlist: [in place | not used]
+  `Packs:` is optional: the guard-scan packs the person confirmed at intake, ids from `guardrails/packs.json`, comma-separated,
+  or `none`. The driver scans only those. Leave it out for every pack. An id not in the index is refused. Not a Chock
+  policy: `Policies:` stays Chock's and is checked against `chock.lock`. The hook's own refusals (the "prevent" list,
+  `guardrails/prevent.json`) always run and are never listed here.
 - Git hooks: [installed]
 - Agent tool: [name and version] · Commands allowed without a prompt: `git add`, `git commit`, `git checkout` or `git switch`, `git fetch`, `git push`, `git rev-parse`, [and the project's own prefixes, comma-separated]
 - Command prefix format: a program name and plain words of letters, digits, - _ . / (`python -m unittest`);

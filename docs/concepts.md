@@ -98,6 +98,14 @@ The preflight line `Guard scan: report | enforce | off` (`report` when the line 
 | `enforce` | The item is parked, with the finding as the reason | The item is parked | The item is parked, whatever `Guard scan required` says |
 | `off` | No scan; the records say `guard scan: off (preflight)` | | |
 
+Which packs run is chosen at intake. The intake skill reads `guardrails/packs.json`, proposes each pack whose
+`propose_when` words fit the brief, and the person confirms. The choice is the optional `· Packs: id, id` segment of the
+preflight's `Guardrails:` line (`Policies:` stays Chock's). With no segment every pack runs; with `Packs: none` no scan
+runs and the records say `guardrails: no packs chosen`, not that a scan was clean; an id not in the index is refused.
+`preflight.md` is in the approval hash, so a change after approval fails `verify-approval`. The hook's own refusals are
+listed in `guardrails/prevent.json` as the "prevent" pack. It is always on and never in `Packs:`; a test keeps the list
+equal to the gate-tier rows of `never_rules.json`.
+
 One check, `supply-chain/lockfile-without-manifest`, is judged on the whole range, because one commit may hold half of a correct change. Every other check is judged per commit, so a secret added in one commit and removed in the next is
 still found, and each finding names the commit that added it. An empty range is recorded as `guard scan: skipped (no
 commits in range)`. Fixture-marker uses never block; each is listed in the project record under its own heading, and

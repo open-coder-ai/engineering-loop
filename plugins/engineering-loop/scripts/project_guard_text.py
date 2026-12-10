@@ -9,6 +9,7 @@ SOURCE = ("status.json is the hash-protected source of truth: this section and e
           "equal the lines the driver writes from it, and the person who merges this pull request reads them. Findings "
           "and file names are shown as code, with ` < > [ ] written as \\x escapes.")
 INTRO = f"{ALL_SCANNED} {SOURCE}"
+NO_PACKS = "no packs chosen"  # the reason of an `off` record whose preflight says `Packs: none`
 SCANNED = ("pass", "fail")  # the outcomes of a scan that ran on every commit of the item
 ESCAPES = {"`": "\\x60", "<": "\\x3c", ">": "\\x3e", "[": "\\x5b", "]": "\\x5d"}
 
@@ -53,6 +54,8 @@ def listed(rows, what):
 
 def lines(record):
     """Return a record as lines: the summary first, then one `- ` line per finding, marker and file not scanned."""
+    if record["outcome"] == "off" and record.get("reason") == NO_PACKS:
+        return [f"guardrails: {NO_PACKS} (preflight says Packs: none); no scan ran"]
     if record["outcome"] == "off":
         return ["guard scan: off (preflight)"]
     if record["outcome"] in ("not_run", "skipped"):
