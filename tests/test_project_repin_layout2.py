@@ -177,6 +177,7 @@ class TheSandboxSequence(Repin):
 
     def test_a_plain_resume_after_a_reapproval_still_stops_with_todays_message(self):
         self.amend()
+        self.edit_status(amending=None)
         got, out, err = self.step("resume")
         self.assertEqual(got, 1, out + err)
         self.assertIn("the approved documents changed after the run began", out)

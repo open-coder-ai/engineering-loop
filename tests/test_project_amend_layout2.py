@@ -239,6 +239,14 @@ class WhileItIsOpen(Amending):
             self.assertIn(OPEN, err)
         self.assertEqual(self.status()["items"]["beta"]["state"], "ready")
 
+    def test_the_same_sequence_as_g2s_plain_resume_test_with_the_amendment_open_gives_the_one_line(self):
+        self.amend_prepared = self.amend()  # re-approved, amending open, as G-2's test prepares it
+        for run in (lambda: self.step("resume"), lambda: self.person_run("resume")):
+            code, out, err = run()
+            self.assertEqual(code, 2, out + err)
+            self.assertIn(OPEN, err)
+            self.assertNotIn("the approved documents changed", out + err)
+
     def test_next_item_refuses(self):
         self.begin()
         self.amend_it()
