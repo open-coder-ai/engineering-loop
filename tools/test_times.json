@@ -482,6 +482,8 @@
   "test_check_backlog_bounds.FollowUps.test_the_hash_cap_message_names_the_folder_the_file_and_what_to_move": 0.004,
   "test_check_backlog_bounds.FollowUps.test_the_mock_cap_message_says_what_to_do": 0.003,
   "test_check_backlog_bounds.FollowUps.test_the_walk_cap_message_names_the_folder_the_cap_and_what_to_move": 0.006,
+  "test_budget_one_verdict.OneBudgetVerdict.test_a_refusal_always_names_what_it_refused": 0.01,
+  "test_budget_one_verdict.OneBudgetVerdict.test_the_approval_and_the_driver_give_the_same_verdict_and_name_the_token": 0.01,
   "test_check_backlog_bounds.Ordinary.test_a_sparse_three_mb_file_is_hashed": 0.153,
   "test_check_backlog_bounds.Ordinary.test_many_entries_across_the_walk_are_hashed": 1.418,
   "test_check_backlog_bounds.Ordinary.test_mocks_over_two_mb_pass_check": 0.264,

@@ -1086,27 +1086,56 @@ def preflight_field(text, name):
     return found.group(1).split("<!--")[0].strip() if found else None
 
 
+def budget_minus(value, unit):
+    """Return the text of a minus sign written on a number that sits before the unit (-5, - [5], -[5]), else ''."""
+    found = re.search(rf"-\s*\[?\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", value or "", re.IGNORECASE)
+    return found.group(0) if found else ""
+
+
+def budget_named(value, unit, none_ok=True):
+    """Return ': <the token budget_count refused>' for a unit on a Budget line, so no refusal is left unnamed."""
+    note = budget_note(value, unit)
+    if note:
+        return note
+    minus = budget_minus(value, unit)
+    if minus:
+        return f": `{minus}` is negative"
+    if not none_ok and budget_count(value, unit) is None:
+        return f": `none` is not allowed before `{unit}` here; write a number"
+    found = re.search(rf"(\S+\s*)?{unit}", value, re.IGNORECASE)
+    if found and budget_count(value, unit) not in (None, "absent"):
+        return f": `{found.group(0)}` is not a positive number" + ("" if unit in ("hours", "usd") else " that is whole")
+    return f": `{found.group(0)}` has no plain number" if found else f": no number in front of `{unit}`"
+
+
+def budget_problems(budget):
+    """Return what is wrong with a Budget line's value: the one verdict project_run.py shares with the approval."""
+    found = []
+    for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
+        number = budget_count(budget, unit)
+        minus = budget_minus(budget, unit)
+        if (number is None and not none_ok) or budget_bad(number, unit != "hours") or minus:
+            found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}"
+                         + budget_named(budget, unit, none_ok))
+    if budget_runs(budget) is None:
+        found.append("preflight.md: Budget has no positive whole number of agent runs per item"
+                     + budget_named(budget, "agent runs"))
+    if re.search(r"usd", budget, re.IGNORECASE):
+        number = budget_count(budget, "usd")
+        minus = budget_minus(budget, "usd")
+        if budget_bad(number) or minus:
+            found.append("preflight.md: Budget has a usd cap that is not a positive number or none"
+                         + budget_named(budget, "usd"))
+    return found
+
+
 def budget_findings(text):
     """Return the findings for the Budget line's sessions, tokens, hours and the per-item time limit."""
     found = []
     line = re.search(r"^\s*-\s*Budget:\s*(.*)$", text, re.MULTILINE)
     budget = line.group(1).split("<!--")[0].strip() if line else None
     if budget is not None:
-        for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
-            number = budget_count(budget, unit)
-            minus = re.search(rf"-\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", budget, re.IGNORECASE)
-            if (number is None and not none_ok) or budget_bad(number, unit != "hours") or minus:
-                found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}"
-                             + budget_note(budget, unit))
-        runs = budget_runs(budget)
-        if runs is None:
-            found.append("preflight.md: Budget has no positive whole number of agent runs per item"
-                         + budget_note(budget, "agent runs"))
-    if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
-        number = budget_count(budget, "usd")
-        if budget_bad(number) or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE):
-            found.append("preflight.md: Budget has a usd cap that is not a positive number or none"
-                         + budget_note(budget, "usd"))
+        found += budget_problems(budget)
     line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
     session = line.group(1).split("<!--")[0].strip() if line else None
     for unit in (("turns", "usd") if session is not None else ()):
