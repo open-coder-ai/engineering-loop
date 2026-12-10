@@ -179,7 +179,7 @@ jobs:
           cat "$RUNNER_TEMP/genuine.log"
           echo "genuine record: exit code $status (expected 0)"
           test "$status" -eq 0
-          grep -Fx "engineering-loop: verified" "$RUNNER_TEMP/genuine.log"
+          grep -Fx "engineering-loop: verified (default branch comparison: not compared)" "$RUNNER_TEMP/genuine.log"
 
   plugin-validate:
     runs-on: ubuntu-24.04
