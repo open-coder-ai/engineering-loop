@@ -217,6 +217,22 @@ class Ledger(Round3):
             self.denied(command, "close-review-accepted.json")
         self.assertIn("close-review-accepted.json", self.file_tool("Write", record))
 
+    def test_the_accept_record_is_protected_by_name_by_glob_and_through_a_hard_link(self):
+        import gate_records
+        record = os.path.join(self.home, "close-review-accepted.json")
+        self.assertFalse(os.path.exists(record))
+        self.denied(f"rm {self.home}/close-review-acc*", "close-review")  # a glob, with no file there to expand to
+        write(self.home, "close-review-accepted.json", "{}\n")
+        for word in ("close-review-accepted.json", "close-review-accepted.json.lock", "CLOSE-REVIEW-ACCEPTED.JSON"):
+            self.assertTrue(gate_records.named(word, self.home), word)
+        link = os.path.join(self.specs, "hard-accept.json")
+        try:
+            os.link(record, link)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"no hard links here: {error}")
+        self.assertNotEqual(self.file_tool("Write", link), "")
+        self.denied(f"echo {{}} > {link}", "refused")
+
     def test_the_script_and_a_read_are_not_refused(self):
         runs = os.path.join(self.specs, self.name)
         for command in (f"python3 {RETRO} {runs} --ledger {self.ledger}", f"cat {self.ledger}",

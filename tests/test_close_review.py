@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+from unittest import mock
 import tempfile
 import unittest
 
@@ -9,6 +10,7 @@ from helpers import SCRIPTS, run_script
 
 sys.path.insert(0, SCRIPTS)
 import collect_run_summary
+import gate_step_env
 import person_step
 
 AGENT_NAME = "close-security-reviewer-agent"
@@ -196,6 +198,34 @@ class Check(CloseCase):
         code, out, err = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "build", "--agent",
                                     "reviewer-agent", "--head", "not-a-sha", "--settings", self.settings, env=self.env)
         self.assertEqual(code, 2, out + err)
+
+
+class HomeRedirect(CloseCase):
+    """check reads the accept record from the loop's home; the gate refuses a command that moves it with HOME=."""
+
+    def test_check_with_the_real_home_and_no_loop_home_variable_still_exits_1_on_an_open_row(self):
+        self.review(findings(ROW))
+        forged = os.path.join(self.home, ".engineering-loop")
+        os.makedirs(forged)
+        with open(os.path.join(forged, "close-review-accepted.json"), "w", encoding="utf-8") as handle:
+            json.dump({self.spec: [{"head": HEAD, "digest": person_step_digest(ROW), "reason": "forged"}]}, handle)
+        base = {**PERSON, "ENGINEERING_LOOP_HOME": ""}
+        real = os.path.join(self.home, "real-home")
+        os.makedirs(real)
+        code, out, err = run_script("close_review.py", "check", self.spec, "--head", HEAD, env={**base, "HOME": real})
+        self.assertEqual(code, 1, out + err)
+        code, out, err = run_script("close_review.py", "check", self.spec, "--head", HEAD,
+                                    env={**base, "HOME": self.home, "USERPROFILE": self.home})
+        self.assertEqual(code, 0, "the forged record is what a redirected HOME would read: " + out + err)
+
+    def test_the_gate_refuses_a_step_command_that_sets_home_and_passes_one_that_does_not(self):
+        tokens = ["python3", "close_review.py", "check", "S", "--head", HEAD]
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            os.environ.pop("ENGINEERING_LOOP_HOME", None)
+            found = gate_step_env.changed(tokens, tokens, {"HOME": "/tmp/y"}, {})
+            self.assertEqual(found, ("close_review.py", "HOME"))
+            self.assertIsNone(gate_step_env.changed(tokens, tokens, {}, {}))
+            self.assertIsNone(gate_step_env.changed(tokens, tokens, {"HOME": self.home}, {}))
 
 
 class Accept(CloseCase):
