@@ -34,7 +34,7 @@ The loop's guardrails are scripts and hashes, not instructions to the model: the
 | Check packs | `skills/rules/checks/` | One file of checks per area, chosen by `select_checks.py` from `scripts/check_areas.json` |
 | Packaging | `tools/build_packaging.py`, `tools/vendors.json` | Generates the other agents' manifests from the Claude Code one and checks they are current |
 | Guardrails | `guardrails/` | `setup_guardrails.py` and the recommended Chock set; optional, run by a person |
-| Guardrail scan | `scripts/guard_scan.py`, `scripts/guard_checks/`, `guardrails/packs.json`, `guardrails/data/` | Scans a git range with the packs in the index and reports what the change adds. One pack, `loop-basics`, report-only in the index. The run step runs it at merge on every commit of an item (`scripts/project_guard.py`, `project_guard_run.py`, `project_guard_text.py`); a person can also run it |
+| Guardrail scan | `scripts/guard_scan.py`, `scripts/guard_checks/`, `guardrails/packs.json`, `guardrails/data/` | Scans a git range with the packs in the index and reports what the change adds. One pack, `loop-basics`, report-only in the index. The run step runs it at merge on every commit of an item (`scripts/project_guard.py`, `project_guard_run.py`, `project_guard_text.py`) and that is the enforcement; the build and verify skills also run it on the task's diff, advisory only; a person can also run it |
 
 ## One run
 

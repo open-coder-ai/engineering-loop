@@ -59,7 +59,8 @@ default branch, a changed locked test, a write to the loop's state files. It rea
 sandbox: an agent that deliberately hides a command in a shell construct the gate does not read is out of its scope.
 What holds against deliberate evasion, and does not depend on parsing bash, in auto mode (the recommended `Permissions:`
 mode) is two layers: the run step's own checks (the approval hash, the tests lock, the hash record of the status files,
-the merge check on a fresh checkout, the guard scan and the final gate) and the person who merges. Strict mode's allow
+the merge check on a fresh checkout, the guard scan at merge and the final gate; the build and verify skills also run
+the scan on a task's diff, advisory only) and the person who merges. Strict mode's allow
 list adds a third layer only where it works (Claude Code enforces it; a rule with a `*` inside it allows a wide set of
 commands; the list adds to the person's own Claude Code permissions, so a tool another settings source already allows
 still runs). Strict mode is experimental: in a recorded live dry run on Windows its allow list denied 15 Bash calls

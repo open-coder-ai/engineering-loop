@@ -46,7 +46,7 @@ Version 0.1.0.
   and a configured `+` refspec or mirror. Every word of a git command that pushes, and git's options before its
   subcommand, must be plain literal text, on every branch (`scripts/gate_push.py`). It joins a backslash-newline continuation the way
   the shell does before it judges any command (`scripts/gate_lines.py`).
-- The build and verify skills run `guard_scan.py scan` on the task's diff with the packs of the preflight's `Packs:` segment: each row is a blocker for a fix round, `Packs: none` skips the step with one line, and a scan error is reported, never counted as clean. The driver's scan at merge stays the enforcement.
+- The build and verify skills run `guard_scan.py scan` on the task's diff with the packs of the preflight's `Packs:` segment: each `blocking:` row is a blocker for a fix round (a fail in verify), a `non-blocking:` row is only listed, `Packs: none` skips the step with one line, and a scan error is reported, never counted as clean. The driver's scan at merge stays the enforcement.
 - State protection: a write, edit or shell redirection onto the loop's own state files (`status.json`, `status.md`,
   `approval.json`, `tests-lock.json`, `item.json`, the run log, the settings file) is refused, and the steps keep a
   hash record of `status.json` and `status.md` as a second layer.

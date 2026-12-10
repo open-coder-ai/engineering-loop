@@ -130,6 +130,15 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | --- | --- |
 | `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only, so it reports and blocks nothing |
 
+### Guard scan in an item session (build and verify)
+
+The build skill (step 5a) and the verify skill (step 5b) run `scan --repo . --base <base> --head HEAD --packs <ids>` on the
+task's diff, with the packs of the preflight's `Packs:` segment (no segment: every pack in the index). `Packs: none`, no
+preflight or `Guard scan: off` skips the step with one line. A row that starts `blocking:` is a blocker finding for a
+fix round (in verify, a fail); a `non-blocking:` row (the default `report` mode) is listed in the report and the pull
+request body and starts nothing. A scan error (exit 2, an unknown or data-only pack id) is reported and never counted as
+clean. This is advisory: the scan at merge below stays the enforcement.
+
 ### Guard scan at merge (the run step)
 
 Two optional lines of the approved `preflight.md`, separate from the older `Guardrails: repo | agent | none` line:

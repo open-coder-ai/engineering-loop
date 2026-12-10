@@ -90,7 +90,7 @@ in `guardrails/data/fixtures.json`, and every use is itself listed as a finding.
 project branch, the run step scans each commit of the item, oldest first, and the range as a whole, from the plugin's
 own directory with the plugin's own pack index (pinned by its sha256), in a scrubbed environment. The pass has 300
 seconds and at most 200 commits. The enforcement is that pass. The build and verify skills also run the scan on the task's diff with the packs the
-preflight chose, and treat each row as a blocker for a fix round; a `Packs: none` item skips that step. A person can
+preflight chose, advisory only: a `blocking:` row goes to a fix round, a `non-blocking:` row is only listed; a `Packs: none` item skips that step. A person can
 still run it in their own terminal.
 The preflight line `Guard scan: report | enforce | off` (`report` when the line is absent) decides what a result does:
 
