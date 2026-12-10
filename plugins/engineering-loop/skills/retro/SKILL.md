@@ -11,7 +11,7 @@ prints the project folder; $ARGUMENTS, default 10) and the matching pull
 requests (`gh pr view`): were they merged, reverted, or followed by a fix soon after?
 
 Count what repeats, by hand, from the run logs under the project folder. Every log counts, not only the recent runs
-above: those set the table below, not this count.
+above: those set the table below, not this count. `run-log.md` (rules) describes the log.
 
 a) List every file named `run-log.jsonl` under the project folder, at any depth. One log is one run; its run id is its
    spec folder (the folder that holds `.run`), relative to the project folder.
