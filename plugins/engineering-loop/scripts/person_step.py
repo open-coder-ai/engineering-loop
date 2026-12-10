@@ -1,12 +1,12 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Nine commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
-`loop_gate.py accept-config`, `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`, and
-`close_review.py accept-finding`. In a person's own terminal they run as they always have. In an agent's shell they
-run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to the person's permission
-prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the script, its words and the
-folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR (one live grant per
-session, valid only for the session that asked). It guards a cooperating agent only (SECURITY.md).
+Ten commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
+`loop_gate.py accept-config`, `project_run.py` `accept`, `unpark`, `clear-session`, `resume --lift-stop` and
+`resume --approval`, and `close_review.py accept-finding`. In a person's own terminal they run as they always have.
+In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
+the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
+script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR
+(one live grant per session, valid only for the session that asked). It guards a cooperating agent only (SECURITY.md).
 """
 import contextlib
 import hashlib
@@ -21,7 +21,7 @@ import loop_paths
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",),
          "close_review.py": ("accept-finding",)}
-FLAGGED = {"resume": "--lift-stop"}  # a command that is a person's step only with this word: plain resume is not
+FLAGGED = {"resume": ("--lift-stop", "--approval")}  # a command that is a person's step only with one of these words
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
 GRANT_NAMES = (GRANT_NAME, USED_NAME)
@@ -44,6 +44,8 @@ WHAT = {
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
                      "check first that no agent session of that item is still running",
     "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
+    "resume --approval": "re-pin the run of {target} to the amended approval, so every later feature runs under it "
+                         "and no longer under the one it began with; read the amendment and what it changed first",
     "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
             "no runs",
     "accept-config": "record the protected git settings of {target} as they are now (core.bare, core.hooksPath, "
@@ -81,7 +83,8 @@ def step_of(tokens):
     called = script_call(tokens, STEPS)
     if not called or not called[1] or called[1][0] not in STEPS[called[0]]:
         return None
-    return called if FLAGGED.get(called[1][0]) in (None, *called[1][1:]) else None
+    flags = FLAGGED.get(called[1][0])
+    return called if flags is None or any(word.split("=")[0] in flags for word in called[1][1:]) else None
 
 
 def script_call(tokens, names):
@@ -155,7 +158,8 @@ def target(words):
 
 def ask_reason(script, words):
     """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
-    what = WHAT[words[0]].format(target=target(words))
+    what = WHAT["resume --approval" if words[0] == "resume" and any(
+        word.split("=")[0] == "--approval" for word in words) else words[0]].format(target=target(words))
     return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "
             f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
 

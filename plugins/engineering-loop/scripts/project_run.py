@@ -34,6 +34,7 @@ import threading
 import time
 import uuid
 
+import approval_chain
 import check_backlog
 import check_sizing
 import check_tests_locked
@@ -3081,7 +3082,8 @@ def open_project(ctx, backlog):
                          "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
                          "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
               "incomplete": False, "final_pr": None, "publish_base": start_base,
-              "delivered_tip": start_base, "plugin_sha256": pinned, **({"ended": []} if layout2(ctx) else {})}
+              "delivered_tip": start_base, "plugin_sha256": pinned,
+              **({"ended": [], "approvals": first_approval(ctx, approval)} if layout2(ctx) else {})}
     count_probes(ctx, status)
     save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
     publish_branch(ctx, status)
@@ -3089,10 +3091,21 @@ def open_project(ctx, backlog):
     return status
 
 
+def first_approval(ctx, approval):
+    """Return a split's approval chain at start: one entry, the approval the run begins under."""
+    record = read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}
+    return [{"n": 1, "hash": approval, "by": record.get("approved_by"), "at": record.get("approved_at"),
+             "amendment": None}]
+
+
 def resume(args):
-    """Run the loop from the saved status; with --lift-stop only lift a person's stop, as that person."""
+    """Run the loop from the saved status; with --lift-stop only lift a person's stop, with --approval re-pin it."""
+    if getattr(args, "lift_stop", False) and getattr(args, "approval", None):
+        raise Refused("--lift-stop and --approval are two person's steps: run them one at a time")
     if getattr(args, "lift_stop", False):
         return lift_stop(args)
+    if getattr(args, "approval", None):
+        return re_pin(args)
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
@@ -3311,6 +3324,121 @@ def lift_stop(args):
     return 0
 
 
+def amendment_block(split):
+    """Return (number, text) of the last `## A<n>:` block of the split's amendments.md, or None when it has none."""
+    blocks = re.findall(r"^## A(\d+):[^\n]*\n(.*?)(?=^## |\Z)", read(os.path.join(split, "amendments.md")) or "",
+                        re.MULTILINE | re.DOTALL)
+    return (int(blocks[-1][0]), blocks[-1][1]) if blocks else None
+
+
+def block_field(block, label):
+    """Return what a `- Label: value` line of an amendment block says, or ''."""
+    found = re.search(rf"^- {label}:[ \t]*(.*)$", block, re.MULTILINE)
+    return found.group(1).strip() if found else ""
+
+
+def merged_problems(ctx, status, name, chain, named):
+    """Return why a merged feature is no longer as it merged: its approval, files, item.json or the amendment."""
+    folder = spec_dir(ctx, name)
+    item = read_json(os.path.join(folder, loop_paths.ITEM)) or {}
+    try:
+        found = check_backlog.feature_approval_findings(folder, chain)
+        content = loop_paths.approved_content(os.path.join(folder, loop_paths.APPROVAL_FILE))
+    except (ValueError, OSError, loop_paths.NotSet) as error:
+        return [f"its approval cannot be read ({error})"]
+    if status["items"][name].get("own_spec"):  # the run's own spec stage wrote spec.md: the one file tolerated
+        found = [one for one in found if one != "spec.md was added after approval"]
+    if item.get("feature_content") != content:
+        found.append("its feature approval is not the one its item.json recorded when it ran")
+    if item.get("split_content") not in chain:
+        found.append("its item.json names a split approval outside the chain")
+    if name in named:
+        found.append("the amendment lists it under Features changed: a merged feature changes only by a new feature")
+    return found
+
+
+def repin_conditions(ctx, status, backlog, given):
+    """Return the approved content `given` names after conditions 1-6 of resume --approval hold; else raise Refused."""
+    def refuse(number, why):
+        return Refused(f"resume --approval refused, condition {number}: {why}")
+
+    if not isinstance(status.get("amending"), dict):
+        raise refuse(1, "no amendment is open (project_run.py amend opens one)")
+    session = status.get("session") or {}
+    try:
+        if project_trust.same_process(session.get("pid"), session.get("start"), alive):
+            raise Refused(f"a session (process {session['pid']}) is still running")
+        refuse_live(ctx, status, "re-pinning")
+    except Refused as error:
+        raise refuse(1, str(error))
+    now = approved_of(ctx, os.path.join(ctx["project_dir"], "approval.json"))
+    if not (re.fullmatch(r"[0-9a-f]{12,64}", given) and now.startswith(given)):
+        raise refuse(2, f"{given} is not the start of the approved content on disk now ({now[:12]})")
+    if now == status["approval"]:
+        raise refuse(2, "the approved content is the pin already: nothing was changed and approved")
+    try:
+        check_project(ctx, None)
+    except Stopped as halt:
+        raise refuse(3, f"{halt.reason}; {halt.needs}")
+    last = amendment_block(ctx["project_dir"])
+    chain = approval_chain.chain(status)
+    if not last or block_field(last[1], "Previous approval") != status["approval"] or last[0] != len(chain):
+        raise refuse(4, f"the last block of amendments.md must be A{len(chain)} and name the pin "
+                        f"{status['approval'][:12]} as its Previous approval")
+    held = approval_chain.contents(status)
+    named = {one.strip(",") for one in block_field(last[1], "Features changed").split()}
+    merged = approval_chain.merged(status)
+    for name in sorted(one for one in merged if not one.startswith("repair-")):
+        found = merged_problems(ctx, status, name, held, named)
+        if found:
+            raise refuse(5, f"merged feature {name} is not intact: {'; '.join(found)}")
+    for item in (one for one in backlog if one["id"] not in merged):
+        try:
+            stale = check_backlog.feature_approval_findings(spec_dir(ctx, item["id"]))
+        except (ValueError, OSError) as error:
+            stale = [str(error)]
+        if stale:
+            raise refuse(6, f"feature {item['id']} needs approval again ({'; '.join(stale)}): the person runs "
+                            f"check_backlog.py approve {ctx['project_dir']} --features {item['id']}")
+    return now
+
+
+def re_pin(args):
+    """Re-pin, as a person, the run to the approval an amendment ended in, so resume carries on under it; no item runs.
+
+    It is a person's step, as lift_stop is. It re-pins only when conditions 1-6 hold (repin_conditions), else it
+    refuses and names the one that failed. It appends the chain entry, clears the open amendment and saves.
+    """
+    person_check("resume", args)
+    ctx = context(args)
+    if not layout2(ctx):
+        raise Refused("resume --approval is for a split of a layout-2 specs folder; this project is not in splits")
+    backlog = parse_features(ctx["project_dir"])
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        check_plugin(status, ctx)
+        now = repin_conditions(ctx, status, backlog, args.approval)
+        record = read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}
+        last = amendment_block(ctx["project_dir"])
+        number = last[0] + 1
+        what = f"A{last[0]}: {block_field(last[1], 'What')}"
+        status["approvals"] = [*approval_chain.chain(status), {
+            "n": number, "hash": now, "by": record.get("approved_by"), "at": record.get("approved_at"),
+            "amendment": what}]
+        status["approval"] = now
+        status.pop("amending")
+        save(ctx, status)
+        publish(ctx, f"project status: approval {number}")
+    finally:
+        drop_lock(ctx)
+    print(f"re-pinned: the run is under approval {number} ({now[:12]}); amendment {what}")
+    print("to run: " + (", ".join(item["id"] for item in backlog if status["items"].get(item["id"], {}).get(
+        "state") != "merged") or "none"))
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver)")
+    return 0
+
+
 def clear_session(args):
     """Close, as a person, the session launch a killed run left for an item, once its processes have ended.
 
@@ -3464,6 +3592,8 @@ def main(argv=None):
         if name == "resume":
             sub.add_argument("--lift-stop", action="store_true", help="only lift a stop a person made, as that "
                                                                       "person; run no item")
+            sub.add_argument("--approval", metavar="HASH", help="layout 2, as a person: re-pin the run to the "
+                             "amended approval whose content starts with HASH (12 or more hex digits); run no item")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the command line a person's grant names
