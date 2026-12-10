@@ -1,7 +1,8 @@
 # Live project dry runs
 
-Six runs of the built-in `project-three-items` case, 2026-11-24 to 2026-11-26. The maintainer ran them on their own
-machine. The raw records are not published, so these figures are as the maintainer recorded them from the driver (the long-running loop that then ran every project; a lead agent leads one now),
+This page keeps the first six, 2026-11-24 to 2026-11-26, of the 15 runs of the built-in `project-three-items` case that
+[`runs.json`](runs.json) lists. Runs 7 to 12 were driver-led (2026-11-30 to 2026-12-02) and three more were led by an
+agent (2026-12-04); they are in that file, not in the table below. The maintainer ran the six on their own machine. The raw records are not published, so these figures are as the maintainer recorded them from the driver (the long-running loop that then ran every project; a lead agent leads one now),
 the sessions' own output and `dry_run.py report`; you cannot re-derive them from this repository.
 
 Each run used a sandbox, not a real repository, and the case is small. Treat the table as a history of what ran,
@@ -10,15 +11,16 @@ Python 3.14.3; run 1 used Claude Code 2.1.331 and the others 2.1.332. Chock was 
 
 | Run | Date (local start) | Permission mode | Items merged | Report | Tokens | Wall clock |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-11-24 | strict | 1 of 3 | FAIL, 13 of 23 | 5,025,882 | 34 min 59 s |
-| 2 | 2026-11-25 | strict | 1 of 3 | FAIL, 15 of 23 | 2,497,610 | 1 h 42 min 19 s |
-| 3 | 2026-11-25 | strict | 3 of 3 | PASS, 23 of 23 | 7,450,953 | 1 h 52 min 10 s |
+| 1 | 2026-11-24 | unmeasured | 1 of 3 | FAIL, 13 of 23 | 5,025,882 | 34 min 59 s |
+| 2 | 2026-11-25 | unmeasured | 1 of 3 | FAIL, 15 of 23 | 2,497,610 | 1 h 42 min 19 s |
+| 3 | 2026-11-25 | unmeasured | 3 of 3 | PASS, 23 of 23 | 7,450,953 | 1 h 52 min 10 s |
 | 4 | 2026-11-25 | strict | 3 of 3 | FAIL, 22 of 23 | 26,193,389 | 1 h 57 min 33 s |
 | 5 | 2026-11-26 | auto | 2 of 3 | FAIL, 19 of 23 | 11,869,058 | 1 h 24 min 3 s |
 | 6 | 2026-11-26 | auto | 3 of 3 | PASS, 23 of 23 | 9,936,382 | 1 h 22 min 5 s |
 
 Notes:
 
+- `runs.json` records the permission mode of runs 1 to 3 as unmeasured; an earlier version of this page said strict.
 - Run 2's tokens exclude the session stopped at its time limit, which reported nothing. The project steps now recover
   such spend from transcripts.
 - Strict mode denied item sessions 45 commands in run 4. Auto mode denied 1 in run 5 and 0 in run 6.

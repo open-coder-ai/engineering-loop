@@ -41,7 +41,8 @@ python tools/build_packaging.py --build goose --out <folder>
 1. Run `/engineering-loop:dry-run`. It builds a sandbox, runs the whole loop on a small built-in case, and ends
    with `dry run: PASS` or `FAIL`. It touches none of your repos.
 2. Run `python3 -m unittest discover -s tests` in a clone of this repo to run the unit tests of the scripts. The
-   suite takes minutes.
+   whole suite takes 47 to 53 minutes as one job on a hosted runner (`AGENTS.md`); run the modules you care about
+   with `python3 -m unittest tests.<module>`.
 
 ## Update
 
@@ -68,6 +69,6 @@ not verified on a real install for this page.
 | --- | --- |
 | Your production repo | code and tests, on `loop/` branches, through a pull request; the gate refuses loop files in it |
 | A specs repo you choose | specs, plans, verify records, run summaries, the project's settings file, project folders |
-| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files |
+| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files, the record of which folders are in folder mode and their snapshots, the verify checkouts' registry, and the close-review findings a person accepted |
 
 If you name no specs repo, the loop uses a local one at `~/.engineering-loop/specs`, which has no remote.
