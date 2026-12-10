@@ -175,7 +175,8 @@ class StepLayout2(Layout2Case):
                 "- Install: `none` · Unit tests: `python check.py` · Integration tests: none\n"
                 "- CI: ci · Runs on pull requests into: main, project/**\n"
                 "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours\n"
-                "- Time limit per item: 1 hours\n- Stop after: 3 items failed or parked in a row\n" + ALLOWED)
+                "- Time limit per item: 1 hours\n- Stop after: 3 items failed or parked in a row\n"
+                "- Session environment: WORLD\n" + ALLOWED)
         write(folder, "preflight.md", text)
         files = {key: check_backlog.sha256(os.path.join(folder, key)) for key in ("brief.md", "preflight.md")}
         write(folder, "approval.json", json.dumps({"approved_by": "person:alice", "approved_at": "then",

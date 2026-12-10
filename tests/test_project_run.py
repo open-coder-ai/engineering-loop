@@ -1024,6 +1024,7 @@ class ProjectHarness(unittest.TestCase):
               "- Time limit per item: 0.00001 hours\n- Project budget: [1] agent runs · [1] tokens · [1] hours\n"
               "- Stop after: [1] items failed or parked in a row\n- Default branch: decoy\n")
         write(self.project, "backlog.md", BACKLOG)
+        changes.setdefault("Session environment", "WORLD, GH_STATE")  # what the stand-in agent reads
         text = preflight(allowed, **changes)
         write(self.project, "preflight.md", text)
         self.approve(text)
@@ -1206,7 +1207,7 @@ class Projects(ProjectHarness):
 
     def approve_backlog(self):
         """Approve the preflight and the backlog, so a record can be checked against the whole folder."""
-        text = preflight("`git status`, `python3 -m unittest`")
+        text = preflight("`git status`, `python3 -m unittest`", **{"Session environment": "WORLD, GH_STATE"})
         files = {name: hashlib.sha256(body.encode("utf-8")).hexdigest()
                  for name, body in (("preflight.md", text), ("backlog.md", BACKLOG))}
         write(self.project, "approval.json", json.dumps({"approved_by": "test", "files": files}))

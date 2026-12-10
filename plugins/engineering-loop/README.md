@@ -535,6 +535,15 @@ driver does the same.
   is left out; `strict` is experimental. In live dry run 8 strict mode's allow list did not carry an item session to
   completion: it denied 16 calls, 15 Bash and 1 PowerShell, the judge's included (`docs/runs.json`, `driver-8`; no rule allows `status`, `log` or `diff` after `git -C`,
   ordinary shell tools in compound commands, script paths built from a shell variable).
+- **Session environment.** The driver starts each item session with the variables named in
+  `scripts/session_env.json` and no others: PATH, HOME, locale, proxy and CA names, git and ssh names
+  (`SSH_AUTH_SOCK`, `GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL`, `GNUPGHOME`, `GPG_TTY`), `ENGINEERING_LOOP_HOME` (a path: the
+  session must resolve the same loop home as the driver), the agent-shell markers, the login names of the preflight's
+  agent (`claude`: its API-key, token, Bedrock and Vertex names; also codex, cursor, devin, antigravity, droid, kimi and
+  goose; each name's source is in the file, and every vendor list is unmeasured against a live login), and the names
+  preflight's `Session environment:` line lists. A GitHub token or any other credential of the shell that started the
+  driver does not reach the session unless it is on the list or that line. An agent the file has no entry for, or an
+  `--agent-command`, prints one note naming that line; it is never a refusal. Names only, never values.
 - **What it trusts.** The unit-test commands, the budget, the time limit and the project branch come only from
   `preflight.md`, whose hash is checked against `approval.json` before every item. The settings file is not read for
   them. Each test command runs as the gate reads it, because a person approved its exact text; no other value goes

@@ -11,6 +11,7 @@ from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
+import check_backlog  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
@@ -90,6 +91,20 @@ def load(path):
         return json.load(handle)
 
 
+def name_session_variables(test, names="WORLD"):
+    """Name what a stand-in session reads in the case's preflight.md 'Session environment:' line; approve it again."""
+    inner = os.path.join(test.folder, "project")
+    with open(os.path.join(inner, "preflight.md"), "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"- Session environment: {names}\n")
+    path = os.path.join(inner, check_backlog.APPROVAL)
+    record = load(path)
+    record["files"], _ = check_backlog.tracked_files(inner)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(record, handle, indent=2)
+    test.git(test.specs, "add", "-A")
+    test.git(test.specs, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-q", "-m", "names")
+
+
 class ProjectDryRun(Sandbox):
     """The project-three-items case: a driver run with the stand-in session, then the report."""
 
@@ -103,6 +118,7 @@ class ProjectDryRun(Sandbox):
         self.env["WORLD"] = write(self.sandbox, "world.json", json.dumps({
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
+        name_session_variables(self)
 
     def driver(self, plan=None, command="start"):
         """Run the project driver in the sandbox with the stand-in session; return (exit code, output)."""

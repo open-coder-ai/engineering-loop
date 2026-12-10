@@ -213,6 +213,7 @@ class AgentLed(Sandbox):
             "step": write(self.sandbox, "step.py", STEP.format(scripts=SCRIPTS)),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
         self.lead_script = write(self.sandbox, "lead.py", LEAD)
+        project.name_session_variables(self)
 
     def lead(self, how="", mode=" __MODE__", extra=()):
         """Run the lead session with the stand-in; return (exit status, output)."""

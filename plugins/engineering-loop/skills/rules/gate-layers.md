@@ -118,6 +118,14 @@ Each class of evasion found in the review rounds that is still open, once, with 
   builds a folder of that shape with a marker of the same token, makes a step skip the real preflight there. The gate refuses a session's write, delete or move of
   that record by name (the gate records tests cover it), so the limit is a write it does not read. Still holds: every other check of the step (the approval hash,
   the hash record, the tests locks, the merge check on a fresh checkout, the suite before each merge) and the person.
+- **What an item session's environment holds.** `project_run.session_environment` starts the session with the names in
+  `scripts/session_env.json` and those on preflight's `Session environment:` line, so a token or cloud credential of
+  the driver's shell is not in it unless it is the agent's own login (tested: a stub session prints its environment).
+  `ENGINEERING_LOOP_HOME` is passed (a path): dropped, the session would resolve another home than the driver and
+  `gate_layout2.homes()` would not protect the driver's. The limit: this is the environment only. The session is the
+  person's user, so it can still read `~/.config/gh`, a credentials file, the agent's saved login and the loop home by
+  path, and a name on the list (the agent's login variable, a proxy URL that carries a password, `SSH_AUTH_SOCK`) is
+  visible to it. Another agent's login names are unmeasured. Not a sandbox.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`

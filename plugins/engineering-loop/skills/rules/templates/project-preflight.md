@@ -36,6 +36,12 @@
   `--permission-mode dontAsk`: a call no allow rule covers is denied, but the rules add to your own Claude Code
   permissions. Its list does not yet carry an item session to completion (live dry run 8 denied 16 calls an item
   needed). Any other value is refused. Leave the line out for auto.
+- Session environment: [none]
+  Optional: variable names, separated by commas, that an item session may see beyond the fixed list in
+  `scripts/session_env.json` (PATH, HOME, locale, proxy, CA, git and ssh names, `ENGINEERING_LOOP_HOME`, and the login
+  names of your agent). Every other variable of the shell that started the driver (tokens, cloud credentials) is
+  withheld. Name here a login variable your agent needs that the list lacks. Names only, never values. Leave the line
+  out for none.
 - Guard scan: [report]
   Optional: `report`, `enforce` or `off`. The driver scans every commit of an item before it merges the item. Report
   records the findings and refuses nothing. Enforce parks the item on a blocking finding, on a file or submodule the

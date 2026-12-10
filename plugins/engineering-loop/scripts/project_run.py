@@ -52,6 +52,9 @@ from loop_md import console_replace, shell_command, split_command, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
+SESSION_ENV = os.path.join(HERE, "session_env.json")  # the names an item session is launched with
+NOTED = []  # the agents the session environment has already noted no login names for
+ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FINAL = ("merged", "failed", "parked")
 ENDED = ("failed", "parked", "blocked")
 WORK_ID = re.compile(r"^W\d+$")
@@ -217,6 +220,13 @@ def read_preflight(text):
             for unit, value in session_limits.items()):
         raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
                       "positive whole number of turns and a positive amount, or none")
+    named = setting(text, "Session environment")
+    session_env = [] if named is None else [name for name in re.split(r"[\s,`\[\]]+", named) if name]
+    session_env = [] if [name.lower() for name in session_env] == ["none"] else session_env
+    bad = [name for name in session_env if not ENV_NAME.match(name)]
+    if bad:
+        raise Refused(f"preflight.md has 'Session environment:' naming {bad[0]!r}, which is not a variable name "
+                      "(list names only, separated by commas, or none)")
     after = re.search(r"\d+", field(text, "Stop after") or "")
     stall = stall_minutes(field(text, "Stall after"))
     permissions = permission_mode(field(text, "Permissions"))
@@ -233,6 +243,7 @@ def read_preflight(text):
                 command.strip() for command in re.findall(r"`([^`]+)`", value)])
     return {"branch": branch, "default": default, "hours": hours, "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
+            "session_env": session_env,
             "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
             "guard_scan": guard_scan, "guard_scan_required": guard_scan_required, "guard_packs": guard_packs,
             "suite": suite, "later": later}
@@ -1778,6 +1789,25 @@ def session_names(ctx, feature):
     return {FEATURE_ENV: feature or "", "CLAUDE_PROJECT_DIR": os.path.realpath(ctx["work"])}
 
 
+def session_environment(agent, named=(), env=None, override=None):
+    """Return the variables an item session is launched with: session_env.json's names, the agent's, and the named.
+
+    Names match exactly, without regard to case. The file is the allowlist: without it nothing launches (fail closed).
+    An agent the file has no login names for, or a command given in its place (override), gets one note saying where
+    to name its login variables; the launch goes on with the same names.
+    """
+    data = read_json(SESSION_ENV)
+    if data is None or not isinstance(data.get("names"), dict):
+        raise Refused(f"cannot read the session environment list {SESSION_ENV}; no session is started without it")
+    login = (data.get("vendor") or {}).get(agent)
+    if (login is None or override) and (agent, bool(override)) not in NOTED:
+        NOTED.append((agent, bool(override)))
+        print(f"note: the session's login variables are those of the agent {agent!r}, not of the command it runs: "
+              "name any login variable it needs on preflight.md's '- Session environment:' line", file=sys.stderr)
+    allowed = {name.upper() for name in [*data["names"], *(login or {}), *named]}
+    return {name: value for name, value in (os.environ if env is None else env).items() if name.upper() in allowed}
+
+
 def run_session(ctx, status, prompt, entry=None):
     """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
@@ -1809,8 +1839,10 @@ def run_session(ctx, status, prompt, entry=None):
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
+                named = ctx["cfg"].get("session_env", [])
+                env = session_environment(ctx["agent"], named, override=ctx["agent_command"])
                 process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
-                                           stderr=err, env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
+                                           stderr=err, env={**env, loop_paths.ENV_SPECS: ctx["specs"],
                                                             run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
                                                             gate_unread.ITEM_SESSION: "1",
                                                             **session_names(ctx, held)}, **flags)

@@ -71,6 +71,15 @@ list, or an OS sandbox, is the path to a stronger guarantee; that is a design ch
 with the layers that hold against it, is listed once under "Limits" in
 [`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
+**What an item session inherits.** The driver launches each item session with an allowlisted environment, not its own:
+the names in `session_env.json` next to `project_run.py` (each with its reason), plus the ones preflight's
+`Session environment:` line lists. A GitHub or other token in the shell that started the driver does not reach the
+session. `ENGINEERING_LOOP_HOME` does (a path: the session must see the driver's loop home). The agent's own login
+names are on the list, because the session must log in, so the session sees them: for `claude` its API-key, token,
+Bedrock and Vertex names. The lists for the other agents are unmeasured; an agent with no entry, or an
+`--agent-command`, gets one note naming the preflight line. Files are not covered: the session runs as the person and
+can read their credential files. See `gate-layers.md`.
+
 **A person's step from inside the agent app.** Nine commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`,
 `close_review.py accept-finding`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`.
