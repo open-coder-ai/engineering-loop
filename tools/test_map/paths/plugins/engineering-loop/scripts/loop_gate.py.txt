@@ -1,6 +1,7 @@
 test_a2_fail_closed
 test_branch_grammar_single_source
 test_check_tests_locked
+test_close_review
 test_diff_replay
 test_driver_cleanup
 test_dry_run

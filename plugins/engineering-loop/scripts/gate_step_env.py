@@ -17,7 +17,7 @@ import re
 import loop_paths
 import person_step
 
-SCRIPTS = ("project_step.py", "project_run.py", "check_backlog.py", "loop_features.py")  # a step reads its grant too
+SCRIPTS = ("project_step.py", "project_run.py", "check_backlog.py", "loop_features.py", "close_review.py")  # + grant
 NAMES = ("ENGINEERING_LOOP_HOME", loop_paths.ENV_SPECS)
 HOME_NAMES = ("HOME", "USERPROFILE")  # where the loop's home is when ENGINEERING_LOOP_HOME is not set
 NOTED = "<step-env>"  # in the gate's variables: {name: value or None} of each earlier assignment, export or unset

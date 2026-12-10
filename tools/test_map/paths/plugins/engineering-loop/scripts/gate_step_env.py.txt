@@ -1,3 +1,4 @@
+test_close_review
 test_figure
 test_gate_project_active
 test_gate_records_env
