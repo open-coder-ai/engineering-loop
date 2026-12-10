@@ -100,7 +100,12 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    (the default name is `release-N`) and talks with you. It writes a split folder in the specs repo,
    `[project]/[split]/`: brief, rules, decisions, preflight and human checks (plus a UX design when the project has
    screens), and one `feature.md` for each feature, with its goal, its `Must` lines and its `After` order. A feature
-   that builds a screen is handed that screen's part of the design. It asks for the requirements first, the design
+   that builds a screen is handed that screen's part of the design. After the stack, it asks once whether two or more
+   features build, call or read the same data entity or interface: "no" writes nothing; otherwise it writes
+   `contracts.md` (and a machine-readable file in `contracts/` if you have one) with an example of each contract's input,
+   output and errors, and a `Contracts:` line in each feature that builds or uses one
+   ([intake step 4a](../plugins/engineering-loop/skills/idea-to-pr/SKILL.md), [template](../plugins/engineering-loop/skills/rules/templates/project-contracts.md)).
+   A run reads only the contracts its feature names (`skills/rules/project-mode.md`, "Contracts"); with no `contracts.md` nothing changes. It asks for the requirements first, the design
    second (when there are screens) and the stack and where it runs after that. `check_backlog.py check` refuses only
    a missing document, a near-miss `Guard scan` line, and the unsafe files or mocks in `design/` and `checks/`;
    `approve` also refuses an empty document, a missing budget or time limit, a command that is not allowed, a

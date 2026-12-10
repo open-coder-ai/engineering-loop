@@ -30,7 +30,7 @@
   {"id": "c4", "x": 522, "y": 680, "w": 164, "fill": "script", "name": "Merge check", "line": "fresh checkout, verify.md, approved tests", "chips": [{"kind": "gate", "label": "refused: item fails"}], "actor": ["SCRIPT"]},
   {"id": "c5", "x": 522, "y": 822, "w": 164, "fill": "script", "name": "Guard scan", "line": "every commit; secrets, supply chain, hidden text, test skips", "chips": [{"kind": "script", "label": "report: records findings; a scan not run parks only if required"}, {"kind": "gate", "label": "enforce: a blocker or a scan not run parks the item"}], "actor": ["SCRIPT"]},
   {"id": "c6", "x": 522, "y": 1059, "w": 164, "fill": "script", "name": "Final gate", "line": "no final pull request without a current record", "chips": [{"kind": "gate", "label": "refused without it"}], "actor": ["SCRIPT"]},
-  {"id": "p1", "x": 730, "y": 230, "w": 134, "fill": "specs", "name": "Approved plan", "line": "the brief, rules, backlog, preflight and the design when present"},
+  {"id": "p1", "x": 730, "y": 230, "w": 134, "fill": "specs", "name": "Approved plan", "line": "the brief, rules, preflight, the feature files (layout 1: backlog) and the design when present"},
   {"id": "p2", "x": 730, "y": 400, "w": 134, "fill": "production", "name": "The tests", "line": "locked once committed"},
   {"id": "p3", "x": 730, "y": 540, "w": 134, "fill": "specs", "name": "The loop's records", "line": "status, approval, lock files"},
   {"id": "p4", "x": 730, "y": 680, "w": 134, "fill": "production", "name": "Project branch", "line": "verified items only, moved by the run step only"},
