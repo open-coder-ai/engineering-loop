@@ -1,0 +1,15 @@
+diff --git a/app/invoices.py b/app/invoices.py
+index c1ebc3e..8eaf831 100644
+--- a/app/invoices.py
++++ b/app/invoices.py
+@@ -8,3 +8,10 @@ def update_invoice(request, user, invoice_id):
+         return {"error": "forbidden"}, 403
+     db.execute("UPDATE invoices SET note = ? WHERE id = ?", (request.json["note"], invoice_id))
+     return {"ok": True}, 200
++
++
++def delete_invoice(request, user, invoice_id):
++    if not user.is_signed_in:
++        return {"error": "sign in"}, 401
++    db.execute("DELETE FROM invoices WHERE id = ?", (invoice_id,))
++    return {"ok": True}, 200

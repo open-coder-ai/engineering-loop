@@ -92,6 +92,11 @@ and the challenger judge the finished folder.
    no working test command needs one). For a repo that has code, start `engineering-loop:explorer-agent` first (as the
    plan skill does) and write the feature files from what exists.
 8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases.
+   Guardrail packs: read `${CLAUDE_SKILL_DIR}/../../guardrails/packs.json` and propose each pack whose
+   `propose_when` words fit the brief, saying its `title` and `purpose`; read `guardrails/prevent.json` and tell the person
+   what the hook always refuses, so they know what is covered without a choice. The person confirms or changes the list.
+   Write the confirmed ids as the `· Packs:` segment of the `Guardrails:` line (`Packs: none` when they choose none;
+   leave the segment out for every pack). Never put a pack in `Policies:`, which is Chock's. Name no pack from memory.
    Feature merges stay `pr-only`; only a person sets otherwise.
 9. **Check.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]` and fix what it
    refuses. It keeps only what the approval rests on: the mocks in `design/` (script, frame, event handler, outside

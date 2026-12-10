@@ -12,6 +12,7 @@ test_dry_run_strict
 test_figure
 test_gate_layout2
 test_git_routing
+test_guard_packs_choice
 test_headless_rules
 test_loop_migrate
 test_person_step

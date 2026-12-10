@@ -622,9 +622,9 @@ Chock's own record of that agent's plugin format (`agentseam` and Chock's plugin
 - **A folder built on your machine**, because the agent installs only from a local folder in its own layout:
   Antigravity, Goose.
 
-**Only Claude Code has been installed and tried, and there the loop has been run only in sandboxes: dry runs, six of them live
-project runs on Windows (no GitHub, no pull request; the table is in
-[docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md)). It has not been run
+**Only Claude Code has been installed and tried, and there the loop has been run only in sandboxes: dry runs, among them live
+project runs (no GitHub, no pull request; every run is listed in
+[docs/runs.json](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/runs.json)). It has not been run
 on a real repo. The other ten have never been installed.**
 
 | Agent | Manifest | Sub-agents | Install | Tested |

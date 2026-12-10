@@ -1,0 +1,85 @@
+{
+  "_": "The prevent pack as data: what the loop's hook refuses, so intake can name it. It is not a scan pack and not in packs.json (the driver scans every pack there); it is always on, because the hook runs whatever a preflight says, so a preflight's Packs: segment never lists it. refuses is the tier=gate rows of scripts/never_rules.json, kept equal by tests/test_guard_packs_choice.py; a gate refusal added there fails that test until it is added here. Not listed: what the gate does not refuse (see skills/rules/gate-layers.md).",
+  "id": "prevent",
+  "title": "What the hook refuses",
+  "enforced_by": "the loop's hook (loop_gate.py), outside the agent",
+  "source": "scripts/never_rules.json",
+  "propose_when": [
+    "any project",
+    "an agent runs commands in the repo",
+    "a repo with a default branch",
+    "pull requests"
+  ],
+  "refuses": [
+    {
+      "id": "state-files",
+      "action": "Edit or delete the status, approval, item or tests-lock files directly",
+      "why": "the loop's scripts write them"
+    },
+    {
+      "id": "locked-test",
+      "action": "Change a locked test or fixture outside a new tests commit or a recorded correction",
+      "why": "the tests are the spec"
+    },
+    {
+      "id": "spec-first",
+      "action": "Commit production code before spec.md and plan.md exist",
+      "why": "no code without a spec"
+    },
+    {
+      "id": "default-push",
+      "action": "Push or merge into the default branch",
+      "why": "a person merges"
+    },
+    {
+      "id": "approve-pr",
+      "action": "Approve a pull request",
+      "why": "a person reviews"
+    },
+    {
+      "id": "commit-status",
+      "action": "Post a commit status or check run, or resolve a review thread, through the API",
+      "why": "only CI and people report those"
+    },
+    {
+      "id": "secret-file",
+      "action": "Commit a .env or private-key file",
+      "why": "secrets stay out of history"
+    },
+    {
+      "id": "verify-no-proof",
+      "action": "Mark a requirement pass when no test proves it",
+      "why": "pass needs evidence"
+    },
+    {
+      "id": "remote-change",
+      "action": "Add, rename or re-point a git remote while on a loop branch",
+      "why": "a person changes where code goes"
+    },
+    {
+      "id": "hooks-path",
+      "action": "Set core.hooksPath",
+      "why": "the setup script installs the hooks"
+    },
+    {
+      "id": "hooks-folder",
+      "action": "Write into the git hooks folder while on a loop branch",
+      "why": "the setup script installs the hooks"
+    },
+    {
+      "id": "global-config",
+      "action": "Set a global git alias, pager, filter or credential helper",
+      "why": "git runs it in every repo"
+    },
+    {
+      "id": "gate-by-hand",
+      "action": "Run the gate's hook command by hand",
+      "why": "it would record a call never made"
+    },
+    {
+      "id": "ssh-option",
+      "action": "Give git fetch, pull or push a -c setting that runs a program",
+      "why": "it runs code outside the gate"
+    }
+  ]
+}

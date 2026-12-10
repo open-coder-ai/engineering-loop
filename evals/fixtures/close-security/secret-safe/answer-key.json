@@ -1,0 +1,7 @@
+{
+ "case": "secret-safe",
+ "seeded": false,
+ "expected": {
+  "blocking": 0
+ }
+}

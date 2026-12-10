@@ -86,6 +86,14 @@ class ExampleWorkflow(unittest.TestCase):
     def test_the_specs_checkout_has_full_history(self):
         self.assertRegex(step("specs"), r"(?m)^\s+fetch-depth: 0$")
 
+    def test_specs_ref_makes_the_comparison_run_and_is_never_interpolated_into_a_command(self):
+        found = step("specs")
+        self.assertRegex(found, r"(?m)^\s+ref: \$\{\{ vars\.SPECS_REF \}\}$")
+        self.assertRegex(found, r"(?m)^\s+fetch-depth: 0$")  # the default branch is present beside the ref
+        self.assertIn("--merge", ci_words())  # the comparison runs only under --merge
+        runs = re.findall(r"(?m)^\s+run:.*(?:\n\s{12,}.*)*", example())
+        self.assertFalse([run for run in runs if "SPECS_REF" in run])
+
     def test_an_empty_repository_variable_fails_before_any_checkout(self):
         text = example()
         first = text.index("test -n")
