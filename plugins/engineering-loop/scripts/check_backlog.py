@@ -1102,10 +1102,14 @@ def budget_named(value, unit, none_ok=True):
         return f": `{minus}` is negative"
     if not none_ok and budget_count(value, unit) is None:
         return f": `none` is not allowed before `{unit}` here; write a number"
-    found = re.search(rf"(\S+\s*)?{unit}", value, re.IGNORECASE)
-    if found and budget_count(value, unit) not in (None, "absent"):
-        return f": `{found.group(0)}` is not a positive number" + ("" if unit in ("hours", "usd") else " that is whole")
-    return f": `{found.group(0)}` has no plain number" if found else f": no number in front of `{unit}`"
+    hit = re.search(unit, value, re.IGNORECASE)
+    if not hit:
+        return f": no number in front of `{unit}`"
+    words = value[:hit.start()].split()[-1:]  # the word before the unit, found without a backtracking pattern
+    shown = f"{words[0]} {hit.group(0)}" if words else hit.group(0)
+    if budget_count(value, unit) not in (None, "absent"):
+        return f": `{shown}` is not a positive number" + ("" if unit in ("hours", "usd") else " that is whole")
+    return f": `{shown}` has no plain number"
 
 
 def budget_problems(budget):
