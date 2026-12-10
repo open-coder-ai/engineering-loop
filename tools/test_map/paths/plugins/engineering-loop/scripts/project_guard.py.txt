@@ -2,6 +2,7 @@ test_dry_run_project
 test_figure
 test_git_routing
 test_guard_marker_evasion
+test_guard_packs_choice
 test_lazy_fetch_direct
 test_project_guard
 test_project_guard_deliver
