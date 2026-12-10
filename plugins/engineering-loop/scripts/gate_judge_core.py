@@ -1,5 +1,4 @@
 """The core of the loop gate's judge of one shell command text."""
-import glob
 import gate_commands
 import gate_folders
 import gate_gitargs
@@ -179,7 +178,6 @@ class JudgeCore:
             else:
                 hidden = gate_wrappers.hidden(tokens, program_name, command)
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
-                found += self.ledger_git(tokens, folder)
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
                                                                           outer=bool(hidden))
         if not first:
@@ -227,70 +225,6 @@ class JudgeCore:
                 target, resolved = git_folder(folder, tokens[1:][:index])
                 found += self.home_git(tokens[1:], index, folder, target if resolved else folder, word)
         return found
-
-    LEDGER_GIT = ("checkout", "restore", "apply", "checkout-index")  # git forms that write a named file back
-    WHOLE_TREE = ("-f", "--force", "-a", "--all", "--pathspec-from-file")  # a form with no pathspec that covers all
-
-    @staticmethod
-    def near_specs(path, known_specs, above=True):
-        """Say whether a resolved path is in a specs repo, or (above) a folder that holds one."""
-        here = os.path.normcase(path).rstrip(os.sep) + os.sep
-        tops = [os.path.normcase(top).rstrip(os.sep) + os.sep for top in known_specs]
-        return any(here.startswith(top) or above and top.startswith(here) for top in tops)
-
-    def covers_ledger(self, path, known_specs):
-        """Say whether a resolved path is the retro ledger, or a folder that holds one (searched to a bounded size)."""
-        if gate_records.ledger_file(path, known_specs):
-            return True
-        if not os.path.isdir(path) or not self.near_specs(path, known_specs):
-            return False
-        seen = 0
-        for folder, names, files in os.walk(path):
-            names[:] = [name for name in names if name.casefold() != ".git"]
-            seen += len(files) + len(names)
-            if seen > 5000:
-                return False  # past the bound nothing is claimed: the append-only check holds
-            if any(gate_records.ledger_file(os.path.join(folder, name), known_specs) for name in files):
-                return True
-        return False
-
-    def ledger_git(self, tokens, folder):
-        """Return the refusal for a git checkout, restore, apply or checkout-index, or a patch, that reverts or
-        replaces the retro ledger in a specs repo: one that names it, one whose pathspec (a folder, `.`, a glob) covers
-        it, and one that names no pathspec but acts on the whole tree (`checkout -f`, `-a`, `--pathspec-from-file`)
-        inside a specs repo. The same commands on files elsewhere, and a reset, stash or clean, are not read here:
-        the append-only check retro_counts.py makes when it reads the ledger holds for those."""
-        name, word = program_name(tokens[0]), ""
-        if name == "git":
-            index, word = subcommand(tokens[1:], GIT_VALUE_FLAGS)
-            if word not in self.LEDGER_GIT:
-                return []
-            where, rest = git_folder(folder, tokens[1:][:index])[0], tokens[1:][index + 1:]
-        elif name == "patch":
-            where, rest = folder, tokens[1:]
-        else:
-            return []
-        known_specs = gate_folders.known_specs()
-        refusal = [f"retro ledger: git {word or name} here would revert or replace a retro ledger, which an agent "
-                   "never edits; a person restores it."]
-        after = rest[rest.index("--") + 1:] if "--" in rest else []
-        given = bool(after) or word != "checkout" and any(not token.startswith("-") for token in rest)
-        flagged = any(token.partition("=")[0] == "--pathspec-from-file" for token in rest) \
-            or not given and any(token in self.WHOLE_TREE for token in rest)
-        holds = any(self.near_specs(os.path.realpath(where), [top], above=False)
-                    and self.covers_ledger(top, known_specs) for top in known_specs)
-        if holds and (flagged or any(token.startswith(":") for token in rest)):
-            return refusal  # a pathspec with magic (:(glob), :(top), :(icase), :!) is not read: fail closed
-        words = [part for token in rest if not token.startswith("-") or "=" in token
-                 for part in (token, token.partition("=")[2]) if part]
-        for token in words:
-            token = re.sub(r"^:(?:/|\(top\))", "", os.path.expanduser(token))
-            for place in dict.fromkeys((where, folder)):
-                full = os.path.join(place, token)
-                hits = glob.glob(full, recursive=True) if gate_folders.GLOB.search(token) else []
-                if any(self.covers_ledger(os.path.realpath(path), known_specs) for path in [full, *hits]):
-                    return refusal
-        return []
 
     def named_records(self, command, cwd):
         """Return the refusal for a command line that names a protected file in any word and holds a remover or a

@@ -17,11 +17,13 @@
   3,
   4,
   5,
-  6
+  6,
+  7
  ],
  "suite_min_cases": {
   "build": 7,
   "plan": 13,
+  "retro": 4,
   "rules": 9,
   "ship": 9
  },
@@ -139,7 +141,8 @@
  "reply_only_under_test": [
   "plugins/engineering-loop/skills/build/agents/reviewer-agent.md",
   "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
-  "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md"
+  "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+  "plugins/engineering-loop/skills/retro/SKILL.md"
  ],
  "nothing_done_passes": [
   "trigger",

@@ -6,7 +6,7 @@ lists the blocking rows (blocking_lines) no person accepted for this head. Exit 
 no review is recorded for the head, or the file no longer matches its recorded count. Exit 2: it cannot be read.
 `accept-finding SPEC --head SHA --row DIGEST --reason TEXT` is a person's step (person_step.STEPS): in an agent's
 shell it runs only on the app's permission prompt grant. It records the row's digest, the head and the reason in the
-loop's home beside the retro ledger's record, never in the spec folder; a different head voids it.
+loop's home, never in the spec folder; a different head voids it.
 """
 import argparse
 import json
@@ -21,7 +21,7 @@ import person_step
 from loop_md import console_replace, read_text, shown, stop
 
 AGENT, TASK = "close-security-reviewer-agent", "close"
-ACCEPT_NAME = gate_records.ACCEPT_RECORD  # in the loop's home, where retro-ledger-seen.json is kept
+ACCEPT_NAME = gate_records.ACCEPT_RECORD  # in the loop's home
 
 
 def accept_path():

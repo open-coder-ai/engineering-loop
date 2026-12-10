@@ -70,8 +70,8 @@ list, or an OS sandbox, is the path to a stronger guarantee; that is a design ch
 with the layers that hold against it, is listed once under "Limits" in
 [`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
-**A person's step from inside the agent app.** Ten commands are a person's steps: `check_backlog.py approve`,
-`loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `retro_counts.py accept-ledger`,
+**A person's step from inside the agent app.** Nine commands are a person's steps: `check_backlog.py approve`,
+`loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`,
 `close_review.py accept-finding`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`.
 In a person's own terminal (no agent marker set) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person

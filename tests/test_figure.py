@@ -43,7 +43,6 @@ LIBRARIES = (
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
-    "retro_counts.py",  # the retro skill runs it; it decides nothing, so it is not drawn
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn

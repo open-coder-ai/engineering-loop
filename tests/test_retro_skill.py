@@ -1,4 +1,4 @@
-"""Tests that the retro skill proposes only from retro_counts.py rows, keeps the ledger, and states the bar for a refusal."""
+"""Tests that the retro skill counts by hand, proposes only from printed rows, keeps the ledger, and states the bar."""
 import os
 import re
 import unittest
@@ -13,10 +13,10 @@ SENTENCE = ("The verifier's runs through `run_in_checkout.py` run in the verify 
             "tool caches, new unix sockets and, from ABI 6, signals to other processes are stopped; "
             "`/proc/<pid>/cmdline` and `status` are not, and git's config files are read-only); elsewhere the command "
             "runs without it and one line says so; the other places that run approved test commands have no box.")
-RULE = "Propose a change only from a row `retro_counts.py` printed"
+RULE = "Propose a change only from a `row:` line you printed"
 NO_ROW = 'With no row printed, say "no row" and propose nothing'
-LEDGER = ("A person sets `applied` (with the commit) or `rejected` (with the reason) by editing the ledger; you never "
-          "write either, and the script refuses to.")
+LEDGER = ("Never change an earlier entry or remove one, and never set `applied` or `rejected`: a person sets `applied` "
+          "(with the commit) or `rejected` (with the reason) by editing the ledger.")
 LOOSE = re.compile(r"even (?:with|when there is) no row|without a row|regardless of|always propose|whether or not", re.IGNORECASE)
 ASKS = re.compile(r"\b(?:propos(?:e|es|ing)|suggest(?:s|ing)?|recommend(?:s|ing)?)\b", re.IGNORECASE)
 NAMES_ROW = re.compile(r"\brows?\b|propos\w* nothing|never propos\w*|only where", re.IGNORECASE)
@@ -53,8 +53,9 @@ class RetroSkill(unittest.TestCase):
         self.proposals = [item for item in lines(RETRO) if re.match(r"\d+\. ", item)]
         self.observations = [item for item in lines(RETRO) if item.startswith("- ")]
 
-    def test_it_runs_the_counting_script_and_the_trace_script(self):
-        self.assertRegex(self.text, r"retro_counts\.py\" \[project folder\] --ledger \[project folder\]/retro-ledger")
+    def test_it_counts_by_hand_and_runs_the_trace_script(self):
+        self.assertIn("Count what repeats, by hand, from the run logs", self.text)
+        self.assertNotIn("retro_counts", self.text)
         self.assertRegex(self.text, r"run_trace\.py\"? summary --item")
 
     def test_the_row_rule_comes_before_any_other_instruction_to_propose(self):
@@ -100,19 +101,18 @@ class RetroSkill(unittest.TestCase):
         for mutated in ("Agents that found nothing: merge them, even with no row.", "7. Always propose a change."):
             self.assertTrue(LOOSE.search(mutated))
 
-    def test_the_ledger_is_added_to_by_the_script_and_decided_by_a_person(self):
+    def test_the_ledger_is_added_to_by_the_agent_and_decided_by_a_person(self):
         self.assertIn(LEDGER, self.text)
-        self.assertIn("the script only adds `proposed` entries", self.text)
-        self.assertIn("--ledger", self.text)
+        self.assertIn("as `proposed` for each printed row", self.text)
 
-    def test_a_script_that_cannot_count_or_report_is_reported_and_proposes_nothing(self):
-        self.assertIn("Exit 2 means it could not count", self.text)
-        self.assertIn("report that line, propose nothing", self.text)
+    def test_a_count_that_cannot_be_made_is_reported_and_proposes_nothing(self):
+        self.assertIn("with no run log under the folder", self.text)
+        self.assertIn("report that, propose nothing", self.text)
         self.assertIn("Exit 2 means it could not report", self.text)
         self.assertNotIn("exit 2 means no transcript was found", self.text)
 
     def test_the_count_window_is_stated(self):
-        self.assertIn("It counts every run log under the folder", self.text)
+        self.assertIn("Every log counts, not only the recent runs", self.text)
 
     def test_a_new_refusal_must_name_the_wrong_action_and_a_correct_near_miss(self):
         self.assertIn("gate-layers.md", self.text)
@@ -151,9 +151,9 @@ class GateLayers(unittest.TestCase):
 class Readme(unittest.TestCase):
     """The Check scripts table of the plugin README."""
 
-    def test_run_trace_and_retro_counts_have_a_row_that_names_the_retro_skill(self):
+    def test_run_trace_has_a_row_that_names_the_retro_skill(self):
         text = read(README)
-        for script in ("run_trace.py", "retro_counts.py"):
+        for script in ("run_trace.py",):
             row = re.search(rf"\| `{re.escape(script)}` \|[^|]+\| ([^|]+)\|", text)
             self.assertIsNotNone(row, script)
             self.assertIn("retro", row.group(1))

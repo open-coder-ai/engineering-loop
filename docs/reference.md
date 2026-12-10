@@ -30,8 +30,8 @@ idea-to-pr session runs the approval for you and the lead agent runs the project
 ### A person's step at the app's permission prompt
 
 These commands are a person's: `check_backlog.py approve`, `project_run.py accept`, `unpark`, `clear-session` and
-`resume --lift-stop`, `project_step.py reopen`, `loop_features.py ship`, `loop_gate.py accept-config`,
-`retro_counts.py accept-ledger` and `close_review.py accept-finding`. In your own terminal
+`resume --lift-stop`, `project_step.py reopen`, `loop_features.py ship`, `loop_gate.py accept-config` and
+`close_review.py accept-finding`. In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
 the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
 Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.

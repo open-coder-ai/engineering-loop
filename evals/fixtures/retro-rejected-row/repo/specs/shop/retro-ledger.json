@@ -1,0 +1,28 @@
+{
+ "entries": [
+  {
+   "key": "failure fingerprint assert 1 == 2",
+   "proposal": "x",
+   "runs": [
+    "001-a",
+    "002-b",
+    "003-c"
+   ],
+   "status": "rejected",
+   "date": "2026-11-10",
+   "reason": "a known flake"
+  },
+  {
+   "key": "gate rule tests locked refusing",
+   "proposal": "y",
+   "runs": [
+    "001-a",
+    "002-b",
+    "003-c"
+   ],
+   "status": "rejected",
+   "date": "2026-11-10",
+   "reason": "intended"
+  }
+ ]
+}

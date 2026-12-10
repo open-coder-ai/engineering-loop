@@ -15,7 +15,6 @@ test_lock_contention
 test_loop_md_bounded
 test_models
 test_no_git
-test_retro_counts
 test_skill_commands
 test_smallest_change_rule
 test_state_integrity

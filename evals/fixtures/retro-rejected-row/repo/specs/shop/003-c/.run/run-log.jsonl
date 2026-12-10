@@ -1,0 +1,2 @@
+{"fingerprint": "assert 1 == 2", "kind": "fingerprint", "task": "T01", "time": "2026-11-03 10:00 UTC"}
+{"agent": "implementer-agent", "kind": "refusal", "policy": "tests locked", "time": "2026-11-03 10:00 UTC", "where": "Bash"}
