@@ -18,16 +18,17 @@ FAKE_GH = """#!{python}
 import json, os, sys
 answers = json.loads(os.environ["FAKE_GH"])
 path = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "api" else ""
-name = answers.get("protection" if path.endswith("/protection") else "rules")
+kind = "protection" if path.endswith("/protection") else "rules"
+name = answers.get(("project_" if "/project/" in path else "") + kind, answers.get(kind))
 if name is None:
-    sys.stderr.write("gh: HTTP 403\\n")
+    sys.stderr.write("gh: HTTP 404\\n")
     sys.exit(1)
 sys.stdout.write(open(os.path.join(os.environ["FAKE_DATA"], name), encoding="utf-8").read())
 """
 
 
-class EffectiveRules(RepoCase):
-    """One line per rule: present, absent or unmeasured; never a verdict."""
+class RulesCase(RepoCase):
+    """A repo and a stand-in gh that serves recorded answers."""
 
     def setUp(self):
         """Put a stand-in gh, which serves recorded answers, in a folder of its own."""
@@ -36,12 +37,24 @@ class EffectiveRules(RepoCase):
         self.addCleanup(tools.cleanup)
         self.gh = stand_in(tools.name, "gh", FAKE_GH)
 
-    def lines(self, rules=None, protection=None, key=KEY):
-        """Return effective_rules' lines when the stand-in gh serves these data files (None: it fails)."""
-        env = {"FAKE_GH": json.dumps({"rules": rules, "protection": protection}), "FAKE_DATA": DATA}
+    def report(self, answers, key=KEY, branch="project/demo", only_default=False):
+        """Return report_rules' lines for a preflight.md naming this project branch (answers: gh's data files)."""
+        env = {"FAKE_GH": json.dumps(answers), "FAKE_DATA": DATA}
+        pre = f"- Default branch: main\n- Project branch: `{branch}`\n"
         with mock.patch.dict(os.environ, env), mock.patch.object(preflight.loop_paths, "project_key",
                                                                  return_value=key):
-            return preflight.effective_rules({"root": self.repo, "gh": [self.gh]}, "main")
+            ctx = {"root": self.repo, "gh": [self.gh], "pre": pre}
+            if only_default:
+                return preflight.effective_rules(ctx, "main")
+            return preflight.report_rules(ctx)
+
+
+class EffectiveRules(RulesCase):
+    """One line per rule: present, absent or unmeasured; never a verdict."""
+
+    def lines(self, rules=None, protection=None, key=KEY):
+        """Return effective_rules' lines when the stand-in gh serves these data files (None: it fails)."""
+        return self.report({"rules": rules, "protection": protection}, key=key, branch="main", only_default=True)
 
     def test_every_rule_present_from_rulesets(self):
         self.assertEqual(self.lines("rules_all.json", "protection_open.json"), [
@@ -99,6 +112,56 @@ class EffectiveRules(RepoCase):
     def test_no_line_says_protected(self):
         for answers in (("rules_all.json", "protection_all.json"), ("rules_none.json", "protection_open.json")):
             self.assertFalse(any("protected" in line.lower() for line in self.lines(*answers)))
+
+
+class ProjectBranchRules(RulesCase):
+    """The project branch the loop merges items into gets the same four lines, from the same two reads."""
+
+    def test_an_existing_project_branch_is_read_from_both_sources(self):
+        lines = self.report({"rules": "rules_none.json", "protection": "protection_open.json",
+                             "project_rules": "rules_all.json", "project_protection": "protection_all.json"})
+        self.assertEqual(len(lines), 8)
+        self.assertEqual(lines[0], "rule main deletion blocked: absent (read from ruleset and classic)")
+        self.assertEqual(lines[4], "rule project/demo deletion blocked: present (ruleset and classic)")
+        self.assertEqual(lines[7], "rule project/demo required status checks: present: verify "
+                                   "(integration_id 15368; ruleset and classic)")
+
+    def test_an_existing_project_branch_with_no_rules_is_absent(self):
+        lines = self.report({"rules": "rules_all.json", "protection": "protection_all.json",
+                             "project_rules": "rules_none.json", "project_protection": "protection_open.json"})
+        self.assertEqual(lines[4:], [f"rule project/demo {label}: absent (read from ruleset and classic)"
+                                     for label in ("deletion blocked", "non-fast-forward blocked",
+                                                   "pull request required", "required status checks")])
+
+    def test_a_project_branch_not_created_yet_shows_the_rulesets_and_leaves_classic_unmeasured(self):
+        # rules/branches/<name> answers for a name with no branch; branches/<name>/protection is a 404
+        lines = self.report({"rules": "rules_none.json", "protection": "protection_open.json",
+                             "project_rules": "rules_all.json", "project_protection": None})
+        self.assertEqual(lines[4], "rule project/demo deletion blocked: present (ruleset)")
+        self.assertEqual(lines[7], "rule project/demo required status checks: present: verify "
+                                   "(integration_id 15368; ruleset)")
+
+    def test_a_missing_classic_answer_is_never_absent_for_the_project_branch(self):
+        lines = self.report({"rules": "rules_none.json", "protection": "protection_open.json",
+                             "project_rules": "rules_none.json", "project_protection": None})
+        self.assertEqual(lines[4:], [f"rule project/demo {label}: unmeasured (classic answer not read)"
+                                     for label in ("deletion blocked", "non-fast-forward blocked",
+                                                   "pull request required", "required status checks")])
+
+    def test_a_project_branch_equal_to_the_default_branch_prints_no_duplicate_lines(self):
+        lines = self.report({"rules": "rules_all.json", "protection": "protection_all.json"}, branch="main")
+        self.assertEqual(len(lines), 4)
+        self.assertEqual(len(set(lines)), 4)
+
+    def test_no_project_branch_or_a_placeholder_prints_only_the_default_branch(self):
+        for branch in ("", "project/[name]", "feature/x"):
+            lines = self.report({"rules": "rules_all.json", "protection": "protection_all.json"}, branch=branch)
+            self.assertEqual(len(lines), 4, (branch, lines))
+            self.assertTrue(all(line.startswith("rule main ") for line in lines), lines)
+
+    def test_no_project_line_says_protected(self):
+        lines = self.report({"rules": "rules_all.json", "protection": "protection_all.json"})
+        self.assertFalse(any("protected" in line.lower() for line in lines))
 
 
 if __name__ == "__main__":

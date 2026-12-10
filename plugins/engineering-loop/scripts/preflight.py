@@ -412,6 +412,15 @@ def effective_rules(ctx, branch):
     return lines
 
 
+def report_rules(ctx):
+    """Return the rule lines of the default branch, then of the project branch when it is a different project/ name.
+    A branch not created yet is asked the same way: rulesets answer for a name, classic protection 404s (unmeasured)."""
+    default = plain(raw(ctx["pre"], "Default branch")) or "main"
+    project = plain(raw(ctx["pre"], "Project branch"))
+    branches = [default] + ([project] if project != default and loop_paths.PROJECT_BRANCH.match(project) else [])
+    return [line for branch in branches for line in effective_rules(ctx, branch)]
+
+
 def check_default_branch(ctx):
     """Check 4: nothing in the settings lets the loop push to the default branch; GitHub's own rules are information."""
     text = ctx["pre"]
@@ -883,7 +892,7 @@ def main(argv=None):
         ctx = build_context(args, words)
         ctx["repo_only"] = mode == "repo"
         found = run_checks(ctx)
-        for line in effective_rules(ctx, plain(raw(ctx["pre"], "Default branch")) or "main"):
+        for line in report_rules(ctx):
             print(line)
     except CouldNot as error:
         print(f"error: {error}", file=sys.stderr)
