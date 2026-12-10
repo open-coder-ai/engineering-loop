@@ -279,17 +279,17 @@ class CellValues(unittest.TestCase):
 
     def test_an_ordinary_value_is_unchanged(self):
         for value in ("requests[security]>=2.0", "@scope/pkg (1.2 -> 1.3)", "left-pad", "a b"):
-            self.assertEqual(project_verify.cell(value), value)
-        self.assertEqual(project_verify.cell("a | b"), "a \\| b")
+            self.assertEqual(project_verify.cell(value, True), value)
+        self.assertEqual(project_verify.cell("a | b", True), "a \\| b")
 
     def test_special_values_are_inert(self):
         cases = {"\x1b[31m": "\\x1b[31m", "a`b": "a\\`b", "[x](http://y)": "[x]\\(http\\://y)",
                  "git+https://h/r.git": "git+https\\://h/r.git", "www.example.com": "www\\.example.com"}
         for value, shown in cases.items():
-            self.assertEqual(project_verify.cell(value), shown)
+            self.assertEqual(project_verify.cell(value, True), shown)
         for value in cases:
-            self.assertNotIn("\x1b", project_verify.cell(value))
-            self.assertNotRegex(project_verify.cell(value), r"(?<!\\)://")
+            self.assertNotIn("\x1b", project_verify.cell(value, True))
+            self.assertNotRegex(project_verify.cell(value, True), r"(?<!\\)://")
 
 
 class PriorityCut(Gaps):

@@ -171,17 +171,19 @@ def stamp_lines(path, repo):
                       f"Project lock: sha256 {lock_hash(inner)}", counts_line(status), *approvals_of(status)])
 
 
-def cell(value):
-    """Return text safe inside a table cell: a pipe, a control byte, a backtick and a link or URL are made inert."""
-    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", lambda found: f"\\x{ord(found.group()):02x}", str(value or ""))
-    text = text.replace("`", "\\`").replace("](", "]\\(").replace("://", "\\://").replace("www.", "www\\.")
+def cell(value, inert=False):
+    """Return text safe inside a table cell; inert also stops a control byte, code span, link or URL taking effect."""
+    text = str(value or "")
+    if inert:
+        text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", lambda found: f"\\x{ord(found.group()):02x}", text)
+        text = text.replace("`", "\\`").replace("](", "]\\(").replace("://", "\\://").replace("www.", "www\\.")
     return " ".join(text.replace("|", "\\|").split())
 
 
-def table(head, rows):
+def table(head, rows, inert=False):
     """Return a markdown table."""
     lines = ["| " + " | ".join(head) + " |", "| " + " | ".join("---" for _ in head) + " |"]
-    return lines + ["| " + " | ".join(cell(value) for value in row) + " |" for row in rows]
+    return lines + ["| " + " | ".join(cell(value, inert) for value in row) + " |" for row in rows]
 
 
 def rows_of(text, heading):
@@ -522,12 +524,13 @@ def package_lines(status):
     if not rows:
         return ["", f"## {PACKAGES}", "", PACKAGES_INTRO]
     return ["", f"## {PACKAGES}", "", PACKAGES_INTRO, "",
-            *table(("Item", "Manifest", "Package"), [[plain(value) for value in row] for row in rows])]
+            *table(("Item", "Manifest", "Package"), [[plain(value) for value in row] for row in rows], True)]
 
 
 def package_problems(text, status):
     """Return what differs between the record's added packages and the ones status.json records."""
-    want = [[cell(plain(value)).replace("\\|", "|") for value in row] for row in tool_config_rows(status, "packages")]
+    want = [[cell(plain(value), True).replace("\\|", "|") for value in row]
+            for row in tool_config_rows(status, "packages")]
     have = [[value.replace("\\|", "|") for value in cells] for cells in rows_of(text, PACKAGES)]
     if want != have:
         return [f"the section '## {PACKAGES}' is not the rows status.json records ({len(want)} package(s)); copy the "
