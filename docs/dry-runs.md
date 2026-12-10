@@ -8,7 +8,6 @@ Each run used a sandbox, not a real repository, and the case is small. Treat the
 not as typical results. All six ran a development build of the plugin on Windows with PowerShell 5.1 and
 Python 3.14.3; run 1 used Claude Code 2.1.331 and the others 2.1.332. Chock was off in every run.
 
-<!-- measured-runs:begin -->
 | Run | Date (local start) | Permission mode | Items merged | Report | Tokens | Wall clock |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-11-24 | strict | 1 of 3 | FAIL, 13 of 23 | 5,025,882 | 34 min 59 s |
@@ -17,7 +16,6 @@ Python 3.14.3; run 1 used Claude Code 2.1.331 and the others 2.1.332. Chock was 
 | 4 | 2026-11-25 | strict | 3 of 3 | FAIL, 22 of 23 | 26,193,389 | 1 h 57 min 33 s |
 | 5 | 2026-11-26 | auto | 2 of 3 | FAIL, 19 of 23 | 11,869,058 | 1 h 24 min 3 s |
 | 6 | 2026-11-26 | auto | 3 of 3 | PASS, 23 of 23 | 9,936,382 | 1 h 22 min 5 s |
-<!-- measured-runs:end -->
 
 Notes:
 

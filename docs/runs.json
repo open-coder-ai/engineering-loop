@@ -9,9 +9,8 @@
    "tool": "Claude Code",
    "tool_version": "2.1.331",
    "platform": "Windows, PowerShell 5.1",
-   "model": "unmeasured",
    "case": "project-three-items",
-   "permission_mode": "strict",
+   "permission_mode": "unmeasured",
    "items_merged": 1,
    "items_total": 3,
    "report": "FAIL",
@@ -22,8 +21,7 @@
    "wall_clock": "34 min 59 s",
    "calls_denied": "unmeasured",
    "run_by": "owner",
-   "source": "2026-11-25-engineering-loop-live-dry-run-1.md",
-   "also_reported_in": "docs/dry-runs.md"
+   "source": "2026-11-25-engineering-loop-live-dry-run-1.md"
   },
   {
    "id": "driver-2",
@@ -33,9 +31,8 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows, PowerShell 5.1",
-   "model": "unmeasured",
    "case": "project-three-items",
-   "permission_mode": "strict",
+   "permission_mode": "unmeasured",
    "items_merged": 1,
    "items_total": 3,
    "report": "FAIL",
@@ -47,7 +44,6 @@
    "calls_denied": "unmeasured",
    "run_by": "owner",
    "source": "2026-11-25-engineering-loop-live-dry-run-2.md",
-   "also_reported_in": "docs/dry-runs.md",
    "notes": "tokens and cost exclude the run stopped at its time limit, which reported nothing"
   },
   {
@@ -58,9 +54,8 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows, PowerShell 5.1",
-   "model": "unmeasured",
    "case": "project-three-items",
-   "permission_mode": "strict",
+   "permission_mode": "unmeasured",
    "items_merged": 3,
    "items_total": 3,
    "report": "PASS",
@@ -71,8 +66,7 @@
    "wall_clock": "1 h 52 min 10 s",
    "calls_denied": "unmeasured",
    "run_by": "owner",
-   "source": "2026-11-25-engineering-loop-live-dry-run-3.md",
-   "also_reported_in": "docs/dry-runs.md"
+   "source": "2026-11-25-engineering-loop-live-dry-run-3.md"
   },
   {
    "id": "driver-4",
@@ -82,7 +76,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows, PowerShell 5.1",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "strict",
    "items_merged": 3,
@@ -96,8 +89,7 @@
    "calls_denied": 45,
    "run_by": "owner",
    "source": "2026-11-26-engineering-loop-live-dry-run-4.md",
-   "also_reported_in": "docs/dry-runs.md",
-   "notes": "the one failed check was the judged record's format; the judge added a cost of 0.9396 not in cost_usd"
+   "notes": "the one failed check was the judged record's format; the judge added a cost of 0.9396 not in cost_usd; calls_denied counts item sessions only"
   },
   {
    "id": "driver-5",
@@ -107,7 +99,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows, PowerShell 5.1",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 2,
@@ -121,7 +112,6 @@
    "calls_denied": 1,
    "run_by": "owner",
    "source": "2026-11-26-engineering-loop-live-dry-run-5.md",
-   "also_reported_in": "docs/dry-runs.md",
    "notes": "W003 parked; the judge added a cost of 0.8960 not in cost_usd"
   },
   {
@@ -132,7 +122,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows, PowerShell 5.1",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 3,
@@ -146,7 +135,6 @@
    "calls_denied": 0,
    "run_by": "owner",
    "source": "2026-11-27-engineering-loop-live-dry-run-6.md",
-   "also_reported_in": "docs/dry-runs.md",
    "notes": "the judge added a cost of 0.8662 not in cost_usd"
   },
   {
@@ -157,7 +145,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 3,
@@ -171,7 +158,7 @@
    "calls_denied": 8,
    "run_by": "owner",
    "source": "2026-11-30-engineering-loop-live-dry-run-7.md",
-   "notes": "date is the UTC start; the judge cost 0.8045, not in cost_usd"
+   "notes": "date is the UTC start; the judge cost 0.8045, not in cost_usd; calls_denied counts item sessions only"
   },
   {
    "id": "driver-8",
@@ -181,7 +168,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "Windows",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "strict",
    "items_merged": 0,
@@ -205,7 +191,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.333",
    "platform": "WSL Ubuntu",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 2,
@@ -229,7 +214,6 @@
    "tool": "Claude Code",
    "tool_version": "unmeasured",
    "platform": "WSL Ubuntu",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 1,
@@ -253,7 +237,6 @@
    "tool": "Claude Code",
    "tool_version": "unmeasured",
    "platform": "WSL Ubuntu",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 3,
@@ -263,11 +246,11 @@
    "checks_total": 28,
    "tokens": "unmeasured",
    "cost_usd": 26.5942,
-   "wall_clock": "unmeasured",
+   "wall_clock": "1 h 4 min 58 s",
    "calls_denied": "unmeasured",
    "run_by": "owner",
    "source": "2026-12-03-engineering-loop-live-dry-run-11-wsl-pass.md",
-   "notes": "driver 18:37:24 to 19:42:22 local; the judge cost 0.6611, not in cost_usd"
+   "notes": "wall_clock is end minus start: 19:42:22 - 18:37:24 local; the judge cost 0.6611, not in cost_usd"
   },
   {
    "id": "driver-12",
@@ -277,7 +260,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.332",
    "platform": "native Windows, desktop app",
-   "model": "unmeasured",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 3,
@@ -287,11 +269,11 @@
    "checks_total": 28,
    "tokens": "unmeasured",
    "cost_usd": 25.69,
-   "wall_clock": "unmeasured",
+   "wall_clock": "1 h 17 min 24 s",
    "calls_denied": 5,
    "run_by": "owner",
    "source": "2026-12-03-engineering-loop-live-dry-run-12-windows-desktop.md",
-   "notes": "driver 21:53:31 to 23:10:55 local; cost_usd and calls_denied include the judge (1.13 and 1 call)"
+   "notes": "wall_clock is end minus start: 23:10:55 - 21:53:31 local; cost_usd and calls_denied include the judge (1.13 and 1 call)"
   },
   {
    "id": "lead-1",
@@ -301,7 +283,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.336",
    "platform": "Linux",
-   "model": "claude-fable-5-2",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 1,
@@ -313,7 +294,7 @@
    "cost_usd": 17.8199,
    "wall_clock": "28 min 20 s",
    "calls_denied": "unmeasured",
-   "run_by": "owner",
+   "run_by": "agent",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
    "notes": "stopped after W001 at the spend bound; wall clock is the lead only; cost_usd is all spend of the run, probe included"
   },
@@ -325,7 +306,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.336",
    "platform": "Linux",
-   "model": "claude-sonnet-5-5",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 0,
@@ -337,7 +317,7 @@
    "cost_usd": 2.4218,
    "wall_clock": "8 min 10 s",
    "calls_denied": "unmeasured",
-   "run_by": "owner",
+   "run_by": "agent",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
    "notes": "W001 parked on a verify record check; no report was run on that sandbox; wall clock is the lead only"
   },
@@ -349,7 +329,6 @@
    "tool": "Claude Code",
    "tool_version": "2.1.336",
    "platform": "Linux",
-   "model": "claude-sonnet-5-5",
    "case": "project-three-items",
    "permission_mode": "auto",
    "items_merged": 3,
@@ -361,7 +340,7 @@
    "cost_usd": 5.5354,
    "wall_clock": "19 min 57 s",
    "calls_denied": 3,
-   "run_by": "owner",
+   "run_by": "agent",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
    "notes": "wall clock is the lead; denied calls are one per item, none for the lead"
   }

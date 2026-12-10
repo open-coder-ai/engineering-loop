@@ -2,11 +2,12 @@
   "claude": {
     "display": "Claude Code",
     "witnessed": {
-      "date": "2026-12-04",
-      "version": "Claude Code 2.1.336",
+      "date": "2026-12-02",
+      "version": "Claude Code 2.1.332",
+      "platform": "native Windows, desktop app",
       "result": "PASS",
       "by": "owner",
-      "run": "lead-3"
+      "run": "driver-12"
     },
     "headless": {
       "command": [

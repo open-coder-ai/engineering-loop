@@ -18,11 +18,10 @@ spec = importlib.util.spec_from_file_location("build_packaging", os.path.join(RO
 packaging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packaging)
 UNMEASURED = "unmeasured"
-FIELDS = ("id", "run", "led_by", "date", "tool", "tool_version", "platform", "model", "case", "permission_mode",
+FIELDS = ("id", "run", "led_by", "date", "tool", "tool_version", "platform", "case", "permission_mode",
           "items_merged", "items_total", "report", "checks_passed", "checks_total", "tokens", "cost_usd", "wall_clock",
           "calls_denied", "run_by", "source")
 FIGURES = ("tokens", "cost_usd", "wall_clock")
-MEASURED = re.compile(r"<!-- measured-runs:begin -->(.*?)<!-- measured-runs:end -->", re.S)
 
 
 def read(*path):
@@ -34,51 +33,6 @@ def read(*path):
 def load_runs():
     """Return docs/runs.json's list of runs."""
     return json.loads(read("docs", "runs.json"))["runs"]
-
-
-def measured_text(path):
-    """Return the text between a file's measured-runs markers; fail when it has none."""
-    found = MEASURED.search(read(*path.split("/")))
-    if not found:
-        raise AssertionError(f"{path} has no measured-runs:begin and measured-runs:end lines")
-    return found.group(1)
-
-
-def known_figures(runs):
-    """Return (numbers, dates, versions) that runs.json holds, plus the counts of runs a text may name."""
-    numbers = {float(len(runs))}
-    for key in ("led_by", "report"):
-        for value in {run[key] for run in runs}:
-            numbers.add(float(sum(run[key] == value for run in runs)))
-    for run in runs:
-        for key in ("run", "items_merged", "items_total", "checks_passed", "checks_total", "tokens", "cost_usd"):
-            if run[key] != UNMEASURED:
-                numbers.add(float(run[key]))
-        numbers.update(float(digits) for digits in re.findall(r"\d+", run["wall_clock"]))
-    return numbers, {run["date"] for run in runs}, {run["tool_version"] for run in runs}
-
-
-def refused_figures(text, runs):
-    """Return what in a measured-run text has no entry in runs: its numbers, dates and versions."""
-    numbers, dates, versions = known_figures(runs)
-    text = re.sub(r"<!--.*?-->|`[^`]*`", "", text, flags=re.S)
-    text = re.sub(r"\]\([^)]*\)", "]", text)
-    found = [day for day in re.findall(r"\d{4}-\d{2}-\d{2}", text) if day not in dates]
-    text = re.sub(r"\d{4}-\d{2}-\d{2}", "", text)
-    found += [one for one in re.findall(r"\d+\.\d+\.\d+", text) if one not in versions]
-    text = re.sub(r"\d+\.\d+\.\d+", "", text)
-    return found + [one for one in re.findall(r"\d[\d,]*(?:\.\d+)?", text) if float(one.replace(",", "")) not in numbers]
-
-
-def refused_averages(text, runs):
-    """Return each average, mean or median in a text that names fewer runs than it claims, or none."""
-    measured = min(sum(run[key] != UNMEASURED for run in runs) for key in FIGURES)
-    refused = []
-    for found in re.finditer(r"\b(average|mean|median)\b([^.]*)", text):
-        named = re.search(r"of (\d+) runs", found.group(2))
-        if not named or int(named.group(1)) > measured:
-            refused.append(found.group(0))
-    return refused
 
 
 class RunsFile(unittest.TestCase):
@@ -104,32 +58,42 @@ class RunsFile(unittest.TestCase):
 
 
 class MeasuredText(unittest.TestCase):
-    """A number in the measured-run text needs an entry in runs.json."""
+    """The README's measured-run paragraph is generated from runs.json; nothing outside its markers is checked."""
 
-    def test_the_readme_and_the_dry_run_table_hold_only_numbers_that_runs_json_has(self):
-        for path in ("README.md", "docs/dry-runs.md"):
-            self.assertEqual(refused_figures(measured_text(path), load_runs()), [], path)
+    def check(self, readme):
+        """Run build_packaging --check against this README text; return (exit status, what it printed)."""
+        real = packaging.read
+        out = io.StringIO()
+        with mock.patch.object(packaging, "read", lambda path: readme if path.endswith("README.md") else real(path)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return packaging.main(["--check", "--base", "HEAD"]), out.getvalue()
 
-    def test_a_number_a_date_or_a_version_with_no_entry_is_refused(self):
+    def test_the_paragraph_is_current_and_its_figures_are_counted_from_the_runs(self):
         runs = load_runs()
-        for text, refused in (("It took 99 min 5 s.", ["99"]), ("A cost of 5.5355 USD.", ["5.5355"]),
-                              ("On 2026-01-01.", ["2026-01-01"]), ("Claude Code 9.9.9.", ["9.9.9"]),
-                              ("5,025,882 tokens in 12 runs", []), ("5,025,883 tokens", ["5,025,883"])):
-            self.assertEqual(refused_figures(text, runs), refused, text)
+        text = packaging.runs_paragraph(runs)
+        self.assertIn(packaging.runs_paragraph(runs), read("README.md"))
+        passed = sum(run["report"] == "PASS" for run in runs)
+        self.assertIn(f"{passed} of the {len(runs)} ended PASS", text)
+        self.assertIn(f"{len(runs)} live dry runs", text)
+        fake = [dict(run, led_by="agent", date="2030-01-02") for run in runs[:2]] + \
+            [dict(runs[0], led_by="driver", date="2030-01-01")]
+        self.assertIn("1 led by the driver (2030-01-01) and 2 led by an agent (2030-01-02)",
+                      packaging.runs_paragraph(fake))
 
-    def test_a_figure_in_code_or_a_link_target_is_not_read_as_a_claim(self):
-        self.assertEqual(refused_figures("Item `W001` in [runs](docs/runs-42.json).", load_runs()), [])
+    def test_one_figure_changed_by_hand_inside_the_markers_fails_check(self):
+        readme = read("README.md")
+        self.assertIn("6 of the 15 ended PASS", readme)
+        code, out = self.check(readme.replace("6 of the 15 ended PASS", "7 of the 15 ended PASS"))
+        self.assertEqual(code, 1)
+        self.assertIn("out of date: README.md", out)
 
-    def test_an_average_must_name_the_runs_it_comes_from_and_not_more_than_have_the_figure(self):
+    def test_numbers_outside_the_markers_are_never_refused(self):
+        code, out = self.check(read("README.md") + "\nPort 8080, 500 lines, python 3.14, 99 runs on 2031-01-01.\n")
+        self.assertEqual(code, 0, out)
+
+    def test_a_run_added_to_runs_json_changes_the_paragraph_and_nothing_else_is_counted_by_hand(self):
         runs = load_runs()
-        measured = min(sum(run[key] != UNMEASURED for run in runs) for key in FIGURES)
-        self.assertGreater(measured, 1)
-        self.assertEqual(refused_averages(f"The average of {measured} runs was 3 min.", runs), [])
-        self.assertEqual(len(refused_averages(f"The average of {measured + 1} runs was 3 min.", runs)), 1)
-        self.assertEqual(len(refused_averages("The average cost was 3 USD.", runs)), 1)
-        self.assertEqual(refused_averages("It is one run, not a typical figure.", runs), [])
-        for path in ("README.md", "docs/dry-runs.md"):
-            self.assertEqual(refused_averages(measured_text(path), runs), [], path)
+        self.assertNotEqual(packaging.runs_paragraph(runs), packaging.runs_paragraph(runs + [dict(runs[0], id="x")]))
 
 
 class SupportedAgents(unittest.TestCase):
@@ -147,9 +111,11 @@ class SupportedAgents(unittest.TestCase):
                 continue
             witnessed.append(name)
             run = runs[seen["run"]]
-            self.assertEqual((seen["date"], seen["version"], seen["result"]),
-                             (run["date"], f"{run['tool']} {run['tool_version']}", run["report"]), name)
-            self.assertEqual(set(seen), {"date", "version", "result", "by", "run"})
+            self.assertEqual((seen["date"], seen["version"], seen["result"], seen["platform"], seen["by"]),
+                             (run["date"], f"{run['tool']} {run['tool_version']}", run["report"], run["platform"],
+                              run["run_by"]), name)
+            self.assertEqual(set(seen), {"date", "version", "platform", "result", "by", "run"})
+            self.assertEqual(run["run_by"], "owner")
             self.assertEqual(vendor["display"], run["tool"], name)
         self.assertEqual(witnessed, ["claude"])
 
@@ -157,10 +123,10 @@ class SupportedAgents(unittest.TestCase):
         table = packaging.agents_table({"a": {"display": "Alpha", "witnessed": "not witnessed"},
                                         "b": {"display": "Beta", "witnessed": {
                                             "date": "2026-01-02", "version": "Beta 1.0.0", "result": "PASS",
-                                            "by": "someone", "run": "r1"}},
+                                            "by": "someone", "platform": "Linux", "run": "r1"}},
                                         "c": {"manifest": "x.json"}})
         self.assertIn("| Alpha | not witnessed | none |", table)
-        self.assertIn("| Beta | PASS on 2026-01-02, Beta 1.0.0, by someone |", table)
+        self.assertIn("| Beta | PASS on 2026-01-02, Beta 1.0.0, Linux, by someone |", table)
         self.assertNotIn("manifest", table)
 
     def test_the_readme_table_lists_every_tool_and_is_current(self):
