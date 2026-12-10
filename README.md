@@ -85,8 +85,8 @@ item, starts its own fresh agent session, checks the result and alone delivers i
 [SECURITY.md](SECURITY.md). It stops at one pull request to your default branch, and only a person merges it.
 
 Your steps are three: approve the folder at the prompt, lift a park on an item's tests lock at the prompt, and open and
-merge that pull request. Two more exist only for a fault, as the `project-lead` skill says: lifting a stop you made
-(`project_run.py resume --lift-stop`) and clearing the launch of a killed run (`project_run.py clear-session`).
+merge that pull request. Three more exist only for a fault or an amendment, as the `project-lead` skill says: lifting a stop you made
+(`project_run.py resume --lift-stop`), re-pinning an amended approval (`project_run.py resume --approval HASH`) and clearing the launch of a killed run (`project_run.py clear-session`).
 
  A new project first needs a one-time setup by you,
 before the backlog is written so that you approve the folder once: the production repo on its remote with the default

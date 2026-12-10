@@ -257,6 +257,29 @@ class EachCondition(Repin):
         new = self.amend(changed="alpha, beta")
         self.refused(5, new[:12], text="lists it under Features changed")
 
+    def named_as(self, changed):
+        """Open the amendment with this `Features changed` field and require condition 5 to refuse."""
+        new = self.amend(changed=changed)
+        self.refused(5, new[:12], text="lists it under Features changed")
+
+    def test_5_a_merged_feature_named_with_a_comma_and_no_space_refuses(self):
+        self.named_as("alpha,beta")
+
+    def test_5_a_merged_feature_named_in_backticks_refuses(self):
+        self.named_as("`alpha`, beta")
+
+    def test_5_a_merged_feature_named_after_a_semicolon_refuses(self):
+        self.named_as("alpha; beta")
+
+    def test_5_a_merged_feature_named_on_a_continuation_line_refuses(self):
+        self.named_as("beta,\n  alpha")
+
+    def test_2_a_missing_approval_json_refuses_with_no_traceback(self):
+        new = self.amend()
+        os.remove(os.path.join(self.folder, "approval.json"))
+        err = self.refused(2, new[:12], text="no approved content on disk")
+        self.assertNotIn("Traceback", err)
+
     def test_5_a_merged_features_item_json_under_a_hash_outside_the_chain_refuses(self):
         new = self.amend()
         path = os.path.join(self.folder, "alpha", "item.json")

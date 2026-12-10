@@ -3337,6 +3337,12 @@ def block_field(block, label):
     return found.group(1).strip() if found else ""
 
 
+def changed_names(block):
+    """Return the names the block's `Features changed` field holds, over its continuation lines, in any separator."""
+    found = re.search(r"^- Features changed:(.*?)(?=^- |^## |\Z)", block, re.MULTILINE | re.DOTALL)
+    return set(re.findall(r"[\w.-]+", found.group(1))) if found else set()
+
+
 def merged_problems(ctx, status, name, chain, named):
     """Return why a merged feature is no longer as it merged: its approval, files, item.json or the amendment."""
     folder = spec_dir(ctx, name)
@@ -3358,7 +3364,7 @@ def merged_problems(ctx, status, name, chain, named):
 
 
 def repin_conditions(ctx, status, backlog, given):
-    """Return the approved content `given` names after conditions 1-6 of resume --approval hold; else raise Refused."""
+    """Return (approved content, approval.json record, last amendment block) once conditions 1-6 hold, else raise."""
     def refuse(number, why):
         return Refused(f"resume --approval refused, condition {number}: {why}")
 
@@ -3371,7 +3377,10 @@ def repin_conditions(ctx, status, backlog, given):
         refuse_live(ctx, status, "re-pinning")
     except Refused as error:
         raise refuse(1, str(error))
-    now = approved_of(ctx, os.path.join(ctx["project_dir"], "approval.json"))
+    text = read(os.path.join(ctx["project_dir"], "approval.json"))  # one read: the hash and the record's by and at
+    now, record = approval_chain.content_of(text or ""), read_json(os.path.join(ctx["project_dir"], "approval.json"))
+    if now is None:
+        raise refuse(2, "approval.json is missing or holds no files map: there is no approved content on disk")
     if not (re.fullmatch(r"[0-9a-f]{12,64}", given) and now.startswith(given)):
         raise refuse(2, f"{given} is not the start of the approved content on disk now ({now[:12]})")
     if now == status["approval"]:
@@ -3386,7 +3395,7 @@ def repin_conditions(ctx, status, backlog, given):
         raise refuse(4, f"the last block of amendments.md must be A{len(chain)} and name the pin "
                         f"{status['approval'][:12]} as its Previous approval")
     held = approval_chain.contents(status)
-    named = {one.strip(",") for one in block_field(last[1], "Features changed").split()}
+    named = changed_names(last[1])
     merged = approval_chain.merged(status)
     for name in sorted(one for one in merged if not one.startswith("repair-")):
         found = merged_problems(ctx, status, name, held, named)
@@ -3400,7 +3409,7 @@ def repin_conditions(ctx, status, backlog, given):
         if stale:
             raise refuse(6, f"feature {item['id']} needs approval again ({'; '.join(stale)}): the person runs "
                             f"check_backlog.py approve {ctx['project_dir']} --features {item['id']}")
-    return now
+    return now, record or {}, last
 
 
 def re_pin(args):
@@ -3418,9 +3427,7 @@ def re_pin(args):
     try:
         status = load_status(ctx)
         check_plugin(status, ctx)
-        now = repin_conditions(ctx, status, backlog, args.approval)
-        record = read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}
-        last = amendment_block(ctx["project_dir"])
+        now, record, last = repin_conditions(ctx, status, backlog, args.approval)
         number = last[0] + 1
         what = f"A{last[0]}: {block_field(last[1], 'What')}"
         status["approvals"] = [*approval_chain.chain(status), {
