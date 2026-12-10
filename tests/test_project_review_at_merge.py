@@ -336,14 +336,52 @@ class UnreadParts(RepoCase):
         self.assertEqual(len(self.between("pyproject.toml", text.format("a"), text.format("b"))), 1)
 
     def test_an_unread_section_the_range_deleted_is_listed(self):
-        rows = self.second(old=PYPROJECT.format(name="a", file="r.txt") + '[tool.pdm.dev-dependencies]\nx = 1\n')
-        self.assertEqual(len(rows), 2, rows)
-        self.assertIn("tool.pdm.dev-dependencies", rows[0]["what"])
+        rows = self.second(old=PYPROJECT.format(name="a", file="r.txt") + '[tool.hatch.metadata.dependencies]\nx = 1\n')
+        self.assertEqual(len(rows), 1, rows)
+        self.assertIn("tool.hatch.metadata.dependencies", rows[0]["what"])
+
+    def test_a_pdm_dev_dependency_group_is_read_and_not_called_unread(self):
+        rows = self.second(old=PYPROJECT.format(name="a", file="r.txt") + '[tool.pdm.dev-dependencies]\ntest = ["x"]\n')
+        self.assertEqual(rows, [])
 
     def test_a_part_the_walk_cannot_compare_is_listed(self):
         with mock.patch.object(project_verify, "walk", side_effect=ValueError("x")):
             rows = self.second(name="b")
         self.assertEqual(len(rows), 2, rows)
+
+    def test_two_requirement_lines_that_differ_after_character_80_are_told_apart(self):
+        url = "--index-url https://pypi.example.com/" + "a" * 60 + "/simple\n"
+        rows = self.between("requirements.txt", url, url.replace("a/simple", "aa/simple"))
+        self.assertEqual(len(rows), 1, rows)
+        wheel = "https://example.com/" + "p" * 60 + "/foo-1.0-py3-none-any.whl\n"
+        rows = self.between("requirements.txt", wheel, wheel.replace("foo-1.0", "foo-2.0"))
+        self.assertEqual(len(rows), 1, rows)
+
+    def test_a_lockfile_change_gives_no_row(self):
+        self.assertEqual(self.between("package-lock.json", "{}\n", '{"a": 1}\n'), [])
+        self.assertEqual(self.between("Cargo.lock", "a\n", "b\n"), [])
+        self.assertEqual(self.between("go.sum", "a\n", "b\n"), [])
+
+    def test_a_go_mod_edit_beside_an_unchanged_replace_gives_no_row_and_a_changed_replace_does(self):
+        text = "module m\ngo 1.21\nrequire x v{}\nreplace x => ./{}\n"
+        self.assertEqual(self.between("go.mod", text.format("1.0.0", "a"), text.format("1.1.0", "a")), [])
+        rows = self.between("go.mod", text.format("1.1.0", "a"), text.format("1.1.0", "b"))
+        self.assertEqual(len(rows), 1, rows)
+
+    def test_a_real_rename_with_the_same_unread_parts_gives_no_row(self):
+        write(self.repo, "reqs/a.txt", "-r base.txt\nrequests\n")
+        write(self.repo, "Cargo.toml", '[package]\nname = "a"\n[patch.crates-io]\nfoo = { path = "x" }\n')
+        before = self.commit("base")
+        self.git("mv", "reqs/a.txt", "reqs/b.txt")
+        os.makedirs(os.path.join(self.repo, "sub"))
+        self.git("mv", "Cargo.toml", "sub/Cargo.toml")
+        self.assertEqual(project_verify.packages_added(self.repo, before, self.commit("rename")), [])
+
+    def test_a_row_for_a_manifest_that_was_read_does_not_say_not_read(self):
+        rows = self.between("requirements.txt", "requests\n", "requests\nfoo @ git+https://h/foo#egg=foo\n")
+        what = [row["what"] for row in rows if row["file"] == "added packages"]
+        self.assertTrue(what and all(not value.startswith("not read:") for value in what), rows)
+        self.assertTrue(any(value.startswith("source noted: ") for value in what), what)
 
     def test_a_cargo_rename_leaves_the_patch_section_unlisted_and_a_changed_one_listed(self):
         text = '[package]\nname = "{}"\n[patch.crates-io]\nfoo = {{ path = "{}" }}\n'
@@ -355,7 +393,7 @@ class UnreadParts(RepoCase):
         text = "requests=={}\n--index-url https://{}/simple\n"
         self.assertEqual(self.between("requirements.txt", text.format(1, "a"), text.format(2, "a")), [])
         rows = self.between("requirements.txt", text.format(2, "a"), text.format(2, "b"))
-        self.assertEqual(len(rows), 1, rows)
+        self.assertEqual(len(rows), 2, rows)  # the line that went and the line that came
 
 
 class PackageRecord(unittest.TestCase):
@@ -374,9 +412,12 @@ class PackageRecord(unittest.TestCase):
         for bad in ("", text.replace("package.json", "other.json"), text + "\n| W009 | x | y |"):
             self.assertEqual(len(project_verify.package_problems(bad, self.STATUS)), 1, bad)
 
-    def test_no_package_means_no_section_and_no_finding(self):
+    def test_no_package_means_a_section_that_says_what_is_not_listed_and_no_finding(self):
         status = {"items": {"W001": {"state": "merged"}}}
-        self.assertEqual(project_verify.package_lines(status), [])
+        text = "\n".join(project_verify.package_lines(status))
+        for words in ("version, hash or feature", "package index", "lockfile", "source (git, path, registry)"):
+            self.assertIn(words, text)
+        self.assertEqual(project_verify.package_problems(text, status), [])
         self.assertEqual(project_verify.package_problems("# record\n", status), [])
 
 
