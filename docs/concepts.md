@@ -10,7 +10,7 @@ The words these pages use, each with the file that makes it true.
 | Stage | One of spec, plan, build, verify, ship. Each is a skill folder (`plugins/engineering-loop/skills/<stage>/SKILL.md`). A skill is instructions for the orchestrator, not an agent |
 | Outer loop | The `run` skill: the stages in order, and back to plan then build when a requirement fails verification: at most 2 verify cycles, so a fail returns to plan at most once |
 | Inner loop | A stage's own cycle: start its agents, check what they return, send fixes back (at most two rounds in spec and plan, three per task in build), commit |
-| Sub-agent | One of eleven agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: four have no shell or write tools. The list is in the plugin README |
+| Sub-agent | One of fifteen agent files, each started in its own fresh session so no session checks its own work. Each file declares its tools, so a missing tool is the limit: six have no shell or write tools. The list is in the plugin README |
 | Task | A unit of the plan. It carries a sizing block of facts; small tasks use a builder and a reviewer, full tasks a test author, an implementer and a reviewer |
 
 ## Records and repos
@@ -20,8 +20,8 @@ The words these pages use, each with the file that makes it true.
 | Production repo | The repo being built. It gets code and tests on `loop/<nnn>-<slug>` branches, through a pull request; the gate refuses loop files in it |
 | Specs repo | A separate repo you choose. It holds specs, plans, verify records, run summaries, the project's settings file and project folders |
 | `spec.md`, `plan.md`, `verify.md` | The three records of a run. Every requirement has an ID; `check_coverage.py` checks the IDs appear in the plan |
-| Tests lock | `tests-lock.json`: the sha256 of each task's test files. The gate refuses an agent's write to them that it sees,; a change needs a recorded reason and approver |
-| Verify record | `verify.md` names the full commit verified, the sha256 of `spec.md` and of the tests lock. A new commit makes it stale |
+| Tests lock | `tests-lock.json`: the sha256 of each task's test files. The gate refuses an agent's write to them that it sees; a change needs a recorded reason and approver |
+| Verify record | `verify.md` names the full commit verified, the sha256 of `spec.md` and of the tests lock. A new commit makes it stale. `verify_record.py seal` binds the verifier's table into the stamp line, so an edited, added or deleted row, and a record with no seal (one written before the seal existed), are refused until a fresh verifier agent has verified again and the record is sealed |
 | Run summary | `run-summary.md`: agent runs, findings, fix rounds, refusals and spend. Spend is the token count the tool reports, otherwise the summary says "unmeasured" |
 
 ## The gate
@@ -43,8 +43,8 @@ secret-named files. It runs in three layers:
 3. As direct `check` calls the skills tell the orchestrator to run. Nothing forces an agent to run them.
 
 The loop's own state files are `status.json`, `status.md`, `approval.json`, `tests-lock.json`, a spec folder's
-`item.json` and `.run/run-log.jsonl`, the steps' hash record, and the specs repo's `engineering-loop.md` and
-`.production-key`. The gate matches a name by case, with trailing dots and spaces dropped, and through a symbolic
+`item.json` and `.run/run-log.jsonl`, the steps' hash record, the specs repo's `engineering-loop.md` and
+`.production-key`, and the record in the loop's home of the close-review findings a person accepted. The gate matches a name by case, with trailing dots and spaces dropped, and through a symbolic
 link or an existing hard link, but not through an 8.3 short name such as `STATUS~1.JSO`. What it does not see, the
 steps' hash record catches as a second layer: `status.json`, `status.md` or the project `tests-lock.json` changed
 outside a step stops the project (`project_run.py accept` records a deliberate hand edit). Within one step the
@@ -66,14 +66,14 @@ touches that the plan did not declare is a finding. Packs name checks, not job t
 
 | Term | Meaning |
 | --- | --- |
-| Project folder | `[specs repo]/[project]/project/`: brief, rules, decisions, backlog, preflight, human checks, optional design. When there is a `design.md` and an item names screens, the item session reads those screens in `design.md` before it writes the spec |
+| Split | `[specs repo]/[project]/[split]/`: `brief.md`, `rules.md`, `decisions.md`, `preflight.md`, `human-checks.md`, an optional `design.md`, and a folder for each feature holding its `feature.md`. A project folder from before splits (`[project]/project/`, with `backlog.md` and items `W001`) still runs. When there is a `design.md` and a feature names screens, the feature's session reads those screens in `design.md` before it writes the spec |
 | Stack and where it runs | Intake settles the stack, after the requirements and the design, part by part in `decisions.md`, and records where the project runs and how it ships in its `## Runs on` section: one row per environment (hosting, stored data, how it is deployed, how it is rolled back, who deploys), or one `none: [reason]` line. The runs-on reviewer agent reads the section at intake and blocks a row with a cell that is empty, wholly a `[bracketed placeholder]`, or exactly `TBD`, `TODO`, `?` or `-`, a deployer that is none of `person (H..)`, `CI on merge ([workflow name])` and `none ([reason])`, or an unknown human check, and only when the section is there; no code refuses it. It is a record: the loop deploys nothing |
-| Approval | `approval.json`: the sha256 of every reviewed file, written by a person with `check_backlog.py approve`. An edit afterwards needs a new approval |
+| Approval | `approval.json`: the sha256 of every reviewed file, written by a person with `check_backlog.py approve`, once for the split and once for each feature named with `--features`. An edit afterwards needs a new approval |
 | Preflight | Thirteen readiness checks (`preflight.py`) and the budget, time limit and commands a step may use, all read from the approved `preflight.md` |
-| Item | One backlog entry, run as the single-feature loop on its own `loop/` branch, ending `merged`, `failed` or `parked` |
+| Feature | One `feature.md`, run as the single-feature loop on its own `loop/<feature>` branch, ending `merged`, `failed` or `parked`. In a folder from before splits it is an item |
 | Lead agent | The `project-lead` skill, in your session: it decides which item runs next, runs one step at a time and talks to you; it never moves the project branch itself |
-| Run step | `project_step.py run --item`: one fresh session for one item; it checks the result against git, the verify record, the approval and the locked tests before it fast-forwards the project branch. The other steps are `start`, `tip`, `resume` and `finish` |
-| Project branch | `project/<slug>`. Items land here by fast-forward. The default branch is untouched until one pull request |
+| Run step | `project_step.py run --feature` (`--item` before splits): one fresh session for one feature; it checks the result against git, the verify record, the approval and the locked tests before it fast-forwards the project branch. The other steps are `start`, `tip`, `resume` and `finish`, and `reopen`, a person's step that lets a finished split take runs again |
+| Project branch | `project/<split>`. Features land here by fast-forward. The default branch is untouched until one pull request |
 | Parked, failed, blocked | Parked: needs a person. Failed: a check refused it. Blocked: it depends on a failed item |
 | Final record | `project-verify.md`, checked by `project_verify.py check` against git and `status.json`. Some rows are self-reported; read it before merging |
 
@@ -89,9 +89,9 @@ in `guardrails/data/fixtures.json`, and every use is itself listed as a finding.
 **The run step runs it at merge.** After an item's session and the run step's own checks, and before it fast-forwards the
 project branch, the run step scans each commit of the item, oldest first, and the range as a whole, from the plugin's
 own directory with the plugin's own pack index (pinned by its sha256), in a scrubbed environment. The pass has 300
-seconds and at most 200 commits. The enforcement is that pass. The build and verify skills also run the scan on the task's diff with the packs the
-preflight chose, advisory only: a `blocking:` row goes to a fix round, a `non-blocking:` row is only listed; a `Packs: none` item skips that step. A person can
-still run it in their own terminal.
+seconds and at most 200 commits. The build and verify skills also run the scan on the task's diff with the packs the
+preflight chose, advisory only: a `blocking:` row goes to a fix round, a `non-blocking:` row is only listed; a `Packs: none` item skips that step.
+The enforcement is the pass at merge. A person can still run it in their own terminal.
 The preflight line `Guard scan: report | enforce | off` (`report` when the line is absent) decides what a result does:
 
 | Mode | A blocker finding | A file or submodule the scan did not read | The scan did not run (timeout, exit 2, crash, bad output, missing script, too many commits) |
@@ -121,9 +121,8 @@ status.json makes. Its known limits (encoded secrets, a line scan of workflow fi
 
 ## Merge policy
 
-`merge_policy.py` prints `auto` only for an item into its project branch, and only when GitHub requires the named
-check and the loop's own hooks are in place. Into the default branch it is always `pr-only`, and the gate refuses an
-agent's merge there. In practice every run stops at a pull request.
+Into the default branch the gate refuses an agent's merge. In practice every run stops at a pull request, and a
+person merges it.
 
 ## Guardrails and Chock
 

@@ -12,7 +12,7 @@ a task's diff, advisory only) and the person who merges. Strict mode's allow lis
 layer only where it works (Claude Code enforces it; a rule with a `*` inside it, such as `Bash(git -C * rev-parse *)`,
 allows a wide set of commands; the list adds to the person's own Claude Code permissions, so a tool another settings
 source already allows still runs). Strict mode is experimental: in live dry run 8 (2026-12-01, Windows) its allow list
-denied 15 Bash calls and 1 PowerShell call that item sessions needed: no rule allows `status`, `log` or `diff` after
+denied 16 calls (15 Bash and 1 PowerShell, the judge session's included; `docs/runs.json`, `driver-8`): no rule allows `status`, `log` or `diff` after
 `git -C`, ordinary shell tools (`cd`, `grep`, `ls`) in compound commands match no rule, and a script path built from a
 shell variable cannot be matched. A way to evade the gate on purpose is recorded below as a limit, not closed shape by
 shape. A narrow strict allow list, or an OS sandbox, is the path to a stronger guarantee; that is a design change,
@@ -24,6 +24,17 @@ The verifier's runs through `run_in_checkout.py` run in the verify box on Linux 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
+- **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A
+  PowerShell call is refused as in git mode. A write to a state file (`approval.json`, `status.json`,
+  `tests-lock.json`, `item.json`) and a delete of a folder above one are refused only in the specs folder the record
+  names with `--specs-folder`, wherever the session works (it may lie outside the recorded folder), and a second
+  `set --folder <folder>` without the option keeps the one recorded; with none named no state file is judged, and the recorded folder itself is never
+  searched, so production code with a `project/` folder is not touched. Every rule that needs git is absent there:
+  the push, merge and commit rules, the git hooks, the tests-lock check at a commit. A write into the snapshot store,
+  and a script that opens a locked test for writing, are not judged in any mode. A record that cannot be read refuses
+  only a write of those four names inside a `project/` or numbered spec folder, in any folder, and a delete of a
+  folder holding one, naming the file and the repair. The record itself, `folder-mode.json` in the loop's home, is guarded like
+  `repos.json`: a write, redirect or delete of it is refused, and `loop_paths.py set --folder <folder>` writes it.
 - **The read-back of protected git settings sees the state before and after a command, not between.** `gate_confread`
   reads the settings the text judge refuses to write (core.bare, core.hooksPath, core.fsmonitor, a key that names a program
   git runs, an include directive) with git itself, before every shell command and at each stage-end check, and
@@ -82,8 +93,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   a fresh checkout and the suite before each merge; the person's review of the project branch at merge.
 - **A session marker or a stop request changed in the real loop home.** Beside the hash record (`*.state.json`) the
   loop home holds one marker for each item whose session is being launched or runs (`*.session.json`), and a stop
-  request (`*.stop`). The gate refuses a session's write to `*.state.json` only. The rule that protects
-  `*.session.json` beside it is added by a later item; until then the markers are a limit. A deleted marker hides no
+  request (`*.stop`). The gate refuses a session's write, delete or move of all three (`RECORDS` and `MARK` in
+  `gate_records.py`; the project-active gate tests cover each). A deleted marker hides no
   session: each launch is also written in the hash record, under the project lock, before the session is started,
   and closed there when the session has ended, so a launch on record whose marker is gone is still refused. Only the
   person's `project_run.py clear-session --item [W00N]` closes a launch a killed run left; it refuses while the run or
@@ -93,8 +104,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `*.state.json`: `project_run.py stop` from an agent's shell never replaces a person's request, and once a step or
   the driver has read a person's request the stop is a fact of its own in `status.json` (`person_stop`), which no
   later stop, park or resume removes; only the person's `project_run.py resume --lift-stop` does. But a request
-  deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. Its
-  deletion is covered by the gate rule a later item adds, with the markers; until then it is a limit. Still holds:
+  deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. A write
+  by a command or file tool the gate reads is refused (the same rule); one it does not read is the limit. Still holds:
   the hash record, for the launches and for a stop already read; the person.
 - **A dry-run sandbox's stand-in preflight, taken by a step.** `project_step.py` has no preflight on its command
   line. In a dry-run sandbox led by an agent it runs `dry_run.py preflight` (the approval only; no git host, CI or
@@ -104,8 +115,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   production repo its `production` clone, beside its `origin.git`. A marker alone, a token that is not the recorded
   one, a sandbox led by the driver, another specs repo inside the sandbox, a production repo outside it and a real
   project all get the real preflight (tested). The limit: a caller that writes that record in the loop home, and
-  builds a folder of that shape with a marker of the same token, makes a step skip the real preflight there. The gate's rule for the loop home
-  does not name that file yet; a later item adds it. Still holds: every other check of the step (the approval hash,
+  builds a folder of that shape with a marker of the same token, makes a step skip the real preflight there. The gate refuses a session's write, delete or move of
+  that record by name (the gate records tests cover it), so the limit is a write it does not read. Still holds: every other check of the step (the approval hash,
   the hash record, the tests locks, the merge check on a fresh checkout, the suite before each merge) and the person.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
@@ -117,21 +128,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   A `session_id` is kept only as 1 to 64 letters, digits and `. _ : -`, and a repo keeps its 50 newest sessions.
   On a refusal the hook adds a count under the session, by rule id (a refusal's fixed label, else `other`), never
   the command, a path or an argument; a busy lock skips that count at once, so a refusal is never slowed by it.
-- **The retro ledger.** An agent's file-tool or shell write of `retro-ledger.json` in a specs repo is refused, and so
-  is a git checkout, restore, apply or checkout-index or a patch that names it or whose pathspec covers it (a
-  folder, `.`, a glob, `-f`, `--all`, `--pathspec-from-file`) inside a specs repo that holds one. That list of
-  writers is not complete: `git reset --hard`, `stash` and `clean` revert it without a pathspec, and a python or
-  perl write through a computed path (string concatenation) is not seen by the shell gate, so a forged entry
-  appended that way is caught only by review. The check that holds is in `retro_counts.py`, wherever it reads the
-  ledger: it keeps each ledger's entry count and digest in `retro-ledger-seen.json` in the loop's home (refused to
-  every command and file tool, as `hook-seen.json` is) and refuses (exit 2) a ledger that is shorter or whose earlier
-  entries differ. A person who edits the ledger runs `retro_counts.py accept-ledger`, which needs a person in the
-  code: it reads the ledger's entry count from the controlling terminal and refuses with none (the gate's
-  person-step prompt is a second layer; a command that clears or sets `CLAUDECODE`, `AI_AGENT` or
-  `CHOCK_AGENT_COMMIT` (`env -u`, `env -i`, `NAME=`, `unset`) and names a person's step script anywhere in its text, a
-  `script -c` string included, is refused, as a text reading). Still holds: a wrong edit a person accepts; code that runs in the script's
-  own process.
-  Still holds: the driver's checks; the person.
+  The `retro` skill reads these counts and prints them per rule label and session, and the labels that never fired.
 - **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it
   is for intake in the person's own session. In an item session (the driver's item-session mark, or
   `ENGINEERING_LOOP_ALLOWED`) the gate refuses a command that runs it with the word `repo`, and `preflight.py`
@@ -139,7 +136,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of `loop_features.py`, the
-  `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`,
+  `reopen` step of `project_step.py`, `loop_gate.py accept-config`,
+  `close_review.py accept-finding`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`
+  (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop
   home, one live grant for each session (a session's earlier unused grant is deleted when it asks again, under a lock),
@@ -153,7 +152,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `find` piped to another program, `cd <home> && rg x`, a path fused to a flag such as `-o<path>`, a `file://` URL, an
   `@<path>` of curl), a glob with more than 20000 matches that starts in or above a guarded folder (never judged from
   some of its matches), and a command that sets, unsets or builds the name of `ENGINEERING_LOOP_HOME`, or sets `HOME`
-  where a person's step is named. The residuals, each held by the person's prompt and the account's file permissions
+  where a person's step is named, and a command that clears or sets `CLAUDECODE`, `AI_AGENT` or `CHOCK_AGENT_COMMIT`
+  (`env -u`, `env -i`, `NAME=`, `unset`) and names a person's step script anywhere in its text, a `script -c` string
+  included, as a text reading. The residuals, each held by the person's prompt and the account's file permissions
   only:
   - Still holds: code run from a script file is not read.
   - Still holds: a python, perl or node program that sets `ENGINEERING_LOOP_HOME` in its own environment and runs a
@@ -884,7 +885,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 - The `check` calls, which you run every time, and the person who merges a `pr-only` pull request.
 
 What the gate does not do: it is a check in this session, on this machine. Nothing on GitHub enforces the
-verification record yet: that is why the merge policy asks for GitHub's own required checks (`merge-policy.md`).
+verification record yet: that is why a person's merge is the control (`merge-policy.md`).
 
 ## The bar for a new refusal
 
