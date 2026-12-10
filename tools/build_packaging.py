@@ -37,7 +37,10 @@ def agents_table(vendors):
     for vendor in vendors.values():
         seen = vendor.get("witnessed")
         if isinstance(seen, dict):
-            last = f"{seen['result']} on {seen['date']}, {seen['version']}, {seen['platform']}, by {seen['by']}"
+            if not seen.get("how"):
+                raise ValueError(f"the witness of {vendor['display']} in tools/vendors.json needs a \"how\"")
+            last = (f"{seen['result']} on {seen['date']}, {seen['version']}, {seen['platform']}, by {seen['by']} "
+                    f"({seen['how']})")
             record = f"run `{seen['run']}` in [docs/runs.json](docs/runs.json)"
         elif seen == "not witnessed":
             last, record = seen, "none"

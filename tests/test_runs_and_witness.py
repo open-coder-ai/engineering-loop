@@ -114,7 +114,7 @@ class SupportedAgents(unittest.TestCase):
             self.assertEqual((seen["date"], seen["version"], seen["result"], seen["platform"], seen["by"]),
                              (run["date"], f"{run['tool']} {run['tool_version']}", run["report"], run["platform"],
                               run["run_by"]), name)
-            self.assertEqual(set(seen), {"date", "version", "platform", "result", "by", "run"})
+            self.assertEqual(set(seen), {"date", "version", "platform", "result", "by", "how", "run"})
             self.assertEqual(run["run_by"], "owner")
             self.assertEqual(vendor["display"], run["tool"], name)
         self.assertEqual(witnessed, ["claude"])
@@ -123,11 +123,24 @@ class SupportedAgents(unittest.TestCase):
         table = packaging.agents_table({"a": {"display": "Alpha", "witnessed": "not witnessed"},
                                         "b": {"display": "Beta", "witnessed": {
                                             "date": "2026-01-02", "version": "Beta 1.0.0", "result": "PASS",
-                                            "by": "someone", "platform": "Linux", "run": "r1"}},
+                                            "by": "someone", "platform": "Linux", "how": "by hand", "run": "r1"}},
                                         "c": {"manifest": "x.json"}})
         self.assertIn("| Alpha | not witnessed | none |", table)
-        self.assertIn("| Beta | PASS on 2026-01-02, Beta 1.0.0, Linux, by someone |", table)
+        self.assertIn("| Beta | PASS on 2026-01-02, Beta 1.0.0, Linux, by someone (by hand) |", table)
         self.assertNotIn("manifest", table)
+
+    def test_a_witness_with_no_how_is_refused_by_build_packaging(self):
+        vendors = json.loads(read("tools", "vendors.json"))
+        del vendors["claude"]["witnessed"]["how"]
+        with self.assertRaisesRegex(ValueError, "needs a \"how\""):
+            packaging.agents_table(vendors)
+        real = packaging.read
+        text = json.dumps(vendors)
+        err = io.StringIO()
+        with mock.patch.object(packaging, "read", lambda path: text if path.endswith("vendors.json") else real(path)), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(packaging.main(["--check", "--base", "HEAD"]), 1)
+        self.assertIn("needs a", err.getvalue())
 
     def test_the_readme_table_lists_every_tool_and_is_current(self):
         readme = read("README.md")

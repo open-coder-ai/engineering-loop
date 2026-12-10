@@ -161,7 +161,7 @@ Automated tests alone do not count. The table is generated from `tools/vendors.j
 
 | Agent | Last witnessed dry run | Record |
 | --- | --- | --- |
-| Claude Code | PASS on 2026-12-02, Claude Code 2.1.332, native Windows, desktop app, by owner | run `driver-12` in [docs/runs.json](docs/runs.json) |
+| Claude Code | PASS on 2026-12-02, Claude Code 2.1.332, native Windows, desktop app, by owner (started by the owner from their own Claude Code desktop session; figures from the script's output) | run `driver-12` in [docs/runs.json](docs/runs.json) |
 | Cursor | not witnessed | none |
 | Codex | not witnessed | none |
 | Devin | not witnessed | none |
