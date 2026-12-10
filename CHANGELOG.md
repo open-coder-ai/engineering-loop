@@ -86,6 +86,12 @@ Version 0.1.0.
 - A close security reviewer agent reads the whole change after the last push, in its own session, and `close_review.py check` names each open blocking row for the head (`accept-finding` is a person's step); nothing stops ship on an open finding yet, so the orchestrator must fix or report it before handing over (#389, #388).
 - An example verify-record workflow for adopters, `docs/examples/verify-record.yml`, a copyable file that is not installed under `.github/workflows/`, with `docs/verify-record-check.md` (#392).
 - Folder mode (no git) gains, as scripts only and best-effort: `check_task.py` checks the tests lock in a folder, and `project_folder.py` holds the delivery primitives, which nothing calls yet (#383, #386).
+- `verify_record.py ci --merge` compares the spec's `tests-lock.json` and the stamp line of `verify.md` with the specs default branch and refuses a difference, naming the file (#399); CI runs the check on a forged and a genuine fixture (#401).
+- Intake proposes guardrail packs, and the guard scan honours a `Packs` segment; the prevent pack is listed as data, not enforced (#397).
+- Setup offers folder mode for a folder that is not a git repository (#379).
+- A fix round with an empty diff counts as a repeated failure (#387).
+- A seeded eval of the close security reviewer agent, fixtures only, no suite cases (#396).
+- `docs/runs.json` holds the measured dry-run records, the README support matrix is generated from `tools/vendors.json`, and `dry_run.py report` prints a witness line (#402).
 - A plan reviewer refuses an open `NEEDS CLARIFICATION` marker in a plan (#385).
 - Deny counts name every gate refusal by rule id, per session (#344, #362).
 
