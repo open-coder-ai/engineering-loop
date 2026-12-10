@@ -118,6 +118,9 @@ Version 0.1.0.
   workflow files and tell the person.
 
 ### Fixed
+- `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
+  other accepts: a minus sign on a value before a unit (`- [5] sessions`, `-[5] usd`) and `project [none] sessions` are
+  refused by both, a stray `-` elsewhere on the line refused by neither, and each refusal names the token.
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer
   passes it; the findings count check reads a finding with U+2028 or U+2029 inside it as one row; the gate asks git
   each question once per hook call, so a long command fits the hook's time; a hook-seen mark waits while the lock
