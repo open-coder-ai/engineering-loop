@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 
-from helpers import RepoCase, SYMLINKS, bad_locks, run_script, write
+from helpers import RepoCase, SYMLINKS, bad_locks, run_script, seal, write
 from test_verify_record import R1, R2, SPEC, TABLE
 
 KEY = "github.com/acme/app"
@@ -50,6 +50,7 @@ class CiVerify(RepoCase):
         code, out, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, err)
         write(self.spec, "verify.md", "# Verify 001: Export\n\n" + out.strip() + "\n" + TABLE + "\n".join(rows) + "\n")
+        seal(self.spec)
 
     def lock(self, *files, task="T01"):
         """Lock test files of the production repo in the spec folder, with the real script."""

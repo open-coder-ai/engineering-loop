@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -579,6 +580,204 @@ class Approval(Folder):
         folder = self.build(preflight_md=PREFLIGHT + "- Commands allowed without a prompt: `git`\n")
         code, out = self.approve(folder)
         self.assertEqual((code, "too broad" in out), (1, True), out)
+
+    def refuses_budget(self, preflight, phrase, label):
+        """Approve a preflight and assert it is refused with a finding that names phrase, never a traceback."""
+        folder = self.build(preflight_md=preflight)
+        code, out = self.approve(folder)
+        self.assertEqual((code, phrase in out, "Traceback" in out), (1, True, False), (label, out))
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), label)
+
+    def test_approve_refuses_a_budget_number_that_is_not_a_plain_finite_decimal(self):
+        googol = "9" * 400
+        units = (("project 400 sessions", "{} sessions", "project ", "Budget has no positive number of sessions"),
+                 ("none tokens", "{} tokens", "", "Budget has no positive number of tokens"),
+                 ("none hours", "{} hours", "", "Budget has no positive number of hours"))
+        for old, template, lead, phrase in units:
+            for value in ("1e300", "inf", "nan", "1e3", googol):
+                self.refuses_budget(edit(PREFLIGHT, old, lead + template.format(value)), phrase, (old, value[:8]))
+        for value in ("1e300", "inf", "nan", "1e3", googol):
+            if value != googol:  # a whole run count of any length is a plain finite number: bound is the owner's
+                self.refuses_budget(edit(PREFLIGHT, "80 agent runs", f"{value} agent runs"),
+                                    "positive whole number of agent runs", ("runs", value[:8]))
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {value} usd"),
+                                "Budget has a usd cap", ("usd", value[:8]))
+            self.refuses_budget(PREFLIGHT + f"- Per session: {value} turns \u00b7 none usd\n",
+                                "Per session has no positive whole number of turns", ("turns", value[:8]))
+            self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 {value} usd\n",
+                                "Per session has no positive number of usd", ("session usd", value[:8]))
+
+    def test_approve_refuses_a_number_read_as_another_than_the_one_written(self):
+        sessions = "project 400 sessions"
+        for bad in ("[1/2] sessions", "[1,500] sessions", "[\u22125] sessions"):
+            self.refuses_budget(edit(PREFLIGHT, sessions, "project " + bad), "Budget has no positive number of sessions",
+                                bad)
+        for bad in ("[1,500] tokens", "[1/2] tokens"):
+            self.refuses_budget(edit(PREFLIGHT, "none tokens", bad), "Budget has no positive number of tokens", bad)
+        for bad in ("[1,5] hours",):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", bad), "Budget has no positive number of hours", bad)
+        for bad in ("[1/2] usd", "[1,5] usd", "[\u22125] usd"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {bad}"), "Budget has a usd cap", bad)
+        for bad in ("[1,5] agent runs", "[3] agent runsx"):
+            self.refuses_budget(edit(PREFLIGHT, "80 agent runs", bad), "positive whole number of agent runs", bad)
+        for bad in ("[1/2] turns \u00b7 none usd", "[1,5] turns \u00b7 none usd", "5 turns \u00b7 [1/2] usd",
+                    "5 turns \u00b7 [\u22125] usd"):
+            self.refuses_budget(PREFLIGHT + f"- Per session: {bad}\n", "Per session has no positive", bad)
+
+    def test_approve_accepts_plain_bracketed_and_unbracketed_budget_numbers(self):
+        for sessions, tokens, hours, usd in (("[200000]", "[200000]", "[10.5]", "[0.50]"), ("200000", "none", "none", "1"),
+                                             ("[400]", "[none]", "[none]", "[none]")):
+            text = edit(PREFLIGHT, "per item 80 agent runs \u00b7 project 400 sessions \u00b7 none tokens \u00b7 none hours",
+                        f"per item [80] agent runs \u00b7 project {sessions} sessions \u00b7 {tokens} tokens \u00b7 "
+                        f"{hours} hours \u00b7 {usd} usd")
+            code, out = self.approve(self.build(preflight_md=text + "- Per session: [20] turns \u00b7 [0.50] usd\n"))
+            self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
+
+    def test_approve_refuses_a_word_that_only_starts_with_a_unit(self):
+        """project_run.py reads `[1000] tokens2` as 1000 tokens, so approve must not pass what it reads otherwise."""
+        for old, unit in (("project 400 sessions", "sessions"), ("none tokens", "tokens"), ("none hours", "hours")):
+            for word in (unit + "2", unit + "x", unit + "_"):
+                self.refuses_budget(edit(PREFLIGHT, old, f"[1000] {word} \u00b7 [5] {unit}"),
+                                    f"Budget has no positive number of {unit}", word)
+        for word in ("usd2", "usdx"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 [1000] {word} \u00b7 [5] usd"),
+                                "Budget has a usd cap", word)
+            self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 [1000] {word} \u00b7 [5] usd\n",
+                                "Per session has no positive number of usd", word)
+        self.refuses_budget(PREFLIGHT + "- Per session: [1000] turns2 \u00b7 [5] turns \u00b7 none usd\n",
+                            "Per session has no positive whole number of turns", "turns2")
+
+    def test_the_finding_names_the_word_or_value_it_refused(self):
+        for old, text, phrase in (("none tokens", "[1000] tokens2 \u00b7 [5] tokens", "`tokens2` after a value is not the unit"),
+                                  ("none tokens", "~5 tokens", "`~5` is not a plain number"),
+                                  ("project 400 sessions", "project 1,500 sessions", "`1,500` is not a plain number")):
+            self.refuses_budget(edit(PREFLIGHT, old, text), phrase, text)
+        self.refuses_budget(edit(PREFLIGHT, "none hours", "none hours \u00b7 $10 usd"), "`$10` is not a plain number", "$")
+
+    def test_prose_that_repeats_a_unit_name_and_values_glued_to_marks_are_accepted(self):
+        budget = "per item [80] agent runs \u00b7 project "
+        for line in ("[5] sessions \u00b7 [none] tokens \u00b7 [none] hours (sessions are counted per item)",
+                     "[5] sessions \u00b7 [100000] tokens (tokens are counted per run) \u00b7 [2] hours",
+                     "[5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd (no usdc)",
+                     "[5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd (usd)",
+                     "[5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd \u00b7 5 \u00b7usd",
+                     "[5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd.  Sessions are counted per item.",
+                     "5 sessions,100000 tokens,2 hours", "(5 sessions) (100000 tokens) (2 hours)"):
+            folder = self.build(preflight_md=edit(PREFLIGHT, "per item 80 agent runs \u00b7 project 400 sessions \u00b7 none tokens "
+                                                  "\u00b7 none hours", budget + line))
+            code, out = self.approve(folder)
+            self.assertEqual((code, "REFUSED" in out), (0, False), (line, out))
+        for line in ("[none] turns \u00b7 [none] usd (turns and usd left uncapped)", "20 turns/1.5 usd",
+                     "[20] turns \u00b7 [1.5] usd (no usdc, no turns2)"):
+            folder = self.build(preflight_md=PREFLIGHT + f"- Per session: {line}\n")
+            self.assertEqual(self.approve(folder)[0], 0, line)
+
+    def with_value(self, unit, phrase):
+        """Return (preflight text, finding) with phrase written where the value of unit goes."""
+        if unit == "turns":
+            return PREFLIGHT + f"- Per session: {phrase}\n", unit
+        old = {"sessions": "project 400 sessions", "tokens": "none tokens", "hours": "none hours"}
+        return edit(PREFLIGHT, old[unit], phrase if unit != "sessions" else "project " + phrase), unit
+
+    def test_approve_refuses_a_bracket_that_is_not_exactly_one_value(self):
+        for unit in ("sessions", "tokens", "hours", "turns"):
+            for bad in (f"[5]] {unit}", f"[[5]] {unit}"):
+                text, _ = self.with_value(unit, bad)
+                self.refuses_budget(text, "`[5]]` is not a plain number", bad)
+        for bad in ("[5]] usd", "[[5]] usd"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {bad}"),
+                                "`[5]]` is not a plain number", bad)
+            self.refuses_budget(PREFLIGHT + f"- Per session: 5 turns \u00b7 {bad}\n", "`[5]]` is not a plain number", bad)
+
+    def test_approve_accepts_none_only_as_a_whole_value(self):
+        for unit in ("sessions", "tokens", "hours", "turns"):
+            for bad in ("snone", "~none", "\u200bnone"):
+                for gap in ("", " "):
+                    text, _ = self.with_value(unit, f"{bad}{gap}{unit}")
+                    self.refuses_budget(text, f"`{bad}` is not a plain number", (unit, bad, gap))
+        for bad in ("snone", "~none", "\u200bnone"):
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 {bad} usd"),
+                                f"`{bad}` is not a plain number", bad)
+
+    def test_a_dot_mark_and_the_middle_dot_end_a_value_and_zero_runs_are_refused(self):
+        self.refuses_budget(edit(PREFLIGHT, "none tokens", "1.,5 tokens"), "`1.,5` is not a plain number", "dot")
+        self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "[0] agent runs"), "positive whole number of agent runs", "0")
+        for mark in ("\u00b7", ",", "(", "/", ";", ":"):  # a mark between a number and the unit leaves it no value
+            self.refuses_budget(edit(PREFLIGHT, "none hours", f"none hours \u00b7 5{mark}usd"), "Budget has a usd cap",
+                                mark)
+        text = edit(PREFLIGHT, "project 400 sessions \u00b7 none tokens \u00b7 none hours",
+                    "project 5 sessions\u00b7100000 tokens\u00b72 hours")
+        self.assertEqual(self.approve(self.build(preflight_md=text))[0], 0)
+
+    def test_repeated_units_in_one_unspaced_run_are_read_in_linear_time(self):
+        head = "- Budget: per item [80] agent runs \u00b7 "  # no value before the repeats, so every one is looked at
+        for unit, count in (("usd,", 40000), ("sessions", 20000), ("5usd", 20000), ("1,", 100000), ("]usd", 50000),
+                            ("tokens", 20000), ("hoursusd", 10000), ("turns", 20000)):
+            start = time.monotonic()
+            check_backlog.budget_findings(head + unit * count + "\n- Per session: " + unit * count + "\n")
+            self.assertLess(time.monotonic() - start, 1.0, unit)
+
+    def test_the_first_well_formed_value_of_a_unit_is_the_one_read_and_prose_after_it_is_not_judged(self):
+        lines = ("- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours \u00b7 note: 5 sessions max",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours (the 2 hours cover all runs)",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours \u00b7 [10] usd (about 5 sessions)",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [none] tokens \u00b7 [5] hours [8] hours",
+                 "- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [none] tokens \u00b7 none hours \u00b7 [5] usd [8] usd")
+        for line in lines:
+            self.assertEqual(check_backlog.budget_findings(line + "\n- Time limit per item: 1 hours\n"), [], line)
+        for unit in ("sessions", "tokens", "hours", "usd", "turns"):
+            text = f"[5] {unit} (about 8 {unit}) \u00b7 [8] {unit}"
+            self.assertEqual((check_backlog.budget_count(text, unit), project_run.count(text, unit)), (5.0, 5.0), unit)
+
+    def test_a_bracket_with_no_opening_a_mark_before_a_unit_and_any_case_of_none(self):
+        for unit in ("sessions", "tokens", "hours", "turns"):
+            text, _ = self.with_value(unit, f"x5] {unit}")
+            self.refuses_budget(text, "is not a plain number", unit)
+        for mark in ("\u00b7", ",", "(", "/", ";", ":"):
+            line = f"5 {mark}usd \u00b7 [5] sessions \u00b7 [none] tokens \u00b7 [none] hours \u00b7 [10] usd"
+            self.assertEqual(check_backlog.budget_findings(f"- Budget: [3] agent runs \u00b7 {line}\n"), [], mark)
+        for spelling in ("None", "NONE", "[None]", "[NONE]"):
+            line = f"[3] agent runs \u00b7 [5] sessions \u00b7 {spelling} tokens \u00b7 {spelling} hours \u00b7 {spelling} usd"
+            self.assertEqual(check_backlog.budget_findings(f"- Budget: {line}\n- Per session: {spelling} turns \u00b7 "
+                                                           f"{spelling} usd\n"), [], spelling)
+        colon = "- Budget: [3] agent runs \u00b7 5 sessions:100000 tokens:2 hours\n"
+        self.assertEqual(check_backlog.budget_findings(colon), [])
+
+    def test_a_long_unbroken_word_in_a_budget_line_is_read_in_linear_time(self):
+        for word in ("a" * 20000, "9" * 20000, "]" * 20000, "[" * 20000):
+            start = time.monotonic()
+            found = check_backlog.budget_findings(
+                f"- Budget: per item [80] agent runs \u00b7 project {word} sessions \u00b7 {word} tokens \u00b7 none hours"
+                f"\n- Per session: {word} turns \u00b7 {word} usd\n")
+            self.assertLess(time.monotonic() - start, 1.0, word[:3])
+            self.assertTrue(found, word[:3])
+
+    def test_a_number_approve_accepts_is_the_number_project_run_reads(self):
+        for unit in ("sessions", "tokens", "hours", "usd", "turns"):
+            for text in (f"[200000] {unit}", f"10.5 {unit}", f"[0.50] {unit}", f"none {unit}", f"x [7] {unit} \u00b7 y"):
+                self.assertEqual(check_backlog.budget_count(text, unit), project_run.count(text, unit), text)
+
+    def test_the_settings_file_gets_the_token_cap_as_it_was_typed(self):
+        base = "- Budget: per item [80] agent runs \u00b7 project [5] sessions \u00b7 {} tokens \u00b7 none hours\n"
+        for typed, written in (("[9007199254740993]", "9007199254740993"), ("[500.0]", "500"), ("[none]", "none"),
+                               ("[" + "9" * 5000 + "]", "9" * 5000)):
+            lines, _ = check_backlog.settings_lines(base.format(typed))
+            self.assertEqual(lines[-1], ("Budget per run", f"[80] agent runs \u00b7 [{written}] tokens"), typed[:20])
+
+    def test_approve_refuses_a_run_count_too_long_to_read_as_a_number(self):
+        self.refuses_budget(edit(PREFLIGHT, "80 agent runs", "9" * 5000 + " agent runs"),
+                            "positive whole number of agent runs", "5000 digits")
+
+    def test_approve_accepts_ordinary_budget_numbers(self):
+        for sessions, tokens, hours, usd in (("1", "none", "none", "none"), ("10.5", "200", "1", "none"),
+                                             ("200", "200", "none", "10.5"), ("400", "none", "none", "1")):
+            text = edit(PREFLIGHT, "project 400 sessions \u00b7 none tokens \u00b7 none hours",
+                        f"project {sessions} sessions \u00b7 {tokens} tokens \u00b7 {hours} hours \u00b7 {usd} usd")
+            if "." in sessions:
+                self.refuses_budget(text, "Budget has no positive number of sessions", sessions)
+                continue
+            code, out = self.approve(self.build(preflight_md=text + "- Per session: 20 turns \u00b7 1 usd\n"))
+            self.assertEqual(code, 0, (sessions, tokens, hours, usd, out))
 
     def test_approve_creates_the_settings_file_when_there_is_none(self):
         folder = self.build()

@@ -301,6 +301,7 @@ def findings(spec_dir, folder, merge, anchor=None, skip=()):
             or wanted not in (None, "none") and verify_record.same_text(wanted, lock_file, hashed_text)):
         found.append("tests-lock.json is not the one that was verified. "
                      "Verify again against the tests as they are now.")
+    found += verify_record.results_findings(text)
     return found + verify_record.not_all_pass(spec_dir, cannot_tell=not merge)
 
 
