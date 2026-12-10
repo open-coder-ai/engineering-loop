@@ -389,6 +389,12 @@ class Review(Layout2):
             "- Commands allowed without a prompt: `git`\n")})
         code, out = self.approve()
         self.assertEqual((code, "too broad" in out), (1, True), out)
+        self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1")})
+        self.assertEqual(self.approve(path=self.split)[0], 0)
+        write(self.split, "preflight.md", PREFLIGHT.replace("project/demo", "project/release-1").replace(
+            "project 400 sessions", "project 0 sessions"))
+        code, out = self.approve(path=self.feature("lock-key"))
+        self.assertEqual((code, "Budget has no positive" in out), (1, True), out)
 
     def test_a_malformed_feature_name_stops_every_approve(self):
         write(self.split, "Bad_Name/feature.md", LOCK)

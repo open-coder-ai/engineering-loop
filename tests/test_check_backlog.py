@@ -555,6 +555,13 @@ class Approval(Folder):
         self.assertNotIn("Item merges", self.settings(folder))
         self.assertNotIn("Item merges", out)
 
+    def test_approve_copies_the_line_check_reads_not_a_label_hidden_in_another_line(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Note: y\u00b7Time limit per item: 99 hours\n")
+        self.assertEqual(self.approve(folder)[0], 0)
+        text = self.settings(folder)
+        self.assertIn("- Time limit per item: 2 hours", text)
+        self.assertNotIn("99 hours", text)
+
     def test_approve_refuses_a_value_with_a_control_character_and_writes_nothing(self):
         for char in ("\x0b", "\x85", "\u2028", "\u2029", "\x1b", "\x7f", "\x00"):
             folder = self.build(preflight_md=PREFLIGHT + f"- Rule tests: `make{char}rules`\n")
