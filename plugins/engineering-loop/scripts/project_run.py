@@ -1789,20 +1789,21 @@ def session_names(ctx, feature):
     return {FEATURE_ENV: feature or "", "CLAUDE_PROJECT_DIR": os.path.realpath(ctx["work"])}
 
 
-def session_environment(agent, named=(), env=None):
+def session_environment(agent, named=(), env=None, override=None):
     """Return the variables an item session is launched with: session_env.json's names, the agent's, and the named.
 
     Names match exactly, without regard to case. The file is the allowlist: without it nothing launches (fail closed).
-    An agent the file has no login names for gets one line saying where to name its login variables.
+    An agent the file has no login names for, or a command given in its place (override), gets one note saying where
+    to name its login variables; the launch goes on with the same names.
     """
     data = read_json(SESSION_ENV)
     if data is None or not isinstance(data.get("names"), dict):
         raise Refused(f"cannot read the session environment list {SESSION_ENV}; no session is started without it")
     login = (data.get("vendor") or {}).get(agent)
-    if login is None and agent not in NOTED:
-        NOTED.append(agent)
-        print(f"note: no login variables are known for the agent {agent!r}, so its session sees none: name them on "
-              "preflight.md's '- Session environment:' line if it needs any", file=sys.stderr)
+    if (login is None or override) and (agent, bool(override)) not in NOTED:
+        NOTED.append((agent, bool(override)))
+        print(f"note: the session's login variables are those of the agent {agent!r}, not of the command it runs: "
+              "name any login variable it needs on preflight.md's '- Session environment:' line", file=sys.stderr)
     allowed = {name.upper() for name in [*data["names"], *(login or {}), *named]}
     return {name: value for name, value in (os.environ if env is None else env).items() if name.upper() in allowed}
 
@@ -1838,7 +1839,8 @@ def run_session(ctx, status, prompt, entry=None):
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
-                env = session_environment(ctx["agent"], ctx["cfg"].get("session_env", []))
+                named = ctx["cfg"].get("session_env", [])
+                env = session_environment(ctx["agent"], named, override=ctx["agent_command"])
                 process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
                                            stderr=err, env={**env, loop_paths.ENV_SPECS: ctx["specs"],
                                                             run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),

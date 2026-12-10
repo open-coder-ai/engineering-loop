@@ -28,7 +28,7 @@ SHAPED = ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "API_KEY", "ACCESS_KEY")
 class SessionEnvironment(unittest.TestCase):
     """What the launched session sees, read from a stub command that prints its own environment."""
 
-    def launch(self, named=(), outer=None, agent="claude", dump=DUMP):
+    def launch(self, named=(), outer=None, agent="claude", dump=DUMP, custom=True):
         """Run one session through run_session() and return the environment the stub printed."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -44,7 +44,13 @@ class SessionEnvironment(unittest.TestCase):
                              "agent_runs": 0}}
         outer = {**KEPT, **LEAKS, **(outer or {})}
         with mock.patch.dict(os.environ, outer, clear=True):
-            self.assertTrue(project_run.run_session(ctx, status, "p", {"elapsed": 0.0}))
+            if custom:
+                self.assertTrue(project_run.run_session(ctx, status, "p", {"elapsed": 0.0}))
+            else:  # the agent's own command line: stood in for, as it would need the vendor CLI
+                ctx["agent_command"] = None
+                argv = [sys.executable, "-c", dump]
+                with mock.patch.object(project_run, "session_argv", return_value=argv):
+                    self.assertTrue(project_run.run_session(ctx, status, "p", {"elapsed": 0.0}))
         with open(os.path.join(ctx["sessions_dir"], "session-0001.out"), encoding="utf-8") as handle:
             return json.loads(handle.read().splitlines()[-1])
 
@@ -102,15 +108,24 @@ class SessionEnvironment(unittest.TestCase):
         seen = self.launch(outer={"ENGINEERING_LOOP_HOME": home}, dump=code)
         self.assertEqual((seen, driver), (home, home))
 
-    def test_an_agent_with_no_login_names_gets_one_note_naming_the_preflight_line_and_still_launches(self):
+    def test_the_note_names_the_preflight_line_for_an_agent_with_no_entry_or_a_command_and_never_refuses(self):
         project_run.NOTED.clear()
         self.addCleanup(project_run.NOTED.clear)
         with mock.patch.object(sys, "stderr", io.StringIO()) as err:
-            self.launch(agent="other")
-            self.launch(agent="other")
+            self.launch(agent="other", custom=False)
+            self.launch(agent="other", custom=False)
         self.assertEqual(err.getvalue().count("Session environment"), 1)
+        project_run.NOTED.clear()
+        with mock.patch.object(sys, "stderr", io.StringIO()) as err:  # a vendor entry, but a command in its place
+            seen = self.launch(agent="claude", outer={"ANTHROPIC_API_KEY": "FAKE_TOKEN"})
+        self.assertEqual(err.getvalue().count("Session environment"), 1)
+        self.assertEqual(seen.get("ANTHROPIC_API_KEY"), "FAKE_TOKEN")  # the same names still pass
+
+    def test_a_vendor_agent_on_its_own_command_line_prints_no_note(self):
+        project_run.NOTED.clear()
+        self.addCleanup(project_run.NOTED.clear)
         with mock.patch.object(sys, "stderr", io.StringIO()) as err:
-            self.launch(agent="claude")
+            self.launch(agent="claude", custom=False)
         self.assertEqual(err.getvalue(), "")
 
     def test_a_name_matches_without_regard_to_case(self):
