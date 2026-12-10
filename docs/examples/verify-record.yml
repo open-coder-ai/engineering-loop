@@ -1,0 +1,57 @@
+# Example adopter workflow: judge a pull request's verify record with `verify_record.py ci`.
+# Copy this file to .github/workflows/verify-record.yml in YOUR repo; it is not run from here.
+# The checker scripts come from a checkout of the pull request's BASE commit, never from the pull request.
+name: verify-record
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      SPECS_REPO: ${{ vars.SPECS_REPO }}
+      SPEC_FOLDER: ${{ vars.SPEC_FOLDER }}
+    steps:
+      - name: Check out the checker at the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: checker
+          persist-credentials: false
+      - name: Check out the production repo at the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: production
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the specs repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ vars.SPECS_REPO }}
+          path: specs
+          persist-credentials: false
+      - name: Judge the verify record
+        run: >-
+          python3 checker/plugins/engineering-loop/scripts/verify_record.py ci
+          --specs specs --production production --head "$HEAD_SHA"
+          --spec-folder "$SPEC_FOLDER" --merge
+
+  verify-record-result:
+    # A required check must not pass when the job above was skipped or cancelled.
+    needs: verify-record
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULT: ${{ needs.verify-record.result }}
+    steps:
+      - name: Fail unless verify-record succeeded
+        run: test "$RESULT" = "success"
