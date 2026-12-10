@@ -352,6 +352,15 @@ class Apply(Base):
         with self.assertRaisesRegex(project_folder.Refused, "only in case"):
             project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
+    def test_deep_folders_that_differ_in_case_refused(self):
+        """Folders a/B and a/b, two levels down, are a case pair too, and nothing is built."""
+        first = self.deliver("one", {"a/b/d": "d\n"})
+        _, changes = self.feature("two", {"a/B/c": "c\n"})
+        dest = os.path.join(self.tmp, "t")
+        with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+            project_folder.apply(self.state, first["hash"], changes, dest)
+        self.assertFalse(os.path.exists(dest))
+
     def test_tip_name_that_collides_with_the_change_set_refused(self):
         """A name the tip added that differs only in case from one the change set adds is refused."""
         first = self.deliver("one", {"Zed.txt": "z\n"})
