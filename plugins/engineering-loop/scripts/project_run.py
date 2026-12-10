@@ -3555,8 +3555,8 @@ def amend(args):
     print(f"amend: A{number} is open in {path} (it follows approval {number}, {status['approval'][:12]})")
     print("to do: change the split's documents and its unstarted features (a merged feature changes only by a new "
           "feature), fill in the block, then check_backlog.py check and approve")
-    print(f"       {ctx['project_dir']} --by <you> --features <the unstarted ones>, then "
-          f"project_run.py resume --approval <hash> {WHERE}")
+    print(f"       {ctx['project_dir']} --by NAME --features THE_UNSTARTED_ONES, then "
+          f"project_run.py resume --approval HASH {WHERE}")
     return 0
 
 
