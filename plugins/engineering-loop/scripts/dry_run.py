@@ -957,7 +957,7 @@ def lead(args):
         if args.dry:
             return print_lead(sandbox, paths, mark["permissions"], args)
         ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command, args.hours,
-                                       args.usd, args.model)
+                                       args.usd, args.model, getattr(args, "request", None))
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1

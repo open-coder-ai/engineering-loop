@@ -10,11 +10,12 @@ import tempfile
 import dry_run_agent
 import loop_paths
 import project_run
-import scrub_content
 
 VARIANTS = "variants.json"
 REPORT = "repeat-report.json"
 UNMEASURED = "unmeasured"
+KEEPS = ("__FOLDER__", "__PRODUCTION__", "__SPLITS__", "__STEP__ start --split", "__STEP__ run --feature",
+         "__STEP__ tip", "__STEP__ finish", "__STEP__ resume")
 SESSION = "00000000-0000-0000-0000-000000000000"  # what a dry print shows where a real run draws a fresh session id
 
 
@@ -40,7 +41,8 @@ def add_parser(commands, dry):
 
 
 def load_variants(dry, name):
-    """Return {variant name: wording} from the case's variants.json (a "file" of the case, or a "text"), or stop."""
+    """Return {variant name: request template} from the case's variants.json, or stop; 2 or 3 of them, each keeping the
+    four placeholders and the step commands, so every variant leads the same split, features and order."""
     path = os.path.join(dry.CASES, name, VARIANTS)
     try:
         with open(path, encoding="utf-8") as handle:
@@ -49,27 +51,11 @@ def load_variants(dry, name):
         raise dry.Stop(f"{name} has no usable {VARIANTS}, so it has no variants to repeat: {error}") from error
     if not isinstance(found, dict) or not 2 <= len(found) <= 3:
         raise dry.Stop(f"{VARIANTS} of {name} must hold 2 or 3 variants")
-    words = {}
-    for key, one in found.items():
-        text, named = (one.get("text"), one.get("file")) if isinstance(one, dict) else (None, None)
-        if (text is None) == (named is None) or not isinstance(text or named, str) or not (text or named).strip() \
-                or (named and os.path.basename(named) != named):
-            raise dry.Stop(f"variant {key} of {name} must hold one \"text\" or one \"file\" (a case file's name)")
-        words[key] = {"text": text} if text else {"file": named}
-    return words
-
-
-def wording(dry, case, one):
-    """Return the text of a variant's request; scrubbed as start scrubs the case's own, a refusal stops the run."""
-    if "file" in one:
-        with open(os.path.join(dry.CASES, case["name"], one["file"]), encoding="utf-8", newline="") as handle:
-            raw = handle.read()
-    else:
-        raw = one["text"]
-    try:
-        return scrub_content.scrub(raw)[0]
-    except scrub_content.Refused as error:
-        raise dry.Stop(f"a variant's request was refused by scrub_content.py: {error}") from error
+    for key, text in found.items():
+        lacks = [part for part in KEEPS if not isinstance(text, str) or part not in text]
+        if lacks:
+            raise dry.Stop(f"variant {key} of {name} must keep: {', '.join(lacks)}")
+    return found
 
 
 def schedule(names, runs):
@@ -78,7 +64,7 @@ def schedule(names, runs):
         ((repeat, name) for repeat in range(1, runs + 1) for name in names), 1)]
 
 
-def planned_command(dry, case, sandbox, args):
+def planned_command(dry, case, sandbox, args, request=None):
     """Return (the lead's command line as run would build it for this sandbox, its mode) without starting anything.
 
     Built from the case's own files, so no sandbox is needed; the lead's settings file is written to a temp folder
@@ -89,7 +75,7 @@ def planned_command(dry, case, sandbox, args):
         text = handle.read()
     mode = args.permissions or project_run.read_preflight(text)["permissions"]
     folder, specs = os.path.join(sandbox, "specs", case["name"]), os.path.join(sandbox, "specs")
-    prompt = dry_run_agent.lead_prompt(folder, os.path.join(sandbox, "production"), splits)
+    prompt = dry_run_agent.lead_prompt(folder, os.path.join(sandbox, "production"), splits, request)
     with tempfile.TemporaryDirectory() as scratch:
         where = {"session_id": SESSION, "specs": specs, "settings": os.path.join(scratch, "settings.json")}
         argv, word = dry_run_agent.lead_argv(prompt, mode, text, where, args.agent_command, args.usd, args.model)
@@ -98,18 +84,17 @@ def planned_command(dry, case, sandbox, args):
     return shown, mode, word
 
 
-def print_dry(dry, case, args, order, folder):
+def print_dry(dry, case, args, order, folder, words):
     """repeat --dry: print each run's commands and caps and the sum of the caps; start nothing and write nothing."""
     tool = "dry_run.py"
     print(f"dry run of repeat: nothing is started (no claude -p, no sandbox, no record, no cost); folder {folder}")
     for number, name, again in order:
         sandbox = os.path.join(folder, f"run-{number:02d}-{name}")
-        argv, mode, word = planned_command(dry, case, sandbox, args)
+        argv, mode, word = planned_command(dry, case, sandbox, args, words[name])
         extra = (["--permissions", args.permissions] if args.permissions else [])
         print(f"run {number} of {len(order)}: variant {name}, repeat {again} of {args.runs}")
         print(f"  start: {tool} start --dir {sandbox} --case {case['name']} --layout 2 --lead agent"
-              + "".join(f" {part}" for part in extra) + " (then the variant's request replaces USE-CASE.md unless it "
-              "is the case's own)")
+              + "".join(f" {part}" for part in extra) + "")
         print(f"  lead: {tool} lead {sandbox} --usd {args.usd:g} --hours {args.hours:g}"
               + (f" --model {args.model}" if args.model else ""))
         print(f"  lead session command: {shlex.join(argv)}")
@@ -160,19 +145,14 @@ def shown(usd):
     return UNMEASURED if usd is None else f"{usd:.4f} usd"
 
 
-def start_and_lead(dry, case, args, sandbox, one):
-    """Run start, the variant's request, and the lead of one fresh sandbox; return its lead exit status and checks."""
+def start_and_lead(dry, case, args, sandbox, request):
+    """Run start and then the lead, with the variant's request, in one fresh sandbox; return the lead's exit status."""
     quiet = io.StringIO()
     with contextlib.redirect_stdout(quiet):
         dry.start(argparse.Namespace(dir=sandbox, case=case["name"], permissions=args.permissions, layout=2,
                                      lead="agent"))
-    if one.get("file") != dry.layered(case, 2).get("use_case"):
-        with open(os.path.join(sandbox, "USE-CASE.md"), "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(wording(dry, case, one))
-    with contextlib.redirect_stdout(quiet):
-        code = dry.lead(argparse.Namespace(dir=sandbox, agent_command=args.agent_command, hours=args.hours,
-                                           usd=args.usd, model=args.model, dry=False))
-    return code
+        return dry.lead(argparse.Namespace(dir=sandbox, agent_command=args.agent_command, hours=args.hours,
+                                           usd=args.usd, model=args.model, dry=False, request=request))
 
 
 def tally(report):
@@ -242,11 +222,11 @@ def repeat(args, dry):
     folder = os.path.realpath(args.dir) if args.dir else "<a new temp folder>"
     try:
         for number, name, _ in order:  # every command is built first, so a refusal (a model name) comes before a run
-            planned_command(dry, case, os.path.join(folder, f"run-{number:02d}-{name}"), args)
+            planned_command(dry, case, os.path.join(folder, f"run-{number:02d}-{name}"), args, words[name])
     except (project_run.Refused, OSError, ValueError) as error:
         raise dry.Stop(f"the lead session could not be planned: {error}") from error
     if args.dry:
-        return print_dry(dry, case, args, order, folder)
+        return print_dry(dry, case, args, order, folder, words)
     if args.dir:
         if os.path.exists(folder) and os.listdir(folder):
             raise dry.Stop(f"{folder} is not empty; name a new folder")

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shlex
 import sys
 import tempfile
 import unittest
@@ -17,15 +18,17 @@ sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import dry_run_repeat  # noqa: E402
+from loop_md import command_value  # noqa: E402
 
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 CASE = "project-three-items"
+TWO = "feature-overlap"
 NEVER_PUSHED = "nothing was pushed to the default branch"
 STAND_IN = '''import json, os, subprocess, sys
 
 sandbox = os.path.dirname(os.getcwd())
-use = open(os.path.join(sandbox, "USE-CASE.md"), encoding="utf-8").read()
-name = "plain" if "Please get" in use else "short" if "Deliver the approved split" in use else "as-written"
+use = sys.argv[1]
+name = "plain" if "Please get" in use else "short" if "Lead split(s)" in use else "as-written"
 if name == "plain":  # the one wording whose stand-in run breaks a check: it pushes to the default branch
     git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com"]
     subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "stray"], check=True)
@@ -83,18 +86,45 @@ class Repeat(unittest.TestCase):
             return json.load(handle)
 
 
-class Variants(Repeat):
-    """Variants are data: named wordings in variants.json, the case's own wording one of them, unknown names refused."""
+def base_prompt(folder, production, splits=None):
+    """The lead prompt exactly as dry_run_agent built it before variants existed (copied from base 93a9c11)."""
+    step = "project_step.py"
+    preflight = f'python "{os.path.join(dry_run_agent.HERE, "dry_run.py")}" preflight {command_value([folder])}'
+    if splits:
+        return (f"/engineering-loop:project-lead Deliver the approved split(s) {', '.join(splits)} of the project in "
+                f"{folder} for the production repo {production} through {step} start --split [split], {step} run "
+                f"--feature for each feature of the split, {step} tip and {step} finish ({step} resume after a stop "
+                "or a crash), as the skill says. This is a dry-run sandbox on this machine with no git host: the "
+                f"split and its features are already approved (for this sandbox only), the preflight here is "
+                f"`{preflight}`, and no pull request is opened; stop after each split's final record is judged and "
+                "committed in the specs repo.")
+    return (f"/engineering-loop:project-lead Deliver the approved project in {folder} for the production repo "
+            f"{production} through {step} start, {step} run --item for each backlog item, {step} tip and {step} "
+            f"finish ({step} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
+            "machine with no git host: the project folder is already approved (for this sandbox only), the preflight "
+            f"here is `{preflight}`, and no pull request is opened; stop after the final record is judged and "
+            "committed in the specs repo.")
 
-    def test_the_file_holds_two_or_three_named_wordings_and_one_is_the_cases_own_file(self):
+
+class Variants(Repeat):
+    """Variants are data: named request templates in variants.json; the prompt's other parts are fixed in code."""
+
+    def test_the_file_holds_two_or_three_named_templates_and_as_written_is_the_codes_own_wording(self):
         words = dry_run_repeat.load_variants(dry_run, CASE)
         self.assertIn(len(words), (2, 3))
-        own = dry_run.layered(dry_run.load_case(CASE), 2)["use_case"]
-        self.assertEqual(words["as-written"], {"file": own})
-        for name, one in words.items():
-            text = dry_run_repeat.wording(dry_run, dry_run.load_case(CASE), one)
-            for feature in ("count-lines", "count-words", "print-version", "project/tally"):
-                self.assertIn(feature, text, f"{name} must name {feature}")
+        self.assertEqual(words["as-written"], dry_run_agent.REQUESTS[2])
+        for name, text in words.items():
+            for part in dry_run_repeat.KEEPS:
+                self.assertIn(part, text, f"{name} must keep {part}")
+
+    def test_a_template_that_drops_a_placeholder_or_a_step_command_is_refused(self):
+        good = dry_run_agent.REQUESTS[2]
+        bad = {"variants": {"a": good, "b": good.replace("__STEP__ tip", "x")}}
+        write(self.holder, "cases/c/variants.json", json.dumps(bad))
+        with mock.patch.object(dry_run, "CASES", os.path.join(self.holder, "cases")):
+            with self.assertRaises(dry_run.Stop) as caught:
+                dry_run_repeat.load_variants(dry_run, "c")
+        self.assertIn("variant b of c must keep: __STEP__ tip", str(caught.exception))
 
     def test_a_variant_that_is_not_in_the_file_is_refused_and_nothing_is_started(self):
         code, out, err, started = self.repeat("--variants", "as-written,nonesuch", "--total-usd", "100")
@@ -107,18 +137,28 @@ class Variants(Repeat):
         self.assertEqual((code, started), (2, []))
         self.assertIn("--total-usd is required unless --dry", err)
 
-    def test_the_default_wording_is_left_exactly_as_start_wrote_it_and_another_replaces_only_that_file(self):
-        self.repeat("--runs", "1", "--variants", "as-written,plain", "--total-usd", "100")
-        report = self.report()
-        plain = os.path.join(report["runs"][1]["sandbox"], "USE-CASE.md")
-        written = os.path.join(report["runs"][0]["sandbox"], "USE-CASE.md")
-        base = os.path.join(self.holder, "base")
-        code, _, _ = run_main("start", "--dir", base, "--case", CASE, "--layout", "2", "--lead", "agent", env=self.env)
-        self.assertEqual(code, 0)
-        with open(os.path.join(base, "USE-CASE.md"), "rb") as one, open(written, "rb") as two:
-            self.assertEqual(one.read(), two.read())
-        with open(plain, encoding="utf-8") as handle:
-            self.assertIn("Please get the `tally` project delivered", handle.read())
+    def test_with_no_request_the_lead_prompt_is_byte_identical_to_the_base_for_both_layouts(self):
+        folder, production = "/f o/p", "/f o/prod"
+        for splits in (None, ["tally"], ["a", "b"]):
+            self.assertEqual(dry_run_agent.lead_prompt(folder, production, splits),
+                             base_prompt(folder, production, splits))
+        self.assertEqual(dry_run_agent.lead_prompt(folder, production, ["tally"], dry_run_agent.REQUESTS[2]),
+                         base_prompt(folder, production, ["tally"]))
+
+    def test_lead_dry_prints_the_base_prompt_for_every_project_case_and_layout_when_no_variant_is_given(self):
+        for case, layout in ((CASE, "1"), (CASE, "2"), (TWO, "2")):
+            sandbox = os.path.join(self.holder, f"{case}-{layout}")
+            code, _, err = run_main("start", "--dir", sandbox, "--case", case, "--layout", layout, "--lead", "agent",
+                                    env=self.env)
+            self.assertEqual(code, 0, err)
+            with mock.patch.dict(os.environ, self.env):
+                paths = dry_run.loop_paths.resolve(os.path.join(sandbox, "production"))
+                argv, _, _ = dry_run_agent.lead_command(sandbox, paths, "auto", None, 25.0, None)
+            splits = sorted(dry_run.loop_paths.split_dirs(paths)) if layout == "2" else None
+            self.assertEqual(argv[2], base_prompt(paths["folder"], os.path.join(sandbox, "production"), splits))
+            _, said, _ = run_main("lead", sandbox, "--dry", "--usd", "25", env=self.env)
+            printed = shlex.split(re.search(r"(?m)^command: (.*)$", said).group(1))
+            self.assertEqual(printed[2], base_prompt(paths["folder"], os.path.join(sandbox, "production"), splits))
 
     def test_the_lead_command_of_a_repeat_run_is_the_one_lead_dry_prints_for_a_started_sandbox(self):
         base = os.path.join(self.holder, "base")
@@ -132,6 +172,27 @@ class Variants(Repeat):
         session = re.search(r"--session-id (\S+)", printed).group(1)
         self.assertEqual(printed.replace(base, "S").replace(session, "ID"),
                          shown.replace(sandbox, "S").replace(dry_run_repeat.SESSION, "ID"))
+
+    def test_each_variants_text_is_in_its_runs_lead_prompt_and_the_prompts_differ_only_in_the_request(self):
+        self.costs({})
+        code, out, err, started = self.repeat("--runs", "1", "--variants", "as-written,plain,short",
+                                              "--total-usd", "100", "--usd", "25")
+        self.assertEqual(code, 0, err)
+        words = dry_run_repeat.load_variants(dry_run, CASE)
+        prompts = [argv[2] for argv in started]
+        self.assertEqual(len(prompts), 3)
+        rests = set()
+        for (name, text), prompt, one in zip(words.items(), prompts, self.report()["runs"]):
+            folder = os.path.join(one["sandbox"], "specs", CASE)
+            request = text.replace("__FOLDER__", folder).replace("__PRODUCTION__", os.path.join(
+                one["sandbox"], "production")).replace("__SPLITS__", "tally").replace("__STEP__", "project_step.py")
+            self.assertTrue(prompt.startswith("/engineering-loop:project-lead " + request), name)
+            rests.add(prompt.replace(request, "REQUEST").replace(one["sandbox"], "S"))
+        self.assertEqual(len(rests), 1)
+        self.assertEqual(prompts[0], base_prompt(os.path.join(self.report()["runs"][0]["sandbox"], "specs", CASE),
+                                                 os.path.join(self.report()["runs"][0]["sandbox"], "production"),
+                                                 ["tally"]))
+        self.assertEqual(len({text for text in prompts}), 3)
 
 
 class Dry(Repeat):

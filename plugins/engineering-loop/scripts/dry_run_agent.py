@@ -29,25 +29,33 @@ HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwis
 USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
 
 
-def lead_prompt(folder, production, splits=None):
-    """Return what the lead session is asked: the skill, and only what differs in a sandbox.
+# The request part of the lead's prompt, today's wording, as templates: __FOLDER__ __PRODUCTION__ __SPLITS__ __STEP__.
+REQUESTS = {
+    2: "Deliver the approved split(s) __SPLITS__ of the project in __FOLDER__ for the production repo __PRODUCTION__ "
+       "through __STEP__ start --split [split], __STEP__ run --feature for each feature of the split, __STEP__ tip and "
+       "__STEP__ finish (__STEP__ resume after a stop or a crash), as the skill says.",
+    1: "Deliver the approved project in __FOLDER__ for the production repo __PRODUCTION__ through __STEP__ start, "
+       "__STEP__ run --item for each backlog item, __STEP__ tip and __STEP__ finish (__STEP__ resume after a stop or a "
+       "crash), as the skill says."}
+HOLDS = {  # the sandbox's facts, fixed in code: the checks depend on them, so a request template never changes them
+    2: " This is a dry-run sandbox on this machine with no git host: the split and its features are already approved "
+       "(for this sandbox only), the preflight here is `__PREFLIGHT__`, and no pull request is opened; stop after each "
+       "split's final record is judged and committed in the specs repo.",
+    1: " This is a dry-run sandbox on this machine with no git host: the project folder is already approved (for this "
+       "sandbox only), the preflight here is `__PREFLIGHT__`, and no pull request is opened; stop after the final "
+       "record is judged and committed in the specs repo."}
 
-    splits (layout 2): the project's splits; each is started with --split and its features run with --feature."""
+
+def lead_prompt(folder, production, splits=None, request=None):
+    """Return what the lead session is asked: the skill, a request, and only what differs in a sandbox.
+
+    splits (layout 2): the project's splits; each is started with --split and its features run with --feature. request:
+    a template for the request part (REQUESTS has today's); the skill's name and the sandbox's facts stay fixed."""
     preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
-    if splits:
-        return (f"/engineering-loop:{SKILL} Deliver the approved split(s) {', '.join(splits)} of the project in "
-                f"{folder} for the production repo {production} through {STEP} start --split [split], {STEP} run "
-                f"--feature for each feature of the split, {STEP} tip and {STEP} finish ({STEP} resume after a stop "
-                "or a crash), as the skill says. This is a dry-run sandbox on this machine with no git host: the "
-                f"split and its features are already approved (for this sandbox only), the preflight here is "
-                f"`{preflight}`, and no pull request is opened; stop after each split's final record is judged and "
-                "committed in the specs repo.")
-    return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
-            f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
-            f"finish ({STEP} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
-            "machine with no git host: the project folder is already approved (for this sandbox only), the preflight "
-            f"here is `{preflight}`, and no pull request is opened; stop after the final record is judged and "
-            "committed in the specs repo.")
+    values = {"FOLDER": folder, "PRODUCTION": production, "SPLITS": ", ".join(splits or []), "STEP": STEP,
+              "PREFLIGHT": preflight}
+    text = f"/engineering-loop:{SKILL} " + (request or REQUESTS[2 if splits else 1]) + HOLDS[2 if splits else 1]
+    return re.sub(r"__(FOLDER|PRODUCTION|SPLITS|STEP|PREFLIGHT)__", lambda found: values[found.group(1)], text)
 
 
 def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None, model=None):
@@ -144,7 +152,7 @@ def lead_costs(sandbox):
             for held in load_record(sandbox)["sessions"]]
 
 
-def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None):
+def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None, request=None):
     """Return (the lead session's command line, its mode word, its session id) for a sandbox of either layout.
 
     Layout 2 reads the first split's preflight.md (the splits of a sandbox share one mode) and names the splits in the
@@ -158,19 +166,19 @@ def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None):
     session_id = str(uuid.uuid4())
     where = {"session_id": session_id, "specs": paths["specs"],
              "settings": os.path.join(sandbox, FOLDER, "settings.json")}
-    argv, word = lead_argv(lead_prompt(folder, production, splits), mode, preflight_text, where, agent_command, usd,
-                           model)
+    argv, word = lead_argv(lead_prompt(folder, production, splits, request), mode, preflight_text, where, agent_command,
+                           usd, model)
     return argv, word, session_id
 
 
-def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, model=None):
+def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, model=None, request=None):
     """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
 
     As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
     group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
     """
     production = os.path.join(sandbox, "production")
-    argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd, model)
+    argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd, model, request)
     record = load_record(sandbox)
     entry = {"mode": mode if word else "unset", "mode_word": word, "session_id": session_id,
              "output": f"session-{len(record['sessions']) + 1}.out", "exit": None, "hours": hours,
