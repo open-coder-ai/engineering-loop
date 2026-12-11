@@ -10,6 +10,7 @@ from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the
 from loop_md import stop
 
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
+OLD_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\Z")  # the form before RFC 3339
 TASK = re.compile(r"T[0-9]{1,6}\Z")
 COUNT = re.compile(r"(?:0|[1-9][0-9]{0,11})\Z")
 AGENTS = frozenset(agent for agents in MODEL_GROUPS.values() for agent in agents)  # the shipped agent names
@@ -52,6 +53,9 @@ def project(number, event):
                 continue  # a whole number the recorder took (negative or long): dropped, as it is not a count
             elif field in FREE:
                 kept[field] = OTHER
+            elif field == "time" and isinstance(value, str) and OLD_TIME.match(value):
+                stop(f"run-log.jsonl line {number}: the time was written before run-log times became RFC 3339; finish "
+                     "this run with the version that started it, or start a new run; the log was not kept")
             else:
                 refused(number, field)
     return kept

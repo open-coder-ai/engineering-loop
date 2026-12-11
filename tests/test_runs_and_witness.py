@@ -73,7 +73,7 @@ class MeasuredText(unittest.TestCase):
         text = packaging.runs_paragraph(runs)
         self.assertIn(packaging.runs_paragraph(runs), read("README.md"))
         passed = sum(run["report"] == "PASS" for run in runs)
-        self.assertIn(f"{passed} of the {len(runs)} ended PASS", text)
+        self.assertIn(f"{passed} of the {len(runs)} ended pass", text)
         self.assertIn(f"{len(runs)} live dry runs", text)
         fake = [dict(run, led_by="agent", date="2030-01-02") for run in runs[:2]] + \
             [dict(runs[0], led_by="driver", date="2030-01-01")]
@@ -82,8 +82,8 @@ class MeasuredText(unittest.TestCase):
 
     def test_one_figure_changed_by_hand_inside_the_markers_fails_check(self):
         readme = read("README.md")
-        self.assertIn("6 of the 15 ended PASS", readme)
-        code, out = self.check(readme.replace("6 of the 15 ended PASS", "7 of the 15 ended PASS"))
+        self.assertIn("6 of the 15 ended pass", readme)
+        code, out = self.check(readme.replace("6 of the 15 ended pass", "7 of the 15 ended pass"))
         self.assertEqual(code, 1)
         self.assertIn("out of date: README.md", out)
 

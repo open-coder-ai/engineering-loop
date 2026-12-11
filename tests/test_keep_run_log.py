@@ -136,6 +136,21 @@ class Refusals(Case):
             self.assertNotIn(GITHUB, err)
             self.assertIn(field, err)
 
+    def test_a_time_in_the_form_from_before_rfc_3339_is_refused_with_a_message_that_says_so(self):
+        err = self.refused({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"})
+        self.assertIn("before run-log times became RFC 3339", err)
+        self.assertIn("start a new run", err)
+        self.assertIn("line 2", err)
+
+    def test_a_log_mixing_old_and_new_times_is_refused_whole_at_the_old_line(self):
+        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09T01:02:00Z"},
+                   {"kind": "stage", "stage": "ship", "time": "2026-12-09 01:03 UTC"})
+        code, out, err = self.keep()
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("line 2", err)
+        self.assertIn("before run-log times became RFC 3339", err)
+        self.assertIsNone(self.kept())
+
     def test_an_agent_or_task_that_is_not_a_known_name_is_kept_as_other_and_never_written_or_printed(self):
         phrases = ("my-password-is-hunter", "password-is-correct-horsebattery", "orchestrator", "explorer", "zzq-agent",
                    GITHUB, "Builder-Agent")

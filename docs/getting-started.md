@@ -180,7 +180,7 @@ guessed. A feature that depends on a failed one is blocked.
 ## What has been run
 
 [docs/runs.json](runs.json) lists 15 live dry runs of the built-in `project-three-items` case, 12 led by the driver
-(2026-11-24 to 2026-12-02) and 3 led by an agent (2026-12-04): 6 ended PASS, 8 ended FAIL and 1 has no report. The last,
+(2026-11-24 to 2026-12-02) and 3 led by an agent (2026-12-04): 6 ended pass, 8 ended fail and 1 has no report. The last,
 on 2026-12-04 (Claude Code 2.1.336, Linux, led by a lead agent), merged all three items and passed 29 of 29 report
 checks; the lead's own wall clock was 19 min 57 s, which leaves out the item sessions, and its tokens are
 unmeasured. That is one small case in a sandbox, not an average and not a real repository. The first six runs are

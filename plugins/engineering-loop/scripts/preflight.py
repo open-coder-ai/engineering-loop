@@ -1074,18 +1074,18 @@ def run_checks(ctx, out=sys.stdout):
             continue
         if not ctx.get("repo_only") and number in GATED and found and found[0] != "pass":
             status, message = "fail", NOT_RUN
-            print(f"{status} {number:>2} {name}: {message}", file=out)
+            print(f"{status:<7} {number:>2} {name}: {message}", file=out)
             found.append(status)
             continue
         try:
             status, message = function(ctx)
         except (OSError, subprocess.SubprocessError) as error:
             status, message = "fail", f"could not run ({type(error).__name__}); a person must run this check by hand"
-        print(f"{status} {number:>2} {name}: {message}", file=out)
+        print(f"{status:<7} {number:>2} {name}: {message}", file=out)
         found.append(status)
         extra = ctx.pop("after", None)
         if extra:
-            print(f"{extra[0]} {number:>2} {name}: {extra[1]}", file=out)
+            print(f"{extra[0]:<7} {number:>2} {name}: {extra[1]}", file=out)
             found.append(extra[0])
     return found
 

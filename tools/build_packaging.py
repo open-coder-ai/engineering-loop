@@ -64,7 +64,7 @@ def runs_paragraph(runs):
 
     return (f"{len(runs)} live dry runs of the built-in `{runs[0]['case']}` case are recorded in "
             f"[docs/runs.json](docs/runs.json): {span('driver')} and {span('agent')}. {count('report', 'PASS')} of the "
-            f"{len(runs)} ended PASS, {count('report', 'FAIL')} ended FAIL and {count('report', 'unmeasured')} has no "
+            f"{len(runs)} ended pass, {count('report', 'FAIL')} ended fail and {count('report', 'unmeasured')} has no "
             "report (\"unmeasured\"). No average or median is printed: the runs' costs and wall clocks cover different "
             "sessions, which each entry's notes say. Each entry names the record it comes from; \"unmeasured\" "
             "means that record does not say.")

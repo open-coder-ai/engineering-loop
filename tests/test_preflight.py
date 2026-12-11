@@ -1,4 +1,5 @@
 """Tests for preflight.py: each of the thirteen checks has a failing and a passing case, and no key value is printed."""
+import re
 import io
 import json
 import os
@@ -1016,9 +1017,9 @@ class NoGh(Case):
         lines = {line.split()[1]: line for line in out.splitlines()[:-1]}
         self.assertTrue(lines["2"].startswith("skipped") and "not run: no remote" in lines["2"], out)
         self.assertTrue(lines["3"].startswith("skipped") and "not run: no remote" in lines["3"], out)
-        passed = [line for line in out.splitlines() if line.startswith("pass  6")]
+        passed = [line for line in out.splitlines() if re.match(r"pass +6 ", line)]
         self.assertTrue(len(passed) == 1 and "not run" not in passed[0], out)
-        skips = [line for line in out.splitlines() if line.startswith("skipped  6") and "not run: no remote" in line]
+        skips = [line for line in out.splitlines() if re.match(r"skipped +6 ", line) and "not run: no remote" in line]
         self.assertEqual(len(skips), 1, out)
 
     def test_check_2_names_the_missing_origin_when_only_another_remote_exists(self):
@@ -1032,7 +1033,7 @@ class NoGh(Case):
         out = io.StringIO()
         ctx = dict(self.ctx(gh=["gh"]), repo_only=True)
         preflight.run_checks(ctx, out)
-        six = [line for line in out.getvalue().splitlines() if line.startswith(("pass  6", "skipped  6", "fail  6"))]
+        six = [line for line in out.getvalue().splitlines() if re.match(r"(pass|skipped|fail) +6 ", line)]
         self.assertEqual(len(six), 2, out.getvalue())
         self.assertTrue(six[1].startswith("skipped") and "not run: no origin remote" in six[1], six)
         self.assertNotIn("not run", six[0])
