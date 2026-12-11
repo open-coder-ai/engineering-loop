@@ -178,8 +178,10 @@ def save(report, folder):
 
 
 def charged(report, args):
-    """Return the spend the total cap counts so far: each run's measured figure, else that run's own cap."""
-    return sum(one["cost"]["usd"] if one["cost"]["usd"] is not None else args.usd for one in report["runs"])
+    """Return the spend the total cap counts so far: a run's measured figure; for a run with any session lacking one,
+    its measured sum plus that run's own cap (the known spend, and a cap for the unknown)."""
+    return sum(one["cost"]["usd"] if one["cost"]["usd"] is not None else one["cost"]["measured_usd"] + args.usd
+               for one in report["runs"])
 
 
 def print_report(report, folder):
@@ -202,6 +204,10 @@ def print_report(report, folder):
     if report["stopped_for_cap"]:
         print(f"stopped: run {report['stopped_for_cap']} would have crossed the total cap; "
               "it and every run after it were not started")
+    if report["crashed"]:
+        print(f"stopped: run {report['crashed']} crashed; no further run was started")
+    print("each run's sandbox is kept: remove each with dry_run.py clean <its folder>, e.g. "
+          + (f"dry_run.py clean {report['runs'][0]['sandbox']}" if report["runs"] else "none were made"))
     print(f"report: {os.path.join(folder, REPORT)}")
 
 
@@ -235,7 +241,7 @@ def repeat(args, dry):
         folder = os.path.realpath(tempfile.mkdtemp(prefix="engineering-loop-dry-run-repeat-"))
     report = {"case": case["name"], "runs_each": args.runs, "variants": names, "model": args.model,
               "usd_per_run_cap": args.usd, "total_usd": args.total_usd, "planned": len(order), "runs": [],
-              "stopped_for_cap": None}
+              "stopped_for_cap": None, "crashed": None}
     for number, name, again in order:
         if round(charged(report, args) + args.usd, 6) > args.total_usd:
             report["stopped_for_cap"] = number
@@ -250,9 +256,16 @@ def repeat(args, dry):
             entry["passed"] = f"{sum(entry['checks'].values())} of {len(results)}"
         except (dry.Stop, OSError, project_run.Refused, loop_paths.NotSet) as error:
             entry["error"] = str(error)
-        entry["cost"] = run_cost(sandbox) if os.path.isdir(sandbox) else run_cost_none()
+        except Exception as error:  # fail closed on spend: record it, save, and start no further run
+            entry["error"], report["crashed"] = f"{type(error).__name__}: {error}", number
+        try:
+            entry["cost"] = run_cost(sandbox) if os.path.isdir(sandbox) else run_cost_none()
+        except Exception:  # a cost that cannot be read is unmeasured, and the run is charged its cap
+            entry["cost"] = run_cost_none()
         tally(report)
         save(report, folder)
+        if report["crashed"]:
+            break
     tally(report)
     save(report, folder)
     print_report(report, folder)

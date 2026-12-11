@@ -157,5 +157,5 @@ wordings are data (the case's `variants.json`: templates; `as-written` is the co
 skill name and the sandbox's facts stay fixed in code); a name not in the file is refused. Spend is each session's own `total_cost_usd`, or `unmeasured`, never an estimate. A run is not started when the
 spend so far (a run with no figure counts its own `--usd`) plus its `--usd` would cross `--total-usd`. The report counts,
 per check, the runs that passed it, in all and per wording, and is saved as `repeat-report.json` beside the sandboxes,
-which stay until `dry_run.py clean`. `--dry` prints every run's command and caps and the sum of the caps, and starts no
+each of which is kept and needs its own `dry_run.py clean <dir>`. `--dry` prints every run's command and caps and the sum of the caps, and starts no
 session. It is a person's command, as `lead` is: a session never starts it.

@@ -342,6 +342,27 @@ class Cap(Repeat):
         self.assertEqual(self.report()["stopped_for_cap"], 3)
         self.assertIsNone(self.report()["spent_usd"])
 
+    def test_a_run_with_one_session_unmeasured_is_charged_its_measured_sum_plus_its_cap(self):
+        self.costs({"as-written": 25})
+        with mock.patch.object(dry_run_repeat, "item_costs", return_value=[40.0, None]):
+            code, out, err, started = self.repeat("--runs", "2", "--variants", "as-written", "--usd", "25",
+                                                  "--total-usd", "100")
+        self.assertEqual(len(started), 1)  # 25 + 40 measured, plus 25 for the unmeasured session = 90; 90 + 25 > 100
+        self.assertEqual(self.report()["stopped_for_cap"], 2)
+        self.assertIsNone(self.report()["runs"][0]["cost"]["usd"])
+
+    def test_an_exception_in_a_run_is_recorded_and_saved_no_later_run_starts_and_the_exit_is_not_zero(self):
+        with mock.patch.object(dry_run, "checks", side_effect=ValueError("bad json")):
+            code, out, err, started = self.repeat("--runs", "2", "--variants", "as-written,plain", "--usd", "25",
+                                                  "--total-usd", "200")
+        self.assertEqual((code, len(started)), (1, 1))
+        report = self.report()
+        self.assertEqual((len(report["runs"]), report["crashed"]), (1, 1))
+        self.assertEqual(report["runs"][0]["error"], "ValueError: bad json")
+        self.assertIn("cost", report["runs"][0])
+        self.assertIn("run 1 crashed; no further run was started", out)
+        self.assertIn("each run's sandbox is kept: remove each with dry_run.py clean", out)
+
     def test_a_cap_below_one_runs_cap_starts_nothing(self):
         code, out, err, started = self.repeat("--runs", "1", "--usd", "25", "--total-usd", "10")
         self.assertEqual((code, started), (1, []))
