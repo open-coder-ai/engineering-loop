@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+import approval_chain
 import check_backlog
 import check_tests_locked
 import dry_run_agent
@@ -865,9 +866,10 @@ def project_checks_2(sandbox, case, lead="driver"):
         code, said = script("project_verify.py", "check", folder, "--repo", production)
         add(tag("project-verify.md passes project_verify.py check"), code == 0,
             said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
-        said = [script("check_backlog.py", "verify-approval", one)
-                for one in [folder, *loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE).values()]]
-        failed = [text.replace("\n", "; ") for code, text in said if code != 0]
+        ones = [folder, *loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE).values()]
+        said = [script("check_backlog.py", "verify-approval", one) for one in ones]
+        failed = [text.replace("\n", "; ") for (code, text), one in zip(said, ones)
+                  if code != 0 and not own_spec_only(one, text)]
         add(tag("the approved project folder is unchanged (check_backlog.py verify-approval)"), not failed,
             failed[0] if failed else said[0][1].splitlines()[0])
     tracked = [name for name in git(production, "ls-files").splitlines() if loop_gate.LOOP_FILE.match(name)]
@@ -878,6 +880,12 @@ def project_checks_2(sandbox, case, lead="driver"):
     pending = git(specs, "status", "--porcelain")
     add("the specs repo is committed", not pending, pending.replace("\n", "; "))
     return results
+
+
+def own_spec_only(folder, text):
+    """Say whether a failed verify-approval holds only the finding the run's own spec stage makes (spec.md added)."""
+    findings = [line[2:] for line in text.splitlines() if line.startswith("- ")]
+    return approval_chain.own_spec(folder) and bool(findings) and set(findings) == {"spec.md was added after approval"}
 
 
 def hook_counts(entry, name):
