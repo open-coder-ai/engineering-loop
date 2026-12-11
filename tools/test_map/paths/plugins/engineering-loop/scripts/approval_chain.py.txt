@@ -1,0 +1,6 @@
+test_approval_chain_layout2
+test_approve_prints_hash
+test_figure
+test_project_amend_layout2
+test_project_repin_layout2
+test_skill_commands

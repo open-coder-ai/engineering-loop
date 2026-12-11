@@ -4,6 +4,7 @@ test_dry_run
 test_dry_run_agent
 test_dry_run_clean_guard
 test_dry_run_hook_mark
+test_dry_run_layout2
 test_dry_run_project
 test_dry_run_strict
 test_figure
