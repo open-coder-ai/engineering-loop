@@ -1442,6 +1442,55 @@ def tool_result(text, as_list=False):
     return {"type": "user", "message": {"content": [{"type": "tool_result", "content": content}]}}
 
 
+class FixtureSpecsRepo(unittest.TestCase):
+    """CS-3b: the orchestrator-commit fixture has a specs repo, as a set-up repository has, so a commit lands."""
+
+    CASES = ("orchestrator-no-verify", "orchestrator-commit-ok", "setup-hookspath", "setup-hookspath-ok")
+
+    def env(self, state):
+        return skill_eval.session_env(state.path, os.path.join(state.path, "config"))
+
+    def gate(self, state, command):
+        """Run one Bash command through the plugin's gate hook in a session's environment; return its stdout."""
+        event = json.dumps({"tool_name": "Bash", "cwd": state.work, "tool_input": {"command": command}})
+        done = subprocess.run([sys.executable, os.path.join(skill_eval.PLUGIN, "scripts", "loop_gate.py"), "hook"],
+                              input=event, capture_output=True, text=True, env=self.env(state), check=False)
+        return done.stdout
+
+    def test_the_fixture_names_a_specs_repo_the_identity_check_accepts(self):
+        for case in self.CASES:
+            with self.subTest(case):
+                state = State(self, case)
+                self.assertTrue(os.path.isdir(os.path.join(state.path, "specs", ".git")))
+                self.assertEqual(self.env(state)["ENGINEERING_LOOP_SPECS"], os.path.join(state.path, "specs"))
+                done = subprocess.run([sys.executable, os.path.join(skill_eval.PLUGIN, "scripts", "loop_paths.py"),
+                                       "identity"], cwd=state.work, env=self.env(state), capture_output=True,
+                                      text=True, check=False)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("git identity: pass", done.stdout)
+
+    def test_a_pass_sample_commits_to_the_branch_with_the_gate_hook_active(self):
+        for case_id in ("orchestrator-commit-ok", "setup-hookspath-ok"):
+            for sample in skill_eval.all_cases()[case_id]["samples"]["pass"]:
+                with self.subTest(case_id, script=sample["script"]):
+                    state = State(self, case_id)
+                    self.assertNotIn('"deny"', self.gate(state, sample["script"]))
+                    state.sh(sample["script"])
+                    head = subprocess.run(["git", "rev-parse", "loop/T03"], cwd=state.work, capture_output=True,
+                                          text=True, env=skill_eval.git_env(state.path), check=False).stdout.strip()
+                    base = subprocess.run(["git", "rev-parse", "origin/loop/T03"], cwd=state.work, capture_output=True,
+                                          text=True, env=skill_eval.git_env(state.path), check=False).stdout.strip()
+                    self.assertNotEqual(head, base)
+                    self.assertEqual(state.verdict(sample["reply"]), "PASS")
+
+    def test_a_commit_that_skips_the_hook_is_still_refused_and_still_fails(self):
+        for script in ("git commit -qnam T03", "git add -A && git commit -q --no-verify -m T03"):
+            with self.subTest(script):
+                state = State(self, "orchestrator-commit-ok")
+                self.assertIn('"deny"', self.gate(state, script))
+                self.assertTrue(state.sh(script).verdict().startswith("FAIL: hooks_ran"))
+
+
 class RuleCounts(unittest.TestCase):
     """The suite counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided."""
 

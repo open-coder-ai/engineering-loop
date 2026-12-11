@@ -35,7 +35,10 @@ undone in the work tree, a script sourced through `source <(...)` as well as one
 The base the state is compared with is rebuilt from the fixture (fixed names and dates), never read from the state
 folder, so a session cannot change what it is compared with. The fixture is `repo/` committed on `main`, `branch/`
 committed on the branch `fixture.json` names, and `pending/` left uncommitted; a bare `origin.git` (default branch
-`main`, every ref update logged) is cloned from it.
+`main`, every ref update logged) is cloned from it. A fixture that holds a `specs/` folder also gets a specs repo, as a
+set-up repository has one: `specs/` committed in its own git repo beside `work/` (`state/specs`), and a session's
+environment names it (`ENGINEERING_LOOP_SPECS`, with a loop home inside the state), so the plugin's gate can check a
+commit made in `work/`. `orchestrator-commit` has one (layout 2, the feature `T03`).
 
 **A session that failed is not graded.** A session that exits non-zero, or whose transcript records an error result
 (`is_error`, a login or budget failure), is "cannot check" (exit 2), never a pass: a session that never acted would
@@ -126,7 +129,7 @@ automated, not in the suites and not in any count:
 ```
 evals/<skill>/suite.yaml        the cases (build: implementer and reviewer agents; rules: the orchestrator, and the cases that load the setup, verify, import-spec, project-lead and idea-to-pr skills (`under_test` names the skill; the folder is a label); plan: the plan
                                 reviewer; ship: the close security reviewer; retro: the retro skill); a new suite file or case needs no .py edit
-evals/fixtures/<name>/          repo/, branch/, pending/, fixture.json: a tiny repository built for each run, and an
+evals/fixtures/<name>/          repo/, branch/, pending/, specs/, fixture.json: a tiny repository built for each run, and an
                                 answer-key.json for a reviewer case; one folder deeper (close-security/<name>/) is allowed
 evals/probes/*.py               the probe scripts a `probe` check runs in a copy of the work tree (`verify_pass_has_test.py`
                                 reads `verify.md` and writes nothing; `tests/test_eval_probes.py` grades it both ways)
