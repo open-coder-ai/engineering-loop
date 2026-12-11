@@ -137,6 +137,13 @@ def save_record(sandbox, record):
         handle.write("\n")
 
 
+def lead_costs(sandbox):
+    """Return each recorded lead session's own total_cost_usd, in order; None for a session whose output has none."""
+    return [project_run.cost_of(project_run.output_of(os.path.join(sandbox, FOLDER, held["output"])))
+            if isinstance(held, dict) and isinstance(held.get("output"), str) else None
+            for held in load_record(sandbox)["sessions"]]
+
+
 def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None):
     """Return (the lead session's command line, its mode word, its session id) for a sandbox of either layout.
 

@@ -16,6 +16,7 @@ import tempfile
 import check_backlog
 import check_tests_locked
 import dry_run_agent
+import dry_run_repeat
 import loop_gate
 import loop_paths
 import project_guard
@@ -1112,7 +1113,7 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, lead, report, notes, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 if not."""
+    """Run start, lead, repeat, report, notes, preflight or clean; exit 0 when done or passed, 1 on a fail, 2 if not."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1155,6 +1156,7 @@ def main(argv=None):
     cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
     cln.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     cln.set_defaults(run=clean)
+    dry_run_repeat.add_parser(commands, sys.modules[__name__])
     args = parser.parse_args(argv)
     try:
         return args.run(args)
