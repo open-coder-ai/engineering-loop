@@ -210,11 +210,11 @@ class Plan(Folder):
         code, out, _ = self.script("check_task.py", self.spec, "--task", "T01", "--base", "1", "--head", "2",
                                    "--repo", self.folder)
         self.assertEqual(code, 2, out)
-        self.assertIn("select_checks: COULD NOT CHECK", out)
-        self.assertNotIn("select_checks: FAILED", out)
+        self.assertIn("select_checks: error", out)
+        self.assertNotIn("select_checks: fail", out)
         self.assertIn("UNDECLARED by the plan for T01: security", out)
         self.assertIn("dependency check CANNOT CHECK", out)
-        self.assertIn("tool-configs: COULD NOT CHECK", out)
+        self.assertIn("tool-configs: error", out)
         self.assertIn("folder mode", out)
         self.assertNotIn("Traceback", out)
         self.assertNotIn("git diff", out.split("tool-configs")[1])
@@ -248,14 +248,14 @@ class LockedTask(Folder):
     def test_an_unchanged_lock_passes_with_the_snapshot_and_the_anchor(self):
         code, out, err = self.check("--anchor", self.anchor)
         self.assertIn("verify-lock: tests locked: pass", out + err)
-        self.assertNotIn("verify-lock: FAILED", out)
+        self.assertNotIn("verify-lock: fail", out)
         self.assertNotIn("Traceback", out + err)
 
     def test_a_lock_edited_after_locking_fails(self):
         write(self.folder, "tests/test_rows.py", "assert 2\n")
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)  # the lock check's own exit is 1; the folder-mode checks that cannot run make 2
-        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn("verify-lock: fail (exit 1)", out)
         self.assertIn("tests/test_rows.py", self.lock_line(out))
 
     def test_a_locked_test_edited_in_the_snapshot_but_restored_live_is_not_ok(self):
@@ -265,7 +265,7 @@ class LockedTask(Folder):
         self.build = edited
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)
-        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn("verify-lock: fail (exit 1)", out)
         self.assertIn("- tests/test_rows.py", self.lock_line(out))
         self.assertNotIn("tests locked: pass", out)
 
@@ -283,7 +283,7 @@ class LockedTask(Folder):
         """Run the check with the anchor; assert the lock line FAILED, names the file, and is not ok."""
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)
-        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn("verify-lock: fail (exit 1)", out)
         self.assertIn(f"- {name}", self.lock_line(out))
         self.assertNotIn("verify-lock: tests locked: pass", out)
 
@@ -311,14 +311,14 @@ class LockedTask(Folder):
                 out.write("{}")
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)
-        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("verify-lock: error (exit 2)", out)
         self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_a_head_naming_a_missing_snapshot_is_could_not_check(self):
         self.build = 99
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)
-        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("verify-lock: error (exit 2)", out)
         self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_an_unchanged_snapshot_reports_the_lock_ok_in_that_snapshot(self):
@@ -329,14 +329,14 @@ class LockedTask(Folder):
     def test_no_anchor_is_could_not_check_never_ok(self):
         code, out, _ = self.check()
         self.assertEqual(code, 2, out)
-        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("verify-lock: error (exit 2)", out)
         self.assertIn("anchor", self.lock_line(out))
         self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_a_wrong_anchor_is_could_not_check_never_ok(self):
         code, out, _ = self.check("--anchor", "0" * len(self.anchor))
         self.assertEqual(code, 2, out)
-        self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("verify-lock: error (exit 2)", out)
         self.assertNotIn("verify-lock: tests locked: pass", out)
 
 

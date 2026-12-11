@@ -13,7 +13,7 @@ import gate_seen  # noqa: E402
 
 LEAD = re.compile(r"^([a-z][a-z0-9'-]*(?: [a-z0-9'.,-]+){0,5}?): ")
 # Text that opens like a label but is not a refusal line: a command name, a report heading or a usage note.
-NOT_REFUSALS = {"a person's step", "accept-config", "engineering loop", "error", "loop rules", "ok", "refused",
+NOT_REFUSALS = {"a person's step", "accept-config", "engineering loop", "error", "loop rules", "pass", "refused",
                 "run from a git hook", "with commit", "with commit and no tests lock", "with snapshot"}
 
 

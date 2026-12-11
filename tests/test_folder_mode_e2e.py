@@ -178,7 +178,7 @@ class Pipeline(unittest.TestCase):
         code, out, err = self.run_in("check_task.py", self.spec, "--task", "T01", "--base", str(base), "--head",
                                      str(head), "--repo", self.folder)
         self.assertEqual(code, 2, out + err)
-        self.assertIn("tool-configs: COULD NOT CHECK", out)
+        self.assertIn("tool-configs: error", out)
         self.assertIn("task T01: not passed", out)
         self.assertNotIn("Traceback", out + err)
         return head

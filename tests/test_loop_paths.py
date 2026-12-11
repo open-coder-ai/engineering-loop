@@ -290,7 +290,7 @@ class LoopPaths(RepoCase):
         self.assertRegex(lines[1], r"^Reservation: [0-9a-f]{32}$")
         project = os.path.basename(self.project)
         self.assertEqual(self.git("log", "-2", "--format=%s", repo=self.specs).splitlines(),
-                         [f"{project} 002: reserved", f"{project} 001: reserved"])
+                         [f"chore(loop): {project} 002: reserved", f"chore(loop): {project} 001: reserved"])
         self.assertEqual(self.git("status", "--porcelain", repo=self.specs), f"?? {project}/notes.md")
         self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD~1", repo=self.specs).splitlines(),
                          [".gitignore", f"{project}/.production-key", f"{project}/001-csv-export/claim"])
