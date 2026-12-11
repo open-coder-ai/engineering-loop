@@ -1,5 +1,6 @@
 """Check that everything a project run needs is in place before it starts; print one PASS, FAIL or SKIP line each."""
 import argparse
+import errno
 import json
 import math
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+import uuid
 
 import check_backlog
 import gate_unread
@@ -17,6 +19,7 @@ import loop_paths
 import project_run
 import select_checks
 import suite_clone
+import verify_box
 from loop_md import console_replace, section, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -453,6 +456,85 @@ def token_rights(ctx):
         return [f"WARN token: admin on {name} (permissions.admin true); an admin token can merge past the rules, so "
                 f"the rules alone do not stop the loop's token; {bypass}"]
     return [f"token: not admin on {name} (permissions.admin false); {bypass}"]
+
+
+NO_UID = "unmeasured (no uid on this platform)"
+DETECTION = "detection, not enforcement: this reports the identity preflight runs as, not an item session's"
+
+
+def uid_line():
+    """Return the loop home's owner uid and mode against this process's effective uid; never a verdict."""
+    home = loop_paths.home()
+    if not hasattr(os, "geteuid") or os.name == "nt":
+        return f"state loop home owner: {NO_UID}"
+    try:
+        info = os.stat(home)
+    except OSError as error:
+        return f"state loop home owner: unmeasured (loop home not read: {errno.errorcode.get(error.errno, 'OSError')})"
+    same = "the same uid as preflight" if info.st_uid == os.geteuid() else "another uid than preflight"
+    return (f"state loop home owner: {same} (owner uid {info.st_uid}, euid {os.geteuid()}), "
+            f"mode {info.st_mode & 0o7777:04o}")
+
+
+def run_is_live():
+    """Say whether a driver, a run or an item session is live in the loop home (any project: the plugin is shared)."""
+    run_dir = os.path.join(loop_paths.home(), "project-run")
+    try:
+        names = os.listdir(run_dir)
+    except OSError:
+        return False
+    ends = (".lock", ".state.json", "-sessions")
+    for key in sorted({name[:-len(end)] for name in names for end in ends if name.endswith(end)}):
+        held = project_run.read_json(os.path.join(run_dir, key + ".lock")) or {}
+        ctx = {"state": os.path.join(run_dir, key + ".state.json"),
+               "sessions_dir": os.path.join(run_dir, key + "-sessions")}
+        if (held.get("pid") and project_run.holder_alive(held)) or project_run.marked_runs(ctx):
+            return True
+    return False
+
+
+def probe_writable(folder, pinned=False):
+    """Create one uniquely named file in a folder and remove it; return writable, not writable (<errno name>) or
+    unmeasured (<why>). Never opens an existing file: O_EXCL, and the name is unused. A pinned folder (the plugin
+    directory) is not written while a run is live: a probe file there would change the pin a live run checks."""
+    if not os.path.isdir(folder):
+        return "unmeasured (folder does not exist)"
+    if pinned and run_is_live():
+        return "unmeasured (a run is live: a probe file would change the plugin pin)"
+    path = os.path.join(folder, f".preflight-probe-{os.getpid()}-{uuid.uuid4().hex}")
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except OSError as error:
+        return f"not writable ({errno.errorcode.get(error.errno, 'OSError')})"
+    try:
+        os.unlink(path)
+    except OSError as error:
+        pin = "; the plugin pin will no longer match until it is deleted" if pinned else ""
+        return f"writable (probe file {path} not removed: {errno.errorcode.get(error.errno, 'OSError')}{pin})"
+    return "writable"
+
+
+def separation_lines(ctx):
+    """Return the report-only lines on whether the loop's own state is separated from this identity: the loop home's
+    owner, create-and-delete probes in the loop home, the specs folder and the plugin directory, context facts as
+    names or flags (never values) and one summary line. Never changes the exit code."""
+    probes = [("loop home", loop_paths.home()), ("specs folder", ctx.get("folder")),
+              ("plugin directory", os.path.dirname(HERE))]
+    results = [probe_writable(folder, name == "plugin directory") if folder else "unmeasured (not known)"
+               for name, folder in probes]
+    lines = [uid_line()] + [f"state probe {name}: {result}" for (name, _), result in zip(probes, results)]
+    landlock, why = verify_box.available()
+    names = suite_clone.dropped()
+    lines.append("state context: CLAUDE_CODE_REMOTE " + ("set" if "CLAUDE_CODE_REMOTE" in os.environ else "not set")
+                 + "; credential names in the environment (suite_clone.dropped): " + (", ".join(names) or "none")
+                 + "; Landlock " + ("available" if landlock else f"not available ({why})"))
+    if any(result.startswith("writable") for result in results):
+        verdict = "not separated"
+    elif all(result.startswith("not writable") for result in results):
+        verdict = "separated"
+    else:
+        verdict = "unmeasured"
+    return lines + [f"separation: {verdict}; {DETECTION}"]
 
 
 def report_rules(ctx):
@@ -934,7 +1016,7 @@ def main(argv=None):
         ctx = build_context(args, words)
         ctx["repo_only"] = mode == "repo"
         found = run_checks(ctx)
-        for line in report_rules(ctx) + token_rights(ctx):
+        for line in report_rules(ctx) + token_rights(ctx) + ([] if ctx["repo_only"] else separation_lines(ctx)):
             print(line)
     except CouldNot as error:
         print(f"error: {error}", file=sys.stderr)

@@ -219,6 +219,7 @@ lines after the checks:
 - `token:` says whether the token is an admin of the repo and whether a ruleset's bypass actors cover it. A line
   starting `WARN token: admin` means this token can merge past the rules, so the rules alone do not stop it; use the
   separate identity above. `token: unmeasured (...)` means GitHub did not say.
+- `state` and `separation:` (from `check`) say whether the loop home, the project folder and the plugin directory can be written by the identity preflight runs as. `separation: separated` means a create-and-delete probe was refused in all three; it does not mean an item session cannot write them. The plugin directory reads `unmeasured` while a run is live. Detection, not enforcement.
 
 These lines report what GitHub answered to preflight's reads. They do not show that a push would be refused; no test or
 recorded run here makes that push.

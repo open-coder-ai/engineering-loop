@@ -79,6 +79,8 @@ names are on the list, because the session must log in, so the session sees them
 Bedrock and Vertex names. The lists for the other agents are unmeasured; an agent with no entry, or an
 `--agent-command`, gets one note naming the preflight line. Files are not covered: the session runs as the person and
 can read their credential files. See `gate-layers.md`.
+Whether the loop's own files are writable by the identity preflight runs as is reported, not enforced, by the
+`state` and `separation:` lines of `preflight.py check`; they say nothing about an item session's identity.
 
 **A person's step from inside the agent app.** Eleven commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`,

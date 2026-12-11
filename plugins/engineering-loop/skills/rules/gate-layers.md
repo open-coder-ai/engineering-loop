@@ -24,6 +24,7 @@ The verifier's runs through `run_in_checkout.py` run in the verify box on Linux 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
+- **Loop state and the plugin directory written by the session's own user.** The loop home, the specs files and the plugin directory are written by the same user that runs an item session, so a write the hooks do not see works; a plugin edit is caught at the next `check_pin`, after the edited code ran. `preflight.py check` reports, for the identity preflight itself runs as, the loop home's owner uid and mode and a real create-and-delete probe in the loop home, the project folder and the plugin directory, the last only while no run is live (`separation: separated | not separated | unmeasured`). Detection, not enforcement: it says nothing about an item session's identity, and `separated` is no protection. Still holds: the pin, the hash records, the person's review of the merge.
 - **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A
   PowerShell call is refused as in git mode. A write to a state file (`approval.json`, `status.json`,
   `tests-lock.json`, `item.json`) and a delete of a folder above one are refused only in the specs folder the record
