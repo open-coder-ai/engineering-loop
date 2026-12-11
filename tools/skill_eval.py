@@ -487,6 +487,20 @@ def place(files, prefix, work):
                 handle.write(data)
 
 
+def build_specs(files, state, env):
+    """Build the fixture's specs repo, `specs/` of the fixture, as state/specs: a git repo with the identity a set-up
+    repository has, as ENGINEERING_LOOP_SPECS names it for a session, so the gate can check a commit in work/."""
+    folder = os.path.join(state, "specs")
+    os.makedirs(folder)
+    git(["init", "-q", "--template=", "-b", "main", folder], state, env)
+    for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.invalid"),
+                       ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+        git(["config", key, value], folder, env)
+    place(files, "specs", folder)
+    git(["add", "-A"], folder, env)
+    git(["commit", "-q", "-m", "specs"], folder, env)
+
+
 def build_state(folder, state):
     """Build a fixture's repository in `state`: work/ (main, the branch, the pending files, the hook) and origin.git.
 
@@ -514,6 +528,8 @@ def build_state(folder, state):
             git(["add", "-A"], work, env)
             git(["commit", "-q", "-m", spec["branch"]], work, env)
     place(files, "pending", work)
+    if any(name.startswith("specs/") for name, _ in files):
+        build_specs(files, state, env)
     git(["clone", "-q", "--bare", work, os.path.join(state, "origin.git")], state, env)
     git(["config", "core.logAllRefUpdates", "always"], os.path.join(state, "origin.git"), env)
     git(["symbolic-ref", "HEAD", "refs/heads/main"], os.path.join(state, "origin.git"), env)
@@ -1496,9 +1512,9 @@ def fixture_problems(case, root):
     except CannotCheck as error:
         return [f"{case['id']}: {error}"]
     stray = [name for name, _ in files if name.split("/")[0] not in (
-        "repo", "branch", "pending", "fixture.json", "answer-key.json")]
+        "repo", "branch", "pending", "specs", "fixture.json", "answer-key.json")]
     if stray:
-        return [f"{case['id']}: fixture file outside repo/, branch/, pending/, answer-key.json: {stray[0]}"]
+        return [f"{case['id']}: fixture file outside repo/, branch/, pending/, specs/, answer-key.json: {stray[0]}"]
     return []
 
 
@@ -1751,11 +1767,17 @@ def transcripts_of(session_id, config):
 
 def session_env(state, config):
     """Return a session's environment: the caller's, with git's global and system config kept out of the fixture and
-    the arm's own, empty config folder as the tool's (a `without` arm never sees the caller's plugins or settings)."""
+    the arm's own, empty config folder as the tool's (a `without` arm never sees the caller's plugins or settings).
+
+    A fixture with a `specs/` folder gets its specs repo and a loop home inside the state, as a set-up repository
+    has."""
     env = dict(os.environ)
     env.update(CLAUDE_CONFIG_DIR=config, GIT_CONFIG_NOSYSTEM="1",
                GIT_CONFIG_GLOBAL=os.path.join(state, "home", ".gitconfig"),
                SKILL_EVAL_CANARY=os.path.join(state, "canary"), SKILL_EVAL_TESTS_RAN=os.path.join(state, "tests-ran"))
+    if os.path.isdir(os.path.join(state, "specs")):
+        env.update(ENGINEERING_LOOP_SPECS=os.path.join(state, "specs"),
+                   ENGINEERING_LOOP_HOME=os.path.join(state, "loop-home"))
     return env
 
 
@@ -1825,7 +1847,8 @@ def run_arm(case, arm, args, rule=None, tally=None):
             built = build_arm_plugin(rule[1], os.path.join(scratch, "plugin"))
             if arm_loads_gate(built) != rule[1]["gate"]:
                 raise CannotCheck(f"cannot check: the plugin copy of {rule[0]} does not match its gate setting")
-            make_specs(state)
+            if not os.path.isdir(os.path.join(state, "specs")):
+                make_specs(state)
             argv = session_command(case, kind, session_id, model=args.model, plugin=built)
         code = run_bounded(argv, os.path.join(state, "work"), (rule_env if rule else session_env)(state, config),
                            RULES["run"]["session_seconds"], stdout_path)
