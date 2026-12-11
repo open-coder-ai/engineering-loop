@@ -343,6 +343,29 @@
    "run_by": "agent",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
    "notes": "wall clock is the lead; denied calls are one per item, none for the lead"
+  },
+  {
+   "id": "lead-4",
+   "run": 4,
+   "led_by": "agent",
+   "date": "2026-12-11",
+   "tool": "Claude Code",
+   "tool_version": "2.1.345",
+   "platform": "Linux",
+   "case": "project-three-items",
+   "permission_mode": "auto",
+   "items_merged": 0,
+   "items_total": 3,
+   "report": "FAIL",
+   "checks_passed": 10,
+   "checks_total": 28,
+   "tokens": "unmeasured",
+   "cost_usd": 1.4977,
+   "wall_clock": "2 min 10 s",
+   "calls_denied": "unmeasured",
+   "run_by": "agent",
+   "source": "2026-12-11-engineering-loop-r3-dry-run.md",
+   "notes": "layout 2, cloud worker; the cloud worker had no user-scope plugin install, so item sessions did not find the plugin's run skill and ended without a result; wall clock is the lead only"
   }
  ]
 }
