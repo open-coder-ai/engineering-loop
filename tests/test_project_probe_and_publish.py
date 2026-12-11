@@ -155,7 +155,7 @@ class SpecsCommit(ProjectCase):
         write(self.project_dir, "status.md", "# status\n")
         self.lock_index()
         with self.assertRaisesRegex(project_run.Refused, "cannot stage the status files"):
-            project_run.publish(self.ctx, "project status: test")
+            project_run.publish(self.ctx, "test")
         self.assertEqual(self.git("rev-parse", "HEAD", repo=self.specs), self.head)
 
     def test_the_lock_update_stays_pending_when_the_lock_cannot_be_staged(self):
