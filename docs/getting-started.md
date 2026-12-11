@@ -45,7 +45,8 @@ It is a real run of the real loop on a small built-in use case, in a sandbox on 
 bare repository on disk, so nothing is pushed to a git host and no pull request is opened. At the end
 `dry_run.py report` prints `dry run: pass` or `dry run: fail`. After a pass the skill runs `dry_run.py clean` to remove the
 sandbox, unless you gave the slash command `--keep`; a failed sandbox is kept. `--case project-three-items` runs a
-three-item project instead.
+three-item project instead, and `--case feature-two-splits` a project of two splits whose features change the same file;
+`--layout 2` builds any case on the layout-2 folder (features in splits), and is not yet the default.
 
 What it shows: an agent can follow the skills end to end in your tool, and the scripts and the gate work there.
 What it does not show: anything about GitHub (pull requests, CI, branch protection) or about a real project's size.

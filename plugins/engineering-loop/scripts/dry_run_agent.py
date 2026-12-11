@@ -26,9 +26,19 @@ HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwis
 USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
 
 
-def lead_prompt(folder, production):
-    """Return what the lead session is asked: the skill, and only what differs in a sandbox."""
+def lead_prompt(folder, production, splits=None):
+    """Return what the lead session is asked: the skill, and only what differs in a sandbox.
+
+    splits (layout 2): the project's splits; each is started with --split and its features run with --feature."""
     preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
+    if splits:
+        return (f"/engineering-loop:{SKILL} Deliver the approved split(s) {', '.join(splits)} of the project in "
+                f"{folder} for the production repo {production} through {STEP} start --split [split], {STEP} run "
+                f"--feature for each feature of the split, {STEP} tip and {STEP} finish ({STEP} resume after a stop "
+                "or a crash), as the skill says. This is a dry-run sandbox on this machine with no git host: the "
+                f"split and its features are already approved (for this sandbox only), the preflight here is "
+                f"`{preflight}`, and no pull request is opened; stop after each split's final record is judged and "
+                "committed in the specs repo.")
     return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
             f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
             f"finish ({STEP} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
@@ -116,19 +126,32 @@ def save_record(sandbox, record):
         handle.write("\n")
 
 
+def lead_command(sandbox, paths, mode, agent_command=None, usd=USD):
+    """Return (the lead session's command line, its mode word, its session id) for a sandbox of either layout.
+
+    Layout 2 reads the first split's preflight.md (the splits of a sandbox share one mode) and names the splits in the
+    prompt. Writing the allowed commands' settings file is all it does: it starts nothing."""
+    production, folder = os.path.join(sandbox, "production"), paths["folder"]
+    splits = sorted(name for name, one in loop_paths.split_dirs(paths).items()
+                    if loop_paths.split_kind(one) == "project") if paths.get("layout") == 2 else None
+    where_from = os.path.join(folder, splits[0] if splits else "project", "preflight.md")
+    with open(where_from, encoding="utf-8") as handle:
+        preflight_text = handle.read()
+    session_id = str(uuid.uuid4())
+    where = {"session_id": session_id, "specs": paths["specs"],
+             "settings": os.path.join(sandbox, FOLDER, "settings.json")}
+    argv, word = lead_argv(lead_prompt(folder, production, splits), mode, preflight_text, where, agent_command, usd)
+    return argv, word, session_id
+
+
 def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
     """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
 
     As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
     group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
     """
-    production, folder = os.path.join(sandbox, "production"), paths["folder"]
-    with open(os.path.join(folder, "project", "preflight.md"), encoding="utf-8") as handle:
-        preflight_text = handle.read()
-    session_id = str(uuid.uuid4())
-    where = {"session_id": session_id, "specs": paths["specs"],
-             "settings": os.path.join(sandbox, FOLDER, "settings.json")}
-    argv, word = lead_argv(lead_prompt(folder, production), mode, preflight_text, where, agent_command, usd)
+    production = os.path.join(sandbox, "production")
+    argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd)
     record = load_record(sandbox)
     entry = {"mode": mode if word else "unset", "mode_word": word, "session_id": session_id,
              "output": f"session-{len(record['sessions']) + 1}.out", "exit": None, "hours": hours,
@@ -252,7 +275,7 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
                               capture_output=True, text=True, encoding="utf-8", errors="replace",
                               check=False).stdout.split()
     problems += [f"the production clone has another project branch: {name}" for name in heads
-                 if name != case["branch"]]
+                 if name not in case.get("branches", [case["branch"]])]
     if case["branch"] in heads:
         read("production clone:", production)
     add(MOVED, not problems, "; ".join(problems) or f"{', '.join(counts)}, each to the base or a delivered item, "

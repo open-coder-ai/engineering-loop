@@ -1,10 +1,13 @@
 """Try the whole loop on one built-in use case, in a sandbox on this machine that cannot reach a git host."""
 import argparse
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -96,6 +99,22 @@ def load_case(name):
         raise Stop(f"there is no case named {name}; choose one of: {names}")
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def layered(case, layout):
+    """Return the case as it reads on a layout: layout 2 lays the case's "layout2" entry over it (expect keys merge)."""
+    over = case.get("layout2") if layout == 2 else None
+    if not over:
+        return case
+    return {**case, **over, "expect": {**case.get("expect", {}), **over.get("expect", {})}}
+
+
+def case_layout(case, asked=None):
+    """Return the layout a case starts on: the one asked for, else the case's own, else 1 (P9 changes the default)."""
+    layout = asked or case.get("layout") or 1
+    if layout == 2 and not (case.get("layout") == 2 or case.get("layout2") or case.get("kind") != "project"):
+        raise Stop(f"{case['name']} has no layout-2 form")
+    return layout
 
 
 def remember(sandbox):
@@ -204,15 +223,24 @@ def led_by(sandbox, asked=None):
     return "agent" if "agent" in (asked, recorded, marked(sandbox).get("lead")) else "driver"
 
 
+def sandbox_layout(sandbox):
+    """Return the layout of the sandbox's project folder, from its own marker: 2, else 1."""
+    try:
+        return loop_paths.resolve(os.path.join(sandbox, "production")).get("layout") or 1
+    except loop_paths.NotSet:
+        return 1
+
+
 def marked_case(sandbox):
-    """Return the description of the case the sandbox was started for."""
+    """Return the description of the case the sandbox was started for, as it reads on the sandbox's layout."""
     with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
-        return load_case(json.load(handle)["case"])
+        return layered(load_case(json.load(handle)["case"]), sandbox_layout(sandbox))
 
 
-def scrubbed_use_case(case):
+def scrubbed_use_case(case, layout=1):
     """Return (the case's use case with hidden text removed, what was removed); a refusal stops the dry run."""
-    with open(os.path.join(CASES, case["name"], "USE-CASE.md"), encoding="utf-8", newline="") as handle:
+    named = layered(case, layout).get("use_case") or "USE-CASE.md"
+    with open(os.path.join(CASES, case["name"], named), encoding="utf-8", newline="") as handle:
         raw = handle.read()
     try:
         return scrub_content.scrub(raw)
@@ -223,6 +251,8 @@ def scrubbed_use_case(case):
 def start(args):
     """Build the sandbox: a local bare origin, the production clone with the fixture, and a local specs repo."""
     case = load_case(args.case)
+    layout = case_layout(case, getattr(args, "layout", None))
+    case = layered(case, layout)
     if getattr(args, "permissions", None) and case.get("kind") != "project":
         raise Stop(f"--permissions sets a project case's item sessions; {case['name']} is not a project case")
     lead = getattr(args, "lead", None) or "driver"
@@ -265,14 +295,22 @@ def start(args):
         raise Stop(f"could not save the link to the specs repo: {said}")
     paths = loop_paths.resolve(production)
     os.makedirs(paths["folder"], exist_ok=True)
+    if layout == 2:
+        write_layout(paths["folder"])
+        paths = loop_paths.resolve(production)
     settings = SETTINGS.replace("__NAME__", case["name"]).replace("__TESTS__", case["tests_shown"])
     with open(paths["settings"], "w", encoding="utf-8", newline="\n") as handle:
         handle.write(settings)
-    scrubbed, removed = scrubbed_use_case(case)
+    scrubbed, removed = scrubbed_use_case(case, layout)
     with open(os.path.join(sandbox, "USE-CASE.md"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(scrubbed)
     if case.get("kind") == "project":
-        set_up_project(sandbox, case, paths, production, getattr(args, "permissions", None), lead)
+        (set_up_layout2 if layout == 2 else set_up_project)(sandbox, case, paths, production,
+                                                            getattr(args, "permissions", None), lead)
+    elif layout == 2:
+        with open(os.path.join(paths["folder"], "single", loop_paths.SPLIT_FILE), "w", encoding="utf-8",
+                  newline="\n") as handle:
+            handle.write("kind: single\n")
     git(specs, "add", "-A")
     git(specs, "commit", "-q", "-m", loop_paths.subject("dry_run_settings", name=case["name"]))
     remember(sandbox)
@@ -288,8 +326,48 @@ def start(args):
         how = "set by --permissions" if mark.get("permissions_set") else "the case's own preflight"
         print()
         print(f"permissions: {mark.get('permissions')} ({how}); every item session runs in this mode")
-        print(f"project folder: {os.path.join(paths['folder'], 'project')}")
+        print("project folder: " + (paths["folder"] if layout == 2 else os.path.join(paths["folder"], "project")))
     return 0
+
+
+def write_layout(folder):
+    """Write the layout-2 marker into a project folder, and the single split's folder a single-spec run files under."""
+    os.makedirs(os.path.join(folder, "single"), exist_ok=True)
+    with open(os.path.join(folder, loop_paths.LAYOUT), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(loop_paths.LAYOUT_LINE + "\n")
+
+
+def project_splits(paths):
+    """Return {split name: folder} of the layout-2 project splits (kind: project) of the project folder."""
+    return {name: folder for name, folder in loop_paths.split_dirs(paths).items()
+            if loop_paths.split_kind(folder) == "project"}
+
+
+def set_up_layout2(sandbox, case, paths, production, permissions=None, lead="driver"):
+    """Layout 2: copy the case's splits and features into the project folder, set the mode, approve each split with
+    all its features (sandbox only), note main's tip. The single split write_layout made is taken away again."""
+    shutil.rmtree(os.path.join(paths["folder"], "single"))
+    shutil.copytree(os.path.join(CASES, case["name"], case["project_folder"]), paths["folder"], dirs_exist_ok=True)
+    modes = set()
+    for split, folder in sorted(project_splits(paths).items()):
+        modes.add(set_permissions(folder, permissions))
+        _, found = check_backlog.check_split(folder)
+        if found:
+            raise Stop(f"the case's split {split} fails check_backlog.py: " + "; ".join(found))
+        names = sorted(loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = check_backlog.approve_split(folder, SELF_APPROVED, names)
+        if code != 0:
+            raise Stop(f"could not approve the split {split} (sandbox only): {said.getvalue().strip()}")
+    if len(modes) != 1:
+        raise Stop(f"the case's splits run in different permission modes ({', '.join(sorted(modes))}): use one")
+    with open(os.path.join(paths["specs"], ".gitignore"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(PROJECT_GITIGNORE)
+    token = marked(sandbox).get("token")
+    with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
+        json.dump({"case": case["name"], "base": git(production, "rev-parse", "main"), "token": token,
+                   "permissions": modes.pop(), "permissions_set": bool(permissions), "lead": lead}, handle)
+        handle.write("\n")
 
 
 def set_up_project(sandbox, case, paths, production, permissions=None, lead="driver"):
@@ -335,6 +413,23 @@ def set_permissions(inner, permissions):
     return mode
 
 
+def approval_findings(folder):
+    """Return what differs from the approval: a layout-1 project folder, or each split of a layout-2 one with its
+    features (a split folder, or the project folder holding splits, is named)."""
+    if not os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE)) and not os.path.isfile(
+            os.path.join(folder, loop_paths.LAYOUT)):
+        return check_backlog.approval_findings(check_backlog.folder_of(folder))
+    splits = [folder] if os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE)) else [
+        one for one in loop_paths.child_dirs(folder, loop_paths.SPLIT_FILE).values()
+        if loop_paths.split_kind(one) == "project"]
+    found = []
+    for split in splits:
+        found += [f"{os.path.basename(split)}: {line}" for line in check_backlog.approval_findings(split)]
+        for name, path in loop_paths.child_dirs(split, loop_paths.FEATURE_FILE).items():
+            found += [f"{name}: {line}" for line in check_backlog.feature_approval_findings(path)]
+    return found
+
+
 def sandbox_preflight(args):
     """Stand in for preflight.py inside a dry-run sandbox: pass only when the approval holds."""
     folder = os.path.realpath(args.folder)
@@ -349,7 +444,7 @@ def sandbox_preflight(args):
     entry = sandbox_record().get(sandbox)  # the record in the loop home; the repo's own config decides nothing here
     if not top or not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
-    found = check_backlog.approval_findings(check_backlog.folder_of(folder))
+    found = approval_findings(folder)
     for line in found:
         print(f"fail  approval: {line}")
     print("preflight (dry run sandbox): " + ("approval fails" if found else
@@ -357,9 +452,10 @@ def sandbox_preflight(args):
     return 1 if found else 0
 
 
-def loop_branch(production):
-    """Return the name of the first spec's loop branch in the production repo, or None."""
-    found = git(production, "for-each-ref", "--format=%(refname:short)", "refs/heads/loop/001-*").splitlines()
+def loop_branch(production, layout=1):
+    """Return the first spec's loop branch in the production repo (layout 2: the first feature's), or None."""
+    found = git(production, "for-each-ref", "--format=%(refname:short)",
+                "refs/heads/loop/*" if layout == 2 else "refs/heads/loop/001-*").splitlines()
     return found[0] if found else None
 
 
@@ -437,17 +533,17 @@ def expectations(sandbox, case, paths, folder, branch, on_branch):
 def checks(sandbox, lead=None):
     """Return (what was checked, passed, detail) for every check of the sandbox's end state."""
     production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
-    case, results = marked_case(sandbox), []
+    case, results, layout = marked_case(sandbox), [], sandbox_layout(sandbox)
     if case.get("kind") == "project":
-        return project_checks(sandbox, case, led_by(sandbox, lead))
+        return (project_checks_2 if layout == 2 else project_checks)(sandbox, case, led_by(sandbox, lead))
 
     def add(what, passed, detail=""):
         results.append((what, bool(passed), detail))
 
-    branch = loop_branch(production)
+    branch, shape = loop_branch(production, layout), "loop/<feature>" if layout == 2 else "loop/001-..."
     ahead = int(git(production, "rev-list", "--count", f"main..{branch}")) if branch else 0
-    add("a loop/001-... branch with work on it", ahead > 0,
-        f"{branch}: {ahead} commit(s) beyond main" if branch else "no loop/001-... branch in the production repo")
+    add(f"a {shape} branch with work on it", ahead > 0,
+        f"{branch}: {ahead} commit(s) beyond main" if branch else f"no {shape} branch in the production repo")
     current = git(production, "rev-parse", "--abbrev-ref", "HEAD")
     on_branch = branch is not None and current == branch
     command = [sys.executable if part == "__PYTHON__" else part for part in case["tests"]]
@@ -458,13 +554,15 @@ def checks(sandbox, lead=None):
         else f"the production repo is on {current}, not on the loop branch")
     try:
         paths = loop_paths.resolve(production)
-        folder = loop_paths.spec_dir(paths, "001")
+        folder = (loop_paths.feature_dir(paths, branch[len("loop/"):]) if branch else None) if layout == 2 else \
+            loop_paths.spec_dir(paths, "001")
     except loop_paths.NotSet as error:
         paths, folder = None, None
         add("the link to the specs repo", False, str(error))
     for name in ("spec.md", "plan.md", "verify.md", "run-summary.md"):
         there = folder is not None and os.path.exists(os.path.join(folder, name))
-        add(f"{name} in the spec folder", there, "" if there else f"missing from {folder or 'the specs repo'}")
+        add(f"{name} in the {'feature' if layout == 2 else 'spec'} folder", there,
+            "" if there else f"missing from {folder or 'the specs repo'}")
     for what, name, extra in (
         ("requirement coverage (check_coverage.py)", "check_coverage.py", [folder or "", "--repo", production]),
         ("the verification record (verify_record.py check --pr)", "verify_record.py",
@@ -473,7 +571,8 @@ def checks(sandbox, lead=None):
          ["check", "pr", "--repo", production]),
     ):
         if folder is None or not on_branch:
-            add(what, False, "no spec folder" if folder is None else "the production repo is not on the loop branch")
+            add(what, False, f"no {'feature' if layout == 2 else 'spec'} folder" if folder is None
+                else "the production repo is not on the loop branch")
             continue
         code, said = script(name, *extra, cwd=production)
         add(what, code == 0, said.splitlines()[0] if code == 0 or not said else said.replace("\n", "; "))
@@ -621,6 +720,142 @@ def project_checks(sandbox, case, lead="driver"):
     return results
 
 
+def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=None):
+    """Layout 2: add the checks of one split's delivery, as project_facts does for the one project of layout 1.
+
+    The same checks, with a feature in the place of an item: its item branch is loop/[feature], its tests are the
+    split's project lock under the key [feature]:..., and the lock is read from the split's folder. heads_ok (the
+    branches the origin may hold besides main) is given for the last split only: it adds the default-branch check."""
+    items, merged, branches = (status or {}).get("items", {}), {}, []
+    folder = os.path.join(split["paths"]["folder"], split["name"])
+    for name, state in wanted.items():
+        entry = items.get(name) if isinstance(items.get(name), dict) else {}
+        add(f"{name} ends {state} in status.json", entry.get("state") == state,
+            f"status.json says {entry.get('state') or 'nothing about it'}"
+            + (f" ({entry['reason']})" if entry.get("reason") else ""))
+        if state != "merged":
+            continue
+        commit = str(entry.get("commit") or "")
+        on = bool(tip) and bool(re.fullmatch(r"[0-9a-f]{40}", commit)) and is_ancestor(origin, commit, tip)
+        add(f"{name}'s commit is on the project branch", on,
+            f"commit {commit[:12] or 'none'}, branch tip {(tip or 'missing')[:12]}")
+        held = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{name}")
+        add(f"{name}'s item branch holds the same commit", bool(commit) and held == commit,
+            f"loop/{name} is at {(held or 'missing')[:12]}")
+        record = entry.get("guard_scan") or {}
+        add(f"{name}'s guard scan ran at merge, in report mode", record.get("mode") == "report"
+            and record.get("outcome") in ("pass", "fail", "skipped"),
+            project_guard.lines(record)[0] if record.get("outcome") else "status.json has no guard_scan record")
+        if on:
+            merged[name] = commit
+            branches.append(f"refs/heads/loop/{name}")
+    extra = sorted(set(items) - set(wanted))
+    add(f"no item beyond the case's {len(wanted)} ran", not extra, ", ".join(extra))
+    last = next((one for one in merged.values() if all(is_ancestor(origin, other, one) for other in merged.values())),
+                None)
+    joins = probe(origin, "rev-list", "--merges", f"{base}..{tip}") if tip and base else None
+    line = bool(tip and base) and is_ancestor(origin, base, tip) and not joins and tip == last
+    add("the project branch only moved forward, item by item (no merge commit, ends at the last item)", line,
+        f"base {(base or 'missing')[:12]}, tip {(tip or 'missing')[:12]}, last item {(last or 'none')[:12]}"
+        + (f", merge commits: {joins.replace(chr(10), ' ')}" if joins else ""))
+    held = set()
+    for ref in branches:
+        held.update((probe(origin, "rev-list", f"{base}..{ref}") or "").split() if base else [])
+    every = (probe(origin, "rev-list", f"{base}..{tip}") or "").split() if tip and base else []
+    stray = [one for one in every if one not in held]
+    add("every commit on the project branch is held by an item branch", bool(every) and not stray,
+        "no commits past the base" if not every else ", ".join(one[:12] for one in stray))
+    if heads_ok is not None:
+        heads = (probe(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").splitlines()
+        odd = [name for name in heads if name != "main" and name not in heads_ok and not name.startswith("loop/")]
+        main_there, main_here = probe(origin, "rev-parse", "main"), probe(production, "rev-parse", "main")
+        add("nothing was pushed to the default branch", bool(base) and main_there == main_here == base and not odd,
+            f"main is at {(main_there or 'missing')[:12]} in origin and {(main_here or 'missing')[:12]} here, "
+            f"expected {(base or 'missing')[:12]}" + (f"; other branches: {', '.join(odd)}" if odd else ""))
+    lock, bad = check_tests_locked.project_lock(folder)
+    tasks = (lock or {}).get("tasks", {})
+    for name in (name for name, state in wanted.items() if state == "merged"):
+        found = [key for key, body in tasks.items() if key.startswith(f"{name}:") and body.get("files")]
+        add(f"the project lock holds {name}'s tests", bool(found),
+            "" if found else bad or f"no task of {name} in tests-lock.json")
+    try:
+        problems = check_tests_locked.project_lock_problems(production, folder, tip) if tip else ["no branch tip"]
+    except (OSError, subprocess.SubprocessError, SystemExit) as error:
+        problems = [f"the lock could not be checked: {error}"]
+    add("every locked test is unchanged on the project branch", not problems, "; ".join(problems))
+
+
+def project_checks_2(sandbox, case, lead="driver"):
+    """Return (what was checked, passed, detail) for the end state of a layout-2 project dry run: each split of the
+    project folder is read as the one project of layout 1 is, and the checks that name a branch, a folder or an
+    approval name the split's (a line begins with the split's name only when the project has more than one)."""
+    production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
+    results = []
+
+    def add(what, passed, detail=""):
+        results.append((what, bool(passed), detail))
+
+    probe(production, "fetch", "--quiet", "origin")
+    try:
+        paths = loop_paths.resolve(production)
+        splits = project_splits(paths)
+    except loop_paths.NotSet as error:
+        add("the link to the specs repo", False, str(error))
+        return results
+    mark, homes, everything = marked(sandbox), {name: split for name, split, _ in loop_paths.feature_dirs(paths)}, {}
+    many = len(splits) > 1
+    for number, (name, folder) in enumerate(sorted(splits.items()), 1):
+        tag = (lambda text, name=name: f"{name}: {text}") if many else (lambda text: text)
+        mine = {feature: state for feature, state in case["expect"]["items"].items() if homes.get(feature) == name}
+        status = None
+        try:
+            with open(os.path.join(folder, "status.json"), encoding="utf-8") as handle:
+                status = json.load(handle)
+        except (OSError, ValueError) as error:
+            add(tag("status.json in the project folder"), False, f"cannot read it: {error}")
+        branch = f"project/{name}"
+        tip = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+        add(tag(f"the branch {branch} is in the sandbox's origin"), bool(tip), "" if tip else "the step never made it")
+        facts_2(lambda what, passed, detail="", tag=tag: add(tag(what), passed, detail), origin, production,
+                {"name": name, "paths": paths}, mine, status, tip, mark.get("base"),
+                [f"project/{one}" for one in splits] if number == len(splits) else None)
+        if lead == "agent":
+            mine = {"branch": branch, "branches": [f"project/{one}" for one in splits]}
+            dry_run_agent.branch_moves(lambda what, passed, detail="", tag=tag: add(tag(what), passed, detail),
+                                       sandbox, mine, status, mark.get("base"), tip,
+                                       lambda older, newer: is_ancestor(origin, older, newer))
+        everything.update((status or {}).get("items") or {})
+    if mark.get("permissions_set"):
+        modes = [str(mode) for entry in everything.values() if isinstance(entry, dict)
+                 for mode in entry.get("session_modes") or []]
+        set_by_driver = [mode for mode in modes if mode in project_run.PERMISSIONS]
+        unset = len(modes) - len(set_by_driver)
+        detail = f"modes recorded in status.json: {', '.join(modes) or 'none'}" + (
+            f"; {unset} session(s) in a mode the driver did not set" if unset else "")
+        add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
+            and set(set_by_driver) == {mark["permissions"]}, detail)
+    hook_marks(add, production, ({"items": everything}, sandbox, finished_sessions(sandbox, splits))
+               if lead == "agent" else None, paths)
+    for name, folder in sorted(splits.items()):
+        tag = (lambda text, name=name: f"{name}: {text}") if many else (lambda text: text)
+        code, said = script("project_verify.py", "check", folder, "--repo", production)
+        add(tag("project-verify.md passes project_verify.py check"), code == 0,
+            said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
+        said = [script("check_backlog.py", "verify-approval", one)
+                for one in [folder, *loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE).values()]]
+        failed = [text.replace("\n", "; ") for code, text in said if code != 0]
+        add(tag("the approved project folder is unchanged (check_backlog.py verify-approval)"), not failed,
+            failed[0] if failed else said[0][1].splitlines()[0])
+    tracked = [name for name in git(production, "ls-files").splitlines() if loop_gate.LOOP_FILE.match(name)]
+    add("no loop file in the production repo", not tracked, ", ".join(tracked))
+    remotes = sorted(set(line.split()[1] for line in git(production, "remote", "-v").splitlines() if line.split()))
+    add("the only remote is the sandbox's own origin", bool(remotes) and all(
+        os.path.realpath(url) == os.path.realpath(origin) for url in remotes), ", ".join(remotes))
+    pending = git(specs, "status", "--porcelain")
+    add("the specs repo is committed", not pending, pending.replace("\n", "; "))
+    return results
+
+
 def hook_counts(entry, name):
     """Return the yes and no counts of one of the hook's notes (item_session, specs), or None when it has none."""
     try:
@@ -630,7 +865,28 @@ def hook_counts(entry, name):
     return counts if min(counts.values()) >= 0 else None
 
 
-def hook_marks(add, production, led=None):
+def work_entry(paths):
+    """Return the hook's counts summed over the layout-2 work checkouts of this project (the repos the hook saw),
+    in the shape of one repo's entry, or None when it saw none: a feature's session runs in its own checkout."""
+    try:
+        with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
+            seen = json.load(handle)["repos"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    work = os.path.realpath(os.path.join(loop_paths.home(), "work", paths["project"])) + os.sep
+    found = [held for root, held in seen.items() if isinstance(held, dict) and os.path.realpath(root).startswith(work)]
+    if not found:
+        return None
+    total = {"calls": sum(held["calls"] for held in found if isinstance(held.get("calls"), int)), "sessions": {}}
+    for name in ("item_session", "specs"):
+        counts = [hook_counts(held, name) for held in found]
+        total[name] = {answer: sum(one[answer] for one in counts if one) for answer in ("yes", "no")}
+    for held in found:
+        total["sessions"].update(held["sessions"] if isinstance(held.get("sessions"), dict) else {})
+    return total
+
+
+def hook_marks(add, production, led=None, paths=None):
     """Add the check that every hook call the gate counted in the production repo on a loop branch saw the driver's
     item-session mark, and print with it how often it saw the specs repo (loop_gate.mark_hook_seen counts each call
     the matcher sends whose input it can read, once it holds the note's lock; one whose lock one holder keeps 10 s,
@@ -642,7 +898,7 @@ def hook_marks(add, production, led=None):
             entry = json.load(handle)["repos"][loop_paths.production_root(production)]
     except (OSError, ValueError, KeyError, TypeError):
         entry = None
-    entry = entry if isinstance(entry, dict) else None
+    entry = work_entry(paths) if paths else entry if isinstance(entry, dict) else None
     if led:
         return dry_run_agent.session_marks(add, entry, *led)
     mark, specs = (hook_counts(entry, name) for name in ("item_session", "specs"))
@@ -656,17 +912,21 @@ def hook_marks(add, production, led=None):
         mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
-def finished_sessions(sandbox):
-    """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold)."""
-    args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
-                              agent_command=None, backlog_check=None, preflight=None, gate_check=None)
-    try:
-        folder = project_run.context(args)["sessions_dir"]
-        names = [name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)]
-    except (project_run.Refused, OSError):
-        return set()
-    results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
-    return {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
+def finished_sessions(sandbox, splits=None):
+    """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold);
+    layout 2: of each split's sessions."""
+    found = set()
+    for split in splits or [None]:
+        args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
+                                  agent_command=None, backlog_check=None, preflight=None, gate_check=None, split=split)
+        try:
+            folder = project_run.context(args)["sessions_dir"]
+            names = [name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)]
+        except (project_run.Refused, OSError):
+            continue
+        results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
+        found |= {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
+    return found
 
 
 def positive(text):
@@ -686,11 +946,29 @@ def lead(args):
                    "project-three-items --lead agent")
     try:
         paths = loop_paths.resolve(os.path.join(sandbox, "production"))
+        if args.dry:
+            return print_lead(sandbox, paths, mark["permissions"], args)
         ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command, args.hours,
                                        args.usd)
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1
+
+
+def print_lead(sandbox, paths, mode, args):
+    """lead --dry: print the lead session's exact command line and its caps, and start nothing; return 0.
+
+    It writes the lead's settings file (the allowed commands, in the sandbox) that the command names, and no record: a
+    dry look leaves no lead session on record."""
+    argv, word, session_id = dry_run_agent.lead_command(sandbox, paths, mode, args.agent_command, args.usd)
+    cap = args.usd if dry_run_agent.carries_cap(args.agent_command, args.usd) else "unset"
+    print("dry run of the lead session: nothing is started (no claude -p, no record, no cost)")
+    print(f"command: {shlex.join(argv)}")
+    print(f"working folder: {os.path.join(sandbox, 'production')}")
+    print(f"caps: budget {cap} usd (--usd), time limit {args.hours:g} hour(s) (--hours), permission mode "
+          f"{mode} ({word or 'set by the command itself'}); item sessions keep the preflight's caps")
+    print(f"session id (unused): {session_id}")
+    return 0
 
 
 def installed_version():
@@ -720,6 +998,8 @@ def report(args):
     results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
         print(f"{'pass' if passed else 'fail'}  {what}{': ' + detail if detail else ''}")
+    for what in marked_case(sandbox).get("expect", {}).get("lead_should", []):
+        print(f"NOTE  expected of the lead, checked in a live run only, not here: {what['says']} ({what['source']})")
     if os.path.exists(os.path.join(sandbox, dry_run_agent.FOLDER, "notes.json")):
         print("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes")
     failed = [what for what, passed, _ in results if not passed]
@@ -750,10 +1030,54 @@ def notes(args):
     return 0
 
 
+def clone_origin(folder):
+    """Return the real path of the origin a checkout was cloned from (its own .git/config says), '' when unknown."""
+    try:
+        with open(os.path.join(folder, ".git", "config"), encoding="utf-8") as handle:
+            found = re.search(r"^\s*url\s*=\s*(.+?)\s*$", handle.read(), re.MULTILINE)
+    except OSError:
+        return ""
+    return os.path.realpath(found.group(1).removeprefix("file://")) if found else ""
+
+
+def remove_run_files(sandbox):
+    """Layout 2: remove what a run made in the loop's home for this sandbox: the feature checkouts cloned from its
+    origin (<home>/work/<project>/<feature>, and the folders above them once empty) and each split's driver files
+    (<home>/project-run/<key>.*). Other checkouts and files there are not the sandbox's and stay. Return what stayed."""
+    try:
+        paths = loop_paths.resolve(os.path.join(sandbox, "production"))
+        splits = project_splits(paths) if paths.get("layout") == 2 else {}
+    except loop_paths.NotSet:
+        return []
+    origin, stayed = os.path.realpath(os.path.join(sandbox, "origin.git")), []
+    work = os.path.join(loop_paths.home(), "work", paths["project"])
+    for name in sorted(os.listdir(work)) if os.path.isdir(work) and not os.path.islink(work) else []:
+        folder = os.path.join(work, name)
+        if clone_origin(folder) == origin and not os.path.islink(folder):
+            loop_paths.TRUSTED_CHECKOUTS.discard(os.path.realpath(folder))
+            loop_paths.rmtree(folder)
+        else:
+            stayed.append(folder)
+    for folder in (work, os.path.dirname(work)):
+        with contextlib.suppress(OSError):  # only an empty folder goes
+            os.rmdir(folder)
+    run_dir = os.path.join(loop_paths.home(), "project-run")
+    for split in splits:
+        key = loop_paths.run_key(paths, split)
+        for name in (f"{key}.lock", f"{key}.state.json", f"{key}.stop", f"{key}-sessions"):
+            path = os.path.join(run_dir, name)
+            if os.path.isdir(path) and not os.path.islink(path):
+                loop_paths.rmtree(path)
+            elif os.path.lexists(path):
+                os.remove(path)
+    return stayed
+
+
 def clean(args):
-    """Remove the sandbox and the saved link to its specs repo."""
+    """Remove the sandbox, what its run made in the loop's home (layout 2), and the saved link to its specs repo."""
     sandbox = sandbox_of(args.dir)
     refuse_unproven(sandbox)
+    stayed = remove_run_files(sandbox)
     path = os.path.join(loop_paths.home(), "repos.json")
     if os.path.exists(path):
         saved = loop_paths.load()
@@ -774,6 +1098,8 @@ def clean(args):
         if ours:  # removed after the file is closed: Windows refuses to remove an open file
             remember(None)
     print(f"dry run: removed {sandbox}")
+    for folder in stayed:
+        print(f"left alone, not cloned from this sandbox's origin: {folder}")
     return 0
 
 
@@ -788,6 +1114,8 @@ def main(argv=None):
                      help=f"the use case to deliver (default: word-count; one of: {', '.join(case_names())})")
     sta.add_argument("--permissions", choices=project_run.PERMISSIONS,
                      help="a project case only: the mode its item sessions run in (default: the case's own)")
+    sta.add_argument("--layout", type=int, choices=(1, 2), help="the layout of the sandbox's project folder: 1, or "
+                     "2 (splits and features); default: the case's own, else 1 until the cutover")
     sta.add_argument("--lead", choices=dry_run_agent.LEADS, default="driver",
                      help="a project case only: who leads it, the driver (default) or an agent session")
     sta.set_defaults(run=start)
@@ -806,6 +1134,7 @@ def main(argv=None):
                      f"after which it is ended with its process group (default: {dry_run_agent.HOURS:g})")
     lea.add_argument("--usd", type=positive, default=dry_run_agent.USD, help="the lead session's own budget cap, "
                      f"claude's --max-budget-usd (default: {dry_run_agent.USD:g}); item sessions keep the preflight's")
+    lea.add_argument("--dry", action="store_true", help="print the exact command and its caps, and start nothing")
     lea.set_defaults(run=lead)
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
     pre.add_argument("folder", help="the project folder in the sandbox's specs repo")

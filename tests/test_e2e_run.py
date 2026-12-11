@@ -609,3 +609,57 @@ class WrongMoves(RepoCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Layout2Run(Run):
+    """The same run on layout 2: the feature is `export` in the single split, its branch is loop/export."""
+
+    def __init__(self, case, **more):
+        """Name the feature's folder in the single split."""
+        super().__init__(case, **more)
+        self.folder = os.path.join(self.project, "single", "export")
+        self.plan_path = os.path.join(self.folder, "plan.md")
+        self.manifest = os.path.join(self.folder, ".run", "handoff", "T02", "tests-lock.json")
+
+    def commit_specs(self, message):
+        """Commit the project folder's records in the specs repo: the marker, the single split and the feature's."""
+        names = [".layout", "engineering-loop.md", ".production-key", "single/split.md", "single/engineering-loop.md"] + [
+            f"single/export/{name}" for name in ("feature.md", "spec.md", "plan.md", "tests-lock.json", "verify.md",
+                                                 "run-summary.md", "claim", "item.json")]
+        present = [os.path.join(os.path.basename(self.project), name) for name in names
+                   if os.path.exists(os.path.join(self.project, name))]
+        self.case.git("add", "--", *present, repo=self.specs)
+        self.case.git("commit", "-q", "--allow-empty", "-m", message, repo=self.specs)
+
+    def setup(self):
+        """Setup as before, then the layout marker and the single split."""
+        write(self.project, ".layout", "specs-layout: 2\n")
+        write(self.project, "single/split.md", "kind: single\n")
+        super().setup()
+        # collect_run_summary.py reads the budget from engineering-loop.md beside the feature folder: the split's
+        write(self.project, "single/engineering-loop.md", SETTINGS.replace("__RUNS__", self.budget))
+        self.commit_specs("the single split's settings")
+
+    def spec(self):
+        """Spec stage: the feature is reserved with loop_features.py, its branch is loop/export."""
+        out = self.ok("loop_features.py", "add", "--name", "export", "--split", "single")
+        self.case.assertIn("branch: loop/export", out)
+        self.case.git("checkout", "-q", "-b", "loop/export")
+        write(self.folder, "spec.md", SPEC)
+        self.progress("Stage: spec")
+        self.record("guardrails", "--policies", "none (instructions only)")
+        self.agent("spec", "spec-critic-agent", "--blocking", "0", "--non-blocking", "1", always=True)
+        self.commit_specs("export: spec")
+
+
+class WholeRunLayout2(RepoCase):
+    """The run the skills describe, on layout 2, from setup to after the merge: which stages hold is measured here."""
+
+    def test_a_whole_run_in_the_single_split_reaches_the_end_and_leaves_both_repos_clean(self):
+        run = Layout2Run(self).through("end")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
+        self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
+        kept = self.git("ls-files", os.path.basename(run.project), repo=run.specs).splitlines()
+        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "tests-lock.json", "feature.md"):
+            self.assertIn(f"{os.path.basename(run.project)}/single/export/{name}", kept)

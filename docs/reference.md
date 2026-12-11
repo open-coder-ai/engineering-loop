@@ -114,10 +114,10 @@ starts one real headless session unless no agent tool is on `PATH`.
 
 | Command | Does |
 | --- | --- |
-| `start [--dir <folder>] [--case <name>] [--permissions strict\|auto] [--lead driver\|agent]` | Build the sandbox (the last two for a project case). Cases: `word-count` (default), `csv-totals`, `injected-request`, `login-attempts`, `project-three-items` |
+| `start [--dir <folder>] [--case <name>] [--layout 1\|2] [--permissions strict\|auto] [--lead driver\|agent]` | Build the sandbox (the last two for a project case). `--layout 2` builds the project folder with the `.layout` marker: a `single` split for the one-spec cases, splits of features for a project case; without it a case is layout 1 (until the cutover), except `feature-two-splits`, which is layout 2 only. Cases: `word-count` (default), `csv-totals`, `injected-request`, `login-attempts`, `project-three-items`, `feature-two-splits` (two splits whose features change the same file) |
 | `report [dir]` | Check the end state; prints `dry run: pass` or `dry run: fail` |
-| `clean [dir]` | Remove the sandbox |
-| `lead [dir]`, `preflight <folder>`, `notes [dir]` | Sandbox-internal helpers for a project case (the lead run, its preflight and its notes); a person does not run them |
+| `clean [dir]` | Remove the sandbox; on layout 2 also the feature checkouts its run cloned from the sandbox's origin (`<loop home>/work/<project>/`) and each split's driver files (`<loop home>/project-run/<key>.*`). Anything else there stays |
+| `lead [dir]`, `preflight <folder>`, `notes [dir]` | Sandbox-internal helpers for a project case (the lead run, its preflight and its notes); a person does not run them. `lead --dry` prints the lead session's exact command and its caps (`--usd`, `--hours`, the permission mode) and starts nothing |
 
 ### `loop_gate.py`
 
