@@ -45,7 +45,8 @@ It is a real run of the real loop on a small built-in use case, in a sandbox on 
 bare repository on disk, so nothing is pushed to a git host and no pull request is opened. At the end
 `dry_run.py report` prints `dry run: pass` or `dry run: fail`. After a pass the skill runs `dry_run.py clean` to remove the
 sandbox, unless you gave the slash command `--keep`; a failed sandbox is kept. `--case project-three-items` runs a
-three-item project instead, and `--case feature-overlap` a split of two features that change the same file;
+three-item project instead, `--case feature-overlap` a split of two features that change the same file, and
+`--case project-guarded` the three-feature split with the guard scan in enforce mode;
 `--layout 2` builds any case on the layout-2 folder (features in splits), and is not yet the default.
 
 What it shows: an agent can follow the skills end to end in your tool, and the scripts and the gate work there.

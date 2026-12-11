@@ -19,11 +19,13 @@ import check_backlog  # noqa: E402
 import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import loop_paths  # noqa: E402
+import project_guard  # noqa: E402
 import project_verify  # noqa: E402
 
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 TALLY = "project-three-items"
 TWO = "feature-overlap"
+GUARDED = "project-guarded"
 FEATURES = ("count-lines", "count-words", "print-version")
 
 AGENT = '''import glob, json, os, re, subprocess, sys
@@ -72,6 +74,8 @@ code = 'def %s():\\n    return True\\n' % function
 path = os.path.join(cwd, "tally", module + ".py")
 before = open(path).read() + "\\n\\n" if os.path.exists(path) else '"""One piece of tally."""\\n\\n\\n'
 write("tally/%s.py" % module, before + code)
+if how == "blocked":  # one change the guard-scan pack blocks in enforce mode: a file named like a secret
+    write(".env", "A=1\\n")
 git("add", "-A")
 git("commit", "-q", "-m", feature)
 git("push", "-q", "origin", "loop/%s:refs/heads/loop/%s" % (feature, feature))
@@ -526,6 +530,78 @@ class Clean(Layout2):
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(os.path.join(self.home, "work", TALLY)))
         self.assertTrue(os.path.isdir(os.path.join(self.home, "work")))
+
+
+class Guarded(Stepper):
+    """project-guarded: the three-feature split with `Guard scan: enforce` and one pack in its preflight."""
+
+    CASE = GUARDED
+    LINE = "{}'s guard scan ran at merge, in enforce mode, and refused nothing"
+
+    def test_the_case_sets_enforce_and_the_pack_through_its_own_preflight(self):
+        text = self.text(self.folder, "tally", "preflight.md")
+        self.assertIn("- Guard scan: enforce\n", text)
+        with open(project_guard.INDEX, encoding="utf-8") as handle:
+            index = [pack["id"] for pack in json.load(handle)["packs"]]
+        self.assertEqual(project_guard.read_packs(text), index)  # the pack the index ships, chosen on the Guardrails line
+        self.assertIn(f"- Guardrails: none \u00b7 Packs: {index[0]}\n", text)
+        self.assertEqual(dry_run.load_case(GUARDED)["guard_scan"], "enforce")
+        self.assertNotIn("Guard scan", dry_run.SETTINGS)  # the shared preflight text is not where it is set
+
+    def test_enforce_with_no_finding_merges_every_feature_and_the_report_passes(self):
+        self.deliver()
+        code, out = self.report("--lead", "agent")
+        self.assertEqual(code, 0, out)
+        self.assertNotRegex(out, r"(?m)^fail  ")
+        self.assertNotIn("in report mode", out)
+        for name in FEATURES:
+            self.assertIn(f"pass  {self.LINE.format(name)}", out)
+        record = load(os.path.join(self.folder, "tally", "status.json"))["items"]["count-lines"]["guard_scan"]
+        self.assertEqual((record["mode"], record["outcome"], record["findings"]), ("enforce", "pass", []))
+
+    def test_enforce_with_one_blocking_finding_does_not_merge_the_item_and_the_report_says_so(self):
+        self.how = {"count-lines": "blocked"}
+        for name in ("start", "tip"):
+            self.assertEqual(self.step(name)[0], 0)
+        self.step("run", "--feature", "count-lines")
+        item = load(os.path.join(self.folder, "tally", "status.json"))["items"]["count-lines"]
+        self.assertNotEqual(item["state"], "merged")
+        self.assertIn("refuses the merge", item["reason"])
+        self.assertEqual((item["guard_scan"]["mode"], item["guard_scan"]["outcome"]), ("enforce", "fail"))
+        out = self.failed("count-lines ends merged in status.json")
+        line = [one for one in out.splitlines() if one.startswith("fail  " + self.LINE.format("count-lines"))]
+        self.assertEqual(len(line), 1, out)
+        self.assertIn("refuses the merge", line[0])
+        self.assertIn(".env", line[0])
+
+    def test_the_guard_check_reads_the_mode_from_the_case(self):
+        passing = {"mode": "enforce", "required": False, "outcome": "pass", "findings": [], "not_scanned": [],
+                   "unscanned_blocks": True, "counts": {"error": 0, "warning": 0, "note": 0}, "packs": [],
+                   "commits": 1, "plugin_version": "1", "index_sha256": "a" * 64, "data_sha256": "b" * 64,
+                   "fixture_markers": []}
+
+        def look(mode, record):
+            """Return the (what, passed, detail) one guard check adds for a record."""
+            added = []
+            dry_run.guard_check(lambda what, ok, detail="": added.append((what, ok, detail)), "x",
+                                {"guard_scan": record}, mode)
+            return added[0]
+
+        what, ok, _ = look("enforce", passing)
+        self.assertEqual((what, ok), ("x's guard scan ran at merge, in enforce mode, and refused nothing", True))
+        self.assertFalse(look("enforce", {**passing, "mode": "report"})[1])  # a report record is not enforce's
+        self.assertFalse(look("enforce", {**passing, "outcome": "skipped"})[1])
+        self.assertFalse(look("enforce", {})[1])
+        blocked = {**passing, "outcome": "fail", "findings": [{"rule_id": "secrets/secret-file-name", "file": "t.py",
+                                                              "line": 1, "message": "skip", "commit": None}]}
+        what, ok, detail = look("enforce", blocked)
+        self.assertFalse(ok)
+        self.assertIn("refuses the merge", detail)
+        for outcome in ("pass", "fail", "skipped"):  # report keeps its own wording and pass rule
+            what, ok, _ = look("report", {**passing, "mode": "report", "outcome": outcome})
+            self.assertEqual((what, ok), ("x's guard scan ran at merge, in report mode", True))
+        self.assertFalse(look("report", passing)[1])  # an enforce record is not the report cases'
+        self.assertFalse(look("report", {})[1])
 
 
 class LeadDry(Layout2):

@@ -603,6 +603,29 @@ def is_ancestor(repo, older, newer):
                              check=False).returncode == 0
 
 
+def guard_check(add, name, entry, expected):
+    """Add the check of an item's guard scan record in the mode the case expects (report unless its data says enforce).
+
+    Report keeps its own wording and passes on any outcome that ran or was skipped. Enforce passes only on a scan that
+    ran and found nothing to refuse; a block, a scan that did not run or a record in another mode fails and says why."""
+    record = entry.get("guard_scan") or {}
+    try:
+        shown = project_guard.lines(record)[0] if record.get("outcome") else "status.json has no guard_scan record"
+    except (KeyError, TypeError):
+        shown = "the guard_scan record is incomplete"
+    if expected == "report":
+        add(f"{name}'s guard scan ran at merge, in report mode", record.get("mode") == "report"
+            and record.get("outcome") in ("pass", "fail", "skipped"), shown)
+        return
+    try:
+        refused = project_guard.refusal(record) if record.get("outcome") else None
+    except (KeyError, TypeError):
+        refused = "the guard_scan record is incomplete"
+    add(f"{name}'s guard scan ran at merge, in enforce mode, and refused nothing",
+        record.get("mode") == "enforce" and record.get("outcome") == "pass" and not refused,
+        refused or shown)
+
+
 def project_facts(add, sandbox, case, paths, status, tip):
     """Add the checks of a project run's delivery: each item, the line of commits, the default branch, the lock."""
     production, origin = os.path.join(sandbox, "production"), os.path.join(sandbox, "origin.git")
@@ -625,10 +648,7 @@ def project_facts(add, sandbox, case, paths, status, tip):
         held = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{spec}")
         add(f"{name}'s item branch holds the same commit", bool(commit) and held == commit,
             f"loop/{spec} is at {(held or 'missing')[:12]}")
-        record = entry.get("guard_scan") or {}
-        add(f"{name}'s guard scan ran at merge, in report mode", record.get("mode") == "report"
-            and record.get("outcome") in ("pass", "fail", "skipped"),
-            project_guard.lines(record)[0] if record.get("outcome") else "status.json has no guard_scan record")
+        guard_check(add, name, entry, case.get("guard_scan", "report"))
         if on:
             merged[name] = commit
             branches.append(f"refs/heads/loop/{spec}")
@@ -721,7 +741,7 @@ def project_checks(sandbox, case, lead="driver"):
     return results
 
 
-def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=None):
+def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=None, guard="report"):
     """Layout 2: add the checks of one split's delivery, as project_facts does for the one project of layout 1.
 
     The same checks, with a feature in the place of an item: its item branch is loop/[feature], its tests are the
@@ -743,10 +763,7 @@ def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=
         held = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{name}")
         add(f"{name}'s item branch holds the same commit", bool(commit) and held == commit,
             f"loop/{name} is at {(held or 'missing')[:12]}")
-        record = entry.get("guard_scan") or {}
-        add(f"{name}'s guard scan ran at merge, in report mode", record.get("mode") == "report"
-            and record.get("outcome") in ("pass", "fail", "skipped"),
-            project_guard.lines(record)[0] if record.get("outcome") else "status.json has no guard_scan record")
+        guard_check(add, name, entry, guard)
         if on:
             merged[name] = commit
             branches.append(f"refs/heads/loop/{name}")
@@ -824,7 +841,8 @@ def project_checks_2(sandbox, case, lead="driver"):
         add(tag(f"the branch {branch} is in the sandbox's origin"), bool(tip), "" if tip else "the step never made it")
         facts_2(lambda what, passed, detail="", tag=tag: add(tag(what), passed, detail), origin, production,
                 {"name": name, "paths": paths}, mine, status, tip, mark.get("base"),
-                [f"project/{one}" for one in splits] if number == len(splits) else None)
+                [f"project/{one}" for one in splits] if number == len(splits) else None,
+                case.get("guard_scan", "report"))
         if lead == "agent":
             mine = {"branch": branch, "branches": [f"project/{one}" for one in splits]}
             dry_run_agent.branch_moves(lambda what, passed, detail="", tag=tag: add(tag(what), passed, detail),
