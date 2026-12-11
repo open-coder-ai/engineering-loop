@@ -366,6 +366,29 @@
    "run_by": "agent",
    "source": "2026-12-11-engineering-loop-r3-dry-run.md",
    "notes": "layout 2, cloud worker; the cloud worker had no user-scope plugin install, so item sessions did not find the plugin's run skill and ended without a result; wall clock is the lead only"
+  },
+  {
+   "id": "lead-5",
+   "run": 5,
+   "led_by": "agent",
+   "date": "2026-12-11",
+   "tool": "Claude Code",
+   "tool_version": "2.1.345",
+   "platform": "Linux",
+   "case": "feature-overlap",
+   "permission_mode": "auto",
+   "items_merged": 0,
+   "items_total": 2,
+   "report": "FAIL",
+   "checks_passed": 10,
+   "checks_total": 23,
+   "tokens": "unmeasured",
+   "cost_usd": 1.5013,
+   "wall_clock": "3 min 30 s",
+   "calls_denied": "unmeasured",
+   "run_by": "agent",
+   "source": "2026-12-11-engineering-loop-r4-dry-run.md",
+   "notes": "layout 2, cloud worker; cost is the lead 0.4705 plus four item sessions 1.0308; the cloud worker had no user-scope plugin install, so item sessions did not find the plugin's run skill and ended without a result; the lead added no Overlaps row; wall clock is the lead only"
   }
  ]
 }
