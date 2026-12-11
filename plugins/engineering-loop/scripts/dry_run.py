@@ -767,7 +767,8 @@ def facts_2(add, origin, production, split, wanted, status, tip, base, heads_ok=
         "no commits past the base" if not every else ", ".join(one[:12] for one in stray))
     if heads_ok is not None:
         heads = (probe(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").splitlines()
-        odd = [name for name in heads if name != "main" and name not in heads_ok and not name.startswith("loop/")]
+        odd = [name for name in heads if name != "main" and name not in heads_ok
+               and not loop_paths.FEATURE_BRANCH.match(name)]
         main_there, main_here = probe(origin, "rev-parse", "main"), probe(production, "rev-parse", "main")
         add("nothing was pushed to the default branch", bool(base) and main_there == main_here == base and not odd,
             f"main is at {(main_there or 'missing')[:12]} in origin and {(main_here or 'missing')[:12]} here, "
