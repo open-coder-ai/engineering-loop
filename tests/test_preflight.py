@@ -824,8 +824,11 @@ class Command(Case):
         self.assertEqual([line.split(":")[0] for line in lines[23:26]], ["state probe " + n for n in (
             "loop home", "specs folder", "plugin directory")], out)
         self.assertTrue(lines[26].startswith("state context: "), out)
-        self.assertTrue(lines[27].startswith("separation: "), out)
-        self.assertTrue(lines[28].startswith("preflight: "))
+        self.assertEqual([line.split(":")[0] for line in lines[27:31]], [
+            "state probe from session launch " + n for n in ("loop home", "plugin directory", "environment (names only)",
+                                                              "summary")], out)
+        self.assertTrue(lines[31].startswith("separation: "), out)
+        self.assertTrue(lines[32].startswith("preflight: "))
 
     def test_the_driver_calls_it_with_only_the_folder(self):
         code, out, err = self.preflight(self.folder)
