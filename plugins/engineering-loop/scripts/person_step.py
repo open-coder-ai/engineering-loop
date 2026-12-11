@@ -1,8 +1,9 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
 Eleven commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
-`loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop` and
-`resume --approval`, and `close_review.py accept-finding`. In a person's own terminal they run as they always have.
+`loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
+and `resume --approval`, and `close_review.py accept-finding`; `amend --cancel` is `amend` too. In a person's own
+terminal they run as they always have.
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
 the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
 script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR
@@ -42,6 +43,9 @@ WHAT = {
     "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
     "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
              "every resume and next item until you have changed the documents, approved them and re-pinned",
+    "amend --cancel": "cancel the open amendment of the approved split {target}: remove its block from amendments.md "
+                      "and let every resume and next item go on under the approval the run already has, without "
+                      "re-pinning; the documents must be back to what that approval covers",
     "unpark": "accept the committed tests lock of parked item {target}, so resume delivers it after every check "
               "runs again",
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
@@ -161,8 +165,9 @@ def target(words):
 
 def ask_reason(script, words):
     """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
-    what = WHAT["resume --approval" if words[0] == "resume" and any(
-        word.split("=")[0] == "--approval" for word in words) else words[0]].format(target=target(words))
+    flag = {"resume": "--approval", "amend": "--cancel"}.get(words[0])
+    what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
+                ].format(target=target(words))
     return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "
             f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
 

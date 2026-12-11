@@ -12,6 +12,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- `project_run.py amend --cancel --split S` abandons an open amendment, as a person's step (`amend` already is one, so
+  an agent's shell needs the person's Allow, and the prompt says cancel, not open). It removes the last block of
+  `amendments.md` (the bytes from before `amend`, or the file when `amend` made it), clears the open amendment and
+  re-pins nothing. It refuses, naming why, when no amendment is open; a driver, run or session lives; the split is
+  closed or shipped; `approval.json` is no longer the pin (it names `resume --approval HASH`); the last block is not the
+  one `amend` wrote; or the split (its features' documents too) without that block differs from what the pin approved (it names the files). A failed
+  save puts `amendments.md` back.
 - `project_run.py amend --split S` opens an amendment of an approved layout-2 split, as a person's step. It refuses
   unless the driver is stopped (a live driver, run or session, and a closed or shipped split, refuse), while an
   amendment is open, and on a layout-1 project ("migrate first"). It appends the skeleton block to the split's

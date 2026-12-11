@@ -84,8 +84,8 @@ Whether the loop's own files are writable by the identity preflight runs as is r
 
 **A person's step from inside the agent app.** Eleven commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`,
-`close_review.py accept-finding`, and `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
-and `resume --approval`.
+`close_review.py accept-finding`, and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
+`resume --lift-stop` and `resume --approval`.
 In a person's own terminal (no agent marker set) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
 allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,

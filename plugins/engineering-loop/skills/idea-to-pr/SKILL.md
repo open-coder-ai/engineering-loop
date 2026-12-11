@@ -192,7 +192,7 @@ Any edit to the folder after approval needs a new approval (`project-mode.md`).
 If the input is `amend [split]`, run only this: it changes the documents or features of a split a run has started
 (an approved split nothing has run is edited and approved again, Intake step 10). It starts no session and merges
 nothing. The first command is the person's, and so is every approval: you never run `project_run.py amend`,
-`project_run.py resume --approval HASH` or `check_backlog.py approve` for it.
+`project_run.py amend --cancel`, `project_run.py resume --approval HASH` or `check_backlog.py approve` for it.
 1. **Ask.** What changes and why, and which unstarted features it touches (a parked or failed feature counts as
    unstarted).
 2. **What it means for merged work.** Merged work changes only by new features, never by editing a merged feature's
@@ -217,6 +217,12 @@ nothing. The first command is the person's, and so is every approval: you never 
    `python [plugin scripts path]/project_run.py resume --approval HASH --split [split] --repo [production repo]`.
    Nobody computes, guesses or tries a hash. It runs no item; the lead then runs plain
    `resume`. Commit the amended folder by file, as Intake step 10 says.
+7. **Or cancel.** To abandon the amendment, the person restores the documents to what the pin approved (for example
+   from git) and runs, in their own terminal,
+   `python [plugin scripts path]/project_run.py amend --cancel --split [split] --repo [production repo]`. It removes the
+   last block of `amendments.md` and clears the open amendment, and it re-pins nothing. It refuses when the documents
+   differ from the pin (it names the files) or when they were approved again (then the way on is `resume --approval
+   HASH`). Then plain `resume` carries on.
 
 A feature-only change (a new feature, or an edit of an unstarted feature's own files, with no split document
 changed) is not an amendment. A feature-only change does not re-pin and is not recorded in `amendments.md`, which

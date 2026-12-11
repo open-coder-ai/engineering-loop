@@ -158,14 +158,20 @@ A split a run has started is changed only through `idea-to-pr`'s Amend section: 
 `check`, the person's `approve`, then `project_run.py resume --approval HASH`, which re-pins the run and starts no
 item. The limit of an agent that can rewrite the specs repo is stated plainly under "Item files" and holds here too.
 The limits of the route:
-- `approve`, `amend`, `resume --approval HASH` and `accept` are a person's steps by the same one-use grant. That is
+- `approve`, `amend` (and `amend --cancel`), `resume --approval HASH` and `accept` are a person's steps by the same one-use grant. That is
   a speed bump, not a lock: it stops an agent that runs one by mistake. An agent that unsets `CLAUDECODE`, `AI_AGENT` and
   `CHOCK_AGENT_COMMIT` in its own shell can run them. Only the person's own terminal and the final pull request a
   person merges are the control.
-- An item run that proposes or makes an amendment parks: it has no grant for `amend` or `resume --approval HASH`, and an
+- An item run that proposes or makes an amendment parks: it has no grant for `amend`, `amend --cancel` or `resume --approval HASH`, and an
   edit of a split document fails `verify-approval` at delivery.
-- There is no step to abandon an open amendment. While one is open `resume`, the next item and `finish` refuse. The
-  only exits are `approve` and then a person's `resume --approval HASH`, or a hand edit of `status.json` and then `accept`.
+- While an amendment is open `resume`, the next item and `finish` refuse. There are two exits. The way on is `approve`
+  and then a person's `resume --approval HASH`. To abandon it, a person runs `project_run.py amend --cancel --split S
+  --repo R` (a person's step like `amend`): it removes the last block of `amendments.md`, clears the open amendment and
+  re-pins nothing. It refuses, naming why, when no amendment is open; a driver, run or session lives; the split is closed
+  or shipped; `approval.json` is no longer the pin (it was approved again: use `resume --approval HASH`); the last block
+  is not `A<n>` naming the pin as its Previous approval; or the split (its features' documents too), without that block, differs
+  from what the pin approved (it names the files; the person restores them, for example from git, and cancels again). A hand edit of
+  `status.json` and then `accept` is no longer needed.
 - The permission prompt shows the command line (the hash), not what changed: the review is at `approve`, in the
   person's own terminal. `approve` prints the HASH (`approved content: <12 hex>`) and, with an amendment open, the
   whole `resume --approval HASH` command; nobody computes or guesses it. `resume --approval HASH` prints the amendment's What and the changed files after it re-pins.

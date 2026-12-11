@@ -3332,6 +3332,15 @@ def lift_stop(args):
     return 0
 
 
+def read_exact(path):
+    """Return a file's text with its line endings as they are (CRLF stays CRLF), or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
 def amendment_block(split):
     """Return (number, text) of the last `## A<n>:` block of the split's amendments.md, or None when it has none."""
     blocks = re.findall(r"^## A(\d+):[^\n]*\n(.*?)(?=^## |\Z)", read(os.path.join(split, "amendments.md")) or "",
@@ -3508,6 +3517,8 @@ def amend(args):
     next number, the date, the pin, the features and their states) and records `amending` in status.json, so resume and
     the next item refuse until `resume --approval` re-pins the amended approval.
     """
+    if args.cancel:
+        return cancel(args)
     person_check("amend", args)
     try:
         layout = loop_paths.resolve(args.repo, args.specs).get("layout")
@@ -3546,7 +3557,7 @@ def amend(args):
         files = (read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}).get("files")
         status["amending"] = {"n": number, "previous": status["approval"],
                               **({"previous_files": files} if isinstance(files, dict) else {})}
-        before = read(path)
+        before = read_exact(path)
         kept = (before if before.endswith("\n") else before + "\n") + "\n" if before else ""
         write_atomic(path, kept + amend_skeleton(number, status["approval"], dict(sorted(states.items()))))
         try:
@@ -3565,6 +3576,107 @@ def amend(args):
           "feature), fill in the block, then check_backlog.py check and approve")
     print(f"       {ctx['project_dir']} --by NAME --features THE_UNSTARTED_ONES, then "
           f"project_run.py resume --approval HASH {WHERE}")
+    return 0
+
+
+def cancel_texts(text):
+    """Return the texts amendments.md may have held before its last block, as amend padded them, else None."""
+    starts = [one.start() for one in re.finditer(r"^## A\d+:", text, re.MULTILINE)]
+    head = text[:starts[-1]] if starts else None
+    if head is None:
+        return None
+    return [head[:len(head) - cut] for cut in (0, 1, 2) if cut == 0 or head.endswith("\n" * cut)]
+
+
+def cancel_features(ctx, status, backlog):
+    """Return what differs in the features' own documents from their approvals, as `feature: finding` lines."""
+    held, found = approval_chain.contents(status), []
+    for item in backlog:
+        name = item["id"]
+        merged = name in approval_chain.merged(status)
+        try:
+            problems = (merged_problems(ctx, status, name, held, set()) if merged
+                        else check_backlog.feature_approval_findings(spec_dir(ctx, name)))
+        except (ValueError, OSError) as error:
+            problems = [str(error)]
+        found += [f"feature {name}: {one}" for one in problems]
+    return found
+
+
+def cancel_findings(folder, approved, texts):
+    """Return (the text to restore or None, what differs): the split against the pin once the last block is gone."""
+    found = [one for one in check_backlog.approval_findings(folder) if not one.startswith(check_backlog.AMENDMENTS)]
+    held = approved.get(check_backlog.AMENDMENTS)
+    for text in texts:
+        if (hashlib.sha256(text.encode("utf-8").replace(b"\r\n", b"\n")).hexdigest() == held) if held else not text:
+            return text, found
+    return None, found + [f"{check_backlog.AMENDMENTS} cannot be restored to what the pin approved "
+                          f"({'absent from the files' if not held else 'its approved hash'} does not match)"]
+
+
+def cancel(args):
+    """Cancel, as a person, the open amendment, so the run goes on under its pin; it re-pins nothing and starts nothing.
+
+    It refuses with the reason when no amendment is open, a driver, run or session lives, the split is closed or
+    shipped, approval.json is no longer the pin (the person re-approved: resume --approval is the way on), the last
+    block of amendments.md is not the one amend wrote, or the split (its features' documents too) with that block
+    removed is not what the pin approved (it names the files; restoring them is the person's). Then it removes the
+    block, clears `amending` and saves, undoing the file if the save fails.
+    """
+    person_check("amend", args)
+    ctx = context(args)
+    if not layout2(ctx):
+        raise Refused("amend --cancel is for a split of a layout-2 specs folder; this project is not in splits")
+    path = os.path.join(ctx["project_dir"], check_backlog.AMENDMENTS)
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        opened = status.get("amending")
+        if not isinstance(opened, dict):
+            raise Refused("no amendment is open: there is nothing to cancel (project_run.py amend opens one)")
+        session = status.get("session") or {}
+        if project_trust.same_process(session.get("pid"), session.get("start"), alive):
+            raise Refused(f"a session (process {session['pid']}) is still running: cancel once it has ended")
+        refuse_live(ctx, status, "cancelling an amendment")
+        refuse_closed(status, "cancelling an amendment")
+        approval = read(os.path.join(ctx["project_dir"], "approval.json")) or ""
+        now = approval_chain.content_of(approval)
+        if now != status["approval"]:
+            raise Refused(f"approval.json holds {'content ' + now[:12] if now else 'no files map'}, not the pin "
+                          f"({status['approval'][:12]}): the documents were approved again, so cancel would drop "
+                          "that approval unseen; the way on is `project_run.py resume --approval "
+                          f"{(now or 'HASH')[:12]}`")
+        last = amendment_block(ctx["project_dir"])
+        if not last or last[0] != opened.get("n") or block_field(last[1], "Previous approval") != status["approval"]:
+            raise Refused(f"the last block of amendments.md is not A{opened.get('n')} naming the pin "
+                          f"{status['approval'][:12]} as its Previous approval: it is not the record amend wrote, "
+                          "so cancel will not remove it")
+        before = read_exact(path)
+        files = json.loads(approval)["files"]
+        try:
+            text, differ = cancel_findings(ctx["project_dir"], files, cancel_texts(before))
+            differ += cancel_features(ctx, status, parse_features(ctx["project_dir"]))
+        except (ValueError, OSError) as error:
+            raise Refused(f"cannot check the split against its approval: {error}")
+        if differ or text is None:
+            raise Refused("cancel refused: without the last block the split is not what the pin approved: "
+                          f"{'; '.join(differ)}. Restore those files (for example from git) and cancel again")
+        del status["amending"]
+        if check_backlog.AMENDMENTS in files:
+            write_atomic(path, text)
+        else:
+            os.remove(path)
+        try:
+            save(ctx, status)
+        except BaseException:
+            write_atomic(path, before)
+            raise
+        publish(ctx, f"project status: amendment A{opened.get('n')} cancelled")
+    finally:
+        drop_lock(ctx)
+    print(f"cancelled: amendment A{opened.get('n')} is removed from {path}; the run stays under approval "
+          f"{len(approval_chain.chain(status))} ({status['approval'][:12]})")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver)")
     return 0
 
 
@@ -3721,6 +3833,9 @@ def main(argv=None):
             which = sub.add_mutually_exclusive_group(required=True)
             which.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")
             which.add_argument("--feature", help="layout 2: the feature, as status.json names it")
+        if name == "amend":
+            sub.add_argument("--cancel", action="store_true", help="close the open amendment without re-pinning, only "
+                             "when the split is back to what the pin approved")
         if name == "resume":
             sub.add_argument("--lift-stop", action="store_true", help="only lift a stop a person made, as that "
                                                                       "person; run no item")
