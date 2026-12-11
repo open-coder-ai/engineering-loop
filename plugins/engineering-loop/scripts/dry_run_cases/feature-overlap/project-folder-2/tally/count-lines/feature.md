@@ -5,7 +5,7 @@
 - Must:
   - `python -m tally notes.txt` prints `lines: 3` for a file of three lines.
   - A file that cannot be read prints an error on the error output and exits with status 1.
-- Not doing: formatting the report (the line-report feature of the report split).
+- Not doing: formatting the report (the line-report feature).
 - Goals: G1 · Rules: none · Decisions: D1
 - Areas: none
 - Human checks: H1

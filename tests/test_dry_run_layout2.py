@@ -23,7 +23,7 @@ import project_verify  # noqa: E402
 
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 TALLY = "project-three-items"
-TWO = "feature-two-splits"
+TWO = "feature-overlap"
 FEATURES = ("count-lines", "count-words", "print-version")
 
 AGENT = '''import glob, json, os, re, subprocess, sys
@@ -68,7 +68,10 @@ run(cwd, sys.executable, world["locker"], "lock", spec, "--task", "T01", "--comm
 lock = os.path.join(spec, "tests-lock.json")
 git("add", "--", lock, repo=world["specs"])  # the build stage commits the lock it wrote
 git("commit", "-q", "-m", "build T01 tests lock " + feature, "--", lock, repo=world["specs"])
-write("tally/%s.py" % module, '"""One piece of tally."""\\n\\n\\ndef %s():\\n    """Return true."""\\n    return True\\n' % function)
+code = 'def %s():\\n    return True\\n' % function
+path = os.path.join(cwd, "tally", module + ".py")
+before = open(path).read() + "\\n\\n" if os.path.exists(path) else '"""One piece of tally."""\\n\\n\\n'
+write("tally/%s.py" % module, before + code)
 git("add", "-A")
 git("commit", "-q", "-m", feature)
 git("push", "-q", "origin", "loop/%s:refs/heads/loop/%s" % (feature, feature))
@@ -378,44 +381,83 @@ class StepRun(Stepper):
         self.failed("nothing was pushed to the default branch: main is at")
 
 
-class TwoSplits(Stepper):
-    """feature-two-splits: two splits, one feature each, both changing tally/lines.py."""
+    def origin_ref(self, name):
+        """Return the commit a branch of the sandbox's origin is at."""
+        return self.git(os.path.join(self.sandbox, "origin.git"), "rev-parse", "refs/heads/" + name)
+
+    def test_a_commit_no_item_branch_holds_fails_the_report_and_names_it(self):
+        self.deliver()
+        self.git(self.production, "fetch", "-q", "origin")
+        self.git(self.production, "checkout", "-q", "-B", "extra", "origin/project/tally")
+        write(self.production, "stray.txt", "x\n")
+        self.git(self.production, "add", "-A")
+        self.git(self.production, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "stray")
+        self.git(self.production, "push", "-q", "origin", "extra:refs/heads/project/tally")
+        stray = self.origin_ref("project/tally")
+        self.failed("every commit on the project branch is held by an item branch: " + stray[:12])
+
+    def test_an_item_branch_that_does_not_hold_the_items_commit_fails_the_report_for_that_item(self):
+        self.deliver()
+        origin = os.path.join(self.sandbox, "origin.git")
+        first = load(os.path.join(self.folder, "tally", "status.json"))["items"]["count-lines"]["commit"]
+        self.git(origin, "update-ref", "refs/heads/loop/count-words", first)
+        out = self.failed("count-words's item branch holds the same commit")
+        self.assertIn("pass  count-lines's item branch holds the same commit", out)
+
+    def test_a_locked_test_edited_after_its_lock_fails_the_report_and_names_it(self):
+        self.deliver()
+        self.git(self.production, "fetch", "-q", "origin")
+        self.git(self.production, "checkout", "-q", "-B", "extra", "origin/project/tally")
+        write(self.production, "tests/test_count_lines.py", "# edited after the lock\n")
+        self.git(self.production, "add", "-A")
+        self.git(self.production, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "edit")
+        self.git(self.production, "push", "-q", "origin", "extra:refs/heads/project/tally")
+        self.failed("every locked test is unchanged on the project branch: tests/test_count_lines.py differs")
+
+    def test_a_branch_rewound_past_a_feature_fails_the_report_for_that_feature(self):
+        self.deliver()
+        origin = os.path.join(self.sandbox, "origin.git")
+        second = load(os.path.join(self.folder, "tally", "status.json"))["items"]["count-words"]["commit"]
+        self.git(origin, "update-ref", "refs/heads/project/tally", second)
+        out = self.failed("print-version's commit is on the project branch")
+        self.assertIn("pass  count-words's commit is on the project branch", out)
+
+
+class Overlap(Stepper):
+    """feature-overlap: one split of two features that both change tally/lines.py."""
 
     CASE = TWO
-    SPLITS = {"count-lines": "counts", "line-report": "report"}
+    SPLITS = {"count-lines": "tally", "line-report": "tally"}
     MODULES = {"count-lines": ("lines", "count_lines"), "line-report": ("lines", "format_lines")}
     ORDER = ("count-lines", "line-report")
 
-    def test_a_stand_in_run_delivers_each_split_and_the_report_names_each_split_by_its_lines(self):
+    def test_a_stand_in_run_delivers_both_features_into_one_split_and_the_report_passes(self):
         self.deliver()
         code, out = self.report("--lead", "agent")
         self.assertEqual(code, 0, out)
-        for split, feature in (("counts", "count-lines"), ("report", "line-report")):
-            self.assertIn(f"pass  {split}: {feature} ends merged in status.json", out)
-            self.assertIn(f"pass  {split}: project-verify.md passes project_verify.py check", out)
-            self.assertIn(f"pass  {split}: the branch project/{split} is in the sandbox's origin", out)
-        self.assertEqual(out.count("nothing was pushed to the default branch"), 1)
+        for feature in self.ORDER:
+            self.assertIn(f"pass  {feature} ends merged in status.json", out)
+        self.assertNotRegex(out, r"(?m)^pass  tally: ")
+        self.assertEqual(self.text(self.production, "tally", "lines.py").count("def "), 2)
 
     def test_list_reports_the_pair_in_the_overlaps_field_of_each_feature(self):
         case = dry_run.load_case(TWO)["overlap"]
         self.assertEqual(sorted(case["features"]), ["count-lines", "line-report"])
-        for split, name in (("counts", "count-lines"), ("report", "line-report")):
-            other = next(one for one in case["features"] if one != name)
-            path = os.path.join(self.folder, split, "status.json")
-            write(os.path.dirname(path), "status.json", json.dumps({"items": {name: {"state": "running",
-                                                                                      "overlaps": [other]}}}))
+        items = {name: {"state": "running", "overlaps": [next(one for one in case["features"] if one != name)]}
+                 for name in case["features"]}
+        write(os.path.join(self.folder, "tally"), "status.json", json.dumps({"items": items}))
         code, out, err = run_script("loop_features.py", "list", "--json", "--repo", self.production,
                                     "--specs", self.specs, env=self.env)
         self.assertEqual(code, 0, out + err)
         rows = {row["feature"]: row for row in json.loads(out)}
         self.assertEqual(rows["count-lines"]["overlaps"], ["line-report"])
         self.assertEqual(rows["line-report"]["overlaps"], ["count-lines"])
+        self.assertEqual({row["split"] for row in rows.values()}, {"tally"})
 
     def test_the_two_features_name_the_same_file_and_the_case_says_what_a_lead_should_do(self):
         case = dry_run.load_case(TWO)
-        for split, name in (("counts", "count-lines"), ("report", "line-report")):
-            with open(os.path.join(self.folder, split, name, "feature.md"), encoding="utf-8") as handle:
-                self.assertIn(case["overlap"]["files"][0], handle.read())
+        for name in self.ORDER:
+            self.assertIn(case["overlap"]["files"][0], self.text(self.folder, "tally", name, "feature.md"))
         for expected in case["expect"]["lead_should"]:
             path, _, lines = expected["source"].partition(":")
             first, _, last = lines.partition("-")
@@ -425,6 +467,12 @@ class TwoSplits(Stepper):
         code, out = self.report("--lead", "agent")
         self.assertIn("NOTE  expected of the lead, checked in a live run only, not here: name every pair", out)
         self.assertIn("(skills/project-lead/SKILL.md:96-102)", out)
+
+    def test_a_case_feature_no_split_holds_fails_the_report_and_names_it(self):
+        shutil.rmtree(os.path.join(self.folder, "tally", "line-report"))
+        out = self.failed("every feature the case expects is a folder of the project: no feature folder for "
+                          "line-report in tally")
+        self.assertNotIn("pass  line-report", out)
 
 
 class Clean(Layout2):
@@ -461,18 +509,23 @@ class Clean(Layout2):
             self.assertTrue(os.path.exists(kept), kept)
         self.assertIn(f"left alone, not cloned from this sandbox's origin: {theirs}", out)
 
-    def test_clean_of_a_run_that_made_no_checkout_removes_the_work_folder_it_never_had_without_error(self):
+    def test_clean_of_a_run_that_made_no_checkout_makes_no_work_folder_and_keeps_what_is_there(self):
         self.begin2(TALLY)
+        sentinel = write(os.path.join(self.home, "work", "other-project"), "keep.txt", "keep")
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(os.path.join(self.home, "work")))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "work", TALLY)))
+        self.assertTrue(os.path.exists(sentinel))
+        self.assertFalse(os.path.exists(self.sandbox))
 
-    def test_the_work_folder_goes_when_the_last_checkout_in_it_does(self):
+    def test_the_projects_work_folder_goes_when_its_last_checkout_does_and_work_stays(self):
         self.begin2(TALLY)
+        os.makedirs(os.path.join(self.home, "work"))  # a work folder an earlier run, or a person, made
         self.make_work("count-lines", os.path.join(self.sandbox, "origin.git"))
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(os.path.join(self.home, "work")))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "work", TALLY)))
+        self.assertTrue(os.path.isdir(os.path.join(self.home, "work")))
 
 
 class LeadDry(Layout2):
@@ -545,7 +598,7 @@ class LeadDry(Layout2):
         self.assertIn("model: not set: the tool uses its own", text)
         for name in ("dry_run.py", "dry_run_agent.py"):
             with open(os.path.join(SCRIPTS, name), encoding="utf-8") as handle:
-                self.assertNotRegex(handle.read().lower(), r"claude-(?:opus|sonnet|haiku|fable)|\b(?:opus|sonnet|haiku)\b")
+                self.assertNotRegex(handle.read().lower(), r"claude-[a-z]+-\d|\bmodel\w*\s*=\s*[\'\"][a-z]")
 
     def test_a_model_that_is_not_a_model_name_is_refused_and_nothing_is_started(self):
         self.begin2(TALLY, "--lead", "agent")

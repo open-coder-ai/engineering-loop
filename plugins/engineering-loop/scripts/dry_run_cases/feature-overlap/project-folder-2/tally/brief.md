@@ -1,7 +1,7 @@
 # Brief: tally
 
 - Source: the dry run's built-in case · Date: 2026-11-23
-- Production repo: dry-run/tally · Project branch: project/report
+- Production repo: dry-run/tally · Project branch: project/tally
 - Phase: single
 
 ## Goal
@@ -15,7 +15,8 @@ A tiny command that reports how many lines a text file has.
 ## Goals
 | ID | Goal | Milestone |
 | --- | --- | --- |
-| G2 | It reports its version | M1 |
+| G1 | It counts the lines of a file | M1 |
+| G2 | It reports the count as a line of text | M1 |
 
 ## Not doing
 - Reading anything but a plain text file

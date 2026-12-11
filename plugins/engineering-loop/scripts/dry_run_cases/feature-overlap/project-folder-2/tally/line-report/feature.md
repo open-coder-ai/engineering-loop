@@ -5,8 +5,8 @@
 - Must:
   - `format_lines(3)` returns `lines: 3`.
   - `format_lines(1)` returns `lines: 1`, with no plural word.
-- Not doing: reading a file (the count-lines feature of the counts split).
+- Not doing: reading a file (the count-lines feature).
 - Goals: G2 · Rules: none · Decisions: D1
 - Areas: none
-- Human checks: H1
+- Human checks: H2
 - Size: about 1 task

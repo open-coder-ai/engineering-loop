@@ -294,7 +294,7 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
         "from the creation at the base")
 
 
-def session_marks(add, entry, status, sandbox, finished=()):
+def session_marks(add, entry, status, sandbox, finished=(), where="the production repo"):
     """Add the hook-mark check of a run led by an agent, from the counts the gate keeps by session_id (gate_seen).
 
     The lead's own hook calls carry no item-session mark, so the totals cannot say what a correct run looks like.
@@ -306,7 +306,7 @@ def session_marks(add, entry, status, sandbox, finished=()):
     session_id recorded for both counts as an item's.
     """
     if not isinstance(entry, dict):
-        return add(MARKS, False, "the hook noted no call in the production repo on a loop branch")
+        return add(MARKS, False, f"the hook noted no call in {where} on a loop branch")
     items = {one for held in ((status or {}).get("items") or {}).values() if isinstance(held, dict)
              for one in held.get("session_ids") or [] if isinstance(one, str)}
     leads = {held.get("session_id") for held in load_record(sandbox)["sessions"] if isinstance(held, dict)} - items

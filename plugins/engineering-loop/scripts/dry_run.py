@@ -805,6 +805,10 @@ def project_checks_2(sandbox, case, lead="driver"):
         return results
     mark, homes, everything = marked(sandbox), {name: split for name, split, _ in loop_paths.feature_dirs(paths)}, {}
     many = len(splits) > 1
+    absent = sorted(set(case["expect"]["items"]) - set(homes))
+    if absent:  # an expected feature no split holds has no checks of its own: say so, never drop it
+        add("every feature the case expects is a folder of the project", False,
+            f"no feature folder for {', '.join(absent)} in {', '.join(sorted(splits)) or 'any split'}")
     for number, (name, folder) in enumerate(sorted(splits.items()), 1):
         tag = (lambda text, name=name: f"{name}: {text}") if many else (lambda text: text)
         mine = {feature: state for feature, state in case["expect"]["items"].items() if homes.get(feature) == name}
@@ -901,7 +905,8 @@ def hook_marks(add, production, led=None, paths=None):
         entry = None
     entry = work_entry(paths) if paths else entry if isinstance(entry, dict) else None
     if led:
-        return dry_run_agent.session_marks(add, entry, *led)
+        return dry_run_agent.session_marks(add, entry, *led, where="the feature work checkouts" if paths else
+                                           "the production repo")
     mark, specs = (hook_counts(entry, name) for name in ("item_session", "specs"))
     if entry is None:
         detail = "the hook noted no call in the production repo on a loop branch"
@@ -909,7 +914,8 @@ def hook_marks(add, production, led=None, paths=None):
         shown = [f"{label}: " + ("not noted" if counts is None else f"yes {counts['yes']}, no {counts['no']}")
                  for label, counts in (("item-session mark", mark), ("specs repo", specs))]
         detail = esc(f"{entry.get('calls', 'unknown')} hook call(s); " + "; ".join(shown))
-    add("every hook call the gate counted in the production repo on a loop branch saw the driver's item-session mark",
+    where = "the feature work checkouts" if paths else "the production repo"
+    add(f"every hook call the gate counted in {where} on a loop branch saw the driver's item-session mark",
         mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
@@ -1045,7 +1051,7 @@ def clone_origin(folder):
 
 def remove_run_files(sandbox):
     """Layout 2: remove what a run made in the loop's home for this sandbox: the feature checkouts cloned from its
-    origin (<home>/work/<project>/<feature>, and the folders above them once empty) and each split's driver files
+    origin (<home>/work/<project>/<feature>, and <home>/work/<project> once empty) and each split's driver files
     (<home>/project-run/<key>.*). Other checkouts and files there are not the sandbox's and stay. Return what stayed."""
     try:
         paths = loop_paths.resolve(os.path.join(sandbox, "production"))
@@ -1061,9 +1067,8 @@ def remove_run_files(sandbox):
             loop_paths.rmtree(folder)
         else:
             stayed.append(folder)
-    for folder in (work, os.path.dirname(work)):
-        with contextlib.suppress(OSError):  # only an empty folder goes
-            os.rmdir(folder)
+    with contextlib.suppress(OSError):  # only the project's own folder, and only when empty: <home>/work may be older
+        os.rmdir(work)
     run_dir = os.path.join(loop_paths.home(), "project-run")
     for split in splits:
         key = loop_paths.run_key(paths, split)

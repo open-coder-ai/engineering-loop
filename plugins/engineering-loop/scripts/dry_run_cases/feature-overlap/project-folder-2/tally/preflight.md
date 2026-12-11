@@ -1,6 +1,6 @@
 # Preflight: tally
 - Production repo: dry-run/tally · Default branch: main
-- Project branch: project/counts · Status checks required on it: no
+- Project branch: project/tally · Status checks required on it: no
 - Install: `none` · Unit tests: `python -m unittest discover -s tests` · Integration tests: `none`
 - Lint / format / type check: `none` · Rule tests: `none`
 - CI: none
