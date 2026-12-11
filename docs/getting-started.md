@@ -180,12 +180,12 @@ guessed. A feature that depends on a failed one is blocked.
 
 ## What has been run
 
-[docs/runs.json](runs.json) lists 16 live dry runs of the built-in `project-three-items` case, 12 led by the driver
-(2026-11-24 to 2026-12-02) and 4 led by an agent (2026-12-04 to 2026-12-11): 6 ended pass, 9 ended fail and 1 has no
+[docs/runs.json](runs.json) lists 17 live dry runs of the built-in `project-three-items` case, 12 led by the driver
+(2026-11-24 to 2026-12-02) and 5 led by an agent (2026-12-04 to 2026-12-11): 6 ended pass, 10 ended fail and 1 has no
 report. The best agent-led run, on 2026-12-04 (Claude Code 2.1.336, Linux, led by a lead agent), merged all three items
 and passed 29 of 29 report checks; the lead's own wall clock was 19 min 57 s, which leaves out the item sessions, and
-its tokens are unmeasured. The latest, on 2026-12-11 in a cloud session, merged none: the cloud worker had no user-scope
-plugin install, so its item sessions did not find the run skill. That is one small case in a sandbox, not an average and not a real repository. The first six runs are
+its tokens are unmeasured. Two ran on 2026-12-11 in a cloud session and merged none: the first had no user-scope plugin install, so its item
+sessions did not find the run skill; the second had one, its sessions loaded the skills, and its items parked at the commit gate. That is one small case in a sandbox, not an average and not a real repository. The first six runs are
 in [Live project dry runs](dry-runs.md).
 
 ## Next
