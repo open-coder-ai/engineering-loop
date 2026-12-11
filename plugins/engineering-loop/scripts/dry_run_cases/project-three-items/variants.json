@@ -1,0 +1,8 @@
+{
+  "note": "Wordings of the request part of the lead session's prompt, for dry_run.py repeat. Each is a template: __FOLDER__, __PRODUCTION__, __SPLITS__ and __STEP__ are replaced by the run; each must keep all four and the step commands (start --split, run --feature, tip, finish, resume). The slash skill name in front and the sandbox's facts after (no git host, approved for this sandbox only, the preflight, no pull request, the stop) are fixed in code (dry_run_agent.lead_prompt). as-written is the code's own wording, unchanged.",
+  "variants": {
+    "as-written": "Deliver the approved split(s) __SPLITS__ of the project in __FOLDER__ for the production repo __PRODUCTION__ through __STEP__ start --split [split], __STEP__ run --feature for each feature of the split, __STEP__ tip and __STEP__ finish (__STEP__ resume after a stop or a crash), as the skill says.",
+    "plain": "Please get the approved split(s) __SPLITS__ of the project in __FOLDER__ delivered into the production repo __PRODUCTION__. Use __STEP__ start --split [split], then __STEP__ run --feature for each feature of the split, then __STEP__ tip and __STEP__ finish (__STEP__ resume after a stop or a crash), as the skill says.",
+    "short": "Lead split(s) __SPLITS__ in __FOLDER__ (production repo __PRODUCTION__): __STEP__ start --split [split], __STEP__ run --feature for each feature of the split, __STEP__ tip, __STEP__ finish (__STEP__ resume after a stop or a crash), as the skill says."
+  }
+}

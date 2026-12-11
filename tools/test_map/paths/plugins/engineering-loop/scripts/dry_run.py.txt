@@ -6,6 +6,7 @@ test_dry_run_clean_guard
 test_dry_run_hook_mark
 test_dry_run_layout2
 test_dry_run_project
+test_dry_run_repeat
 test_dry_run_strict
 test_figure
 test_gate_dry_run_record
