@@ -34,6 +34,7 @@ UNREADABLE = "the specs history could not be read in full"
 LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
 REGULAR_MODES = ("100644", "100755")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
 LOCK_LABEL = "tests lock"  # the label of the snapshot 'lock' takes in folder mode: where a lock's history starts
 CHANGE_FIELDS = {"task", "file", "from", "to", "reason", "approved_by"}
 DROP_FIELDS = CHANGE_FIELDS - {"to"} | {"dropped"}
@@ -1009,8 +1010,49 @@ def unlocked_merged_items(repo, project_dir, head, before):
     return found
 
 
+def tips_of(repo, head):
+    """Return the commits the checked state stands for: head, or HEAD and the merge in progress (the commit to be)."""
+    names = [head] if head else ["HEAD", "MERGE_HEAD"]
+    tips = []
+    for name in names:
+        found = git_run(repo, ["rev-parse", "--verify", "--quiet", "--end-of-options", f"{name}^{{commit}}"],
+                        text=True, encoding="utf-8", errors="replace")
+        if found.returncode == 0 and found.stdout.strip():
+            tips.append(found.stdout.strip())
+        elif head or name == "HEAD":
+            return None  # the state cannot be read, so no absence is excused
+    return tips
+
+
+def not_yet_here(repo, tips, owners, name, entries):
+    """Say whether a locked file that is absent belongs to items none of which has reached the checked state.
+
+    An item has not reached it only when status.json records the item as merged at a full commit that git reads and
+    that is no ancestor of any tip, and no commit reachable from a tip ever held the locked content. Anything else
+    (no record, a commit git cannot read, an ancestor, content that was there once) is a refusal, as before.
+    """
+    if not tips or not owners:
+        return False
+    for item, value in owners:
+        entry = entries.get(item) or {}
+        commit = entry.get("commit")
+        if entry.get("state") != "merged" or not isinstance(commit, str) or not FULL_SHA.fullmatch(commit):
+            return False
+        if git_run(repo, ["cat-file", "-e", f"{commit}^{{commit}}"]).returncode != 0:
+            return False
+        for tip in tips:
+            if git_run(repo, ["merge-base", "--is-ancestor", commit, tip]).returncode != 1 or reached(
+                    repo, tip, {name: value}):
+                return False
+    return True
+
+
 def project_lock_problems(repo, project_dir, head=None, before=None):
-    """Return the finding lines for earlier items' locked tests that differ in the working tree or at head."""
+    """Return the finding lines for earlier items' locked tests that differ in the working tree or at head.
+
+    A locked test that is absent is not a finding while every item that locked it is merged at a commit this state
+    does not hold yet (a feature cut before that item merged, catching up): see not_yet_here.
+    """
     data, bad = project_lock(project_dir)
     if bad:
         return [bad]
@@ -1021,9 +1063,16 @@ def project_lock_problems(repo, project_dir, head=None, before=None):
     found = dropped_from_lock(project_dir, history=history, repo=repo)
     files, corrections = locked_files(data), approved_corrections(project_dir)
     current = {} if head else digests(repo, files)
+    owners, entries, tips = {}, driver_entries(project_dir), None
+    for key, body in data["tasks"].items():
+        for name, value in body["files"].items():
+            owners.setdefault(name, []).append((key.split(":", 1)[0], value))
     for name, value in sorted(files.items()):
         now = digest_at(repo, head, name) if head else current[name]
         if now is None:
+            tips = tips_of(repo, head) if tips is None else tips
+            if not_yet_here(repo, tips, owners.get(name, []), name, entries):
+                continue
             found.append(f"{name} is no longer a regular file, and an earlier item locked it in the project lock")
         elif now not in accepted_hashes(value, corrections.get(name, [])):
             found.append(f"{name} differs from the project tests lock: an earlier item locked it, and no approved "

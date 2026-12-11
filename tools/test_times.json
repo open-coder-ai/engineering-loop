@@ -6334,6 +6334,18 @@
   "test_merge_check_upstream.Rule.test_a_branch_at_its_upstream_passes": 0.1,
   "test_dry_run_layout2.Start.test_the_sandbox_preflight_fails_a_spec_added_to_a_feature_not_marked_own_spec": 0.819,
   "test_dry_run_layout2.Start.test_the_sandbox_preflight_fails_another_file_added_to_an_own_spec_feature": 0.731,
-  "test_dry_run_layout2.Start.test_the_sandbox_preflight_passes_a_spec_the_runs_own_stage_added_to_an_own_spec_feature": 0.679
+  "test_dry_run_layout2.Start.test_the_sandbox_preflight_passes_a_spec_the_runs_own_stage_added_to_an_own_spec_feature": 0.679,
+  "test_gate_lock_not_yet.NotYetHere.test_a_claim_of_not_yet_here_is_refused_when_the_test_was_here_under_another_commit": 0.803,
+  "test_gate_lock_not_yet.NotYetHere.test_a_different_file_in_the_place_of_the_test_is_refused_before_the_delivery_too": 0.77,
+  "test_gate_lock_not_yet.NotYetHere.test_a_merge_that_brings_the_project_branch_in_and_deletes_the_test_is_refused": 1.723,
+  "test_gate_lock_not_yet.NotYetHere.test_a_recorded_commit_that_cannot_be_read_is_refused": 3.983,
+  "test_gate_lock_not_yet.NotYetHere.test_an_item_that_is_not_recorded_as_merged_is_refused": 1.409,
+  "test_gate_lock_not_yet.NotYetHere.test_changing_the_locked_test_without_an_approved_correction_is_refused": 0.763,
+  "test_gate_lock_not_yet.NotYetHere.test_once_the_delivery_is_in_this_branch_deleting_the_test_is_refused": 1.401,
+  "test_gate_lock_not_yet.NotYetHere.test_once_the_delivery_is_in_this_branch_renaming_the_test_is_refused": 0.807,
+  "test_gate_lock_not_yet.NotYetHere.test_one_item_that_has_reached_this_branch_is_enough_to_refuse": 0.819,
+  "test_gate_lock_not_yet.NotYetHere.test_the_catch_up_merge_and_the_push_of_a_branch_cut_before_the_delivery_pass": 1.892,
+  "test_gate_lock_not_yet.NotYetHere.test_the_merge_that_keeps_the_test_passes_at_push": 0.976,
+  "test_gate_lock_not_yet.NotYetHere.test_the_project_lock_check_passes_before_the_catch_up_and_after_it_and_not_after_the_test_is_dropped": 0.53
  }
 }
