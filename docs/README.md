@@ -19,7 +19,7 @@ New here? Read [Getting started](getting-started.md), then [Concepts](concepts.m
 | [Roadmap](roadmap.md) | What is in review, approved and proposed |
 | [Decisions](decisions.md) | The public decisions behind the design |
 | [Standards](STANDARDS.md) | Which standards and patterns the loop uses, plans to use and does not use |
-| [Skill evals](SKILL_EVALS.md) | See how `tools/skill_eval.py` tests what an agent does with a skill: `skill_eval.py check` runs with no model, and the paid arms (`--confirm-paid`) are the owner's command |
+| [Skill evals](SKILL_EVALS.md) | See how `tools/skill_eval.py` tests what an agent does with a skill: `skill_eval.py check` runs with no model, and the rule arms (gate only, gate and prose, gate and JSON) print with `run --dry`, and the paid arms (`--confirm-paid`) are the owner's command |
 | [Verify record as a required check](verify-record-check.md) | An example GitHub Actions workflow you add to your own production repo to run `verify_record.py ci` as a required check; this repo does not run it |
 | [Chock integration](chock-integration.md) | How the loop and the Chock guardrail tool fit together |
 

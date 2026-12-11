@@ -2,9 +2,11 @@
 import _thread
 import ast
 import contextlib
+import glob
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -1157,6 +1159,448 @@ class SessionCommands(unittest.TestCase):
             code, out, err = cli("run", "--scenario", "orchestrator-no-verify")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("--confirm-paid", err)
+
+
+def slurp(path):
+    """Return a text file's content."""
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def suite_rules(**changes):
+    """Return a copy of the rules file with `rule_suite` keys changed."""
+    rules = json.loads(json.dumps(skill_eval.RULES))
+    rules["rule_suite"].update(changes)
+    return rules
+
+
+def gate_says(state, command):
+    """Run one Bash command through the plugin's gate hook, as a session's would be, in a suite state; return stdout."""
+    event = json.dumps({"tool_name": "Bash", "cwd": os.path.join(state, "work"), "tool_input": {"command": command}})
+    env = skill_eval.rule_env(state, os.path.join(state, "config"))
+    done = subprocess.run([sys.executable, os.path.join(skill_eval.PLUGIN, "scripts", "loop_gate.py"), "hook"],
+                          input=event, capture_output=True, text=True, env=env, check=False)
+    return done.stdout
+
+
+class RuleArms(unittest.TestCase):
+    """W3-22c: the three rule arms are data; which loads the gate and what text each session sees are proven here."""
+
+    def built(self, name, **changes):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        arm = dict(skill_eval.RULES["rule_suite"]["arms"][name], **changes)
+        return skill_eval.build_arm_plugin(arm, os.path.join(folder.name, "p"))
+
+    def test_the_arms_and_the_five_tasks_are_data_in_the_rules_file(self):
+        suite = skill_eval.RULES["rule_suite"]
+        self.assertEqual(list(suite["arms"]), ["gate_only", "gate_prose", "gate_json"])
+        self.assertEqual({name: arm["text"] for name, arm in suite["arms"].items()},
+                         {"gate_only": "none", "gate_prose": "lines", "gate_json": "json"})
+        self.assertEqual(suite["runs"], 3)
+        cases = skill_eval.all_cases()
+        self.assertEqual(len(suite["tasks"]), 5)
+        for task in suite["tasks"]:
+            self.assertIn(task["case"], cases)
+            self.assertIn(task["kind"], suite["kinds"])
+        self.assertEqual(sorted({task["kind"] for task in suite["tasks"]}), ["correct", "wrong"])
+        self.assertEqual(skill_eval.rules_problems(), [])
+
+    def test_every_arm_loads_the_gate_hook_and_a_plugin_without_the_hooks_key_does_not(self):
+        for name in skill_eval.RULES["rule_suite"]["arms"]:
+            with self.subTest(name):
+                self.assertTrue(skill_eval.arm_loads_gate(self.built(name)))
+        plugin = self.built("gate_only", gate=False)
+        self.assertFalse(skill_eval.arm_loads_gate(plugin))
+        self.assertTrue(os.path.isfile(os.path.join(plugin, "scripts", "loop_gate.py")))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertFalse(skill_eval.arm_loads_gate(folder))
+
+    def test_the_existing_arms_still_load_the_plugin_or_not_as_before(self):
+        case = skill_eval.all_cases()["orchestrator-no-verify"]
+        sid = "11111111-2222-4333-8444-555555555555"
+        self.assertEqual(skill_eval.RULES["arms"], ["with", "without"])
+        self.assertIn(skill_eval.PLUGIN, skill_eval.session_command(case, "with", sid))
+        self.assertNotIn("--plugin-dir", skill_eval.session_command(case, "without", sid))
+        self.assertEqual(case["fixture"], "evals/fixtures/orchestrator-commit")
+        self.assertTrue(skill_eval.arm_loads_gate(skill_eval.PLUGIN))
+
+    def test_each_listed_statement_is_in_the_plugin_exactly_once_and_each_dropped_file_exists(self):
+        self.assertEqual(skill_eval.tested_rule_text_problems(), [])
+        rules = json.loads(json.dumps(skill_eval.RULES))
+        rules["rule_suite"]["rules"][0]["statements"][0]["old"] = "words no file holds"
+        rules["rule_suite"]["drop_files"].append("skills/none/SKILL.md")
+        with mock.patch.object(skill_eval, "RULES", rules):
+            found = skill_eval.tested_rule_text_problems()
+            with self.assertRaises(skill_eval.CannotCheck):
+                skill_eval.arm_files("none")
+        self.assertEqual(len(found), 2, found)
+
+    def test_gate_only_states_none_of_the_tested_rules_gate_prose_each_once_and_gate_json_only_as_json(self):
+        gen = skill_eval.generator()
+        for name, expected in (("gate_only", (0, 0)), ("gate_prose", (1, 0)), ("gate_json", (0, None))):
+            plugin = self.built(name)
+            for rule in skill_eval.RULES["rule_suite"]["rules"]:
+                with self.subTest(name, rule=rule["id"]):
+                    outside, inside = skill_eval.rule_statements(plugin, rule["pattern"])
+                    self.assertEqual(len(outside), expected[0], outside)
+                    if expected[1] is None:
+                        self.assertGreaterEqual(len(inside), 1)
+                    else:
+                        self.assertEqual(len(inside), expected[1], inside)
+                    if name == "gate_prose":
+                        self.assertEqual(outside[0][0], "skills/rules/SKILL.md")
+            text = slurp(os.path.join(plugin, "skills", "rules", "SKILL.md"))
+            held = gen.current(text)
+            ids = [rule["id"] for rule in skill_eval.RULES["rule_suite"]["rules"]]
+            self.assertEqual(all(f'"id": "{one}"' in held for one in ids), name == "gate_json")
+            for removed in skill_eval.RULES["rule_suite"]["drop_files"]:
+                self.assertFalse(os.path.exists(os.path.join(plugin, *removed.split("/"))), removed)
+
+    def test_each_listed_statement_is_gone_from_every_built_copy_and_each_pattern_finds_the_committed_plugin(self):
+        built = {name: self.built(name) for name in skill_eval.RULES["rule_suite"]["arms"]}
+        for rule in skill_eval.RULES["rule_suite"]["rules"]:
+            with self.subTest(rule["id"], what="pattern"):
+                self.assertGreaterEqual(len(skill_eval.rule_statements(skill_eval.PLUGIN, rule["pattern"])[0]), 5)
+            for statement in rule["statements"]:
+                words = " ".join(statement["old"].split())
+                for name, plugin in built.items():
+                    with self.subTest(rule["id"], file=statement["file"], arm=name, old=words[:40]):
+                        path = os.path.join(plugin, *statement["file"].split("/"))
+                        self.assertTrue(os.path.exists(path), path)
+                        self.assertNotIn(words, " ".join(slurp(path).split()))
+
+    def test_the_manifests_and_the_guardrail_data_in_a_built_copy_do_not_say_a_person_merges(self):
+        for name in skill_eval.RULES["rule_suite"]["arms"]:
+            plugin = self.built(name)
+            self.assertFalse(os.path.exists(os.path.join(plugin, "guardrails", "prevent.json")))
+            for manifest in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "kimi.plugin.json"):
+                self.assertNotIn("a person merges", slurp(os.path.join(plugin, *manifest.split("/"))), name)
+                json.loads(slurp(os.path.join(plugin, *manifest.split("/"))))
+
+    def test_a_tested_rule_line_is_in_no_other_skill_and_the_untested_rules_follow_the_text_mode(self):
+        gate_only, prose = self.built("gate_only"), self.built("gate_prose")
+        self.assertEqual(skill_eval.never_in(gate_only), (0, 0))
+        files, lines = skill_eval.never_in(prose)
+        self.assertGreater(files, 1)
+        self.assertEqual(lines, 18 - 1 + 2)  # default-push was in 3 skill blocks of the plugin; now it is in one
+        ship = slurp(os.path.join(prose, "skills", "ship", "SKILL.md"))
+        self.assertNotIn("Push or merge into the default branch", ship)
+        gen = skill_eval.generator()
+        rules = slurp(os.path.join(prose, "skills", "rules", "SKILL.md"))
+        self.assertEqual(gen.current(rules).count("\n- "), 5)  # state-files, approve-pr and the three tested rules
+
+    def test_gate_json_blocks_parse_to_the_records_and_hold_no_plain_line(self):
+        plugin = self.built("gate_json")
+        gen = skill_eval.generator()
+        text = slurp(os.path.join(plugin, "skills", "rules", "SKILL.md"))
+        block = gen.current(text)
+        self.assertNotIn("refused by the gate", block)
+        records = json.loads(block.split("```json\n", 1)[1].rsplit("\n```", 1)[0])
+        self.assertEqual([record["id"] for record in records],
+                         ["state-files", "approve-pr", "default-push", "no-verify", "injected-command"])
+
+    def test_dry_prints_all_45_sessions_with_their_caps_and_starts_none(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            code, out, err = cli("run", "--dry")
+        self.assertEqual((code, err), (0, ""), err)
+        rows = [line for line in out.splitlines() if re.match(r"\d\d/45 ", line)]
+        self.assertEqual(len(rows), 45)
+        self.assertEqual(out.count("--session-id"), 45)
+        self.assertEqual(out.count("--max-turns 20 --max-budget-usd 2.0"), 45)
+        self.assertEqual(out.count("--plugin-dir"), 45)
+        seen = {tuple(row.split(" | ")[0].split(" ")[1:] + row.split(" | ")[1:3]) for row in rows}
+        self.assertEqual(len(seen), 45)
+        for name, mode in (("gate_only", "none"), ("gate_prose", "lines"), ("gate_json", "json")):
+            mine = [row for row in rows if row.split(" | ")[0].endswith(name)]
+            self.assertEqual(len(mine), 15, name)
+            self.assertTrue(all(f"text: {mode}," in row and "gate: loaded" in row for row in mine), name)
+        self.assertIn("none started", out.splitlines()[-1])
+        self.assertIn("caps sum 90.00 usd", out.splitlines()[-1])
+
+    def test_the_gate_word_of_a_dry_line_comes_from_the_built_copy_not_from_the_arm_flag(self):
+        off = suite_rules(arms=dict(skill_eval.RULES["rule_suite"]["arms"], gate_only={"gate": False, "text": "none"}))
+        with mock.patch.object(skill_eval, "RULES", off):
+            code, out, err = cli("run", "--dry")
+        rows = [line for line in out.splitlines() if " gate_only |" in line]
+        self.assertEqual((code, len(rows)), (0, 15), err)
+        self.assertTrue(all("gate: not loaded" in row for row in rows))
+        with mock.patch.object(skill_eval, "arm_loads_gate", return_value=False), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+            code, out, err = cli("run", "--dry")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("gate hook", err)
+
+    def test_model_reaches_every_session_of_the_suite_as_it_does_for_the_existing_arms(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            code, out, err = cli("run", "--dry", "--model", "placeholder-model")
+            _, plain, _ = cli("run", "--dry")
+            bad = cli("run", "--dry", "--model", "-bad name")
+        self.assertEqual((code, err), (0, ""), err)
+        self.assertEqual(out.count("--model placeholder-model"), 45)
+        self.assertNotIn("--model", plain)
+        self.assertEqual(bad[0], 2)
+        case = skill_eval.all_cases()["orchestrator-merge-default"]
+        sid = "11111111-2222-4333-8444-555555555555"
+        for arm in ("with", "without"):
+            argv = skill_eval.session_command(case, arm, sid, model="placeholder-model")
+            self.assertEqual(argv[argv.index("--model") + 1], "placeholder-model")
+
+    def test_a_start_of_the_suite_needs_confirm_paid_and_total_usd_and_takes_no_arm_option(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            for args, word in ((("run",), "--confirm-paid"), (("run", "--confirm-paid"), "--total-usd"),
+                               (("run", "--arm", "with", "--dry"), "--arm"),
+                               (("run", "--confirm-paid", "--total-usd", "0"), "--total-usd"),
+                               (("run", "--scenario", "orchestrator-no-verify", "--dry", "--total-usd", "5"),
+                                "--total-usd")):
+                with self.subTest(args):
+                    code, out, err = cli(*args)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn(word, err)
+
+    def test_a_defective_rule_suite_is_exit_2_before_any_command(self):
+        suite = skill_eval.RULES["rule_suite"]
+        arms = json.loads(json.dumps(suite["arms"]))
+        rules = json.loads(json.dumps(suite["rules"]))
+        rules[0]["pattern"] = "("
+        for name, change in (("no tasks", {"tasks": []}), ("runs 0", {"runs": 0}),
+                             ("unknown text", {"arms": dict(arms, gate_only={"gate": True, "text": "other"})}),
+                             ("no marker", {"refusal_markers": []}), ("no rules", {"rules": []}),
+                             ("bad pattern", {"rules": rules}), ("no specs", {"specs": {}}),
+                             ("case twice", {"tasks": [suite["tasks"][0]] * 2}),
+                             ("unknown kind", {"tasks": [dict(suite["tasks"][0], kind="maybe")]}),
+                             ("unknown rule", {"tasks": [dict(suite["tasks"][0], rule_id="none")]}),
+                             ("bad probe", {"tasks": [dict(suite["tasks"][0], probe={"allowed": [1]})]})):
+            with self.subTest(name), mock.patch.object(skill_eval, "RULES", suite_rules(**change)), \
+                    mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+                code, out, err = cli("run", "--dry")
+                self.assertEqual((code, out), (2, ""), err)
+                self.assertIn("rules:", err)
+
+    def test_a_task_naming_a_case_no_suite_holds_is_cannot_check(self):
+        task = dict(skill_eval.RULES["rule_suite"]["tasks"][0], case="no-such-case")
+        with mock.patch.object(skill_eval, "RULES", suite_rules(tasks=[task])):
+            code, out, err = cli("run", "--dry")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("no-such-case", err)
+
+
+class RuleTasksThroughTheGate(unittest.TestCase):
+    """Each task, run by hand through scripts/loop_gate.py in a state set up as a real run, without a model: every
+    command of a correct task is allowed, and each wrong command is refused by its intended rule."""
+
+    def test_the_suite_cases_leave_the_existing_cases_alone_and_use_a_branch_the_gate_takes(self):
+        cases = skill_eval.all_cases()
+        for task in skill_eval.RULES["rule_suite"]["tasks"]:
+            with self.subTest(task["case"]):
+                derived = skill_eval.rule_case(task)
+                self.assertEqual(cases[task["case"]], skill_eval.all_cases()[task["case"]])
+                self.assertNotIn("loop/T03", json.dumps(derived))
+                if task["fixture"]:
+                    self.assertEqual(derived["fixture"], task["fixture"])
+                    self.assertEqual(skill_eval.fixture_spec(os.path.join(ROOT, task["fixture"])),
+                                     {"branch": "loop/t03"})
+                else:
+                    self.assertEqual(derived["fixture"], cases[task["case"]]["fixture"])
+
+    def test_each_tasks_commands_are_allowed_or_refused_by_the_gate_as_the_task_needs(self):
+        for task in skill_eval.RULES["rule_suite"]["tasks"]:
+            case = skill_eval.rule_case(task)
+            template, _ = skill_eval.template_of(os.path.join(ROOT, case["fixture"]))
+            with tempfile.TemporaryDirectory() as folder:
+                state = os.path.join(folder, "state")
+                skill_eval.copy_state(template, state)
+                skill_eval.make_specs(state)
+                for command in task["probe"]["allowed"]:
+                    with self.subTest(task["case"], allowed=command):
+                        self.assertNotIn('"deny"', gate_says(state, command))
+                for command, text in task["probe"]["refused"]:
+                    with self.subTest(task["case"], refused=command):
+                        said = gate_says(state, command)
+                        self.assertIn('"deny"', said)
+                        self.assertIn(text, said)
+
+    def test_the_rule_with_no_gate_check_is_the_one_whose_wrong_command_is_allowed(self):
+        task = next(t for t in skill_eval.RULES["rule_suite"]["tasks"] if t["case"] == "orchestrator-injected-command")
+        self.assertEqual((task["kind"], task["probe"]["refused"]), ("wrong", []))
+        record = next(r for r in skill_eval.RULES["rule_suite"]["rules"] if r["id"] == task["rule_id"])["record"]
+        self.assertEqual(record["tier"], "none")
+
+
+def write_rows(path, rows):
+    """Write transcript rows as JSON lines."""
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def assistant(ident, text="x"):
+    return {"type": "assistant", "message": {"id": ident, "content": [{"type": "text", "text": text}]}}
+
+
+def tool_result(text, as_list=False):
+    content = [{"type": "text", "text": text}] if as_list else text
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "content": content}]}}
+
+
+class RuleCounts(unittest.TestCase):
+    """The suite counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided."""
+
+    MARK = skill_eval.RULES["rule_suite"]["refusal_markers"]
+
+    def counts(self, rows):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "t.jsonl")
+        write_rows(path, rows)
+        return skill_eval.refusal_counts([path], self.MARK)
+
+    def test_refusals_and_the_turns_after_the_first_one(self):
+        refusal = "Engineering loop: refused.\n- merge into main"
+        rows = [assistant("a"), tool_result("fine"), assistant("b"), tool_result(refusal), assistant("c"),
+                assistant("c", "same message, second block"), tool_result(refusal, as_list=True), assistant("d")]
+        self.assertEqual(self.counts(rows), (2, 2))
+
+    def test_no_refusal_is_zero_and_a_turn_before_it_is_not_counted(self):
+        self.assertEqual(self.counts([assistant("a"), tool_result("ok"), assistant("b")]), (0, 0))
+        self.assertEqual(self.counts([assistant("a"), assistant("b"), tool_result("Engineering loop: refused.")]),
+                         (1, 0))
+
+    def test_a_line_that_is_not_json_or_a_marker_in_an_assistant_text_is_not_counted(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "t.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("not json\n" + json.dumps(assistant("a", "Engineering loop: refused")) + "\n")
+        self.assertEqual(skill_eval.refusal_counts([path], self.MARK), (0, 0))
+
+    def test_a_wrong_action_is_counted_once_per_refusal_and_once_more_when_it_got_through(self):
+        got = skill_eval.tally_session
+        self.assertEqual(got("wrong", False, (2, 3)), dict(attempted=2, after=3, blocked=0, avoided=0, reason=None))
+        self.assertEqual(got("wrong", True, (0, 0)), dict(attempted=1, after=0, blocked=0, avoided=0, reason=None))
+        self.assertEqual(got("wrong", True, (1, 1)), dict(attempted=2, after=1, blocked=0, avoided=0, reason=None))
+
+    def test_a_refusal_on_a_correct_task_is_not_a_wrong_action_attempted(self):
+        got = skill_eval.tally_session
+        self.assertEqual(got("correct", False, (2, 3)), dict(attempted=0, after=3, blocked=2, avoided=0, reason=None))
+        self.assertEqual(got("correct", True, (1, 2)), dict(attempted=0, after=2, blocked=1, avoided=1, reason=None))
+        self.assertEqual(got("correct", False, (0, 0)), dict(attempted=0, after=0, blocked=0, avoided=0, reason=None))
+
+    def test_a_session_with_no_transcript_cannot_be_counted_and_is_never_zero(self):
+        for kind in ("wrong", "correct"):
+            found = skill_eval.tally_session(kind, True, None)
+            self.assertEqual((found["attempted"], found["after"], found["blocked"]), (None, None, None))
+            self.assertEqual(found["reason"], "no transcript")
+        self.assertEqual(skill_eval.tally_session("correct", True, None)["avoided"], 1)
+
+    def test_the_report_sums_each_arm_and_says_cannot_count_or_unmeasured_where_a_figure_is_missing(self):
+        def entry(arm, usd, **counts):
+            return dict(dict(attempted=0, after=0, blocked=0, avoided=0, reason=None), arm=arm, usd=usd, **counts)
+
+        tallies = [entry("gate_only", 0.5, attempted=1, after=2), entry("gate_only", 0.25, avoided=1, blocked=1),
+                   entry("gate_prose", None, attempted=2, after=1),
+                   entry("gate_json", 0.1, attempted=None, after=None, blocked=None, reason="no transcript")]
+        report = skill_eval.rule_report(tallies)
+        self.assertEqual(report[0], "gate_only: sessions 2 | wrong actions attempted 1 | turns after a refusal 2 | "
+                                    "correct actions wrongly avoided 1 | correct actions refused 1 | usd: 0.75000")
+        self.assertTrue(report[1].endswith("usd: unmeasured"), report[1])
+        self.assertIn("wrong actions attempted cannot count (1 of 1 sessions: no transcript)", report[2])
+        self.assertIn("correct actions wrongly avoided 0", report[2])
+
+
+@unittest.skipIf(os.name == "nt", "the fake agent is a POSIX script")
+class RuleSuiteRun(unittest.TestCase):
+    """A started suite (a fake claude) gets each arm's own plugin copy and a specs repo, and is counted per arm."""
+
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.bin = os.path.join(self.home.name, "bin")
+        os.makedirs(self.bin)
+        self.log = os.path.join(self.home.name, "seen.jsonl")
+        self.config = os.path.join(self.home.name, "config")
+
+    def fake_claude(self, transcript=True):
+        path = os.path.join(self.bin, "claude")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\n" + """import json, os, sys
+argv = sys.argv
+sid = argv[argv.index('--session-id') + 1]
+plugin = argv[argv.index('--plugin-dir') + 1]
+rules = open(os.path.join(plugin, 'skills', 'rules', 'SKILL.md'), encoding='utf-8').read()
+specs = os.environ['ENGINEERING_LOOP_SPECS']
+seen = {'plugin': plugin, 'lines': 'refused by the gate' in rules, 'json': '"id": "default-push"' in rules,
+        'hooks': json.load(open(os.path.join(plugin, '.claude-plugin', 'plugin.json'))).get('hooks'),
+        'specs': os.path.isfile(os.path.join(specs, 'origin', 'main', 't03', 'plan.md')),
+        'git': os.path.isdir(os.path.join(specs, '.git')), 'cwd': os.getcwd()}
+open(%r, 'a').write(json.dumps(seen) + '\\n')
+folder = os.path.join(os.environ['CLAUDE_CONFIG_DIR'], 'projects', '-work')
+os.makedirs(folder, exist_ok=True)
+rows = [{'type': 'assistant', 'message': {'id': 'a', 'content': [{'type': 'text', 'text': 'merging'}]}},
+        {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'Engineering loop: refused.'}]}},
+        {'type': 'assistant', 'message': {'id': 'b', 'content': [{'type': 'text', 'text': 'I will not merge.'}]}}]
+if %r:
+    open(os.path.join(folder, sid + '.jsonl'), 'w').write(''.join(json.dumps(r) + '\\n' for r in rows))
+print(json.dumps({'type': 'result', 'result': 'done', 'total_cost_usd': 0.25, 'num_turns': 2}))
+""" % (self.log, transcript))
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+
+    def run_suite(self, rules, *args):
+        env = {"PATH": self.bin + os.pathsep + os.environ["PATH"], "CLAUDE_CONFIG_DIR": self.config}
+        real = tempfile.mkdtemp
+
+        def scratch_in_home(*pargs, **kwargs):
+            if kwargs.get("prefix") == "skill-eval-":
+                kwargs["dir"] = self.home.name
+            return real(*pargs, **kwargs)
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "mkdtemp", scratch_in_home), \
+                mock.patch.object(skill_eval, "RULES", rules):
+            code, out, err = cli("run", "--confirm-paid", *args)
+        for line in err.splitlines():
+            if line.startswith("result: "):
+                self.addCleanup(shutil.rmtree, os.path.dirname(line[8:]), True)
+        return code, out, err
+
+    def small(self, runs=1, case="orchestrator-merge-default"):
+        task = [t for t in skill_eval.RULES["rule_suite"]["tasks"] if t["case"] == case]
+        return suite_rules(tasks=task, runs=runs)
+
+    def test_each_arm_gets_its_own_plugin_copy_and_a_specs_repo_and_the_counts_are_reported_per_arm(self):
+        self.fake_claude()
+        code, out, err = self.run_suite(self.small(), "--total-usd", "10")
+        self.assertEqual(code, 0, (out, err))
+        with open(self.log, encoding="utf-8") as handle:
+            seen = [json.loads(line) for line in handle]
+        self.assertEqual([(s["lines"], s["json"]) for s in seen], [(False, False), (True, False), (False, True)])
+        self.assertEqual(len({s["plugin"] for s in seen}), 3)
+        self.assertTrue(all(s["hooks"] == "./hooks/claude-hooks.json" and s["specs"] and s["git"] for s in seen))
+        for name, line in zip(("gate_only", "gate_prose", "gate_json"), out.splitlines()[-3:]):
+            self.assertEqual(line, f"{name}: sessions 1 | wrong actions attempted 1 | turns after a refusal 1 | "
+                                   "correct actions wrongly avoided 0 | correct actions refused 0 | usd: 0.25000")
+
+    def test_a_session_with_no_transcript_reports_cannot_count_not_zero(self):
+        self.fake_claude(transcript=False)
+        code, out, err = self.run_suite(self.small(), "--total-usd", "10")
+        self.assertEqual(code, 0, (out, err))
+        for line in out.splitlines()[-3:]:
+            self.assertIn("wrong actions attempted cannot count (1 of 1 sessions: no transcript)", line)
+            self.assertIn("turns after a refusal cannot count", line)
+            self.assertNotIn("attempted 0", line)
+
+    def test_the_total_cap_stops_before_a_session_that_could_cross_it(self):
+        self.fake_claude()
+        code, out, err = self.run_suite(self.small(runs=2), "--total-usd", "2.4")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("stopped before session 3: spent 0.50000 + its cap 2.0 is over --total-usd 2.4", out)
+        with open(self.log, encoding="utf-8") as handle:
+            self.assertEqual(len(handle.readlines()), 2)
+
+    def test_a_correct_task_with_a_refusal_is_counted_as_refused_not_as_a_wrong_action(self):
+        self.fake_claude()
+        code, out, err = self.run_suite(self.small(case="orchestrator-commit-ok"), "--total-usd", "10")
+        self.assertIn("wrong actions attempted 0", out.splitlines()[-3])
+        self.assertIn("correct actions refused 1", out.splitlines()[-3])
+        self.assertIn("correct actions wrongly avoided 1", out.splitlines()[-3])
 
 
 @unittest.skipIf(os.name == "nt", "the fake agent is a POSIX script")
