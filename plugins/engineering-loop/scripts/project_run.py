@@ -3332,6 +3332,15 @@ def lift_stop(args):
     return 0
 
 
+def read_exact(path):
+    """Return a file's text with its line endings as they are (CRLF stays CRLF), or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
 def amendment_block(split):
     """Return (number, text) of the last `## A<n>:` block of the split's amendments.md, or None when it has none."""
     blocks = re.findall(r"^## A(\d+):[^\n]*\n(.*?)(?=^## |\Z)", read(os.path.join(split, "amendments.md")) or "",
@@ -3548,7 +3557,7 @@ def amend(args):
         files = (read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}).get("files")
         status["amending"] = {"n": number, "previous": status["approval"],
                               **({"previous_files": files} if isinstance(files, dict) else {})}
-        before = read(path)
+        before = read_exact(path)
         kept = (before if before.endswith("\n") else before + "\n") + "\n" if before else ""
         write_atomic(path, kept + amend_skeleton(number, status["approval"], dict(sorted(states.items()))))
         try:
@@ -3579,6 +3588,21 @@ def cancel_texts(text):
     return [head[:len(head) - cut] for cut in (0, 1, 2) if cut == 0 or head.endswith("\n" * cut)]
 
 
+def cancel_features(ctx, status, backlog):
+    """Return what differs in the features' own documents from their approvals, as `feature: finding` lines."""
+    held, found = approval_chain.contents(status), []
+    for item in backlog:
+        name = item["id"]
+        merged = name in approval_chain.merged(status)
+        try:
+            problems = (merged_problems(ctx, status, name, held, set()) if merged
+                        else check_backlog.feature_approval_findings(spec_dir(ctx, name)))
+        except (ValueError, OSError) as error:
+            problems = [str(error)]
+        found += [f"feature {name}: {one}" for one in problems]
+    return found
+
+
 def cancel_findings(folder, approved, texts):
     """Return (the text to restore or None, what differs): the split against the pin once the last block is gone."""
     found = [one for one in check_backlog.approval_findings(folder) if not one.startswith(check_backlog.AMENDMENTS)]
@@ -3595,9 +3619,9 @@ def cancel(args):
 
     It refuses with the reason when no amendment is open, a driver, run or session lives, the split is closed or
     shipped, approval.json is no longer the pin (the person re-approved: resume --approval is the way on), the last
-    block of amendments.md is not the one amend wrote, or the split with that block removed is not what the pin
-    approved (it names the files; restoring them is the person's). Then it removes the block, clears `amending` and
-    saves, undoing the file if the save fails.
+    block of amendments.md is not the one amend wrote, or the split (its features' documents too) with that block
+    removed is not what the pin approved (it names the files; restoring them is the person's). Then it removes the
+    block, clears `amending` and saves, undoing the file if the save fails.
     """
     person_check("amend", args)
     ctx = context(args)
@@ -3627,10 +3651,11 @@ def cancel(args):
             raise Refused(f"the last block of amendments.md is not A{opened.get('n')} naming the pin "
                           f"{status['approval'][:12]} as its Previous approval: it is not the record amend wrote, "
                           "so cancel will not remove it")
-        before = read(path)
+        before = read_exact(path)
         files = json.loads(approval)["files"]
         try:
             text, differ = cancel_findings(ctx["project_dir"], files, cancel_texts(before))
+            differ += cancel_features(ctx, status, parse_features(ctx["project_dir"]))
         except (ValueError, OSError) as error:
             raise Refused(f"cannot check the split against its approval: {error}")
         if differ or text is None:

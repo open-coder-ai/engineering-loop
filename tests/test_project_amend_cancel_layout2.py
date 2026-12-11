@@ -4,6 +4,8 @@ The sandbox is G-3's: a started split with alpha merged, the real `check_backlog
 a person runs in their own terminal.
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -129,6 +131,29 @@ class Refusals(Cancelling):
                                   "Restore those files (for example from git)")
         self.assertNotIn("amendments.md", err.split("approved:")[1])
 
+    def test_6_an_edited_feature_document_refuses_and_names_the_feature_and_file(self):
+        self.open_amendment()
+        write(self.folder, "beta/feature.md", "# Beta\n\nChanged after the amendment opened.\n")
+        self.refused_cancel("feature beta: feature.md was changed after approval")
+
+    def test_6_a_feature_document_edited_then_restored_cancels_and_resume_goes_on(self):
+        self.open_amendment()
+        path = os.path.join(self.folder, "beta", "feature.md")
+        with open(path, "rb") as handle:
+            original = handle.read()
+        write(self.folder, "beta/feature.md", "changed\n")
+        self.assertEqual(self.cancel_it()[0], 2)
+        with open(path, "wb") as handle:
+            handle.write(original)
+        self.assertEqual(self.cancel_it()[0], 0)
+        self.ok("resume")
+
+    def test_6_a_merged_features_edited_block_refuses(self):
+        self.open_amendment()
+        with open(os.path.join(self.folder, "alpha", "feature.md"), "a", encoding="utf-8") as handle:
+            handle.write("\nan edit after merge\n")
+        self.refused_cancel("feature alpha:")
+
     def test_6_an_added_and_a_removed_file_refuse(self):
         self.open_amendment()
         write(self.folder, "extra.md", "new\n")
@@ -182,6 +207,19 @@ class Succeeding(Cancelling):
 
     def test_an_existing_file_with_no_final_newline_is_restored_to_its_bytes(self):
         self.existing(b"no final newline")
+
+    def test_a_crlf_file_round_trips_byte_for_byte_through_amend_and_cancel(self):
+        notes = b"earlier notes\r\nsecond line\r\n"
+        self.put(notes)
+        self.approve_split("person:alice", "then")
+        self.begin()
+        self.amend_it()
+        self.assertTrue(self.raw().startswith(notes), self.raw())  # amend kept the earlier bytes
+        self.assertEqual(self.cancel_it()[0], 0)
+        self.assertEqual(self.raw(), notes)
+
+    def test_a_crlf_file_with_no_final_line_ending_round_trips_too(self):
+        self.existing(b"notes\r\nlast line")
 
     def test_an_existing_file_ending_in_blank_lines_is_restored_to_its_bytes(self):
         self.existing(b"two blank lines\n\n")
@@ -252,6 +290,46 @@ class Rollback(Cancelling):
         record = self.raw()
         self.cancel_with_failing_save()
         self.assertEqual(self.raw(), record)
+
+
+    def test_a_failed_save_restores_a_crlf_file_byte_for_byte(self):
+        notes = b"earlier notes\r\nsecond line\r\n"
+        self.put(notes)
+        self.approve_split("person:alice", "then")
+        self.begin()
+        self.amend_it()
+        record = self.raw()
+        self.cancel_with_failing_save()
+        self.assertEqual(self.raw(), record)
+        self.assertEqual(self.cancel_it()[0], 0)
+        self.assertEqual(self.raw(), notes)
+
+    def test_amends_own_failed_save_restores_a_crlf_file_byte_for_byte(self):
+        notes = b"earlier notes\r\nsecond line\r\n"
+        self.put(notes)
+        self.approve_split("person:alice", "then")
+        self.begin()
+        argv = ["amend", "--repo", self.repo, "--specs", self.specs, "--split", self.SPLIT]
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}), \
+                mock.patch.object(project_run, "save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                project_run.main(argv)
+        self.assertEqual(self.raw(), notes)
+
+    def test_a_failed_publish_after_the_save_leaves_a_consistent_state_and_the_error_comes_out(self):
+        pin = self.open_amendment()
+        argv = ["amend", "--cancel", "--repo", self.repo, "--specs", self.specs, "--split", self.SPLIT]
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}), \
+                mock.patch.object(project_run, "publish", side_effect=project_run.Refused("cannot commit")), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            code = project_run.main(argv)
+        self.assertEqual(code, 2)
+        self.assertIn("cannot commit", said.getvalue())
+        self.assertIsNone(self.raw())  # the block is gone and the mark is cleared: both or neither
+        self.assertNotIn("amending", self.status())
+        self.assertEqual(self.status()["approval"], pin)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, ".lock")))  # the lock is dropped
+        self.assertIn("no amendment is open", self.cancel_it()[2])
 
 
 class GateRecognition(unittest.TestCase):

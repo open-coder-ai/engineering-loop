@@ -17,7 +17,7 @@ Version 0.1.0.
   `amendments.md` (the bytes from before `amend`, or the file when `amend` made it), clears the open amendment and
   re-pins nothing. It refuses, naming why, when no amendment is open; a driver, run or session lives; the split is
   closed or shipped; `approval.json` is no longer the pin (it names `resume --approval HASH`); the last block is not the
-  one `amend` wrote; or the split without that block differs from what the pin approved (it names the files). A failed
+  one `amend` wrote; or the split (its features' documents too) without that block differs from what the pin approved (it names the files). A failed
   save puts `amendments.md` back.
 - `project_run.py amend --split S` opens an amendment of an approved layout-2 split, as a person's step. It refuses
   unless the driver is stopped (a live driver, run or session, and a closed or shipped split, refuse), while an

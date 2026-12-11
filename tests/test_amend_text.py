@@ -157,9 +157,16 @@ class PersonSteps(unittest.TestCase):
     def test_a_text_that_omits_a_step_is_found_out(self):
         text = read(SECURITY)
         self.assertEqual(names_every_step(text), [])
-        self.assertEqual(names_every_step(text.replace("`amend`, ", "")), ["project_run.py amend"])
+        self.assertEqual(names_every_step(text.replace("`amend` (also `amend --cancel`), ", "")), ["project_run.py amend"])
         self.assertEqual(names_every_step(text.replace("accept-finding", "")), ["close_review.py accept-finding"])
         self.assertEqual(names_every_step(text.replace("--approval", "")), ["resume --approval"])
+
+    def test_each_list_of_a_persons_steps_names_amend_cancel(self):
+        for name, path in (("gate-layers.md", GATE_LAYERS), ("SECURITY.md", SECURITY), ("project-lead", LEAD),
+                           ("docs/reference.md", os.path.join(ROOT, "docs", "reference.md")),
+                           ("README.md", os.path.join(ROOT, "README.md")), ("project-mode.md", MODE)):
+            self.assertIn("amend --cancel", read(path), name)
+        self.assertIn("amend --cancel", person_step.__doc__)
 
 
 class Challenger(unittest.TestCase):

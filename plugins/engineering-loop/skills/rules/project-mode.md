@@ -169,8 +169,8 @@ The limits of the route:
   --repo R` (a person's step like `amend`): it removes the last block of `amendments.md`, clears the open amendment and
   re-pins nothing. It refuses, naming why, when no amendment is open; a driver, run or session lives; the split is closed
   or shipped; `approval.json` is no longer the pin (it was approved again: use `resume --approval HASH`); the last block
-  is not `A<n>` naming the pin as its Previous approval; or the split, without that block, differs from what the pin
-  approved (it names the files; the person restores them, for example from git, and cancels again). A hand edit of
+  is not `A<n>` naming the pin as its Previous approval; or the split (its features' documents too), without that block, differs
+  from what the pin approved (it names the files; the person restores them, for example from git, and cancels again). A hand edit of
   `status.json` and then `accept` is no longer needed.
 - The permission prompt shows the command line (the hash), not what changed: the review is at `approve`, in the
   person's own terminal. `approve` prints the HASH (`approved content: <12 hex>`) and, with an amendment open, the
