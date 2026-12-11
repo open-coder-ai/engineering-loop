@@ -1,0 +1,12 @@
+# Feature: count-lines
+- After: none
+- Kind: feature
+- Goal: `python -m tally FILE` prints the number of lines of FILE.
+- Must:
+  - `python -m tally notes.txt` prints `lines: 3` for a file of three lines.
+  - A file that cannot be read prints an error on the error output and exits with status 1.
+- Not doing: counting words (count-words).
+- Goals: G1 · Rules: none · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 2 tasks

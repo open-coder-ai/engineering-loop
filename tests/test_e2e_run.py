@@ -609,3 +609,107 @@ class WrongMoves(RepoCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Layout2Run(Run):
+    """The same run on layout 2: the feature is `export` in the single split, its branch is loop/export."""
+
+    def __init__(self, case, **more):
+        """Name the feature's folder in the single split."""
+        super().__init__(case, **more)
+        self.folder = os.path.join(self.project, "single", "export")
+        self.plan_path = os.path.join(self.folder, "plan.md")
+        self.manifest = os.path.join(self.folder, ".run", "handoff", "T02", "tests-lock.json")
+
+    def commit_specs(self, message):
+        """Commit the project folder's records in the specs repo: the marker, the single split and the feature's."""
+        names = [".layout", "engineering-loop.md", ".production-key", "single/split.md"] + [
+            f"single/export/{name}" for name in ("feature.md", "spec.md", "plan.md", "tests-lock.json", "verify.md",
+                                                 "run-summary.md", "claim", "item.json")]
+        present = [os.path.join(os.path.basename(self.project), name) for name in names
+                   if os.path.exists(os.path.join(self.project, name))]
+        self.case.git("add", "--", *present, repo=self.specs)
+        self.case.git("commit", "-q", "--allow-empty", "-m", message, repo=self.specs)
+
+    def setup(self):
+        """Setup as before, then the layout marker and the single split."""
+        write(self.project, ".layout", "specs-layout: 2\n")
+        write(self.project, "single/split.md", "kind: single\n")
+        super().setup()
+
+    def spec(self):
+        """Spec stage: the feature is reserved with loop_features.py, its branch is loop/export."""
+        out = self.ok("loop_features.py", "add", "--name", "export", "--split", "single")
+        self.case.assertIn("branch: loop/export", out)
+        self.case.git("checkout", "-q", "-b", "loop/export")
+        write(self.folder, "spec.md", SPEC)
+        self.progress("Stage: spec")
+        self.record("guardrails", "--policies", "none (instructions only)")
+        self.agent("spec", "spec-critic-agent", "--blocking", "0", "--non-blocking", "1", always=True)
+        self.commit_specs("export: spec")
+
+
+class WholeRunLayout2(RepoCase):
+    """The run the skills describe, on layout 2, from setup to after the merge: which stages hold is measured here."""
+
+    def test_a_whole_run_in_the_single_split_reaches_the_end_and_leaves_both_repos_clean(self):
+        run = Layout2Run(self).through("end")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
+        self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
+        kept = self.git("ls-files", os.path.basename(run.project), repo=run.specs).splitlines()
+        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "tests-lock.json", "feature.md"):
+            self.assertIn(f"{os.path.basename(run.project)}/single/export/{name}", kept)
+
+
+class BudgetSettingsLayout2(unittest.TestCase):
+    """collect_run_summary.py budget finds the settings file of a feature: a single split takes the project's."""
+
+    LINE = "- Budget per run: [{runs}] agent runs \u00b7 [none] tokens\n"
+
+    def folders(self, kind="single", project=None, split=None):
+        """Return a layout-2 feature folder in a split of this kind, with the settings files given (agent runs)."""
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        project_dir = os.path.join(root.name, "demo")
+        feature = os.path.join(project_dir, "release-1", "alpha")
+        write(os.path.dirname(feature), "split.md", f"kind: {kind}\n")
+        write(feature, "feature.md", "# Feature: alpha\n")
+        for folder, runs in ((project_dir, project), (os.path.dirname(feature), split)):
+            if runs is not None:
+                write(folder, "engineering-loop.md", self.LINE.format(runs=runs))
+        return feature
+
+    def budget(self, feature):
+        """Run the budget check on a feature folder; return (exit code, output)."""
+        code, out, err = run_script("collect_run_summary.py", "budget", feature)
+        return code, out + err
+
+    def test_a_single_split_reads_the_project_file_it_has_no_file_of_its_own(self):
+        code, out = self.budget(self.folders(project=7))
+        self.assertEqual(code, 0, out)
+        self.assertIn("of 7 agent runs", out)
+
+    def test_a_project_split_is_never_given_the_project_file(self):
+        code, out = self.budget(self.folders(kind="project", project=7))
+        self.assertEqual(code, 2, out)
+        self.assertIn(os.path.join("release-1", "engineering-loop.md"), out)
+
+    def test_a_project_split_reads_its_own_file(self):
+        code, out = self.budget(self.folders(kind="project", project=7, split=9))
+        self.assertEqual(code, 0, out)
+        self.assertIn("of 9 agent runs", out)
+
+    def test_no_file_anywhere_still_stops_and_names_the_projects_path_for_a_single_split(self):
+        code, out = self.budget(self.folders())
+        self.assertEqual(code, 2, out)
+        self.assertIn("has no 'Budget per run:' line", out)
+
+    def test_a_layout_1_spec_folder_still_reads_the_file_beside_it(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        write(root.name, "engineering-loop.md", self.LINE.format(runs=5))
+        write(root.name, "001-export/spec.md", "x\n")
+        code, out = self.budget(os.path.join(root.name, "001-export"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("of 5 agent runs", out)

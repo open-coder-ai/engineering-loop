@@ -468,9 +468,21 @@ def limit_value(text, what, path):
     return int(digits)
 
 
+def settings_file(spec_dir):
+    """Return the settings file of a spec folder: beside it (layout 1: the project's; a project split's own). A feature
+    in a single split has none beside it, since a single split takes no settings of its own: it uses the project's."""
+    split = os.path.dirname(os.path.abspath(spec_dir))
+    beside = os.path.join(split, "engineering-loop.md")
+    try:
+        single = os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)) and loop_paths.split_kind(split) == "single"
+    except loop_paths.NotSet:
+        single = False
+    return os.path.join(os.path.dirname(split), "engineering-loop.md") if single else beside
+
+
 def limits(spec_dir, settings):
     """Return (agent runs allowed, tokens allowed) from the project's settings file; None where it sets no limit."""
-    path = settings or os.path.join(os.path.dirname(os.path.abspath(spec_dir)), "engineering-loop.md")
+    path = settings or settings_file(spec_dir)
     line = re.search(r"Budget per run:(.*)", read_or_empty(path))
     if not line:
         stop(f"{path} is missing or has no 'Budget per run:' line, so the run has no limit to check: "
@@ -1364,7 +1376,8 @@ def main(argv=None):
     bud.add_argument("spec_dir", help="the spec folder in the specs repo")
     bud.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
     bud.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
-    bud.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
+    bud.add_argument("--settings",
+                     help="the settings file (default: beside the spec folder; a single split's: the project's)")
     bud.set_defaults(run=budget)
     fnd = commands.add_parser("findings", help="check a saved findings file against the agent's own count line")
     fnd.add_argument("file", help="the findings file saved from an agent's reply")
@@ -1393,7 +1406,8 @@ def main(argv=None):
     rpr.set_defaults(run=repair)
     bgn.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
     bgn.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
-    bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
+    bgn.add_argument("--settings",
+                     help="the settings file (default: beside the spec folder; a single split's: the project's)")
     bgn.set_defaults(run=begin)
     end_.add_argument("--tokens", type=whole, help="tokens the tool reported for the run; omit if none")
     end_.add_argument("--wrong-report", action="store_true", help="your own check showed its report was wrong")

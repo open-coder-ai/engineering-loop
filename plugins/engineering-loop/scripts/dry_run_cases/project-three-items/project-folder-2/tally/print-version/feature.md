@@ -1,0 +1,11 @@
+# Feature: print-version
+- After: none
+- Kind: feature
+- Goal: `python -m tally --version` prints the version.
+- Must:
+  - `python -m tally --version` prints `tally 0.1` and exits with status 0.
+- Not doing: reading a file when `--version` is given.
+- Goals: G2 · Rules: none · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 1 task

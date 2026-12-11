@@ -32,7 +32,7 @@ approved `[project]/[split]/[feature]`, and
 start, resume and finish alike: it says GitHub confirmed no required status check, so whether CI runs on the final
 pull request is theirs to confirm; it blocks nothing. In
 a dry run, which says it is a sandbox and names its preflight (`dry_run.py preflight [project]`), run that preflight in
-place of `preflight.py check` (layout 1 only: every dry-run case is a layout-1 project until P7 moves them): the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its
+place of `preflight.py check` (it takes the project folder or a split's, and a dry-run sandbox of either layout): the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its
 FAILs there say nothing about the split. Tell the person which guardrail packs the approved preflight's `Packs:` segment chose (none written means every pack; `none` means no scan packs, and the record says so); the person chose them at intake (idea-to-pr step 8). Tell the person what the idea-to-pr step 10 summary tells them, with one
 change: you lead the features from this session, and each one reaches the project branch only through
 `project_step.py run`. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start`, for a split with

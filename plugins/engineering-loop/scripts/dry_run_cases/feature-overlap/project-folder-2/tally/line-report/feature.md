@@ -1,0 +1,12 @@
+# Feature: line-report
+- After: none
+- Kind: feature
+- Goal: `tally/lines.py` also holds `format_lines(count)`, and `python -m tally FILE` prints its text `lines: N`.
+- Must:
+  - `format_lines(3)` returns `lines: 3`.
+  - `format_lines(1)` returns `lines: 1`, with no plural word.
+- Not doing: reading a file (the count-lines feature).
+- Goals: G2 · Rules: none · Decisions: D1
+- Areas: none
+- Human checks: H2
+- Size: about 1 task
