@@ -39,7 +39,7 @@ Version 0.1.0.
   `tools/skill_eval.py` grades it, with three new `retro` eval cases.
 - `tools/skill_eval.py run --dry` with no `--scenario` prints the 45 sessions of the rule suite (3 arms: gate only, gate plus
   the Never lines, gate plus the raw JSON; 5 tasks; 3 runs), each arm defined as data in `tools/skill_eval_rules.json`, and
-  counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided. It starts no session.
+  counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided; each arm's session reads the three tested rules as its data says (none, one plain line each, or raw records). It starts no session.
 - A request budget line for features that add network requests per page or flow: the spec template and spec skill carry it, and verify records a missing budget as "cannot tell" under "Not proven by the loop", never as a fail.
 - A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
   the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and

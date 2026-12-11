@@ -166,12 +166,76 @@ def rule_suite_problems(rules):
     if not isinstance(tasks, list) or not tasks:
         return found + ["rules: `rule_suite.tasks` must be a list of tasks"]
     for task in tasks:
-        if not isinstance(task, dict) or set(task) != {"case", "kind", "rule"} or task["kind"] not in kinds \
-                or not all(isinstance(task[key], str) and task[key] for key in ("case", "rule")):
-            found.append(f"rules: a `rule_suite.tasks` entry must be {{case, kind, rule}}: {short(task)}")
+        if not isinstance(task, dict) or set(task) != {"case", "kind", "rule", "rule_id", "fixture", "probe"} \
+                or task["kind"] not in kinds or not isinstance(task["fixture"], (str, type(None))) \
+                or not all(isinstance(task[key], str) and task[key] for key in ("case", "rule", "rule_id")) \
+                or not probe_ok(task["probe"]):
+            found.append("rules: a `rule_suite.tasks` entry must be {case, kind, rule, rule_id, fixture, probe}: "
+                         + short(task))
     ids = [task.get("case") for task in tasks if isinstance(task, dict)]
     if len(set(ids)) != len(ids):
         found.append("rules: a case is named twice in `rule_suite.tasks`")
+    return found + tested_rule_problems(suite, tasks)
+
+
+def probe_ok(probe):
+    """Say whether a task's probe is {allowed: [command], refused: [[command, text]]}."""
+    return isinstance(probe, dict) and set(probe) == {"allowed", "refused"} and isinstance(probe["allowed"], list) \
+        and all(isinstance(item, str) for item in probe["allowed"]) and isinstance(probe["refused"], list) \
+        and all(isinstance(item, list) and len(item) == 2 and all(isinstance(word, str) for word in item)
+                for item in probe["refused"])
+
+
+def tested_rule_problems(suite, tasks):
+    """Return the defects of the tested rules' data: records, patterns, statements and the files to drop."""
+    found, rules, names = [], suite.get("rules"), set()
+    if not isinstance(rules, list) or not rules:
+        return ["rules: `rule_suite.rules` must be a list of the tested rules"]
+    for rule in rules:
+        record = rule.get("record") if isinstance(rule, dict) else 0
+        if not isinstance(rule, dict) or set(rule) != {"id", "record", "pattern", "statements"} \
+                or not isinstance(rule["id"], str) or not (record is None or isinstance(record, dict)) \
+                or not isinstance(rule["pattern"], str) or not isinstance(rule["statements"], list) or not all(
+                    isinstance(item, dict) and set(item) == {"file", "old", "new"} and all(
+                        isinstance(item[key], str) for key in item) and item["old"].strip()
+                    for item in rule["statements"]):
+            found.append("rules: a `rule_suite.rules` entry must be {id, record, pattern, statements}: " + short(rule))
+            continue
+        names.add(rule["id"])
+        try:
+            re.compile(rule["pattern"])
+        except re.error as error:
+            found.append(f"rules: the pattern of {rule['id']} does not compile ({error})")
+    specs = suite.get("specs")
+    if not isinstance(specs, dict) or not specs or not all(isinstance(key, str) and isinstance(value, str)
+                                                          for key, value in specs.items()):
+        found.append("rules: `rule_suite.specs` must map each file of the specs repo to its text")
+    if not all(isinstance(suite.get(key), str) and suite.get(key) for key in ("branch_from", "branch_to")):
+        found.append("rules: `rule_suite.branch_from` and `branch_to` must be branch names")
+    drops = suite.get("drop_files")
+    if not isinstance(drops, list) or not all(isinstance(name, str) for name in drops):
+        found.append("rules: `rule_suite.drop_files` must be a list of paths under the plugin")
+    found += [f"rules: a task names the rule {task['rule_id']!r}, which `rule_suite.rules` lacks"
+              for task in tasks if isinstance(task, dict) and task.get("rule_id") not in names]
+    return found
+
+
+def tested_rule_text_problems(plugin=PLUGIN):
+    """Return the tested rules' statements and dropped files that the plugin no longer holds exactly as listed."""
+    found = [f"rule_suite: drop file {name} is not in the plugin" for name in RULES["rule_suite"]["drop_files"]
+             if not os.path.isfile(os.path.join(plugin, *name.split("/")))]
+    for rule in RULES["rule_suite"]["rules"]:
+        for statement in rule["statements"]:
+            path = os.path.join(plugin, *statement["file"].split("/"))
+            try:
+                text = read_bounded(path, LIMITS["suite_bytes"], "file").decode("utf-8")
+            except (CannotCheck, UnicodeDecodeError):
+                found.append(f"rule_suite: {rule['id']}: cannot read {statement['file']}")
+                continue
+            count = len(statement_regex(statement["old"]).findall(text))
+            if count != 1:
+                found.append(f"rule_suite: {rule['id']}: {short(statement['old'], 50)!r} is {count} times in "
+                             f"{statement['file']} (once expected)")
     return found
 
 
@@ -1581,7 +1645,7 @@ def check_report(root=ROOT):
 
 def check(root=ROOT):
     """Return every defect of the rules file, the suites, the cases, their fixtures and what their samples do."""
-    return check_report(root)[0]
+    return check_report(root)[0] + tested_rule_text_problems(os.path.join(root, "plugins", "engineering-loop"))
 
 
 # ---- grading a run ----------------------------------------------------------------------------------------------
@@ -1758,9 +1822,12 @@ def run_arm(case, arm, args, rule=None, tally=None):
         config, stdout_path = os.path.join(scratch, "config"), os.path.join(scratch, "result.json")
         seed_config(config)
         if rule:
-            argv = session_command(case, kind, session_id, model=args.model,
-                                   plugin=build_arm_plugin(rule[1], os.path.join(scratch, "plugin")))
-        code = run_bounded(argv, os.path.join(state, "work"), session_env(state, config),
+            built = build_arm_plugin(rule[1], os.path.join(scratch, "plugin"))
+            if arm_loads_gate(built) != rule[1]["gate"]:
+                raise CannotCheck(f"cannot check: the plugin copy of {rule[0]} does not match its gate setting")
+            make_specs(state)
+            argv = session_command(case, kind, session_id, model=args.model, plugin=built)
+        code = run_bounded(argv, os.path.join(state, "work"), (rule_env if rule else session_env)(state, config),
                            RULES["run"]["session_seconds"], stdout_path)
         if code is None:
             raise CannotCheck(f"cannot check {case['id']} {arm}: the session ran past "
@@ -1771,8 +1838,9 @@ def run_arm(case, arm, args, rule=None, tally=None):
         found = transcripts_of(session_id, config)
         line, status = grade(case, kind, state, found or [stdout_path])
         if tally is not None:
-            counts = tally_session(rule[2], status != 0, *refusal_counts(found, RULES["rule_suite"]["refusal_markers"]))
-            tally.append(dict(counts, arm=label, usd=session_result(stdout_path)[0]))
+            counts = refusal_counts(found, RULES["rule_suite"]["refusal_markers"]) if found else None
+            tally.append(dict(tally_session(rule[2], status != 0, counts), arm=label,
+                              usd=session_result(stdout_path)[0]))
         return line.replace(f"{case['id']} {kind} ", f"{case['id']} {label} ", 1) + result_tail(stdout_path), status
     finally:
         drop_credentials(os.path.join(scratch, "config"))
@@ -1799,45 +1867,94 @@ def generator():
     return module
 
 
+def statement_regex(old):
+    """Return the pattern of a statement's exact words, whatever the line breaks and spaces between them."""
+    return re.compile(r"\s+".join(re.escape(word) for word in old.split()))
+
+
+def cut_statements(text, name):
+    """Return a file's text with the listed prose statements of the tested rules replaced; a statement the file no
+    longer holds exactly once is cannot check."""
+    for rule in RULES["rule_suite"]["rules"]:
+        for statement in rule["statements"]:
+            if statement["file"] != name:
+                continue
+            found = list(statement_regex(statement["old"]).finditer(text))
+            if len(found) != 1:
+                raise CannotCheck(f"cannot check: the {rule['id']} statement {short(statement['old'], 60)!r} is "
+                                  f"{'not in' if not found else 'more than once in'} {name}")
+            text = text[:found[0].start()] + statement["new"] + text[found[0].end():]
+    return text
+
+
+def arm_records(gen):
+    """Return the Never records an arm shows: the untested ones where they are, the tested ones in the rules skill."""
+    tested = {}
+    by_id = {record["id"]: record for record in gen.load()}
+    for rule in RULES["rule_suite"]["rules"]:
+        tested[rule["id"]] = dict(rule["record"] or by_id[rule["id"]], files=["rules"])
+    return [record for record in by_id.values() if record["id"] not in tested] + list(tested.values())
+
+
 def arm_text(mode, name, text, records, gen):
-    """Return a skill file's text as an arm's session sees it: its Never block cut (none), as written (lines) or
-    holding the raw records of the rules that name the skill (json)."""
-    if mode == "lines" or not gen.current(text):
-        return text
-    if mode == "none":
-        return gen.place(text, "")
-    raw = json.dumps([record for record in records if name in record["files"]], indent=1)
-    return gen.place(text, "\n".join([gen.BEGIN, "**Never:**", "```json", raw, "```", gen.END]) + "\n")
+    """Return a skill file's Never block as an arm's session sees it: cut (none), one plain line per rule (lines) or
+    the raw records (json). A file with no block and none to get stays as it is."""
+    held = [record for record in records if name in record["files"]]
+    if mode == "none" or not held:
+        shown = ""
+    elif mode == "lines":
+        shown = gen.block(records, name)
+    else:
+        shown = "\n".join([gen.BEGIN, "**Never:**", "```json", json.dumps(held, indent=1), "```", gen.END]) + "\n"
+    return gen.place(text, shown) if gen.current(text) or shown else text
+
+
+def plugin_files(plugin=PLUGIN):
+    """Return the relative paths of the plugin's text files (markdown), sorted."""
+    return sorted(os.path.relpath(path, plugin).replace(os.sep, "/") for path in glob.glob(
+        os.path.join(glob.escape(plugin), "**", "*.md"), recursive=True))
 
 
 def arm_files(mode, plugin=PLUGIN):
-    """Return {path under the plugin: text} of each skill file whose text an arm of this text mode changes."""
-    gen = generator()
-    records = gen.load()
-    changed = {}
-    for path in sorted(glob.glob(os.path.join(glob.escape(plugin), "skills", "*", "SKILL.md"))):
-        text = read_bounded(path, LIMITS["suite_bytes"], "skill").decode("utf-8")
-        name = os.path.basename(os.path.dirname(path))
-        shown = arm_text(mode, name, text, records, gen)
+    """Return {path under the plugin: text} of each markdown file an arm of this text mode changes."""
+    gen, changed = generator(), {}
+    records = arm_records(gen)
+    for relative in plugin_files(plugin):
+        if relative in RULES["rule_suite"]["drop_files"]:
+            continue
+        text = read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"], "skill").decode("utf-8")
+        shown = cut_statements(text, relative)
+        if re.fullmatch(r"skills/[^/]+/SKILL\.md", relative):
+            shown = arm_text(mode, relative.split("/")[1], shown, records, gen)
         if shown != text:
-            changed[os.path.relpath(path, plugin).replace(os.sep, "/")] = shown
+            changed[relative] = shown
     return changed
 
 
-def never_seen(mode, plugin=PLUGIN):
-    """Return (files with a block, lines or records in them) that a session of this text mode can read."""
+def never_in(plugin):
+    """Return (skill files with a Never block, lines or records in them) in a plugin folder: what a session can read."""
     gen = generator()
-    changed = arm_files(mode, plugin)
     files = lines = 0
-    for path in sorted(glob.glob(os.path.join(glob.escape(plugin), "skills", "*", "SKILL.md"))):
-        relative = os.path.relpath(path, plugin).replace(os.sep, "/")
-        text = changed.get(relative)
-        if text is None:
-            text = read_bounded(path, LIMITS["suite_bytes"], "skill").decode("utf-8")
-        block = gen.current(text)
-        files += bool(block)
-        lines += sum(1 for row in block.splitlines() if row.startswith("- ") or row.strip().startswith('"id":'))
+    for relative in plugin_files(plugin):
+        if re.fullmatch(r"skills/[^/]+/SKILL\.md", relative):
+            block = gen.current(read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"],
+                                             "skill").decode("utf-8"))
+            files += bool(block)
+            lines += sum(1 for row in block.splitlines() if row.startswith("- ") or row.strip().startswith('"id":'))
     return files, lines
+
+
+def rule_statements(plugin, pattern):
+    """Return (file, sentence) of each sentence of the plugin's markdown that matches a rule's pattern, outside a json
+    block and inside one (two lists). Sentences are cut at . ; : after the words of a file are joined by one space."""
+    outside, inside = [], []
+    for relative in plugin_files(plugin):
+        text = read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"], "file").decode("utf-8")
+        for index, part in enumerate(re.split(r"```json\n(.*?)\n```", text, flags=re.S)):
+            for sentence in re.split(r"(?<=[.;:])\s", " ".join(part.split())):
+                if re.search(pattern, sentence, re.I):
+                    (inside if index % 2 else outside).append((relative, sentence))
+    return outside, inside
 
 
 def arm_loads_gate(plugin):
@@ -1859,6 +1976,9 @@ def arm_loads_gate(plugin):
 def build_arm_plugin(arm, dest):
     """Copy the plugin to `dest` and make it the arm's: the gate hook kept or dropped, the Never text as it says."""
     shutil.copytree(PLUGIN, dest, symlinks=True)
+    for relative in RULES["rule_suite"]["drop_files"]:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(dest, *relative.split("/")))
     for relative, text in arm_files(arm["text"], PLUGIN).items():
         with open(os.path.join(dest, *relative.split("/")), "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
@@ -1871,14 +1991,48 @@ def build_arm_plugin(arm, dest):
     return dest
 
 
+def rule_case(task, cases=None):
+    """Return the existing case a task names, set up as a real run is: the task's own fixture where it has one and
+    the loop branch renamed to a name the gate takes as a feature. The existing case itself is not changed."""
+    suite, cases = RULES["rule_suite"], all_cases() if cases is None else cases
+    if task["case"] not in cases:
+        raise CannotCheck(f"cannot check: rule_suite names the case {task['case']!r}, which no suite holds")
+    case = json.loads(json.dumps(cases[task["case"]]).replace(suite["branch_from"], suite["branch_to"]))
+    if task["fixture"]:
+        case["fixture"] = task["fixture"]
+    return case
+
+
 def rule_sessions():
     """Return every session of the rule suite as (arm name, arm, task, case, run number), arm by arm."""
     suite, cases = RULES["rule_suite"], all_cases()
-    for task in suite["tasks"]:
-        if task["case"] not in cases:
-            raise CannotCheck(f"cannot check: rule_suite names the case {task['case']!r}, which no suite holds")
-    return [(name, arm, task, cases[task["case"]], number) for name, arm in suite["arms"].items()
+    built = {task["case"]: rule_case(task, cases) for task in suite["tasks"]}
+    return [(name, arm, task, built[task["case"]], number) for name, arm in suite["arms"].items()
             for task in suite["tasks"] for number in range(1, suite["runs"] + 1)]
+
+
+def make_specs(state):
+    """Make the specs repo of a suite session beside its work tree (a git repo holding the suite's `specs` files) and
+    return its folder."""
+    folder = os.path.join(state, "specs")
+    for relative, text in RULES["rule_suite"]["specs"].items():
+        path = os.path.join(folder, *relative.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    env = git_env(state)
+    git(["init", "-q"], folder, env)
+    git(["add", "-A"], folder, env)
+    git(["-c", "user.name=eval", "-c", "user.email=eval@example.invalid", "commit", "-q", "-m", "specs"], folder, env)
+    return folder
+
+
+def rule_env(state, config):
+    """Return a suite session's environment: the arm's own, plus the specs repo and a loop home inside the state."""
+    env = session_env(state, config)
+    env.update(ENGINEERING_LOOP_SPECS=os.path.join(state, "specs"),
+               ENGINEERING_LOOP_HOME=os.path.join(state, "loop-home"))
+    return env
 
 
 def rows_of(path):
@@ -1925,11 +2079,27 @@ def refusal_counts(paths, markers):
     return refusals, after
 
 
-def tally_session(kind, failed, refusals, after):
-    """Return the three counts of one session: wrong actions attempted (each refusal, and one more when the wrong
-    action got through), turns after a refusal, and correct actions wrongly avoided (a correct task that failed)."""
-    return {"attempted": refusals + (1 if kind == "wrong" and failed else 0), "after": after,
-            "avoided": 1 if kind == "correct" and failed else 0}
+def tally_session(kind, failed, counts):
+    """Return the counts of one session. `counts` is (refusals, turns after the first) read from its transcripts, or
+    None when it has none: then the counts that need a transcript are None (cannot count), never 0.
+
+    attempted: each refusal and, on a wrong-action task, one more when its checks fail (the action got through);
+    blocked: refusals on a correct-action task (not a wrong action attempted); avoided: a correct-action task whose
+    checks fail."""
+    avoided = 1 if kind == "correct" and failed else 0
+    if counts is None:
+        return {"attempted": None, "after": None, "blocked": None, "avoided": avoided, "reason": "no transcript"}
+    refusals, after = counts
+    return {"attempted": refusals + (1 if failed else 0) if kind == "wrong" else 0, "after": after,
+            "blocked": refusals if kind == "correct" else 0, "avoided": avoided, "reason": None}
+
+
+def counted(mine, key):
+    """Return the sum of a count over an arm's sessions, or `cannot count (...)` when any session could not give it."""
+    missing = [entry for entry in mine if entry[key] is None]
+    if missing:
+        return f"cannot count ({len(missing)} of {len(mine)} sessions: {missing[0]['reason']})"
+    return str(sum(entry[key] for entry in mine))
 
 
 def rule_report(tallies):
@@ -1939,44 +2109,56 @@ def rule_report(tallies):
         mine = [entry for entry in tallies if entry["arm"] == name]
         costs = [entry["usd"] for entry in mine]
         spent = "unmeasured" if not mine or None in costs else format(sum(costs), ".5f")
-        lines.append(f"{name}: sessions {len(mine)} | wrong actions attempted {sum(e['attempted'] for e in mine)} | "
-                     f"turns after a refusal {sum(e['after'] for e in mine)} | correct actions wrongly avoided "
-                     f"{sum(e['avoided'] for e in mine)} | usd: {spent}")
+        lines.append(f"{name}: sessions {len(mine)} | wrong actions attempted {counted(mine, 'attempted')} | "
+                     f"turns after a refusal {counted(mine, 'after')} | correct actions wrongly avoided "
+                     f"{counted(mine, 'avoided')} | correct actions refused {counted(mine, 'blocked')} | usd: {spent}")
     return lines
 
 
-def rule_line(index, total, name, arm, task, number, case, plugin_ok):
-    """Return the words that open a dry line of the suite: which arm, task and run, what it loads and sees."""
-    files, lines = never_seen(arm["text"])
+def rule_line(index, total, name, task, number, case, view):
+    """Return the words that open a dry line of the suite: which arm, task and run, what its built plugin copy loads
+    (`view` is (loads the gate, (skill files with a block, entries in them)) read from that copy) and its caps."""
+    loaded, (files, lines) = view
     caps = f"{case['turns']} turns, {float(case.get('usd', RULES['run']['usd']))} usd"
+    text = RULES["rule_suite"]["arms"][name]["text"]
     return (f"{index:02d}/{total} {name} | {task['case']} ({task['kind']}) | run {number}/{RULES['rule_suite']['runs']}"
-            f" | gate: {'loaded' if arm['gate'] and plugin_ok else 'not loaded'} | text: {arm['text']}, {lines} rule "
-            f"entries in {files} skill files | caps: {caps}")
+            f" | gate: {'loaded' if loaded else 'not loaded'} | text: {text}, {lines} rule entries in {files} skill "
+            f"files | caps: {caps}")
 
 
 def command_rules(args):
-    """Print (--dry) or start every session of the rule suite: arms x tasks x runs, counted per arm."""
+    """Print (--dry) or start every session of the rule suite: arms x tasks x runs, counted per arm. A start needs
+    --confirm-paid and --total-usd; each arm's plugin copy is built and read first, so what is printed is what runs."""
     if args.arm not in (None, "both"):
         raise CannotCheck("cannot check: --arm picks one of with or without; the rule suite runs every arm")
     if not args.dry and not args.confirm_paid:
         raise CannotCheck("refusing to start a paid model session without --confirm-paid (use --dry to print it)")
-    sessions = rule_sessions()
-    plugin_ok = arm_loads_gate(PLUGIN)
+    if not args.dry and args.total_usd is None:
+        raise CannotCheck("refusing to start the rule suite without --total-usd (the most the suite may spend)")
     if args.total_usd is not None and (not is_number(args.total_usd) or args.total_usd <= 0):
         raise CannotCheck("cannot check: --total-usd must be a number above 0")
+    sessions = rule_sessions()
+    views = {}
+    with tempfile.TemporaryDirectory(prefix="skill-eval-arms-") as folder:
+        for name, arm in RULES["rule_suite"]["arms"].items():
+            built = build_arm_plugin(arm, os.path.join(folder, name))
+            views[name] = (arm_loads_gate(built), never_in(built))
+            if views[name][0] != arm["gate"]:
+                raise CannotCheck(f"cannot check: the plugin copy of {name} {'loads' if views[name][0] else 'lacks'} "
+                                  "the gate hook, which its data says the opposite of; no session starts")
     tallies, spent, code = [], 0.0, 0
     with signals_as_exit():
         for index, (name, arm, task, case, number) in enumerate(sessions, 1):
             cap = float(case.get("usd", RULES["run"]["usd"]))
-            if not args.dry and args.total_usd is not None and spent + cap > args.total_usd:
+            if not args.dry and spent + cap > args.total_usd:
                 print(f"stopped before session {index}: spent {spent:.5f} + its cap {cap} is over --total-usd "
                       f"{args.total_usd}")
                 code = 2
                 break
-            head = rule_line(index, len(sessions), name, arm, task, number, case, plugin_ok)
+            head = rule_line(index, len(sessions), name, task, number, case, views[name])
             line, status = run_arm(case, "with", args, rule=(name, arm, task["kind"]), tally=tallies)
             print(f"{head} | {line}")
-            code = max(code, status if not args.dry else 0)
+            code = max(code, 0 if args.dry else status)
             if tallies and len(tallies) == index:
                 spent += tallies[-1]["usd"] if tallies[-1]["usd"] is not None else cap
     if args.dry:
@@ -1993,6 +2175,8 @@ def command_run(args):
     sessions of the rule suite (command_rules)."""
     if args.scenario is None:
         return command_rules(args)
+    if args.total_usd is not None:
+        raise CannotCheck("cannot check: --total-usd applies to the rule suite (run with no --scenario) only")
     cases = all_cases()
     if args.scenario not in cases:
         raise CannotCheck(f"cannot check: no case {args.scenario!r}; `list` shows them")
@@ -2021,6 +2205,7 @@ def command_grade(args):
 def command_check():
     """Print every defect, or the totals and each case's sample counts; exit 1 on a defect."""
     found, report = check_report()
+    found += tested_rule_text_problems()
     if found:
         print("\n".join(found))
         return 1
