@@ -872,26 +872,39 @@ def run_command(argv, folder, env=None, base="", timeout=600, cwd=None):
 
     It runs in its own process group; on a timeout the whole group is ended, not only the direct child.
     """
+    return run_command_text(argv, folder, env, base, timeout, cwd)[0]
+
+
+def run_command_text(argv, folder, env=None, base="", timeout=600, cwd=None):
+    """Run an external check as run_command does; return (exit code, what it printed, stdout then stderr)."""
     argv = [word.replace("__FOLDER__", folder).replace("__BASE__", base) for word in argv]
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
     except OSError:
-        return 2
+        return 2, ""
     join_job(process)
     try:
-        communicate(process, timeout)
+        out, err = communicate(process, timeout)
     except subprocess.TimeoutExpired:
         end_group(process)
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.communicate(timeout=GRACE)
-        return 2
+        return 2, ""
     except BaseException:
         end_group(process)
         raise
     end_group(process, grace=False)
-    return process.returncode
+    return process.returncode, f"{out or ''}\n{err or ''}"
+
+
+def finding_lines(said, limit=400):
+    """Return ': <the check's lines on one line>' cut at limit characters, or '' when it printed nothing."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    lines = [line[1:].strip() if line.startswith("- ") else line for line in lines]
+    text = " ".join(lines)
+    return f": {text if len(text) <= limit else text[:limit - 3] + '...'}" if text else ""
 
 
 def run_git(repo, *args):
@@ -2374,14 +2387,17 @@ def deliver(ctx, status, item, result, spec):
     with tempfile.TemporaryDirectory() as folder:  # the commit checked above, never the ref read again
         tree = suite_checkout(ctx, folder, commit, (
             ("fetch", "--quiet", repo, f"+{commit}:refs/remotes/origin/loop/{name}"),
-            ("checkout", "--quiet", "-B", f"loop/{name}", commit)))
+            ("checkout", "--quiet", "-B", f"loop/{name}", commit),
+            # the commit is the one fetched into that remote ref just above: the gate sees it pushed, which it was
+            ("branch", "--quiet", f"--set-upstream-to=origin/loop/{name}")))
         prepare_gate(ctx, tree, branch, tip)  # the gate and guard need no test output: they run first
         check_plugin(status, ctx)  # the gate, the guard scan and the lock check below are the plugin's pinned files
-        gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
+        gate, said = run_command_text(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]},
+                                      branch)
         if gate == 2:
             raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
-            return "failed", "loop_gate.py check merge refuses the item tip"
+            return "failed", f"loop_gate.py check merge refuses the item tip{finding_lines(said)}"
         refused = project_guard.at_merge(ctx["cfg"], item, status["items"][item], tree, tip, commit, spec,
                                          delivered=own)
         if refused:
