@@ -1,4 +1,5 @@
 """Keep a known production repo known by its saved link, and guard the files and settings that configure it."""
+import functools
 import os
 import re
 import subprocess
@@ -415,20 +416,35 @@ def tar_places(words):
     return [value for kind, value in found if kind == "C" and extracts or kind == "f" and writes]
 
 
-def plugin_script(word, folder):
-    """Say whether a word names an existing script that lies in the plugin root's scripts folder, links resolved."""
-    if not word or re.search(r"[$`*?\[~]", word):
-        return False
-    path = os.path.realpath(os.path.join(folder, word))
-    scripts = folded(os.path.join(PLUGIN_ROOT, "scripts"))
-    return os.path.isfile(path) and folded(path).startswith(scripts + os.sep)
+@functools.lru_cache(maxsize=None)
+def declared(path):
+    """Return the subcommand names a script declares with a literal add_parser("name") or add_parser('name')."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return frozenset()
+    return frozenset(double or single for double, single in
+                     re.findall(r"""add_parser\(\s*(?:"([^"\n]+)"|'([^'\n]+)')""", text))
 
 
-def subcommand(word, folder):
-    """Say whether a word of the plugin's own script reads as a subcommand, not a path: no separator, not . or .., no
-    glob, $, backtick, ~, : or trailing dot or space, and no file or folder of that name in the folder."""
-    return bool(word) and not re.search(r"[/\\$`*?\[\]{}~:]|[. ]$", word) and word not in (".", "..") \
-        and not os.path.lexists(os.path.join(folder, word))
+def subcommand_slot(args, folder):
+    """Return the index in args of the one word that may be a subcommand of a plugin script, or None.
+
+    That is the word right after the script, when the script is an existing file in the plugin root's scripts folder
+    and the word is bare (no separator, not . or .., no glob, $, backtick, ~, : or { }, no trailing dot or space),
+    names no file or folder in the folder, and is a name the script declares with a literal add_parser.
+    """
+    at = next((index for index, word in enumerate(args) if not word.startswith("-")), None)
+    if at is None or at + 1 >= len(args) or re.search(r"[$`*?\[~]", args[at]):
+        return None
+    script = os.path.realpath(os.path.join(folder, args[at]))
+    word = args[at + 1]
+    scripts = folded(os.path.join(PLUGIN_ROOT, "scripts")) + os.sep
+    if not (os.path.isfile(script) and folded(script).startswith(scripts)):
+        return None
+    bare = word and not re.search(r"[/\\$`*?\[\]{}~:]|^-|[. ]$", word) and word not in (".", "..")
+    return at + 1 if bare and not os.path.lexists(os.path.join(folder, word)) and word in declared(script) else None
 
 
 def plugin_words(program, args, folder):
@@ -441,15 +457,15 @@ def plugin_words(program, args, folder):
     or a move counts as a folder above the root only when what it copies would land on the way to the root (a
     source of that name, the source's contents with a trailing /. or /, or -T); / counts only for removers.
     """
-    words = [word for arg in args for word in gate_folders.braces(arg)]
+    words = expanded = [word for arg in args for word in gate_folders.braces(arg)]
     if program == "tar":
         words = tar_places(words)
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
-    own_cli = False
+    slot = False
     if language(program) or program in ("sh", "bash", "dash", "zsh", "ksh"):
-        own_cli = bool(language(program)) and bool(words) and plugin_script(words[0], folder)
+        slot = bool(language(program)) and subcommand_slot(expanded, folder) is not None
         words = words[1:]
     transfer = program in TRANSFERS
     copies = program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
@@ -458,7 +474,7 @@ def plugin_words(program, args, folder):
                    for word in args) or any(re.search(r"[/\\]\.?$", word) for word in words[:-1])
     hits = []
     for at, word in enumerate(words):
-        if own_cli and subcommand(word, folder):
+        if slot and at == 0:
             continue
         word = re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word)
         cut = re.search(r"[$`*?\[]", word)

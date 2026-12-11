@@ -29,7 +29,10 @@ class PluginSubcommand(TrustBase):
         self.root = os.path.join(os.path.realpath(holder.name), "plugins", "engineering-loop")
         self.scripts = os.path.join(self.root, "scripts")
         self.outside = os.path.realpath(outside.name)
-        write(self.root, "scripts/dry_run.py", "print('cli')\n")
+        write(self.root, "scripts/dry_run.py",
+              "commands.add_parser(\"start\")\ncommands.add_parser('preflight')\n")
+        write(self.root, "scripts/folder_backend.py", "sub.add_parser('checkout')\n")
+        write(self.root, "scripts/import_spec_publish.py", "sub.add_parser(\"publish\")\n")
         write(self.root, "scripts/notes.txt", "x\n")
         write(self.root, "hooks/claude-hooks.json", "{}\n")
         write(self.outside, "other.py", "print('other')\n")
@@ -42,10 +45,20 @@ class PluginSubcommand(TrustBase):
         return any(MARK in item for item in self.refusals(command, cwd or self.scripts))
 
     def test_a_subcommand_word_of_a_plugin_script_passes(self):
-        for command in ("python3 dry_run.py preflight", "python3 dry_run.py start --case x --dir /tmp/y",
-                        "python3 dry_run.py start --case=x --dir=/tmp/y", "python3 -u dry_run.py preflight",
-                        "python3 ./dry_run.py preflight", f"python3 {self.scripts}/dry_run.py preflight"):
+        for command in ("python3 dry_run.py preflight", "python3 dry_run.py start",
+                        "python3 dry_run.py start --dir /tmp/y", "python3 dry_run.py start --dir=/tmp/y",
+                        "python3 -u dry_run.py preflight", "python3 ./dry_run.py preflight",
+                        f"python3 {self.scripts}/dry_run.py preflight",
+                        "python3 folder_backend.py checkout", "python3 import_spec_publish.py publish /tmp/stage"):
             self.assertFalse(self.refused(command), command)
+
+    def test_only_the_word_right_after_the_script_is_skipped_and_only_a_declared_one(self):
+        for command in ("python3 folder_backend.py --state=/tmp/st checkout 1 json",
+                        "python3 import_spec_publish.py publish /tmp/stage --out=json",
+                        "python3 import_spec_publish.py publish --out json", "python3 dry_run.py start json",
+                        "python3 dry_run.py json", "python3 dry_run.py --x preflight json",
+                        "python3 dry_run.py start --case x", "python3 dry_run.py Start"):
+            self.assertTrue(self.refused(command), command)
 
     def test_a_word_that_names_an_existing_plugin_file_or_folder_is_still_refused(self):
         for command in ("python3 dry_run.py notes.txt", "python3 dry_run.py dry_run.py",
