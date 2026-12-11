@@ -366,6 +366,29 @@
    "run_by": "agent",
    "source": "2026-12-11-engineering-loop-r3-dry-run.md",
    "notes": "layout 2, cloud worker; the cloud worker had no user-scope plugin install, so item sessions did not find the plugin's run skill and ended without a result; wall clock is the lead only"
+  },
+  {
+   "id": "lead-5",
+   "run": 5,
+   "led_by": "agent",
+   "date": "2026-12-11",
+   "tool": "Claude Code",
+   "tool_version": "2.1.345",
+   "platform": "Linux",
+   "case": "project-three-items",
+   "permission_mode": "auto",
+   "items_merged": 0,
+   "items_total": 3,
+   "report": "FAIL",
+   "checks_passed": 8,
+   "checks_total": 28,
+   "tokens": "unmeasured",
+   "cost_usd": 12.2606,
+   "wall_clock": "13 min 11 s",
+   "calls_denied": "unmeasured",
+   "run_by": "agent",
+   "source": "2026-12-11-engineering-loop-r3b-dry-run.md",
+   "notes": "layout 2, cloud worker, plugin installed at user scope; the lead and both item sessions loaded the plugin's skills; items parked at the commit gate (the run's own spec was added after approval); cost is the lead 0.2663 plus the item sessions 11.9943; wall clock is the lead only"
   }
  ]
 }
