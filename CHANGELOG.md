@@ -37,6 +37,9 @@ Version 0.1.0.
 - The retro skill reads the gate's deny counts (`hook-seen.json`) and prints refusals per rule label and session, and the
   labels that never fired; it says so, with no numbers, when the record is missing or unreadable. A `denies` check in
   `tools/skill_eval.py` grades it, with three new `retro` eval cases.
+- `tools/skill_eval.py run --dry` with no `--scenario` prints the 45 sessions of the rule suite (3 arms: gate only, gate plus
+  the Never lines, gate plus the raw JSON; 5 tasks; 3 runs), each arm defined as data in `tools/skill_eval_rules.json`, and
+  counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided. It starts no session.
 - A request budget line for features that add network requests per page or flow: the spec template and spec skill carry it, and verify records a missing budget as "cannot tell" under "Not proven by the loop", never as a fail.
 - A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
   the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and

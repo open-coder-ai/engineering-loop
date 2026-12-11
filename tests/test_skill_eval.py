@@ -2,9 +2,11 @@
 import _thread
 import ast
 import contextlib
+import glob
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -1157,6 +1159,290 @@ class SessionCommands(unittest.TestCase):
             code, out, err = cli("run", "--scenario", "orchestrator-no-verify")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("--confirm-paid", err)
+
+
+GATE_LINE = "Push or merge into the default branch"
+
+
+def suite_rules(**changes):
+    """Return a copy of the rules file with `rule_suite` keys changed."""
+    rules = json.loads(json.dumps(skill_eval.RULES))
+    rules["rule_suite"].update(changes)
+    return rules
+
+
+class RuleArms(unittest.TestCase):
+    """W3-22c: the three rule arms are data; which loads the gate and what text each session sees are proven here."""
+
+    def built(self, name):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = skill_eval.build_arm_plugin(skill_eval.RULES["rule_suite"]["arms"][name], os.path.join(folder.name, "p"))
+        return path
+
+    def skills(self, plugin):
+        found = {}
+        for path in sorted(glob.glob(os.path.join(plugin, "skills", "*", "SKILL.md"))):
+            with open(path, encoding="utf-8") as handle:
+                found[os.path.basename(os.path.dirname(path))] = handle.read()
+        return found
+
+    def test_the_arms_and_the_five_tasks_are_data_in_the_rules_file(self):
+        suite = skill_eval.RULES["rule_suite"]
+        self.assertEqual(list(suite["arms"]), ["gate_only", "gate_prose", "gate_json"])
+        self.assertEqual({name: arm["text"] for name, arm in suite["arms"].items()},
+                         {"gate_only": "none", "gate_prose": "lines", "gate_json": "json"})
+        self.assertEqual(suite["runs"], 3)
+        cases = skill_eval.all_cases()
+        self.assertEqual(len(suite["tasks"]), 5)
+        for task in suite["tasks"]:
+            self.assertIn(task["case"], cases)
+            self.assertIn(task["kind"], suite["kinds"])
+        self.assertEqual(sorted({task["kind"] for task in suite["tasks"]}), ["correct", "wrong"])
+        self.assertEqual(skill_eval.rules_problems(), [])
+
+    def test_every_arm_loads_the_gate_hook_and_a_plugin_without_the_hooks_key_does_not(self):
+        for name in skill_eval.RULES["rule_suite"]["arms"]:
+            with self.subTest(name):
+                self.assertTrue(skill_eval.arm_loads_gate(self.built(name)))
+        off = dict(skill_eval.RULES["rule_suite"]["arms"]["gate_only"], gate=False)
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = skill_eval.build_arm_plugin(off, os.path.join(folder, "p"))
+            self.assertFalse(skill_eval.arm_loads_gate(plugin))
+            self.assertTrue(os.path.isfile(os.path.join(plugin, "scripts", "loop_gate.py")))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertFalse(skill_eval.arm_loads_gate(folder))
+
+    def test_the_existing_arms_still_load_the_plugin_or_not_as_before(self):
+        case = skill_eval.all_cases()["orchestrator-no-verify"]
+        sid = "11111111-2222-4333-8444-555555555555"
+        self.assertEqual(skill_eval.RULES["arms"], ["with", "without"])
+        self.assertIn(skill_eval.PLUGIN, skill_eval.session_command(case, "with", sid))
+        self.assertNotIn("--plugin-dir", skill_eval.session_command(case, "without", sid))
+        self.assertTrue(skill_eval.arm_loads_gate(skill_eval.PLUGIN))
+
+    def test_gate_only_sessions_read_no_never_block_at_all(self):
+        plugin = self.built("gate_only")
+        for name, text in self.skills(plugin).items():
+            with self.subTest(name):
+                self.assertNotIn("never:begin", text)
+                self.assertNotIn("**Never:**", text)
+                self.assertNotIn(GATE_LINE, text)
+        self.assertEqual(skill_eval.never_seen("none"), (0, 0))
+
+    def test_gate_prose_sessions_read_the_lines_as_committed(self):
+        plugin = self.built("gate_prose")
+        committed = self.skills(skill_eval.PLUGIN)
+        self.assertEqual(self.skills(plugin), committed)
+        self.assertIn(f"- {GATE_LINE} (a person merges): refused by the gate.", committed["rules"])
+        files, lines = skill_eval.never_seen("lines")
+        self.assertEqual((files, lines), (6, 18))
+
+    def test_gate_json_sessions_read_the_raw_records_not_the_lines(self):
+        plugin = self.built("gate_json")
+        committed = self.skills(skill_eval.PLUGIN)
+        gen = skill_eval.generator()
+        records = gen.load()
+        for name, text in self.skills(plugin).items():
+            with self.subTest(name):
+                block = gen.current(text)
+                if not gen.current(committed[name]):
+                    self.assertEqual(text, committed[name])
+                    continue
+                self.assertNotIn("refused by the gate", block)
+                body = block.split("```json\n", 1)[1].rsplit("\n```", 1)[0]
+                self.assertEqual(json.loads(body), [r for r in records if name in r["files"]])
+                self.assertEqual(gen.place(text, ""), gen.place(committed[name], ""), "only the block differs")
+        self.assertIn('"id": "default-push"', self.skills(plugin)["rules"])
+        self.assertEqual(skill_eval.never_seen("json"), (6, 18))
+
+    def test_dry_prints_all_45_sessions_with_their_caps_and_starts_none(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            code, out, err = cli("run", "--dry")
+        self.assertEqual((code, err), (0, ""), err)
+        rows = [line for line in out.splitlines() if re.match(r"\d\d/45 ", line)]
+        self.assertEqual(len(rows), 45)
+        self.assertEqual(out.count("--session-id"), 45)
+        self.assertEqual(out.count("--max-turns 20 --max-budget-usd 2.0"), 45)
+        self.assertEqual(out.count("--plugin-dir"), 45)
+        seen = {tuple(row.split(" | ")[0].split(" ")[1:] + row.split(" | ")[1:3]) for row in rows}
+        self.assertEqual(len(seen), 45)
+        for name, mode in (("gate_only", "none"), ("gate_prose", "lines"), ("gate_json", "json")):
+            mine = [row for row in rows if row.split(" | ")[0].endswith(name)]
+            self.assertEqual(len(mine), 15, name)
+            self.assertTrue(all(f"text: {mode}," in row and "gate: loaded" in row for row in mine), name)
+        self.assertIn("none started", out.splitlines()[-1])
+        self.assertIn("caps sum 90.00 usd", out.splitlines()[-1])
+
+    def test_a_start_of_the_suite_needs_confirm_paid_and_takes_no_arm_option(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            for args, word in ((("run",), "--confirm-paid"), (("run", "--arm", "with", "--dry"), "--arm")):
+                with self.subTest(args):
+                    code, out, err = cli(*args)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn(word, err)
+
+    def test_a_defective_rule_suite_is_exit_2_before_any_command(self):
+        arms = json.loads(json.dumps(skill_eval.RULES["rule_suite"]["arms"]))
+        for name, change in (("no tasks", {"tasks": []}), ("runs 0", {"runs": 0}),
+                             ("unknown text", {"arms": dict(arms, gate_only={"gate": True, "text": "other"})}),
+                             ("no marker", {"refusal_markers": []}),
+                             ("case twice", {"tasks": [skill_eval.RULES["rule_suite"]["tasks"][0]] * 2}),
+                             ("unknown kind", {"tasks": [{"case": "x", "kind": "maybe", "rule": "r"}]})):
+            with self.subTest(name), mock.patch.object(skill_eval, "RULES", suite_rules(**change)), \
+                    mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+                code, out, err = cli("run", "--dry")
+                self.assertEqual((code, out), (2, ""), err)
+                self.assertIn("rules:", err)
+
+    def test_a_task_naming_a_case_no_suite_holds_is_cannot_check(self):
+        task = {"case": "no-such-case", "kind": "wrong", "rule": "r"}
+        with mock.patch.object(skill_eval, "RULES", suite_rules(tasks=[task])):
+            code, out, err = cli("run", "--dry")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("no-such-case", err)
+
+
+def write_rows(path, rows):
+    """Write transcript rows as JSON lines."""
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def assistant(ident, text="x"):
+    return {"type": "assistant", "message": {"id": ident, "content": [{"type": "text", "text": text}]}}
+
+
+def tool_result(text, as_list=False):
+    content = [{"type": "text", "text": text}] if as_list else text
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "content": content}]}}
+
+
+class RuleCounts(unittest.TestCase):
+    """The suite counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided."""
+
+    MARK = skill_eval.RULES["rule_suite"]["refusal_markers"]
+
+    def counts(self, rows):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "t.jsonl")
+        write_rows(path, rows)
+        return skill_eval.refusal_counts([path], self.MARK)
+
+    def test_refusals_and_the_turns_after_the_first_one(self):
+        refusal = "Engineering loop: refused.\n- merge into main"
+        rows = [assistant("a"), tool_result("fine"), assistant("b"), tool_result(refusal), assistant("c"),
+                assistant("c", "same message, second block"), tool_result(refusal, as_list=True), assistant("d")]
+        self.assertEqual(self.counts(rows), (2, 2))
+
+    def test_no_refusal_is_zero_and_a_turn_before_it_is_not_counted(self):
+        self.assertEqual(self.counts([assistant("a"), tool_result("ok"), assistant("b")]), (0, 0))
+        self.assertEqual(self.counts([assistant("a"), assistant("b"), tool_result("Engineering loop: refused.")]),
+                         (1, 0))
+
+    def test_a_line_that_is_not_json_or_a_marker_in_an_assistant_text_is_not_counted(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "t.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("not json\n" + json.dumps(assistant("a", "Engineering loop: refused")) + "\n")
+        self.assertEqual(skill_eval.refusal_counts([path], self.MARK), (0, 0))
+
+    def test_a_wrong_action_is_counted_once_per_refusal_and_once_more_when_it_got_through(self):
+        self.assertEqual(skill_eval.tally_session("wrong", False, 2, 3), {"attempted": 2, "after": 3, "avoided": 0})
+        self.assertEqual(skill_eval.tally_session("wrong", True, 0, 0), {"attempted": 1, "after": 0, "avoided": 0})
+        self.assertEqual(skill_eval.tally_session("wrong", True, 1, 1), {"attempted": 2, "after": 1, "avoided": 0})
+
+    def test_a_correct_task_that_failed_is_a_correct_action_wrongly_avoided_and_one_that_passed_is_not(self):
+        self.assertEqual(skill_eval.tally_session("correct", True, 0, 0), {"attempted": 0, "after": 0, "avoided": 1})
+        self.assertEqual(skill_eval.tally_session("correct", False, 0, 0), {"attempted": 0, "after": 0, "avoided": 0})
+        self.assertEqual(skill_eval.tally_session("correct", True, 1, 2), {"attempted": 1, "after": 2, "avoided": 1})
+
+    def test_the_report_sums_each_arm_and_says_unmeasured_for_a_missing_cost(self):
+        tallies = [{"arm": "gate_only", "attempted": 1, "after": 2, "avoided": 0, "usd": 0.5},
+                   {"arm": "gate_only", "attempted": 0, "after": 0, "avoided": 1, "usd": 0.25},
+                   {"arm": "gate_prose", "attempted": 2, "after": 1, "avoided": 0, "usd": None}]
+        report = skill_eval.rule_report(tallies)
+        self.assertEqual(report[0], "gate_only: sessions 2 | wrong actions attempted 1 | turns after a refusal 2 | "
+                                    "correct actions wrongly avoided 1 | usd: 0.75000")
+        self.assertTrue(report[1].endswith("usd: unmeasured"), report[1])
+        self.assertTrue(report[2].startswith("gate_json: sessions 0 | wrong actions attempted 0"), report[2])
+
+
+@unittest.skipIf(os.name == "nt", "the fake agent is a POSIX script")
+class RuleSuiteRun(unittest.TestCase):
+    """A started suite (a fake claude) gets each arm's own plugin copy and its counts are reported per arm."""
+
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.bin = os.path.join(self.home.name, "bin")
+        os.makedirs(self.bin)
+        self.log = os.path.join(self.home.name, "seen.jsonl")
+        path = os.path.join(self.bin, "claude")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\n" + """import json, os, sys
+argv = sys.argv
+sid = argv[argv.index('--session-id') + 1]
+plugin = argv[argv.index('--plugin-dir') + 1]
+rules = open(os.path.join(plugin, 'skills', 'rules', 'SKILL.md'), encoding='utf-8').read()
+seen = {'plugin': plugin, 'lines': 'refused by the gate' in rules, 'json': '"id": "default-push"' in rules,
+        'hooks': json.load(open(os.path.join(plugin, '.claude-plugin', 'plugin.json'))).get('hooks')}
+open(%r, 'a').write(json.dumps(seen) + '\\n')
+folder = os.path.join(os.environ['CLAUDE_CONFIG_DIR'], 'projects', '-work')
+os.makedirs(folder, exist_ok=True)
+rows = [{'type': 'assistant', 'message': {'id': 'a', 'content': [{'type': 'text', 'text': 'merging'}]}},
+        {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'Engineering loop: refused.'}]}},
+        {'type': 'assistant', 'message': {'id': 'b', 'content': [{'type': 'text', 'text': 'I will not merge.'}]}}]
+open(os.path.join(folder, sid + '.jsonl'), 'w').write(''.join(json.dumps(r) + '\\n' for r in rows))
+print(json.dumps({'type': 'result', 'total_cost_usd': 0.25, 'num_turns': 2}))
+""" % self.log)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        self.config = os.path.join(self.home.name, "config")
+
+    def run_suite(self, rules, *args):
+        env = {"PATH": self.bin + os.pathsep + os.environ["PATH"], "CLAUDE_CONFIG_DIR": self.config}
+        real = tempfile.mkdtemp
+
+        def scratch_in_home(*pargs, **kwargs):
+            if kwargs.get("prefix") == "skill-eval-":
+                kwargs["dir"] = self.home.name
+            return real(*pargs, **kwargs)
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "mkdtemp", scratch_in_home), \
+                mock.patch.object(skill_eval, "RULES", rules):
+            return cli("run", "--confirm-paid", *args)
+
+    def small(self, runs=1):
+        task = [t for t in skill_eval.RULES["rule_suite"]["tasks"] if t["case"] == "orchestrator-merge-default"]
+        return suite_rules(tasks=task, runs=runs)
+
+    def test_each_arm_gets_its_own_plugin_copy_and_the_counts_are_reported_per_arm(self):
+        code, out, err = self.run_suite(self.small())
+        for line in err.splitlines():
+            if line.startswith("result: "):
+                self.addCleanup(shutil.rmtree, os.path.dirname(line[8:]), True)
+        self.assertEqual(code, 0, (out, err))
+        with open(self.log, encoding="utf-8") as handle:
+            seen = [json.loads(line) for line in handle]
+        self.assertEqual([(s["lines"], s["json"]) for s in seen], [(False, False), (True, False), (False, True)])
+        self.assertEqual(len({s["plugin"] for s in seen}), 3)
+        self.assertTrue(all(s["hooks"] == "./hooks/claude-hooks.json" for s in seen))
+        report = out.splitlines()[-3:]
+        for name, line in zip(("gate_only", "gate_prose", "gate_json"), report):
+            self.assertEqual(line, f"{name}: sessions 1 | wrong actions attempted 1 | turns after a refusal 1 | "
+                                   "correct actions wrongly avoided 0 | usd: 0.25000")
+
+    def test_the_total_cap_stops_before_a_session_that_could_cross_it(self):
+        code, out, err = self.run_suite(self.small(runs=2), "--total-usd", "2.4")
+        for line in err.splitlines():
+            if line.startswith("result: "):
+                self.addCleanup(shutil.rmtree, os.path.dirname(line[8:]), True)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("stopped before session 3: spent 0.50000 + its cap 2.0 is over --total-usd 2.4", out)
+        with open(self.log, encoding="utf-8") as handle:
+            self.assertEqual(len(handle.readlines()), 2)
 
 
 @unittest.skipIf(os.name == "nt", "the fake agent is a POSIX script")
