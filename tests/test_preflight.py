@@ -820,7 +820,12 @@ class Command(Case):
         self.assertEqual([line.split()[1] for line in lines[13:21]], ["main"] * 4 + ["project/demo"] * 4, out)
         self.assertIn("unmeasured", lines[13])
         self.assertTrue(lines[21].startswith("token: unmeasured"), out)
-        self.assertTrue(lines[22].startswith("preflight: "))
+        self.assertTrue(lines[22].startswith("state loop home owner"), out)
+        self.assertEqual([line.split(":")[0] for line in lines[23:26]], ["state probe " + n for n in (
+            "loop home", "specs folder", "plugin directory")], out)
+        self.assertTrue(lines[26].startswith("state context: "), out)
+        self.assertTrue(lines[27].startswith("separation: "), out)
+        self.assertTrue(lines[28].startswith("preflight: "))
 
     def test_the_driver_calls_it_with_only_the_folder(self):
         code, out, err = self.preflight(self.folder)
