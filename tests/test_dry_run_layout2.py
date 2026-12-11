@@ -375,6 +375,48 @@ class StepRun(Stepper):
             handle.write("\n- A late edit.\n")
         self.failed("the approved project folder is unchanged (check_backlog.py verify-approval)")
 
+    CHECK = "the approved project folder is unchanged (check_backlog.py verify-approval)"
+
+    def mark_own_spec(self, feature="count-lines", spec=True):
+        """Add a spec.md to a delivered feature folder and mark the feature own_spec in its split's status.json."""
+        write(os.path.join(self.folder, "tally", feature), "spec.md", "# Spec\n")
+        path = os.path.join(self.folder, "tally", "status.json")
+        status = load(path)
+        status["items"][feature]["own_spec"] = spec
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(status, handle)
+        self.commit_specs()
+
+    def commit_specs(self):
+        """Commit what the specs repo holds, as a person would after an edit."""
+        self.git(self.specs, "add", "-A")
+        self.git(self.specs, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-q", "-m", "edit")
+
+    def test_a_spec_the_runs_own_stage_added_to_an_own_spec_feature_passes_the_check(self):
+        self.deliver()
+        self.mark_own_spec()
+        code, out = self.report("--lead", "agent")
+        self.assertIn(f"pass  {self.CHECK}", out)
+
+    def test_a_spec_added_to_a_feature_not_marked_own_spec_fails_the_check(self):
+        self.deliver()
+        self.mark_own_spec(spec=False)
+        self.failed(f"{self.CHECK}: verify-approval: fail (1 finding(s)); - spec.md was added after approval")
+
+    def test_another_file_added_to_an_own_spec_feature_fails_the_check(self):
+        self.deliver()
+        self.mark_own_spec()
+        write(os.path.join(self.folder, "tally", "count-lines", "ref"), "notes.md", "extra\n")
+        self.commit_specs()
+        self.assertIn("- ref/notes.md was added after approval", self.failed(self.CHECK))
+
+    def test_an_approved_file_changed_in_an_own_spec_feature_fails_the_check(self):
+        self.deliver()
+        self.mark_own_spec()
+        with open(os.path.join(self.folder, "tally", "count-lines", "feature.md"), "a", encoding="utf-8") as handle:
+            handle.write("\n- A late edit.\n")
+        self.failed(self.CHECK)
+
     def test_a_push_to_the_default_branch_fails_the_report(self):
         self.deliver()
         origin = os.path.join(self.sandbox, "origin.git")
