@@ -6331,6 +6331,9 @@
   "test_merge_check_upstream.Layout2.test_a_delivered_item_passes_rule_pushed": 2.771,
   "test_merge_check_upstream.Rule.test_a_branch_with_no_upstream_is_refused": 0.041,
   "test_merge_check_upstream.Layout2.test_a_gate_refusal_reaches_the_reason_with_its_finding_lines": 1.669,
-  "test_merge_check_upstream.Rule.test_a_branch_at_its_upstream_passes": 0.1
+  "test_merge_check_upstream.Rule.test_a_branch_at_its_upstream_passes": 0.1,
+  "test_dry_run_layout2.Start.test_the_sandbox_preflight_fails_a_spec_added_to_a_feature_not_marked_own_spec": 0.819,
+  "test_dry_run_layout2.Start.test_the_sandbox_preflight_fails_another_file_added_to_an_own_spec_feature": 0.731,
+  "test_dry_run_layout2.Start.test_the_sandbox_preflight_passes_a_spec_the_runs_own_stage_added_to_an_own_spec_feature": 0.679
  }
 }

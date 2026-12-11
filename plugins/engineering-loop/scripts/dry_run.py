@@ -30,6 +30,7 @@ from loop_md import console_replace, table_rows
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
 MARKER = dry_run_agent.MARKER
+OWN_SPEC_FINDING = "spec.md was added after approval"  # the one finding a feature's own spec stage makes
 LAST = "dry-run.json"
 SANDBOXES = "dry-run-sandboxes.json"
 BUILT = ("origin.git", "production", "specs")
@@ -428,7 +429,8 @@ def approval_findings(folder):
     for split in splits:
         found += [f"{os.path.basename(split)}: {line}" for line in check_backlog.approval_findings(split)]
         for name, path in loop_paths.child_dirs(split, loop_paths.FEATURE_FILE).items():
-            found += [f"{name}: {line}" for line in check_backlog.feature_approval_findings(path)]
+            found += [f"{name}: {line}" for line in check_backlog.feature_approval_findings(path)
+                      if not (line == OWN_SPEC_FINDING and approval_chain.own_spec(path))]
     return found
 
 
@@ -885,7 +887,7 @@ def project_checks_2(sandbox, case, lead="driver"):
 def own_spec_only(folder, text):
     """Say whether a failed verify-approval holds only the finding the run's own spec stage makes (spec.md added)."""
     findings = [line[2:] for line in text.splitlines() if line.startswith("- ")]
-    return approval_chain.own_spec(folder) and bool(findings) and set(findings) == {"spec.md was added after approval"}
+    return approval_chain.own_spec(folder) and bool(findings) and set(findings) == {OWN_SPEC_FINDING}
 
 
 def hook_counts(entry, name):
