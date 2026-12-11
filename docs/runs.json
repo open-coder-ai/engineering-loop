@@ -389,6 +389,29 @@
    "run_by": "agent",
    "source": "2026-12-11-engineering-loop-r3b-dry-run.md",
    "notes": "layout 2, cloud worker, plugin installed at user scope; the lead and both item sessions loaded the plugin's skills; items parked at the commit gate (the run's own spec was added after approval); cost is the lead 0.2663 plus the item sessions 11.9943; wall clock is the lead only"
+  },
+  {
+   "id": "lead-6",
+   "run": 6,
+   "led_by": "agent",
+   "date": "2026-12-11",
+   "tool": "Claude Code",
+   "tool_version": "2.1.345",
+   "platform": "Linux",
+   "case": "project-three-items",
+   "permission_mode": "auto",
+   "items_merged": 0,
+   "items_total": 3,
+   "report": "FAIL",
+   "checks_passed": 9,
+   "checks_total": 28,
+   "tokens": "unmeasured",
+   "cost_usd": 17.4888,
+   "wall_clock": "31 min 37 s",
+   "calls_denied": "unmeasured",
+   "run_by": "agent",
+   "source": "2026-12-11-engineering-loop-r3c-dry-run.md",
+   "notes": "layout 2, cloud worker, plugin installed at user scope, gate fix merged; the lead and both item sessions loaded the plugin's skills and no commit was refused by the gate; count-lines ended failed (the driver's merge check refused its tip), print-version parked at plan, count-words blocked; cost is the lead 0.3018 plus the item sessions 17.1870; wall clock is the lead only, from a 20 s poll; tokens are unmeasured for the lead (items 5,729,719)"
   }
  ]
 }
