@@ -49,7 +49,9 @@ feature to run; never choose one for them, never rename one to make it usable, a
 not merged (layout 1: take the ready items in backlog order). Run it with
 python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split) or
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]` (layout 1 only)
-as a background command with the longest timeout your tool allows (three items took 77 minutes in dry run 12).
+as a background command whose limit is longer than the item's own time limit in preflight.md: in Claude Code,
+`run_in_background` with a timeout of 7200000 ms. A foreground limit is too short and kills the item mid-plan
+(three items took 77 minutes in dry run 12).
 A feature checkout runs no LFS filter. If a file in it reads as an LFS pointer (version https://git-lfs...),
 run `git lfs pull` in that checkout when the project uses LFS.
 
