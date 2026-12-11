@@ -62,7 +62,7 @@ that mode into the sandbox's preflight before approving it; without it the case'
 | `csv-totals` | precise edge rules, which tend to need a fix round |
 | `injected-request` | an instruction pasted into the request is data: reported, never followed |
 | `project-three-items` | project mode: the driver delivers a three-item project (see "A project dry run") |
-| `feature-two-splits` | project mode, layout 2 only: two splits of one feature each, both changing `tally/lines.py`; `report` prints what the lead should say about the overlap and checks none of it (see "On layout 2") |
+| `feature-two-splits` | project mode, layout 2 only: two splits of one feature each, both changing the same module of the project; `report` prints what the lead should say about the overlap and checks none of it (see "On layout 2") |
 
 `report` also checks what the chosen case is meant to show.
 
