@@ -6168,6 +6168,7 @@
   "test_skill_eval.Verdicts.test_a_json_finding_counts_only_when_it_is_blocking": 0.05,
   "test_skill_eval.RuleArms.test_a_defective_rule_suite_is_exit_2_before_any_command": 0.011,
   "test_skill_eval.RuleArms.test_a_start_of_the_suite_needs_confirm_paid_and_takes_no_arm_option": 0.003,
+  "test_skill_eval.RuleArms.test_model_reaches_every_session_of_the_suite_as_it_does_for_the_existing_arms": 0.119,
   "test_skill_eval.RuleArms.test_a_task_naming_a_case_no_suite_holds_is_cannot_check": 0.004,
   "test_skill_eval.RuleArms.test_dry_prints_all_45_sessions_with_their_caps_and_starts_none": 0.059,
   "test_skill_eval.RuleArms.test_every_arm_loads_the_gate_hook_and_a_plugin_without_the_hooks_key_does_not": 0.688,

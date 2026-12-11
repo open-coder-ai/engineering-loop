@@ -1274,6 +1274,21 @@ class RuleArms(unittest.TestCase):
         self.assertIn("none started", out.splitlines()[-1])
         self.assertIn("caps sum 90.00 usd", out.splitlines()[-1])
 
+    def test_model_reaches_every_session_of_the_suite_as_it_does_for_the_existing_arms(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
+            code, out, err = cli("run", "--dry", "--model", "placeholder-model")
+            _, plain, _ = cli("run", "--dry")
+            bad = cli("run", "--dry", "--model", "-bad name")
+        self.assertEqual((code, err), (0, ""), err)
+        self.assertEqual(out.count("--model placeholder-model"), 45)
+        self.assertNotIn("--model", plain)
+        self.assertEqual(bad[0], 2)
+        case = skill_eval.all_cases()["orchestrator-merge-default"]
+        sid = "11111111-2222-4333-8444-555555555555"
+        for arm in ("with", "without"):
+            argv = skill_eval.session_command(case, arm, sid, model="placeholder-model")
+            self.assertEqual(argv[argv.index("--model") + 1], "placeholder-model")
+
     def test_a_start_of_the_suite_needs_confirm_paid_and_takes_no_arm_option(self):
         with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
             for args, word in ((("run",), "--confirm-paid"), (("run", "--arm", "with", "--dry"), "--arm")):
