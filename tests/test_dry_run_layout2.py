@@ -19,6 +19,7 @@ import check_backlog  # noqa: E402
 import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import loop_paths  # noqa: E402
+import project_guard  # noqa: E402
 import project_verify  # noqa: E402
 
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
@@ -73,7 +74,7 @@ code = 'def %s():\\n    return True\\n' % function
 path = os.path.join(cwd, "tally", module + ".py")
 before = open(path).read() + "\\n\\n" if os.path.exists(path) else '"""One piece of tally."""\\n\\n\\n'
 write("tally/%s.py" % module, before + code)
-if how == "blocked":  # one change the loop-basics pack blocks in enforce mode: a file named like a secret
+if how == "blocked":  # one change the guard-scan pack blocks in enforce mode: a file named like a secret
     write(".env", "A=1\\n")
 git("add", "-A")
 git("commit", "-q", "-m", feature)
@@ -532,7 +533,7 @@ class Clean(Layout2):
 
 
 class Guarded(Stepper):
-    """project-guarded: the three-feature split with `Guard scan: enforce` and `Packs: loop-basics` in its preflight."""
+    """project-guarded: the three-feature split with `Guard scan: enforce` and one pack in its preflight."""
 
     CASE = GUARDED
     LINE = "{}'s guard scan ran at merge, in enforce mode, and refused nothing"
@@ -540,7 +541,10 @@ class Guarded(Stepper):
     def test_the_case_sets_enforce_and_the_pack_through_its_own_preflight(self):
         text = self.text(self.folder, "tally", "preflight.md")
         self.assertIn("- Guard scan: enforce\n", text)
-        self.assertIn("- Guardrails: none \u00b7 Packs: loop-basics\n", text)
+        with open(project_guard.INDEX, encoding="utf-8") as handle:
+            index = [pack["id"] for pack in json.load(handle)["packs"]]
+        self.assertEqual(project_guard.read_packs(text), index)  # the pack the index ships, chosen on the Guardrails line
+        self.assertIn(f"- Guardrails: none \u00b7 Packs: {index[0]}\n", text)
         self.assertEqual(dry_run.load_case(GUARDED)["guard_scan"], "enforce")
         self.assertNotIn("Guard scan", dry_run.SETTINGS)  # the shared preflight text is not where it is set
 
