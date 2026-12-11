@@ -67,8 +67,9 @@ ALLOWED = {
                                       "specs repo is reached only through the loop's scripts, which route their git",
     ("project_run.py", "<module>"): "re-executes the interpreter on this script's own argv (python -B); no git",
     ("project_run.py", "end_group"): "taskkill of a process group the driver started; names no repository",
-    ("project_run.py", "run_command"): "runs the project's own configured command (test, lint, build) in the feature's "
-                                       "checkout or the production repo, as the person set it; never in a specs repo",
+    ("project_run.py", "run_command_text"): "runs the project's own configured command (test, lint, build) in the "
+                                            "feature's checkout or the production repo, as the person set it; "
+                                            "never in a specs repo",
     ("project_run.py", "run_suite"): "runs the project's own test suite in the feature's checkout (a clone of the "
                                      "production repo); never in a specs repo",
     ("project_run.py", "run_session"): "starts the agent in the production repo's feature checkout; the specs repo is "
@@ -167,7 +168,7 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_the_scan_sees_the_starts_in_this_repository_it_was_built_for(self):
         known = {(os.path.basename(path), function) for path in scanned_files()
                  for function, _, _, _ in routing_scan.starts(path)}
-        for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command"), ("loop_git.py", "git"),
+        for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command_text"), ("loop_git.py", "git"),
                     ("gitchange.py", "run_git"), ("blobs.py", "start"), ("gate_base.py", "run_in_time")):
             self.assertIn(key, known)
 

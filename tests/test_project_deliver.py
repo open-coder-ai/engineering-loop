@@ -92,11 +92,17 @@ class Deliver(DeliverCase):
         self.assertIsNone(self.deliver())
         self.assertEqual(self.ctx["suite_green"], (self.tip, (f"{sys.executable} -c pass",)))
 
+    def assertRefused(self, outcome, finding):
+        """The gate refused the tip, and the driver's reason says which finding, not only that it refused."""
+        self.assertEqual(outcome[0], "failed")
+        self.assertTrue(outcome[1].startswith("loop_gate.py check merge refuses the item tip: "), outcome)
+        self.assertIn(finding, outcome[1])
+
     def test_a_forged_verify_record_that_only_names_the_commit_is_refused(self):
         write(self.spec, "verify.md", f"Commit verified: {self.tip}\n")
         self.commit_specs()
         outcome = self.deliver()
-        self.assertEqual(outcome, ("failed", "loop_gate.py check merge refuses the item tip"))
+        self.assertRefused(outcome, "verified: verify.md: R1 has no row")
         self.assertEqual(self.project_head(), self.project_tip)
 
     def test_an_item_that_edits_an_earlier_locked_test_is_refused(self):
@@ -104,7 +110,7 @@ class Deliver(DeliverCase):
         self.commit(f"[{self.number}] T02: loosen the test")
         self.verify_again()
         outcome = self.deliver()
-        self.assertEqual(outcome, ("failed", "loop_gate.py check merge refuses the item tip"))
+        self.assertRefused(outcome, "tests locked: tests/test_export.py differs from the tests lock")
         self.assertEqual(self.project_head(), self.project_tip)
 
     def test_a_commit_another_item_already_holds_is_refused(self):
