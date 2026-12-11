@@ -365,7 +365,7 @@
    "calls_denied": "unmeasured",
    "run_by": "agent",
    "source": "2026-12-11-engineering-loop-r3-dry-run.md",
-   "notes": "layout 2, cloud worker; item sessions did not find the plugin's run skill and ended without a result; wall clock is the lead only"
+   "notes": "layout 2, cloud worker; the cloud worker had no user-scope plugin install, so item sessions did not find the plugin's run skill and ended without a result; wall clock is the lead only"
   }
  ]
 }
