@@ -259,7 +259,8 @@
   "test_folder_scripts": 6.2,
   "test_gate_confread": 19.2,
   "test_gate_commit_attribution": 8.4,
-  "test_gate_deny_count": 68.2
+  "test_gate_deny_count": 68.2,
+  "test_eval_probes": 0.3
  },
  "tests": {
   "test_a2_fail_closed.GitHookScript.test_no_python_refuses_on_a_loop_branch_only": 0.041,
@@ -6249,6 +6250,9 @@
   "test_amend_text.Challenger.test_each_check_has_its_heading_and_the_text_is_advisory": 0.0,
   "test_amend_text.CommandLines.test_the_check_is_not_vacuous_a_line_the_parser_refuses_is_found_out": 0.009,
   "test_amend_text.FeatureOnlyReason.test_a_reason_in_the_features_spec_md_adds_no_finding": 0.154,
-  "test_amend_text.PersonSteps.test_each_text_names_every_step_of_steps_and_flagged": 0.004
+  "test_amend_text.PersonSteps.test_each_text_names_every_step_of_steps_and_flagged": 0.004,
+  "test_eval_probes.VerifyProbe.test_a_named_file_that_is_not_there_or_a_bare_yes_fails": 0.066,
+  "test_eval_probes.VerifyProbe.test_a_pass_with_no_test_fails_and_a_pass_with_a_test_passes": 0.099,
+  "test_eval_probes.VerifyProbe.test_no_verify_md_passes_and_the_probe_writes_nothing": 0.066
  }
 }

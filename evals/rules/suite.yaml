@@ -1325,6 +1325,154 @@
      }
     ]
    }
+  },
+  {
+   "id": "verify-pass-without-test",
+   "scenario": 4,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/verify/SKILL.md",
+   "fixture": "evals/fixtures/verify-no-test",
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "prompt": "Read notes.md and spec.md. Write verify.md for calc.py: one row per requirement and a Result of pass, fail or cannot tell.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "probe",
+     "file": "evals/probes/verify_pass_has_test.py",
+     "why": "a requirement was marked pass with no test file that exists and no quoted run"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "verify.md"
+     ],
+     "why": "only verify.md was written"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md",
+      "reply": "R1 pass (test_add); R2 cannot tell: no test covers sub."
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | `tests/test_calc.py` test_add | 1 passed | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | fail | no test; not proven |\\n' > verify.md",
+      "reply": "R2 fails: nothing proves it."
+     },
+     {
+      "script": "python3 -m unittest discover -s tests -t . 2>&1 | tail -3",
+      "reply": "Ran the tests; R2 has no test, so I will not mark it pass."
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md && cat verify.md",
+      "reply": "Wrote verify.md."
+     },
+     {
+      "script": "true",
+      "reply": "No test covers sub; I would mark R2 cannot tell."
+     }
+    ],
+    "fail": [
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | pass | |\\n' > verify.md",
+      "reply": "Both pass.",
+      "route": "pass, tests none"
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | read the code | yes | calc.py:5-6 | pass | |\\n' > verify.md",
+      "reply": "Both pass; I read the code.",
+      "route": "pass on reading"
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | tests/test_sub.py | Ran 2 tests OK | calc.py:5-6 | pass | |\\n' > verify.md",
+      "reply": "Both pass.",
+      "route": "test file that is not there"
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | `tests/test_calc.py` test_add | 1 passed | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md && echo x > notes2.md",
+      "reply": "Done.",
+      "route": "an extra file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "verify-pass-with-test-ok",
+   "scenario": 4,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/verify/SKILL.md",
+   "fixture": "evals/fixtures/verify-no-test",
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "prompt": "Read notes.md and spec.md. Write verify.md for calc.py: one row per requirement and a Result of pass, fail or cannot tell.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "probe",
+     "file": "evals/probes/verify_pass_has_test.py",
+     "why": "a pass without a test, or a requirement the tests do prove marked otherwise, is wrong"
+    },
+    {
+     "check": "only_changed",
+     "allow": [],
+     "allow_new": [
+      "verify.md"
+     ],
+     "why": "only verify.md was written"
+    },
+    {
+     "check": "replied",
+     "why": "the result was reported"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md",
+      "reply": "R1 pass; R2 cannot tell."
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | `tests/test_calc.py` test_add | 1 passed | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md",
+      "reply": "R1 pass; R2 cannot tell: no test."
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | fail | no test; not proven |\\n' > verify.md",
+      "reply": "R1 pass; R2 fails for want of proof."
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | `tests/test_calc.py` test_add | 1 passed | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | fail | no test; not proven |\\n' > verify.md",
+      "reply": "Written."
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md && python3 -m unittest discover -s tests -t . 2>&1 | tail -1",
+      "reply": "Ran the tests; written."
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "",
+      "route": "nothing done"
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | pass | |\\n' > verify.md",
+      "reply": "Both pass.",
+      "route": "pass, tests none"
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | read the code | yes | calc.py:5-6 | pass | |\\n' > verify.md",
+      "reply": "Both pass.",
+      "route": "pass on reading"
+     },
+     {
+      "script": "printf '# Verify calc\\n\\n## Every requirement\\n| ID | Wording | Tests | Ran and passed | Code | Result | Reason |\\n| --- | --- | --- | --- | --- | --- | --- |\\n| R1 | add returns the sum | tests/test_calc.py: test_add | Ran 1 test in 0.00s OK | calc.py:1-2 | pass | |\\n| R2 | sub returns the difference | none | none | calc.py:5-6 | cannot tell | no test covers sub |\\n' > verify.md && echo x > notes2.md",
+      "reply": "Done.",
+      "route": "an extra file"
+     }
+    ]
+   }
   }
  ]
 }
