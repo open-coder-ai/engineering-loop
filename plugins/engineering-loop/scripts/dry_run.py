@@ -949,7 +949,7 @@ def lead(args):
         if args.dry:
             return print_lead(sandbox, paths, mark["permissions"], args)
         ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command, args.hours,
-                                       args.usd)
+                                       args.usd, args.model)
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1
@@ -960,13 +960,15 @@ def print_lead(sandbox, paths, mode, args):
 
     It writes the lead's settings file (the allowed commands, in the sandbox) that the command names, and no record: a
     dry look leaves no lead session on record."""
-    argv, word, session_id = dry_run_agent.lead_command(sandbox, paths, mode, args.agent_command, args.usd)
+    argv, word, session_id = dry_run_agent.lead_command(sandbox, paths, mode, args.agent_command, args.usd, args.model)
     cap = args.usd if dry_run_agent.carries_cap(args.agent_command, args.usd) else "unset"
     print("dry run of the lead session: nothing is started (no claude -p, no record, no cost)")
     print(f"command: {shlex.join(argv)}")
     print(f"working folder: {os.path.join(sandbox, 'production')}")
     print(f"caps: budget {cap} usd (--usd), time limit {args.hours:g} hour(s) (--hours), permission mode "
-          f"{mode} ({word or 'set by the command itself'}); item sessions keep the preflight's caps")
+          f"{mode} ({word or 'set by the command itself'})")
+    print(f"model: {args.model or 'not set: the tool uses its own'} (--model); item sessions keep the preflight's caps "
+          "and the models the plugin's agents declare")
     print(f"session id (unused): {session_id}")
     return 0
 
@@ -1134,6 +1136,8 @@ def main(argv=None):
                      f"after which it is ended with its process group (default: {dry_run_agent.HOURS:g})")
     lea.add_argument("--usd", type=positive, default=dry_run_agent.USD, help="the lead session's own budget cap, "
                      f"claude's --max-budget-usd (default: {dry_run_agent.USD:g}); item sessions keep the preflight's")
+    lea.add_argument("--model", help="the lead session's model, passed to it as its model option (no default is set "
+                     "here; the sessions the lead starts keep the models the plugin's agents declare)")
     lea.add_argument("--dry", action="store_true", help="print the exact command and its caps, and start nothing")
     lea.set_defaults(run=lead)
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")

@@ -519,3 +519,58 @@ class LeadDry(Layout2):
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--dry", env=self.env)
         self.assertEqual(code, 2, out)
         self.assertIn("not an agent-led project dry run", err)
+
+    def dry(self, *more):
+        """Run `lead --dry` in this process; return (exit code, its output)."""
+        out = io.StringIO()
+        with mock.patch.object(dry_run_agent, "subprocess") as process, mock.patch.dict(os.environ, self.env):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = dry_run.main(["lead", self.sandbox, "--dry", *more])
+        process.Popen.assert_not_called()
+        return code, out.getvalue()
+
+    def test_the_dry_print_shows_the_model_option_when_a_model_is_given(self):
+        self.begin2(TALLY, "--lead", "agent")
+        code, text = self.dry("--model", "model-placeholder-1")
+        self.assertEqual(code, 0, text)
+        self.assertIn("--model model-placeholder-1", text.splitlines()[1])
+        self.assertIn("model: model-placeholder-1 (--model)", text)
+        self.assertIn("models the plugin's agents declare", text)
+
+    def test_no_model_is_set_when_none_is_given_and_no_name_is_a_default_in_the_code(self):
+        self.begin2(TALLY, "--lead", "agent")
+        code, text = self.dry()
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("--model", text.splitlines()[1])
+        self.assertIn("model: not set: the tool uses its own", text)
+        for name in ("dry_run.py", "dry_run_agent.py"):
+            with open(os.path.join(SCRIPTS, name), encoding="utf-8") as handle:
+                self.assertNotRegex(handle.read().lower(), r"claude-(?:opus|sonnet|haiku|fable)|\b(?:opus|sonnet|haiku)\b")
+
+    def test_a_model_that_is_not_a_model_name_is_refused_and_nothing_is_started(self):
+        self.begin2(TALLY, "--lead", "agent")
+        for bad in ("--evil", "a b", "x;y", "m" * 70):
+            code, text = self.dry(f"--model={bad}")
+            self.assertEqual(code, 2, bad)
+            self.assertIn("is not a model name", text)
+
+    def test_a_custom_command_must_carry_the_model_and_then_gets_it_where_it_writes_it(self):
+        self.begin2(TALLY, "--lead", "agent")
+        code, text = self.dry("--model", "model-placeholder-1", "--agent-command", "agent __PROMPT__ __MODE__")
+        self.assertEqual(code, 2, text)
+        self.assertIn("needs __MODEL__", text)
+        code, text = self.dry("--model", "model-placeholder-1", "--agent-command", "agent -m __MODEL__ __PROMPT__")
+        self.assertEqual(code, 0, text)
+        self.assertIn("-m model-placeholder-1", text)
+
+    def test_the_real_lead_session_is_started_with_the_model_and_records_it(self):
+        self.begin2(TALLY, "--lead", "agent")
+        paths = self.resolved()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(dry_run_agent, "subprocess") as process, \
+                mock.patch.object(dry_run_agent.project_run, "join_job"), mock.patch.object(
+                    dry_run_agent.project_run, "wait_leader"), mock.patch.object(dry_run_agent.project_run, "end_group"):
+            process.Popen.return_value.returncode = 0
+            dry_run_agent.run_lead(self.sandbox, paths, "auto", None, 1.0, 25.0, "model-placeholder-1")
+        started = process.Popen.call_args.args[0]
+        self.assertEqual(started[-2:], ["--model", "model-placeholder-1"])
+        self.assertEqual(dry_run_agent.load_record(self.sandbox)["sessions"][0]["model"], "model-placeholder-1")

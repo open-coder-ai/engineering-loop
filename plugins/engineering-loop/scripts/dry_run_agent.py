@@ -1,6 +1,7 @@
 """The project dry run led by an agent: the lead session's command and record, and the checks only that mode has."""
 import json
 import os
+import re
 import subprocess
 import uuid
 
@@ -22,6 +23,8 @@ ZERO = "0" * 40
 MOVED = "no project branch moved except by a step"
 MARKS = ("every hook call of a recorded item session saw the item-session mark, and every call without it was the "
          "lead session's")
+MODEL_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")  # as tools/skill_eval.py's --model
+MODEL_FLAG = ["--model", "__MODEL__"]  # claude's flag for the lead's model; headless.json has none; no name here
 HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwise: three items of one hour, and room
 USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
 
@@ -47,25 +50,33 @@ def lead_prompt(folder, production, splits=None):
             "committed in the specs repo.")
 
 
-def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None):
+def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None, model=None):
     """Return the command line of the lead session and the mode word it carries ('' when it carries none).
 
     `where` is {session_id, specs, settings}: as for an item session, the specs repo is added and the allowed commands
     go into a settings file written fresh. A budget cap (usd) rides on claude's own flag; a custom command carries it
-    only where it writes __USD__ (carries_cap).
+    only where it writes __USD__ (carries_cap). A model (a name the person gives, checked here) rides on claude's
+    --model; a custom command carries it only where it writes __MODEL__. Nothing is set when none is given.
     """
+    if model is not None and not MODEL_VALUE.fullmatch(model):
+        raise project_run.Refused(f"--model {model!r} is not a model name (letters, digits and . _ : [ ] -, up to 64, "
+                                  "not starting with a dash)")
     word = project_run.vendor_modes("claude").get(mode, "")
     if agent_command:
         template = split_command(agent_command)
         carries = any("__MODE__" in part for part in template)
         cap = "" if usd is None else project_run.exact("usd", usd)
+        if model is not None and not any("__MODEL__" in part for part in template):
+            raise project_run.Refused("--model needs __MODEL__ in --agent-command: the command would not carry it")
         argv = [part.replace("__PROMPT__", prompt).replace("__MODE__", word).replace("__USD__", cap)
-                for part in template]
+                .replace("__MODEL__", model or "") for part in template]
         return argv, word if carries else ""
     commands = project_run.allowed_commands(preflight_text)
     argv = project_run.session_argv("claude", prompt, commands, limits={"usd": usd}, add_dir=where["specs"],
                                     settings=where["settings"], session_id=where["session_id"], permissions=mode,
                                     lead=True)
+    if model is not None:
+        argv += [part.replace("__MODEL__", model) for part in MODEL_FLAG]
     return argv, word if "--permission-mode" in argv else ""
 
 
@@ -126,7 +137,7 @@ def save_record(sandbox, record):
         handle.write("\n")
 
 
-def lead_command(sandbox, paths, mode, agent_command=None, usd=USD):
+def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None):
     """Return (the lead session's command line, its mode word, its session id) for a sandbox of either layout.
 
     Layout 2 reads the first split's preflight.md (the splits of a sandbox share one mode) and names the splits in the
@@ -140,22 +151,23 @@ def lead_command(sandbox, paths, mode, agent_command=None, usd=USD):
     session_id = str(uuid.uuid4())
     where = {"session_id": session_id, "specs": paths["specs"],
              "settings": os.path.join(sandbox, FOLDER, "settings.json")}
-    argv, word = lead_argv(lead_prompt(folder, production, splits), mode, preflight_text, where, agent_command, usd)
+    argv, word = lead_argv(lead_prompt(folder, production, splits), mode, preflight_text, where, agent_command, usd,
+                           model)
     return argv, word, session_id
 
 
-def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
+def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, model=None):
     """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
 
     As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
     group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
     """
     production = os.path.join(sandbox, "production")
-    argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd)
+    argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd, model)
     record = load_record(sandbox)
     entry = {"mode": mode if word else "unset", "mode_word": word, "session_id": session_id,
              "output": f"session-{len(record['sessions']) + 1}.out", "exit": None, "hours": hours,
-             "usd_cap": usd if carries_cap(agent_command, usd) else "unset",
+             "usd_cap": usd if carries_cap(agent_command, usd) else "unset", "model": model or "unset",
              "started_at": loop_paths.utc_now()}
     record["sessions"].append(entry)
     save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
