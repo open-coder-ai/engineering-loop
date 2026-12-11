@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -86,8 +87,8 @@ class Separation(unittest.TestCase):
         self.assertFalse(os.path.exists(self.home))
 
     def test_a_platform_without_uids_is_unmeasured(self):
-        with mock.patch.object(preflight.os, "name", "nt"):
-            self.assertEqual(self.lines()[0], f"state loop home owner: {preflight.NO_UID}")
+        with mock.patch.object(preflight, "os", types.SimpleNamespace(name="nt", geteuid=os.geteuid)):
+            self.assertEqual(preflight.uid_line(), f"state loop home owner: {preflight.NO_UID}")
         saved = os.geteuid
         del os.geteuid
         try:
