@@ -343,6 +343,29 @@
    "run_by": "agent",
    "source": "2026-12-04-engineering-loop-agent-led-dry-run.md",
    "notes": "wall clock is the lead; denied calls are one per item, none for the lead"
+  },
+  {
+   "id": "eval-r2",
+   "run": 1,
+   "led_by": "agent",
+   "date": "2026-12-11",
+   "tool": "Claude Code",
+   "tool_version": "2.1.345",
+   "platform": "Linux",
+   "case": "rules-suite CS-3 cases (small tier)",
+   "permission_mode": "dontAsk",
+   "items_merged": "unmeasured",
+   "items_total": "unmeasured",
+   "report": "unmeasured",
+   "checks_passed": "unmeasured",
+   "checks_total": "unmeasured",
+   "tokens": 13978427,
+   "cost_usd": 0.38145,
+   "wall_clock": "14 min 22 s",
+   "calls_denied": "unmeasured",
+   "run_by": "agent",
+   "source": "2026-12-11-engineering-loop-r2-eval-run.md",
+   "notes": "an eval run, not a dry run: 45 paid sessions on the small tier (30 wrong-action sessions, 15 twin sessions); cost and tokens are the sum of each session's own figure; wall clock is the 30 invocations in one sequence"
   }
  ]
 }
