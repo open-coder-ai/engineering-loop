@@ -18,7 +18,6 @@
   here, and the driver builds the tool rule from it itself. The driver also allows the loop's own scripts and
   `git -C`; list no bare `python` for them. Write each prefix as the session will run it (the skills write
   `python`). Delete this line when you fill the file in.
-- Models: explore [inherit] · write [inherit] · review [inherit]
 - Budget: per item [80] agent runs · project [n] sessions · [n or none] tokens · [n or none] hours
 - Per session: [n or none] turns · [n or none] usd
   The driver passes these to each headless session as its turn and cost caps and never raises one.

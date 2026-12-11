@@ -90,8 +90,8 @@ Version 0.1.0.
 - An optional Chock policy set (`guardrails/recommended.md` and `setup_guardrails.py`) that a person installs once per repo.
 - Workflows: CI (unit tests on Linux, on Windows only when started by hand, packaging check and plugin validation), CodeQL,
   OpenSSF Scorecard, a security scan, a sign-off check on commits, stale issues, and a manual-only release.
-- Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
-  architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
+- Documentation: the plugin README and fourteen pages under `docs/` with an index (getting started, installation, concepts,
+  architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, compatibility, dry runs, roadmap, decisions, standards, Chock integration, skill evals, the verify-record check), plus
   the community files (contributing, governance, security, support, code of conduct, citation).
 - A person's step from inside the agent app: in an agent's shell, `check_backlog.py approve`, `project_run.py accept`
   and `project_run.py unpark` run only after the person allows that exact call at the app's permission prompt. The
@@ -122,7 +122,7 @@ Version 0.1.0.
 - Deny counts name every gate refusal by rule id, per session (#344, #362).
 
 ### Changed
-- A person's step now covers ten commands (`approve`, `accept`, `unpark`, `clear-session`, `resume --lift-stop`, `ship`, `reopen`, `accept-config`, `accept-ledger`, `accept-finding`), and a grant is one file per command line, valid for ten minutes in the session that was asked (`person_step.py`; no single PR).
+- A person's step now covers eleven commands (`approve`, `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`, `resume --approval`, `ship`, `reopen`, `accept-config`, `accept-finding`), and a grant is one file per command line, valid for ten minutes in the session that was asked (`person_step.py`; no single PR).
 - Verify results are sealed: `verify_record.py seal [spec-folder]` binds the verifier's table into the stamp line, and `check`, the gate and CI refuse a table edited, added to or removed from after it was sealed (#391). **Records sealed before #391 are refused** ("verify.md carries no results seal"): a person re-verifies with a fresh verifier agent, then runs `verify_record.py seal [spec-folder]` and commits the record.
 - One state check replaces the base-ref refusals of #337: the driver parks an item when the project branch moved by something other than a delivery, unless a person accepted it (#375).
 - `check_backlog.py approve` refuses a budget that is not a plain finite positive number (`1e300`, `inf`, `nan`) (#381).
@@ -158,7 +158,7 @@ Version 0.1.0.
 - Gate: in a known production repo, a git command it cannot fully read is refused on every branch and a detached HEAD (an unknown git global option, an unknown or ambiguous push, fetch, pull or ls-remote option, a `timeout`, `taskset` or `chrt` word it cannot read, PowerShell, a heredoc, a failure while judging); bundles, abbreviations and a repository beside `--repo` are read as git reads them; a repo stays known when its project folder or saved links cannot be read; state files, `repos.json` and spec numbers are protected off a loop branch; hard-link ids come from `os.stat`; `gh` is found with `shutil.which`.
 - Project driver: delivery runs the gate and guard scan before the item's tests, a failed lock update after the branch moved is `merged` with the lock pending (resume retries it), the session dollar cap is bounded by the remaining project dollars, a failed fetch is refused, a refused first push is retried by `resume`, and `finish` starts no session.
 - Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
-  committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.
+  committed.
 - The project guard scan also scans a one-commit item as the whole range, so a lockfile added without its manifest is refused in one commit as in two.
 - Checkouts and sandboxes: `dry_run.py clean` removes only a sandbox `start` recorded (real path, token and parent) and built, the verify-checkout record is locked (never taken over) and replaced atomically, never emptied when unreadable, and ignores paths on other drives; `loop_paths.py set --init` checks containment before creating folders; `setup_guardrails.py` exits 1 when an add or the final check fails.
 - `dry_run.py start --dir` refuses every location `clean` refuses (such as directly under your home), before creating anything, and `resume` finishes an item delivered just before a crash (run summary, agent-runs count, published result.json) like a normal delivery.

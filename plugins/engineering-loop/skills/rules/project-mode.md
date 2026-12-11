@@ -5,12 +5,12 @@ Read this when the spec folder holds an `item.json`, or the run was started with
 ## Starting an item run
 `--feature [feature]` and `--base [project branch]` go together, name the feature to run and the `project/[split]`
 branch it merges into, and force `--no-questions`. The driver has already reserved the folder, written and
-committed `[spec-folder]/item.json`, and cut `loop/[feature]` from `origin/[project branch]`; with P3c the run
+committed `[spec-folder]/item.json`, and cut `loop/[feature]` from `origin/[project branch]`; the run
 gets a checkout of its own, which is this session's working folder. Never reserve, never run `loop_features.py add`, never create or switch a
 branch, never cut from the default branch, and never touch another feature's folder or checkout: the gate refuses
 it. Without `--feature` the run is a single run on the default branch. An item opens no pull
 request and merges nothing: it pushes its own `loop/[feature]` branch, and the driver delivers it to the project branch by
-fast-forward after its own checks. With P3c, when the project branch moved while it ran, the driver parks the
+fast-forward after its own checks. When the project branch moved while it ran, the driver parks the
 feature and its next run is a **catch-up**: merge `origin/[project branch]` into `loop/[feature]`, resolve, run verify again, and
 change nothing else. As its last act, in every outcome, an item run writes `[spec-folder]/result.json`:
 `{"feature": "csv-export", "state": "merged | failed | parked", "commit": "[full hash of the pushed, verified tip]", "reason": null}`
@@ -21,7 +21,7 @@ A split is started from the production repo by the project lead (its skill, thro
 driver's own loop, `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` with `--split [split]`, which a
 person runs in their own terminal; when a background command ends before the driver, `status` then `resume` carries
 on. The driver starts one fresh session per feature and judges each from its `result.json`; the other commands are
-`resume`, `status`, `stop` and `finish`, each with `--split [split]`. A layout-1 folder (items `W00N`, `--item`)
+`resume`, `status`, `stop`, `finish`, `accept`, `unpark`, `clear-session`, `amend` (and `amend --cancel`), `reopen` and `ship`, and `resume` also takes `--lift-stop` and `--approval HASH`; each takes `--split [split]`. A layout-1 folder (items `W00N`, `--item`)
 runs the same way without `--split` until P8 migrates it. The driver
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
 settings file, and judges an item only by the one spec folder made during its session, confirmed with git and `result.json`; the driver asks GitHub nothing about an item.
@@ -132,15 +132,15 @@ What these do and do not prove, plainly:
   the final pull request to the default branch, opened and merged by a person.
 - Both hash the files of what they approve (hidden ones included, line endings read as LF): the split's documents
   except the feature folders and the files the run writes (`approval.json`, `status.json`, `status.md`, `tests-lock.json`,
-  `project-verify.md`); a feature's `feature.md`, `spec.md` and `ref/`. A symbolic link anywhere is refused, and so is
+  `project-verify.md`, and the settings file `engineering-loop.md`); a feature's `feature.md`, `spec.md` and `ref/`. A symbolic link anywhere is refused, and so is
   a file added after approval.
 - The run step refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
 - The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` (a layout-1 project; for a split, its folder)
   prints its header, `check` with the same folder refuses it when stale or unequal to `status.json`.
-  `finish` writes its header lines and, with P3c, closes the split at the branch head, so no feature runs until a
+  `finish` writes its header lines and closes the split at the branch head, so no feature runs until a
   person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull
-  request merges, a person's loop_features.py ship [split] ends the split (both arrive with P3c). The record is outside the approval hash. `check`
+  request merges, a person's loop_features.py ship [split] ends the split. The record is outside the approval hash. `check`
   vouches for the head, the approval and lock hashes (a run approved more than once also has one `Approvals in order`
   line under the header, listing every approval in order; the driver writes it, a record that drops one is refused, and so is an earlier approval no committed `approval.json` of the split ever held;
   a feature merged under an earlier approval is judged against that chain, and a goal only merged work covers still

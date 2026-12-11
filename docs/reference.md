@@ -11,7 +11,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
 | `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
 | `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a feature name; `ship` also takes `--pr-only` |
-| `/engineering-loop:idea-to-pr [idea \| path \| finish [split]]` | Project intake, or the final record |
+| `/engineering-loop:idea-to-pr [idea \| path \| finish [split] \| amend [split]]` | Project intake, the final record, or an amendment of a started split |
 | `/engineering-loop:import-spec <source> --out <folder> [--format speckit\|openspec\|bmad] [--architecture <file>]` | Experimental: draft the intake folder from a Spec Kit, OpenSpec or BMAD document; nothing is approved |
 | `/engineering-loop:project-lead [project]/[split] [--repo production repo]` | The lead agent: runs an approved project through `project_step.py` |
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
@@ -89,7 +89,7 @@ A split may carry an optional `contracts.md` (with `contracts/`), written at int
 
 | Command | Does |
 | --- | --- |
-| `check <project>` | Refuse, naming each: a missing document, a near-miss `Guard scan` line, and unsafe or unnamed files and mocks in `design/` or `checks/`. Format (item size, coverage, order, IDs, `After` order, `Runs on`, design completeness) is read by the backlog challenger and reviewer agents, not refused here |
+| `check <project>` | Refuse, naming each: a missing document, a near-miss `Guard scan` line, unsafe or unnamed files and mocks in `design/` or `checks/`, and for a split a malformed `amendments.md` (see `amend`). Format (item size, coverage, order, IDs, `After` order, `Runs on`, design completeness) is read by the backlog challenger and reviewer agents, not refused here |
 | `approve --by <name> <project> [--features a,b]` | Check, then refuse an empty document, a missing Budget or Time limit line, a bad budget or command, no goal rows, a goal no item or feature names, and a bad feature name; then write `approval.json`. For a split, it prints `approved content: <12 hex digits>` (the HASH `project_run.py resume --approval` takes) and, while an amendment is open in the split's `status.json`, the next command with `<production repo>` left for the person to fill;  `--features` approves the named features in the same step and the others stay unapproved; `approve <split>/<feature>` approves one later feature of an approved split. A person's step: in your own terminal, or allowed at the app's prompt |
 | `verify-approval <project>` | Refuse a folder edited after approval |
 
@@ -117,6 +117,7 @@ starts one real headless session unless no agent tool is on `PATH`.
 | `start [--dir <folder>] [--case <name>] [--permissions strict\|auto] [--lead driver\|agent]` | Build the sandbox (the last two for a project case). Cases: `word-count` (default), `csv-totals`, `injected-request`, `login-attempts`, `project-three-items` |
 | `report [dir]` | Check the end state; prints `dry run: PASS` or `FAIL` |
 | `clean [dir]` | Remove the sandbox |
+| `lead [dir]`, `preflight <folder>`, `notes [dir]` | Sandbox-internal helpers for a project case (the lead run, its preflight and its notes); a person does not run them |
 
 ### `loop_gate.py`
 
@@ -181,7 +182,7 @@ an agent can still commit a secret shape they do not match.
 | --- | --- |
 | `close_review.py check <spec-folder> --head <sha>` | Name each blocking row of the close-time security review still open for that commit (exit 1 when one is, or no review is recorded for it). The ship skill runs it; no gate rule refuses on an open row yet |
 | `loop_features.py split add [--name <n>] [--single]`, `add --name <feature> [--split <s>]`, `list [--open] [--split <s>] [--json]`, `show <name>`, `move <name> --to <s>`, `drop <name>`, `recover`, `ship <split>` | Layout 2: create a split, reserve and list its features, move or drop one that has not run, finish crash leftovers; `ship` (a person's step) records that the split's final pull request merged |
-| `verify_record.py stamp \| seal \| check <spec-folder>` | What the verify stage runs: `stamp` prints the header line for the commit, spec and tests lock; `seal` binds the verifier's results table into that line, so a later row edit is refused; `check` is the one record check (add `--merge` to require every pass) |
+| `verify_record.py stamp \| seal \| check <spec-folder>` (folder mode: `stamp-folder`, `check-folder` with `--folder`) | What the verify stage runs: `stamp` prints the header line for the commit, spec and tests lock; `seal` binds the verifier's results table into that line, so a later row edit is refused; `check` is the one record check (add `--merge` to require every pass) |
 | `verify_record.py ci --specs <checkout> --production <clone> --head <sha> (--spec-folder <f> \| --branch loop/<feature> --production-key <key>)` | Judge a verify record from two plain checkouts, for a CI job you write yourself. Nothing runs it for you |
 | `guardrails/setup_guardrails.py [--strict] [--dry-run]` | Arm the recommended Chock set at the repo level; run once, by a person. In this repo's root, not in the installed plugin |
 | `tools/build_packaging.py [--check] [--base <ref>] [--build antigravity \| goose --out <folder>]` | Regenerate or check the other agents' manifests; build a folder for Antigravity or Goose |

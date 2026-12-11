@@ -61,8 +61,7 @@ of the merged features, from `status.json`.
     - Feature file: the fields After, Kind, Goal, Must, Not doing, Goals, Rules, Decisions, Areas, Human checks and
       Size are all there; Must has at least one line; Size holds a number of tasks (`about 4 tasks`). Kind is
       `skeleton` or `feature`. Areas is `none` or a list drawn from api, ui, data, security, infra, dependencies, ai, docs
-      and the packs named in `checks/`. At most six Must lines and about six tasks, unless the split's settings file sets
-      another limit. A `spec.md` that is empty or only blank lines is blocking.
+      and the packs named in `checks/`. At most six Must lines and about six tasks (a judgement: no setting changes the limit). A `spec.md` that is empty or only blank lines is blocking.
     - References: each ID in a feature's Human checks exists (goals, rules and decisions are item 4's) and Goals names
       at least one goal. A feature name belongs to one split of the project. `Project branch` in `preflight.md` is
       `project/` and the split's own name.
