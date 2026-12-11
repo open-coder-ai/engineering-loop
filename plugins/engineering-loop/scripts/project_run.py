@@ -1809,6 +1809,14 @@ def session_environment(agent, named=(), env=None, override=None):
     return {name: value for name, value in (os.environ if env is None else env).items() if name.upper() in allowed}
 
 
+def launch_environment(ctx, feature):
+    """Return the whole environment an item session is launched with: the allowlisted variables, then the loop's own."""
+    named = ctx["cfg"].get("session_env", [])
+    return {**session_environment(ctx["agent"], named, override=ctx["agent_command"]),
+            loop_paths.ENV_SPECS: ctx["specs"], run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
+            gate_unread.ITEM_SESSION: "1", **session_names(ctx, feature)}
+
+
 def run_session(ctx, status, prompt, entry=None):
     """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
@@ -1840,13 +1848,8 @@ def run_session(ctx, status, prompt, entry=None):
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
-                named = ctx["cfg"].get("session_env", [])
-                env = session_environment(ctx["agent"], named, override=ctx["agent_command"])
                 process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
-                                           stderr=err, env={**env, loop_paths.ENV_SPECS: ctx["specs"],
-                                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
-                                                            gate_unread.ITEM_SESSION: "1",
-                                                            **session_names(ctx, held)}, **flags)
+                                           stderr=err, env=launch_environment(ctx, held), **flags)
         except BaseException as error:
             release_signals(noted, act=False)
             if not isinstance(error, OSError):
