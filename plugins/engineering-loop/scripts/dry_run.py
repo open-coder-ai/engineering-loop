@@ -346,7 +346,7 @@ def project_splits(paths):
 def set_up_layout2(sandbox, case, paths, production, permissions=None, lead="driver"):
     """Layout 2: copy the case's splits and features into the project folder, set the mode, approve each split with
     all its features (sandbox only), note main's tip. The single split write_layout made is taken away again."""
-    shutil.rmtree(os.path.join(paths["folder"], "single"))
+    loop_paths.rmtree(os.path.join(paths["folder"], "single"))
     shutil.copytree(os.path.join(CASES, case["name"], case["project_folder"]), paths["folder"], dirs_exist_ok=True)
     modes = set()
     for split, folder in sorted(project_splits(paths).items()):
