@@ -145,7 +145,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
-  `close_review.py accept-finding`, and `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
+  `close_review.py accept-finding`, and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop

@@ -120,6 +120,7 @@ class CommandLines(unittest.TestCase):
         found = command_lines([read(IDEA)])
         self.assertIn(("project_run.py", ["amend", "--split", "x", "--repo", "x"]), found)
         self.assertTrue([one for one in found if "--approval" in one[1]], found)
+        self.assertIn(("project_run.py", ["amend", "--cancel", "--split", "x", "--repo", "x"]), found)
 
     def test_every_line_in_the_text_parses_with_its_scripts_real_parser(self):
         found = command_lines([read(path) for path in instruction_files()] + [read(SECURITY)])
@@ -130,12 +131,16 @@ class CommandLines(unittest.TestCase):
     def test_the_check_is_not_vacuous_a_line_the_parser_refuses_is_found_out(self):
         self.assertIsNone(parses("project_run.py", ["amend", "--split", "x", "--repo", "x"]))
         self.assertIsNone(parses("project_run.py", ["resume", "--approval", "abcdef012345", "--split", "x"]))
+        self.assertIsNone(parses("project_run.py", ["amend", "--cancel", "--split", "x", "--repo", "x"]))
         self.assertIn("unrecognized arguments", parses("project_run.py", ["amend", "--spilt", "x"]))
+        self.assertIn("unrecognized arguments", parses("project_run.py", ["resume", "--cancel", "--split", "x"]))
         self.assertIn("--approval", parses("project_step.py", ["resume", "--approval", "abcdef012345"]))
 
     def test_a_span_that_is_no_amend_or_approval_line_is_not_read(self):
         text = "`project_run.py resume --split x` and `project_run.py finish` and `amend`"
         self.assertEqual(command_lines([text]), [])
+        self.assertEqual(command_lines(["`project_run.py amend --cancel --split [s] --repo [r]`"]),
+                         [("project_run.py", ["amend", "--cancel", "--split", "x", "--repo", "x"])])
         self.assertEqual(command_lines(["`python \"p/project_run.py\" resume --approval HASH\n --split [s]`"]),
                          [("project_run.py", ["resume", "--approval", "abcdef012345", "--split", "x"])])
 
@@ -181,9 +186,9 @@ class ProjectMode(unittest.TestCase):
     def test_it_states_the_limits(self):
         text = " ".join(section(read(MODE), "Changing an approved project").split())
         for words in ("a speed bump, not a lock", "an item run that proposes or makes an amendment parks",
-                      "There is no step to abandon an open amendment",
-                      "the only exits are `approve` and then a person's `resume --approval HASH`, or a hand edit of "
-                      "`status.json` and then `accept`"):
+                      "To abandon it, a person runs `project_run.py amend --cancel --split S --repo R`",
+                      "the way on is `approve` and then a person's `resume --approval HASH`",
+                      "`approval.json` is no longer the pin"):
             self.assertIn(words.lower(), text.lower())
 
 
@@ -208,7 +213,8 @@ class AmendSection(unittest.TestCase):
             self.assertIn(words, self.text)
 
     def test_it_runs_no_step_of_a_person(self):
-        self.assertIn("you never run `project_run.py amend`, `project_run.py resume --approval HASH` or `check_backlog.py approve` for it", self.text)
+        self.assertIn("you never run `project_run.py amend`, `project_run.py amend --cancel`, "
+                      "`project_run.py resume --approval HASH` or `check_backlog.py approve` for it", self.text)
 
 
 class FeatureOnlyReason(amending.EndToEnd):

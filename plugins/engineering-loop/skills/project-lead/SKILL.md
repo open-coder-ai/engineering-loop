@@ -88,7 +88,7 @@ output and `status.json`:
   - Give it the printed refusal, the production repo path and the split name; it reads only status.json.
   - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
     shell and --split when the project is laid out in splits, and one sentence why.
-  - `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
+  - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
     a person's steps: you never run them. So are `check_backlog.py approve`, `loop_features.py ship`,
     `project_step.py reopen`, `loop_gate.py accept-config` and `close_review.py accept-finding`, which run only on the
     person's Allow at the app's permission prompt or in their own terminal.
