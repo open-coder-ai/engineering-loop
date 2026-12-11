@@ -150,7 +150,7 @@ class Check(CloseCase):
             handle.write("findings: 0 blocking, 0 non-blocking\n")
         rel = os.path.relpath(clean, self.spec).replace(os.sep, "/")
         base = {"kind": "agent", "stage": "ship", "agent": AGENT_NAME, "task": "close", "head": HEAD,
-                "time": "2026-12-09 01:02 UTC", "blocking": 0, "non_blocking": 0}
+                "time": "2026-12-09T01:02:00Z", "blocking": 0, "non_blocking": 0}
         for other in ({"agent": "reviewer-agent", "read": rel}, {"task": "T01", "read": rel}, {}):
             with open(os.path.join(self.spec, ".run", "run-log.jsonl"), "a", encoding="utf-8") as handle:
                 handle.write(json.dumps({**base, **other}, sort_keys=True) + "\n")

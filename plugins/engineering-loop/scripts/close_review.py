@@ -96,7 +96,7 @@ def check(args):
         print(f"close_review: REFUSED, {len(rows)} open; fix them and review again, or a person runs "
               "close_review.py accept-finding for one row at a time")
         return 1
-    print(f"close_review: ok, no open blocking close finding for head {args.head}")
+    print(f"close_review: pass, no open blocking close finding for head {args.head}")
     return 0
 
 

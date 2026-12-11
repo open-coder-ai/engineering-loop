@@ -122,8 +122,8 @@ class StateChanged(Stopped):
 
 
 def now():
-    """Return the time with its offset, to the second."""
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    """Return the time as RFC 3339 UTC, to the second."""
+    return loop_paths.utc_now()
 
 
 def read(path):
@@ -1318,12 +1318,12 @@ def stage(repo, names, what):
     return code == 1
 
 
-def publish(ctx, message, extra=()):
-    """Commit and push only the two status files (and any named extra) to the specs repo; a failed push only warns."""
+def publish(ctx, what, extra=()):
+    """Commit (subject: what) and push only the status files (and any extra) to the specs repo; a failed push warns."""
     names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
     if not stage(ctx["specs"], names, "the status files"):
         return
-    code, output = run_git_waiting(ctx["specs"], "commit", "-m", message, "--", *names)
+    code, output = run_git_waiting(ctx["specs"], "commit", "-m", loop_paths.subject("status", what=what), "--", *names)
     if code != 0:
         raise Refused(f"cannot commit the status files to the specs repo: {output}")
     if run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0 and run_git(ctx["specs"], "push")[0] != 0:
@@ -1623,7 +1623,7 @@ def budget_stop(ctx, status):
                          "run the item once one has ended (a per-session usd cap leaves room for items beside "
                          "each other)")
     if limits["hours"] is not None:
-        spent = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(totals["started_at"])
+        spent = datetime.datetime.now(datetime.timezone.utc) - loop_paths.parse_utc(totals["started_at"])
         if spent.total_seconds() / 3600 >= limits["hours"]:
             raise Stopped(f"the project budget of {limits['hours']:g} hours is reached", "a person to raise it")
 
@@ -2077,7 +2077,7 @@ def project_seconds_left(ctx, status):
     hours = ctx["cfg"]["limits"]["hours"]
     if hours is None:
         return math.inf
-    spent = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(status["totals"]["started_at"])
+    spent = datetime.datetime.now(datetime.timezone.utc) - loop_paths.parse_utc(status["totals"]["started_at"])
     return hours * 3600 - spent.total_seconds()
 
 
@@ -2277,7 +2277,8 @@ def add_to_project_lock(ctx, spec, name, verified=None):
     path = os.path.join(lock_folder(ctx, spec), LOCK_NAME)
     lock = os.path.relpath(path, ctx["specs"])
     unchanged = not stage(ctx["specs"], [lock], "the project tests lock")
-    if not unchanged and run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
+    message = loop_paths.subject("tests_lock", name=name)
+    if not unchanged and run_git(ctx["specs"], "commit", "-m", message, "--", lock)[0] != 0:
         raise Refused("cannot commit the project tests lock to the specs repo")
     committed = run_git(ctx["specs"], "rev-parse", "--verify", "--quiet", f"HEAD:./{lock.replace(os.sep, '/')}")
     written = run_git(ctx["specs"], "hash-object", "--", lock)
@@ -2495,12 +2496,12 @@ def retry_locks(ctx, status):
         print(f"{item}: the project tests lock update that was pending is done")
     if pending:
         save(ctx, status)
-        publish(ctx, "project status: tests lock updates done")
+        publish(ctx, "tests lock updates done")
 
 
 def ended_now():
     """Return the time in UTC to the microsecond, so endings sort as text in the order they happened."""
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
+    return loop_paths.utc_now(fraction=True)
 
 
 def record_end(ctx, status, item, state):
@@ -2531,7 +2532,7 @@ def end_item(ctx, status, item, entry, spec):
         project_guard.write_summary(spec, entry["guard_scan"])
     result = os.path.join(spec, "result.json") if spec else None
     extra = [path for path in (result, project_guard.summary_path(spec, entry)) if path and os.path.isfile(path)]
-    publish(ctx, f"project status: {item} {entry['state']}", extra)
+    publish(ctx, f"{item} {entry['state']}", extra)
     print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
 
 
@@ -2784,7 +2785,7 @@ def finish(ctx, status, checked=False):
                              "needs": "a person to read the status and the record before opening the pull request"}
     status["verify_checkouts_left"] = verify_sweep.run(ctx)
     save(ctx, status)
-    publish(ctx, "project status: final record", (record,) if failing is None and commands else ())
+    publish(ctx, "final record", (record,) if failing is None and commands else ())
     print(f"finish: exit {1 if status['stopped'] else 0}; the record is {record}; "
           "the project-lead skill's finish-report sub-agent tells the person what is next")
     return 1 if status["stopped"] else 0
@@ -2854,7 +2855,7 @@ def loop(ctx, status, backlog, preflight=False):
             status["stopped"] = stop_entry(stop)
             save(ctx, status, force=True)
             stop = Stopped(status["stopped"]["reason"], status["stopped"]["needs"])
-            publish(ctx, f"project status: stopped, {stop.reason}")
+            publish(ctx, f"stopped, {stop.reason}")
             print(f"stopped: {stop.reason}; needed: {stop.needs}")
             return 1
         except Refused as error:
@@ -3049,7 +3050,7 @@ def plugin_files_now():
 
 
 def refuse_without_agent(ctx):
-    """Raise Refused when the program that starts an item session is not on the path (the preflight only says SKIP)."""
+    """Raise Refused when the program that starts an item session is not on the path (preflight only says skipped)."""
     override = ctx["agent_command"]
     program = split_command(override)[0] if override else headless_entry(ctx["agent"])["command"][0]
     if shutil.which(program) is None:
@@ -3097,7 +3098,7 @@ def open_project(ctx, backlog):
     count_probes(ctx, status)
     save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
     publish_branch(ctx, status)
-    publish(ctx, "project status: started")
+    publish(ctx, "started")
     return status
 
 
@@ -3165,7 +3166,7 @@ def reopen_project(ctx, backlog, one_session=True):
         print(note)
     if restored:
         print(f"resume: rewrote the guard scan block of {len(restored)} run summary(ies) from status.json")
-        publish(ctx, "project status: guard scan run summaries restored", restored)
+        publish(ctx, "guard scan run summaries restored", restored)
     return status
 
 
@@ -3270,7 +3271,7 @@ def unpark(args):
                   f"{one['reason']}")
         entry.update(tests_accepted=digest, state="running", reason=None)  # the acceptance tests_lock_park reads
         save(ctx, status)
-        publish(ctx, f"project status: {item} unparked by a person")
+        publish(ctx, f"{item} unparked by a person")
     finally:
         drop_lock(ctx)
     print(f"accepted {item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
@@ -3291,7 +3292,7 @@ def change_split(args, word, change, note):
         refuse_live(ctx, status, word)
         change(ctx, status)
         save(ctx, status)
-        publish(ctx, f"project status: {note}")
+        publish(ctx, f"{note}")
     finally:
         drop_lock(ctx)
     print(f"{word}: the split {ctx['split']} is now {split_state(status)}")
@@ -3327,7 +3328,7 @@ def lift_stop(args):
         if "by a person" in str((status.get("stopped") or {}).get("reason")):
             status["stopped"]["needs"] = "the stop was lifted by a person: resume"
         save(ctx, status)
-        publish(ctx, "project status: a person lifted their stop")
+        publish(ctx, "a person lifted their stop")
     finally:
         drop_lock(ctx)
     print(f"lifted: the stop a person made at {made.get('at') if isinstance(made, dict) else made}")
@@ -3482,7 +3483,7 @@ def re_pin(args):
         status["approval"] = now
         status.pop("amending")
         save(ctx, status)
-        publish(ctx, f"project status: approval {number}")
+        publish(ctx, f"approval {number}")
     finally:
         drop_lock(ctx)
     print(f"re-pinned: the run is under approval {number} ({now[:12]}); amendment {what}")
@@ -3571,7 +3572,7 @@ def amend(args):
             else:
                 write_atomic(path, before)
             raise
-        publish(ctx, f"project status: amendment A{number} opened")
+        publish(ctx, f"amendment A{number} opened")
     finally:
         drop_lock(ctx)
     print(f"amend: A{number} is open in {path} (it follows approval {number}, {status['approval'][:12]})")
@@ -3674,7 +3675,7 @@ def cancel(args):
         except BaseException:
             write_atomic(path, before)
             raise
-        publish(ctx, f"project status: amendment A{opened.get('n')} cancelled")
+        publish(ctx, f"amendment A{opened.get('n')} cancelled")
     finally:
         drop_lock(ctx)
     print(f"cancelled: amendment A{opened.get('n')} is removed from {path}; the run stays under approval "

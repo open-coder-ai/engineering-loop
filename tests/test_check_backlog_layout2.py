@@ -124,7 +124,7 @@ class Check(Layout2):
 
     def test_a_valid_split_and_each_valid_feature_pass(self):
         code, out = run("check", self.split)
-        self.assertEqual((code, out.startswith("check_backlog: ok (2 feature(s)")), (0, True), out)
+        self.assertEqual((code, out.startswith("check_backlog: pass (2 feature(s)")), (0, True), out)
         for name in FEATURES:
             code, out = run("check", self.feature(name))
             self.assertEqual((code, f"feature {name}" in out), (0, True), out)

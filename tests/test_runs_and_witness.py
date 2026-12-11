@@ -182,7 +182,7 @@ class WitnessLine(Sandbox):
 
     def test_the_line_names_tool_version_case_result_and_date(self):
         line, = self.lines("--tool-version", "2.1.336")
-        self.assertRegex(line, r"^witness: tool=Claude Code; version=2\.1\.336; case=word-count; result=FAIL; "
+        self.assertRegex(line, r"^witness: tool=Claude Code; version=2\.1\.336; case=word-count; result=fail; "
                                r"date=\d{4}-\d{2}-\d{2}$")
 
     def test_another_tool_with_no_version_given_says_unmeasured_and_odd_characters_are_dropped(self):

@@ -68,7 +68,7 @@ class ToolConfigs(RepoCase):
         write(self.repo, ".eslintrc.json", '{"rules": {"no-undef": "off"}}\n')
         code, out = self.check(("src/app.py", ".eslintrc.json"))
         self.assertEqual(code, 0, out)
-        self.assertIn("tool configs T01: ok", out)
+        self.assertIn("tool configs T01: pass", out)
 
     def test_a_new_listed_file_is_refused_unless_declared(self):
         write(self.repo, "ruff.toml", "line-length = 100\n")

@@ -532,7 +532,7 @@ class EndToEnd(Repin):
         self.git("add", "-A", repo=self.specs)
         self.git("commit", "-q", "-m", "the verifier's judgement", repo=self.specs)
         code, out, err = run_script("project_verify.py", "check", self.folder, "--repo", self.repo)
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"), out + err)
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"), out + err)
 
 
 SWAPPED = RUN_WRAPPER.replace("sys.exit(project_run.main())", """real_read = project_run.read_json

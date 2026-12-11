@@ -28,7 +28,7 @@ Intake and approval are the `engineering-loop:idea-to-pr` skill's steps 1 to 10:
 feature has no `approval.json`, so the person approves at the app's permission prompt. Then, as its step 11 says, run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [project]/[split]`, the same for each
 approved `[project]/[split]/[feature]`, and
-`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`; report each FAIL and stop on one. Also tell the person every `SKIP` line of check 5, with its reason, at
+`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`; report each `fail` and stop on one. Also tell the person every `skipped` line of check 5, with its reason, at
 start, resume and finish alike: it says GitHub confirmed no required status check, so whether CI runs on the final
 pull request is theirs to confirm; it blocks nothing. In
 a dry run, which says it is a sandbox and names its preflight (`dry_run.py preflight [project]`), run that preflight in

@@ -156,7 +156,7 @@ class Pipeline(unittest.TestCase):
             json.dumps({"tasks": [{"id": "T01"}], "findings": [], "verdict": "ok"}))
         self.ok("check_coverage.py", self.spec, "--seal")
         self.ok("check_coverage.py", self.spec, "--stage", "plan", "--repo", self.folder,
-                words=("coverage: ok", "plan tasks: ok"))
+                words=("coverage: pass", "plan tasks: pass"))
         return self.stage_end("plan")
 
     def build_stage(self, base):
@@ -276,7 +276,7 @@ class HappyPath(Pipeline):
         self.assertEqual(self.ship_stage(base)[0], 0)
         code, out, err = self.gate_stage()
         self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("ok: the store reaches the anchor", out)
+        self.assertIn("pass: the store reaches the anchor", out)
 
     def test_the_anchor_chain_links_every_stage_end_in_order(self):
         self.through_verify()
@@ -351,7 +351,7 @@ class Detection(Pipeline):
         self.verify_stage()
         code, out, err = self.gate_stage()
         self.assertEqual((code, err), (0, ""), out)
-        self.assertIn("ok:", out)
+        self.assertIn("pass:", out)
 
 
 class LockedTests(Pipeline):

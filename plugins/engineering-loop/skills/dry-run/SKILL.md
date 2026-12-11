@@ -94,7 +94,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    code and the tests (pass, fail or cannot tell, each with a reason), commit your judged version in the specs repo
    (`git -C [specs repo]`; the gate allows it from the project branch). To look at a repo's state while judging, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" status [folder]` or `... diff-stat [folder] [base] [head]`; a strict session
-   denies `git -C [folder] status` and `git -C [folder] diff`. Then run `dry_run.py report`. `report` prints `dry run: PASS` or `FAIL` with each failed fact. It checks:
+   denies `git -C [folder] status` and `git -C [folder] diff`. Then run `dry_run.py report`. `report` prints `dry run: pass` or `dry run: fail` with each failed fact. It checks:
    - each of the three items ends `merged` in `status.json`, its commit is on the project branch and its item branch
      holds that commit, and no other item ran;
    - the project branch only moved forward, one commit line with no merge commit, ending at the last item, and every

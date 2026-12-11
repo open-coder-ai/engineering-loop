@@ -181,7 +181,7 @@ class LaunchProbe(unittest.TestCase):
 
     def test_the_exit_code_is_the_same_with_the_probe_writable_unmeasured_or_absent(self):
         outcomes = ([], preflight.launch_lines(self.ctx), preflight.launch_lines({**self.ctx, "root": "/nonexistent"}))
-        for found, code in ((["PASS"], 0), (["PASS", "FAIL"], 1)):
+        for found, code in ((["pass"], 0), (["pass", "fail"], 1)):
             codes = []
             for lines in outcomes:
                 with mock.patch.object(preflight, "build_context", return_value=self.ctx), \

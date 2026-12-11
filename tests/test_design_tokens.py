@@ -134,7 +134,7 @@ class Check(Base):
 
     def test_an_ordinary_token_file_beside_design_md_passes(self):
         code, out = self.check(self.design(self.fixture("ordinary")))
-        self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
+        self.assertEqual((code, out.startswith("check_backlog: pass")), (0, True), out)
 
     def test_ordinary_generated_files_pass_through_the_command(self):
         rng = random.Random(7)

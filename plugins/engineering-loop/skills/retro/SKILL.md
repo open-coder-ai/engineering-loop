@@ -23,7 +23,7 @@ b) Set a log aside and print `not a run: <run id>` when it is not directly insid
    Two runs with identical events are still two runs.
 c) Read each remaining log line by line, one JSON object per line. A line is unread when it is not JSON, is not an
    object, has no `kind`, lacks a field its kind requires (`collect_run_summary.py`'s `REQUIRED` lists them), has a
-   field of the wrong type, or has a `time` not written as `YYYY-MM-DD HH:MM UTC`. Print `unread: <run id> line <n>:
+   field of the wrong type, or has a `time` not written as `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339 UTC). Print `unread: <run id> line <n>:
    <reason>` for each, never the line's content, and report their number.
 d) From each read line form a key: `fingerprint` gives "failure fingerprint [fingerprint]"; `plan-gap` or `spec-gap`
    gives "PLAN GAP from [agent]" or "SPEC GAP from [agent]" ("an agent not recorded" when it has none); `refusal`

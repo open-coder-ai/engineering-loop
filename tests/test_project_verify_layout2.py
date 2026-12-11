@@ -104,7 +104,7 @@ class Record(SplitRecord):
 
     def test_the_record_of_a_split_is_in_the_split_and_the_check_passes(self):
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "project-verify.md")))
 
     def test_the_header_holds_the_approved_content_of_the_split_and_the_branch_head(self):
@@ -222,7 +222,7 @@ class TwoSplits(SplitRecord):
         write(self.other, "gamma/feature.md", FEATURE.format(name="gamma") + "- Size: S\n")
         self.save()
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
 
     def test_the_other_split_with_no_status_cannot_be_checked(self):
         code, out = self.check(self.other)

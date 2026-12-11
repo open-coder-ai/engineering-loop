@@ -39,7 +39,7 @@ python tools/build_packaging.py --build goose --out <folder>
 ## Check that it worked
 
 1. Run `/engineering-loop:dry-run`. It builds a sandbox, runs the whole loop on a small built-in case, and ends
-   with `dry run: PASS` or `FAIL`. It touches none of your repos.
+   with `dry run: pass` or `dry run: fail`. It touches none of your repos.
 2. Run `python3 -m unittest discover -s tests` in a clone of this repo to run the unit tests of the scripts. The
    whole suite takes 47 to 53 minutes as one job on a hosted runner (`AGENTS.md`); run the modules you care about
    with `python3 -m unittest tests.<module>`.

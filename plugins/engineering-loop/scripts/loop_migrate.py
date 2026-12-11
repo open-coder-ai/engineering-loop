@@ -444,7 +444,7 @@ def apply(paths, plan, args):
             try:
                 if label != STEPS[2]:
                     step(paths, plan)
-                    commit(paths, f"{paths['project']}: specs layout 2, {label}")
+                    commit(paths, loop_paths.subject("layout2_step", project=paths["project"], label=label))
                 else:
                     step(paths, plan)
             except (OSError, NotSet, Failed) as error:

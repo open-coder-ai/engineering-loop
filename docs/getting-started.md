@@ -43,7 +43,7 @@ Neither way merges for you.
 
 It is a real run of the real loop on a small built-in use case, in a sandbox on your machine. The only remote is a
 bare repository on disk, so nothing is pushed to a git host and no pull request is opened. At the end
-`dry_run.py report` prints `dry run: PASS` or `FAIL`. After a pass the skill runs `dry_run.py clean` to remove the
+`dry_run.py report` prints `dry run: pass` or `dry run: fail`. After a pass the skill runs `dry_run.py clean` to remove the
 sandbox, unless you gave the slash command `--keep`; a failed sandbox is kept. `--case project-three-items` runs a
 three-item project instead.
 
@@ -127,7 +127,7 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    tell the session.
 3. **Preflight.** The session runs `check_backlog.py verify-approval` (for the split and each approved feature) and
    `preflight.py check`, and reports each
-   `FAIL`; it starts nothing until every check passes. Preflight does not fix anything; each `FAIL` says what you
+   `fail`; it starts nothing until every check passes. Preflight does not fix anything; each `fail` says what you
    must do.
 4. **The lead agent.** `/engineering-loop:project-lead` makes your session the project's lead. It runs, from the
    production repo, `project_step.py start --split <split>` (cuts `project/<split>` from your default branch; it runs

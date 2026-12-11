@@ -96,7 +96,7 @@ class StrictDryRun(Sandbox):
         self.assertEqual([status["items"][name]["session_modes"] for name in ITEMS], [["strict"]] * 3)
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn("PASS  every item session ran in strict mode, as start set it", report)
+        self.assertIn("pass  every item session ran in strict mode, as start set it", report)
 
     def test_a_session_in_another_mode_than_start_set_fails_the_report(self):
         self.begin_strict()
@@ -112,7 +112,7 @@ class StrictDryRun(Sandbox):
     def test_a_fresh_strict_sandbox_says_the_driver_has_not_run(self):
         self.begin_strict()
         _, report = self.report()
-        self.assertIn("FAIL  every item session ran in strict mode, as start set it: modes recorded in status.json: "
+        self.assertIn("fail  every item session ran in strict mode, as start set it: modes recorded in status.json: "
                       "none", report)
 
     def test_the_notes_command_escapes_session_text_and_refuses_a_malformed_file(self):

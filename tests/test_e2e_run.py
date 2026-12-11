@@ -415,7 +415,7 @@ class WholeRun(RepoCase):
         with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
             self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
-        self.assertIn("budget: ok (12 of 80 agent runs", run.used)
+        self.assertIn("budget: pass (12 of 80 agent runs", run.used)
 
 
 class WrongMoves(RepoCase):

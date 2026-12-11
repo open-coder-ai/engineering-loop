@@ -52,7 +52,7 @@ def guarded(ctx, status, step):
             status["stopped"] = run.stop_entry(stop)
             run.save(ctx, status, force=True)
             reason, needs = status["stopped"]["reason"], status["stopped"]["needs"]
-            run.publish(ctx, f"project status: stopped, {reason}")
+            run.publish(ctx, f"stopped, {reason}")
         print(f"stopped: {reason}; needed: {needs}")
         return 1
     except Exception as error:  # a refusal, or an internal error: either is recorded as the stop, then raised
@@ -483,7 +483,8 @@ def write_item(ctx, status, feature):
         loop_paths.write_item(folder, item)
     names = [os.path.relpath(path, ctx["specs"])]
     if run.stage(ctx["specs"], names, "item.json"):
-        code, output = run.run_git_waiting(ctx["specs"], "commit", "-m", f"{feature}: item.json", "--", *names)
+        message = loop_paths.subject("item", feature=feature)
+        code, output = run.run_git_waiting(ctx["specs"], "commit", "-m", message, "--", *names)
         if code != 0:
             raise run.Refused(f"cannot commit item.json of {feature} to the specs repo: {output}")
         if run.run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0:
@@ -545,7 +546,7 @@ def person_change(script, word, args, change, note):
         run.refuse_live(ctx, status, word)
         change(ctx, status)
         run.save(ctx, status)
-        run.publish(ctx, f"project status: {note}")
+        run.publish(ctx, f"{note}")
     finally:
         run.drop_lock(ctx)
     print(f"{word}: the split {ctx['split']} is now {run.split_state(status)}")

@@ -56,8 +56,8 @@ class Projection(Case):
     """Only the whitelisted fields survive."""
 
     def test_free_text_in_every_field_never_reaches_the_kept_file(self):
-        self.write({"kind": "red", "time": "2026-12-09 01:02 UTC", "stage": "build", "task": "T01", **FREE},
-                   {"kind": "refusal", "time": "2026-12-09 01:03 UTC", "stage": "build", "agent": "implementer-agent",
+        self.write({"kind": "red", "time": "2026-12-09T01:02:00Z", "stage": "build", "task": "T01", **FREE},
+                   {"kind": "refusal", "time": "2026-12-09T01:03:00Z", "stage": "build", "agent": "implementer-agent",
                     "rounds": 2, **FREE})
         code, out, err = self.keep()
         self.assertEqual(code, 0, err)
@@ -66,12 +66,12 @@ class Projection(Case):
             self.assertNotIn(secret, text)
             self.assertNotIn(secret, out)
         rows = [json.loads(line) for line in text.splitlines()]
-        self.assertEqual(rows[0], {"kind": "red", "stage": "build", "task": "T01", "time": "2026-12-09 01:02 UTC"})
+        self.assertEqual(rows[0], {"kind": "red", "stage": "build", "task": "T01", "time": "2026-12-09T01:02:00Z"})
         self.assertEqual(rows[1]["rounds"], 2)
         self.assertEqual(rows[1]["agent"], "implementer-agent")
 
     def test_counts_and_flags_are_kept_and_the_file_is_byte_stable(self):
-        event = {"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": "builder-agent",
+        event = {"kind": "agent", "time": "2026-12-09T01:02:00Z", "stage": "build", "agent": "builder-agent",
                  "task": "T02", "blocking": 1, "non_blocking": 3, "tokens": 1200, "wrong_report": True}
         self.write(event, event)
         self.assertEqual(self.keep()[0], 0)
@@ -90,7 +90,7 @@ class Projection(Case):
         self.assertEqual([json.loads(line)["kind"] for line in self.kept().splitlines()], ["stage", "fix-round"])
 
     def test_the_run_log_is_left_where_it_was(self):
-        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"})
+        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09T01:02:00Z"})
         path = os.path.join(self.spec, ".run", "run-log.jsonl")
         with open(path, encoding="utf-8") as handle:
             before = handle.read()
@@ -106,7 +106,7 @@ class EveryShippedAgent(Case):
         names = sorted(re.sub(r"\.md$", "", os.path.basename(path)) for path in glob.glob(
             os.path.join(PLUGIN, "skills", "*", "agents", "*.md")))
         self.assertGreaterEqual(len(names), 11)
-        self.write(*[{"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": name}
+        self.write(*[{"kind": "agent", "time": "2026-12-09T01:02:00Z", "stage": "build", "agent": name}
                      for name in names])
         code, out, err = self.keep()
         self.assertEqual(code, 0, err)
@@ -123,7 +123,7 @@ class Refusals(Case):
 
     def refused(self, event):
         """Assert exit 2, one stderr line that holds no value, and no kept file."""
-        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"}, event)
+        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09T01:02:00Z"}, event)
         code, out, err = self.keep()
         self.assertEqual(code, 2, (out, err))
         self.assertEqual(len(err.strip().splitlines()), 1, err)
@@ -132,14 +132,14 @@ class Refusals(Case):
 
     def test_a_kept_field_with_a_secret_shaped_value_is_refused_without_printing_it(self):
         for field in ("stage", "kind", "time"):
-            err = self.refused({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC", field: GITHUB})
+            err = self.refused({"kind": "stage", "stage": "ship", "time": "2026-12-09T01:02:00Z", field: GITHUB})
             self.assertNotIn(GITHUB, err)
             self.assertIn(field, err)
 
     def test_an_agent_or_task_that_is_not_a_known_name_is_kept_as_other_and_never_written_or_printed(self):
         phrases = ("my-password-is-hunter", "password-is-correct-horsebattery", "orchestrator", "explorer", "zzq-agent",
                    GITHUB, "Builder-Agent")
-        self.write(*[{"kind": "agent", "time": "2026-12-09 01:02 UTC", "stage": "build", "agent": phrase,
+        self.write(*[{"kind": "agent", "time": "2026-12-09T01:02:00Z", "stage": "build", "agent": phrase,
                       "task": "T01-" + phrase} for phrase in phrases])
         code, out, err = self.keep()
         self.assertEqual(code, 0, err)
@@ -170,17 +170,17 @@ class Refusals(Case):
 
     def test_wrong_report_must_be_exactly_true(self):
         for value in ("yes", 1, "true", False, None, [True]):
-            self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "wrong_report": value})
+            self.refused({"kind": "agent", "time": "2026-12-09T01:02:00Z", "wrong_report": value})
 
     def test_unicode_digits_are_not_digits_in_a_task_a_time_or_a_count(self):
-        for field, value in (("time", "\u0662026-12-09 01:02 UTC"), ("tokens", "\u0661")):
+        for field, value in (("time", "\u0662026-12-09T01:02:00Z"), ("tokens", "\u0661")):
             self.refused({"kind": "stage", "stage": "ship", field: value})
         self.write({"kind": "stage", "stage": "ship", "task": "T\u0967\u0968"})
         self.assertEqual(self.keep()[0], 0)
         self.assertEqual(json.loads(self.kept())["task"], "other")
 
     def test_a_spec_folder_that_cannot_be_written_stops_with_one_line_not_a_traceback(self):
-        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"})
+        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09T01:02:00Z"})
         with mock.patch("tempfile.mkstemp", side_effect=PermissionError("denied")):
             with self.assertRaises(SystemExit) as stopped:
                 keep_run_log.keep(self.spec)
@@ -215,7 +215,7 @@ class Refusals(Case):
 
     def test_a_count_that_is_not_a_plain_number_is_refused(self):
         for value in ("5", 1.5, True, False, None, [1], {"a": 1}):
-            self.refused({"kind": "agent", "time": "2026-12-09 01:02 UTC", "blocking": value})
+            self.refused({"kind": "agent", "time": "2026-12-09T01:02:00Z", "blocking": value})
 
     def test_a_line_that_is_not_a_json_object_is_refused(self):
         for line in ("not json", "[1]", '"x"'):
@@ -230,7 +230,7 @@ class Refusals(Case):
         self.assertEqual(self.keep()[0], 2)
 
     def test_a_refusal_leaves_an_earlier_kept_file_alone(self):
-        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09 01:02 UTC"})
+        self.write({"kind": "stage", "stage": "ship", "time": "2026-12-09T01:02:00Z"})
         self.assertEqual(self.keep()[0], 0)
         first = self.kept()
         self.write({"kind": "stage", "stage": GITHUB})

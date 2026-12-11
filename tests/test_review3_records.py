@@ -105,7 +105,7 @@ class CommittedSummary(FinalRepo):
 
     def test_a_committed_summary_passes(self):
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
 
     def test_a_stale_committed_summary_repaired_only_on_disk_is_refused(self):
         path = os.path.join(self.folder, self.SPEC, "run-summary.md")
@@ -143,7 +143,7 @@ class RemoteHead(FinalRepo):
 
     def test_a_current_record_still_passes_after_the_fetch(self):
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
         self.assertEqual(self.final()[0], 0)
         self.assertEqual(subprocess.run(["git", "-C", self.repo, "rev-parse", f"refs/remotes/origin/{BASE}"],
                                         capture_output=True, text=True, check=True).stdout.strip(), self.tip)

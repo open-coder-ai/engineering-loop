@@ -71,10 +71,10 @@ class Settings(unittest.TestCase):
         for scan in ("report", "enforce", "off"):
             ctx = {"pre": preflight(Guardrails="none · Policies: none") + f"- Guard scan: {scan}\n", "root": where,
                    "folder": where}
-            self.assertEqual(checks.check_guardrails(ctx)[0], "SKIP", scan)
+            self.assertEqual(checks.check_guardrails(ctx)[0], "skipped", scan)
         ctx = {"pre": preflight(Guardrails="repo · Policies: scan-secrets") + "- Guard scan: report\n", "root": where,
                "folder": where}
-        self.assertEqual(checks.check_guardrails(ctx)[0], "FAIL", "repo still asks for a chock.lock")
+        self.assertEqual(checks.check_guardrails(ctx)[0], "fail", "repo still asks for a chock.lock")
 
     def test_the_template_documents_both_lines_once_and_they_parse(self):
         with open(TEMPLATE, encoding="utf-8") as handle:

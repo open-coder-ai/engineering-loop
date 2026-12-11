@@ -2,6 +2,7 @@
 import argparse
 import atexit
 import contextlib
+import datetime
 try:
     import fcntl
 except ImportError:  # Windows: no cross-process lock; the snapshot's own checks still refuse a lost update
@@ -24,6 +25,7 @@ import loop_md
 from loop_md import console_replace, stop, write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
+TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
 SETTINGS = "engineering-loop.md"
 SPEC_FOLDER = re.compile(r"^(\d+)-")
@@ -38,6 +40,26 @@ ITEM = "item.json"
 # \Z, not $: "$" also matches before a trailing newline, so "W1\n" would pass these three
 ITEM_ID = re.compile(r"^[WR]\d+\Z")
 PROJECT_BRANCH = re.compile(r"^project/[a-z0-9]+(-[a-z0-9]+)*\Z")
+
+SUBJECTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "commit_subjects.json")
+
+
+def subject(key, **values):
+    """Return the Conventional Commit subject the data file (commit_subjects.json) gives for key."""
+    with open(SUBJECTS, encoding="utf-8") as handle:
+        table = json.load(handle)
+    return table["prefix"] + table["text"][key].format(**values)
+
+
+def utc_now(fraction=False):
+    """Return the time as RFC 3339 UTC, 2026-12-11T02:20:00Z (to the microsecond with fraction, so it sorts as text)."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now.strftime("%Y-%m-%dT%H:%M:%S.%fZ" if fraction else TIME_FORM)
+
+
+def parse_utc(text):
+    """Return an RFC 3339 time as an aware datetime (Python 3.9's fromisoformat reads no Z)."""
+    return datetime.datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
 APPROVAL = re.compile(r"^[0-9a-f]{64}\Z")
 IGNORE = ".gitignore"
 WORKING = ".run/"
@@ -2331,7 +2353,7 @@ def identity(args):
         print("Commit nothing as the agent. Ask the person to run in that clone: "
               'git config user.name "Their Name" && git config user.email "them@example.com"')
         return 1
-    print("git identity: ok (git names an author and a committer in the production clone and the specs clone)")
+    print("git identity: pass (git names an author and a committer in the production clone and the specs clone)")
     return 0
 
 
@@ -2688,7 +2710,8 @@ def claim(paths, slug, token, taken=(), item=None):
         if not claimed and os.path.exists(key_file) and untracked_file(paths["specs"], key_file):
             claimed = key_file
         if run_git(paths["specs"], "rev-parse", "--git-dir")[0] == 0:
-            commit(paths, files + ([claimed] if claimed else []), f"{paths['project']} {number:03d}: reserved")
+            commit(paths, files + ([claimed] if claimed else []),
+                   subject("reserved", project=paths["project"], name=f"{number:03d}"))
     except BaseException:
         if created and os.path.isdir(created):
             run_git(paths["specs"], "reset", "-q", "--", created)
@@ -2723,7 +2746,7 @@ def renumber(paths, number, name, slug, token, taken, item=None):
         if item:
             write_item(new, item)
         must(paths, "stage the reservation", "add", "--", new)
-        message = f"{paths['project']} {free:03d}: reserved (was {number:03d}, taken on the remote)"
+        message = subject("reserved_again", project=paths["project"], name=f"{free:03d}", was=f"{number:03d}")
         must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *([old, new] if mine else [new]))
     finally:
         os.remove(lock)

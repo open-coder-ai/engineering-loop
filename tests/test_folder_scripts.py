@@ -247,7 +247,7 @@ class LockedTask(Folder):
 
     def test_an_unchanged_lock_passes_with_the_snapshot_and_the_anchor(self):
         code, out, err = self.check("--anchor", self.anchor)
-        self.assertIn("verify-lock: tests locked: ok", out + err)
+        self.assertIn("verify-lock: tests locked: pass", out + err)
         self.assertNotIn("verify-lock: FAILED", out)
         self.assertNotIn("Traceback", out + err)
 
@@ -267,7 +267,7 @@ class LockedTask(Folder):
         self.assertEqual(code, 2, out)
         self.assertIn("verify-lock: FAILED (exit 1)", out)
         self.assertIn("- tests/test_rows.py", self.lock_line(out))
-        self.assertNotIn("verify-lock: ok", out)
+        self.assertNotIn("tests locked: pass", out)
 
     def edited_in_snapshot(self, change):
         """Apply change() to the folder, snapshot it as the build, then put tests/test_rows.py back as locked."""
@@ -285,7 +285,7 @@ class LockedTask(Folder):
         self.assertEqual(code, 2, out)
         self.assertIn("verify-lock: FAILED (exit 1)", out)
         self.assertIn(f"- {name}", self.lock_line(out))
-        self.assertNotIn("verify-lock: tests locked: ok", out)
+        self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_a_locked_test_deleted_in_the_snapshot_fails(self):
         self.edited_in_snapshot(lambda: os.remove(os.path.join(self.folder, "tests", "test_rows.py")))
@@ -312,18 +312,18 @@ class LockedTask(Folder):
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)
         self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
-        self.assertNotIn("verify-lock: tests locked: ok", out)
+        self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_a_head_naming_a_missing_snapshot_is_could_not_check(self):
         self.build = 99
         code, out, _ = self.check("--anchor", self.anchor)
         self.assertEqual(code, 2, out)
         self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
-        self.assertNotIn("verify-lock: tests locked: ok", out)
+        self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_an_unchanged_snapshot_reports_the_lock_ok_in_that_snapshot(self):
         code, out, err = self.check("--anchor", self.anchor)
-        self.assertIn(f"verify-lock: tests locked: ok (1 locked file(s) unchanged in snapshot {self.build})", out,
+        self.assertIn(f"verify-lock: tests locked: pass (1 locked file(s) unchanged in snapshot {self.build})", out,
                       out + err)
 
     def test_no_anchor_is_could_not_check_never_ok(self):
@@ -331,13 +331,13 @@ class LockedTask(Folder):
         self.assertEqual(code, 2, out)
         self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
         self.assertIn("anchor", self.lock_line(out))
-        self.assertNotIn("verify-lock: tests locked: ok", out)
+        self.assertNotIn("verify-lock: tests locked: pass", out)
 
     def test_a_wrong_anchor_is_could_not_check_never_ok(self):
         code, out, _ = self.check("--anchor", "0" * len(self.anchor))
         self.assertEqual(code, 2, out)
         self.assertIn("verify-lock: COULD NOT CHECK (exit 2)", out)
-        self.assertNotIn("verify-lock: tests locked: ok", out)
+        self.assertNotIn("verify-lock: tests locked: pass", out)
 
 
 class Progress(Folder):

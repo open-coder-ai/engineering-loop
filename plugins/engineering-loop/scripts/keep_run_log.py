@@ -9,7 +9,7 @@ import tempfile
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
 from loop_md import stop
 
-TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\Z")
+TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 TASK = re.compile(r"T[0-9]{1,6}\Z")
 COUNT = re.compile(r"(?:0|[1-9][0-9]{0,11})\Z")
 AGENTS = frozenset(agent for agents in MODEL_GROUPS.values() for agent in agents)  # the shipped agent names

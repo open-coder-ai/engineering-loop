@@ -1,5 +1,4 @@
 """The project dry run led by an agent: the lead session's command and record, and the checks only that mode has."""
-import datetime
 import json
 import os
 import subprocess
@@ -134,7 +133,7 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
     entry = {"mode": mode if word else "unset", "mode_word": word, "session_id": session_id,
              "output": f"session-{len(record['sessions']) + 1}.out", "exit": None, "hours": hours,
              "usd_cap": usd if carries_cap(agent_command, usd) else "unset",
-             "started_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+             "started_at": loop_paths.utc_now()}
     record["sessions"].append(entry)
     save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
     env = {key: value for key, value in os.environ.items() if key != gate_unread.ITEM_SESSION}
@@ -159,7 +158,7 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
             except BaseException:
                 project_run.end_group(process)
                 raise
-    entry["ended_at"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    entry["ended_at"] = loop_paths.utc_now()
     save_record(sandbox, record)
     how = f"was ended at its time limit of {hours:g} hour(s)" if entry.get("timed_out") else (
         f"ended with exit status {entry['exit']}")

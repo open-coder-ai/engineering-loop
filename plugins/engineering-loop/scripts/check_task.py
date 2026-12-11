@@ -31,7 +31,7 @@ def snapshot_lock(spec_dir, repo, snapshot):
         return 2, [f"cannot read snapshot {snapshot} or the lock, so the locked files were not checked in it"]
     bad = sorted(name for name, value in held.items() if (files.get(name) or {}).get("sha256") != value)
     if not bad:
-        return 0, [f"tests locked: ok ({len(held)} locked file(s) unchanged in snapshot {snapshot})"]
+        return 0, [f"tests locked: pass ({len(held)} locked file(s) unchanged in snapshot {snapshot})"]
     return 1, [f"tests locked: CHANGED ({len(bad)} of {len(held)} locked file(s) differ in snapshot {snapshot})"] + [
         f"- {name}" for name in bad]
 
@@ -41,7 +41,7 @@ def one_line(name, lines):
     if name != "select_checks":
         rest = [line for line in lines[1:] if not line.strip().startswith("- note:")]
         more = f" (+{len(rest)} line(s): run the script alone to read them)" if rest else ""
-        return (lines[0] if lines else "ok") + more
+        return (lines[0] if lines else "pass") + more
     packs = " ".join(line.split("pack:", 1)[1].strip() for line in lines if line.strip().startswith("pack:"))
     areas = lines[0].split(":", 1)[1].strip() if lines else "none"
     security = next((line for line in lines if line.startswith("security reviewer agent:")), "")
@@ -91,7 +91,7 @@ def main(argv=None):
                     print(f"  {line.strip()}")
             continue
         worst = max(worst, 1 if code == 1 else 2)
-        print(f"{name}: {'FAILED' if code == 1 else 'COULD NOT CHECK'} (exit {code})")
+        print(f"{name}: {'fail' if code == 1 else 'error'} (exit {code})")
         shown = lines[-args.tail:] if args.tail > 0 else lines
         if len(shown) < len(lines):
             print(f"  ({len(lines) - len(shown)} earlier line(s) left out: run {script} alone to read them)")

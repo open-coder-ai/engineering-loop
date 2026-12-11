@@ -436,7 +436,7 @@ def publish(stage, out):
     judge(files, split)
     refuse_unsafe(out, tuple(files))
     write_whole(out, files)
-    print(f"import_spec_publish: ok ({len(files)} file(s)) written to {out}")
+    print(f"import_spec_publish: pass ({len(files)} file(s)) written to {out}")
     return 0
 
 

@@ -7,6 +7,7 @@ import sys
 import time
 
 import loop_git
+import loop_paths
 from guard_checks import report
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -94,7 +95,8 @@ def auto_merge(tree, parents):
         merged = git("merge-tree", "--write-tree", "--no-messages", *parents)
         if merged.returncode not in (0, 1) or not merged.stdout.split():
             return None
-        made = git("commit-tree", "--no-gpg-sign", merged.stdout.split()[0], "-p", parents[0], "-m", "guard scan")
+        made = git("commit-tree", "--no-gpg-sign", merged.stdout.split()[0], "-p", parents[0], "-m",
+                   loop_paths.subject("guard_scan"))
     except (OSError, subprocess.SubprocessError):
         return None
     return (made.stdout.strip() or None) if made.returncode == 0 else None

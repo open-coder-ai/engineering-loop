@@ -201,7 +201,7 @@ class Unchanged(ReadBack):
         self.config("core.hooksPath", ".husky")
         self.start()
         self.config("core.hooksPath", unset=True)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
         self.git("config", "core.hooksPath", "first")
         self.git("config", "--add", "core.hooksPath", "second")
         self.start()
@@ -227,7 +227,7 @@ class Unchanged(ReadBack):
     def test_a_hooks_path_set_before_the_first_look_is_the_baseline(self):
         """A tool like husky sets core.hooksPath in a correct repo: it is not refused for being there."""
         self.config("core.hooksPath", ".husky")
-        self.assertEqual(self.start(), "loop rules: ok before commit\n")
+        self.assertEqual(self.start(), "loop rules: pass before commit\n")
         self.assertEqual(self.stage_end()[0], 0)
         self.config("core.hooksPath", "elsewhere")
         code, out = self.stage_end()
@@ -491,7 +491,7 @@ class CorrectWorkIsNotRefused(ReadBack):
         self.start()
         done = subprocess.run(["bash", "-c", command], cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_push_default_current(self):
         """git config push.default current."""
@@ -540,7 +540,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertIn(repr(value), lines[0])
                 self.assertIn("accept-config", lines[0])
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-                self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+                self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_remote_add_mirror_push(self):
         """git remote add --mirror=push: only the remote's address is a finding (the person records it), not the
@@ -556,7 +556,7 @@ class CorrectWorkIsNotRefused(ReadBack):
         self.assertIn("remote.m.url", lines[0])
         self.assertNotIn("mirror", lines[0])
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_clone_mirror(self):
         """git clone --mirror of the repo, into a folder outside it."""
@@ -727,7 +727,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
             self.assertIn("accept-config", answer)
         self.assertEqual(self.stage_end()[0], 1)  # still: nothing re-recorded
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_an_unreadable_baseline_is_refused_the_same_way(self):
         """A baseline file that is not JSON is as good as gone for a repo already read."""
@@ -738,7 +738,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
 
     def test_a_first_sight_still_records_and_is_silent(self):
         """No marker and no baseline: the repo's first reading is recorded and says nothing."""
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
         self.assertTrue(os.path.exists(os.path.join(self.home, gate_records.SEEN_DIR)))
 
 
@@ -753,7 +753,7 @@ class FilterKeys(ReadBack):
                 done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+                self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_any_other_filter_command_is_refused_through_an_allowed_form(self):
         """filter.x.clean (and lfs's own with another value) set by a command the judge cannot read, plus
@@ -872,7 +872,7 @@ class WhenTheRecordsCannotBeRead(ReadBack):
             handle.write("not json")
         self.assertEqual(self.stage_end()[0], 1)
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
 
     def test_a_second_hook_between_the_marker_and_the_baseline_waits_and_passes(self):
@@ -1151,7 +1151,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         for name in (self.lock(), self.lock() + ".stale.123"):
             open(name, "w", encoding="utf-8").close()
             os.utime(name, (old, old))
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
         self.assertTrue(os.path.isfile(self.lock()))
         self.assertFalse(os.path.exists(self.lock() + ".stale.123"))
 

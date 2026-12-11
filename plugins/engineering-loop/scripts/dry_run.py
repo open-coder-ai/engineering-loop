@@ -249,7 +249,7 @@ def start(args):
                     ignore=shutil.ignore_patterns("__pycache__"))
     git(production, "init", "-q", "-b", "main")
     git(production, "add", "-A")
-    git(production, "commit", "-q", "-m", f"{case['name']}: the project before the dry run")
+    git(production, "commit", "-q", "-m", loop_paths.subject("dry_run_project", name=case["name"]))
     git(production, "remote", "add", "origin", origin)
     git(production, "push", "-q", "-u", "origin", "main")
     os.makedirs(specs, exist_ok=True)
@@ -274,7 +274,7 @@ def start(args):
     if case.get("kind") == "project":
         set_up_project(sandbox, case, paths, production, getattr(args, "permissions", None), lead)
     git(specs, "add", "-A")
-    git(specs, "commit", "-q", "-m", f"{case['name']}: settings for the dry run")
+    git(specs, "commit", "-q", "-m", loop_paths.subject("dry_run_settings", name=case["name"]))
     remember(sandbox)
     print(f"sandbox: {sandbox}")
     print(f"production repo: {production}")
@@ -301,7 +301,7 @@ def set_up_project(sandbox, case, paths, production, permissions=None, lead="dri
     if found:
         raise Stop("the case's project folder fails check_backlog.py: " + "; ".join(found))
     files, _ = check_backlog.tracked_files(inner)
-    when = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    when = loop_paths.utc_now()
     record = {"approved_by": SELF_APPROVED, "approved_at": when, "phase": "single", "files": files}
     with open(os.path.join(inner, check_backlog.APPROVAL), "w", encoding="utf-8", newline="\n") as handle:
         json.dump(record, handle, indent=2)
@@ -351,7 +351,7 @@ def sandbox_preflight(args):
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
     found = check_backlog.approval_findings(check_backlog.folder_of(folder))
     for line in found:
-        print(f"FAIL  approval: {line}")
+        print(f"fail  approval: {line}")
     print("preflight (dry run sandbox): " + ("approval fails" if found else
           "the approval matches every file; GitHub, CI and the agent probe are not checked here"))
     return 1 if found else 0
@@ -711,7 +711,7 @@ def witness_line(args, sandbox, failed):
         (installed_version() if tool == "Claude Code" else "unmeasured")
     day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     return (f"witness: tool={tool}; version={version or 'unmeasured'}; case={marked_case(sandbox)['name']}; "
-            f"result={'FAIL' if failed else 'PASS'}; date={day}")
+            f"result={'fail' if failed else 'pass'}; date={day}")
 
 
 def report(args):
@@ -719,12 +719,12 @@ def report(args):
     sandbox = sandbox_of(args.dir)
     results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
-        print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
+        print(f"{'pass' if passed else 'fail'}  {what}{': ' + detail if detail else ''}")
     if os.path.exists(os.path.join(sandbox, dry_run_agent.FOLDER, "notes.json")):
         print("NOTE  an agent wrote lead/notes.json (not checked); print it escaped with: dry_run.py notes")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
-    print(f"dry run: {'FAIL' if failed else 'PASS'} ({len(results) - len(failed)} of {len(results)} checks passed)")
+    print(f"dry run: {'fail' if failed else 'pass'} ({len(results) - len(failed)} of {len(results)} checks passed)")
     print(witness_line(args, sandbox, failed))
     return 1 if failed else 0
 

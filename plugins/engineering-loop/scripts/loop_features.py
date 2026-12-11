@@ -115,7 +115,7 @@ def prepare(paths):
     new = [path for path in files if os.path.exists(path) and in_git(paths) and loop_paths.untracked_file(
         paths["specs"], path)]
     if new:
-        settle(paths, new, f"{paths['project']}: specs layout 2")
+        settle(paths, new, loop_paths.subject("layout2", project=paths["project"]))
 
 
 def fetch(paths):
@@ -394,7 +394,8 @@ def make_split(paths, name, kind):
     folder = os.path.join(paths["folder"], name)
     os.makedirs(folder)
     write_atomic(os.path.join(folder, loop_paths.SPLIT_FILE), f"kind: {kind}\n")
-    settle(paths, [os.path.join(folder, loop_paths.SPLIT_FILE)], f"{paths['project']} {name}: split added")
+    settle(paths, [os.path.join(folder, loop_paths.SPLIT_FILE)],
+           loop_paths.subject("split_added", project=paths["project"], name=name))
     return folder
 
 
@@ -464,7 +465,8 @@ def reserve(paths, name, wanted):
                  os.path.join(folder, loop_paths.FEATURE_FILE)]
         write_atomic(files[1], TEMPLATE.format(name=name))
         try:
-            settle(paths, files, f"{paths['project']} {shown(split)}/{shown(name)}: reserved")
+            settle(paths, files, loop_paths.subject("reserved", project=paths["project"],
+                                                    name=f"{shown(split)}/{shown(name)}"))
         except BaseException:
             loop_paths.rmtree(folder, ignore_errors=True)
             raise
@@ -584,7 +586,8 @@ def move(args):
         target = os.path.join(splits[args.to], args.name)
         if in_git(paths):
             loop_paths.must(paths, "move the feature", "mv", folder, target)
-            subject = f"{paths['project']} {shown(args.name)}: moved {shown(source)} to {shown(args.to)}"
+            subject = loop_paths.subject("moved", project=paths["project"], name=shown(args.name), source=shown(source),
+                                         target=shown(args.to))
             loop_paths.must(paths, "commit the move", "commit", "-q", "-m", subject, "--", folder, target)
             if has_upstream(paths):
                 push(paths, f"the move of {args.name}")
@@ -637,7 +640,8 @@ def drop(args):
         path = os.path.join(folder, loop_paths.FEATURE_FILE)
         text = read_text(path)
         write_atomic(path, text + ("" if not text or text.endswith("\n") else "\n") + "dropped: yes\n")
-        settle(paths, [path], f"{paths['project']} {shown(split)}/{shown(args.name)}: dropped")
+        settle(paths, [path], loop_paths.subject("dropped", project=paths["project"],
+                                                      name=f"{shown(split)}/{shown(args.name)}"))
         if in_git(paths) and has_upstream(paths):
             push(paths, f"the drop of {args.name}")
     finally:

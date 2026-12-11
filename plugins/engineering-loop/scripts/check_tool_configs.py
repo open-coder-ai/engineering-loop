@@ -466,7 +466,7 @@ def main(argv=None):
         stop(str(error))
     refused, cannot, read_count = check(repo, args.base, args.head, files, block["files"], names, sections, skipped)
     if not refused and not cannot:
-        print(f"tool configs {args.task}: ok ({read_count} undeclared listed file(s) in the diff, none altered)")
+        print(f"tool configs {args.task}: pass ({read_count} undeclared listed file(s) in the diff, none altered)")
         return 0
     print(f"tool configs {args.task}: {'REFUSED' if refused else 'COULD NOT CHECK'}")
     for entry in declared_matcher(block["files"], repo)[1]:

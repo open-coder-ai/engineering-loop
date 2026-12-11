@@ -103,7 +103,7 @@ class Refusals(unittest.TestCase):
         ctx = {"pre": preflight(Guardrails="agent · Packs: no-such-pack"), "folder": where, "agent": "claude",
                "agent_command": None}
         word, why = checks.probe_agent(ctx, os.path.join(where, "settings.json"))
-        self.assertEqual(word, "FAIL")
+        self.assertEqual(word, "fail")
         self.assertIn("no-such-pack", why)
 
     def test_none_with_ids_is_said_to_be_a_bad_mix_not_an_unknown_pack(self):

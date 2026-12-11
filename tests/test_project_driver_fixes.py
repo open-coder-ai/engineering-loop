@@ -131,7 +131,7 @@ class FinishProbe(test_preflight.Case):
         log = os.path.join(self.tools, "agent.log")
         spy = f"{sys.executable} -c \"open({log!r}, 'a').write('ran')\" __PROMPT__ __MODE__"
         with mock.patch.dict(os.environ, {project_run.NO_PROBE: REASON}):
-            self.assertEqual(self.status(preflight.check_agent, agent_command=spy), ("SKIP", REASON))
+            self.assertEqual(self.status(preflight.check_agent, agent_command=spy), ("skipped", REASON))
         self.assertFalse(os.path.exists(log))
 
     def test_the_driver_sets_the_reason_only_for_finish(self):

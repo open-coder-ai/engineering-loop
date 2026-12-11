@@ -991,7 +991,7 @@ def main(argv=None):
         for finding in found:
             print(f"- {finding}")
         return 1
-    print("verify record: ok" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
+    print("verify record: pass" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
     if repeat_state(args.spec_dir, args.repo)[1]:
         print("repeat new tests: no new test")
     return 0

@@ -91,7 +91,7 @@ and the challenger judge the finished folder.
    For a new repository, draft the bootstrap in the production repo: a CI workflow on pull requests into
    the default branch, the test folders and one passing test, named in `preflight.md`'s commands. The person commits
    and pushes it to the default branch (the gate refuses your push there) and gives the specs repo a remote; run
-   `repo` again until every line passes, and report a FAIL that only the person can settle. Then split, size and
+   `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
    order the work into features on top of what is there. Propose each feature name from its goal; the person confirms
    or edits each name. Reserve each with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then fill its
@@ -166,7 +166,7 @@ and the challenger judge the finished folder.
 11. **Lead the project.** After `approve` passed: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
     verify-approval [project]/[split]`, then the same `verify-approval` for each approved
     `[project]/[split]/[feature]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`
-    from the production repo; report each FAIL and stop on one. On all PASS load `engineering-loop:project-lead` and
+    from the production repo; report each `fail` and stop on one. On every `pass` or `skipped` load `engineering-loop:project-lead` and
     follow it from its step 1 with this split folder: you lead the features from this session, each through
     `project_step.py` (`start`, `tip`, run --feature [feature] or, only in a layout-1 project until P8 migrates it,
     `run --item [W00N]` as a background command, `resume`, `finish`, each with --split [split] as the lead

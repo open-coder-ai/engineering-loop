@@ -524,7 +524,7 @@ def main(argv=None):
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"loop rules: ok before {args.event}")
+    print(f"loop rules: pass before {args.event}")
     return 0
 
 
