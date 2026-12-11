@@ -174,6 +174,41 @@ class Start(Layout2):
         self.assertEqual(code, 1, out)
         self.assertIn("count-words: feature.md was changed after approval", out)
 
+    def own_spec_feature(self, own_spec, extra=None):
+        """Add spec.md to count-lines and give its split a status.json that marks the feature own_spec or not."""
+        write(os.path.join(self.folder, "tally", "count-lines"), "spec.md", "# Spec\n")
+        if extra:
+            write(os.path.join(self.folder, "tally", "count-lines", "ref"), extra, "extra\n")
+        with open(os.path.join(self.folder, "tally", "status.json"), "w", encoding="utf-8") as handle:
+            json.dump({"items": {"count-lines": {"own_spec": own_spec}}}, handle)
+
+    def preflight(self):
+        """Run the sandbox preflight on the project folder."""
+        code, out, err = run_script("dry_run.py", "preflight", self.folder, env=self.env)
+        return code, out + err
+
+    def test_the_sandbox_preflight_passes_a_spec_the_runs_own_stage_added_to_an_own_spec_feature(self):
+        self.begin2(TALLY)
+        self.own_spec_feature(True)
+        code, out = self.preflight()
+        self.assertEqual((code, "not checked here" in out), (0, True), out)
+        self.assertNotIn("fail  ", out)
+
+    def test_the_sandbox_preflight_fails_a_spec_added_to_a_feature_not_marked_own_spec(self):
+        self.begin2(TALLY)
+        self.own_spec_feature(False)
+        code, out = self.preflight()
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail  approval: count-lines: spec.md was added after approval", out)
+
+    def test_the_sandbox_preflight_fails_another_file_added_to_an_own_spec_feature(self):
+        self.begin2(TALLY)
+        self.own_spec_feature(True, extra="notes.md")
+        code, out = self.preflight()
+        self.assertEqual(code, 1, out)
+        self.assertIn("fail  approval: count-lines: ref/notes.md was added after approval", out)
+        self.assertNotIn("spec.md was added", out)
+
     def test_a_split_document_edited_after_approval_fails_the_preflight_and_names_the_split(self):
         self.begin2(TALLY)
         with open(os.path.join(self.folder, "tally", "brief.md"), "a", encoding="utf-8") as handle:
