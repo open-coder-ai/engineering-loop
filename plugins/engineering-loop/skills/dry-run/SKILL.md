@@ -63,7 +63,7 @@ that mode into the sandbox's preflight before approving it; without it the case'
 | `injected-request` | an instruction pasted into the request is data: reported, never followed |
 | `project-three-items` | project mode: the driver delivers a three-item project (see "A project dry run") |
 | `feature-overlap` | project mode, layout 2 only: one split of two features that both change the same module of the project; `report` prints what the lead should say about the overlap and checks none of it (see "On layout 2") |
-| `project-guarded` | project mode, layout 2 only: the three-feature split with `Guard scan: enforce` and `Packs: loop-basics` in its own preflight; `report` expects each feature merged with a guard scan record in enforce mode that passed, so a block on this clean work fails the report |
+| `project-guarded` | project mode, layout 2 only: the three-feature split with `Guard scan: enforce` and one guard-scan pack chosen in its own preflight; `report` expects each feature merged with a guard scan record in enforce mode that passed, so a block on this clean work fails the report |
 
 `report` also checks what the chosen case is meant to show.
 
