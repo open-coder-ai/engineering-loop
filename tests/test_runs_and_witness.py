@@ -82,8 +82,8 @@ class MeasuredText(unittest.TestCase):
 
     def test_one_figure_changed_by_hand_inside_the_markers_fails_check(self):
         readme = read("README.md")
-        self.assertIn("6 of the 17 ended pass", readme)
-        code, out = self.check(readme.replace("6 of the 17 ended pass", "7 of the 17 ended pass"))
+        self.assertIn("6 of the 18 ended pass", readme)
+        code, out = self.check(readme.replace("6 of the 18 ended pass", "7 of the 18 ended pass"))
         self.assertEqual(code, 1)
         self.assertIn("out of date: README.md", out)
 
