@@ -1,5 +1,6 @@
 """preflight.separation_lines: report-only lines on whether the loop's state is separated from preflight's identity."""
 import errno
+import json
 import os
 import stat
 import sys
@@ -141,6 +142,46 @@ class Separation(unittest.TestCase):
             self.assertEqual(preflight.probe_writable(self.specs), "not writable (EEXIST)")
         with open(os.path.join(self.specs, name), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "original")
+
+    def live_driver(self):
+        """Record a driver lock held by this very process (so it is live) in the loop home."""
+        run = os.path.join(self.home, "project-run")
+        os.makedirs(run)
+        with open(os.path.join(run, "demo.lock"), "w", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "start": preflight.project_run.start_time(os.getpid())}, handle)
+
+    def test_a_live_driver_means_no_file_is_made_in_the_plugin_directory(self):
+        self.live_driver()
+        made = []
+        real = os.open
+        with mock.patch.object(preflight.os, "open", side_effect=lambda path, *a: made.append(path) or real(path, *a)):
+            lines = self.lines()
+        self.assertIn("state probe plugin directory: unmeasured (a run is live: a probe file would change the plugin "
+                      "pin)", lines)
+        self.assertFalse([path for path in made if path.startswith(self.plugin)], made)
+        self.assertEqual(os.listdir(self.plugin), ["scripts"])
+        self.assertEqual(self.summary(lines), "not separated")  # the loop home and specs probes are writable
+
+    def test_a_live_driver_with_the_other_probes_refused_reads_unmeasured_never_separated(self):
+        self.live_driver()
+        with mock.patch.object(preflight.os, "open", side_effect=DENIED):
+            self.assertEqual(self.summary(self.lines()), "unmeasured")
+
+    def test_a_probe_file_that_cannot_be_removed_is_named_with_the_pin_warning(self):
+        with mock.patch.object(preflight.os, "unlink", side_effect=PermissionError(errno.EACCES, "denied")):
+            lines = self.lines()
+        [line] = [line for line in lines if line.startswith("state probe plugin directory")]
+        [left] = [name for name in os.listdir(self.plugin) if name.startswith(".preflight-probe-")]
+        self.assertIn(os.path.join(self.plugin, left), line)
+        self.assertIn("the plugin pin will no longer match until it is deleted", line)
+        self.assertEqual(self.summary(lines), "not separated")
+
+    def test_the_pin_walk_includes_dot_files(self):
+        """Measured here: project_trust hashes a dot-file in the plugin folder, so a leftover probe changes the pin."""
+        with open(os.path.join(self.plugin, ".preflight-probe-x"), "w", encoding="utf-8") as handle:
+            handle.write("x")
+        names = [os.path.basename(path) for path in preflight.project_run.project_trust.plugin_files(self.plugin)]
+        self.assertIn(".preflight-probe-x", names)
 
     def test_the_exit_code_is_the_same_with_and_without_the_lines(self):
         for found, code in ((["PASS"], 0), (["PASS", "FAIL"], 1)):

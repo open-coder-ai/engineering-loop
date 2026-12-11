@@ -476,11 +476,31 @@ def uid_line():
             f"mode {info.st_mode & 0o7777:04o}")
 
 
-def probe_writable(folder):
+def run_is_live():
+    """Say whether a driver, a run or an item session is live in the loop home (any project: the plugin is shared)."""
+    run_dir = os.path.join(loop_paths.home(), "project-run")
+    try:
+        names = os.listdir(run_dir)
+    except OSError:
+        return False
+    ends = (".lock", ".state.json", "-sessions")
+    for key in sorted({name[:-len(end)] for name in names for end in ends if name.endswith(end)}):
+        held = project_run.read_json(os.path.join(run_dir, key + ".lock")) or {}
+        ctx = {"state": os.path.join(run_dir, key + ".state.json"),
+               "sessions_dir": os.path.join(run_dir, key + "-sessions")}
+        if (held.get("pid") and project_run.holder_alive(held)) or project_run.marked_runs(ctx):
+            return True
+    return False
+
+
+def probe_writable(folder, pinned=False):
     """Create one uniquely named file in a folder and remove it; return writable, not writable (<errno name>) or
-    unmeasured (<why>). Never opens an existing file: O_EXCL, and the name is unused."""
+    unmeasured (<why>). Never opens an existing file: O_EXCL, and the name is unused. A pinned folder (the plugin
+    directory) is not written while a run is live: a probe file there would change the pin a live run checks."""
     if not os.path.isdir(folder):
         return "unmeasured (folder does not exist)"
+    if pinned and run_is_live():
+        return "unmeasured (a run is live: a probe file would change the plugin pin)"
     path = os.path.join(folder, f".preflight-probe-{os.getpid()}-{uuid.uuid4().hex}")
     try:
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
@@ -489,7 +509,8 @@ def probe_writable(folder):
     try:
         os.unlink(path)
     except OSError as error:
-        return f"writable (probe file not removed: {errno.errorcode.get(error.errno, 'OSError')})"
+        pin = "; the plugin pin will no longer match until it is deleted" if pinned else ""
+        return f"writable (probe file {path} not removed: {errno.errorcode.get(error.errno, 'OSError')}{pin})"
     return "writable"
 
 
@@ -499,7 +520,8 @@ def separation_lines(ctx):
     names or flags (never values) and one summary line. Never changes the exit code."""
     probes = [("loop home", loop_paths.home()), ("specs folder", ctx.get("folder")),
               ("plugin directory", os.path.dirname(HERE))]
-    results = [probe_writable(folder) if folder else "unmeasured (not known)" for _, folder in probes]
+    results = [probe_writable(folder, name == "plugin directory") if folder else "unmeasured (not known)"
+               for name, folder in probes]
     lines = [uid_line()] + [f"state probe {name}: {result}" for (name, _), result in zip(probes, results)]
     landlock, why = verify_box.available()
     names = suite_clone.dropped()
