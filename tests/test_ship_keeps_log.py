@@ -119,7 +119,7 @@ class SampleLog(GitCase):
                 "test": "/Users/me/p/tests/t.py::T", "path": "C:\\Users\\me\\a.py"}
         with open(os.path.join(spec, ".run", "run-log.jsonl"), "w", encoding="utf-8") as handle:
             for kind in ("red", "skip", "recheck"):
-                handle.write(json.dumps({"kind": kind, "time": "2026-12-09 01:02 UTC", "stage": "build", **free}) + "\n")
+                handle.write(json.dumps({"kind": kind, "time": "2026-12-09T01:02:00Z", "stage": "build", **free}) + "\n")
         code, _, err = run_script("keep_run_log.py", spec)
         self.assertEqual(code, 0, err)
         with open(os.path.join(spec, "run-log.jsonl"), encoding="utf-8") as handle:

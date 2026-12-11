@@ -247,7 +247,8 @@ class Add(Features):
         claim = self.read(self.where("release-1", "csv-export", "claim"))
         self.assertRegex(claim, r"Reserved: production repo .*, branch loop/csv-export\nReservation: [0-9a-f]{32}\n")
         self.assertIn(f"{NAME}/release-1/csv-export/claim", self.remote_files())
-        self.assertEqual(self.git("log", "-1", "--format=%s", repo=self.specs), f"{NAME} release-1/csv-export: reserved")
+        self.assertEqual(self.git("log", "-1", "--format=%s", repo=self.specs),
+                         f"chore(loop): {NAME} release-1/csv-export: reserved")
 
     def test_only_the_reservation_files_are_in_the_reservation_commit(self):
         self.ok("split", "add")
@@ -624,7 +625,7 @@ class Move(Features):
         self.assertNotIn(f"{NAME}/release-1/csv-export/feature.md", self.remote_files())
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=no", repo=self.specs), "")
         self.assertEqual(self.git("log", "-1", "--format=%s", repo=self.specs),
-                         f"{NAME} csv-export: moved release-1 to release-2")
+                         f"chore(loop): {NAME} csv-export: moved release-1 to release-2")
 
     def test_a_moved_features_approval_no_longer_matches_the_new_split(self):
         files = {"brief.md": "a" * 64}

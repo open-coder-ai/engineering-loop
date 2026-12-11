@@ -131,7 +131,7 @@ class RecordHoldsReasons(FinalRepo):
             self.assertIn(" ".join(one.replace("|", "/").split()), self.record())
         code, out = self.check()
         self.assertNotIn(HIDDEN, out)
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))  # and nothing else in it is refused
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))  # and nothing else in it is refused
 
 
 if __name__ == "__main__":

@@ -941,7 +941,7 @@ def main(argv=None):
         for finding in found:
             print(f"- {finding}")
         return 1
-    print("project verify: ok")
+    print("project verify: pass")
     return 0
 
 

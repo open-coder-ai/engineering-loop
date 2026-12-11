@@ -122,6 +122,13 @@ Version 0.1.0.
 - Deny counts name every gate refusal by rule id, per session (#344, #362).
 
 ### Changed
+- S10b: the names the loop writes follow one convention. The outcome words `preflight.py`, `dry_run.py`,
+  `check_backlog.py` and `check_coverage.py` print are `pass`, `fail`, `skipped` and `error` (were `PASS`, `FAIL`,
+  `SKIP`), and the skills that read them say the new words. Every time a script writes (approval, status, run log,
+  dry-run record) is RFC 3339 UTC, for example `2026-12-11T02:20:00Z` (the run log's `time` was
+  `YYYY-MM-DD HH:MM UTC`, the approval and status times carried the local offset); there is no reader for the old
+  forms, as nothing is live. Every commit subject a script writes is a Conventional Commit, `chore(loop): ...`, from
+  `scripts/commit_subjects.json`.
 - A person's step now covers eleven commands (`approve`, `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`, `resume --approval`, `ship`, `reopen`, `accept-config`, `accept-finding`), and a grant is one file per command line, valid for ten minutes in the session that was asked (`person_step.py`; no single PR).
 - Verify results are sealed: `verify_record.py seal [spec-folder]` binds the verifier's table into the stamp line, and `check`, the gate and CI refuse a table edited, added to or removed from after it was sealed (#391). **Records sealed before #391 are refused** ("verify.md carries no results seal"): a person re-verifies with a fresh verifier agent, then runs `verify_record.py seal [spec-folder]` and commits the record.
 - One state check replaces the base-ref refusals of #337: the driver parks an item when the project branch moved by something other than a delivery, unless a person accepted it (#375).

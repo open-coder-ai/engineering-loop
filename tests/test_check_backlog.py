@@ -158,7 +158,7 @@ class CheckFaults(Folder):
 
     def test_a_valid_folder_passes(self):
         code, out = self.check(self.build())
-        self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
+        self.assertEqual((code, out.startswith("check_backlog: pass")), (0, True), out)
 
     def test_the_project_folder_above_project_is_accepted_too(self):
         self.build()
@@ -303,12 +303,12 @@ class DesignChecks(Folder):
 
     def test_a_folder_without_design_md_gives_the_output_it_always_did(self):
         code, out = self.check(self.build())
-        self.assertEqual((code, out), (0, f"check_backlog: ok (2 item(s), the safety checks pass; the reviewers read the rest) "
+        self.assertEqual((code, out), (0, f"check_backlog: pass (2 item(s), the safety checks pass; the reviewers read the rest) "
                                           f"in {os.path.join(self.root, 'demo', 'project')}\n"))
 
     def test_a_valid_design_passes(self):
         code, out = self.check(self.design())
-        self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
+        self.assertEqual((code, out.startswith("check_backlog: pass")), (0, True), out)
 
     def test_a_mock_path_that_is_missing_outside_design_or_not_html(self):
         self.refused("design.md: S1 Mock 'design/S1-keys.html' is not a file", mock=None)
@@ -480,7 +480,7 @@ class Approval(Folder):
         with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
             record = json.load(handle)
         self.assertEqual((record["approved_by"], record["phase"]), ("Dev", "single"))
-        self.assertRegex(record["approved_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+        self.assertRegex(record["approved_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(sorted(record["files"]), sorted(VALID))
         self.assertTrue(all(len(value) == 64 for value in record["files"].values()))
         self.assertEqual(self.verify(folder)[0], 0)

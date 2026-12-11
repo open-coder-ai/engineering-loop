@@ -296,12 +296,12 @@ def do_verify(args):
                 blob_bytes(args.state, rel, info, entry["n"])
                 checked.add(name)
     if args.anchor is None:
-        print(f"ok: {len(entries)} snapshots, chain and copies intact; no anchor given, so a dropped newest entry or "
+        print(f"pass: {len(entries)} snapshots, chain and copies intact; no anchor given, so a dropped newest entry or "
               "a rewritten log is not excluded")
         return
     for place, (name, _) in enumerate(entries, 1):
         if name == args.anchor:
-            print(f"ok: {len(entries)} snapshots, chain and copies intact, anchor reached at snapshot {place}")
+            print(f"pass: {len(entries)} snapshots, chain and copies intact, anchor reached at snapshot {place}")
             return
     raise Stop("the chain does not reach the anchor: the log was shortened or rewritten")
 

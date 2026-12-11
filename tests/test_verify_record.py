@@ -357,7 +357,7 @@ class VerifyRecord(RepoCase):
 
     def test_a_check_that_stands_says_it_read_the_table_and_ran_no_tests(self):
         self.record()
-        for extra, says in (((), "verify record: ok ("), (("--merge",), "verify record: ok to merge (")):
+        for extra, says in (((), "verify record: pass ("), (("--merge",), "verify record: pass to merge (")):
             code, out = self.check(*extra)
             self.assertEqual(code, 0, out)
             self.assertIn(says + "the verifier's table, read as written; this check runs no tests)", out)

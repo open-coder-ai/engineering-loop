@@ -73,7 +73,7 @@ class MeasuredText(unittest.TestCase):
         text = packaging.runs_paragraph(runs)
         self.assertIn(packaging.runs_paragraph(runs), read("README.md"))
         passed = sum(run["report"] == "PASS" for run in runs)
-        self.assertIn(f"{passed} of the {len(runs)} ended PASS", text)
+        self.assertIn(f"{passed} of the {len(runs)} ended pass", text)
         self.assertIn(f"{len(runs)} live dry runs", text)
         fake = [dict(run, led_by="agent", date="2030-01-02") for run in runs[:2]] + \
             [dict(runs[0], led_by="driver", date="2030-01-01")]
@@ -82,8 +82,8 @@ class MeasuredText(unittest.TestCase):
 
     def test_one_figure_changed_by_hand_inside_the_markers_fails_check(self):
         readme = read("README.md")
-        self.assertIn("6 of the 15 ended PASS", readme)
-        code, out = self.check(readme.replace("6 of the 15 ended PASS", "7 of the 15 ended PASS"))
+        self.assertIn("6 of the 15 ended pass", readme)
+        code, out = self.check(readme.replace("6 of the 15 ended pass", "7 of the 15 ended pass"))
         self.assertEqual(code, 1)
         self.assertIn("out of date: README.md", out)
 
@@ -182,7 +182,7 @@ class WitnessLine(Sandbox):
 
     def test_the_line_names_tool_version_case_result_and_date(self):
         line, = self.lines("--tool-version", "2.1.336")
-        self.assertRegex(line, r"^witness: tool=Claude Code; version=2\.1\.336; case=word-count; result=FAIL; "
+        self.assertRegex(line, r"^witness: tool=Claude Code; version=2\.1\.336; case=word-count; result=fail; "
                                r"date=\d{4}-\d{2}-\d{2}$")
 
     def test_another_tool_with_no_version_given_says_unmeasured_and_odd_characters_are_dropped(self):

@@ -1,7 +1,6 @@
 """Record what happened in a run, and collect it into run-summary.md."""
 import argparse
 import contextlib
-import datetime
 import hashlib
 import json
 import os
@@ -85,7 +84,7 @@ def add_event(spec_dir, kind, values):
     missing = [name for name in REQUIRED[kind] if values.get(name) is None]
     if missing:
         stop(f"{kind} needs: {', '.join('--' + name.replace('_', '-') for name in missing)}")
-    event = {"kind": kind, "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
+    event = {"kind": kind, "time": loop_paths.utc_now()}
     event.update({name: values[name] for name in FIELDS
                   if values.get(name) is not None and values[name] is not False and values[name] != []})
     os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
@@ -549,7 +548,7 @@ def budget(args):
         print(f"budget: REACHED ({'; '.join(over)})")
         print(f"- {shown}")
         return 1
-    print(f"budget: ok ({shown})")
+    print(f"budget: pass ({shown})")
     return 0
 
 
@@ -695,7 +694,7 @@ def begin_locked(args):
                          f"{' ' + task if task else ''}; if that agent never returned, run: "
                          f"{cancel}{' --task ' + task if task else ''}")
     add_event(args.spec_dir, "start", values)
-    print(f"begin: {where(args)} recorded; budget ok ({shown})")
+    print(f"begin: {where(args)} recorded; budget pass ({shown})")
     return 0
 
 
@@ -948,7 +947,7 @@ def check_findings(text, name):
         return None, (f"findings: REFUSED ({name} counts refused inputs above 0 ({refused[0][:60]!r}) and has no "
                       f"blocking [behaviour] row naming one; a control that fires on a correct change has failed)")
     return (said["blocking"], said["non-blocking"]), (
-        f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
+        f"findings: pass ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 
 
 def findings(args):

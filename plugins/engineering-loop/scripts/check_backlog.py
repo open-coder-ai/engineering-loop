@@ -1,7 +1,6 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
 import bisect
-import datetime
 import decimal
 import errno
 import hashlib
@@ -867,11 +866,11 @@ def check_feature(folder):
 def report(count, findings, folder):
     """Print the check's verdict and return its exit code."""
     if findings:
-        print(f"check_backlog: FAIL ({len(findings)} finding(s), {count} item(s) in backlog.md)")
+        print(f"check_backlog: fail ({len(findings)} finding(s), {count} item(s) in backlog.md)")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"check_backlog: ok ({count} item(s), the safety checks pass; the reviewers read the rest) in {folder}")
+    print(f"check_backlog: pass ({count} item(s), the safety checks pass; the reviewers read the rest) in {folder}")
     return 0
 
 
@@ -901,13 +900,13 @@ def scope_of(path):
 def report_layout2(count, findings, path, scope):
     """Print the verdict of a split or feature check and return its exit code."""
     if findings:
-        print(f"check_backlog: FAIL ({len(findings)} finding(s), {count} feature(s) in the split)" if scope == "split"
-              else f"check_backlog: FAIL ({len(findings)} finding(s) in the feature)")
+        print(f"check_backlog: fail ({len(findings)} finding(s), {count} feature(s) in the split)" if scope == "split"
+              else f"check_backlog: fail ({len(findings)} finding(s) in the feature)")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"check_backlog: ok ({count} feature(s), the safety checks pass; the reviewers read the rest) in {path}"
-          if scope == "split" else f"check_backlog: ok (feature {os.path.basename(path)}) in {path}")
+    print(f"check_backlog: pass ({count} feature(s), the safety checks pass; the reviewers read the rest) in {path}"
+          if scope == "split" else f"check_backlog: pass (feature {os.path.basename(path)}) in {path}")
     return 0
 
 
@@ -998,8 +997,8 @@ def write_record(target, record):
 
 
 def stamp():
-    """Return the time an approval is written, to the second, with its offset."""
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    """Return the time an approval is written, as RFC 3339 UTC, to the second."""
+    return loop_paths.utc_now()
 
 
 def open_amendment(folder):
@@ -1141,9 +1140,8 @@ def approve(path, who, words=None, names=None):
     text = settings_text(settings, lines)
     brief = read_text(os.path.join(folder, "brief.md"))
     phase = re.search(r"^-\s.*?\bPhase:\s*(.+?)\s*$", brief, re.MULTILINE)
-    record = {"approved_by": who.strip(), "approved_at": datetime.datetime.now().astimezone().isoformat(
-        timespec="seconds"), "phase": phase.group(1).strip().strip('"') if phase else "single",
-        "files": files}
+    record = {"approved_by": who.strip(), "approved_at": stamp(),
+              "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files}
     target, content = os.path.join(folder, APPROVAL), json.dumps(record, indent=2) + "\n"
     if len(content.encode("utf-8")) > MAX_BYTES:  # verify-approval reads the record whole: never write one it refuses
         stop(f"cannot approve {shown(folder)}: the approval record would be over {MAX_BYTES // 2 ** 20} MB "
@@ -1431,11 +1429,11 @@ def verify(path):
     except (ValueError, OSError) as error:  # a file that cannot be read is "could not check" (2), not "changed" (1)
         stop(str(error))
     if findings:
-        print(f"verify-approval: FAIL ({len(findings)} finding(s))")
+        print(f"verify-approval: fail ({len(findings)} finding(s))")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"verify-approval: ok ({count} file(s) match {APPROVAL})")
+    print(f"verify-approval: pass ({count} file(s) match {APPROVAL})")
     return 0
 
 

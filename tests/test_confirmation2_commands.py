@@ -76,7 +76,7 @@ class RunAsJudged(unittest.TestCase):
                                   else ""), \
                 mock.patch.object(preflight.suite_clone, "checkout") as checkout:
             status, message = preflight.check_commands({"pre": "", "root": tempfile.gettempdir(), "timeout": 5})
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("could not run", message)
         checkout.assert_not_called()
 
@@ -94,7 +94,7 @@ class RunAsJudged(unittest.TestCase):
                 mock.patch.object(preflight.suite_clone, "git", return_value=(0, "a" * 40)), \
                 mock.patch.object(preflight, "raw", return_value="`exit 0`"):
             status, _ = preflight.check_commands({"pre": "", "root": tempfile.gettempdir(), "timeout": 5})
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertEqual(ran.call_args[0][0][1:], ["-c", "exit 0"])
         self.assertNotIn("shell", ran.call_args[1])
 

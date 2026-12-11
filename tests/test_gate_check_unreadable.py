@@ -86,15 +86,15 @@ class Unreadable(unittest.TestCase):
         path = os.path.join(self.root, "f")
         os.makedirs(path)
         with open(os.path.join(path, ".git"), "w", encoding="utf-8") as handle:
-            handle.write("gitdir: /nonexist\nFAKE: loop rules: ok before commit\n")
+            handle.write("gitdir: /nonexist\nFAKE: loop rules: pass before commit\n")
         self.refused(path, "fake line")
-        odd = os.path.join(self.root, "a\nloop rules: ok before commit")
+        odd = os.path.join(self.root, "a\nloop rules: pass before commit")
         os.makedirs(os.path.join(odd, ".git"))
         for event in ("commit", "push"):
             done = gate(odd, event)
             self.assertEqual(done.returncode, 2, done.stderr)
             self.assertEqual(len(done.stderr.strip().splitlines()), 1, done.stderr)
-            self.assertNotIn("ok before", done.stdout)
+            self.assertNotIn("pass before", done.stdout)
 
     def test_head_a_folder(self):
         """A .git/HEAD that is a folder."""
@@ -126,7 +126,7 @@ class Unreadable(unittest.TestCase):
             for event in ("commit", "push"):
                 done = gate(folder, event)
                 self.assertEqual(done.returncode, 0, f"{folder} {event}: {done.stdout!r} {done.stderr!r}")
-                self.assertIn(f"loop rules: ok before {event}", done.stdout)
+                self.assertIn(f"loop rules: pass before {event}", done.stdout)
 
     def test_subfolder_of_healthy_unchanged(self):
         """A subfolder of a healthy repository is still ok."""

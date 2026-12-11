@@ -788,7 +788,7 @@ def verify_spec_lock(args):
         for name, why in sorted(changed.items()):
             print(f"- {name}" + ("" if why == DIFFERS else f" {why}"))
         return 1
-    print(f"tests locked: ok ({count} locked file(s) unchanged in {where})")
+    print(f"tests locked: pass ({count} locked file(s) unchanged in {where})")
     return 0
 
 
@@ -1053,7 +1053,7 @@ def verify_lock(args):
             print(f"- {line}")
         return 1
     count = len(locked_files(project_lock(project_dir)[0]))
-    print(f"tests locked: ok ({count} project-locked file(s) unchanged in {where})")
+    print(f"tests locked: pass ({count} project-locked file(s) unchanged in {where})")
     return code
 
 

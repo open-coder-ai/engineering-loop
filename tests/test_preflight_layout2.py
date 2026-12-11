@@ -76,32 +76,32 @@ class Approval(Layout2):
 
     def test_approval_passes_when_the_documents_match_and_fails_when_one_changed(self):
         self.approve()
-        self.assertEqual(preflight.check_approval(self.context())[0], "PASS")
+        self.assertEqual(preflight.check_approval(self.context())[0], "pass")
         write(self.split, "rules.md", DOCUMENTS["rules.md"] + "\nA new line.\n")
         status, message = preflight.check_approval(self.context())
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("rules.md was changed after approval", message)
 
     def test_a_feature_added_or_approved_does_not_change_what_check_1_reads(self):
         self.approve()
         write(self.split, "extra-one/feature.md", "# Feature: extra-one\n- After: none\n")
-        self.assertEqual(preflight.check_approval(self.context())[0], "PASS")
+        self.assertEqual(preflight.check_approval(self.context())[0], "pass")
         self.approve("--features", "project-skeleton,lock-key")
-        self.assertEqual(preflight.check_approval(self.context())[0], "PASS")
+        self.assertEqual(preflight.check_approval(self.context())[0], "pass")
 
     def test_the_budget_lines_are_read_from_the_splits_settings_file(self):
         self.approve()
         status, message = preflight.check_budget(self.context())
-        self.assertEqual((status, "match preflight.md" in message), ("PASS", True), message)
+        self.assertEqual((status, "match preflight.md" in message), ("pass", True), message)
         os.remove(os.path.join(self.split, "engineering-loop.md"))
         status, message = preflight.check_budget(self.context())
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn(os.path.join(self.split, "engineering-loop.md"), message)
 
     def test_a_budget_line_only_the_project_file_holds_is_not_the_splits(self):
         self.approve()
         os.replace(os.path.join(self.split, "engineering-loop.md"), os.path.join(self.project, "engineering-loop.md"))
-        self.assertEqual(preflight.check_budget(self.context())[0], "FAIL")
+        self.assertEqual(preflight.check_budget(self.context())[0], "fail")
 
 
 if __name__ == "__main__":

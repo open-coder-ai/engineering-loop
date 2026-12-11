@@ -109,7 +109,7 @@ class Check(Base):
         code, out, err = self.check(head)
         self.assertEqual(code, 2, out)
         self.assertIn("sub/locked.txt", err)
-        self.assertNotIn("ok", out)
+        self.assertNotIn("pass: ", out)
 
     def test_each_unreadable_file_is_named(self):
         if os.name == "nt":

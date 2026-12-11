@@ -74,7 +74,7 @@ class TheMeasuredCase(Amended):
 
     def test_an_amended_run_with_alpha_merged_under_the_first_approval_stands(self):
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
 
     def test_the_record_lists_every_approval_in_order(self):
         text = self.record()

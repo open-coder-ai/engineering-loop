@@ -231,17 +231,17 @@ class FeatureOnlyReason(amending.EndToEnd):
 
     def test_a_reason_in_the_features_spec_md_adds_no_finding(self):
         before = amending.checked_in_process(self.folder)
-        self.assertIn("check_backlog: ok", before)
+        self.assertIn("check_backlog: pass", before)
         write(self.folder, "beta/spec.md", "# Spec\n\nChanged 2026-12-10: the export also lists owners, because a "
                                            "pilot user asked.\n")
         self.assertEqual(amending.checked_in_process(self.folder), before)
         self.assertEqual(amending.checked_in_process(os.path.join(self.folder, "beta")),
-                         "check_backlog: ok (feature beta) in " + os.path.join(self.folder, "beta") + "\n")
+                         "check_backlog: pass (feature beta) in " + os.path.join(self.folder, "beta") + "\n")
 
     def test_a_feature_only_change_needs_no_record_in_amendments_md(self):
         write(self.folder, "beta/spec.md", "# Spec\n\nChanged, no amendment block.\n")
         self.assertFalse(os.path.exists(os.path.join(self.folder, "amendments.md")))
-        self.assertIn("check_backlog: ok", amending.checked_in_process(self.folder))
+        self.assertIn("check_backlog: pass", amending.checked_in_process(self.folder))
 
 
 if __name__ == "__main__":

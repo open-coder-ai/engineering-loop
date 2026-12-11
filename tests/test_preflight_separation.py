@@ -185,7 +185,7 @@ class Separation(unittest.TestCase):
         self.assertIn(".preflight-probe-x", names)
 
     def test_the_exit_code_is_the_same_with_and_without_the_lines(self):
-        for found, code in ((["PASS"], 0), (["PASS", "FAIL"], 1)):
+        for found, code in ((["pass"], 0), (["pass", "fail"], 1)):
             codes = []
             for lines in ([], self.lines()):
                 with mock.patch.object(preflight, "build_context", return_value={"folder": self.specs}), \
@@ -200,7 +200,7 @@ class Separation(unittest.TestCase):
     def test_the_lines_print_before_the_summary_and_after_the_token_line(self):
         out = []
         with mock.patch.object(preflight, "build_context", return_value={"folder": self.specs}), \
-                mock.patch.object(preflight, "run_checks", return_value=["PASS"]), \
+                mock.patch.object(preflight, "run_checks", return_value=["pass"]), \
                 mock.patch.object(preflight, "report_rules", return_value=["rule x"]), \
                 mock.patch.object(preflight, "token_rights", return_value=["token: unmeasured"]), \
                 mock.patch("builtins.print", side_effect=lambda *a, **k: out.append(a[0])):

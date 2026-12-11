@@ -22,7 +22,7 @@ class HiddenByHtml(FinalRepo):
     def assert_ok(self):
         """Assert the check passes and says nothing else."""
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
 
     def wrapped(self, text):
         """Write the record with the table replaced by the text, and commit it."""

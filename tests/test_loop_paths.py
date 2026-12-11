@@ -112,7 +112,7 @@ class LoopPaths(RepoCase):
     def test_identity_passes_when_both_clones_have_a_name_and_an_email(self):
         code, out, _ = self.check_identity(self.BOTH, self.BOTH)
         self.assertEqual(code, 0, out)
-        self.assertIn("git identity: ok", out)
+        self.assertIn("git identity: pass", out)
 
     def test_identity_refuses_when_the_production_clone_has_no_email_and_names_the_clone(self):
         code, out, _ = self.check_identity({"user.name": "A"}, self.BOTH)
@@ -290,7 +290,7 @@ class LoopPaths(RepoCase):
         self.assertRegex(lines[1], r"^Reservation: [0-9a-f]{32}$")
         project = os.path.basename(self.project)
         self.assertEqual(self.git("log", "-2", "--format=%s", repo=self.specs).splitlines(),
-                         [f"{project} 002: reserved", f"{project} 001: reserved"])
+                         [f"chore(loop): {project} 002: reserved", f"chore(loop): {project} 001: reserved"])
         self.assertEqual(self.git("status", "--porcelain", repo=self.specs), f"?? {project}/notes.md")
         self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD~1", repo=self.specs).splitlines(),
                          [".gitignore", f"{project}/.production-key", f"{project}/001-csv-export/claim"])

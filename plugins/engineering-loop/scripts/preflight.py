@@ -1,4 +1,4 @@
-"""Check that everything a project run needs is in place before it starts; print one PASS, FAIL or SKIP line each."""
+"""Check that everything a project run needs is in place before it starts; print one pass, fail or skipped line."""
 import argparse
 import errno
 import json
@@ -130,10 +130,10 @@ def check_approval(ctx):
     try:
         found = check_backlog.approval_findings(ctx["folder"])
     except ValueError as error:
-        return "FAIL", f"{error}; a person must approve the project: {approve_hint()}"
+        return "fail", f"{error}; a person must approve the project: {approve_hint()}"
     if found:
-        return "FAIL", "; ".join(found) + f"; a person must read the change and approve again: {approve_hint()}"
-    return "PASS", "approval.json matches every file of the project folder"
+        return "fail", "; ".join(found) + f"; a person must read the change and approve again: {approve_hint()}"
+    return "pass", "approval.json matches every file of the project folder"
 
 
 def no_gh(ctx):
@@ -151,38 +151,38 @@ def check_repo(ctx):
     repo, text = ctx["root"], ctx["pre"]
     named, default = plain(raw(text, "Production repo")), plain(raw(text, "Default branch")) or "main"
     if not REPO_NAME.match(named) or named == "owner/name":
-        return "FAIL", "'Production repo:' in preflight.md is not owner/name; a person must correct it and approve"
+        return "fail", "'Production repo:' in preflight.md is not owner/name; a person must correct it and approve"
     url = loop_paths.git(repo, "remote", "get-url", "origin")
     if url is None and no_gh(ctx):
-        return "SKIP", (f"not run: {no_origin(repo)} and no gh, so neither origin nor GitHub was asked about "
+        return "skipped", (f"not run: {no_origin(repo)} and no gh, so neither origin nor GitHub was asked about "
                         f"{named}; add origin and install gh to run this check")
     if url is None:
-        return "FAIL", f"the clone has no origin remote; a person must add it: git remote add origin <url of {named}>"
+        return "fail", f"the clone has no origin remote; a person must add it: git remote add origin <url of {named}>"
     key = loop_paths.project_key(repo)
     if not loop_paths.same_repo(named, key):
-        return "FAIL", f"origin is {key}, not {named}; a person must point origin at {named} or correct preflight.md"
+        return "fail", f"origin is {key}, not {named}; a person must point origin at {named} or correct preflight.md"
     owner, name = named.split("/")
     if not (SAFE.match(owner) and SAFE.match(name)):
-        return "FAIL", "'Production repo:' in preflight.md has characters a repo name cannot; a person must fix it"
+        return "fail", "'Production repo:' in preflight.md has characters a repo name cannot; a person must fix it"
     without_gh = no_gh(ctx)
     asked = ["api", f"repos/{owner}/{name}", "--jq", ".full_name"]
     code, why = (0, "") if without_gh else run([*ctx["gh"], *asked], repo, 60)
     if code is None:
-        return "FAIL", f"gh does not work ({why}); a person must install the GitHub CLI and run: gh auth login"
+        return "fail", f"gh does not work ({why}); a person must install the GitHub CLI and run: gh auth login"
     if code != 0:
-        return "FAIL", f"gh cannot read {named}; a person must run gh auth login, or give gh access to that repo"
+        return "fail", f"gh cannot read {named}; a person must run gh auth login, or give gh access to that repo"
     head, branches, why = remote_heads(repo, default)
     if why:
-        return "FAIL", f"git cannot read origin ({why}); a person must check the remote and their access to it"
+        return "fail", f"git cannot read origin ({why}); a person must check the remote and their access to it"
     if head is not None and head != default:
-        return "FAIL", f"origin's default branch is {head}, not {default}; correct preflight.md"
+        return "fail", f"origin's default branch is {head}, not {default}; correct preflight.md"
     if default not in branches:
-        return "FAIL", (f"origin has no branch {default}; a person must push {default} to origin (a new repository "
+        return "fail", (f"origin has no branch {default}; a person must push {default} to origin (a new repository "
                         "pushes its first commit), or correct 'Default branch:' in preflight.md")
     if without_gh:
-        return "SKIP", (f"not run: no gh, so GitHub was not asked whether {named} is readable; git reads origin {key}, "
-                        f"default branch {default}")
-    return "PASS", f"git works, gh is signed in, origin is {key}, default branch {default}"
+        return "skipped", (f"not run: no gh, so GitHub was not asked whether {named} is readable; git reads origin "
+                           f"{key}, default branch {default}")
+    return "pass", f"git works, gh is signed in, origin is {key}, default branch {default}"
 
 
 def remote_heads(repo, default):
@@ -210,23 +210,23 @@ def check_specs(ctx):
     """Check 3: the specs repo is a git repo outside the production repo, has a remote, and a push to it would work."""
     top = loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
     if top is None:
-        return "FAIL", "the project folder is not inside a git repo; a person must put it in the specs repo"
+        return "fail", "the project folder is not inside a git repo; a person must put it in the specs repo"
     top, root = os.path.realpath(top), ctx["root"]
     if top == root or top.startswith(root + os.sep):
-        return "FAIL", f"the specs repo {top} is inside the production repo; a person must move it outside"
+        return "fail", f"the specs repo {top} is inside the production repo; a person must move it outside"
     remotes = (loop_paths.git(top, "remote") or "").split()
     if not remotes and no_gh(ctx):
-        return "SKIP", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"
+        return "skipped", "not run: no remote and no gh; the specs repo stays on this machine until a remote is added"
     if not remotes:
-        return "FAIL", "the specs repo has no remote; a person must add one: git remote add origin <url>"
+        return "fail", "the specs repo has no remote; a person must add one: git remote add origin <url>"
     remote = "origin" if "origin" in remotes else remotes[0]
     branch = loop_paths.git(top, "symbolic-ref", "--short", "HEAD")
     if not branch:
-        return "FAIL", "the specs repo has no branch checked out; a person must check one out"
+        return "fail", "the specs repo has no branch checked out; a person must check one out"
     code, _ = run(["git", "-C", top, "push", "--dry-run", remote, f"HEAD:refs/heads/{branch}"], top, 120)
     if code != 0:
-        return "FAIL", f"a push of {branch} to {remote} would fail; a person must run git push --dry-run and fix it"
-    return "PASS", f"the specs repo has remote {remote} and a push of {branch} would work"
+        return "fail", f"a push of {branch} to {remote} would fail; a person must run git push --dry-run and fix it"
+    return "pass", f"the specs repo has remote {remote} and a push of {branch} would work"
 
 
 def gh_json(gh, path):
@@ -654,7 +654,7 @@ def check_default_branch(ctx):
     default = plain(raw(text, "Default branch")) or "main"
     branch = plain(raw(text, "Project branch"))
     if branch and not loop_paths.PROJECT_BRANCH.match(branch):
-        return "FAIL", (f"the project branch '{branch}' is not one the loop accepts (item sessions refuse it as "
+        return "fail", (f"the project branch '{branch}' is not one the loop accepts (item sessions refuse it as "
                         "--base); a person must write project/ then lowercase letters, digits and single hyphens, "
                         "and approve again")
     settings = read(ctx["settings"]) or ""
@@ -665,7 +665,7 @@ def check_default_branch(ctx):
         ignored += "; 'Item merges' in preflight.md is ignored: the driver delivers items by fast-forward"
     enforced, why = ctx["rules"](loop_paths.project_key(ctx["root"]), default)
     seen = f"GitHub requires a status check on {default}" if enforced else f"GitHub rules not confirmed ({why})"
-    return "PASS", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"
+    return "pass", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"
 
 
 def check_ci(ctx):
@@ -673,8 +673,8 @@ def check_ci(ctx):
     default = plain(raw(ctx["pre"], "Default branch")) or "main"
     enforced, why = ctx["rules"](loop_paths.project_key(ctx["root"]), default)
     if enforced:
-        return "PASS", f"GitHub requires a status check on {default}"
-    return "SKIP", (f"{why}; whether a CI workflow runs on pull requests into {default} is for the agent to read in "
+        return "pass", f"GitHub requires a status check on {default}"
+    return "skipped", (f"{why}; whether a CI workflow runs on pull requests into {default} is for the agent to read in "
                     ".github/workflows and tell the person (idea-to-pr step 7)")
 
 
@@ -696,26 +696,26 @@ def check_commands(ctx):
         except suite_clone.NoShell as error:
             unrunnable.append(str(error))
     if unrunnable:
-        return "FAIL", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
+        return "fail", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
                                                 "correct preflight.md")
     if ctx.get("repo_only") and later:
-        return "FAIL", (f"{', '.join(later)} wait for a skeleton item; before the backlog is written, the default "
+        return "fail", (f"{', '.join(later)} wait for a skeleton item; before the backlog is written, the default "
                         "branch needs a test command that passes: draft the bootstrap (a CI workflow, the test "
                         "folders, one passing test) for a person to commit and push, and name its commands")
     if not commands:
-        return "SKIP", "preflight.md names no command to run" + waiting
+        return "skipped", "preflight.md names no command to run" + waiting
     code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
     if code != 0:
-        return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
+        return "fail", f"the production clone has no commit to run the commands on ({head}); a person must check it"
     ctx.pop("after", None)
     if ctx.get("repo_only") and no_gh(ctx) and loop_paths.git(ctx["root"], "remote", "get-url", "origin") is None:
-        ctx["after"] = ("SKIP", "origin compare: not run: " + no_origin(ctx["root"]) +
+        ctx["after"] = ("skipped", "origin compare: not run: " + no_origin(ctx["root"]) +
                         ", so HEAD was not compared with origin's default branch")
     elif ctx.get("repo_only"):
         default = plain(raw(ctx["pre"], "Default branch")) or "main"
         _, branches, why = remote_heads(ctx["root"], default)
         if branches.get(default) != head.strip():
-            return "FAIL", (f"the commands run on the clone's HEAD {head.strip()[:12]}, which is not origin's {default}"
+            return "fail", (f"the commands run on the clone's HEAD {head.strip()[:12]}, which is not origin's {default}"
                             f" ({why or (branches.get(default) or 'no such branch')[:12]}); a person must push "
                             f"{default} (the bootstrap included) and check it out, then run this again")
     failed = []
@@ -724,7 +724,7 @@ def check_commands(ctx):
             tree = suite_clone.checkout(ctx["root"], where, head)
             suite_clone.cut(tree)
         except suite_clone.Failed as error:
-            return "FAIL", f"{error}; a person must check the production clone"
+            return "fail", f"{error}; a person must check the production clone"
         env = suite_clone.environment(tree=tree)
         for command in commands:
             try:
@@ -738,10 +738,10 @@ def check_commands(ctx):
     if failed:
         names = suite_clone.dropped()
         without = f" and without {', '.join(names)}" if names else ""
-        return "FAIL", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
+        return "fail", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
                         f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
                         "(a test that needs a credential cannot be an approved command), or correct preflight.md")
-    return "PASS", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
+    return "pass", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
 
 
 def version_of(program, cwd):
@@ -758,7 +758,7 @@ def check_programs(ctx):
     """Check 7: each outside program is present at its minimum version; entries are separated by semicolons."""
     value = raw(ctx["pre"], "Outside programs")
     if unnamed(value):
-        return "SKIP", "preflight.md names no outside program"
+        return "skipped", "preflight.md names no outside program"
     failed, count = [], 0
     for entry in (part.strip() for part in plain(value).split(";")):
         words = entry.split()
@@ -776,8 +776,8 @@ def check_programs(ctx):
             elif found < minimum:
                 failed.append(f"{name} is {'.'.join(map(str, found))}, below {wanted.group()}")
     if failed:
-        return "FAIL", "; ".join(failed) + "; a person must install or upgrade it, locally and in CI"
-    return "PASS", f"{count} outside program(s) present at their minimum version"
+        return "fail", "; ".join(failed) + "; a person must install or upgrade it, locally and in CI"
+    return "pass", f"{count} outside program(s) present at their minimum version"
 
 
 def secret_names(ctx):
@@ -793,7 +793,7 @@ def check_keys(ctx):
     """Check 8: each key named is an environment variable or a CI secret; names only, a value is never printed."""
     value = raw(ctx["pre"], "Keys and accounts")
     if unnamed(value):
-        return "SKIP", "preflight.md names no key or account"
+        return "skipped", "preflight.md names no key or account"
     parts = [part.strip() for part in re.split(r"[,;]", plain(value)) if part.strip()]
     entries, skipped = [], 0
     for part in parts:
@@ -803,20 +803,20 @@ def check_keys(ctx):
         elif WORDS.match(part):
             skipped += 1
         else:
-            return "FAIL", ("an entry of 'Keys and accounts' is not a key name (capital letters, digits, "
+            return "fail", ("an entry of 'Keys and accounts' is not a key name (capital letters, digits, "
                             "underscores); it may be a value, so it is not shown. A person must write names only, "
                             "and rotate any key pasted")
     note = f"; {skipped} entry(ies) not a key name, not checked" if skipped else ""
     if not entries:
-        return "SKIP", "no key name to check" + note
+        return "skipped", "no key name to check" + note
     missing = [name for name in entries if not os.environ.get(name)]
     if missing:
         missing = [name for name in missing if name not in secret_names(ctx)]
     if missing:
         note += "; CI secrets not checked: no gh" if no_gh(ctx) else ""
-        return "FAIL", (f"not set as an environment variable or a CI secret: {', '.join(missing)}; a person must set "
+        return "fail", (f"not set as an environment variable or a CI secret: {', '.join(missing)}; a person must set "
                         "each one (values are never shown here)" + note)
-    return "PASS", f"{len(entries)} named key(s) present (names only)" + note
+    return "pass", f"{len(entries)} named key(s) present (names only)" + note
 
 
 def allowed_names(text):
@@ -857,18 +857,18 @@ def check_guardrails(ctx):
             problems += [f"allowed in decisions.md but not on the allowlist: {', '.join(absent)}"] if absent else []
             verified.append("allowlist covers decisions.md")
     if problems:
-        return "FAIL", "; ".join(problems) + "; a person must fix it, then approve again if a project file changed"
+        return "fail", "; ".join(problems) + "; a person must fix it, then approve again if a project file changed"
     if not verified:
-        return "SKIP", "nothing to check from the repo (agent-level or no guardrails, no allowlist)"
-    return "PASS", "; ".join(verified)
+        return "skipped", "nothing to check from the repo (agent-level or no guardrails, no allowlist)"
+    return "pass", "; ".join(verified)
 
 
 def check_hooks(ctx):
     """Check 10: the loop's git hooks are installed in this clone."""
     if loop_gate.hooks_installed(ctx["root"]):
-        return "PASS", "the loop's git hooks are installed in this clone"
+        return "pass", "the loop's git hooks are installed in this clone"
     gate = os.path.join(HERE, "loop_gate.py")
-    return "FAIL", f"the loop's git hooks are not installed here; a person must run: python3 {gate} git-hooks install"
+    return "fail", f"the loop's git hooks are not installed here; a person must run: python3 {gate} git-hooks install"
 
 
 def probe_clone(root, where):
@@ -900,7 +900,7 @@ def missing_commands(allowed):
 def check_agent(ctx):
     """Check 11: the agent tool starts a non-interactive session, and the gate's hook decision appears in its output."""
     if os.environ.get(project_run.NO_PROBE):  # the driver's finish starts no session; it says why
-        return "SKIP", os.environ[project_run.NO_PROBE]
+        return "skipped", os.environ[project_run.NO_PROBE]
     with tempfile.TemporaryDirectory() as where:
         return probe_agent(ctx, os.path.join(where, "settings.json"))
 
@@ -939,15 +939,15 @@ def probe_agent(ctx, settings):
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
                                         settings=settings, permissions=found["permissions"])
     except project_run.Refused as error:
-        return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
+        return "fail", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)
     if lacking:
-        return "FAIL", (f"'Commands allowed without a prompt' lacks what an item session runs: {', '.join(lacking)}; "
+        return "fail", (f"'Commands allowed without a prompt' lacks what an item session runs: {', '.join(lacking)}; "
                         "a person must add them and approve again")
     if not ctx["agent_command"] and os.path.basename(argv[0]) == "claude":
         argv = argv[:1] + list(MAX_TURNS) + argv[1:]
     if shutil.which(argv[0]) is None:
-        return "SKIP", f"no agent tool on PATH ({argv[0]} was not found), so no session was started"
+        return "skipped", f"no agent tool on PATH ({argv[0]} was not found), so no session was started"
     with tempfile.TemporaryDirectory() as where:
         clone = probe_clone(ctx["root"], where)
         env = dict(os.environ)
@@ -960,10 +960,10 @@ def probe_agent(ctx, settings):
     if code is not None and os.environ.get(project_run.PROBE_OUT):  # what it reported, counted pass or fail
         project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
     if code is None:
-        return "FAIL", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
+        return "fail", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
     if REFUSED in out.lower():
-        return "PASS", f"{argv[0]} ran a non-interactive session and the gate's hook refused the probe command"
-    return "FAIL", (f"{argv[0]} ran a session (exit {code}) but the gate's refusal did not appear in its output; "
+        return "pass", f"{argv[0]} ran a non-interactive session and the gate's hook refused the probe command"
+    return "fail", (f"{argv[0]} ran a session (exit {code}) but the gate's refusal did not appear in its output; "
                     "a person must check that the plugin and its hook are installed in this agent")
 
 
@@ -980,13 +980,13 @@ def check_sensitive(ctx):
     """Check 12: the sensitive paths in the settings file equal those in rules.md."""
     rules = read(os.path.join(ctx["folder"], "rules.md"))
     if rules is None or not os.path.isfile(ctx["settings"]):
-        return "FAIL", f"rules.md or the settings file is missing; a person must approve: {approve_hint()}"
+        return "fail", f"rules.md or the settings file is missing; a person must approve: {approve_hint()}"
     want, have = rules_sensitive(rules), set(select_checks.sensitive_paths(None, ctx["settings"]))
     if want != have:
         diff = sorted(want ^ have)
-        return "FAIL", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person must "
+        return "fail", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person must "
                         "edit the Sensitive paths line in the settings file to match rules.md")
-    return "PASS", f"{len(want)} sensitive path pattern(s) match in the settings file and rules.md"
+    return "pass", f"{len(want)} sensitive path pattern(s) match in the settings file and rules.md"
 
 
 def check_budget(ctx):
@@ -994,10 +994,10 @@ def check_budget(ctx):
     where = ctx.get("run_settings") or ctx["settings"]  # a split keeps its own budget and stop lines
     text = read(where)
     if text is None:
-        return "FAIL", f"the settings file {where} is missing; a person must approve: {approve_hint()}"
+        return "fail", f"the settings file {where} is missing; a person must approve: {approve_hint()}"
     lines, problems = check_backlog.settings_lines(ctx["pre"])
     if problems:
-        return "FAIL", "; ".join(problems)
+        return "fail", "; ".join(problems)
     wanted = dict(lines)
     problems = [f"'{label}' is missing from preflight.md" for label in ("Project budget", "Time limit per item")
                 if label not in wanted]
@@ -1009,8 +1009,8 @@ def check_budget(ctx):
         elif have != value:
             problems.append(f"'{label}' differs between the settings file and preflight.md")
     if problems:
-        return "FAIL", "; ".join(problems) + f"; a person must approve again: {approve_hint()}"
-    return "PASS", f"{len(lines)} settings line(s) match preflight.md, budget and stop lines included"
+        return "fail", "; ".join(problems) + f"; a person must approve again: {approve_hint()}"
+    return "pass", f"{len(lines)} settings line(s) match preflight.md, budget and stop lines included"
 
 
 CHECKS = (
@@ -1072,20 +1072,20 @@ def run_checks(ctx, out=sys.stdout):
     for number, name, function in CHECKS:
         if ctx.get("repo_only") and number not in REPO_CHECKS:
             continue
-        if not ctx.get("repo_only") and number in GATED and found and found[0] != "PASS":
-            status, message = "FAIL", NOT_RUN
-            print(f"{status} {number:>2} {name}: {message}", file=out)
+        if not ctx.get("repo_only") and number in GATED and found and found[0] != "pass":
+            status, message = "fail", NOT_RUN
+            print(f"{status:<7} {number:>2} {name}: {message}", file=out)
             found.append(status)
             continue
         try:
             status, message = function(ctx)
         except (OSError, subprocess.SubprocessError) as error:
-            status, message = "FAIL", f"could not run ({type(error).__name__}); a person must run this check by hand"
-        print(f"{status} {number:>2} {name}: {message}", file=out)
+            status, message = "fail", f"could not run ({type(error).__name__}); a person must run this check by hand"
+        print(f"{status:<7} {number:>2} {name}: {message}", file=out)
         found.append(status)
         extra = ctx.pop("after", None)
         if extra:
-            print(f"{extra[0]} {number:>2} {name}: {extra[1]}", file=out)
+            print(f"{extra[0]:<7} {number:>2} {name}: {extra[1]}", file=out)
             found.append(extra[0])
     return found
 
@@ -1123,8 +1123,8 @@ def main(argv=None):
     except CouldNot as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    print(f"preflight: {found.count('PASS')} PASS, {found.count('FAIL')} FAIL, {found.count('SKIP')} SKIP")
-    return 1 if "FAIL" in found else 0
+    print(f"preflight: {found.count('pass')} pass, {found.count('fail')} fail, {found.count('skipped')} skipped")
+    return 1 if "fail" in found else 0
 
 
 if __name__ == "__main__":

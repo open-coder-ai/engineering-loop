@@ -42,7 +42,7 @@ class ProbeCap(test_preflight.Case):
         self.set_preflight(Budget=BUDGET)
         for bad in ("x", "0", "-1", "nan"):
             status, message = self.probe_usd({project_run.PROBE_USD: bad})[1]
-            self.assertEqual(status, "FAIL", bad)
+            self.assertEqual(status, "fail", bad)
             self.assertIn(project_run.PROBE_USD, message)
 
     def test_the_driver_passes_what_is_left_of_the_project_dollars_at_start_and_on_resume(self):
@@ -77,7 +77,7 @@ class ProbeRecord(test_preflight.Case):
         with mock.patch.dict(os.environ, {project_run.PROBE_OUT: out}):
             status, _ = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__ __MODE__",
                                     timeout=2)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         with open(log, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "True")
         with open(out, encoding="utf-8") as handle:
@@ -155,7 +155,7 @@ class SpecsCommit(ProjectCase):
         write(self.project_dir, "status.md", "# status\n")
         self.lock_index()
         with self.assertRaisesRegex(project_run.Refused, "cannot stage the status files"):
-            project_run.publish(self.ctx, "project status: test")
+            project_run.publish(self.ctx, "test")
         self.assertEqual(self.git("rev-parse", "HEAD", repo=self.specs), self.head)
 
     def test_the_lock_update_stays_pending_when_the_lock_cannot_be_staged(self):

@@ -57,8 +57,8 @@ def check_snapshot(folder, anchor):
         return [f"cannot check: {error}".replace("cannot check: cannot check: ", "cannot check: ")], 2
     if found:
         return found, 2
-    return [f"ok: the store reaches the anchor; snapshot {number} holds {entries[number - 1][1]['files']} files, none "
-            "recorded unreadable; links and special files are not stored and are not checked"], 0
+    return [f"pass: the store reaches the anchor; snapshot {number} holds {entries[number - 1][1]['files']} files, "
+            "none recorded unreadable; links and special files are not stored and are not checked"], 0
 
 
 def run(args):

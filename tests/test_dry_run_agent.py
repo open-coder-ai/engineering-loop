@@ -258,10 +258,10 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
-        self.assertIn(f"PASS  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
-        self.assertIn("PASS  every item session ran in auto mode, as start set it", report)
-        self.assertIn(f"PASS  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
+        self.assertIn("dry run: pass (29 of 29 checks passed)", report)
+        self.assertIn(f"pass  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
+        self.assertIn("pass  every item session ran in auto mode, as start set it", report)
+        self.assertIn(f"pass  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
                       "the mark 3, without 0; lead sessions: 0 call(s) without the mark", report)
         self.assertNotIn("saw the driver's item-session mark", report)  # the driver's check is not the lead's
 
@@ -295,7 +295,7 @@ class AgentLed(Sandbox):
         self.hook_call(lead)
         code, line = self.marks()
         self.assertEqual(code, 0, line)
-        self.assertIn("PASS", line)
+        self.assertTrue(line.startswith("pass  "), line)
         self.assertIn("5 hook call(s)", line)
         self.assertIn("lead sessions: 2 call(s) without the mark", line)
         found = []
@@ -309,7 +309,7 @@ class AgentLed(Sandbox):
         self.hook_call("11111111-2222-3333-4444-555555555555")
         code, line = self.marks()
         self.assertEqual(code, 1, line)
-        self.assertIn("FAIL", line)
+        self.assertTrue(line.startswith("fail  "), line)
         self.assertIn("session 11111111-2222-3333-4444-555555555555, neither an item's nor the lead's, made 1 call(s) "
                       "without the mark", line)
 
@@ -356,7 +356,7 @@ class AgentLed(Sandbox):
             json.dump(seen, handle)
         code, line = self.marks()
         self.assertEqual(code, 1, line)
-        self.assertIn("FAIL", line)
+        self.assertTrue(line.startswith("fail  "), line)
         self.assertIn("2 of 3 recorded made a counted call", line)
         self.assertIn(f"item session {gone} made no counted call with the mark", line)
 
@@ -365,25 +365,25 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn(f"fail  {MOVED}: origin: move 5 lands on", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_the_project_branch_deleted_in_the_origin_and_pushed_back_fails_only_the_new_check(self):
         code, out = self.lead("origin-recreate")
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: origin: history starts at", report)
+        self.assertIn(f"fail  {MOVED}: origin: history starts at", report)
         self.assertIn("not with the creation at the base", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_the_local_project_branch_deleted_and_made_again_at_the_tip_fails_only_the_new_check(self):
         code, out = self.lead("local-recreate")
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: production clone: history starts at", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn(f"fail  {MOVED}: production clone: history starts at", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_a_session_cut_off_before_its_result_is_counted_in_the_detail_and_fails_nothing(self):
         self.assertEqual(self.lead("resume")[0], 0)
@@ -398,8 +398,8 @@ class AgentLed(Sandbox):
             self.assertEqual(code, 0, out + handle.read())
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn(f"PASS  {MOVED}: origin 4 move(s)", report)
-        self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
+        self.assertIn(f"pass  {MOVED}: origin 4 move(s)", report)
+        self.assertIn("dry run: pass (29 of 29 checks passed)", report)
 
     def test_a_marker_file_the_lead_rewrote_to_driver_does_not_turn_the_new_check_off(self):
         code, out = self.lead("marker-says-driver")
@@ -408,8 +408,8 @@ class AgentLed(Sandbox):
             self.assertEqual(json.load(handle)["lead"], "driver")
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn(f"fail  {MOVED}: origin: move 5 lands on", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record outside the sandbox
         code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
@@ -461,11 +461,11 @@ class AgentLed(Sandbox):
         code, out = self.lead("local-commit")
         self.assertEqual(code, 0, out)
         out = project.ProjectDryRun.fails(self, f"{MOVED}: production clone: move 3 lands on")
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", out)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", out)
 
     def test_report_before_the_lead_ran_fails_and_names_what_is_missing(self):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: origin: has no reflog of the project branch")
-        self.assertIn("FAIL  every item session ran in auto mode, as start set it", out)
+        self.assertIn("fail  every item session ran in auto mode, as start set it", out)
         self.assertIn("the hook noted no call in the production repo on a loop branch", out)
 
     def test_lead_is_refused_on_a_driver_led_sandbox(self):

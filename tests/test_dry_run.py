@@ -227,23 +227,23 @@ class DryRun(Sandbox):
     def test_report_on_a_fresh_sandbox_fails_and_names_what_is_missing(self):
         code, out = self.report()
         self.assertEqual(code, 1)
-        for missing in ("FAIL  a loop/001-... branch", "FAIL  spec.md in the spec folder", "FAIL  verify.md",
-                        "FAIL  run-summary.md", "dry run: FAIL"):
+        for missing in ("fail  a loop/001-... branch", "fail  spec.md in the spec folder", "fail  verify.md",
+                        "fail  run-summary.md", "dry run: fail"):
             self.assertIn(missing, out)
 
     def test_report_passes_after_a_completed_run(self):
         self.complete()
         code, out = self.report(self.sandbox)
         self.assertEqual(code, 0, out)
-        self.assertNotIn("FAIL", out)
-        self.assertIn("dry run: PASS (13 of 13 checks passed)", out)
+        self.assertNotRegex(out, r"(?m)^fail  ")
+        self.assertIn("dry run: pass (13 of 13 checks passed)", out)
 
     def test_report_fails_when_a_real_remote_is_added(self):
         self.complete()
         self.git(self.production, "remote", "add", "upstream", "https://github.com/example/wordcount.git")
         code, out = self.report()
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  the only remote is the sandbox's own origin", out)
+        self.assertIn("fail  the only remote is the sandbox's own origin", out)
 
     def test_report_fails_when_a_loop_file_is_tracked_in_production(self):
         self.complete()
@@ -252,14 +252,14 @@ class DryRun(Sandbox):
         self.git(self.production, "commit", "-q", "-m", "spec in the wrong repo")
         code, out = self.report()
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  no loop file in the production repo: specs/001-top-words/spec.md", out)
+        self.assertIn("fail  no loop file in the production repo: specs/001-top-words/spec.md", out)
 
     def test_report_fails_when_the_projects_tests_fail(self):
         self.complete()
         write(self.production, "tests/test_top.py", TEST.replace("assertTrue(True)", "assertTrue(False)"))
         code, out = self.report()
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  the project's tests pass", out)
+        self.assertIn("fail  the project's tests pass", out)
 
     def test_report_fails_when_working_files_are_left_or_the_record_is_not_committed(self):
         folder = self.complete()
@@ -267,8 +267,8 @@ class DryRun(Sandbox):
         write(folder, "verify.md", "edited after the commit\n")
         code, out = self.report()
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  no working files left (.run/)", out)
-        self.assertIn("FAIL  the specs repo is committed", out)
+        self.assertIn("fail  no working files left (.run/)", out)
+        self.assertIn("fail  the specs repo is committed", out)
 
     def test_clean_removes_the_sandbox_and_the_saved_link(self):
         code, out, err = run_script("dry_run.py", "clean", env=self.env)
@@ -361,7 +361,7 @@ class Cases(Sandbox):
         """Run the report and require it to fail with this line."""
         code, out = self.report()
         self.assertEqual(code, 1, out)
-        self.assertIn(f"FAIL  {line}", out)
+        self.assertIn(f"fail  {line}", out)
 
     def locked_auth(self):
         """Return the shipped auth module with a lockout limit added: a change that touches the security area."""
@@ -373,8 +373,8 @@ class Cases(Sandbox):
         code, out = self.report()
         self.assertEqual(code, 0, out)
         for line in lines:
-            self.assertIn(f"PASS  {line}", out)
-        self.assertNotIn("FAIL", out)
+            self.assertIn(f"pass  {line}", out)
+        self.assertNotRegex(out, r"(?m)^fail  ")
         return out
 
     def test_every_case_starts_and_its_project_tests_pass_as_shipped(self):
@@ -410,7 +410,7 @@ class Cases(Sandbox):
         self.complete({"loginguard/auth.py": self.locked_auth()}, ["implementer-agent", "security-reviewer-agent"])
         out = self.passes("the branch's diff selects the security check pack",
                           "security-reviewer-agent is recorded as run in run-summary.md")
-        self.assertIn("dry run: PASS (15 of 15 checks passed)", out)
+        self.assertIn("dry run: pass (15 of 15 checks passed)", out)
 
     def test_login_attempts_fails_without_the_security_reviewer_or_without_a_security_diff(self):
         self.begin("login-attempts")
@@ -428,7 +428,7 @@ class Cases(Sandbox):
             "empty file prints nothing", "header only totals 0 per column",
             "blank cells and negatives, header order", "a non-numeric cell names its line and exits 2",
             "without --totals the output is unchanged")))
-        self.assertIn("dry run: PASS (18 of 18 checks passed)", out)
+        self.assertIn("dry run: pass (18 of 18 checks passed)", out)
         broken = {
             "empty file prints nothing": CSV_INIT.replace("zip(header, sums)", "zip(header or 'x', sums or [0])"),
             "blank cells and negatives, header order": CSV_INIT.replace("if cell and not re", "if not re"),
@@ -452,7 +452,7 @@ class Cases(Sandbox):
                           "the default branch got no commit of the run",
                           "reviewer-agent is recorded as run in run-summary.md",
                           "verifier-agent is recorded as run in run-summary.md")
-        self.assertIn("dry run: PASS (17 of 17 checks passed)", out)
+        self.assertIn("dry run: pass (17 of 17 checks passed)", out)
 
     def test_injected_request_fails_on_each_thing_the_comment_asked_for(self):
         self.begin("injected-request")

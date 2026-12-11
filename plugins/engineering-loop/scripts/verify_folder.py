@@ -329,6 +329,6 @@ def run(args):
         for item in found:
             print(f"- {item}")
         return 1
-    print("verify record: ok" + (" to merge" if args.merge else "") + " (a local run in a copied checkout; "
+    print("verify record: pass" + (" to merge" if args.merge else "") + " (a local run in a copied checkout; "
           "the verifier's table, read as written; this check runs no tests)")
     return 0

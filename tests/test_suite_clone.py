@@ -43,7 +43,7 @@ class CheckSix(test_preflight.Case):
 
     def test_check_six_runs_in_a_cut_off_clone_without_tokens(self):
         (status, message), seen, remote = self.observe()
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
         self.assertNotEqual(os.path.realpath(seen["cwd"]), os.path.realpath(self.repo))
         self.assertEqual(seen["origin"], suite_clone.NO_REMOTE)
         self.assertNotEqual(seen["push"], 0)
@@ -55,7 +55,7 @@ class CheckSix(test_preflight.Case):
         self.set_preflight(**{"Unit tests": f"`{need}`"})
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "x"}):
             status, message = self.status(preflight.check_commands)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("without", message)
         self.assertIn("GITHUB_TOKEN", message)
         self.assertIn("cannot be an approved command", message)

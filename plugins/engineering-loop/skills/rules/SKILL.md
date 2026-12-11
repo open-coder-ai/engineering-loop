@@ -313,7 +313,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   `tests:` marker stays so the gate can tell it from a task of type `test`; a pull request title is `[type]: [nnn]
   [title]`, with the one type of its tasks, or `feat` when they differ. In the specs repo the subject is `chore: notes
   [project] [nnn] [stage word]`, and `[stage word]` is one of: `spec`, `plan`, `T[nn] tests locked`, `verify`, `run
-  summary`, `settings`, `progress`, `approval`; use no other word. The older `[nnn] T[nn] tests: title` still counts as a
+  summary`, `settings`, `progress`, `approval`; use no other word. A commit a script writes (status, reservations, layout, dry run) is `chore(loop): description`, from `scripts/commit_subjects.json`; `loop` is the one scope. The older `[nnn] T[nn] tests: title` still counts as a
   tests commit, so a run begun before this form resolves. The settings file's `Commit subjects:` line is read once, at
   setup: `conventional` (the default, and what an absent line means) or `own`, which keeps the project's own subject
   rule and still puts `[nnn] T[nn]` in the description. Nothing refuses a subject.

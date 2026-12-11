@@ -108,7 +108,7 @@ class HiddenSections(test_review3_records.CommittedSummary):
         self.write_summary("# Run summary\n\n```\nRan 3 tests <!-- not a comment here -->\nOK\n```\n\n"
                            + self.summary().split("# Run summary\n", 1)[1])
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
         self.assertEqual(self.final()[0], 0)
 
 

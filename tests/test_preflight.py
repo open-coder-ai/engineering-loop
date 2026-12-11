@@ -1,4 +1,5 @@
 """Tests for preflight.py: each of the thirteen checks has a failing and a passing case, and no key value is printed."""
+import re
 import io
 import json
 import os
@@ -148,18 +149,18 @@ class Approval(Case):
     """Check 1."""
 
     def test_passes_when_every_file_matches(self):
-        self.assertEqual(self.status(preflight.check_approval)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_approval)[0], "pass")
 
     def test_fails_after_a_file_changes_and_says_what_to_do(self):
         write(self.folder, "rules.md", "# Rules changed\n")
         status, message = self.status(preflight.check_approval)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("rules.md was changed after approval", message)
         self.assertIn("approve", message)
 
     def test_fails_without_an_approval(self):
         os.remove(os.path.join(self.folder, "approval.json"))
-        self.assertEqual(self.status(preflight.check_approval)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_approval)[0], "fail")
 
 
 class Repo(Case):
@@ -167,21 +168,21 @@ class Repo(Case):
 
     def test_passes(self):
         status, message = self.status(preflight.check_repo)
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
 
     def test_fails_when_origin_is_another_repo(self):
         self.git("remote", "set-url", "origin", "https://github.com/o/other.git")
         status, message = self.status(preflight.check_repo)
-        self.assertEqual((status, "not o/demo" in message), ("FAIL", True))
+        self.assertEqual((status, "not o/demo" in message), ("fail", True))
 
     def test_fails_without_an_origin(self):
         self.git("remote", "remove", "origin")
-        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_repo)[0], "fail")
 
     def test_gh_is_tried_with_api_on_the_named_repo(self):
         log = os.path.join(self.tools, "gh.log")
         spy = stand_in(self.tools, "gh2", "#!{python}\nimport sys\nopen(r'" + log + "', 'a').write(' '.join(sys.argv[1:]))\n")
-        self.assertEqual(self.status(preflight.check_repo, gh=[spy])[0], "PASS")
+        self.assertEqual(self.status(preflight.check_repo, gh=[spy])[0], "pass")
         with open(log, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "api repos/o/demo --jq .full_name")
 
@@ -189,41 +190,41 @@ class Repo(Case):
         self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
         self.assertTrue(self.git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"))
         status, message = self.status(preflight.check_repo)
-        self.assertEqual((status, "origin has no branch main" in message), ("FAIL", True), message)
+        self.assertEqual((status, "origin has no branch main" in message), ("fail", True), message)
 
     def test_fails_when_origin_cannot_be_read(self):
         shutil.rmtree(self.origin)
         status, message = self.status(preflight.check_repo)
-        self.assertEqual((status, "cannot read origin" in message), ("FAIL", True), message)
+        self.assertEqual((status, "cannot read origin" in message), ("fail", True), message)
 
     def test_fails_when_the_default_branch_on_origin_is_another(self):
         self.git("symbolic-ref", "HEAD", "refs/heads/trunk", repo=self.origin)
         self.git("push", "-q", "origin", "main:trunk")
         status, message = self.status(preflight.check_repo)
-        self.assertEqual((status, "default branch is trunk, not main" in message), ("FAIL", True), message)
+        self.assertEqual((status, "default branch is trunk, not main" in message), ("fail", True), message)
 
     def test_fails_when_the_repo_name_has_odd_characters(self):
         self.set_preflight(**{"Production repo": "o/de;mo"})
-        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_repo)[0], "fail")
 
     def test_fails_when_gh_is_not_signed_in(self):
         with mock.patch.dict(os.environ, {"FAKE_GH_AUTH": "1"}):
             status, message = self.status(preflight.check_repo)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("gh auth login", message)
 
     def test_fails_when_gh_is_not_installed(self):
         status, message = self.status(preflight.check_repo, gh=["no-such-gh-program"])
-        self.assertEqual((status, "not installed" in message), ("FAIL", True))
+        self.assertEqual((status, "not installed" in message), ("fail", True))
 
     def test_fails_when_the_default_branch_is_another(self):
         self.set_preflight(**{"Default branch": "trunk"})
         status, message = self.status(preflight.check_repo)
-        self.assertEqual((status, "not trunk" in message), ("FAIL", True))
+        self.assertEqual((status, "not trunk" in message), ("fail", True))
 
     def test_fails_when_the_repo_name_is_a_placeholder(self):
         self.set_preflight(**{"Production repo": "[owner/name]"})
-        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_repo)[0], "fail")
 
 
 class Specs(Case):
@@ -231,27 +232,27 @@ class Specs(Case):
 
     def test_passes_with_a_remote_that_accepts_a_push(self):
         status, message = self.status(preflight.check_specs)
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
 
     def test_fails_without_a_remote(self):
         self.git("remote", "remove", "origin", repo=self.specs)
         status, message = self.status(preflight.check_specs)
-        self.assertEqual((status, "no remote" in message), ("FAIL", True))
+        self.assertEqual((status, "no remote" in message), ("fail", True))
 
     def test_fails_when_the_remote_cannot_be_reached(self):
         self.git("remote", "set-url", "origin", os.path.join(self.specs, "missing-remote"), repo=self.specs)
-        self.assertEqual(self.status(preflight.check_specs)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_specs)[0], "fail")
 
     def test_fails_when_the_specs_repo_is_inside_the_production_repo(self):
         inside = os.path.join(self.repo, "specs-inside", "project")
         write(inside, "x", "x")
         self.git("init", "-q", repo=os.path.join(self.repo, "specs-inside"))
         status, message = self.status(preflight.check_specs, folder=inside)
-        self.assertEqual((status, "inside the production repo" in message), ("FAIL", True))
+        self.assertEqual((status, "inside the production repo" in message), ("fail", True))
 
     def test_fails_when_the_folder_is_in_no_repo(self):
         with tempfile.TemporaryDirectory() as plain:
-            self.assertEqual(self.status(preflight.check_specs, folder=plain)[0], "FAIL")
+            self.assertEqual(self.status(preflight.check_specs, folder=plain)[0], "fail")
 
 
 class DefaultBranch(Case):
@@ -259,30 +260,30 @@ class DefaultBranch(Case):
 
     def test_passes_and_reports_what_github_enforces_as_information(self):
         status, message = self.status(preflight.check_default_branch)
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertIn("for information: GitHub requires a status check on main", message)
 
     def test_passes_when_github_requires_nothing(self):
         status, message = self.status(preflight.check_default_branch, rules=lambda key, branch: (False, "none"))
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertIn("GitHub rules not confirmed (none)", message)
 
     def test_an_item_merges_line_of_any_value_is_noted_as_ignored_not_a_failure(self):
         for value in ("auto", "pr-only", "always"):
             self.set_preflight(**{"Item merges": value})
             status, message = self.status(preflight.check_default_branch)
-            self.assertEqual(status, "PASS", (value, message))
+            self.assertEqual(status, "pass", (value, message))
             self.assertIn("'Item merges' in preflight.md is ignored: the driver delivers items by fast-forward", message)
 
     def test_fails_when_the_project_branch_is_one_the_loop_refuses(self):
         for branch in ("project/Demo", "project/my_app", "project/v1.2"):
             self.set_preflight(**{"Project branch": branch})
             status, message = self.status(preflight.check_default_branch)
-            self.assertEqual((status, branch in message), ("FAIL", True), branch)
+            self.assertEqual((status, branch in message), ("fail", True), branch)
 
     def test_a_folder_without_an_item_merges_line_has_no_ignored_note(self):
         status, message = self.status(preflight.check_default_branch)
-        self.assertEqual((status, "Item merges" in message), ("PASS", False))
+        self.assertEqual((status, "Item merges" in message), ("pass", False))
 
     def test_a_folder_approved_before_the_setting_went_still_passes_every_check_it_reads(self):
         for value in ("auto", "pr-only"):
@@ -292,13 +293,13 @@ class DefaultBranch(Case):
             self.approve()
             for check in (preflight.check_approval, preflight.check_default_branch, preflight.check_budget):
                 status, message = self.status(check)
-                self.assertEqual(status, "PASS", (value, check.__name__, message))
+                self.assertEqual(status, "pass", (value, check.__name__, message))
 
     def test_a_leftover_merge_policy_auto_is_information_not_a_failure(self):
         with open(self.settings, "a", encoding="utf-8") as handle:
             handle.write("- Merge policy: auto\n")
         status, message = self.status(preflight.check_default_branch)
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertIn("ignored: only a person merges into main", message)
 
 
@@ -379,18 +380,18 @@ class Ci(Case):
         return preflight.check_ci({"root": self.repo, "pre": preflight_text(), "rules": lambda key, branch: answer})
 
     def test_passes_when_github_requires_a_status_check(self):
-        self.assertEqual(self.asked((True, None)), ("PASS", "GitHub requires a status check on main"))
+        self.assertEqual(self.asked((True, None)), ("pass", "GitHub requires a status check on main"))
 
     def test_skips_and_prints_the_fact_when_github_requires_none_or_cannot_say(self):
         for why in ("GitHub requires no status check on main", "no gh: the gh command is not on PATH"):
             with self.subTest(why=why):
                 status, message = self.asked((False, why))
-                self.assertEqual(status, "SKIP")
+                self.assertEqual(status, "skipped")
                 self.assertIn(why, message)
 
     def test_a_workflow_file_is_not_read(self):
         shutil.rmtree(os.path.join(self.repo, ".github"))
-        self.assertEqual(self.asked((True, None))[0], "PASS")
+        self.assertEqual(self.asked((True, None))[0], "pass")
 
 
 class Commands(Case):
@@ -398,18 +399,18 @@ class Commands(Case):
 
     def test_passes_when_each_command_passes(self):
         status, message = self.status(preflight.check_commands)
-        self.assertEqual((status, "1 command" in message), ("PASS", True))
+        self.assertEqual((status, "1 command" in message), ("pass", True))
 
     def test_fails_when_a_command_fails(self):
         self.set_preflight(**{"Unit tests": "`python3 -c pass`, `python3 -c 'import sys; sys.exit(4)'`"})
         status, message = self.status(preflight.check_commands)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("exited 4", message)
 
     def test_fails_when_a_program_is_not_found(self):
         self.set_preflight(**{"Lint / format / type check": "`no-such-linter --check`"})
         status, message = self.status(preflight.check_commands)
-        self.assertEqual((status, "exited 127" in message or "exited 1" in message), ("FAIL", True))
+        self.assertEqual((status, "exited 127" in message or "exited 1" in message), ("fail", True))
 
     def test_a_timeout_ends_a_grandchild_holding_the_pipes(self):
         import time
@@ -424,20 +425,20 @@ class Commands(Case):
 
     def test_a_command_runs_through_a_shell_as_the_driver_runs_it(self):
         self.set_preflight(**{"Unit tests": "`cd .git && python3 -c pass`"})
-        self.assertEqual(self.status(preflight.check_commands)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_commands)[0], "pass")
 
     def test_skips_when_no_command_is_named(self):
         self.set_preflight(**{"Unit tests": "`none`"})
-        self.assertEqual(self.status(preflight.check_commands)[0], "SKIP")
+        self.assertEqual(self.status(preflight.check_commands)[0], "skipped")
 
     def test_skips_a_command_marked_for_after_the_skeleton_item(self):
         self.set_preflight(**{"Unit tests": "`python3 -m pytest` (after the skeleton item)"})
         status, message = self.status(preflight.check_commands)
-        self.assertEqual((status, "skeleton" in message), ("SKIP", True))
+        self.assertEqual((status, "skeleton" in message), ("skipped", True))
 
     def test_runs_the_command_in_the_production_repo(self):
         self.set_preflight(**{"Unit tests": "`python3 -c 'import os,sys; sys.exit(0 if os.path.isdir(\".git\") else 1)'`"})
-        self.assertEqual(self.status(preflight.check_commands)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_commands)[0], "pass")
 
 
 class Programs(Case):
@@ -446,20 +447,20 @@ class Programs(Case):
     def test_passes_with_a_program_at_its_minimum_version(self):
         self.set_preflight(**{"Outside programs": "python3 3.6, needed locally and in CI; git"})
         status, message = self.status(preflight.check_programs)
-        self.assertEqual((status, "2 outside" in message), ("PASS", True))
+        self.assertEqual((status, "2 outside" in message), ("pass", True))
 
     def test_fails_when_a_program_is_missing(self):
         self.set_preflight(**{"Outside programs": "no-such-program 1"})
         status, message = self.status(preflight.check_programs)
-        self.assertEqual((status, "no-such-program is not installed" in message), ("FAIL", True))
+        self.assertEqual((status, "no-such-program is not installed" in message), ("fail", True))
 
     def test_fails_below_the_minimum_version(self):
         self.set_preflight(**{"Outside programs": "python3 99.1"})
         status, message = self.status(preflight.check_programs)
-        self.assertEqual((status, "below 99.1" in message), ("FAIL", True))
+        self.assertEqual((status, "below 99.1" in message), ("fail", True))
 
     def test_skips_when_none_is_named(self):
-        self.assertEqual(self.status(preflight.check_programs)[0], "SKIP")
+        self.assertEqual(self.status(preflight.check_programs)[0], "skipped")
 
 
 class Keys(Case):
@@ -471,19 +472,19 @@ class Keys(Case):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY"})
         with mock.patch.dict(os.environ, {"DEMO_API_KEY": self.VALUE}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertNotIn(self.VALUE, message)
 
     def test_passes_with_a_ci_secret(self):
         self.set_preflight(**{"Keys and accounts": "DEPLOY_TOKEN"})
         with mock.patch.dict(os.environ, {"FAKE_GH_SECRETS": '[{"name": "DEPLOY_TOKEN"}]'}):
-            self.assertEqual(self.status(preflight.check_keys)[0], "PASS")
+            self.assertEqual(self.status(preflight.check_keys)[0], "pass")
 
     def test_fails_with_the_missing_names_only(self):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY, OTHER_KEY"})
         with mock.patch.dict(os.environ, {"DEMO_API_KEY": self.VALUE}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("OTHER_KEY", message)
         self.assertNotIn("DEMO_API_KEY", message)
         self.assertNotIn(self.VALUE, message)
@@ -493,7 +494,7 @@ class Keys(Case):
         self.set_preflight(**{"Keys and accounts": token})
         with mock.patch.dict(os.environ, {"ghp_abc123def456ghi789": "x"}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertNotIn(token, message)
         self.assertNotIn("ghp", message)
 
@@ -501,20 +502,20 @@ class Keys(Case):
         self.set_preflight(**{"Keys and accounts": "DEMO_KEY, ghp_abc123def456ghi789"})
         with mock.patch.dict(os.environ, {"DEMO_KEY": "v"}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertNotIn("ghp_", message)
 
     def test_a_name_with_an_annotation_passes_when_present(self):
         self.set_preflight(**{"Keys and accounts": "DEPLOY_TOKEN (CI secret), DEMO_API_KEY"})
         with mock.patch.dict(os.environ, {"FAKE_GH_SECRETS": '[{"name": "DEPLOY_TOKEN"}]', "DEMO_API_KEY": "v"}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
         self.assertNotIn("CI secret", message)
 
     def test_an_annotated_name_that_is_missing_fails_with_the_name_only(self):
         self.set_preflight(**{"Keys and accounts": "DEPLOY_TOKEN (deploy marker)"})
         status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("DEPLOY_TOKEN", message)
         self.assertNotIn("deploy marker", message)
 
@@ -522,7 +523,7 @@ class Keys(Case):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY, npm account"})
         with mock.patch.dict(os.environ, {"DEMO_API_KEY": "v"}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertIn("not a key name, not checked", message)
         self.assertNotIn("npm", message)
 
@@ -530,12 +531,12 @@ class Keys(Case):
         self.set_preflight(**{"Keys and accounts": f"API_KEY={self.VALUE}"})
         with mock.patch.dict(os.environ, {"API_KEY": self.VALUE}):
             status, message = self.status(preflight.check_keys)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertNotIn(self.VALUE, message)
         self.assertNotIn("API_KEY", message)
 
     def test_skips_when_none_is_named(self):
-        self.assertEqual(self.status(preflight.check_keys)[0], "SKIP")
+        self.assertEqual(self.status(preflight.check_keys)[0], "skipped")
 
     def test_the_whole_run_prints_no_value(self):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY"})
@@ -557,52 +558,52 @@ class Guardrails(Case):
         self.lock("scan-secrets", "block-no-verify")
         self.set_preflight(Guardrails="repo · Policies: scan-secrets, block-no-verify · Dependency allowlist: not used")
         status, message = self.status(preflight.check_guardrails)
-        self.assertEqual((status, "2 policy" in message), ("PASS", True))
+        self.assertEqual((status, "2 policy" in message), ("pass", True))
 
     def test_fails_when_a_policy_is_not_in_the_lock(self):
         self.lock("scan-secrets")
         self.set_preflight(Guardrails="repo · Policies: scan-secrets, block-no-verify · Dependency allowlist: not used")
         status, message = self.status(preflight.check_guardrails)
-        self.assertEqual((status, "block-no-verify" in message), ("FAIL", True))
+        self.assertEqual((status, "block-no-verify" in message), ("fail", True))
 
     def test_fails_without_a_lock_for_repo_guardrails(self):
         self.set_preflight(Guardrails="repo · Policies: scan-secrets · Dependency allowlist: not used")
-        self.assertEqual(self.status(preflight.check_guardrails)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_guardrails)[0], "fail")
 
     def test_fails_when_the_allowlist_is_missing(self):
         self.set_preflight(Guardrails="none · Policies: none · Dependency allowlist: in place")
         status, message = self.status(preflight.check_guardrails)
-        self.assertEqual((status, "dependency-allowlist" in message), ("FAIL", True))
+        self.assertEqual((status, "dependency-allowlist" in message), ("fail", True))
 
     def test_fails_when_an_allowed_dependency_is_not_on_the_allowlist(self):
         self.set_preflight(Guardrails="none · Policies: none · Dependency allowlist: in place")
         write(self.repo, ".chock/dependency-allowlist.txt", "# approved\nrequests\n")
         write(self.folder, "decisions.md", "## Allowed dependencies\nrequests, flask\n")
         status, message = self.status(preflight.check_guardrails)
-        self.assertEqual((status, "flask" in message and "requests" not in message), ("FAIL", True))
+        self.assertEqual((status, "flask" in message and "requests" not in message), ("fail", True))
 
     def test_passes_when_the_allowlist_covers_the_decisions(self):
         self.set_preflight(Guardrails="none · Policies: none · Dependency allowlist: in place")
         write(self.repo, ".chock/dependency-allowlist.txt", "requests\nflask\n")
         write(self.folder, "decisions.md", "## Allowed dependencies\nrequests, flask\n")
-        self.assertEqual(self.status(preflight.check_guardrails)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_guardrails)[0], "pass")
 
     def test_skips_when_nothing_can_be_checked_from_the_repo(self):
-        self.assertEqual(self.status(preflight.check_guardrails)[0], "SKIP")
+        self.assertEqual(self.status(preflight.check_guardrails)[0], "skipped")
         self.set_preflight(Guardrails="agent · Policies: scan-secrets · Dependency allowlist: not used")
-        self.assertEqual(self.status(preflight.check_guardrails)[0], "SKIP")
+        self.assertEqual(self.status(preflight.check_guardrails)[0], "skipped")
 
 
 class Hooks(Case):
     """Check 10."""
 
     def test_passes_when_installed(self):
-        self.assertEqual(self.status(preflight.check_hooks)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_hooks)[0], "pass")
 
     def test_fails_when_not_installed_and_names_the_command(self):
         os.remove(os.path.join(self.repo, ".git", "hooks", "pre-commit"))
         status, message = self.status(preflight.check_hooks)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("git-hooks install", message)
 
 
@@ -611,7 +612,7 @@ class Agent(Case):
 
     def test_passes_when_the_gate_refuses_the_probe(self):
         status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
         self.assertIn("refused", message)
 
     def test_fails_when_the_allowed_commands_lack_what_an_item_session_runs(self):
@@ -622,7 +623,7 @@ class Agent(Case):
                                   "`python3 -m x`", "git push")):
             self.set_preflight(**{"Agent tool": f"claude · Commands allowed without a prompt: {allowed}"})
             status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
-            self.assertEqual(status, "FAIL", allowed)
+            self.assertEqual(status, "fail", allowed)
             self.assertIn(lacking, message)
 
     def test_the_git_commands_alone_pass_because_the_driver_allows_the_plugin_scripts(self):
@@ -656,20 +657,20 @@ class Agent(Case):
     def test_fails_when_the_session_runs_but_no_decision_appears(self):
         with mock.patch.dict(os.environ, {"FAKE_AGENT": "silent"}):
             status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("did not appear", message)
 
     def test_fails_when_the_session_does_not_start(self):
         with mock.patch.dict(os.environ, {"FAKE_AGENT": "crash"}):
             status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("exit 3", message)
 
     def test_fails_when_the_session_runs_too_long(self):
         slow = stand_in(self.tools, "slow", "#!{python}\nimport time\ntime.sleep(30)\n")
         status, message = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__ __MODE__",
                                       timeout=1)
-        self.assertEqual((status, "did not finish" in message), ("FAIL", True))
+        self.assertEqual((status, "did not finish" in message), ("fail", True))
 
     def test_the_probe_clone_cannot_push_and_the_default_command_limits_turns(self):
         seen = {}
@@ -681,23 +682,23 @@ class Agent(Case):
             return 0, "engineering loop: refused"
         with mock.patch.object(preflight, "run", fake), mock.patch("shutil.which", return_value="/bin/claude"):
             status, _ = self.status(preflight.check_agent)
-        self.assertEqual(status, "PASS")
+        self.assertEqual(status, "pass")
         self.assertEqual(seen["argv"][1:3], ["--max-turns", "4"])
         self.assertEqual(seen["push"], preflight.DUMMY_PUSH)
 
     def test_fails_when_no_command_is_allowed_without_a_prompt(self):
         self.set_preflight(**{"Agent tool": "claude"})
         status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
-        self.assertEqual((status, "without a prompt" in message), ("FAIL", True))
+        self.assertEqual((status, "without a prompt" in message), ("fail", True))
 
     def test_skips_when_no_agent_tool_is_on_the_path(self):
         with mock.patch.dict(os.environ, {"PATH": self.tools}), mock.patch("shutil.which", return_value=None):
             status, message = self.status(preflight.check_agent)
-        self.assertEqual((status, "no agent tool on PATH" in message), ("SKIP", True))
+        self.assertEqual((status, "no agent tool on PATH" in message), ("skipped", True))
 
     def test_skips_a_named_command_that_does_not_exist(self):
         status, message = self.status(preflight.check_agent, agent_command="no-such-agent-tool -p __PROMPT__ __MODE__")
-        self.assertEqual(status, "SKIP")
+        self.assertEqual(status, "skipped")
 
     def test_the_default_command_is_the_headless_entry_for_claude(self):
         with mock.patch("shutil.which", return_value=None):
@@ -715,16 +716,16 @@ class Sensitive(Case):
 
     def test_passes_when_they_match(self):
         status, message = self.status(preflight.check_sensitive)
-        self.assertEqual((status, "2 sensitive" in message), ("PASS", True))
+        self.assertEqual((status, "2 sensitive" in message), ("pass", True))
 
     def test_fails_when_they_differ(self):
         write(self.folder, "rules.md", "## Sensitive paths\nsecrets/**, .github/**, infra/**\n")
         status, message = self.status(preflight.check_sensitive)
-        self.assertEqual((status, "infra/**" in message), ("FAIL", True))
+        self.assertEqual((status, "infra/**" in message), ("fail", True))
 
     def test_passes_with_bulleted_entries_in_rules(self):
         write(self.folder, "rules.md", "## Sensitive paths\n- secrets/**\n* .github/**\n")
-        self.assertEqual(self.status(preflight.check_sensitive)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_sensitive)[0], "pass")
 
     def test_the_failure_says_to_edit_the_settings_line(self):
         write(self.folder, "rules.md", "## Sensitive paths\nsecrets/**, .github/**, infra/**\n")
@@ -736,11 +737,11 @@ class Sensitive(Case):
         with open(self.settings, encoding="utf-8") as handle:
             text = handle.read().replace("- Sensitive paths: secrets/**, .github/**\n", "- Sensitive paths: none\n")
         write(os.path.dirname(self.settings), os.path.basename(self.settings), text)
-        self.assertEqual(self.status(preflight.check_sensitive)[0], "PASS")
+        self.assertEqual(self.status(preflight.check_sensitive)[0], "pass")
 
     def test_fails_without_a_settings_file(self):
         os.remove(self.settings)
-        self.assertEqual(self.status(preflight.check_sensitive)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_sensitive)[0], "fail")
 
 
 class Budget(Case):
@@ -748,29 +749,29 @@ class Budget(Case):
 
     def test_passes_when_the_settings_carry_the_approved_lines(self):
         status, message = self.status(preflight.check_budget)
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
 
     def test_fails_when_a_line_is_missing_from_the_settings(self):
         with open(self.settings, encoding="utf-8") as handle:
             text = "".join(line for line in handle if not line.startswith("- Time limit per item"))
         write(os.path.dirname(self.settings), os.path.basename(self.settings), text)
         status, message = self.status(preflight.check_budget)
-        self.assertEqual((status, "Time limit per item" in message), ("FAIL", True))
+        self.assertEqual((status, "Time limit per item" in message), ("fail", True))
 
     def test_fails_when_a_line_differs(self):
         with open(self.settings, encoding="utf-8") as handle:
             text = handle.read().replace("1 hours", "9 hours")
         write(os.path.dirname(self.settings), os.path.basename(self.settings), text)
         status, message = self.status(preflight.check_budget)
-        self.assertEqual((status, "differs" in message), ("FAIL", True))
+        self.assertEqual((status, "differs" in message), ("fail", True))
 
     def test_fails_when_the_preflight_has_no_budget(self):
         self.set_preflight(Budget=None)
-        self.assertEqual(self.status(preflight.check_budget)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_budget)[0], "fail")
 
     def test_fails_without_a_settings_file(self):
         os.remove(self.settings)
-        self.assertEqual(self.status(preflight.check_budget)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_budget)[0], "fail")
 
 
 class ApprovalGate(Case):
@@ -788,12 +789,12 @@ class ApprovalGate(Case):
             found = preflight.run_checks(self.ctx(agent_command=self.agent_command()), out)
         out.seek(0)
         text = out.read()
-        self.assertEqual(found[0], "FAIL")
+        self.assertEqual(found[0], "fail")
         self.assertFalse(os.path.exists(mark))
         version.assert_not_called()
         argv.assert_not_called()
         for number in (6, 7, 11):
-            self.assertEqual(found[number - 1], "FAIL")
+            self.assertEqual(found[number - 1], "fail")
         self.assertEqual(text.count("approval invalid, not run"), 3)
 
 
@@ -813,8 +814,8 @@ class Command(Case):
         code, out, err = self.preflight("check", self.folder)
         self.assertEqual(code, 0, out + err)
         lines = out.splitlines()
-        self.assertEqual([line.split()[0] for line in lines[:13]].count("PASS") + [
-            line.split()[0] for line in lines[:13]].count("SKIP"), 13, out)
+        self.assertEqual([line.split()[0] for line in lines[:13]].count("pass") + [
+            line.split()[0] for line in lines[:13]].count("skipped"), 13, out)
         self.assertEqual([line.split()[1] for line in lines[:13]], [str(n) for n in range(1, 14)])
         self.assertEqual([line.split()[0] for line in lines[13:21]], ["rule"] * 8, out)
         self.assertEqual([line.split()[1] for line in lines[13:21]], ["main"] * 4 + ["project/demo"] * 4, out)
@@ -843,7 +844,7 @@ class Command(Case):
         write(self.folder, "rules.md", "changed\n")
         code, out, _ = self.preflight("check", self.folder)
         self.assertEqual(code, 1)
-        fails = [line for line in out.splitlines() if line.startswith("FAIL")]
+        fails = [line for line in out.splitlines() if line.startswith("fail")]
         self.assertTrue(fails)
         self.assertTrue(all("a person must" in line or line.endswith(": " + preflight.NOT_RUN) for line in fails), fails)
 
@@ -890,8 +891,8 @@ class Command(Case):
         lines = out.splitlines()
         self.assertEqual([line.split()[1] for line in lines[:4]], ["2", "3", "5", "6"], out)
         self.assertEqual([line.split()[0] for line in lines[:-1]],
-                         ["PASS", "PASS", "SKIP", "PASS"] + ["rule"] * 8 + ["token:"], out)
-        self.assertEqual(lines[-1], "preflight: 3 PASS, 0 FAIL, 1 SKIP")
+                         ["pass", "pass", "skipped", "pass"] + ["rule"] * 8 + ["token:"], out)
+        self.assertEqual(lines[-1], "preflight: 3 pass, 0 fail, 1 skipped")
 
     def test_B5_repo_fails_on_a_new_repository_with_no_default_branch_no_ci_and_no_test(self):
         self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
@@ -900,9 +901,9 @@ class Command(Case):
         code, out, _ = self.preflight("repo", self.folder)
         self.assertEqual(code, 1, out)
         status = {line.split()[1]: line for line in out.splitlines()[:-1]}
-        self.assertTrue(status["2"].startswith("FAIL") and "origin has no branch main" in status["2"], out)
-        self.assertTrue(status["5"].startswith("SKIP"), out)
-        self.assertTrue(status["6"].startswith("FAIL") and "bootstrap" in status["6"], out)
+        self.assertTrue(status["2"].startswith("fail") and "origin has no branch main" in status["2"], out)
+        self.assertTrue(status["5"].startswith("skipped"), out)
+        self.assertTrue(status["6"].startswith("fail") and "bootstrap" in status["6"], out)
 
     def test_B5_repo_fails_while_the_bootstrap_is_committed_but_not_pushed(self):
         write(self.repo, "tests/test_one.py", "import unittest\n\n\nclass One(unittest.TestCase):\n"
@@ -968,7 +969,7 @@ def without_gh(folder):
 
 
 class NoGh(Case):
-    """B1, git without GitHub: with the default gh absent the forge checks say 'not run', never PASS."""
+    """B1, git without GitHub: with the default gh absent the forge checks say 'not run', never pass."""
 
     def setUp(self):
         """Hide the default gh from this process, as an absent gh is."""
@@ -981,28 +982,28 @@ class NoGh(Case):
 
     def test_check_2_is_not_run_without_gh_and_still_asks_git_about_origin(self):
         status, message = self.status(preflight.check_repo, gh=["gh"])
-        self.assertEqual(status, "SKIP", message)
+        self.assertEqual(status, "skipped", message)
         self.assertTrue(message.startswith("not run: no gh"), message)
         self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
         status, message = self.status(preflight.check_repo, gh=["gh"])
-        self.assertEqual((status, "origin has no branch main" in message), ("FAIL", True), message)
+        self.assertEqual((status, "origin has no branch main" in message), ("fail", True), message)
 
     def test_check_2_without_gh_and_without_a_remote_is_not_run_no_remote(self):
         self.git("remote", "remove", "origin")
         status, message = self.status(preflight.check_repo, gh=["gh"])
-        self.assertEqual(status, "SKIP", message)
+        self.assertEqual(status, "skipped", message)
         self.assertTrue(message.startswith("not run: no remote"), message)
 
     def test_check_3_without_gh_and_without_a_remote_is_not_run_no_remote(self):
         self.git("remote", "remove", "origin", repo=self.specs)
         status, message = self.status(preflight.check_specs, gh=["gh"])
-        self.assertEqual(status, "SKIP", message)
+        self.assertEqual(status, "skipped", message)
         self.assertTrue(message.startswith("not run: no remote"), message)
 
     def test_check_8_without_gh_names_the_ci_secrets_it_could_not_read(self):
         self.set_preflight(**{"Keys and accounts": "DEPLOY_TOKEN"})
         status, message = self.status(preflight.check_keys, gh=["gh"])
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("CI secrets not checked: no gh", message)
 
     def test_the_command_line_runs_a_local_repo_with_no_remote_and_no_gh_and_prints_no_pass_for_the_forge(self):
@@ -1014,17 +1015,17 @@ class NoGh(Case):
                                     env={"PATH": bin_dir, "ENGINEERING_LOOP_HOME": os.environ["ENGINEERING_LOOP_HOME"]})
         self.assertEqual(code, 0, out + err)
         lines = {line.split()[1]: line for line in out.splitlines()[:-1]}
-        self.assertTrue(lines["2"].startswith("SKIP") and "not run: no remote" in lines["2"], out)
-        self.assertTrue(lines["3"].startswith("SKIP") and "not run: no remote" in lines["3"], out)
-        passed = [line for line in out.splitlines() if line.startswith("PASS  6")]
+        self.assertTrue(lines["2"].startswith("skipped") and "not run: no remote" in lines["2"], out)
+        self.assertTrue(lines["3"].startswith("skipped") and "not run: no remote" in lines["3"], out)
+        passed = [line for line in out.splitlines() if re.match(r"pass +6 ", line)]
         self.assertTrue(len(passed) == 1 and "not run" not in passed[0], out)
-        skips = [line for line in out.splitlines() if line.startswith("SKIP  6") and "not run: no remote" in line]
+        skips = [line for line in out.splitlines() if re.match(r"skipped +6 ", line) and "not run: no remote" in line]
         self.assertEqual(len(skips), 1, out)
 
     def test_check_2_names_the_missing_origin_when_only_another_remote_exists(self):
         self.git("remote", "rename", "origin", "upstream")
         status, message = self.status(preflight.check_repo, gh=["gh"])
-        self.assertEqual(status, "SKIP", message)
+        self.assertEqual(status, "skipped", message)
         self.assertTrue(message.startswith("not run: no origin remote"), message)
 
     def test_check_6_origin_compare_is_its_own_skip_line_with_an_upstream_only_repo(self):
@@ -1032,18 +1033,18 @@ class NoGh(Case):
         out = io.StringIO()
         ctx = dict(self.ctx(gh=["gh"]), repo_only=True)
         preflight.run_checks(ctx, out)
-        six = [line for line in out.getvalue().splitlines() if line.startswith(("PASS  6", "SKIP  6", "FAIL  6"))]
+        six = [line for line in out.getvalue().splitlines() if re.match(r"(pass|skipped|fail) +6 ", line)]
         self.assertEqual(len(six), 2, out.getvalue())
-        self.assertTrue(six[1].startswith("SKIP") and "not run: no origin remote" in six[1], six)
+        self.assertTrue(six[1].startswith("skipped") and "not run: no origin remote" in six[1], six)
         self.assertNotIn("not run", six[0])
 
     def test_with_gh_present_or_named_by_the_person_no_refusal_is_relaxed(self):
         status, message = self.status(preflight.check_repo, gh=["no-such-gh-program"])
-        self.assertEqual((status, "not installed" in message), ("FAIL", True))
+        self.assertEqual((status, "not installed" in message), ("fail", True))
         self.git("remote", "remove", "origin")
-        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")  # the stand-in gh is present: still fails
+        self.assertEqual(self.status(preflight.check_repo)[0], "fail")  # the stand-in gh is present: still fails
         self.git("remote", "remove", "origin", repo=self.specs)
-        self.assertEqual(self.status(preflight.check_specs)[0], "FAIL")
+        self.assertEqual(self.status(preflight.check_specs)[0], "fail")
 
 
 if __name__ == "__main__":

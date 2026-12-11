@@ -1,0 +1,19 @@
+{
+  "note": "Every commit subject a script writes is a Conventional Commit: chore(loop), then the text of its key. loop_paths.subject() reads this file.",
+  "prefix": "chore(loop): ",
+  "text": {
+    "status": "project status: {what}",
+    "tests_lock": "project tests lock: {name}",
+    "item": "{feature}: item.json",
+    "layout2": "{project}: specs layout 2",
+    "layout2_step": "{project}: specs layout 2, {label}",
+    "split_added": "{project} {name}: split added",
+    "reserved": "{project} {name}: reserved",
+    "reserved_again": "{project} {name}: reserved (was {was}, taken on the remote)",
+    "dropped": "{project} {name}: dropped",
+    "moved": "{project} {name}: moved {source} to {target}",
+    "dry_run_project": "{name}: the project before the dry run",
+    "dry_run_settings": "{name}: settings for the dry run",
+    "guard_scan": "guard scan"
+  }
+}
