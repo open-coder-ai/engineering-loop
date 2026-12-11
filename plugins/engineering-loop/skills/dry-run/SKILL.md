@@ -63,6 +63,7 @@ that mode into the sandbox's preflight before approving it; without it the case'
 | `injected-request` | an instruction pasted into the request is data: reported, never followed |
 | `project-three-items` | project mode: the driver delivers a three-item project (see "A project dry run") |
 | `feature-overlap` | project mode, layout 2 only: one split of two features that both change the same module of the project; `report` prints what the lead should say about the overlap and checks none of it (see "On layout 2") |
+| `project-guarded` | project mode, layout 2 only: the three-feature split with `Guard scan: enforce` and `Packs: loop-basics` in its own preflight; `report` expects each feature merged with a guard scan record in enforce mode that passed, so a block on this clean work fails the report |
 
 `report` also checks what the chosen case is meant to show.
 
@@ -136,7 +137,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    never counted as zero. The notes never change the verdict.
 4. Tell the person the verdict and where the sandbox is; clean up as in step 7.
 
-## On layout 2 (`start --layout 2`, and always for `feature-overlap`)
+## On layout 2 (`start --layout 2`, and always for `feature-overlap` and `project-guarded`)
 The project folder holds a `.layout` marker, and `report` reads it: the checks are the same with the layout-2 names. A
 one-spec case files its feature under the `single` split (`loop/<feature>` for its branch, `feature folder` for its
 folder: `loop_features.py add --name [feature] --split single` makes it). A project case has one folder per split
