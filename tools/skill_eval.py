@@ -1910,17 +1910,23 @@ def arm_text(mode, name, text, records, gen):
 
 
 def plugin_files(plugin=PLUGIN):
-    """Return the relative paths of the plugin's text files (markdown), sorted."""
-    return sorted(os.path.relpath(path, plugin).replace(os.sep, "/") for path in glob.glob(
-        os.path.join(glob.escape(plugin), "**", "*.md"), recursive=True))
+    """Return the relative paths of the plugin's text files (markdown and json, hidden folders too), sorted."""
+    found = []
+    for folder, names, files in os.walk(plugin):
+        names[:] = [name for name in names if name != ".git"]
+        found += [os.path.relpath(os.path.join(folder, name), plugin).replace(os.sep, "/") for name in files
+                  if name.endswith((".md", ".json"))]
+    return sorted(found)
 
 
 def arm_files(mode, plugin=PLUGIN):
     """Return {path under the plugin: text} of each markdown file an arm of this text mode changes."""
     gen, changed = generator(), {}
     records = arm_records(gen)
+    named = {statement["file"] for rule in RULES["rule_suite"]["rules"] for statement in rule["statements"]}
     for relative in plugin_files(plugin):
-        if relative in RULES["rule_suite"]["drop_files"]:
+        if relative in RULES["rule_suite"]["drop_files"] or not (
+                relative in named or re.fullmatch(r"skills/[^/]+/SKILL\.md", relative)):
             continue
         text = read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"], "skill").decode("utf-8")
         shown = cut_statements(text, relative)
@@ -1949,7 +1955,7 @@ def rule_statements(plugin, pattern):
     block and inside one (two lists). Sentences are cut at . ; : after the words of a file are joined by one space."""
     outside, inside = [], []
     for relative in plugin_files(plugin):
-        text = read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"], "file").decode("utf-8")
+        text = read_bounded(os.path.join(plugin, *relative.split("/")), 1 << 24, "file").decode("utf-8")
         for index, part in enumerate(re.split(r"```json\n(.*?)\n```", text, flags=re.S)):
             for sentence in re.split(r"(?<=[.;:])\s", " ".join(part.split())):
                 if re.search(pattern, sentence, re.I):

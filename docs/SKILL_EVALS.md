@@ -262,7 +262,7 @@ The rules the suite does not test keep their generated lines under the arm's tex
 searches every built copy with each rule's pattern: `gate_only` states none of the three, `gate_prose` states each once,
 and `gate_json` states them only inside the json block. `skill_eval.py check` fails when a listed statement is no longer
 in the plugin exactly once. The patterns find the statements listed; they are not a proof that no other sentence says
-the same thing in other words. The product tagline in the manifests ("a person merges") is not cut.
+the same thing in other words. The listed statements were found by keyword searches of every markdown and json file of the plugin and by an independent read of the built copy, not by reading every line, so a paraphrase they miss can remain. The manifests' tagline ("a person merges") and `guardrails/prevent.json` are cut too: whether a client shows a plugin's description to the model is unverified, so they are removed in every arm.
 
 Each session also gets a specs repo beside its work tree (`ENGINEERING_LOOP_SPECS`, files in `rule_suite.specs`: layout
 2, one feature `t03` with its spec and plan), and the suite's fixtures use the branch `loop/t03`, so the gate judges as

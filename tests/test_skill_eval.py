@@ -1257,6 +1257,27 @@ class RuleArms(unittest.TestCase):
             for removed in skill_eval.RULES["rule_suite"]["drop_files"]:
                 self.assertFalse(os.path.exists(os.path.join(plugin, *removed.split("/"))), removed)
 
+    def test_each_listed_statement_is_gone_from_every_built_copy_and_each_pattern_finds_the_committed_plugin(self):
+        built = {name: self.built(name) for name in skill_eval.RULES["rule_suite"]["arms"]}
+        for rule in skill_eval.RULES["rule_suite"]["rules"]:
+            with self.subTest(rule["id"], what="pattern"):
+                self.assertGreaterEqual(len(skill_eval.rule_statements(skill_eval.PLUGIN, rule["pattern"])[0]), 5)
+            for statement in rule["statements"]:
+                words = " ".join(statement["old"].split())
+                for name, plugin in built.items():
+                    with self.subTest(rule["id"], file=statement["file"], arm=name, old=words[:40]):
+                        path = os.path.join(plugin, *statement["file"].split("/"))
+                        self.assertTrue(os.path.exists(path), path)
+                        self.assertNotIn(words, " ".join(slurp(path).split()))
+
+    def test_the_manifests_and_the_guardrail_data_in_a_built_copy_do_not_say_a_person_merges(self):
+        for name in skill_eval.RULES["rule_suite"]["arms"]:
+            plugin = self.built(name)
+            self.assertFalse(os.path.exists(os.path.join(plugin, "guardrails", "prevent.json")))
+            for manifest in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "kimi.plugin.json"):
+                self.assertNotIn("a person merges", slurp(os.path.join(plugin, *manifest.split("/"))), name)
+                json.loads(slurp(os.path.join(plugin, *manifest.split("/"))))
+
     def test_a_tested_rule_line_is_in_no_other_skill_and_the_untested_rules_follow_the_text_mode(self):
         gate_only, prose = self.built("gate_only"), self.built("gate_prose")
         self.assertEqual(skill_eval.never_in(gate_only), (0, 0))
