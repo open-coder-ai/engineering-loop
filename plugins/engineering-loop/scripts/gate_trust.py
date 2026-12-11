@@ -415,6 +415,22 @@ def tar_places(words):
     return [value for kind, value in found if kind == "C" and extracts or kind == "f" and writes]
 
 
+def plugin_script(word, folder):
+    """Say whether a word names an existing script that lies in the plugin root's scripts folder, links resolved."""
+    if not word or re.search(r"[$`*?\[~]", word):
+        return False
+    path = os.path.realpath(os.path.join(folder, word))
+    scripts = folded(os.path.join(PLUGIN_ROOT, "scripts"))
+    return os.path.isfile(path) and folded(path).startswith(scripts + os.sep)
+
+
+def subcommand(word, folder):
+    """Say whether a word of the plugin's own script reads as a subcommand, not a path: no separator, not . or .., no
+    glob, $, backtick, ~, : or trailing dot or space, and no file or folder of that name in the folder."""
+    return bool(word) and not re.search(r"[/\\$`*?\[\]{}~:]|[. ]$", word) and word not in (".", "..") \
+        and not os.path.lexists(os.path.join(folder, word))
+
+
 def plugin_words(program, args, folder):
     """Return the refusal for a command whose words reach the plugin root, for any program that does not only read.
 
@@ -431,7 +447,9 @@ def plugin_words(program, args, folder):
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
+    own_cli = False
     if language(program) or program in ("sh", "bash", "dash", "zsh", "ksh"):
+        own_cli = bool(language(program)) and bool(words) and plugin_script(words[0], folder)
         words = words[1:]
     transfer = program in TRANSFERS
     copies = program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
@@ -440,6 +458,8 @@ def plugin_words(program, args, folder):
                    for word in args) or any(re.search(r"[/\\]\.?$", word) for word in words[:-1])
     hits = []
     for at, word in enumerate(words):
+        if own_cli and subcommand(word, folder):
+            continue
         word = re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word)
         cut = re.search(r"[$`*?\[]", word)
         word = os.path.dirname(word[:cut.start()]) or "." if cut else word
