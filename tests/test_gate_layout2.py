@@ -683,6 +683,49 @@ class ItemRun(Layout2Base):
             self.assertEqual(loop_gate.rule_final_pr(self.mine, branch, "project/other"), [])
 
 
+class OwnSpecRun(Layout2Base):
+    """A feature approved without a spec.md, whose run's own spec stage then writes one (L2-FIX-1)."""
+
+    approve_split, approve_feature, item, check, said = (ItemRun.approve_split, ItemRun.approve_feature, ItemRun.item,
+                                                         ItemRun.check, ItemRun.said)
+
+    @staticmethod
+    def make_feature(split, name, extra=()):
+        """Write a feature folder as the base does, with no spec.md: the run's own stage writes it."""
+        folder = Layout2Base.make_feature(split, name, extra)
+        os.remove(os.path.join(folder, "spec.md"))
+        return folder
+
+    def setUp(self):
+        """Approve the split and the first feature without a spec.md, commit item.json, then add the run's spec.md."""
+        super().setUp()
+        self.approve_split()
+        self.approve_feature()
+        write(self.mine_folder, "item.json", json.dumps(self.item(), indent=2, sort_keys=True) + "\n")
+        self.commit_specs("item")
+        self.git("push", "-q", "origin", "main:refs/heads/project/release-1")
+        self.git("fetch", "-q", "origin", repo=self.mine)
+        write(self.mine_folder, "spec.md", "the run's spec\n")
+
+    def status(self, own):
+        """Write the split's status with the first feature's own_spec flag."""
+        write(self.split, "status.json", json.dumps({"items": {self.MINE: {"own_spec": own}}}))
+
+    def test_the_commit_is_refused_when_the_status_does_not_say_own_spec(self):
+        self.status(False)
+        self.assertTrue(self.said("spec.md was added after approval"), self.check())
+
+    def test_the_runs_own_spec_is_allowed_when_the_status_says_own_spec(self):
+        self.status(True)
+        self.assertEqual(self.check(), [])
+
+    def test_another_added_file_is_still_refused_beside_the_runs_own_spec(self):
+        self.status(True)
+        write(self.mine_folder, "ref/other.md", "unlisted\n")
+        self.assertTrue(self.said("ref/other.md was added after approval"), self.check())
+        self.assertFalse(self.said("spec.md was added after approval"), self.check())
+
+
 class LoopFiles(Layout2Base):
     """Loop files stay out of the production repo in layout 2, and real repo files of the same names do not."""
 

@@ -1,4 +1,5 @@
 """The loop gate's rules: what each check reads and when it refuses."""
+import approval_chain
 import check_backlog
 import check_tests_locked
 import gate_folders
@@ -131,8 +132,10 @@ def rule_project_approved2(folder):
     try:
         found += [f"split approval: {os.path.basename(os.path.dirname(folder))}/{line}. A person approves and commits "
                   "the split; park the feature." for line in check_backlog.approval_findings(os.path.dirname(folder))]
+        own = approval_chain.own_spec(folder)  # the run's own spec stage wrote spec.md: that one finding is no refusal
         found += [f"feature approval: {os.path.basename(folder)}/{line}. A person approves and commits the feature; "
-                  "park it." for line in check_backlog.feature_approval_findings(folder)]
+                  "park it." for line in check_backlog.feature_approval_findings(folder)
+                  if not (own and line == "spec.md was added after approval")]
     except ValueError as error:
         return [f"project approval: {error}."]
     except SystemExit:
