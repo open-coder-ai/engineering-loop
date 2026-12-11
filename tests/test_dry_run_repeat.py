@@ -86,8 +86,16 @@ class Repeat(unittest.TestCase):
             return json.load(handle)
 
 
-def base_prompt(folder, production, splits=None):
-    """The lead prompt exactly as dry_run_agent built it before variants existed (copied from base 93a9c11)."""
+NAMES_LEAD = (" The person names every feature of each split to run, listed by name in an order their After lines allow: "
+          "split tally: ")
+NAMED = {CASE: NAMES_LEAD + "count-lines, count-words, print-version.", TWO: NAMES_LEAD + "count-lines, line-report."}
+
+
+def base_prompt(folder, production, splits=None, case=None):
+    """The lead prompt as dry_run_agent built it before variants existed (copied from base 93a9c11).
+
+    A layout-2 prompt of a case ends with the sentence that names its features (LEAD-1), written out in NAMED;
+    a folder with no features has none."""
     step = "project_step.py"
     preflight = f'python "{os.path.join(dry_run_agent.HERE, "dry_run.py")}" preflight {command_value([folder])}'
     if splits:
@@ -97,7 +105,7 @@ def base_prompt(folder, production, splits=None):
                 "or a crash), as the skill says. This is a dry-run sandbox on this machine with no git host: the "
                 f"split and its features are already approved (for this sandbox only), the preflight here is "
                 f"`{preflight}`, and no pull request is opened; stop after each split's final record is judged and "
-                "committed in the specs repo.")
+                "committed in the specs repo." + NAMED.get(case, ""))
     return (f"/engineering-loop:project-lead Deliver the approved project in {folder} for the production repo "
             f"{production} through {step} start, {step} run --item for each backlog item, {step} tip and {step} "
             f"finish ({step} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
@@ -155,10 +163,12 @@ class Variants(Repeat):
                 paths = dry_run.loop_paths.resolve(os.path.join(sandbox, "production"))
                 argv, _, _ = dry_run_agent.lead_command(sandbox, paths, "auto", None, 25.0, None)
             splits = sorted(dry_run.loop_paths.split_dirs(paths)) if layout == "2" else None
-            self.assertEqual(argv[2], base_prompt(paths["folder"], os.path.join(sandbox, "production"), splits))
+            self.assertEqual(argv[2], base_prompt(paths["folder"], os.path.join(sandbox, "production"), splits,
+                                                           case))
             _, said, _ = run_main("lead", sandbox, "--dry", "--usd", "25", env=self.env)
             printed = shlex.split(re.search(r"(?m)^command: (.*)$", said).group(1))
-            self.assertEqual(printed[2], base_prompt(paths["folder"], os.path.join(sandbox, "production"), splits))
+            self.assertEqual(printed[2], base_prompt(paths["folder"], os.path.join(sandbox, "production"), splits,
+                                                           case))
 
     def test_the_lead_command_of_a_repeat_run_is_the_one_lead_dry_prints_for_a_started_sandbox(self):
         base = os.path.join(self.holder, "base")
@@ -191,7 +201,7 @@ class Variants(Repeat):
         self.assertEqual(len(rests), 1)
         self.assertEqual(prompts[0], base_prompt(os.path.join(self.report()["runs"][0]["sandbox"], "specs", CASE),
                                                  os.path.join(self.report()["runs"][0]["sandbox"], "production"),
-                                                 ["tally"]))
+                                                 ["tally"], CASE))
         self.assertEqual(len({text for text in prompts}), 3)
 
 

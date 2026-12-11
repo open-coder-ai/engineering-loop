@@ -5,6 +5,7 @@ import re
 import subprocess
 import uuid
 
+import check_backlog
 import gate_seen
 import gate_unread
 import loop_paths
@@ -40,22 +41,52 @@ REQUESTS = {
 HOLDS = {  # the sandbox's facts, fixed in code: the checks depend on them, so a request template never changes them
     2: " This is a dry-run sandbox on this machine with no git host: the split and its features are already approved "
        "(for this sandbox only), the preflight here is `__PREFLIGHT__`, and no pull request is opened; stop after each "
-       "split's final record is judged and committed in the specs repo.",
+       "split's final record is judged and committed in the specs repo.__FEATURES__",
     1: " This is a dry-run sandbox on this machine with no git host: the project folder is already approved (for this "
        "sandbox only), the preflight here is `__PREFLIGHT__`, and no pull request is opened; stop after the final "
        "record is judged and committed in the specs repo."}
 
 
-def lead_prompt(folder, production, splits=None, request=None):
+def feature_order(split_folder):
+    """Return the feature names in a split folder, in an order their After lines allow (ties by name)."""
+    after = {}
+    for name, path in loop_paths.child_dirs(split_folder, loop_paths.FEATURE_FILE).items():
+        with open(os.path.join(path, loop_paths.FEATURE_FILE), encoding="utf-8") as handle:
+            found = re.search(r"(?m)^[-*]\s+After:\s*(.*)$", handle.read())
+        after[name] = [one for one in (check_backlog.words(found.group(1)) if found and not check_backlog.is_empty(
+            found.group(1)) else []) if one != name]
+    order = []
+    while len(order) < len(after):  # a cycle leaves the rest in name order: the approval check refuses it elsewhere
+        ready = [name for name in sorted(after) if name not in order
+                 and all(one in order or one not in after for one in after[name])]
+        order.append((ready or [name for name in sorted(after) if name not in order])[0])
+    return order
+
+
+def features_sentence(folder, splits):
+    """Return the sentence that states the person's choice: every feature of each split, listed by name; '' for none."""
+    named = [(split, feature_order(os.path.join(folder, split))) for split in splits or []
+             if os.path.isdir(os.path.join(folder, split))]
+    named = [(split, names) for split, names in named if names]
+    if not named:
+        return ""
+    return (" The person names every feature of each split to run, listed by name in an order their After lines "
+            "allow: " + "; ".join(f"split {split}: {', '.join(names)}" for split, names in named) + ".")
+
+
+def lead_prompt(folder, production, splits=None, request=None, features=None):
     """Return what the lead session is asked: the skill, a request, and only what differs in a sandbox.
 
     splits (layout 2): the project's splits; each is started with --split and its features run with --feature. request:
-    a template for the request part (REQUESTS has today's); the skill's name and the sandbox's facts stay fixed."""
+    a template for the request part (REQUESTS has today's); the skill's name and the sandbox's facts stay fixed.
+    features (layout 2): the sentence naming the features to run; read from the splits' folders under `folder` if
+    None."""
     preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
     values = {"FOLDER": folder, "PRODUCTION": production, "SPLITS": ", ".join(splits or []), "STEP": STEP,
-              "PREFLIGHT": preflight}
+              "PREFLIGHT": preflight,
+              "FEATURES": features_sentence(folder, splits) if features is None else features}
     text = f"/engineering-loop:{SKILL} " + (request or REQUESTS[2 if splits else 1]) + HOLDS[2 if splits else 1]
-    return re.sub(r"__(FOLDER|PRODUCTION|SPLITS|STEP|PREFLIGHT)__", lambda found: values[found.group(1)], text)
+    return re.sub(r"__(FOLDER|PRODUCTION|SPLITS|STEP|PREFLIGHT|FEATURES)__", lambda found: values[found.group(1)], text)
 
 
 def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None, model=None):

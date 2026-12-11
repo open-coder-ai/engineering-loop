@@ -75,7 +75,8 @@ def planned_command(dry, case, sandbox, args, request=None):
         text = handle.read()
     mode = args.permissions or project_run.read_preflight(text)["permissions"]
     folder, specs = os.path.join(sandbox, "specs", case["name"]), os.path.join(sandbox, "specs")
-    prompt = dry_run_agent.lead_prompt(folder, os.path.join(sandbox, "production"), splits, request)
+    prompt = dry_run_agent.lead_prompt(folder, os.path.join(sandbox, "production"), splits, request,
+                                       dry_run_agent.features_sentence(inner, splits))
     with tempfile.TemporaryDirectory() as scratch:
         where = {"session_id": SESSION, "specs": specs, "settings": os.path.join(scratch, "settings.json")}
         argv, word = dry_run_agent.lead_argv(prompt, mode, text, where, args.agent_command, args.usd, args.model)
