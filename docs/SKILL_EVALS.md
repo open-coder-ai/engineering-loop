@@ -125,7 +125,7 @@ automated, not in the suites and not in any count:
 
 ```
 evals/<skill>/suite.yaml        the cases (build: implementer and reviewer agents; rules: the orchestrator; plan: the plan
-                                reviewer; ship: the close security reviewer); a new suite file or case needs no .py edit
+                                reviewer; ship: the close security reviewer; retro: the retro skill); a new suite file or case needs no .py edit
 evals/fixtures/<name>/          repo/, branch/, pending/, fixture.json: a tiny repository built for each run, and an
                                 answer-key.json for a reviewer case; one folder deeper (close-security/<name>/) is allowed
 evals/probes/*.py               the probe scripts a `probe` check runs in a copy of the work tree

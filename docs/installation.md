@@ -103,10 +103,7 @@ Why the project branches get no pull request and no required checks: the run ste
 branch by fast-forward push, not through a pull request (`docs/reference.md`). A rule that requires a pull request or
 a check on that branch is expected to refuse the run step's own push (vendor docs, untested here), so the project
 ruleset blocks deletion and rewriting only. The default branch is where a person merges the one pull request the
-project ends with. Preflight will therefore print `rule project/<name> pull request required: absent` once the project
-branch exists, and `unmeasured` before it does (classic protection answers 404 for a branch not created yet, and a rule
-nothing shows is then `unmeasured`, never `absent`; `docs/reference.md`). The same holds for `required status checks`
-on the project branch. Both are the expected lines for this setup, not findings.
+project ends with. Preflight reads the rulesets and, separately, classic branch protection, and it prints `absent` only when every source it reads says so. A `gh api` call that exits non-zero reads as not read, so on a setup with rulesets only, where GitHub is expected to answer 404 for the classic protection of a branch that has none (vendor behaviour, not measured here), the line is expected to be `rule project/<name> pull request required: unmeasured (classic answer not read)`, before and after the branch exists, and the same for the default branch; `absent` appears only when the classic answer is read (`docs/reference.md`). The same holds for `required status checks` on the project branch. Both are the expected lines for this setup, not findings.
 
 The required check's `integration_id` is the id of the GitHub App that reports the check. A required check without it
 accepts a check of that name from any source (vendor docs, untested here). Preflight prints the id GitHub holds for

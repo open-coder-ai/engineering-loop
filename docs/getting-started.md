@@ -109,8 +109,8 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    output and errors, and a `Contracts:` line in each feature that builds or uses one
    ([intake step 4a](../plugins/engineering-loop/skills/idea-to-pr/SKILL.md), [template](../plugins/engineering-loop/skills/rules/templates/project-contracts.md)).
    A run reads only the contracts its feature names (`skills/rules/project-mode.md`, "Contracts"); with no `contracts.md` nothing changes. It asks for the requirements first, the design
-   second (when there are screens) and the stack and where it runs after that. `check_backlog.py check` refuses only
-   a missing document, a near-miss `Guard scan` line, and the unsafe files or mocks in `design/` and `checks/`;
+   second (when there are screens) and the stack and where it runs after that. `check_backlog.py check` refuses a missing
+   document, a near-miss `Guard scan` line, the unsafe files or mocks in `design/` and `checks/`, and for a split a malformed `amendments.md`;
    `approve` also refuses an empty document, a missing budget or time limit, a command that is not allowed, a
    feature name the layout does not accept and a goal no feature names. The format (feature size, coverage, order,
    IDs, `After` order, `Runs on` and the like) is read by agents in fresh sessions, at most two rounds: the backlog
@@ -163,6 +163,8 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
 
 Your steps are three: approve the folder at the prompt, lift a park on a tests lock at the prompt, and open and merge
 the final pull request.
+More exist only for a fault or an amendment (`accept`, `amend`, `amend --cancel`, `resume --lift-stop`, `resume --approval`,
+`clear-session`, `reopen`, `ship`); `docs/reference.md` lists each.
 
 A new project first needs a one-time setup by you, before those steps: the production repo on its remote with the
 default branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the
