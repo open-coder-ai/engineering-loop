@@ -1,0 +1,143 @@
+"""Judge a shell command and a pre-tool hook event: judge, judged, hook, hook_judged, hook_event_judged and refuse (H5
+split of loop_gate.py)."""
+import json
+
+import gate_confread
+import gate_lines
+import gate_readings
+import gate_seen
+import gate_trust
+import gate_unread
+import loop_paths
+from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, within
+from gate_gitrepo import judges, known, watching, watching_command
+from gate_hooks import HOOK_BUDGET, mark_hook_seen
+from gate_rules import deny
+from loop_gate_hookio import (
+    ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, file_judged, path_values, person_step_answer,
+)
+from loop_gate_judge import Judge
+from loop_md import stdin_text
+
+
+def judge(command, cwd):
+    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read.
+
+    A command with a backslash-newline is read twice, joined and with the line broken after a comment, and refused if
+    either reading is: the joiner does not know every place the shell ends a comment. On Windows every reading is
+    made again as Git Bash runs the command (a backslash escapes, ~ is $HOME), and a refusal in either stands.
+    """
+    found = Judge().run(command, cwd)
+    if any(mark in command for mark in ("$(", "`", "<(", ">(")) and (judges(cwd) or watching_command(command, cwd)):
+        unread, written, inners = gate_unread.judged(command, cwd)  # a value is judged as if written literally
+        found = gate_unread.refusals(unread) + found
+        found += Judge().run(written, cwd) if written != command and not unread else []
+        for inner in inners:  # what a reader runs is judged as if typed on its own
+            found += Judge().run(inner, cwd)
+    broken = gate_lines.joined(command, broken=True)
+    if "\\\n" in command and broken != gate_lines.joined(command):
+        found += Judge().run(broken, cwd)
+    if WINDOWS and not gate_readings.READING["git_bash"]:  # Git Bash drops a backslash the first reading keeps
+        with gate_readings.as_git_bash():
+            found += judge(command, cwd)
+    return list(dict.fromkeys(found))
+
+
+def judged(command, repo):
+    """Return the hook's findings for a command: dry-run refusals first, then the loop's own."""
+    findings = list(dict.fromkeys(judge(command, repo)))
+    if CLOCK["expired"]:
+        raise OutOfTime("the hook's time is used up")
+    dry = [item for item in findings if isinstance(item, DryRun)]
+    rest = [item for item in findings if not isinstance(item, DryRun)]
+    head = "Engineering loop: refused. This is a dry run; nothing leaves this machine.\n" if dry else (
+        "Engineering loop: refused.\n" if rest else "")
+    return head + "\n".join(f"- {item}" for item in [*dry, *rest]) if findings else ""
+
+
+def hook():
+    """Judge a pre-tool hook event read from stdin (hook_judged)."""
+    return hook_judged()
+
+
+def hook_judged():
+    """Judge a pre-tool hook event read from stdin, with git's answers kept for this one call only: the caches are
+    set and cleared here, so none outlives the call, however it ends."""
+    gate_trust.CACHE, loop_paths.GIT_CACHE = {}, {}
+    try:
+        return hook_event_judged()
+    finally:
+        gate_trust.CACHE = loop_paths.GIT_CACHE = None
+
+
+def hook_event_judged():
+    """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
+
+    Input the gate cannot read (empty, malformed, no command for a Bash or PowerShell call) is refused, not allowed.
+
+    A failure while judging refuses the command where the loop judges commits or a dry run holds the folder. A
+    PowerShell tool call is refused there, unread, because the gate reads only POSIX shell; elsewhere it passes.
+    """
+    try:
+        payload = json.loads(stdin_text())
+        tool = payload.get("tool_name")
+        repo = payload.get("cwd") or "."
+        command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
+        if tool in FILE_TOOLS and not isinstance(payload["tool_input"], dict):
+            raise TypeError("the tool input is not an object")
+        targets = path_values(payload["tool_input"]) if tool in FILE_TOOLS else []
+        if not isinstance(command, str) or not isinstance(repo, str) \
+                or not all(isinstance(item, str) and "\0" not in item for item in targets):
+            raise TypeError("the command or folder is not text")
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        deny(UNREADABLE_INPUT)
+        return 0
+    reason = ""
+    try:
+        with within(HOOK_BUDGET):
+            mark_hook_seen(repo, payload.get("session_id"))
+            moved = gate_trust.moved_top(repo, known)
+            if moved:
+                refuse(moved, repo, payload, ["moved-top"])
+                return 0
+            changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
+                else gate_confread.findings(repo, known)
+            if changed:  # a protected git setting differs from what the gate first read (gate_confread)
+                refuse("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed), repo, payload,
+                       ["config-changed"])
+                return 0
+            guarded = watching(repo)
+            if tool == "PowerShell":
+                if guarded:
+                    refuse(POWERSHELL_REFUSAL, repo, payload, ["powershell"])
+                return 0
+            try:
+                reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
+                    if tool in FILE_TOOLS else judged(command, repo)
+            except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
+                if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
+                                                   or watching_command(command, repo)):
+                    return 0
+                reason = ("Engineering loop: refused. The gate could not finish checking this command "
+                          f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
+                          "it refuses; run it again, or ask a person.")
+            if not reason and tool in (None, "Bash"):
+                reason = person_step_answer(payload, command, repo)
+            if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on
+                reason = ("Engineering loop: refused. The gate ran out of time while it checked this command. Where "
+                          "the loop judges commits, what it cannot check it refuses; run it again, or ask a person.")
+    except Exception as error:  # noqa: BLE001 - the clock or the first look failed
+        reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
+    if reason:
+        refuse(reason, repo, payload, gate_seen.rule_ids(reason) or ["gate-refusal"])
+    return 0
+
+
+def refuse(reason, repo, payload, ids):
+    """Print a refusal, then count it under its rule ids for the call's session (gate_hooks.mark_hook_seen): the ids
+    only, never the command, so the record says which rule refused and how often, not what was run."""
+    deny(reason)
+    try:
+        mark_hook_seen(repo, payload.get("session_id"), denied=ids)
+    except Exception:  # noqa: BLE001 - the count never changes the answer, which is already given
+        pass
