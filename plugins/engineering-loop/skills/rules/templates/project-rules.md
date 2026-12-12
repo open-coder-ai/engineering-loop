@@ -7,6 +7,15 @@
 | --- | --- | --- | --- | --- |
 | P1 | [what every item must honour] | test · sensitive path | [tests/invariants/test_x.py] | W001 |
 
+## Quality targets
+<!-- One row per quality the brief's goals care about (speed, size, accuracy, cost, availability...). Target is a
+     number with its unit ("p95 under 300 ms") or the words "no target"; never a word like "fast". A number is
+     held by a rule above (its ID in Rule). "no target" has Rule `none` and a decision in `decisions.md` that
+     gives the reason. -->
+| Quality | Target (number, or "no target") | Rule |
+| --- | --- | --- |
+| [quality] | [number and unit, or no target] | P1 |
+
 ## Sensitive paths
 [globs, or none]   <!-- preflight copies these into the settings file -->
 
