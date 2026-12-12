@@ -551,6 +551,8 @@ def rule_project_lock(repo, folder, number, changed, head=None, unparked=False):
     except (OSError, subprocess.SubprocessError, SystemExit) as error:
         raise CannotCheck("the project tests lock could not be checked") from error
     held = check_tests_locked.locked_files(data)
+    if head is None:  # a commit: the index is committed, whatever the working tree says now (git add, then restore)
+        changed = set(changed) | set(names(git(repo, "diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD")))
     edits = [name for name in sorted(changed) if name in held]
     try:  # a file whose content is one the project lock holds for it was not edited: a conflicted catch-up merge
         same = check_tests_locked.content_as_locked(repo, data, edits, head)

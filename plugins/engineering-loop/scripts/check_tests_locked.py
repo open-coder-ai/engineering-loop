@@ -964,12 +964,16 @@ def blobs_in_history(repo, tips, names):
         raise HistoryUnreadable("git could not read the history of the locked tests")
     if shallow_cut(repo, tips):
         raise HistoryUnreadable("the history of this clone is cut short (a shallow clone)")
-    found, fields = {}, [field for field in log.stdout.split(b"\0") if field]
-    for at, field in enumerate(fields):
-        if field.startswith(b":"):
-            _, mode, _, blob, kind = field[1:].decode("ascii", "replace").split()[:5]
-            if mode in REGULAR_MODES and kind[0] != "D":
-                found.setdefault(fields[at + 1].decode("utf-8", "surrogateescape"), set()).add(blob)
+    fields = [field for field in log.stdout.split(b"\0") if field]
+    found = {}
+    for at in range(0, len(fields), 2):  # a record, then its path (which may itself begin with a colon)
+        if at + 1 >= len(fields) or not fields[at].startswith(b":"):
+            raise HistoryUnreadable("git log gave a record this reader does not know")
+        parts = fields[at][1:].decode("ascii", "replace").split()
+        if len(parts) < 5:
+            raise HistoryUnreadable("git log gave a record this reader does not know")
+        if parts[1] in REGULAR_MODES and parts[4][0] != "D":
+            found.setdefault(fields[at + 1].decode("utf-8", "surrogateescape"), set()).add(parts[3])
     return found
 
 
@@ -1040,12 +1044,51 @@ def staged_digests(repo, names):
     return {name: hashes[blob] for name, (mode, blob, stage) in entries.items() if blob in hashes and count[name] == 1}
 
 
+def modes_agree(repo, names, head=None):
+    """Return the names whose file mode is the one their reference commits give them, so a chmod is an edit.
+
+    The references are HEAD and the merge in progress for a commit, the parents of head otherwise: a name must have
+    the mode it has in each of them that holds it, and a regular 100644 where none does.
+    """
+    if head:
+        parents = git_run(repo, ["rev-list", "--parents", "-n", "1", "--end-of-options", head], text=True,
+                          encoding="utf-8", errors="replace")
+        refs = parents.stdout.split()[1:] if parents.returncode == 0 else None
+        now = {name: mode_and_blob_at(repo, head, name)[0] for name in names}
+    else:
+        refs = ["HEAD", "MERGE_HEAD"]
+        listing = git_run(repo, ["ls-files", "-s", "-z", "--", *names], flags=["--literal-pathspecs"])
+        now = {}
+        for record in listing.stdout.split(b"\0") if listing.returncode == 0 else []:
+            info, _, path = record.partition(b"\t")
+            fields = info.split()
+            if len(fields) == 3 and fields[2] == b"0":
+                now[path.decode("utf-8", "surrogateescape")] = fields[0].decode()
+        kept = git_run(repo, ["config", "--bool", "core.fileMode"], text=True, encoding="utf-8", errors="replace")
+        for name in list(now):  # commit -a takes the working tree's mode too: it must be the staged one
+            try:
+                executable = bool(os.lstat(os.path.join(repo, name)).st_mode & 0o111)
+            except OSError:
+                now[name] = None
+                continue
+            if kept.stdout.strip() != "false" and now[name] != ("100755" if executable else "100644"):
+                now[name] = None
+    if refs is None:
+        return set()
+    agreed = set()
+    for name in names:
+        modes = {mode_and_blob_at(repo, ref, name)[0] for ref in refs} - {None}
+        if now.get(name) in REGULAR_MODES and (modes == {now[name]} or not modes and now[name] == "100644"):
+            agreed.add(name)
+    return agreed
+
+
 def content_as_locked(repo, data, names, head=None):
     """Return the names whose content is a hash the project lock holds for that file: changing to it is no edit.
 
     With head, the content of the name in that commit. Without it (a commit), the staged blob, and the working-tree
-    bytes git would commit (-a) must equal it too. A name whose content cannot be read, or whose two differ, is left
-    out. Only the hashes in the lock count: no correction of a spec folder's lock adds one.
+    bytes git would commit (-a) must equal it too. A name whose content cannot be read, whose two differ or whose
+    mode changed is left out. Only the hashes in the lock count: no correction of a spec folder's lock adds one.
     """
     wanted = {}
     for body in data["tasks"].values():
@@ -1053,9 +1096,11 @@ def content_as_locked(repo, data, names, head=None):
             wanted.setdefault(name, set()).add(value)
     names = [name for name in names if name in wanted]
     if head:
-        return {name for name in names if digest_at(repo, head, name) in wanted[name]}
-    staged, working = staged_digests(repo, names), digests(repo, names)
-    return {name for name in names if staged.get(name) == working.get(name) and staged.get(name) in wanted[name]}
+        same = {name for name in names if digest_at(repo, head, name) in wanted[name]}
+    else:
+        staged, working = staged_digests(repo, names), digests(repo, names)
+        same = {name for name in names if staged.get(name) == working.get(name) and staged.get(name) in wanted[name]}
+    return same & modes_agree(repo, sorted(same), head) if same else set()
 
 
 def driver_entries(project_dir):

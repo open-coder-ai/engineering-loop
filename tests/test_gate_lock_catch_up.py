@@ -121,6 +121,37 @@ class CatchUp(earlier.NotYetHere):
         self.assertNotIn(earlier.DIFFERS, "\n".join(self.check()))  # the correction is read where it is read
         self.assertIn(EDITS, self.hook(COMMIT))
 
+    def test_staged_edit_restored_in_the_working_tree_is_refused_at_the_commit(self):
+        self.conflicted_merge()
+        self.git("commit", "-q", "-m", "merge", repo=self.mine)
+        write(self.mine, LOCKED, "edit\n")
+        self.git("add", LOCKED, repo=self.mine)
+        write(self.mine, LOCKED, TEXT)  # git status shows MM: the working tree is as locked, the index is not
+        self.assertIn(EDITS, self.hook("git commit -m x"))
+
+    def test_a_mode_change_of_a_locked_test_with_the_same_content_is_refused(self):
+        self.conflicted_merge()
+        self.git("commit", "-q", "-m", "merge", repo=self.mine)
+        os.chmod(os.path.join(self.mine, LOCKED), 0o755)
+        self.assertIn(EDITS, self.hook("git commit -a -m chmod"))
+        self.git("add", LOCKED, repo=self.mine)
+        self.assertIn(EDITS, self.hook("git commit -m chmod"))
+        self.git("commit", "-q", "-m", "chmod", repo=self.mine)
+        self.assertIn(EDITS, self.hook(earlier.PUSH))
+
+    def test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other(self):
+        name = ":x"
+        write(self.mine, name, TEXT)
+        self.git("add", "-A", repo=self.mine)
+        self.git("commit", "-q", "-m", "colon", repo=self.mine)
+        self.git("rm", "-q", "./" + name, repo=self.mine)
+        self.git("commit", "-q", "-m", "gone", repo=self.mine)
+        write(self.split, "tests-lock.json", json.dumps({"changes": [], "tasks": {self.THEIRS: {"files": {
+            LOCKED: sha(TEXT), name: sha("other\n")}}}}) + "\n")
+        self.commit_specs("a locked name with a colon")
+        self.assertEqual(self.hook(earlier.PUSH), "")  # held once, but with other content: not yet here, and no crash
+        self.assertEqual(check_tests_locked.blobs_in_history(self.mine, ["HEAD"], [name]).get(name) and 1, 1)
+
     def test_an_unreadable_staged_state_is_an_edit(self):
         self.conflicted_merge()
         self.git("rm", "-q", "--cached", LOCKED, repo=self.mine)  # the locked test is gone from the commit to be
