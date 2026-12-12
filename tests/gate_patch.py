@@ -4,8 +4,8 @@ import sys
 from unittest import mock
 
 GATE_MODULES = ("gate_base", "gate_ghwords", "gate_shell", "gate_gitconfig", "gate_gitrepo", "gate_gitrefs",
-                "gate_rules", "gate_rules_specs", "gate_hooks", "gate_judge_core", "gate_judge_git",
-                "gate_judge_specs", "gate_judge_gh", "gate_judge_l2", "loop_gate")
+                "gate_rules", "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs",
+                "gate_judge_gh", "gate_judge_l2", "loop_gate")
 
 
 def binding_modules(name):

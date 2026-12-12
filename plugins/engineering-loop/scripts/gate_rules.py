@@ -20,7 +20,6 @@ from gate_base import (
     secret_refusal, spec_folder, specs_paths,
 )
 import gate_confread
-from gate_rules_specs import rule_specs_recorded, rule_final_pr2
 from gate_gitrepo import default_names, known
 
 
@@ -505,6 +504,31 @@ def rule_base_change(item, target, default):
     return []
 
 
+def rule_specs_recorded(paths, folder):
+    """The record is complete before merge: the spec folder, but for .run/ and result.json, is committed.
+
+    An untracked file an interrupted write left (loop_md.write_atomic's .write-*.tmp, keep_run_log's .tmp-keep-*; by
+    its whole name) is named for removal, not committed.
+    """
+    if folder is None:
+        return []
+    working = os.path.join(folder, ".run")
+    result = os.path.join(folder, "result.json")
+    pending = git(paths["specs"], "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--",
+                  folder, f":(exclude){working}", f":(exclude){result}")
+    entries = names(pending)
+    strays = [entry[3:] for entry in entries if entry.startswith("?? ")
+              and re.fullmatch(r"\.(?:write-[A-Za-z0-9_]+\.tmp|tmp-keep-[A-Za-z0-9_]+)", entry[3:].rsplit("/", 1)[-1])]
+    findings = []
+    if len(strays) < len(entries):
+        findings.append(f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo.")
+    if strays:
+        shown = ", ".join(map(json.dumps, strays))
+        findings.append(f"specs repo: {folder} holds {shown}, left by an interrupted write. It is not part of the "
+                        "record: remove it, and do not commit it.")
+    return findings
+
+
 def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     """A tests lock that was committed in the specs repo cannot be removed or emptied, or have a version unreadable."""
     if folder is None:
@@ -561,6 +585,21 @@ def project_branch(repo, branch=None):
     """Return the project/ branch the repo is on (or the one named), else None."""
     current = branch or head_branch(repo)
     return current if loop_paths.PROJECT_BRANCH.match(current or "") else None
+
+
+def rule_final_pr2(repo, paths, branch):
+    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md, judged by
+    project_verify on the split's folder, and about this branch."""
+    split = os.path.join(paths["folder"], branch.split("/", 1)[1])
+    if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
+        return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
+    try:
+        found = project_verify.findings(split, repo)
+        wrong = project_verify.read_status(split)["branch"] != branch
+    except project_verify.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+    found = [f"the record is about another branch than {branch}."] * wrong + found
+    return [f"final pull request: {line}" for line in found]
 
 
 def rule_final_pr(repo, branch, target):
