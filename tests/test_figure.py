@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5 preflight split 2
+    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
