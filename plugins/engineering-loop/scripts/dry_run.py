@@ -160,7 +160,7 @@ def read_last():
     """Return the last sandbox the pointer names, None when there is none; stop when it is a link or unreadable."""
     path = last_path()
     try:
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        flags = os.O_RDONLY | (os.O_NOFOLLOW if os.name != "nt" else 0)  # a link at the pointer is refused
         with os.fdopen(os.open(path, flags), encoding="utf-8") as handle:
             found = json.load(handle).get("last")
     except FileNotFoundError:
