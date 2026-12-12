@@ -16,6 +16,7 @@ sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import preflight  # noqa: E402
 import project_run  # noqa: E402
+import suite_box
 import test_project_run  # its BoxProbe mixin only: a test case imported by name would run twice
 import verify_box
 
@@ -461,11 +462,11 @@ class CommandsInTheBox(test_project_run.BoxProbe, Case):
         status, message = preflight.check_commands(ctx)
         self.assertEqual(status, "pass", message)
         self.assertTrue(self.box_clean())
-        self.assertTrue(ctx["suite_box_ctx"]["suite_box"].startswith("verify box: on ("))
+        self.assertTrue(ctx["suite_box"].startswith("verify box: on ("))
 
     @test_project_run.BOX
     def test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work(self):
-        with mock.patch.object(project_run, "box_argv", lambda ctx, argv, tree: argv):
+        with mock.patch.object(suite_box, "box_argv", lambda ctx, argv, tree: argv):
             status, message = self.status(preflight.check_commands)
         self.assertEqual(status, "fail", message)
         self.assertIn("exited 1", message)
@@ -978,18 +979,32 @@ class Command(Case):
         for words in ("bootstrap", "CI workflow", "one passing test", "pushes it to the default branch"):
             self.assertIn(words, " ".join(between.split()))
 
+    def counted(self, *words, env=None):
+        """Run preflight.py with the suite call counted in a file the box cannot touch (the wrapper runs outside it);
+        return (exit code, output, error text, how many suite commands were started). The box stops a command's own
+        marker, so only a count taken outside the box shows that none ran."""
+        count = os.path.join(self.tools, "started")
+        wrapper = write(self.tools, "counted.py", (
+            "import sys\nsys.path.insert(0, %r)\nimport suite_box, preflight\nreal = suite_box.boxed_run\n"
+            "def spy(*args, **kwargs):\n    open(%r, 'a').close()\n    return real(*args, **kwargs)\n"
+            "suite_box.boxed_run = spy\nsys.exit(preflight.main(sys.argv[1:]))\n") % (SCRIPTS, count))
+        extra = ["--gh", self.gh, "--agent-command", self.agent_command(), "--specs", self.specs]
+        done = subprocess.run([sys.executable, wrapper, *words, *extra], cwd=self.repo, env={**os.environ, **(env or self.env())},
+                              capture_output=True, text=True, check=False, timeout=300)
+        return done.returncode, done.stdout, done.stderr, os.path.exists(count)
+
     def test_B5_repo_is_refused_in_an_item_session_and_runs_no_command(self):
-        mark = os.path.join(self.tools, "ran")
-        self.set_preflight(**{"Unit tests": f"`{sys.executable} -c \"open(r'{mark}', 'w').close()\"`"})
+        self.set_preflight(**{"Unit tests": "`python3 -c pass`"})
         for name, value in (("ENGINEERING_LOOP_ITEM_SESSION", "1"), ("ENGINEERING_LOOP_ALLOWED", "[]")):
             with self.subTest(name=name):
-                code, out, err = self.preflight("repo", self.folder, env=self.env(**{name: value}))
+                code, out, err, started = self.counted("repo", self.folder, env=self.env(**{name: value}))
                 self.assertEqual(code, 2, out + err)
                 self.assertIn("never in an item session", err)
-                self.assertFalse(os.path.exists(mark))
-        code, out, err = self.preflight("repo", self.folder)
+                self.assertFalse(started)
+        code, out, err, started = self.counted("repo", self.folder)
         self.assertEqual(code, 0, out + err)
-        self.assertTrue(os.path.exists(mark))
+        self.assertTrue(started)
+        self.assertIn("1 command(s) ran and passed", out)
 
     def test_the_whole_run_prints_no_key_value(self):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY"})

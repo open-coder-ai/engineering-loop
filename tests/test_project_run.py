@@ -22,6 +22,7 @@ from helpers import SCRIPTS, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+import suite_box
 import verify_box
 
 PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are POSIX: this system has no os.killpg")
@@ -1151,7 +1152,7 @@ class SuiteBox(BoxProbe, unittest.TestCase):
 
     @BOX
     def test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work(self):
-        with mock.patch.object(project_run, "box_argv", lambda ctx, argv, tree: argv):
+        with mock.patch.object(suite_box, "box_argv", lambda ctx, argv, tree: argv):
             self.assertEqual(project_run.run_suite(self.ctx, self.tree), self.COMMAND)
         self.assertFalse(self.box_clean())
 
@@ -1243,7 +1244,7 @@ class StepSuiteBox(BoxProbe, ProjectHarness):
         with open(self.wrapper, encoding="utf-8") as handle:
             text = handle.read()
         last = "sys.exit(project_step.main())"
-        unboxed = "project_run.box_argv = lambda ctx, argv, tree: argv"
+        unboxed = "import suite_box\nsuite_box.box_argv = lambda ctx, argv, tree: argv"
         self.wrapper = write(self.tmp, "unboxed.py", text.replace(last, unboxed + "\n" + last))
         self.assertEqual(self.step("start")[0], 0)
         code, said = self.step("tip")  # the suite runs on the project tip first: unboxed, the probes got through

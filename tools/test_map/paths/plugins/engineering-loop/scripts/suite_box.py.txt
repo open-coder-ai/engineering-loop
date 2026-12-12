@@ -1,0 +1,2 @@
+test_preflight
+test_project_run
