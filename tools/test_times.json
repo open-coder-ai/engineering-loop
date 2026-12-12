@@ -260,7 +260,8 @@
   "test_gate_confread": 19.2,
   "test_gate_commit_attribution": 8.4,
   "test_gate_deny_count": 68.2,
-  "test_eval_probes": 0.3
+  "test_eval_probes": 0.3,
+  "test_dry_run_isolation": 61.1
  },
  "tests": {
   "test_a2_fail_closed.GitHookScript.test_no_python_refuses_on_a_loop_branch_only": 0.041,
@@ -6363,6 +6364,15 @@
   "test_gate_lock_catch_up.CatchUp.test_the_history_is_searched_to_its_start_not_to_500_commits": 0.499,
   "test_gate_lock_catch_up.CatchUp.test_staged_edit_restored_in_the_working_tree_is_refused_at_the_commit": 0.689,
   "test_gate_lock_catch_up.CatchUp.test_a_mode_change_of_a_locked_test_with_the_same_content_is_refused": 1.373,
-  "test_gate_lock_catch_up.CatchUp.test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other": 0.823
+  "test_gate_lock_catch_up.CatchUp.test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other": 0.823,
+  "test_dry_run_isolation.Isolation.test_a_command_in_a_session_that_sets_the_loop_home_to_another_folder_is_refused": 15.135,
+  "test_dry_run_isolation.Isolation.test_a_record_made_only_in_the_sandboxs_own_loop_home_proves_nothing": 0.252,
+  "test_dry_run_isolation.Isolation.test_start_lead_report_and_clean_never_touch_the_persons_loop_home": 0.797,
+  "test_dry_run_isolation.Isolation.test_the_last_started_pointer_is_never_written_through_a_link": 0.243,
+  "test_dry_run_isolation.Isolation.test_a_pointer_that_is_a_link_or_corrupt_is_refused_and_never_stops_clean": 0.264,
+  "test_dry_run_isolation.Isolation.test_a_second_sandbox_does_not_reuse_the_first_sandboxs_item_checkout": 14.598,
+  "test_dry_run_isolation.Isolation.test_the_changed_remote_refusal_still_holds_for_a_repo_whose_origin_is_changed": 15.15,
+  "test_dry_run_isolation.Isolation.test_two_runs_have_separate_work_folders_and_hook_logs_and_the_second_is_not_refused": 14.617,
+  "test_dry_run_clean_guard.CleanGuard.test_a_folder_that_carries_its_own_marker_and_loop_home_record_cannot_vouch_for_itself": 0.534
  }
 }
