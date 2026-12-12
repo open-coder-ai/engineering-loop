@@ -14,6 +14,9 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5b gate_gitrepo split
+    "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
+    "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
