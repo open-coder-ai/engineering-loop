@@ -16,6 +16,7 @@ import check_tests_locked  # noqa: E402
 import project_run  # noqa: E402
 import project_trust  # noqa: E402
 import project_verify  # noqa: E402
+import project_verify_packages  # noqa: E402
 
 REASON = "the test asserted only the prefix; the plan asks for the full message"
 
@@ -86,14 +87,14 @@ class ReviewAtMerge(LockedItem):
     def test_a_failed_package_read_is_listed_as_not_read_and_delivery_completes(self):
         self.session_ended()
         self.verify_again()
-        with mock.patch.object(project_verify.check_dependencies, "check_manifests", side_effect=OSError("boom")):
+        with mock.patch.object(project_verify_packages.check_dependencies, "check_manifests", side_effect=OSError("boom")):
             self.assertIsNone(self.deliver())
         self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: boom"}])
 
     def test_a_system_exit_from_the_fact_call_is_a_not_read_row_and_delivery_completes(self):
         self.session_ended()
         self.verify_again()
-        with mock.patch.object(project_verify.check_sizing, "changed_files", side_effect=SystemExit(2)):
+        with mock.patch.object(project_verify_packages.check_sizing, "changed_files", side_effect=SystemExit(2)):
             self.assertIsNone(self.deliver())
         self.assertEqual(self.status["items"]["W001"]["packages"], [{"file": "added packages", "what": "not read: stopped (exit 2)"}])
 
@@ -103,7 +104,7 @@ class ReviewAtMerge(LockedItem):
         self.commit(f"[{self.number}] T01: add a package")
         self.verify_again()
         failed = ([], [("requirements.txt", "boom")], [], [])
-        with mock.patch.object(project_verify.check_dependencies, "check_manifests", return_value=failed):
+        with mock.patch.object(project_verify_packages.check_dependencies, "check_manifests", return_value=failed):
             self.assertIsNone(self.deliver())
         self.assertEqual(self.status["items"]["W001"]["packages"],
                          [{"file": "added packages", "what": "not read: requirements.txt: boom"}])
@@ -320,7 +321,7 @@ class UnreadParts(RepoCase):
             sys.exit(2)
         for effect, want in ((printing, "the last line "), (SystemExit(2), "stopped (exit 2)"),
                              (OSError("a\n  b\n" + "y" * 300), "a b yyy")):
-            with mock.patch.object(project_verify.check_sizing, "changed_files", side_effect=effect):
+            with mock.patch.object(project_verify_packages.check_sizing, "changed_files", side_effect=effect):
                 what = project_verify.packages_added(self.repo, self.base, "HEAD")[0]["what"]
             self.assertTrue(what.startswith("not read: " + want), what)
             self.assertLessEqual(len(what), len("not read: ") + 200)
@@ -345,7 +346,7 @@ class UnreadParts(RepoCase):
         self.assertEqual(rows, [])
 
     def test_a_part_the_walk_cannot_compare_is_listed(self):
-        with mock.patch.object(project_verify, "walk", side_effect=ValueError("x")):
+        with mock.patch.object(project_verify_packages, "walk", side_effect=ValueError("x")):
             rows = self.second(name="b")
         self.assertEqual(len(rows), 2, rows)
 
