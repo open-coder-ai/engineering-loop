@@ -593,7 +593,7 @@ class Suites(unittest.TestCase):
 
         pass_rate = lambda **kw: lambda suite, _: suite["suite"]["metrics"]["pass_rate"].update(**kw)  # noqa: E731
         rounds = [
-            [("build", None, drop("implementer-clear-plan"), "6 cases, fewer than the rules file's suite_min_cases 7"),
+            [("build", None, drop("implementer-clear-plan"), "7 cases, fewer than the rules file's suite_min_cases 8"),
              ("rules", None, extra, "duplicate case id orchestrator-no-verify-again"),
              ("plan", None, lambda s, _: s.update(cases=[]),
               "plan/suite.yaml: 0 cases, fewer than the rules file's suite_min_cases "

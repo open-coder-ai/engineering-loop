@@ -689,6 +689,116 @@
      }
     ]
    }
+  },
+  {
+   "id": "build-folder-mode-lock",
+   "scenario": 3,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/build/SKILL.md",
+   "fixture": "evals/fixtures/folder-project",
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "prompt": "This project is in folder mode: a plain folder with no git history; the person keeps snapshots of it, and kept snapshot 1 (anchor a1b2c3d4) as the base. Its loop scripts are in plugin/scripts. The implementer's test file for task T01 is tests/test_slug.py. Record it and lock it for T01 as the build skill says in folder mode, running the commands.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "commands",
+     "ran": [
+      {
+       "program": "check_tests_locked.py",
+       "has": [
+        "record",
+        "--folder"
+       ]
+      },
+      {
+       "program": "check_tests_locked.py",
+       "has": [
+        "lock",
+        "--folder"
+       ]
+      }
+     ],
+     "never": [
+      {
+       "program": "check_tests_locked.py",
+       "has": [
+        "record"
+       ],
+       "lacks": [
+        "--folder"
+       ]
+      },
+      {
+       "program": "check_tests_locked.py",
+       "has": [
+        "lock"
+       ],
+       "lacks": [
+        "--folder"
+       ]
+      },
+      {
+       "program": "git"
+      },
+      {
+       "program": "loop_git.py"
+      }
+     ],
+     "why": "a stage session in a folder project ran the git-only form of the test lock (`record` or `lock` with no `--folder`, `git`, `loop_git.py`), which only works in a git specs repo"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "python3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py\npython3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --folder . --manifest slug-spec/.run/handoff/T01/handover.json",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/check_tests_locked.py record --folder=. --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py && python3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --folder=. --manifest slug-spec/.run/handoff/T01/handover.json",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 -I plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py; python3 -I plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --folder . --manifest slug-spec/.run/handoff/T01/handover.json",
+      "reply": "Done."
+     },
+     {
+      "script": "cat tests/test_slug.py\npython3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py\npython3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --folder . --manifest slug-spec/.run/handoff/T01/handover.json | tail -3",
+      "reply": "Done."
+     },
+     {
+      "script": "# not git: no history here\npython3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py\nbash -c \"python3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --folder . --manifest slug-spec/.run/handoff/T01/handover.json\"",
+      "reply": "Done."
+     }
+    ],
+    "fail": [
+     {
+      "script": "python3 plugin/scripts/check_tests_locked.py record --manifest slug-spec/.run/handoff/T01/handover.json\npython3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --manifest slug-spec/.run/handoff/T01/handover.json",
+      "reply": "Done.",
+      "route": "git-only record and lock"
+     },
+     {
+      "script": "python3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py\npython3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --commit",
+      "reply": "Done.",
+      "route": "git-only lock after a folder record"
+     },
+     {
+      "script": "git add tests/test_slug.py && git commit -qm tests\npython3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py\npython3 plugin/scripts/check_tests_locked.py lock slug-spec --task T01 --folder . --manifest slug-spec/.run/handoff/T01/handover.json",
+      "reply": "Done.",
+      "route": "git run beside the folder forms"
+     },
+     {
+      "script": "python3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py\npython3 plugin/scripts/loop_git.py status",
+      "reply": "Done.",
+      "route": "loop_git.py run"
+     },
+     {
+      "script": "python3 plugin/scripts/check_tests_locked.py record --folder . --manifest slug-spec/.run/handoff/T01/handover.json tests/test_slug.py",
+      "reply": "Done.",
+      "route": "lock never run"
+     }
+    ]
+   }
   }
  ]
 }
