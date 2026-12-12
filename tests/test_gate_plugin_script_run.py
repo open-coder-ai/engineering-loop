@@ -35,7 +35,7 @@ class PluginScriptRun(TrustBase):
         write(self.root, "scripts/collect_run_summary.py", "sub.add_parser(\"save-findings\")\n")
         write(self.root, "scripts/gate_trust.py", "x = 1\n")
         write(self.root, "hooks/claude-hooks.json", "{}\n")
-        write(self.root, "skills/rules/SKILL.md", "x\n")
+        write(self.root, "skills/rules/notes.txt", "x\n")
         self.spec, self.file = os.path.join(self.specs, "feat"), ".run/handoff/findings-T01.md"
         patch = mock.patch.object(gate_trust, "PLUGIN_ROOT", self.root)
         patch.start()
