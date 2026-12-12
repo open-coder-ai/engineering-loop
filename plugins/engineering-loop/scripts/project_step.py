@@ -35,6 +35,7 @@ import project_run as run
 import project_sync as sync
 import project_trust
 import suite_clone
+import tip_box
 from loop_md import console_replace
 
 NotNow = run.NotNow  # a step the project is not ready for: refused, and the project is not marked stopped
@@ -120,8 +121,7 @@ def tip(ctx, backlog, args):
 
 
 def tipped(ctx, status, backlog):
-    """Check the tip (run.check_tip), record a green one for run and settle which items are ready (the first tip
-    after start names them), or ready the repair item it registered."""
+    """Check the tip (run.check_tip): a green one is recorded with its box state, a red one readies a repair item."""
     repair = (status.get("repair") or {}).get("item")
     if repair and status["items"][repair]["state"] not in run.FINAL:
         raise NotNow(f"the repair item {repair} has not run yet: project_step.py run {run.item_words(ctx, repair)}")
@@ -132,7 +132,7 @@ def tipped(ctx, status, backlog):
         run.save(ctx, status)
         print(f"tip: red; repair item {name} registered; next: project_step.py run {run.item_words(ctx, name)}")
         return 1
-    status["tip_green"] = [ctx["tip_checked"], run.suite_of(ctx, status)]  # the commit the suite ran on
+    tip_box.green(ctx, status, ctx["tip_checked"], run.suite_of(ctx, status))  # the commit the suite ran on
     run.settle(status, backlog)  # as run does before an item: waiting, ready and blocked as the backlog has them
     run.save(ctx, status)
     print(f"tip: green at {status['tip_green'][0][:12]}; items ready: {', '.join(ready(status)) or 'none'}")
@@ -638,7 +638,7 @@ def drive(ctx, status, item):
     entry.pop("catch_up", None)
     if entry["state"] == "merged" and ctx.get("suite_green"):
         with run.synced(ctx, status):
-            status["tip_green"] = [ctx["suite_green"][0], list(ctx["suite_green"][1])]
+            tip_box.green(ctx, status, ctx["suite_green"][0], list(ctx["suite_green"][1]))
             run.save(ctx, status)
     run.stop_at_park(ctx, status, item)
     return 0 if entry["state"] == "merged" else 1
