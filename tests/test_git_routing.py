@@ -55,7 +55,7 @@ ALLOWED = {
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",
     ("preflight.py", "run_launch_child"): "starts one fixed python -c probe child (no git) with the session's environment",
-    ("preflight.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
+    ("preflight_rules.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
     ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
     ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
                                          "staged files in a temporary folder; no git, no repository folder",
@@ -193,7 +193,7 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_every_direct_git_call_site_asks_harden_for_a_snapshot(self):
         """P5c round 5: git reads a repository's own config at every command unless it runs on loop_paths' snapshot, so a
         call site that hardens an argv without `snapshot=` is raceable by a concurrent writer: it fails here."""
-        sites = (("loop_git.py", "git"), ("preflight.py", "run"), ("gate_base.py", "run_in_time"),
+        sites = (("loop_git.py", "git"), ("preflight_base.py", "run"), ("gate_base.py", "run_in_time"),
                  (os.path.join("guard_checks", "gitchange.py"), "run_git"), (os.path.join("guard_checks", "blobs.py"), "start"),
                  ("loop_paths.py", "run_in"))
         for name, function in sites:
