@@ -1,0 +1,12 @@
+# Feature: add-note
+- After: skeleton
+- Kind: feature
+- Goal: A person adds a note and lists it.
+- Must:
+  - `notes add` stores a note.
+  - `notes list` prints it.
+- Not doing: anything outside this goal.
+- Goals: G1 · Rules: P1 · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 3 tasks
