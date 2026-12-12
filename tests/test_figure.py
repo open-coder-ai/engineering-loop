@@ -23,7 +23,8 @@ def load(*parts):
 LIBRARIES = (
     "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",
-    "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
+    "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "project_trust_anchor.py", "project_trust_lock.py", "project_trust_sweep.py",
+    "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)

@@ -15,6 +15,7 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 import project_trust  # noqa: E402
+import project_trust_sweep  # noqa: E402
 
 NAMED = "import ctypes, time; ctypes.CDLL(None).prctl(15, b'\\xffx', 0, 0, 0); time.sleep(60)"
 
@@ -56,11 +57,11 @@ class OddName(unittest.TestCase):
 
     def test_a_stat_that_cannot_be_parsed_keeps_the_sweep_unsettled_and_is_not_killed(self):
         table = {os.getpid(): (1, os.getpgrp(), "R"), 999999: (project_trust.UNPARSED, project_trust.UNPARSED, "?")}
-        with mock.patch.object(project_trust, "processes", return_value=table), \
+        with mock.patch.object(project_trust_sweep, "processes", return_value=table), \
                 mock.patch.object(project_trust.os, "kill") as kill:
             self.assertTrue(project_trust.kill_round(set(), {os.getpgrp()}))
         kill.assert_not_called()
-        with mock.patch.object(project_trust, "stat_fields", return_value=[]), \
+        with mock.patch.object(project_trust_sweep, "stat_fields", return_value=[]), \
                 mock.patch.object(project_trust.os, "listdir", return_value=["999999"]):
             self.assertEqual(project_trust.processes()[999999][0], project_trust.UNPARSED)
 
