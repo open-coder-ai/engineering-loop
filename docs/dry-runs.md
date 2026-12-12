@@ -1,7 +1,7 @@
 # Live project dry runs
 
-This page keeps the first six, 2026-11-24 to 2026-11-26, of the 25 runs of the built-in `project-three-items` case that
-[`runs.json`](runs.json) lists. Runs 7 to 12 were driver-led (2026-11-30 to 2026-12-02) and 13 more were led by an
+This page keeps the first six, 2026-11-24 to 2026-11-26, of the 28 runs of the built-in `project-three-items` case that
+[`runs.json`](runs.json) lists. Runs 7 to 12 were driver-led (2026-11-30 to 2026-12-02) and 16 more were led by an
 agent (2026-12-04 to 2026-12-12); they are in that file, not in the table below. The maintainer ran the six on their own machine. The raw records are not published, so these figures are as the maintainer recorded them from the driver (the long-running loop that then ran every project; a lead agent leads one now),
 the sessions' own output and `dry_run.py report`; you cannot re-derive them from this repository.
 
