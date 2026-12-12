@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import test_loop_gate_blind_spots as base
+from gate_patch import patch_gate
 from helpers import SCRIPTS, run_script, write
 from test_state_integrity import MARKER, StateGateBase
 
@@ -83,8 +84,8 @@ class EveryBranch(base.Blind):
                               "tool_input": {"command": "git status"}})
         said = io.StringIO()
         loop_gate.known.cache_clear()
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(loop_gate, "stdin_text", lambda: payload), \
-                mock.patch.object(loop_gate, "judged", side_effect=RuntimeError("boom")), \
+        with mock.patch.dict(os.environ, self.env), patch_gate("stdin_text", lambda: payload), \
+                patch_gate("judged", side_effect=RuntimeError("boom")), \
                 mock.patch("sys.stdout", said):
             loop_gate.hook()
         loop_gate.known.cache_clear()
