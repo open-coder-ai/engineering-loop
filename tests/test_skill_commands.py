@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5 loop_gate split
+    "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it
     # H5 project_run split 1
     "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
     "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
