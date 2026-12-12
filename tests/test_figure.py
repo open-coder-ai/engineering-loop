@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5b gate_judge_git split
+    "gate_judge_git_names.py", "gate_judge_git_rules.py", "gate_judge_git_home.py", "gate_judge_git_push.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",

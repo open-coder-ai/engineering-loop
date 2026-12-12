@@ -4,7 +4,8 @@ import sys
 from unittest import mock
 
 GATE_MODULES = ("gate_base", "gate_ghwords", "gate_shell", "gate_gitconfig", "gate_gitrepo", "gate_gitrefs",
-                "gate_rules", "gate_rules_specs", "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs",
+                "gate_rules", "gate_rules_specs", "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_git_names",
+                "gate_judge_git_rules", "gate_judge_git_home", "gate_judge_git_push", "gate_judge_specs",
                 "gate_judge_gh", "gate_judge_l2", "loop_gate")
 
 
