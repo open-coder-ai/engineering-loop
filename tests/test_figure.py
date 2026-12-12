@@ -23,6 +23,10 @@ def load(*parts):
 LIBRARIES = (
     # H5b gate_base split
     "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
+    # H5b gate_confread split
+    "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
+    # H5b gate_wrappers split
+    "gate_wrappers_specs.py",
     # H5b gate_gitconfig split
     "gate_gitconfig_dynamic.py", "gate_gitconfig_flags.py", "gate_gitconfig_runtime.py", "gate_gitconfig_text.py",
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
