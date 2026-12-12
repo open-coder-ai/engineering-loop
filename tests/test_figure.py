@@ -124,6 +124,7 @@ LIBRARIES = (
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # its split modules
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
+    "run_in_worktree.py",  # W2-30 Part 2b: runs the build's commands in its work checkout; checks nothing, not drawn
     "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
