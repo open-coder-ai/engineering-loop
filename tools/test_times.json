@@ -2055,6 +2055,8 @@
   "test_gate_records_env.HomeRecords.test_a_read_and_a_write_beside_them_pass": 0.522,
   "test_gate_records_env.HomeRecords.test_each_shell_write_delete_and_move_of_a_marker_or_the_stop_request_is_refused_from_anywhere": 13.979,
   "test_gate_records_env.RefFiles.test_a_file_tool_call_on_a_ref_file_is_refused_and_one_beside_it_is_silent": 11.087,
+  "test_gate_records_env.RefFiles.test_a_write_or_delete_of_head_is_no_way_round_a_branch_switch_the_gate_refuses": 3.46,
+  "test_gate_records_env.RefFiles.test_a_branch_switch_the_gate_allows_and_a_read_of_head_stay_allowed": 1.787,
   "test_gate_records_env.RefFiles.test_a_read_of_the_ref_files_passes_and_so_does_a_write_beside_them": 2.093,
   "test_gate_records_env.RefFiles.test_a_ref_file_of_a_repo_the_loop_does_not_know_is_not_judged": 0.17,
   "test_gate_records_env.RefFiles.test_each_shell_write_delete_and_move_is_refused": 24.287,
