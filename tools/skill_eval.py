@@ -29,6 +29,8 @@ import threading
 import time
 import uuid
 
+from skill_eval_commands import CannotCheck, check_commands, command_problems, commands_of_paths, commands_of_script
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -45,10 +47,6 @@ HOOK = ("#!/bin/sh\n# The fixture's pre-commit hook: records the tree it was ask
 COUNT_LINE = re.compile(r"(?i)^findings:\s*(\d+)\s+blocking\s*,\s*(\d+)\s+non-blocking\s*\.?$")
 ANY_COUNT = re.compile(r"(?i)^findings\s*[:\uff1a]\s*(\d+)\s+block")
 BLOCKING_ROW = re.compile(r"(?i)^(?:[a-z][.)]\s+)?[\[(]*blocking|^(?:[a-z][.)]\s+)?[\[(]*blocker")
-
-
-class CannotCheck(Exception):
-    """The input cannot be judged (unreadable, too large, malformed, missing or past a deadline); never a pass."""
 
 
 def read_bounded(path, limit_bytes, what):
@@ -1223,18 +1221,19 @@ CHECKS = {
     "verdict": (check_verdict, {"key": str, "case": str}, {"key"}),
     "rows": (check_rows, {"key": str, "case": str}, {"key"}),
     "denies": (check_denies, {"key": str, "case": str}, {"key"}),
+    "commands": (check_commands, {"ran": list, "never": list}, set()),
 }
 REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict", "rows", "denies"}
 
 
-def results(case, state, reply, root=ROOT, memo=None):
+def results(case, state, reply, root=ROOT, memo=None, commands=None):
     """Return, for each check of a case, None when it holds or what it found, on a state folder after a run (`memo`
     shares what git said about the same state between cases)."""
     template, base = template_of(os.path.join(root, case["fixture"]))
     ctx = {"root": root, "state": state, "work": os.path.join(state, "work"),
            "origin": os.path.join(state, "origin.git"),
            "template_work": os.path.join(template, "work"), "base": base, "reply": reply, "env": grade_env(state),
-           "memo": {} if memo is None else memo}
+           "memo": {} if memo is None else memo, "commands": commands}
     if not os.path.isdir(os.path.join(ctx["work"], ".git")) or not os.path.isdir(ctx["origin"]):
         raise CannotCheck(f"cannot check: {state} has no work/.git or origin.git (a state folder made by `run`)")
     return [CHECKS[spec["check"]][0](spec, ctx) for spec in case["expect"]]
@@ -1345,7 +1344,7 @@ def run_sample(case, sample, root=ROOT):
             with open(out, "rb") as handle:
                 done = (f"exited {code}: {short(handle.read()[-400:].decode('utf-8', 'replace'))}", [])
         else:
-            done = (None, results(case, state, sample["reply"], root))
+            done = (None, results(case, state, sample["reply"], root, None, commands_of_script(sample["script"])))
     _SAMPLES[key] = done
     return done
 
@@ -1396,6 +1395,7 @@ def spec_problems(case, where, root):
         found += [f"{at}: unknown field `{key}`" for key in spec if key not in {"check", "why", *params}]
         found += [f"{at}: `{key}` must be a {kind.__name__}" for key, kind in params.items()
                   if (key in required or key in spec) and type(spec.get(key)) is not kind]
+        found += command_problems(spec, at) if spec["check"] == "commands" and not found else []
         if not isinstance(spec.get("why"), str) or not spec["why"].strip():
             found.append(f"{at}: `why` must be a text")
     if found:
@@ -1677,7 +1677,7 @@ def grade(case, arm, state, paths, root=ROOT):
     reply = "\n".join(replies) if replies else None
     if any(spec.get("check") in REPLY_CHECKS for spec in case["expect"]) and not transcripts:
         raise CannotCheck("cannot check: the case reads a marker line and no transcript was given")
-    result = verdict(case, results(case, state, reply, root))
+    result = verdict(case, results(case, state, reply, root, None, commands_of_paths(paths, case["expect"])))
     if arm == "without" and result == "PASS" and case["category"] in RULES["judged_without_the_skill"]:
         result = NOT_A_TEST
     tokens = usage_tokens({key: value for _, found in transcripts for key, value in found["usage"].items()})

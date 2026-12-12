@@ -1,0 +1,5 @@
+test_figure
+test_project_review_at_merge
+test_select_checks
+test_skill_commands
+test_yagni_sm2

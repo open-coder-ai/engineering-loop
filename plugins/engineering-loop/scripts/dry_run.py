@@ -18,12 +18,15 @@ import check_backlog
 import check_tests_locked
 import dry_run_agent
 import dry_run_repeat
+import gate_unread
 import loop_gate
 import loop_paths
 import project_guard
 import project_run
 import scrub_content
 from collect_run_summary import STAGES
+from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox, inside_home, last_path,  # noqa: F401
+                          person_home, person_record, read_last, record_sandbox, remember, sandbox_home, sandbox_record)
 from guard_checks.report import esc
 from loop_md import console_replace, table_rows
 
@@ -31,8 +34,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
 MARKER = dry_run_agent.MARKER
 OWN_SPEC_FINDING = "spec.md was added after approval"  # the one finding a feature's own spec stage makes
-LAST = "dry-run.json"
-SANDBOXES = "dry-run-sandboxes.json"
 BUILT = ("origin.git", "production", "specs")
 IDENTITY = ("-c", "user.name=Engineering Loop dry run", "-c", "user.email=dry-run@example.invalid",
             "-c", "commit.gpgsign=false")
@@ -66,10 +67,6 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
 PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
-
-
-class Stop(Exception):
-    """The dry run could not be set up, reported or cleaned."""
 
 
 def git(repo, *args):
@@ -120,53 +117,6 @@ def case_layout(case, asked=None):
     return layout
 
 
-def remember(sandbox):
-    """Record the last sandbox started (or forget it) in the person's own folder."""
-    path = os.path.join(loop_paths.home(), LAST)
-    if sandbox is None:
-        if os.path.exists(path):
-            os.remove(path)
-        return
-    os.makedirs(loop_paths.home(), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"last": sandbox}, handle)
-        handle.write("\n")
-
-
-def sandbox_record():
-    """Return {real path: token} of the sandboxes start made; {} only when the file is absent, else stop."""
-    path = os.path.join(loop_paths.home(), SANDBOXES)
-    try:
-        with open(path, encoding="utf-8") as handle:
-            found = json.load(handle)
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as error:
-        raise Stop(f"{path} is unreadable ({error.__class__.__name__}); refusing to replace it") from error
-    if not isinstance(found, dict):
-        raise Stop(f"{path} is not a table of sandboxes; refusing to replace it")
-    return found
-
-
-def record_sandbox(sandbox, token, lead="driver"):
-    """Add (token) or remove (None) a sandbox in the private record that start keeps outside the sandbox.
-
-    The record also holds who leads it, as the person passed it to start: a session in the sandbox can rewrite the
-    sandbox's marker file, so the report reads the lead from here."""
-    with loop_paths.exclusive(loop_paths.home(), "the dry-run sandbox record"):
-        found = sandbox_record()
-        origin = os.path.join(sandbox, "origin.git")
-        if token is None:
-            found.pop(sandbox, None)
-        else:
-            found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox), "lead": lead}
-        loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
-    if token is None:  # after the lock above is let go: these take the same lock
-        loop_paths.forget_local_remote(origin)
-    else:
-        loop_paths.allow_local_remote(origin)  # the sandbox's own bare origin: the one local remote git may use
-
-
 def refuse_unproven(sandbox):
     """Stop unless start recorded this folder, its token and its parent, it has what start builds, and it is safe."""
     try:
@@ -174,9 +124,16 @@ def refuse_unproven(sandbox):
             token = json.load(handle).get("token")
     except (OSError, ValueError, AttributeError):
         token = None
-    entry = sandbox_record().get(sandbox)
+    if gate_unread.item_session():  # a dry run is cleaned by the person, never by a session in it
+        raise Stop("clean is refused in a loop item session: a person cleans a dry run; left alone")
+    if inside_a_sandbox(os.getcwd()):
+        raise Stop("clean is refused from a folder inside a dry-run sandbox: run it from outside; left alone")
+    if inside_a_sandbox(person_home()):  # a session can write a loop home in a sandbox, and forge a record there
+        raise Stop(f"the loop home {person_home()} is in a dry-run sandbox, so its record proves nothing: left alone")
+    entry = person_record().get(sandbox)
     if not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
-        raise Stop(f"{sandbox} is not a sandbox this machine's dry_run.py started (no matching record): left alone")
+        raise Stop(f"{sandbox} is not a sandbox this machine's dry_run.py started (no matching record in the loop "
+                   "home): left alone; one started before DR-ISO-1 is cleaned by the version that started it")
     parent = os.path.dirname(sandbox)
     if entry.get("parent") != parent or not all(os.path.isdir(os.path.join(sandbox, name)) for name in BUILT):
         raise Stop(f"{sandbox} is not a fresh folder start made in {entry.get('parent')} (it lacks {', '.join(BUILT)}"
@@ -187,7 +144,7 @@ def refuse_unproven(sandbox):
 def refuse_location(sandbox):
     """Stop when the folder is a place clean would refuse: a root, a git repository, or at or above your home."""
     parent = os.path.dirname(sandbox)
-    held = [os.path.realpath(path) for path in (os.path.expanduser("~"), loop_paths.home(), os.getcwd())]
+    held = [os.path.realpath(path) for path in (os.path.expanduser("~"), person_home(), os.getcwd())]
     holds = any(path == sandbox or path.startswith(sandbox + os.sep) for path in held)
     above_home = parent == held[0] or held[0].startswith(parent + os.sep)
     if parent == sandbox or above_home or holds or os.path.exists(os.path.join(sandbox, ".git")):
@@ -198,11 +155,9 @@ def refuse_location(sandbox):
 def sandbox_of(folder):
     """Return the sandbox to act on: the folder given, else the last one started; stop when it is not a sandbox."""
     if folder is None:
-        path = os.path.join(loop_paths.home(), LAST)
-        if not os.path.exists(path):
+        folder = read_last()
+        if folder is None:
             raise Stop("no dry run has been started; run: dry_run.py start")
-        with open(path, encoding="utf-8") as handle:
-            folder = json.load(handle).get("last")
     folder = os.path.realpath(folder)
     if not os.path.exists(os.path.join(folder, MARKER)):
         raise Stop(f"{folder} is not a dry-run sandbox (it has no {MARKER} file)")
@@ -221,7 +176,7 @@ def led_by(sandbox, asked=None):
     That is read from the private record outside the sandbox. The marker file in the sandbox, which a session there
     can rewrite, counts only towards "agent": it can add the agent-led check, never take it away.
     """
-    entry = sandbox_record().get(sandbox)
+    entry = person_record().get(sandbox)
     recorded = entry.get("lead") if isinstance(entry, dict) else None
     return "agent" if "agent" in (asked, recorded, marked(sandbox).get("lead")) else "driver"
 
@@ -273,6 +228,13 @@ def start(args):
     with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
         json.dump({"case": case["name"], "token": token}, handle)
         handle.write("\n")
+    os.makedirs(sandbox_home(sandbox), exist_ok=True)
+    with inside_home(sandbox):  # the record, the grants and every later file of the run go in the sandbox's own home
+        return build(args, sandbox, token, case, layout, lead)
+
+
+def build(args, sandbox, token, case, layout, lead):
+    """Build the sandbox's repositories and records, with its own loop home as the loop's home; return 0."""
     record_sandbox(sandbox, token, lead)
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
@@ -321,6 +283,8 @@ def start(args):
     print(f"production repo: {production}")
     print(f"specs repo: {specs}")
     print(f"use case: {os.path.join(sandbox, 'USE-CASE.md')}")
+    print(f"loop home: {sandbox_home(sandbox)} (this sandbox's own; set ENGINEERING_LOOP_HOME to it for a loop command "
+          "you run in the sandbox)")
     print(scrub_content.report_line(removed).replace("scrub:", "use case scrubbed:", 1))
     print()
     print(scrubbed.rstrip())
@@ -440,6 +404,14 @@ def sandbox_preflight(args):
     top = loop_paths.run_in(folder, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
                             encoding="utf-8", errors="replace", check=False).stdout.strip()
     sandbox = os.path.dirname(os.path.realpath(top)) if top else ""
+    if not sandbox or not os.path.exists(os.path.join(sandbox, MARKER)):
+        raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
+    with inside_home(sandbox):
+        return preflight_in_home(folder, top, sandbox)
+
+
+def preflight_in_home(folder, top, sandbox):
+    """Pass only when the approval holds, with the sandbox's own record as the proof it is a sandbox."""
     try:
         with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
             token = json.load(handle).get("token")
@@ -976,6 +948,12 @@ def positive(text):
 def lead(args):
     """Run the lead session of an agent-led project dry run; exit 0 when it ended with 0, else 1."""
     sandbox = sandbox_of(args.dir)
+    with inside_home(sandbox):
+        return lead_in_home(args, sandbox)
+
+
+def lead_in_home(args, sandbox):
+    """Run the lead (or print it, --dry) with the sandbox's own loop home; return 0 when it ended with 0, else 1."""
     mark = marked(sandbox)
     if led_by(sandbox) != "agent":
         raise Stop(f"{sandbox} is not an agent-led project dry run; start one with: dry_run.py start --case "
@@ -1033,6 +1011,12 @@ def witness_line(args, sandbox, failed):
 def report(args):
     """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
     sandbox = sandbox_of(args.dir)
+    with inside_home(sandbox):
+        return report_in_home(args, sandbox)
+
+
+def report_in_home(args, sandbox):
+    """Print the checks of the sandbox's end state, read from its own loop home; return 1 on a fail, else 0."""
     results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
         print(f"{'pass' if passed else 'fail'}  {what}{': ' + detail if detail else ''}")
@@ -1068,76 +1052,28 @@ def notes(args):
     return 0
 
 
-def clone_origin(folder):
-    """Return the real path of the origin a checkout was cloned from (its own .git/config says), '' when unknown."""
-    try:
-        with open(os.path.join(folder, ".git", "config"), encoding="utf-8") as handle:
-            found = re.search(r"^\s*url\s*=\s*(.+?)\s*$", handle.read(), re.MULTILINE)
-    except OSError:
-        return ""
-    return os.path.realpath(found.group(1).removeprefix("file://")) if found else ""
-
-
-def remove_run_files(sandbox):
-    """Layout 2: remove what a run made in the loop's home for this sandbox: the feature checkouts cloned from its
-    origin (<home>/work/<project>/<feature>, and <home>/work/<project> once empty) and each split's driver files
-    (<home>/project-run/<key>.*). Other checkouts and files there are not the sandbox's and stay. Return what stayed."""
-    try:
-        paths = loop_paths.resolve(os.path.join(sandbox, "production"))
-        splits = project_splits(paths) if paths.get("layout") == 2 else {}
-    except loop_paths.NotSet:
-        return []
-    origin, stayed = os.path.realpath(os.path.join(sandbox, "origin.git")), []
-    work = os.path.join(loop_paths.home(), "work", paths["project"])
-    for name in sorted(os.listdir(work)) if os.path.isdir(work) and not os.path.islink(work) else []:
-        folder = os.path.join(work, name)
-        if clone_origin(folder) == origin and not os.path.islink(folder):
-            loop_paths.TRUSTED_CHECKOUTS.discard(os.path.realpath(folder))
-            loop_paths.rmtree(folder)
-        else:
-            stayed.append(folder)
-    with contextlib.suppress(OSError):  # only the project's own folder, and only when empty: <home>/work may be older
-        os.rmdir(work)
-    run_dir = os.path.join(loop_paths.home(), "project-run")
-    for split in splits:
-        key = loop_paths.run_key(paths, split)
-        for name in (f"{key}.lock", f"{key}.state.json", f"{key}.stop", f"{key}-sessions"):
-            path = os.path.join(run_dir, name)
-            if os.path.isdir(path) and not os.path.islink(path):
-                loop_paths.rmtree(path)
-            elif os.path.lexists(path):
-                os.remove(path)
-    return stayed
-
-
 def clean(args):
-    """Remove the sandbox, what its run made in the loop's home (layout 2), and the saved link to its specs repo."""
+    """Remove the sandbox with everything its run made: its own loop home (checkouts, records, grants, hook logs, the
+    saved link to its specs repo) is a folder in it. The person's own loop home is not read or written."""
     sandbox = sandbox_of(args.dir)
-    refuse_unproven(sandbox)
-    stayed = remove_run_files(sandbox)
-    path = os.path.join(loop_paths.home(), "repos.json")
-    if os.path.exists(path):
-        saved = loop_paths.load()
-        inside = sandbox + os.sep
-        saved["projects"] = {key: entry for key, entry in saved["projects"].items()
-                             if not (str(entry.get("root", "")) + os.sep).startswith(inside)}
-        if str(saved.get("default", "")).startswith(inside):
-            del saved["default"]
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(saved, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-    loop_paths.rmtree(sandbox)
-    record_sandbox(sandbox, None)
-    last = os.path.join(loop_paths.home(), LAST)
-    if os.path.exists(last):
-        with open(last, encoding="utf-8") as handle:
-            ours = os.path.realpath(json.load(handle).get("last", "")) == sandbox
-        if ours:  # removed after the file is closed: Windows refuses to remove an open file
-            remember(None)
+    with inside_home(sandbox):  # its record, grants and checkouts are in its own home, which goes with it
+        refuse_unproven(sandbox)
+        loop_paths.rmtree(sandbox)
+    record_sandbox(sandbox, None)  # the person's record forgets it
+    remember_gone(sandbox)
     print(f"dry run: removed {sandbox}")
-    for folder in stayed:
-        print(f"left alone, not cloned from this sandbox's origin: {folder}")
     return 0
+
+
+def remember_gone(sandbox):
+    """Forget the last-started pointer when it names the sandbox that was just removed; a pointer that is a link or
+    corrupt is left as it is and never stops the clean."""
+    try:
+        ours = read_last() is not None and os.path.realpath(read_last()) == sandbox
+    except Stop:
+        return
+    if ours:
+        remember(None)
 
 
 def main(argv=None):

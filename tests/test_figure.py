@@ -22,6 +22,7 @@ def load(*parts):
 
 LIBRARIES = (
     "verify_box_env.py",  # imported by verify_box.py (W2-30a): the env scrub and the --checkout guard; no CLI
+    "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
     "verify_record_summaries.py",

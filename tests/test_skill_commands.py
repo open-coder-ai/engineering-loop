@@ -15,6 +15,7 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     "verify_box_env.py",  # imported by verify_box.py (W2-30a): the env scrub and the --checkout guard; no CLI
+    "dry_run_home.py",  # a dry run's loop-home and record helpers (DR-ISO-1)
     "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
     "verify_record_summaries.py",
