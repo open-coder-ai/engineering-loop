@@ -15,6 +15,7 @@ from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import preflight  # noqa: E402
+from preflight_patch import patch_preflight  # noqa: E402
 import project_run  # noqa: E402
 import suite_box
 import test_project_run  # its BoxProbe mixin only: a test case imported by name would run twice
@@ -745,7 +746,7 @@ class Agent(Case):
             seen["push"] = subprocess.run(["git", "-C", cwd, "remote", "get-url", "--push", "origin"],
                                           capture_output=True, text=True, check=False).stdout.strip()
             return 0, "engineering loop: refused"
-        with mock.patch.object(preflight, "run", fake), mock.patch("shutil.which", return_value="/bin/claude"):
+        with patch_preflight("run", fake), mock.patch("shutil.which", return_value="/bin/claude"):
             status, _ = self.status(preflight.check_agent)
         self.assertEqual(status, "pass")
         self.assertEqual(seen["argv"][1:3], ["--max-turns", "4"])
