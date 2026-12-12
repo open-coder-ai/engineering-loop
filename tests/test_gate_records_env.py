@@ -59,6 +59,38 @@ class RefFiles(StateGateBase):
         self.assertIsNone(self.file_tool("Write", os.path.join(self.repo, "refs", "heads", "project", "alpha")))
         self.assertIsNone(self.file_tool("Write", os.path.join(self.repo, "docs", "packed-refs")))
 
+    def hook_bash(self, command, item=False):
+        """Send a Bash pre-tool hook event through the real hook entry and return the refusal reason, else None."""
+        payload = {"session_id": "s", "cwd": self.repo, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": command}}
+        env = {**self.env, **({"ENGINEERING_LOOP_ITEM_SESSION": "1"} if item else {})}
+        code, out, err = run_script("loop_gate.py", "hook", env=env, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return (json.loads(out) if out.strip() else {}).get("permissionDecisionReason")
+
+    def test_a_write_or_delete_of_head_is_no_way_round_a_branch_switch_the_gate_refuses(self):
+        """W2-31 assessment: no bypass. The control is a switch the gate really refuses; each form of the HEAD
+        write is refused as well, through the hook entry, and HEAD is left as it was."""
+        head = os.path.join(self.repo, ".git", "HEAD")
+        with open(head) as handle:
+            before = handle.read()
+        self.assertIn("default-merge", self.hook_bash("git checkout main", item=True) or "")
+        self.assertIn("default-merge", self.hook_bash("git switch main", item=True) or "")
+        for command in ("rm .git/HEAD", "rm -f .git/HEAD", "echo 'ref: refs/heads/main' > .git/HEAD",
+                        "printf 'ref: refs/heads/main' >> .git/HEAD", "cd .git && rm HEAD", "mv .git/HEAD gone"):
+            for item in (False, True):
+                self.assertIn(REFS, self.hook_bash(command, item) or "", (command, item))
+        for tool in ("Write", "Edit"):
+            self.assertIn(REFS, (self.file_tool(tool, head) or {}).get("permissionDecisionReason", ""), tool)
+        with open(head) as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_a_branch_switch_the_gate_allows_and_a_read_of_head_stay_allowed(self):
+        self.git("branch", "other", "main")
+        for command in ("git checkout other", "git switch other", "git status", "git log -1", "cat .git/HEAD",
+                        "git rev-parse --abbrev-ref HEAD", "grep ref .git/HEAD", "ls .git"):
+            self.assertIsNone(self.hook_bash(command, item=True), command)
+
     def test_a_ref_file_of_a_repo_the_loop_does_not_know_is_not_judged(self):
         self.assertFalse(self.ref_refused("echo abc > /srv/other/.git/refs/heads/main"))
 
