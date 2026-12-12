@@ -59,7 +59,7 @@ class WindowsLockContention(unittest.TestCase):
 
     def test_the_budget_lock_waits_through_eacces_on_windows(self):
         calls = self.windows(3)
-        with mock.patch.object(collect_run_summary, "log_path", lambda spec: os.path.join(spec, ".run", "x.jsonl")):
+        with mock.patch("collect_run_summary_budget.log_path", lambda spec: os.path.join(spec, ".run", "x.jsonl")):
             with collect_run_summary.budget_lock(self.folder):
                 self.assertTrue(os.path.exists(os.path.join(self.folder, ".run", "budget.lock")))
         self.assertEqual(len(calls), 3)
