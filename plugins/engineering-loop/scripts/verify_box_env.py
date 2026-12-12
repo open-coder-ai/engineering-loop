@@ -13,15 +13,16 @@ import loop_paths
 
 
 def credential_names(environ, policy):
-    """Return the names in environ that the policy lists: exact, by pattern, or holding a secret word (any case)."""
+    """Return the names in environ that the policy lists: exact, by pattern, or with a secret word as a whole part
+    (split on _ and -, any case: MY_TOKEN goes, TOKENIZERS_PARALLELISM and SECRETARY_NAME stay)."""
     names = {name.upper() for name in policy.get("env_names", [])}
     patterns = [pattern.upper() for pattern in policy.get("env_patterns", [])]
-    words = [word.upper() for word in policy.get("secret_words", [])]
+    words = {word.upper() for word in policy.get("secret_words", [])}
     found = []
     for name in environ:
         upper = name.upper()
         if upper in names or any(fnmatch.fnmatchcase(upper, pattern) for pattern in patterns) \
-                or any(word in upper for word in words):
+                or not words.isdisjoint(upper.replace("-", "_").split("_")):
             found.append(name)
     return found
 

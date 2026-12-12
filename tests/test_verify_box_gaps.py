@@ -83,6 +83,14 @@ class Environment(unittest.TestCase):
         self.assertEqual(verify_box_env.scrub(environ, verify_box.load_policy()), 4)
         self.assertEqual(sorted(environ), ["HOME", "PATH", "TMPDIR"])
 
+    def test_a_secret_word_counts_only_as_a_whole_part_of_the_name(self):
+        policy = verify_box.load_policy()
+        for name, removed in (("TOKENIZERS_PARALLELISM", False), ("MY_TOKEN", True), ("NPM_TOKENS", True),
+                              ("GIT_CREDENTIALS", True), ("APP_SECRET", True), ("SECRETARY_NAME", False),
+                              ("my-secret-thing", True), ("Github_Credentials", True)):
+            with self.subTest(name=name):
+                self.assertEqual(verify_box_env.credential_names({name: "x"}, policy), [name] if removed else [])
+
     def test_without_the_box_nothing_is_removed(self):
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run([sys.executable, "-c", UNAVAILABLE, "--checkout", folder, "--", sys.executable, "-c",
