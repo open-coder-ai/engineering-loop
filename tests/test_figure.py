@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5b gate_gitconfig split
+    "gate_gitconfig_dynamic.py", "gate_gitconfig_flags.py", "gate_gitconfig_runtime.py", "gate_gitconfig_text.py",
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
     "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
