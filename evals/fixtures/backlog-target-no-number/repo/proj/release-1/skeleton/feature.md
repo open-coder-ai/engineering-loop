@@ -1,0 +1,11 @@
+# Feature: skeleton
+- After: none
+- Kind: skeleton
+- Goal: A package and one passing test.
+- Must:
+  - The unit test command runs one test and passes.
+- Not doing: anything outside this goal.
+- Goals: G1 · Rules: P1 · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 2 tasks
