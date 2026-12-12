@@ -196,3 +196,5 @@ jobs:
         run: .github/ci/node_modules/.bin/claude plugin validate plugins/engineering-loop
       - name: Check the skill and agent frontmatter
         run: python3 tools/check_skill_frontmatter.py
+      - name: Check the file line limit
+        run: python3 tools/check_file_lines.py
