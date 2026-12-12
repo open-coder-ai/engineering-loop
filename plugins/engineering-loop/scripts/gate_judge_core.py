@@ -150,7 +150,7 @@ class JudgeCore:
                 found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
-                found += gate_trust.positional_plugin(shlex.split(tokens[2]), folder)
+                found += self.positional(shlex.split(tokens[2]), folder, depth, hops)
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == STEP_ENV:
@@ -253,6 +253,15 @@ class JudgeCore:
             return []
         return gate_unread.refusals(gate_unread.judged(script, folder, self.shadowed)[0])
 
+    def positional(self, words, folder, depth, hops):
+        """Return the findings for a shell -c script run with arguments: the script with them put where it uses them
+        (gate_trust_positional), judged as any command; for a script that cannot be so read, its arguments against
+        the writers it names."""
+        script = gate_trust.positional_script(words)
+        if script is None:
+            return gate_trust.positional_plugin(words, folder)
+        return self.run(script, folder, depth + 1, hops) if depth < SCRIPT_DEPTH else []
+
     @staticmethod
     def watched(tokens, folder):
         """Say whether the loop judges the folder a command runs in or any folder its words name for it to run in."""
@@ -282,10 +291,10 @@ class JudgeCore:
             return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
         inner = inner_command(rest) if kind == "shell" else None
         shell = gate_unread.positional(rest, program_name) if inner is not None and judges(folder) else None
+        reach = self.positional(rest, folder, depth, hops)
         if shell:
-            return gate_trust.positional_plugin(rest, folder) + [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
+            return reach + [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
         if inner is not None and depth < SCRIPT_DEPTH:
-            reach = gate_trust.positional_plugin(rest, folder)
             return reach + self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
             return self.simple(rest, folder, text, depth, hops, command)

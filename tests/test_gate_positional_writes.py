@@ -79,3 +79,28 @@ class PositionalWrites(base.PluginScriptRun):
 
     def test_the_positional_fix_does_not_touch_the_earlier_allowed_forms(self):
         self.check(self.forms(), False)
+
+    def test_an_argument_is_judged_as_the_word_it_becomes_so_a_copy_source_only_reads(self):
+        self.check(("bash -c 'cp \"$1\" /tmp/x' _ " + SCRIPT,
+                    "bash -c 'cp \"$2\" \"$1\"' _ /tmp/x " + SCRIPT,
+                    "bash -c 'install -m 644 \"$1\" /tmp/x' _ " + SCRIPT,
+                    "bash -c 'python3 \"$1\" status' _ " + SCRIPT,  # a plugin script run, as GATE-FP-2 allows
+                    "bash -c 'cp \"$@\"' _ " + SCRIPT + " /tmp/x"), False)
+
+    def test_an_argument_that_becomes_a_destination_or_a_redirect_target_is_refused(self):
+        self.check(("bash -c 'cp \"$1\" \"$2\"' _ /tmp/x " + SCRIPT,
+                    "bash -c 'cp \"$2\" \"$1\"' _ " + SCRIPT + " /tmp/x",
+                    "bash -c 'install -m 644 \"$1\" \"$2\"' _ /tmp/x " + SCRIPT,
+                    "bash -c 'echo x >| \"$1\"' _ " + SCRIPT,
+                    "bash -c 'echo x >> \"$1\"' _ " + SCRIPT,
+                    "bash -c 'tee \"$1/x\"' _ {scripts}",
+                    "bash -c 'cp /tmp/x \"$1\"' _ " + SCRIPT), True)
+
+    def test_a_script_the_arguments_cannot_be_put_into_keeps_the_reading_of_every_argument_by_every_writer(self):
+        self.check(("bash -c 'for f in \"$@\"; do cp /tmp/x \"$f\"; done' _ " + SCRIPT,
+                    "bash -c 'f=\"$1\"; echo x | tee \"$f\"' _ " + SCRIPT,
+                    "bash -c 'shift; echo x | tee \"$@\"' _ a " + SCRIPT,
+                    "bash -c 'echo x | tee \"${{@:2}}\"' _ a " + SCRIPT,
+                    "bash -c 'echo x | tee \"${{1:-y}}\"' _ " + SCRIPT), True)
+        self.check(("bash -c 'for f in \"$@\"; do wc -l \"$f\"; done' _ " + SCRIPT,
+                    "bash -c 'shift; cat \"$@\"' _ a " + SCRIPT), False)

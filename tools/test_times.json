@@ -6404,6 +6404,9 @@
   "test_gate_positional_writes.PositionalWrites.test_every_prescribed_form_with_its_reply_on_stdin_is_allowed_with_the_variable_set_or_unset": 5.292,
   "test_gate_positional_writes.PositionalWrites.test_only_python_running_a_plugin_script_is_read_that_way": 0.505,
   "test_gate_positional_writes.PositionalWrites.test_the_form_fails_on_the_base_reading": 0.481,
-  "test_gate_positional_writes.PositionalWrites.test_the_positional_fix_does_not_touch_the_earlier_allowed_forms": 5.53
+  "test_gate_positional_writes.PositionalWrites.test_the_positional_fix_does_not_touch_the_earlier_allowed_forms": 5.53,
+  "test_gate_positional_writes.PositionalWrites.test_a_script_the_arguments_cannot_be_put_into_keeps_the_reading_of_every_argument_by_every_writer": 0.69,
+  "test_gate_positional_writes.PositionalWrites.test_an_argument_is_judged_as_the_word_it_becomes_so_a_copy_source_only_reads": 0.953,
+  "test_gate_positional_writes.PositionalWrites.test_an_argument_that_becomes_a_destination_or_a_redirect_target_is_refused": 1.143
  }
 }

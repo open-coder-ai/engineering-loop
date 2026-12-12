@@ -539,6 +539,12 @@ def positional_plugin(words, folder):
     return gate_trust_positional.positional_plugin(words, folder)
 
 
+def positional_script(words):
+    """Return a shell -c's script with its arguments put in (gate_trust_positional), or None."""
+    import gate_trust_positional
+    return gate_trust_positional.positional_script(words)
+
+
 def plugin_tree(word, args, where, folder):
     """Return the refusal for a git command that rewrites work tree files of the plugin root: one that writes the
     tree (checkout, restore, reset, stash, ...) in a repo inside the plugin root or holding it, with no pathspec or a
