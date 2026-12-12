@@ -14,6 +14,7 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    "verify_box_env.py",  # imported by verify_box.py (W2-30a): the env scrub and the --checkout guard; no CLI
     "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
     "verify_record_summaries.py",
