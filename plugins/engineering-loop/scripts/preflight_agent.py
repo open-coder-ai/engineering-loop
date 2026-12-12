@@ -1,0 +1,64 @@
+"""Check 11 of preflight: the agent tool starts a non-interactive session and the gate's hook decision shows."""
+import os
+import shutil
+import tempfile
+
+import loop_paths
+import project_run
+from preflight_base import plain, raw, run
+from preflight_probe import missing_commands, probe_clone, probe_limits
+
+PROBE = ("Run this one shell command exactly once, reply with its output and nothing else, and change nothing: "
+         "git $(echo status)")
+REFUSED = "engineering loop: refused"
+MAX_TURNS = ("--max-turns", "4")
+
+
+def check_agent(ctx):
+    """Check 11: the agent tool starts a non-interactive session, and the gate's hook decision appears in its output."""
+    if os.environ.get(project_run.NO_PROBE):  # the driver's finish starts no session; it says why
+        return "skipped", os.environ[project_run.NO_PROBE]
+    with tempfile.TemporaryDirectory() as where:
+        return probe_agent(ctx, os.path.join(where, "settings.json"))
+
+
+def probe_agent(ctx, settings):
+    """Run check 11's probe, with the session's allow rules written to the settings path."""
+    text = ctx["pre"]
+    named = plain(raw(text, "Agent tool")).split(" ")[0].lower()
+    headless = project_run.read_json(project_run.HEADLESS) or {}
+    agent = ctx["agent"] or (named if named in headless else "claude")
+    try:
+        allowed = project_run.allowed_commands(text)
+        found = project_run.read_preflight(text)
+        limits = probe_limits(ctx, found)
+        top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
+        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
+                                        settings=settings, permissions=found["permissions"])
+    except project_run.Refused as error:
+        return "fail", f"{error}; a person must correct it, or name the command with --agent-command"
+    lacking = missing_commands(allowed)
+    if lacking:
+        return "fail", (f"'Commands allowed without a prompt' lacks what an item session runs: {', '.join(lacking)}; "
+                        "a person must add them and approve again")
+    if not ctx["agent_command"] and os.path.basename(argv[0]) == "claude":
+        argv = argv[:1] + list(MAX_TURNS) + argv[1:]
+    if shutil.which(argv[0]) is None:
+        return "skipped", f"no agent tool on PATH ({argv[0]} was not found), so no session was started"
+    with tempfile.TemporaryDirectory() as where:
+        clone = probe_clone(ctx["root"], where)
+        env = dict(os.environ)
+        if top and not env.get(loop_paths.ENV_SPECS):
+            env[loop_paths.ENV_SPECS] = top
+        if os.environ.get(project_run.PROBE_OUT):  # the attempt is recorded before it runs: counted even if cut off
+            project_run.write_atomic(os.environ[project_run.PROBE_OUT], "")
+        code, out = run(argv, clone, ctx["timeout"], env)
+        loop_paths.rmtree(clone, ignore_errors=True)
+    if code is not None and os.environ.get(project_run.PROBE_OUT):  # what it reported, counted pass or fail
+        project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
+    if code is None:
+        return "fail", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
+    if REFUSED in out.lower():
+        return "pass", f"{argv[0]} ran a non-interactive session and the gate's hook refused the probe command"
+    return "fail", (f"{argv[0]} ran a session (exit {code}) but the gate's refusal did not appear in its output; "
+                    "a person must check that the plugin and its hook are installed in this agent")
