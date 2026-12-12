@@ -5,8 +5,8 @@ from unittest import mock
 
 GATE_MODULES = ("gate_base", "gate_ghwords", "gate_shell", "gate_shell_config", "gate_shell_env", "gate_shell_split",
                 "gate_shell_words", "gate_gitconfig", "gate_gitrepo", "gate_gitrefs",
-                "gate_rules", "gate_rules_specs", "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs",
-                "gate_judge_gh", "gate_judge_l2", "loop_gate")
+                "gate_rules", "gate_rules_specs", "gate_rules_locks", "gate_rules_approval", "gate_rules_refs",
+                "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs", "gate_judge_gh", "gate_judge_l2", "loop_gate")
 
 
 def binding_modules(name):
