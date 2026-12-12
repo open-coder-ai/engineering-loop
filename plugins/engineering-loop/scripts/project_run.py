@@ -42,6 +42,7 @@ import gate_unread
 import loop_features
 import loop_paths
 import person_step
+import project_close
 import project_guard
 import project_trust
 import project_unpark
@@ -2759,16 +2760,23 @@ def finish(ctx, status, checked=False):
     leave_on_project_branch(ctx, status, tip)
     tested = ctx.get("suite_tip") in (None, tip)  # a green run of the loop on an earlier tip is run again
     failing = None if checked and tested else suite_state(ctx, status, tip)
+    try:
+        blocked = project_close.refusal(check_folder(ctx), tip)  # a blocking close finding open for this head
+    except project_close.CannotRead as error:
+        raise Refused(str(error))
     record = os.path.join(check_folder(ctx), project_verify.RECORD)
     commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
-    if failing is None and commands and not record_stands(ctx, status):
+    if failing is None and not blocked and commands and not record_stands(ctx, status):
         try:
             write_atomic(record, project_verify.build(check_folder(ctx), ctx["production"], commands))
         except project_verify.CannotCheck as error:
             raise Refused(f"the final record could not be built: {error}")
-    if layout2(ctx) and failing is None and commands:  # the record stands for this head: nothing may move it now
+    if layout2(ctx) and failing is None and not blocked and commands:  # the record stands: nothing may move it now
         close_split(status, tip)
-    if failing:
+    if blocked:
+        status["stopped"] = {"reason": blocked, "needs": "the finding fixed and the close review run again, or a "
+                             "person's close_review.py accept-finding for the row"}
+    elif failing:
         status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
     elif not commands:
         status["incomplete"] = True
@@ -2780,7 +2788,9 @@ def finish(ctx, status, checked=False):
                              "needs": "a person to read the status and the record before opening the pull request"}
     status["verify_checkouts_left"] = verify_sweep.run(ctx)
     save(ctx, status)
-    publish(ctx, "final record", (record,) if failing is None and commands else ())
+    publish(ctx, "final record", (record,) if failing is None and not blocked and commands else ())
+    if blocked:
+        print(f"finish: refused, {blocked}")
     print(f"finish: exit {1 if status['stopped'] else 0}; the record is {record}; "
           "the project-lead skill's finish-report sub-agent tells the person what is next")
     return 1 if status["stopped"] else 0
