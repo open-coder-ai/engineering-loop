@@ -17,11 +17,14 @@ SCRIPT_WRITERS = frozenset(("cp", "ln", "install", "tee", "truncate", "touch", "
 
 
 PLUGIN_MARK = "engineering-loop plugin this gate runs from"  # in gate_trust.PLUGIN_REFUSAL
-POSITION = re.compile(r"(\")?\$(?:(\d)|\{(\d+)\}|([@*])|\{([@*])\})(\")?")
+POSITION = re.compile(r"(\")?\\?\$(?:(\d)|\{(\d+)\}|([@*])|\{([@*])\})(\")?")
 # What substitution cannot model: shift, set --, $#, ${@:2}, ${1:-x}, eval, a function, a loop over the arguments, a
-# variable set from one. Such a script keeps the conservative reading (positional_plugin).
+# variable set from one, a positional inside a command substitution or fed by a here-string. Such a script keeps the
+# conservative reading (positional_plugin).
+POS = r"\$[@*\d{]"
 UNMODELLED = re.compile(r"\bshift\b|\bset\s+--|\$#|\$\{(?:[@*#!]|\d+)[^}\d]|\beval\b|\(\)\s*\{|\bfunction\s+\w|"
-                        r"\bfor\s+\w+\s+in\b[^;]*\$|\b\w+=[\"']?\$[@*\d{]")
+                        r"\bfor\s+\w+\s+in\b[^;]*\$|\b\w+=[\"']?" + POS + r"|\$\(.*" + POS + r"|`[^`]*" + POS +
+                        r"|<\(.*" + POS + r"|<<<.*" + POS)
 
 
 def shell_parts(words):
