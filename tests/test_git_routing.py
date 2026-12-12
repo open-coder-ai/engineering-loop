@@ -54,7 +54,7 @@ ALLOWED = {
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",
-    ("preflight.py", "run_launch_child"): "starts one fixed python -c probe child (no git) with the session's environment",
+    ("preflight_launch.py", "run_launch_child"): "starts one fixed python -c probe child (no git) with the session's environment",
     ("preflight_rules.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
     ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
     ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
