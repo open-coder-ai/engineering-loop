@@ -1,0 +1,163 @@
+"""Constants, run-log reading and writing, and repair of collect_run_summary."""
+import hashlib
+import json
+import os
+import re
+
+import loop_paths
+from loop_md import read_text, stop, write_atomic
+
+STAGES = ("spec", "plan", "build", "verify", "ship")
+REVIEWERS = ("reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")
+MODEL_GROUPS = {
+    "explore": ("explorer-agent",),
+    "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
+    "review": ("spec-critic-agent", "plan-reviewer-agent", "plan-challenger-agent", "reviewer-agent",
+               "security-reviewer-agent", "close-security-reviewer-agent", "verifier-agent",
+               "backlog-challenger-agent", "design-reviewer-agent", "runs-on-reviewer-agent"),
+}
+REQUIRED = {
+    "start": ("stage", "agent"),
+    "cancelled": ("stage", "agent"),
+    "agent": ("stage", "agent"),
+    "skip": ("stage", "agent", "why"),
+    "fix-round": ("stage",),
+    "stage": ("stage",),
+    "refusal": ("policy", "agent", "where"),
+    "task": ("task", "path", "declared", "actual"),
+    "question": (),
+    "guardrails": ("policies",),
+    "fingerprint": ("task", "fingerprint"),
+    "red": ("task", "test", "output"),
+    "triage": ("total", "fix", "leave"),
+    "finding-check": ("task", "reproduced", "security_routed", "sent_back"),
+    "send-back": ("task", "sent_back", "lines"),
+    "recheck": ("task", "sent_back", "withdrawn", "stood"),
+    "plan-gap": ("task", "why"),
+    "spec-gap": ("task", "why"),
+    "repair": ("line", "dropped_bytes", "dropped_sha256"),
+}
+PLAN_GAP_LIMIT = 3
+
+
+PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+FIELDS = (
+    "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
+    "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
+    "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
+    "withdrawn", "stood", "lines", "reply", "withdrawn_lines",
+    "read", "code_added", "code_removed", "test_added", "test_removed", "pack_item", "line", "dropped_bytes",
+    "dropped_sha256", "plan_template", "head",
+)
+
+
+def log_path(spec_dir):
+    """Return the path of the run log inside the spec folder."""
+    return os.path.join(spec_dir, ".run", "run-log.jsonl")
+
+
+def add_event(spec_dir, kind, values):
+    """Append one event of a kind to the run log, refusing it when a field the kind needs is missing."""
+    missing = [name for name in REQUIRED[kind] if values.get(name) is None]
+    if missing:
+        stop(f"{kind} needs: {', '.join('--' + name.replace('_', '-') for name in missing)}")
+    event = {"kind": kind, "time": loop_paths.utc_now()}
+    event.update({name: values[name] for name in FIELDS
+                  if values.get(name) is not None and values[name] is not False and values[name] != []})
+    os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
+    with open(log_path(spec_dir), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event, sort_keys=True) + "\n")
+    return event
+
+
+def given(args):
+    """Return the event fields a command line set."""
+    return {name: getattr(args, name, None) for name in FIELDS}
+
+
+MAX_NUMBER = 999_999_999
+
+
+def repair_fields_ok(event):
+    """Say whether a repair event's fields have the types repair writes: two counts and a SHA-256."""
+    line, size, digest = event.get("line"), event.get("dropped_bytes"), event.get("dropped_sha256")
+    return (all(type(number) is int for number in (line, size)) and 1 <= line <= MAX_NUMBER and 0 <= size <= MAX_NUMBER
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None)
+
+
+def parse_event(line):
+    """Return the event a run-log line holds, or None when the line is not one or a repair with wrong field types."""
+    try:
+        event = json.loads(line)
+        event["kind"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return None if event["kind"] == "repair" and not repair_fields_ok(event) else event
+
+
+def load(spec_dir):
+    """Return the events in the run log, or stop when a line is not an event."""
+    try:
+        lines = read_text(log_path(spec_dir)).splitlines()
+    except UnicodeDecodeError:
+        stop(f"{log_path(spec_dir)} is not valid UTF-8; a cut last line is dropped by 'repair'")
+    events = []
+    last = max((number for number, line in enumerate(lines, 1) if line.strip()), default=0)
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        event = parse_event(line)
+        if event is None:
+            hint = "; a cut last line is dropped by 'repair'" if number == last else ""
+            stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
+        events.append(event)
+    return events
+
+
+def repair(args):
+    """Drop a cut last line of the run log and say so; any other bad line is left for a person."""
+    path = log_path(args.spec_dir)
+    if not os.path.exists(path):
+        print(f"repair: no run log at {path}; nothing to repair")
+        return 0
+    with open(path, "rb") as handle:
+        data = handle.read()
+    raw = data.split(b"\n")
+    if raw and raw[-1] == b"":
+        raw.pop()
+
+    def event_of(line):
+        try:
+            return parse_event(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            return None
+
+    full = [(number, line) for number, line in enumerate(raw, 1) if line.strip()]
+    bad = [number for number, line in full if event_of(line) is None]
+    last = full[-1][0] if full else 0
+    if bad and bad != [last]:
+        print(f"repair: REFUSED, line {bad[0]} of {path} is not an event and is not the last line; only a cut last "
+              "line is dropped. Nothing changed; a person edits the file")
+        return 1
+    kept = [line.rstrip(b"\r") for number, line in full if number not in bad]
+    text = b"".join(line + b"\n" for line in kept)
+    if not bad and data == text:
+        print("repair: the run log is whole; nothing to repair")
+        return 0
+    write_atomic(path, text.decode("utf-8"))
+    if not bad:
+        print(f"repair: the last line of {path} had no line end; added it; kept {len(kept)} event(s)")
+        return 0
+    dropped = raw[bad[0] - 1]
+    add_event(args.spec_dir, "repair", {"line": bad[0], "dropped_bytes": len(dropped),
+                                        "dropped_sha256": hashlib.sha256(dropped).hexdigest()})
+    print(f"repair: dropped line {bad[0]} of {path} ({len(dropped)} bytes, not an event: a write cut short); "
+          f"kept {len(kept)} event(s) and recorded the drop in the log")
+    return 0
+
+
+def load_or_empty(spec_dir):
+    """Return the run log's events, or none when there is no log yet."""
+    return load(spec_dir) if os.path.exists(log_path(spec_dir)) else []

@@ -19,10 +19,11 @@ import collect_run_summary as crs
 import gate_records
 import loop_paths
 import person_step
+from collect_run_summary_log import load, log_path
 from gate_base import CannotCheck
 from loop_md import console_replace, read_text, shown, stop
 
-AGENT, TASK = "close-security-reviewer-agent", "close"
+AGENT, TASK = close_witness.AGENT, close_witness.TASK
 ACCEPT_NAME = gate_records.ACCEPT_RECORD  # in the loop's home
 
 
@@ -106,11 +107,11 @@ def pr_findings(spec_dir, head):
     """
     try:
         witness = close_witness.begun(spec_dir)
-        if not os.path.exists(crs.log_path(spec_dir)) or not os.path.getsize(crs.log_path(spec_dir)):
+        if not os.path.exists(log_path(spec_dir)) or not os.path.getsize(log_path(spec_dir)):
             if witness:
                 raise ValueError("a close review was begun (noted in the loop's home) but the run log is missing")
             return []
-        events = crs.load(spec_dir)
+        events = load(spec_dir)
         if not any(event["kind"] == "start" and event.get("agent") == AGENT and event.get("task") == TASK
                    for event in events):
             seen = (["the loop's home notes a begin"] if witness else []) + artefacts(spec_dir, events)

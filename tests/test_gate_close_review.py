@@ -74,8 +74,6 @@ class CloseReviewGate(RepoCase):
             code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env,
                                         stdin=text if step == "save-findings" else None)
             self.assertEqual(code, 0, out + err)
-        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):  # what the close agent's begin notes
-            close_witness.note_begun(self.spec, head or self.head)
         return path
 
     def other_event(self):
@@ -238,13 +236,13 @@ class CloseReviewGate(RepoCase):
 
     def test_the_witness_is_in_the_loop_home_and_an_agent_cannot_delete_move_or_edit_it(self):
         self.forced()
-        record = os.path.join(self.home, "close-review-accepted.json")
+        record = os.path.join(self.home, close_witness.NAME)
         with open(record, encoding="utf-8") as handle:
-            self.assertIn(os.path.realpath(self.spec), json.load(handle)["begun"])
+            self.assertIn(os.path.realpath(self.spec), json.load(handle))
         for command in (f"rm {record}", f"mv {record} {record}.old", f"echo '{{}}' > {record}", f"rm -f {record}"):
-            self.assertIn("close-review-accepted.json", self.hook(command), command)
+            self.assertIn(close_witness.NAME, self.hook(command), command)
         for tool in ("Write", "Edit"):
-            self.assertIn("close-review-accepted.json", self.hook(tool=tool, path=record), tool)
+            self.assertIn(close_witness.NAME, self.hook(tool=tool, path=record), tool)
 
     def test_a_run_with_no_witness_and_no_run_log_is_not_asked(self):
         self.ready()
