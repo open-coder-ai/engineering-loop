@@ -1,7 +1,11 @@
 """Tests for loop_gate.py: how the text hook reads commands, and the git hooks that judge what is committed."""
+import argparse
+import contextlib
+import io
 import json
 import ntpath
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -586,6 +590,104 @@ class GitHooksJudgeContent(base.Blind):
         for name in ("pre-commit", "commit-msg", "pre-push", "pre-merge-commit"):
             self.assertIn(f"{name}: installed", status)
             self.assertTrue(os.access(os.path.join(self.hooks(), name), os.X_OK), name)
+
+    def install_here(self):
+        """Run git-hooks install in this process and return its exit code, stdout and stderr text."""
+        out, err = io.StringIO(), io.StringIO()
+        args = argparse.Namespace(repo=self.repo, action="install")
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = loop_gate.git_hooks(args)
+        return code, out.getvalue(), err.getvalue()
+
+    def assert_whole_or_absent(self, name):
+        """A hook is absent, or it is the loop's whole text and executable; and no temporary file is left."""
+        path = os.path.join(self.hooks(), name)
+        if os.path.lexists(path):
+            self.assertEqual(loop_gate.raw_text(path), loop_gate.hook_text(name), name)
+            self.assertTrue(os.access(path, os.X_OK), name)
+        self.assertEqual([f for f in os.listdir(self.hooks()) if f.endswith(".tmp")], [])
+
+    def test_W2_32_an_install_stopped_after_the_file_is_opened_leaves_a_whole_hook_or_none(self):
+        with mock.patch.object(loop_gate, "hook_text", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.install_here()
+        self.assert_whole_or_absent("pre-commit")
+        self.assertNotIn("installed", self.install("status")[1].replace("not installed", ""))
+
+    def test_W2_32_an_install_stopped_before_the_mode_is_set_leaves_no_hook_and_no_file(self):
+        with mock.patch.object(loop_gate.os, "chmod", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.install_here()
+        for name in loop_gate.HOOK_CHECKS:
+            self.assert_whole_or_absent(name)
+        self.assertNotIn(": installed", self.install("status")[1])
+
+    def test_W2_32_an_install_stopped_before_the_replace_keeps_the_hook_that_was_there(self):
+        self.install("install")
+        path = os.path.join(self.hooks(), "pre-commit")
+        before = loop_gate.raw_text(path)
+        with mock.patch.object(loop_gate.os, "replace", side_effect=OSError("disk")):
+            code, _, err = self.install_here()
+        self.assertEqual(code, 1)
+        self.assertIn("disk", err)
+        self.assertEqual(loop_gate.raw_text(path), before)
+        for name in loop_gate.HOOK_CHECKS:
+            self.assert_whole_or_absent(name)
+
+    def test_W2_32_status_does_not_call_an_empty_or_non_executable_hook_installed_and_install_repairs_it(self):
+        self.install("install")
+        empty = os.path.join(self.hooks(), "pre-commit")
+        open(empty, "w").close()
+        plain = os.path.join(self.hooks(), "pre-push")
+        os.chmod(plain, 0o644)
+        status = self.install("status")[1]
+        self.assertNotIn("pre-commit: installed", status)
+        self.assertNotIn("pre-push: installed", status)
+        self.assertIn("pre-commit: broken", status)
+        self.assertIn("pre-push: broken", status)
+        self.assertFalse(loop_gate.hooks_installed(self.repo))
+        code, _, err = self.install("install")
+        self.assertEqual((code, err), (0, ""))
+        for name in loop_gate.HOOK_CHECKS:
+            self.assert_whole_or_absent(name)
+            self.assertIn(f"{name}: installed", self.install("status")[1])
+        self.assertTrue(loop_gate.hooks_installed(self.repo))
+
+    def test_W2_32_a_hook_that_is_not_ours_is_left_as_it_is_and_reported(self):
+        foreign = os.path.join(self.hooks(), "commit-msg")
+        with open(foreign, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\necho mine\n")
+        os.chmod(foreign, 0o755)
+        code, _, err = self.install("install")
+        self.assertEqual(code, 1)
+        self.assertIn(foreign, err)
+        self.assertEqual(loop_gate.raw_text(foreign), "#!/bin/sh\necho mine\n")
+        self.assertFalse(os.path.exists(os.path.join(self.hooks(), "pre-commit")))
+        self.assertIn("commit-msg: foreign hook present", self.install("status")[1])
+        self.assertEqual([f for f in os.listdir(self.hooks()) if f.endswith(".tmp")], [])
+
+    def test_W2_32_a_symlinked_hook_or_hooks_folder_is_refused_and_never_written_through(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        target = os.path.join(outside, "target")
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(loop_gate.HOOK_MARK + "\n")
+        link = os.path.join(self.hooks(), "pre-commit")
+        os.symlink(target, link)
+        code, _, err = self.install("install")
+        self.assertEqual(code, 1)
+        self.assertIn(link, err)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(loop_gate.raw_text(target), loop_gate.HOOK_MARK + "\n")
+        self.assertIn("pre-commit: foreign hook present", self.install("status")[1])
+        os.unlink(link)
+        moved = os.path.join(outside, "hooks")
+        shutil.move(self.hooks(), moved)
+        os.symlink(moved, self.hooks())
+        code, _, err = self.install("install")
+        self.assertEqual(code, 1)
+        self.assertIn("symlink", err)
+        self.assertEqual(os.listdir(moved), [f for f in os.listdir(moved) if f.endswith(".sample")])
 
     def test_the_pre_merge_commit_hook_refuses_a_merge_that_brings_in_a_loop_file(self):
         self.install("install")

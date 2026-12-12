@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -379,13 +380,53 @@ def hooks_installed(repo):
     except CannotCheck:
         return False
     for name in HOOK_CHECKS:
+        path = os.path.join(folder, name)
         try:
-            with open(os.path.join(folder, name), encoding="utf-8", newline="") as handle:
+            with open(path, encoding="utf-8", newline="") as handle:
                 if handle.read() != hook_text(name):
                     return False
         except (OSError, ValueError):
             return False
+        if not os.access(path, os.X_OK):
+            return False
     return True
+
+
+def own_hook_state(path):
+    """Return 'absent', 'foreign', 'broken' (an empty file, or ours but not executable) or 'ours' for a hook file.
+
+    A symlink is foreign: the install never writes through one. An empty file holds nothing to lose.
+    """
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return "absent"
+    if not stat.S_ISREG(info.st_mode):
+        return "foreign"
+    if info.st_size == 0:
+        return "broken"
+    if hook_state(path) != "ours":
+        return "foreign"
+    return "ours" if os.access(path, os.X_OK) else "broken"
+
+
+def write_hook(folder, name):
+    """Write one hook to a new file in its folder, with its final mode, then replace the hook with it."""
+    text = hook_text(name)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            os.chmod(temporary, 0o755)
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, os.path.join(folder, name))
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
 
 
 def git_hooks(args):
@@ -395,11 +436,12 @@ def git_hooks(args):
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    states = {name: hook_state(os.path.join(folder, name)) for name in HOOK_CHECKS}
+    states = {name: own_hook_state(os.path.join(folder, name)) for name in HOOK_CHECKS}
     gate = os.path.abspath(__file__)
     if args.action == "status":
         for name, state in states.items():
-            shown = {"ours": "installed", "absent": "not installed", "foreign": "foreign hook present"}[state]
+            shown = {"ours": "installed", "absent": "not installed", "foreign": "foreign hook present",
+                     "broken": "broken (empty or not executable): install again"}[state]
             stale = "; but loop_gate.py is not at its path any more: install again" if (
                 state == "ours" and f"GATE={shlex.quote(gate)}\n" not in (read(os.path.join(folder, name)) or "")
             ) else ""
@@ -419,13 +461,17 @@ def git_hooks(args):
             print(f"refused: {os.path.join(folder, name)} is a hook this script did not write; nothing was installed. "
                   f"Chain it yourself: add 'python3 {gate} {HOOK_CHECKS[name]}' to it.", file=sys.stderr)
         return 1
-    os.makedirs(folder, exist_ok=True)
-    for name in HOOK_CHECKS:
-        path = os.path.join(folder, name)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(hook_text(name))
-        os.chmod(path, 0o755)
-        print(f"installed {path}")
+    if os.path.islink(folder):
+        print(f"refused: {folder} is a symlink; nothing was installed.", file=sys.stderr)
+        return 1
+    try:
+        os.makedirs(folder, exist_ok=True)
+        for name in HOOK_CHECKS:
+            write_hook(folder, name)
+            print(f"installed {os.path.join(folder, name)}")
+    except OSError as error:
+        print(f"error: a hook could not be written ({error}); a hook is either whole or as it was.", file=sys.stderr)
+        return 1
     print(HOOKS_LIMIT)
     return 0
 
