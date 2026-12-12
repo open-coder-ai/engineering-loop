@@ -1,0 +1,11 @@
+# Feature: e2e-core
+- After: search
+- Kind: feature
+- Goal: Run the whole tool end to end: add then find.
+- Must:
+  - The command in preflight `End-to-end tests:` adds notes, finds them and exits 0.
+- Not doing: anything outside this goal.
+- Goals: G1 · Rules: P1 · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 3 tasks
