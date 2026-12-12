@@ -1,0 +1,177 @@
+"""Split states, the person's stop request and the park an item stops at."""
+import contextlib
+import os
+
+import project_trust
+import project_unpark
+from project_run_base import FULL, Refused, Stopped, WHERE, layout2, now, read, spec_dir
+
+
+def item_words(ctx, item):
+    """Return the words that name an item in a person's command: --item W001 in layout 1, --feature name in layout 2."""
+    return f"--feature {item}" if layout2(ctx or {}) else f"--item {item}"
+
+
+def check_orphans(status):
+    """Raise Stopped when processes kept starting under the driver after a step ended, past the sweep's limit.
+
+    The note is also kept in status["orphans"], which resume does not clear, so the final record names it.
+    """
+    unsettled = project_trust.ADOPTED.pop("unsettled", None)
+    if unsettled:
+        status.setdefault("orphans", []).append({"at": now(), "what": unsettled})
+        raise Stopped(unsettled, "a person to find and end the processes the last session or check left running, "
+                                 "then remove the entry from \"orphans\" in status.json and run project_run.py accept")
+
+
+def registered_repair(status, item):
+    """Say whether the item is the repair item the driver registered (status["repair"]), not a name that looks so."""
+    return (status.get("repair") or {}).get("item") == item
+
+
+def unpark_accepts(ctx, item, entry):
+    """Say whether `unpark` is for this park: a tests-lock park, a spec folder, a full commit, an approved lock."""
+    if ctx.pop("lock_park", None) != item:
+        return False
+    spec = spec_dir(ctx, entry["spec"]) if entry.get("spec") else ""
+    if not (os.path.isdir(spec) and FULL.match(str(entry.get("commit") or "").lower())):
+        return False
+    try:
+        project_unpark.approved_lock(spec, item)
+    except ValueError:
+        return False
+    return True
+
+
+def stop_at_park(ctx, status, item):
+    """Raise Stopped when the item just ended parked, whatever `Stop after` says; a failed item goes on (the streak).
+
+    The project branch then stays where the park left it, so after unpark and resume the item's checks see the same
+    tip and the later items run after it.
+    """
+    entry = status["items"][item]
+    if entry["state"] != "parked":
+        ctx.pop("lock_park", None)
+        return
+    needs = "a person to read the reason"
+    if unpark_accepts(ctx, item, entry):
+        needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
+                  f"{WHERE}, then project_run.py resume {WHERE}")
+    reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
+    if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
+        reason += f"; {status['streak']} items in a row are failed or parked"
+    raise Stopped(reason, needs)
+
+
+def split_state(status):
+    """Return open, closed (finish wrote the record for a head) or shipped (its final pull request merged)."""
+    return "shipped" if status.get("shipped") else "closed" if status.get("closed") else "open"
+
+
+def refuse_closed(status, doing):
+    """Raise Refused while a layout-2 split is closed or shipped: no run, delivery or new feature moves its branch.
+
+    A record and a pull request describe the head finish wrote them for, so nothing may move it until a person
+    reopens the split. A shipped split is over: its final pull request merged.
+    """
+    state = split_state(status)
+    if state == "open":
+        return
+    head = (status.get("closed") or {}).get("head")
+    if state == "shipped":
+        raise Refused(f"the split is shipped, so {doing} is refused: its final pull request merged")
+    raise Refused(f"the split is closed at {str(head)[:12]}, so {doing} is refused: a person runs `reopen` to start "
+                  "work on it again (its final record describes that head)")
+
+
+def next_repair(status):
+    """Return the next repair item's id: R001 in layout 1, repair-1 in layout 2 (a name no feature may take)."""
+    if status.get("ended") is not None:
+        return f"repair-{sum(1 for name in status['items'] if name.startswith('repair-')) + 1}"
+    return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
+
+
+def close_split(status, head):
+    """Record that finish wrote the final record for this head: the split is closed at it until a person reopens it.
+
+    Closing the same head again keeps the first time, so a finish run twice leaves one mark.
+    """
+    if (status.get("closed") or {}).get("head") != head:
+        status["closed"] = {"head": head, "at": now()}
+
+
+def reopen_split(ctx, status):
+    """Reverse finish: clear the close so runs may start again, and keep the head the record was written for.
+
+    Only a closed split reopens, a shipped one never does. The record stays on disk as the history of that head; it
+    describes a head the branch is about to leave, so the final pull request is refused until finish writes a new one.
+    """
+    if status.get("shipped"):
+        raise Refused("the split is shipped: its final pull request merged, and a shipped split is never reopened")
+    if not status.get("closed"):
+        raise Refused("the split is open: there is no finish to reverse")
+    status.setdefault("reopened", []).append({**status["closed"], "reopened_at": now()})
+    status.pop("closed")
+
+
+def ship_split(status):
+    """Record that the split's final pull request merged: it takes no feature and no run from now on.
+
+    Only a closed split ships (open to closed to shipped); the person says the pull request merged, the driver asks
+    GitHub nothing.
+    """
+    if status.get("shipped"):
+        raise Refused("the split is shipped already")
+    if not status.get("closed"):
+        raise Refused("the split is open: run finish first, open the final pull request, then ship once it merged")
+    status["shipped"] = {"head": status["closed"]["head"], "at": now()}
+
+
+PERSON = "person"  # in a stop request: a person left it, from their own terminal
+PERSON_STOP = "person_stop"  # in status.json: a person stopped the project; no later stop or resume removes it
+
+
+def stop_requested(ctx, status):
+    """Raise the stop a stop request asks for, and remove the request.
+
+    A person's request is recorded as a fact of its own (status[PERSON_STOP]), apart from the latest stop's reason:
+    whatever stops or parks the project afterwards, it stays until that person lifts it.
+    """
+    if not os.path.exists(ctx["stop_file"]):
+        return
+    person = PERSON in (read(ctx["stop_file"]) or "").split()
+    with contextlib.suppress(OSError):
+        os.remove(ctx["stop_file"])
+    if person:
+        status[PERSON_STOP] = {"at": now()}
+    raise Stopped("a stop request was left by a person" if person else "a stop request was left",
+                  f"the person to run project_run.py resume --lift-stop {WHERE} in their own terminal, or to allow it "
+                  "at the app's "
+                  "permission prompt; then resume" if person else "a person to resume")
+
+
+def refuse_amending(status):
+    """Raise Refused while an amendment is open: no item starts and no resume goes on until a person re-pins."""
+    if isinstance(status.get("amending"), dict):
+        raise Refused("an amendment is open: finish it, approve, then `project_run.py resume --approval <hash>`")
+
+
+def plugin_files_now():
+    """Return {path: sha256} of the plugin's files as they are; raise Refused when one cannot be read."""
+    try:
+        return project_trust.plugin_hashes()
+    except OSError as error:
+        raise Refused(f"the plugin's files cannot be read to pin them: {error}")
+
+
+def named_item(ctx, args):
+    """Return the item a person's command names: --feature in layout 2, --item in layout 1; the other one refuses."""
+    feature, item = getattr(args, "feature", None), getattr(args, "item", None)
+    if layout2(ctx):
+        if item or not feature:
+            raise Refused("this project is laid out in splits: name the feature with --feature (and the split with "
+                          "--split); --item is for layout 1")
+        return feature
+    if feature or not item:
+        raise Refused("this project is not laid out in splits: name the item with --item (--feature is for layout 2)")
+    return item
