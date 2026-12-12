@@ -17,7 +17,7 @@ HEAD, OTHER = "a" * 40, "b" * 40
 
 
 class Witness(unittest.TestCase):
-    """A loop home whose accept record holds one accepted row, and whose witness holds one other folder's begin."""
+    """A loop home whose one record holds an accepted row and the begin note of another folder."""
 
     def setUp(self):
         """Make the loop home, a spec folder, the accept record and a witness with an entry for another folder."""
@@ -25,12 +25,10 @@ class Witness(unittest.TestCase):
         self.addCleanup(home.cleanup)
         self.addCleanup(spec.cleanup)
         self.home, self.spec = os.path.realpath(home.name), os.path.realpath(spec.name)
-        self.accepted_path = os.path.join(self.home, ACCEPTED)
-        self.path = os.path.join(self.home, close_witness.NAME)
+        self.path = self.accepted_path = os.path.join(self.home, ACCEPTED)
         self.accepted = {os.path.join(self.spec, "elsewhere"): [{"head": HEAD, "digest": "d" * 16, "reason": "read"}]}
-        person_step.write_file(self.accepted_path, self.accepted, ACCEPTED)
         self.other = {os.path.join(self.home, "other-run"): [OTHER]}
-        person_step.write_file(self.path, self.other, close_witness.NAME)
+        person_step.write_file(self.path, {**self.accepted, "begun": self.other}, ACCEPTED)
         patcher = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -40,24 +38,30 @@ class Witness(unittest.TestCase):
         with open(path or self.path, "rb") as handle:
             return handle.read()
 
-    def test_it_adds_only_its_own_folders_entry_and_never_touches_the_accepted_rows(self):
-        accepted = self.raw(self.accepted_path)
+    def rows(self):
+        """Return the record without its begin notes: the accepted rows."""
+        return {key: value for key, value in json.loads(self.raw()).items() if key != "begun"}
+
+    def test_it_adds_only_its_own_folders_entry_and_leaves_the_accepted_rows_as_they_were(self):
+        before = self.raw()
         close_witness.note_begun(self.spec, HEAD)
-        self.assertEqual(json.loads(self.raw()), {**self.other, self.spec: [HEAD]})
-        self.assertEqual(self.raw(self.accepted_path), accepted)
+        record = json.loads(self.raw())
+        self.assertEqual(record["begun"], {**self.other, self.spec: [HEAD]})
+        self.assertEqual(self.rows(), self.accepted)
+        person_step.write_file(self.path, {**self.accepted, "begun": self.other}, ACCEPTED)
+        self.assertEqual(self.raw(), before)  # the writer round-trips the file: without the new entry, byte-identical
 
     def test_a_crafted_spec_path_changes_nothing_but_its_own_entry(self):
-        accepted = self.raw(self.accepted_path)
         odd = [os.path.join(self.spec, "begun"), os.path.join(self.spec, "a", "..", "b"), self.spec + "/x\n{\"k\": 1}",
                os.path.join(self.spec, '"], "begun": {"'), os.path.join(self.spec, "elsewhere")]
         for path in odd:
             close_witness.note_begun(path, HEAD)
-        record = json.loads(self.raw())
+        self.assertEqual(self.rows(), self.accepted)
+        begun = json.loads(self.raw())["begun"]
         for key, heads in self.other.items():
-            self.assertEqual(record.pop(key), heads)
-        self.assertEqual(set(record), {os.path.realpath(path) for path in odd})
-        self.assertTrue(all(heads == [HEAD] for heads in record.values()))
-        self.assertEqual(self.raw(self.accepted_path), accepted)
+            self.assertEqual(begun.pop(key), heads)
+        self.assertEqual(set(begun), {os.path.realpath(path) for path in odd})
+        self.assertTrue(all(heads == [HEAD] for heads in begun.values()))
 
     def test_noting_a_head_twice_adds_it_once_and_a_second_head_is_added(self):
         close_witness.note_begun(self.spec, HEAD)
@@ -68,8 +72,8 @@ class Witness(unittest.TestCase):
         self.assertEqual(close_witness.begun(self.spec), [HEAD, OTHER])
 
     def test_a_corrupt_or_wrongly_shaped_record_raises_and_is_not_overwritten(self):
-        wrong = json.dumps({os.path.realpath(self.spec): 5})
-        for text in ("{not json", "[1]", '{"x": {}}', wrong):
+        wrong = json.dumps({"begun": {os.path.realpath(self.spec): 5}})
+        for text in ("{not json", "[1]", '{"begun": []}', '{"begun": 3}', wrong):
             with open(self.path, "w", encoding="utf-8") as handle:
                 handle.write(text)
             with self.assertRaises((ValueError, TypeError), msg=text):
@@ -80,7 +84,7 @@ class Witness(unittest.TestCase):
     def test_no_record_yet_is_created_with_only_this_entry(self):
         os.remove(self.path)
         close_witness.note_begun(self.spec, HEAD)
-        self.assertEqual(json.loads(self.raw()), {self.spec: [HEAD]})
+        self.assertEqual(json.loads(self.raw()), {"begun": {self.spec: [HEAD]}})
 
 
 class Begin(Witness):
@@ -114,19 +118,19 @@ class Begin(Witness):
         self.assertEqual(self.raw(), before)
 
     def test_a_crafted_begin_leaves_the_accepted_rows_byte_identical(self):
-        accepted = self.raw(self.accepted_path)
-        for name in ("begun", "x\n{\"begun\": 1}", "a b", "..", ACCEPTED, close_witness.NAME):
+        for name in ("begun", "x\n{\"begun\": 1}", "a b", "..", ACCEPTED):
             folder = os.path.join(self.spec, name)
             os.makedirs(folder, exist_ok=True)
             code, out = self.begin(spec=folder, head=OTHER)
             self.assertEqual(code, 0, out)
-        self.assertEqual(self.raw(self.accepted_path), accepted)
-        record = json.loads(self.raw())
-        self.assertEqual(record[os.path.join(self.home, "other-run")], [OTHER])
-        self.assertTrue(all(heads == [OTHER] for key, heads in record.items() if key.startswith(self.spec)))
+        self.assertEqual(self.rows(), self.accepted)
+        person_step.write_file(self.path, {**self.accepted, "begun": {}}, ACCEPTED)
+        self.assertEqual(self.rows(), self.accepted)
+        begun = json.loads(self.raw())["begun"]
+        self.assertTrue(all(heads == [OTHER] for key, heads in begun.items() if key.startswith(self.spec)))
 
     def test_a_corrupt_record_stops_begin_with_exit_2_and_is_not_overwritten_and_records_no_start(self):
-        for text in ("{not json", "[1]", '{"x": {}}'):
+        for text in ("{not json", "[1]", '{"begun": []}', '{"begun": 3}'):
             with open(self.path, "w", encoding="utf-8") as handle:
                 handle.write(text)
             code, out = self.begin()
@@ -134,13 +138,6 @@ class Begin(Witness):
             with open(self.path, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), text)
             self.assertFalse(os.path.exists(os.path.join(self.spec, ".run", "run-log.jsonl")), text)
-
-    def test_a_corrupt_accepted_rows_file_does_not_stop_begin_and_is_not_touched(self):
-        with open(self.accepted_path, "w", encoding="utf-8") as handle:
-            handle.write("{not json")
-        code, out = self.begin()
-        self.assertEqual(code, 0, out)
-        self.assertEqual(self.raw(self.accepted_path), b"{not json")
 
 
 if __name__ == "__main__":

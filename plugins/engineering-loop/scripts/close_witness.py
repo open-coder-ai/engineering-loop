@@ -1,50 +1,54 @@
-"""The witness that a close security review was begun, kept in the loop's home.
+"""The witness that a close security review was begun, kept in the loop's home beside the accepted rows.
 
 `note_begun SPEC HEAD` (called by `begin` of the close agent, collect_run_summary_agent) records the spec folder and
-the head in close-review-begun.state.json in the loop's home. A name ending in .state.json is one the gate already
-refuses to every command and file tool (gate_records.RECORDS), so an agent cannot delete or edit it, and the file
-is never the accepted rows' file. `begun SPEC` lists the heads noted for a spec folder; a run log that lost its
-begin record is then refused, not passed. An unreadable record raises ValueError or TypeError.
+the head in close-review-accepted.json under "begun": the file the gate already refuses to every command and file
+tool, so an agent cannot delete or edit it. It only adds that folder's entry under "begun": the accepted rows (every
+other key) are written back as they were read, and a record it cannot read is never overwritten. `begun SPEC` lists
+the heads noted for a spec folder; a run log that lost its begin record is then refused, not passed. An unreadable
+record raises ValueError or TypeError.
 """
 import json
 import os
 
+import gate_records
 import loop_paths
 import person_step
 from loop_md import read_text
 
-NAME = "close-review-begun.state.json"  # in the loop's home; a .state.json name is protected by gate_records.RECORDS
+KEY = "begun"
 AGENT, TASK = "close-security-reviewer-agent", "close"  # the run whose begin is noted
 
 
 def path():
-    """Return the file in the loop's home that keeps the witness."""
-    return os.path.join(loop_paths.home(), NAME)
+    """Return the file in the loop's home that keeps the witness (the accepted rows' file)."""
+    return os.path.join(loop_paths.home(), gate_records.ACCEPT_RECORD)
 
 
 def held():
-    """Return the record, {spec folder: [heads]} ({} when none was written); raise ValueError or TypeError when it is
-    unreadable."""
+    """Return the whole record ({} when none was written); raise ValueError or TypeError when it is unreadable."""
     if not os.path.exists(path()):
         return {}
     try:
         record = json.loads(read_text(path()))
     except (OSError, ValueError, RecursionError) as error:
-        raise ValueError(f"{NAME} in the loop's home cannot be read ({error})") from error
-    if not isinstance(record, dict) or not all(isinstance(heads, list) for heads in record.values()):
-        raise TypeError(f"{NAME} is not a record of begun close reviews")
+        raise ValueError(f"{gate_records.ACCEPT_RECORD} in the loop's home cannot be read ({error})") from error
+    if not isinstance(record, dict) or not isinstance(record.get(KEY, {}), dict):
+        raise TypeError(f"{gate_records.ACCEPT_RECORD} is not a record of accepted rows")
     return record
 
 
 def begun(spec_dir):
     """Return the heads a close review was begun for in this spec folder, as noted in the loop's home."""
-    return held().get(os.path.realpath(spec_dir), [])
+    heads = held().get(KEY, {}).get(os.path.realpath(spec_dir), [])
+    if not isinstance(heads, list):
+        raise TypeError(f"{gate_records.ACCEPT_RECORD} is not a record of accepted rows")
+    return heads
 
 
 def note_begun(spec_dir, head):
-    """Note that a close review of head was begun in this spec folder; only this folder's entry changes."""
+    """Note that a close review of head was begun in this spec folder; only its entry under "begun" changes."""
     record = held()
-    heads = record.setdefault(os.path.realpath(spec_dir), [])
+    heads = record.setdefault(KEY, {}).setdefault(os.path.realpath(spec_dir), [])
     if head not in heads:
         heads.append(head)
-        person_step.write_file(path(), record, NAME)
+        person_step.write_file(path(), record, gate_records.ACCEPT_RECORD)

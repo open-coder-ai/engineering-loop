@@ -236,13 +236,13 @@ class CloseReviewGate(RepoCase):
 
     def test_the_witness_is_in_the_loop_home_and_an_agent_cannot_delete_move_or_edit_it(self):
         self.forced()
-        record = os.path.join(self.home, close_witness.NAME)
+        record = os.path.join(self.home, "close-review-accepted.json")
         with open(record, encoding="utf-8") as handle:
-            self.assertIn(os.path.realpath(self.spec), json.load(handle))
+            self.assertIn(os.path.realpath(self.spec), json.load(handle)["begun"])
         for command in (f"rm {record}", f"mv {record} {record}.old", f"echo '{{}}' > {record}", f"rm -f {record}"):
-            self.assertIn(close_witness.NAME, self.hook(command), command)
+            self.assertIn("close-review-accepted.json", self.hook(command), command)
         for tool in ("Write", "Edit"):
-            self.assertIn(close_witness.NAME, self.hook(tool=tool, path=record), tool)
+            self.assertIn("close-review-accepted.json", self.hook(tool=tool, path=record), tool)
 
     def test_a_run_with_no_witness_and_no_run_log_is_not_asked(self):
         self.ready()
