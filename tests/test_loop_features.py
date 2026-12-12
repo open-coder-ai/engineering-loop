@@ -13,9 +13,24 @@ from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_features  # noqa: E402
+import loop_features_cmds  # noqa: E402
+import loop_features_git  # noqa: E402
+import loop_features_reserve  # noqa: E402
+import loop_features_state  # noqa: E402
 import loop_paths  # noqa: E402
 
 NAME = "demo"
+PARTS = (loop_features_git, loop_features_state, loop_features_reserve, loop_features_cmds)
+
+
+@contextlib.contextmanager
+def patch_moved(name, *args, **kwargs):
+    """Patch a name loop_features moved, in every module that now calls it (one patch of the old one module)."""
+    with contextlib.ExitStack() as stack:
+        callers = [stack.enter_context(mock.patch.object(part, name, *args, **kwargs))
+                   for part in PARTS if hasattr(part, name)]
+        assert callers, name
+        yield
 
 
 HOSTILE_FORMS = {"ESC": "\x1b[2J", "BEL": "\x07", "NEL": "\x85", "CSI": "\x9b", "ZWSP": "\u200b", "RLO": "\u202e",
@@ -171,7 +186,7 @@ class SplitAndFeatureNamesUpstream(Features):
     def test_a_split_named_like_my_feature_pushed_while_i_was_pushing_reverts_my_reservation(self):
         self.ok("split", "add")
         self.git("pull", "-q", repo=self.clone)
-        with mock.patch.object(loop_features, "fetch"):
+        with patch_moved("fetch"):
             self.ok("split", "add", "--name", "csv-export", specs=self.clone)
             code, _, err = self.features("add", "--name", "csv-export", "--split", "release-1")
         self.assertEqual(code, 2)
@@ -187,7 +202,7 @@ class SplitAndFeatureNamesUpstream(Features):
         def never(*_args):
             """Stop where a crash would."""
             raise loop_paths.Failed("the session ended")
-        with mock.patch.object(loop_features, "publish", never):
+        with patch_moved("publish", never):
             self.assertEqual(self.features("add", "--name", "csv-export")[0], 2)
         self.ok("split", "add", "--name", "csv-export", specs=self.clone)
         self.assertIn("lost csv-export", self.ok("recover"))
@@ -197,7 +212,7 @@ class SplitAndFeatureNamesUpstream(Features):
     def test_a_split_added_while_a_feature_of_that_name_was_pushed_reverts_the_split(self):
         self.ok("split", "add")
         self.git("pull", "-q", repo=self.clone)
-        with mock.patch.object(loop_features, "fetch"):
+        with patch_moved("fetch"):
             self.ok("add", "--name", "csv-export", specs=self.clone)
             code, _, err = self.features("split", "add", "--name", "csv-export")
         self.assertEqual(code, 2)
@@ -212,7 +227,7 @@ class SplitAddRace(Features):
         """The clone adds a split first; this clone, which fetched before that, then adds one of the same name."""
         self.ok("split", "add", "--name", "release-1")
         self.git("pull", "-q", repo=self.clone)
-        with mock.patch.object(loop_features, "fetch"):
+        with patch_moved("fetch"):
             # another commit time: two clones adding at one second would make one and the same commit
             with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"}):
                 self.ok("split", "add", *other_args, specs=self.clone)
@@ -351,7 +366,7 @@ class Add(Features):
             if "reserved" in message:
                 raise loop_paths.Failed("boom")
             return real(paths, files, message)
-        with mock.patch.object(loop_features, "settle", fail):
+        with patch_moved("settle", fail):
             self.assertEqual(self.features("add", "--name", "csv-export")[0], 2)
         self.assertFalse(os.path.exists(self.where("release-1", "csv-export")))
 
@@ -362,7 +377,7 @@ class Race(Features):
     def test_the_loser_of_a_refused_push_reverts_its_own_commit_and_refuses_naming_the_winner(self):
         self.ok("split", "add")
         self.git("pull", "-q", repo=self.clone)
-        with mock.patch.object(loop_features, "fetch"):  # the clone fetched before the other pushed
+        with patch_moved("fetch"):  # the clone fetched before the other pushed
             self.ok("add", "--name", "csv-export", "--split", "release-1", specs=self.clone)
             winner = self.git("show", "main:" + f"{NAME}/release-1/csv-export/claim", repo=self.remote)
             code, _, err = self.features("add", "--name", "csv-export", "--split", "release-1")
@@ -381,7 +396,7 @@ class Race(Features):
         self.ok("split", "add")
         self.ok("split", "add")
         self.git("pull", "-q", repo=self.clone)
-        with mock.patch.object(loop_features, "fetch"):
+        with patch_moved("fetch"):
             self.ok("add", "--name", "csv-export", "--split", "release-1", specs=self.clone)
             code, _, err = self.features("add", "--name", "csv-export", "--split", "release-2")
         self.assertEqual(code, 2)
@@ -419,7 +434,7 @@ class Recover(Features):
         def never(*_args):
             """Stop where a crash would."""
             raise loop_paths.Failed("the session ended")
-        with mock.patch.object(loop_features, "publish", never):
+        with patch_moved("publish", never):
             self.assertEqual(self.features("add", "--name", name, *(["--split", split] if split else []),
                                            specs=specs)[0], 2)
 
@@ -436,7 +451,7 @@ class Recover(Features):
     def test_the_same_name_is_refused_again_in_the_clone_that_holds_it_unpushed(self):
         self.ok("split", "add")
         self.local_only("csv-export")
-        with mock.patch.object(loop_features, "recover", lambda *_a, **_k: []):
+        with patch_moved("recover", lambda *_a, **_k: []):
             code, _, err = self.features("add", "--name", "csv-export")
         self.assertEqual(code, 2)
         self.assertIn("taken: release-1/csv-export (unpushed)", err)
@@ -811,11 +826,11 @@ class HostileNames(Features):
         for form, hostile in HOSTILE_FORMS.items():
             with self.subTest(form=form):
                 bad = "s" + hostile + "x"
-                with mock.patch.object(loop_features, "upstream_where", return_value=({"far-away": [bad]}, set())):
+                with patch_moved("upstream_where", return_value=({"far-away": [bad]}, set())):
                     text = self.refusal("add", "--name", "far-away", "--split", "release-1")
                     self.assertIn("(reserved upstream)", text)
                     self.assert_plain(form, text)
-                    with mock.patch.object(loop_features, "upstream_token", return_value="other"):
+                    with patch_moved("upstream_token", return_value="other"):
                         lost = loop_features.conflict(self.paths(), "release-1", "far-away", "mine")
                     self.assertIn("was reserved first by another session", lost)
                     self.assert_plain(form, lost)
@@ -901,7 +916,7 @@ class HostileNames(Features):
         for form, hostile in HOSTILE_FORMS.items():
             with self.subTest(form=form):
                 name = "f" + hostile + "x"
-                with mock.patch.object(loop_features, "upstream_where", return_value=({}, {name})):
+                with patch_moved("upstream_where", return_value=({}, {name})):
                     why = loop_features.conflict(self.paths(), "release-1", name, "mine")
                 self.assertIn("is a split upstream", why)
                 self.assert_plain(form, why)
@@ -913,14 +928,14 @@ class HostileNames(Features):
                 name = "f" + hostile + "x"
                 real = loop_features.reservations
                 with (mock.patch.dict(os.environ, self.env),
-                      mock.patch.object(loop_features, "reservations",
+                      patch_moved("reservations",
                                         lambda paths: [(sha, split, name) for sha, split, _ in real(paths)] or
                                         [("0" * 40, "release-1", name)]),
-                      mock.patch.object(loop_features, "conflict", return_value="taken: elsewhere"),
-                      mock.patch.object(loop_features, "revert"), mock.patch.object(loop_features, "sync_down"),
-                      mock.patch.object(loop_features, "push"), mock.patch.object(loop_features, "fetch"),
-                      mock.patch.object(loop_features, "upstream_where", return_value=({}, set())),
-                      mock.patch.object(loop_features, "clear_untracked", return_value=[])):
+                      patch_moved("conflict", return_value="taken: elsewhere"),
+                      patch_moved("revert"), patch_moved("sync_down"),
+                      patch_moved("push"), patch_moved("fetch"),
+                      patch_moved("upstream_where", return_value=({}, set())),
+                      patch_moved("clear_untracked", return_value=[])):
                     notes = loop_features.recover(self.paths())
                 lost = [note for note in notes if note.startswith("lost ")]
                 self.assertEqual(len(lost), 1, notes)
