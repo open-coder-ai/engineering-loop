@@ -17,6 +17,9 @@ HELPERS = {
     # H5 check_backlog split
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",
+    # H5 check_tests_locked split
+    "check_tests_locked_approved.py", "check_tests_locked_files.py",
+    "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
     # H5 loop_gate split
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it
     # H5 project_run split 1
