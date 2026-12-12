@@ -1,0 +1,42 @@
+"""The patterns and state-file helpers of the specs-repo rules of the loop gate's judge."""
+import loop_paths
+import os
+import re
+from gate_base import (
+    STATE_FILES,
+)
+
+
+SLUG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/(?!\.+$)[A-Za-z0-9_.-]+$")
+
+
+EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
+
+
+PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][^'"]*['"]"""
+                          r"""|\bwrite_(?:text|bytes)\s*\("""
+                          r"""|\.write\s*\(|\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|"""
+                          r"""copyfile|copy|move)\s*\(""")
+
+
+PYTHON_STRING = re.compile(r"""['"]([^'"\n]*[/\\][^'"\n]*)['"]""")
+
+
+def state_parent(path):
+    """Say whether a path is in a project/ folder or in a numbered spec folder, where the loop keeps its state files."""
+    folder = os.path.basename(os.path.dirname(path)).casefold()
+    return folder == "project" or bool(loop_paths.SPEC_FOLDER.match(folder))
+
+
+def held_state_files(top):
+    """Return the real paths of the state files in project/ and numbered spec folders at or below a folder, looked for
+    three folders down at most."""
+    found = []
+    for place, folders, names in os.walk(top):
+        if place[len(top):].count(os.sep) >= 3:
+            folders[:] = []
+        found += [os.path.normcase(os.path.realpath(os.path.join(place, name))) for name in names
+                  if name in (*STATE_FILES, "item.json") and state_parent(os.path.join(place, name))]
+        if len(found) > 200:
+            break
+    return found
