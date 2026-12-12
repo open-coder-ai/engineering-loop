@@ -15,6 +15,7 @@ sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 import person_step  # noqa: E402
 import run_trace  # noqa: E402
+import run_trace_text
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "run_trace")
 USAGE = {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -505,8 +506,8 @@ class WholeField(Case):
 
     def test_a_json_tool_with_thousands_of_keys_cleans_only_a_bounded_number_of_them(self):
         big = {f"key{number}": number for number in range(15000)}
-        with mock.patch.object(run_trace, "clean", wraps=run_trace.clean) as spy:
-            copy = run_trace.stripped(big)
+        with mock.patch.object(run_trace_text, "clean", wraps=run_trace_text.clean) as spy:
+            copy = run_trace_text.stripped(big)
         self.assertLessEqual(spy.call_count, 260)
         self.assertLessEqual(len(copy), 260)
         self.assertIn("...", copy)

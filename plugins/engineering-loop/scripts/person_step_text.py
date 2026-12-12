@@ -1,0 +1,77 @@
+"""The text a person's step shows at the permission prompt: what each step does, for what, and the mode refusal."""
+import os
+
+ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a call that asks reaches a person
+
+WHAT = {
+    "approve": "approve the project folder {target}: check it, then write approval.json with the hash of each file "
+               "and the settings it sets",
+    "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
+    "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
+             "every resume and next item until you have changed the documents, approved them and re-pinned",
+    "amend --cancel": "cancel the open amendment of the approved split {target}: remove its block from amendments.md "
+                      "and let every resume and next item go on under the approval the run already has, without "
+                      "re-pinning; the documents must be back to what that approval covers",
+    "unpark": "accept the committed tests lock of parked item {target}, so resume delivers it after every check "
+              "runs again",
+    "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
+                     "check first that no agent session of that item is still running",
+    "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
+    "resume --approval": "re-pin the run of {target} to the amended approval, so every later feature runs under it "
+                         "and no longer under the one it began with; read the amendment and what it changed first",
+    "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
+            "no runs",
+    "accept-config": "record the protected git settings of {target} as they are now (core.bare, core.hooksPath, "
+                     "core.fsmonitor and the other guarded keys), so a change made before this is no longer refused",
+    "accept-finding": "accept one open blocking finding of the close-time security review, {target}, so the close is "
+                      "no longer refused for it at that head (a new head voids it); read the row and the reason first",
+    "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
+              "it is, and the next finish needs a full suite run on the new head",
+}
+
+
+def target(words):
+    """Return what a step acts on, as the prompt names it: the folder approved (with the features and the file to read
+    for each), the repo, the parked item or feature, or the split."""
+    def value(flag):
+        for index, word in enumerate(words):
+            if word == flag and index + 1 < len(words):
+                return words[index + 1]
+            if word.startswith(flag + "="):
+                return word[len(flag) + 1:]
+        return None
+    if words[0] == "approve":
+        folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
+        named = [name for name in (value("--features") or "").split(",") if name]
+        reads = "".join(f" (feature {name}: read {os.path.join(folder, name, 'feature.md')})" for name in named)
+        return f"{folder}{reads} as {value('--by') or '?'}"
+    if words[0] in ("unpark", "clear-session"):
+        return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
+    if words[0] == "ship":
+        return next((word for word in words[1:] if not word.startswith("-") and word != value("--repo")), "?")
+    if words[0] == "accept-finding":
+        spec = next((word for word in words[1:] if not word.startswith("-") and word not in (
+            value("--head"), value("--row"), value("--reason"))), "?")
+        return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
+                f"reason: {value('--reason') or '?'}")
+    if words[0] in ("reopen", "amend"):
+        return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
+    return f"repo {value('--repo') or '.'}"
+
+
+def ask_reason(script, words):
+    """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
+    flag = {"resume": "--approval", "amend": "--cancel"}.get(words[0])
+    what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
+                ].format(target=target(words))
+    return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "
+            f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
+
+
+def mode_refusal(mode):
+    """Return the refusal for a permission mode in which no prompt is assured, else None."""
+    if mode in ASK_MODES:
+        return None
+    return ("Engineering loop: refused. This is a person's step, approved only at the app's permission prompt, and "
+            f"in permission mode {mode or 'unknown'} no prompt is assured. Switch to default, acceptEdits, auto or "
+            "plan mode and run it again, or run it yourself in your own terminal.")
