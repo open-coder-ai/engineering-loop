@@ -7,6 +7,7 @@ import subprocess
 import gate_config
 import gate_folders
 import loop_paths
+from gate_trust_tar import tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -129,16 +130,27 @@ def without_plugin_scripts(text):
     return "\n".join(lines)
 
 
+def filled(text):
+    """Return text with $NAME and ${NAME} of CLAUDE_SKILL_DIR and CLAUDE_PLUGIN_ROOT filled from the hook's own
+    environment, as the shell fills them before an interpreter reads its code; any other name, and a name that is
+    unset or empty, stays as written."""
+    def fill(found):
+        name = found.group(1) or found.group(2)
+        return (os.environ.get(name) or found.group(0)) if name in SCRIPT_VARIABLES else found.group(0)
+    return VARIABLE_USE.sub(fill, text)
+
+
 def written_words(text):
     """Return the words of a command text that runs an interpreter and writes, as paths; nothing when it only reads.
 
     Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
     piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
     time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
+    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
     """
     if not any(pattern.search(text) for pattern in WRITES):
         return []
-    text = without_plugin_scripts(text)
+    text = filled(without_plugin_scripts(text))
     found, pending = [], [text]
     while pending and len(found) < MAX_WORDS * 4:
         for single, double, bare in WORD.findall(pending.pop()):
@@ -442,30 +454,6 @@ def reads_only(program, args, git_word=None):
     if program == "find":
         return not set(FIND_WRITES) & set(args)
     return program in READ_ONLY
-
-
-def tar_places(words):
-    """Return what a tar command writes: the folder it extracts into (-C, --directory, only when it extracts) and
-    the archive it creates or changes (-f, --file, only when it writes one); bundles are read in order."""
-    found, index, letters = [], 0, ""
-    while index < len(words):
-        word = words[index]
-        index += 1
-        name, equals, value = word.partition("=")
-        if name in ("--directory", "--file"):
-            if not equals and index < len(words):
-                value, index = words[index], index + 1
-            found.append(("C" if name == "--directory" else "f", value))
-        elif name in ("--extract", "--get", "--create", "--append", "--update", "--concatenate", "--delete"):
-            letters += {"--extract": "x", "--get": "x", "--delete": "r"}.get(name, "c")
-        elif re.fullmatch(r"-?[A-Za-z]+", word) and (word.startswith("-") or index == 1):
-            letters += word.lstrip("-")
-            for letter in word.lstrip("-"):
-                if letter in "fC" and index < len(words):
-                    found.append((letter, words[index]))
-                    index += 1
-    extracts, writes = "x" in letters, bool(set(letters) & set("cruA"))
-    return [value for kind, value in found if kind == "C" and extracts or kind == "f" and writes]
 
 
 @functools.lru_cache(maxsize=None)

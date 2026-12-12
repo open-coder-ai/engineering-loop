@@ -10,6 +10,7 @@ import gate_records
 import gate_session
 import gate_step_env
 import gate_trust
+import gate_trust_positional
 import gate_unread
 import gate_wrappers
 import loop_paths
@@ -23,6 +24,7 @@ from gate_base import (
     STEP_ENV, UNPARSED, UNREADABLE, UNREAD_REF, WRAPPED, XARGS_SHELL, head_branch, loop_branch,
 )
 from gate_ghwords import allowed_ansi, flag_values, only_expansions
+from gate_judge_core_texts import ENV_REFUSAL, PREFLIGHT_REPO_REFUSAL, STDIN_CONFIG_REFUSAL, STDIN_GIT_REFUSAL
 from gate_shell import (
     ansi_quotes, drive_path, git_folder, inner_command, option_pairs, program_name, programs, subcommand, words,
 )
@@ -77,22 +79,6 @@ EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 
 READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS,
                  *EDITORS)  # judged by their own words (hook_files)
-
-
-STDIN_GIT_REFUSAL = ("git run by xargs with its subcommand taken from stdin or from a -I placeholder, or with none "
-                     "written out, could be git config, which the gate cannot read: write the subcommand out.")
-
-
-STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
-                        "read them (core.bare is one a loop repo's agent does not set): write the command out.")
-
-
-ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, GIT_DIR, HOME, GIT_CONFIG_* and "
-               "the like can run a program or move the repo); only GIT_TERMINAL_PROMPT is let through.")
-
-
-PREFLIGHT_REPO_REFUSAL = ("preflight.py repo runs the commands a preflight.md names with no approval: it is for "
-                          "intake, in the person's own session, never in an item session.")
 
 
 class JudgeCore:
@@ -165,6 +151,7 @@ class JudgeCore:
                 found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
+                found += self.positional(shlex.split(tokens[2]), folder, depth, hops)
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == STEP_ENV:
@@ -267,6 +254,16 @@ class JudgeCore:
             return []
         return gate_unread.refusals(gate_unread.judged(script, folder, self.shadowed)[0])
 
+    def positional(self, words, folder, depth, hops):
+        """Return the findings for a shell -c script run with arguments: the script with them put where it uses them
+        (gate_trust_positional), judged as any command where the loop judges, and for a write to the plugin anywhere;
+        for a script that cannot be so read, its arguments against the writers it names."""
+        script = gate_trust_positional.positional_script(words)
+        if script is None:
+            return gate_trust_positional.positional_plugin(words, folder)
+        found = self.run(script, folder, depth + 1, hops) if depth < SCRIPT_DEPTH else []
+        return found if judges(folder) else gate_trust_positional.plugin_only(found)  # only the plugin rule is global
+
     @staticmethod
     def watched(tokens, folder):
         """Say whether the loop judges the folder a command runs in or any folder its words name for it to run in."""
@@ -296,10 +293,11 @@ class JudgeCore:
             return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
         inner = inner_command(rest) if kind == "shell" else None
         shell = gate_unread.positional(rest, program_name) if inner is not None and judges(folder) else None
+        reach = self.positional(rest, folder, depth, hops)
         if shell:
-            return [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
+            return reach + [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
         if inner is not None and depth < SCRIPT_DEPTH:
-            return self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
+            return reach + self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
             return self.simple(rest, folder, text, depth, hops, command)
         return [HIDDEN_PUSH.format(program=program_name(tokens[0]))] if self.watched(tokens, folder) else []
