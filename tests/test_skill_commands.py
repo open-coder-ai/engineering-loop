@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5b gate_wrappers split
+    "gate_wrappers_specs.py",
     # H5b gate_gitconfig split
     "gate_gitconfig_dynamic.py", "gate_gitconfig_flags.py", "gate_gitconfig_runtime.py", "gate_gitconfig_text.py",
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
