@@ -6,6 +6,7 @@ import os
 import tempfile
 
 import loop_paths
+from dry_run_agent import MARKER
 
 SANDBOXES = "dry-run-sandboxes.json"
 LAST = "dry-run.json"  # the pointer to the last sandbox started, in the person's own loop home
@@ -92,6 +93,8 @@ def read_record(folder):
     """Return {real path: entry} of the sandboxes start made, from the record in a loop home; {} only when the file is
     absent, else stop."""
     path = os.path.join(folder, SANDBOXES)
+    if os.path.islink(path):
+        raise Stop(f"{path} is a link; refusing to read or replace it")
     try:
         with open(path, encoding="utf-8") as handle:
             found = json.load(handle)
@@ -108,6 +111,16 @@ def sandbox_record():
     """Return the record of the loop home the command runs in: a sandbox's own inside it (the copy the gate reads for
     its sessions), the person's outside it. clean and the report trust only person_record()."""
     return read_record(loop_paths.home())
+
+
+def inside_a_sandbox(folder):
+    """Say whether a folder is in a dry-run sandbox: it or a folder above it holds the sandbox marker."""
+    real = os.path.realpath(folder)
+    while not os.path.exists(os.path.join(real, MARKER)):
+        if os.path.dirname(real) == real:
+            return False
+        real = os.path.dirname(real)
+    return True
 
 
 def person_record():

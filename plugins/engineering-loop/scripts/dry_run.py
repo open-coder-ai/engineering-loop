@@ -24,9 +24,9 @@ import project_guard
 import project_run
 import scrub_content
 from collect_run_summary import STAGES
+from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox, inside_home, last_path,  # noqa: F401
+                          person_home, person_record, read_last, record_sandbox, remember, sandbox_home, sandbox_record)
 from guard_checks.report import esc
-from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_home, last_path, person_home,  # noqa: F401
-                          person_record, read_last, record_sandbox, remember, sandbox_home, sandbox_record)
 from loop_md import console_replace, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -123,6 +123,8 @@ def refuse_unproven(sandbox):
             token = json.load(handle).get("token")
     except (OSError, ValueError, AttributeError):
         token = None
+    if inside_a_sandbox(person_home()):  # a session can write a loop home in a sandbox, and forge a record there
+        raise Stop(f"the loop home {person_home()} is in a dry-run sandbox, so its record proves nothing: left alone")
     entry = person_record().get(sandbox)
     if not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
         raise Stop(f"{sandbox} is not a sandbox this machine's dry_run.py started (no matching record in the loop "

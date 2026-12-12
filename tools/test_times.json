@@ -6399,6 +6399,8 @@
   "test_dry_run_isolation.Isolation.test_a_second_sandbox_does_not_reuse_the_first_sandboxs_item_checkout": 14.598,
   "test_dry_run_isolation.Isolation.test_the_changed_remote_refusal_still_holds_for_a_repo_whose_origin_is_changed": 15.15,
   "test_dry_run_isolation.Isolation.test_two_runs_have_separate_work_folders_and_hook_logs_and_the_second_is_not_refused": 14.617,
-  "test_dry_run_clean_guard.CleanGuard.test_a_folder_that_carries_its_own_marker_and_loop_home_record_cannot_vouch_for_itself": 0.534
+  "test_dry_run_clean_guard.CleanGuard.test_a_folder_that_carries_its_own_marker_and_loop_home_record_cannot_vouch_for_itself": 0.534,
+  "test_dry_run_clean_guard.CleanGuard.test_a_loop_home_inside_a_sandbox_cannot_vouch_for_a_folder_outside_it": 0.6,
+  "test_dry_run_clean_guard.CleanGuard.test_a_record_file_that_is_a_link_is_refused": 0.5
  }
 }

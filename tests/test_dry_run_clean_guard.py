@@ -106,6 +106,34 @@ class CleanGuard(Sandbox):
         self.assertIn("no matching record", err)
         self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
 
+    def test_a_loop_home_inside_a_sandbox_cannot_vouch_for_a_folder_outside_it(self):
+        victim = self.folder_with(json.dumps({"token": "t"}))
+        for name in ("origin.git", "production", "specs"):
+            os.makedirs(os.path.join(victim, name))
+        inner = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")  # a session can write it
+        with open(inner, encoding="utf-8") as handle:
+            found = json.load(handle)
+        found[victim] = {"token": "t", "parent": os.path.dirname(victim)}
+        write(os.path.dirname(inner), "dry-run-sandboxes.json", json.dumps(found))
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=tempfile.gettempdir(), env=self.env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("is in a dry-run sandbox", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+        self.assertTrue(os.path.isdir(self.sandbox))
+
+    def test_a_record_file_that_is_a_link_is_refused(self):
+        victim = self.folder_with(json.dumps({"token": "t"}))
+        for name in ("origin.git", "production", "specs"):
+            os.makedirs(os.path.join(victim, name))
+        elsewhere = write(os.path.dirname(victim), "forged.json",
+                          json.dumps({victim: {"token": "t", "parent": os.path.dirname(victim)}}))
+        os.remove(self.record_file)
+        os.symlink(elsewhere, self.record_file)
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=tempfile.gettempdir(), env=self.person)
+        self.assertEqual(code, 2, err)
+        self.assertIn("is a link", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+
     def test_start_refuses_a_folder_directly_under_home_and_creates_nothing(self):
         fake_home = tempfile.TemporaryDirectory()
         self.addCleanup(fake_home.cleanup)
