@@ -10,6 +10,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
+from preflight_patch import patch_preflight  # noqa: E402
 import project_run  # noqa: E402
 import suite_box  # noqa: E402
 import suite_clone  # noqa: E402
@@ -84,7 +85,7 @@ class RunAsJudged(unittest.TestCase):
     def test_check_six_fails_early_when_no_shell_can_run_a_later_command(self):
         value = f"`cd tests && ls` ({project_run.LATER})"
         with mock.patch.object(suite_clone, "shell", return_value=None), \
-                mock.patch.object(preflight, "raw", side_effect=lambda pre, label: value if label == "Unit tests"
+                patch_preflight("raw", side_effect=lambda pre, label: value if label == "Unit tests"
                                   else ""), \
                 mock.patch.object(preflight.suite_clone, "checkout") as checkout:
             status, message = preflight.check_commands({"pre": "", "root": tempfile.gettempdir(), "timeout": 5})
@@ -100,11 +101,11 @@ class RunAsJudged(unittest.TestCase):
             self.assertEqual(suite_clone.shell({"PATH": "x"}), "/Git/bin/bash.exe")
 
     def test_check_six_runs_the_command_as_judged(self):
-        with mock.patch.object(preflight, "run", return_value=(0, "")) as ran, \
+        with patch_preflight("run", return_value=(0, "")) as ran, \
                 mock.patch.object(preflight.suite_clone, "checkout", return_value=tempfile.gettempdir()), \
                 mock.patch.object(preflight.suite_clone, "cut"), \
                 mock.patch.object(preflight.suite_clone, "git", return_value=(0, "a" * 40)), \
-                mock.patch.object(preflight, "raw", return_value="`exit 0`"):
+                patch_preflight("raw", return_value="`exit 0`"):
             status, _ = preflight.check_commands({"pre": "", "root": tempfile.gettempdir(), "timeout": 5})
         self.assertEqual(status, "pass")
         argv = ran.call_args[0][0]

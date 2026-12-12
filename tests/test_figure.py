@@ -24,6 +24,20 @@ LIBRARIES = (
     # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
     "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
+    # H5b gate_gitrepo split
+    "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
+    "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
+    # H5b gate_shell split
+    "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
+    # H5 gate_rules split
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
+    # H5 preflight split 2
+    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
+    # H5 loop_paths split: imported by loop_paths.py, no CLI
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    # H5 check_backlog split
+    "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
+    "check_backlog_scope.py", "check_backlog_text.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
