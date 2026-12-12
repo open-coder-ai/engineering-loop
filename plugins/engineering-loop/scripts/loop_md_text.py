@@ -1,0 +1,95 @@
+"""Markdown reading for the loop_md script helpers: sections, tables and requirement rows."""
+import re
+
+REQUIREMENT_ID = re.compile(r"^R\d+$")
+ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
+_CELL_SPLIT = re.compile(r"(?<!\\)\|")
+_DASH_CELL = re.compile(r":?-+:?")
+BLOCK_START = re.compile(r"^(?: {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}"
+                         r"|<[A-Za-z/!?]|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)| {4}|\t)")
+
+
+def fence_marker(line, open_marker):
+    """Return the fence marker a line opens (or closes, when one is open), else None; ``` and ~~~ only."""
+    found = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+    if not found:
+        return None
+    marker, rest = found.groups()
+    if open_marker is None:
+        return None if marker[0] == "`" and "`" in rest else marker
+    return marker if marker[0] == open_marker[0] and len(marker) >= len(open_marker) and not rest.strip() else None
+
+
+def section(text, heading):
+    """Return the lines under a '## heading' up to the next heading of the same or higher level; fences are skipped."""
+    lines, inside, fence = [], False, None
+    for line in text.splitlines():
+        marker = fence_marker(line, fence)
+        if marker:
+            fence = None if fence else marker
+            if inside:
+                lines.append(line)
+            continue
+        if fence:
+            if inside:
+                lines.append(line)
+            continue
+        if re.match(r"^#{1,2} ", line):
+            inside = line.strip().lower() == f"## {heading}".lower()
+            continue
+        if inside:
+            lines.append(line)
+    return lines
+
+
+def row_cells(line):
+    """Return the cells of one table line, outer pipes dropped and an escaped pipe read as a pipe."""
+    return [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(line.strip().strip("|"))]
+
+
+def table_rows(lines):
+    """Return the cells of every table body row in the lines, skipping header and separator rows.
+
+    As on GitHub: a separator row holds a pipe and as many cells of dashes as the line before it (the header, outer
+    pipes optional); a body row needs no leading pipe, and the table runs on to a blank line or another block.
+    """
+    rows, seen_separator, header = [], False, None
+    for line in lines:
+        stripped = line.strip()
+        if seen_separator and stripped and (stripped.startswith("|") or not BLOCK_START.match(line)):
+            cells = row_cells(line)
+            if not all(_DASH_CELL.fullmatch(cell) for cell in cells):
+                rows.append(cells)
+            continue
+        seen_separator = False
+        if header is not None and stripped and _CELL_SPLIT.search(stripped):
+            cells = row_cells(line)
+            if len(cells) == len(row_cells(header)) and all(_DASH_CELL.fullmatch(cell) for cell in cells):
+                seen_separator, header = True, None
+                continue
+        # the header's cells are read only when the next line could be its separator row
+        header = line if stripped and (stripped.startswith("|") or not BLOCK_START.match(line)) else None
+    return rows
+
+
+def normalise(cell):
+    """Collapse runs of whitespace so line wrapping and padding do not count as a wording change."""
+    return " ".join(cell.split())
+
+
+def requirement_rows(text, heading):
+    """Return (id, wording) for each requirement row of the table under the heading."""
+    return [
+        (cells[0], cells[1] if len(cells) > 1 else "")
+        for cells in table_rows(section(text, heading))
+        if REQUIREMENT_ID.match(cells[0])
+    ]
+
+
+def malformed_ids(text, heading):
+    """Return the first-column cells under the heading that look like requirement IDs but are not R plus digits."""
+    return [
+        cells[0]
+        for cells in table_rows(section(text, heading))
+        if ID_LIKE.match(cells[0]) and not REQUIREMENT_ID.match(cells[0])
+    ]
