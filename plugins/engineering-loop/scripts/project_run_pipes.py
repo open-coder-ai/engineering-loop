@@ -1,4 +1,6 @@
 """Capped reads of a child process's pipes (moved unchanged out of project_run.py)."""
+import os
+
 MAX_OUTPUT = 16 * 1024 * 1024
 
 
