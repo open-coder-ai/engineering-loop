@@ -67,7 +67,10 @@ class Layers(unittest.TestCase):
                 self.assertIs(getattr(loop_gate, name), getattr(owner, name), f"{module}.{name}")
 
     def test_judge_has_every_method_of_its_mixins(self):
-        for module, mixin in (("gate_judge_core", "JudgeCore"), ("gate_judge_git", "JudgeGit"),
+        for module, mixin in (("gate_judge_core", "JudgeCore"), ("gate_judge_core_run", "JudgeCoreRun"),
+                              ("gate_judge_core_hidden", "JudgeCoreHidden"), ("gate_judge_core_roots", "JudgeCoreRoots"),
+                              ("gate_judge_core_simple", "JudgeCoreSimple"), ("gate_judge_core_item", "JudgeCoreItem"),
+                              ("gate_judge_git", "JudgeGit"),
                               ("gate_judge_git_rules", "JudgeGitRules"), ("gate_judge_git_home", "JudgeGitHome"),
                               ("gate_judge_git_push", "JudgeGitPush"),
                               ("gate_judge_specs", "JudgeSpecs"), ("gate_judge_gh", "JudgeGh"),
