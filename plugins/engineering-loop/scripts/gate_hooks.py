@@ -180,6 +180,10 @@ on_loop_branch() {
   case "$(git symbolic-ref --quiet HEAD 2>&1)" in refs/heads/loop/*) return 0;; esac
   return 1
 }
+on_project_branch() {
+  case "$(git symbolic-ref --quiet HEAD 2>&1)" in refs/heads/project/*) return 0;; esac
+  return 1
+}
 if [ ! -f "$GATE" ]; then
   echo "engineering-loop: $GATE is missing; run loop_gate.py git-hooks install again" >&2
   exit 0
@@ -193,7 +197,7 @@ for PY in python3 python; do
   fi
 done
 echo "engineering-loop: no python on PATH; the loop's git hook did not run" >&2
-if on_loop_branch; then exit 1; fi
+if on_loop_branch || on_project_branch; then exit 1; fi
 exit 0
 """
 

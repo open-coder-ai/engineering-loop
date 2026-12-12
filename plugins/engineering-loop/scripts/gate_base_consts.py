@@ -83,7 +83,8 @@ SCRIPT_DEPTH = 3
 ALIAS_DEPTH = 5
 
 
-HOOK_VERSION = 2  # 2: any name under loop/ is a loop branch; 1 (no line) knew loop/NNN-* only
+# 3: project/* refused with no python too; 2: any name under loop/ is a loop branch; 1 (no line) knew loop/NNN-* only
+HOOK_VERSION = 3
 
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
