@@ -21,6 +21,9 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5b gate_layout2.py split
+    "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
+    "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
