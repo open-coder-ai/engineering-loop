@@ -8,7 +8,8 @@ GATE_MODULES = ("gate_base", "gate_ghwords", "gate_shell", "gate_shell_config", 
                 "gate_gitrepo_known", "gate_gitrepo_attacks", "gate_gitrepo_scripts", "gate_gitrepo_commits",
                 "gate_gitrepo_paths", "gate_gitrepo_specs",
                 "gate_rules", "gate_rules_specs", "gate_rules_locks", "gate_rules_approval", "gate_rules_refs",
-                "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs", "gate_judge_gh", "gate_judge_l2", "loop_gate")
+                "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs", "gate_judge_gh", "gate_judge_l2",
+                "loop_gate_names", "loop_gate_judge", "loop_gate_hookio", "loop_gate_push", "loop_gate_hook", "loop_gate")
 
 
 def binding_modules(name):
