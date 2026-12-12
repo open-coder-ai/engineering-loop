@@ -24,6 +24,7 @@ import gate_confread
 import gate_config
 import gate_folders
 import gate_gitargs
+import gate_hook_write
 import gate_layout2
 import gate_snapshot
 import gate_lines
@@ -363,15 +364,6 @@ def hook_text(name):
     return text.replace("__ARGS__", HOOK_CHECKS[name])
 
 
-def raw_text(path):
-    """Return a file's text with its line endings as written, or None when it cannot be read."""
-    try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, ValueError):
-        return None
-
-
 def hooks_installed(repo):
     """Say whether each of the loop's git hooks in this clone is byte for byte what git-hooks install writes here."""
     try:
@@ -379,11 +371,14 @@ def hooks_installed(repo):
     except CannotCheck:
         return False
     for name in HOOK_CHECKS:
+        path = os.path.join(folder, name)
         try:
-            with open(os.path.join(folder, name), encoding="utf-8", newline="") as handle:
+            with open(path, encoding="utf-8", newline="") as handle:
                 if handle.read() != hook_text(name):
                     return False
         except (OSError, ValueError):
+            return False
+        if not os.access(path, os.X_OK):
             return False
     return True
 
@@ -395,15 +390,16 @@ def git_hooks(args):
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    states = {name: hook_state(os.path.join(folder, name)) for name in HOOK_CHECKS}
+    states = {name: gate_hook_write.own_hook_state(os.path.join(folder, name)) for name in HOOK_CHECKS}
     gate = os.path.abspath(__file__)
     if args.action == "status":
         for name, state in states.items():
-            shown = {"ours": "installed", "absent": "not installed", "foreign": "foreign hook present"}[state]
+            shown = {"ours": "installed", "absent": "not installed", "foreign": "foreign hook present",
+                     "broken": "broken (empty or not executable): install again"}[state]
             stale = "; but loop_gate.py is not at its path any more: install again" if (
                 state == "ours" and f"GATE={shlex.quote(gate)}\n" not in (read(os.path.join(folder, name)) or "")
             ) else ""
-            text = raw_text(os.path.join(folder, name)) if state == "ours" else None
+            text = gate_hook_write.raw_text(os.path.join(folder, name)) if state == "ours" else None
             if state == "ours" and not stale and text != hook_text(name):  # the version line alone is not trusted
                 old = hook_version(text)
                 stale = (f"; stale: version {old or 'none'}"
@@ -419,13 +415,14 @@ def git_hooks(args):
             print(f"refused: {os.path.join(folder, name)} is a hook this script did not write; nothing was installed. "
                   f"Chain it yourself: add 'python3 {gate} {HOOK_CHECKS[name]}' to it.", file=sys.stderr)
         return 1
-    os.makedirs(folder, exist_ok=True)
-    for name in HOOK_CHECKS:
-        path = os.path.join(folder, name)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(hook_text(name))
-        os.chmod(path, 0o755)
-        print(f"installed {path}")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        for name in HOOK_CHECKS:
+            gate_hook_write.write_hook(folder, name, hook_text(name))
+            print(f"installed {os.path.join(folder, name)}")
+    except OSError as error:
+        print(f"error: a hook could not be written ({error}); a hook is either whole or as it was.", file=sys.stderr)
+        return 1
     print(HOOKS_LIMIT)
     return 0
 
