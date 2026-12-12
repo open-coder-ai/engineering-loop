@@ -53,37 +53,43 @@ import suite_box
 import suite_clone
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
+from project_run_base import (
+    FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, layout2, now, read, sha256, spec_dir)
+from project_run_text import (
+    BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
+    allowed_commands, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
+    script_rules, setting, stall_minutes, tool_rules, twinned)
+from project_run_usage import (
+    MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
+    transcript_usage, usage_of)
+from project_run_session import (
+    FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
+    new_item, release_signals, reserve, session_folder, session_names, texts_of)
+from project_run_stop import (
+    PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
+    refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
+    stop_requested, unpark_accepts)
+from project_run_amend import (
+    AMEND_RULE, amend_skeleton, amendment_block, block_field, cancel_findings, cancel_texts, changed_names,
+    files_changed, read_exact, shown_name)
+from project_run_record import (
+    ABSENT, ITEM_LOCKS, LOCK_NAME, RECORD, TEST_CHANGE, approved_of, keep_changed, lock_folder, lock_path, spec_lock,
+    split_folder, synced, tracked)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
 SESSION_ENV = os.path.join(HERE, "session_env.json")  # the names an item session is launched with
 NOTED = []  # the agents the session environment has already noted no login names for
-ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FINAL = ("merged", "failed", "parked")
 ENDED = ("failed", "parked", "blocked")
-WORK_ID = re.compile(r"^W\d+$")
 COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
-FULL = re.compile(r"^[0-9a-f]{40}$")
-SETTING = r"^\s*-\s*{}:\s*(.*)$"
 GRACE = 5
 DRAIN = 1.0  # seconds the pipe readers get after the leader exits, without os.waitid
 COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
-# Longer than the 13 minutes of silence between two requests that run 2 measured, and than COMMAND_SECONDS (900 s):
-# a silent command or a sub-agent waiting on the model writes no rows, so a shorter default would stop working sessions.
-STALL_MINUTES = 20
-MAX_COST = 10 ** 6
-MAX_TOKENS = 10 ** 9  # a row claiming more than this in one count is not believed
 MINUTE = 60
-PERMISSIONS = ("strict", "auto")
-STALL = re.compile(r"^\[?\s*(\d+|none)\s*\]?\s*(?:minutes?)?$", re.IGNORECASE)
 MAX_OUTPUT = 16 * 1024 * 1024
-SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
-PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
-TOOLS = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
-         "notebookedit", "todowrite")
-BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 PYTHON = [sys.executable, *project_trust.PYTHON_FLAGS]  # every Python child runs only the plugin's own source
 BACKLOG_CHECK = [*PYTHON, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
 PREFLIGHT = [*PYTHON, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
@@ -91,7 +97,6 @@ GATE_CHECK = [*PYTHON, os.path.join(HERE, "loop_gate.py"), "check", "merge", "--
               "__FOLDER__"]
 OLD_KEYS = ("pr", "verified_commit")
 PROGRESS = ("spec.md", "plan.md", "verify.md", "tests-lock.json")
-LATER = "after the skeleton item"
 PROBE_OUT = "ENGINEERING_LOOP_PROBE_OUT"
 PROBE_USD = "ENGINEERING_LOOP_PROBE_USD"  # what is left of the project's dollars, for the preflight's probe session
 PROBE_GLOB = "preflight-probe-*.out"  # a probe's record, written before it runs; counted once, then renamed
@@ -100,45 +105,9 @@ NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight m
 
 
 MOVED = "project branch moved"  # the park reason deliver gives; the driver's own field `moved` marks it, never the text
-FEATURE_ENV = "ENGINEERING_LOOP_FEATURE"  # layout 2: the feature a session is run for (best-effort for the gate)
-
-
-class Refused(Exception):
-    """The driver could not run or could not tell: exit 2."""
 
 
 folder_lock.Refused = Refused  # the folder-mode lock reads refuse as the driver does
-
-
-class Stopped(Exception):
-    """A stop condition holds: exit 1, with what is needed."""
-
-    def __init__(self, reason, needs):
-        """Keep the reason and what the person must do."""
-        super().__init__(reason)
-        self.reason, self.needs = reason, needs
-
-
-class NotNow(Refused):
-    """A step the project is not ready for: refused, and the project is not marked stopped."""
-
-
-class StateChanged(Stopped):
-    """status.json, status.md or the project tests lock differs from what the driver last wrote."""
-
-
-def now():
-    """Return the time as RFC 3339 UTC, to the second."""
-    return loop_paths.utc_now()
-
-
-def read(path):
-    """Return a file's text, or None when it cannot be read."""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
-    except OSError:
-        return None
 
 
 def read_json(path):
@@ -148,15 +117,6 @@ def read_json(path):
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
-
-
-def sha256(path):
-    """Return the SHA-256 of a file, or None when it cannot be read."""
-    try:
-        with open(path, "rb") as handle:
-            return hashlib.sha256(handle.read()).hexdigest()
-    except OSError:
-        return None
 
 
 def alive(pid):
@@ -178,177 +138,12 @@ def alive(pid):
     return True
 
 
-def setting(text, name):
-    """Return a line's value (the rest of the line) without its comment, or None when the line is missing."""
-    found = re.search(SETTING.format(re.escape(name)), text, re.MULTILINE)
-    return found.group(1).split("<!--")[0].strip() if found else None
-
-
-def field(text, name):
-    """Return the value of a preflight segment (a line, or a part of one between dots) without brackets."""
-    found = re.search(rf"(?:^\s*-\s*|\u00b7\s*){re.escape(name)}:\s*([^\u00b7\n]*)", text, re.MULTILINE)
-    return found.group(1).split("<!--")[0].strip() if found else None
-
-
-def count(value, unit):
-    """Return the number written before a unit in a budget line: an int, None for 'none', 'missing' when absent."""
-    found = re.search(rf"\[?\s*(\d+(?:\.\d+)?|none)\s*\]?\s*{unit}", value or "", re.IGNORECASE)
-    if not found:
-        return "missing"
-    return None if found.group(1).lower() == "none" else float(found.group(1))
-
-
-def read_preflight(text):
-    """Return what the driver acts on from the approved preflight.md, or raise Refused naming what is wrong."""
-    branch = (field(text, "Project branch") or "").strip("[]` ")
-    if not loop_paths.PROJECT_BRANCH.match(branch):
-        raise Refused("preflight.md has no 'Project branch:' naming a branch such as project/demo (project/ then "
-                      f"lowercase letters, digits, single hyphens: what item sessions accept); got {branch!r}")
-    default = (field(text, "Default branch") or "main").strip("[]` ")
-    if not BRANCH.match(default):
-        raise Refused(f"preflight.md names the default branch {default!r}, which is not a plain branch name")
-    hours = check_backlog.item_hours(field(text, "Time limit per item"))
-    if hours is None:
-        raise Refused("preflight.md has no 'Time limit per item: [n] hours' line with a positive number of hours")
-    budget = setting(text, "Budget")
-    if budget is None:
-        raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n] sessions \u00b7 "
-                      "[n or none] tokens \u00b7 [n or none] hours' line")
-    problems = check_backlog.budget_problems(budget)  # the approval's own parse: one verdict for both
-    if problems:
-        raise Refused("; ".join(problems))
-    limits = {unit: check_backlog.budget_count(budget, unit) for unit in ("sessions", "tokens", "hours")}
-    usd_cap = check_backlog.budget_count(budget, "usd") if re.search(r"usd", budget, re.IGNORECASE) else None
-    per_session = setting(text, "Per session")
-    session_limits = {"turns": None, "usd": None} if per_session is None else {
-        unit: count(per_session, unit) for unit in ("turns", "usd")}
-    if re.search(r"-\s*\d", per_session or "") or "missing" in session_limits.values() or any(
-            value is not None and (not math.isfinite(value) or value <= 0 or (unit == "turns" and value != int(value)))
-            for unit, value in session_limits.items()):
-        raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
-                      "positive whole number of turns and a positive amount, or none")
-    named = setting(text, "Session environment")
-    session_env = [] if named is None else [name for name in re.split(r"[\s,`\[\]]+", named) if name]
-    session_env = [] if [name.lower() for name in session_env] == ["none"] else session_env
-    bad = [name for name in session_env if not ENV_NAME.match(name)]
-    if bad:
-        raise Refused(f"preflight.md has 'Session environment:' naming {bad[0]!r}, which is not a variable name "
-                      "(list names only, separated by commas, or none)")
-    after = re.search(r"\d+", field(text, "Stop after") or "")
-    stall = stall_minutes(field(text, "Stall after"))
-    permissions = permission_mode(field(text, "Permissions"))
-    try:
-        guard_scan, guard_scan_required = project_guard.read_settings(text)
-        guard_packs = project_guard.read_packs(text)
-    except ValueError as error:
-        raise Refused(str(error))
-    suite, later = [], []
-    for name in SUITE:
-        value = field(text, name) or ""
-        (later if LATER in value.lower() else suite).extend(
-            [] if value.strip("[]` .").lower() in ("", "none") else [
-                command.strip() for command in re.findall(r"`([^`]+)`", value)])
-    return {"branch": branch, "default": default, "hours": hours, "limits": limits,
-            "session_limits": session_limits, "usd_cap": usd_cap,
-            "session_env": session_env,
-            "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
-            "guard_scan": guard_scan, "guard_scan_required": guard_scan_required, "guard_packs": guard_packs,
-            "suite": suite, "later": later}
-
-
-def stall_minutes(value):
-    """Return the minutes of silence that stop a session: the default when the line is absent, None for none.
-
-    Raise Refused when the line is there but is not a positive whole number of minutes, or none.
-    """
-    if value is None:
-        return STALL_MINUTES
-    found = STALL.match(value)
-    if not found or (found.group(1).lower() != "none" and int(found.group(1)) <= 0):
-        raise Refused("preflight.md has no 'Stall after: [n] minutes' line with a positive whole number of minutes, "
-                      "or none (leave the line out for 20)")
-    return None if found.group(1).lower() == "none" else int(found.group(1))
-
-
-def permission_mode(value):
-    """Return the permission mode a session runs in: auto when the line is absent (strict is experimental).
-
-    Raise Refused for any value but strict or auto.
-    """
-    if value is None:
-        return "auto"
-    word = value.strip("[]` ").lower()
-    if word not in PERMISSIONS:
-        raise Refused(f"preflight.md has 'Permissions: {value}', which is not one of: {', '.join(PERMISSIONS)} "
-                      "(leave the line out for auto)")
-    return word
-
-
-def allowed_commands(preflight):
-    """Return the commands preflight.md allows without a prompt; raise Refused when none is named or one is unsafe."""
-    found = re.search(r"Commands allowed without a prompt:\s*(.*)$", preflight or "", re.MULTILINE)
-    text = found.group(1).split("<!--")[0] if found else ""
-    names = re.findall(r"`([^`]+)`", text) or [part.strip(" []") for part in text.split(",")]
-    names = [name for name in names if name and name.lower() not in ("none", "list")]
-    if not names:
-        raise Refused("preflight.md lists no 'Commands allowed without a prompt'; a session with nobody to answer "
-                      "needs an explicit list")
-    tool_rules(names)
-    return names
-
-
-def tool_rules(commands):
-    """Return each command as a Bash(prefix *) rule; raise Refused naming anything that is more than a plain prefix."""
-    rules = []
-    for name in commands:
-        prefix = name
-        word = prefix.split(" ")[0]
-        if not PREFIX.match(prefix) or word.startswith("-") or word.lower() in TOOLS or word.startswith("mcp__"):
-            raise Refused(f"preflight.md allows {name!r} without a prompt: only a plain command such as `git status` "
-                          "(a program name and plain words, no wildcard, no flag first) is accepted")
-        broad = check_backlog.prefix_problem(prefix)  # the approval's lint, again: an edited preflight is read here
-        if broad:
-            raise Refused(f"preflight.md allows {name!r} without a prompt, which is too broad: {broad}")
-        rules.append(f"Bash({prefix} *)")
-    return rules
-
-
-def parse_backlog(text):
-    """Return the backlog's items in order as {id, title, after}, read as check_backlog.py reads them."""
-    return [{"id": token, "title": title, "after": check_backlog.after_of(fields)}
-            for token, title, fields, _ in check_backlog.parse_items(text) if WORK_ID.match(token)]
-
-
-def parse_features(split):
-    """Return a layout-2 split's features in name order as {id, title, after}: those approved and not dropped.
-
-    A feature with no approval.json is written but not approved to run, and one marked dropped never runs; both are
-    left out. One that has an approval.json is listed whether or not it still passes: check_feature judges it when it
-    is started, so an edited approved feature stops the driver there and is never skipped here.
-    """
-    found = []
-    for name, folder, text in check_backlog.read_features(split):
-        if name.startswith("repair-"):
-            raise Refused(f"the feature folder {folder} is named like a repair item: the driver names its own repair "
-                          "items repair-N, so no feature may take that prefix; rename or remove the folder")
-        if loop_features.is_dropped(folder) or not os.path.isfile(os.path.join(folder, loop_paths.APPROVAL_FILE)):
-            continue
-        _, title, fields, _ = check_backlog.parse_feature(name, text or "")
-        found.append({"id": name, "title": title, "after": check_backlog.after_of(fields)})
-    return found
-
-
 def headless_entry(agent):
     """Return the headless entry for an agent from headless.json, or raise Refused when it has none."""
     entry = (read_json(HEADLESS) or {}).get(agent)
     if not isinstance(entry, dict):
         raise Refused(f"no headless command is known for the agent {agent!r}; set one with --agent-command")
     return entry
-
-
-def exact(unit, value):
-    """Return a limit as written, never rounded: a whole number of turns, a plain decimal amount."""
-    return str(int(value)) if unit == "turns" else format(decimal.Decimal(repr(value)), "f")
 
 
 def driver_rules(agent, lead=False):
@@ -367,42 +162,6 @@ def driver_rules(agent, lead=False):
     if lead:
         rules += script_rules(entry, roots, [entry["lead_skill"]], entry["lead_scripts"], entry["lead_subs"])
     return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
-
-
-def script_rules(entry, roots, skills, scripts, subs):
-    """Return the rules of the named scripts: through each skill's folder, then by the plain path of each."""
-    rules = []
-    for where in roots:
-        for skill in skills:
-            for name in scripts:
-                if skill not in entry.get("script_skills", {}).get(name, [skill]):
-                    continue  # a script only one skill runs gets that skill's folder rule only
-                for sub in subs.get(name) or [None]:
-                    rule = entry["sub_rule" if sub else "script_rule"]
-                    values = (("__ROOT__", where), ("__SKILL__", skill), ("__NAME__", name), ("__SUB__", sub))
-                    for token, value in values:
-                        rule = rule.replace(token, value or "")
-                    rules.append(rule)
-    for where in roots:
-        for name in scripts:  # every script, a one-skill script too: an agent may write either path
-            for sub in subs.get(name) or [None]:
-                for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
-                    for sep in ["/", "\\"] if "\\" in where else ["/"]:  # and as Windows gives it (dry run 12)
-                        made = rule.replace("__ROOT__/scripts/__NAME__", f"__ROOT__{sep}scripts{sep}__NAME__")
-                        for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
-                            made = made.replace(token, value)
-                        rules.append(made)
-    return rules
-
-
-def twinned(rules, entry):
-    """Return the project's command rules with each python one also written with its flag (python -B, python3 -B)."""
-    extra = []
-    for before, after in entry.get("twin") or []:
-        head, flagged = f"Bash({before}", f"Bash({after}"
-        extra += [flagged + rule[len(head):] for rule in rules
-                  if rule.startswith(head) and not rule.startswith(flagged)]
-    return list(dict.fromkeys(rules + extra))
 
 
 def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None,
@@ -475,59 +234,10 @@ def launch_mode(agent, override, permissions):
     return UNSET
 
 
-def result_of_output(output):
-    """Return the last JSON object of a session's output (the CLI's result), or None."""
-    try:
-        data = json.loads(output)
-    except ValueError:
-        return None
-    return next((item for item in reversed(data if isinstance(data, list) else [data]) if isinstance(item, dict)), None)
-
-
-def usage_of(output):
-    """Return (all tokens, cache-read tokens) a session's JSON output reports, or None when it reports none.
-
-    All tokens are input, output, cache-creation and cache-read: every one of them counts against the budget.
-    """
-    try:
-        data = json.loads(output)
-    except ValueError:
-        return None
-    for item in reversed(data if isinstance(data, list) else [data]):
-        usage = item.get("usage") if isinstance(item, dict) else None
-        counts = [usage.get(key) for key in ("input_tokens", "output_tokens")] if isinstance(usage, dict) else [None]
-        if all(type(number) is int and number >= 0 for number in counts):
-            extra = [usage.get(key) for key in ("cache_creation_input_tokens", "cache_read_input_tokens")]
-            extra = [number if type(number) is int and number >= 0 else 0 for number in extra]
-            return sum(counts) + sum(extra), extra[1]
-    return None
-
-
-def cost_of(output):
-    """Return the USD a session's JSON output reports as total_cost_usd, or None when it reports none."""
-    item = result_of_output(output)
-    cost = item.get("total_cost_usd") if item else None
-    return float(cost) if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 else None
-
-
 def projects_root():
     """Return the folder Claude Code keeps its transcripts in (its config folder's projects)."""
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
                         "projects")
-
-
-def first_session(path):
-    """Return the sessionId of the first row of a transcript that has one, or None."""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            for _, line in zip(range(20), handle):
-                with contextlib.suppress(ValueError):
-                    row = json.loads(line)
-                    if isinstance(row, dict) and isinstance(row.get("sessionId"), str):
-                        return row["sessionId"]
-    except OSError:
-        pass
-    return None
 
 
 def transcripts_of(session_id, since=None):
@@ -549,45 +259,6 @@ def transcripts_of(session_id, since=None):
     return sorted(found)
 
 
-def transcript_usage(paths, session_id):
-    """Return what the transcripts record for a session, or None when they hold no assistant message.
-
-    One API message appears in several rows (one per content block) with the same id and usage, so it is counted
-    once. {"tokens": input + output + cache creation + cache read, "cache_read", "cost": the last cost-state
-    totalCostUSD, which covers the sub-agents, or None when no transcript records one, "messages"}.
-    """
-    messages, cost = {}, None
-    for path in paths:
-        try:
-            handle = open(path, encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        with handle:
-            for line in handle:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(row, dict) or row.get("sessionId", session_id) != session_id:
-                    continue
-                message = row.get("message")
-                if row.get("type") == "assistant" and isinstance(message, dict) and isinstance(
-                        message.get("usage"), dict):
-                    key = str(message.get("id") or row.get("requestId") or row.get("uuid") or len(messages))
-                    messages[key] = message["usage"]
-                elif row.get("type") == "cost-state":
-                    value = row.get("totalCostUSD")
-                    if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= MAX_COST:
-                        cost = value
-    if not messages:
-        return None
-    keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-    counted = [[usage[key] if type(usage.get(key)) is int and 0 <= usage[key] <= MAX_TOKENS else 0 for key in keys]
-               for usage in messages.values()]
-    return {"tokens": sum(sum(row) for row in counted), "cache_read": sum(row[3] for row in counted), "cost": cost,
-            "messages": len(messages)}
-
-
 def recover_usage(session_id, since=None):
     """Return the usage a session's transcripts record (see transcript_usage), or None when none can be read."""
     return transcript_usage(transcripts_of(session_id, since), session_id) if session_id else None
@@ -604,16 +275,6 @@ def watched_files(ctx, entry, session_id):
             if number > entry["floor"]:
                 found.add(os.path.join(ctx["folder"], name, ".run", "run-log.jsonl"))
     return found
-
-
-def growth_mark(paths):
-    """Return a value that changes whenever one of the files appears, grows or is written."""
-    mark = []
-    for path in sorted(paths):
-        with contextlib.suppress(OSError):
-            info = os.stat(path)
-            mark.append((path, info.st_size, info.st_mtime_ns))
-    return tuple(mark)
 
 
 def exited_unreaped(process, timeout):
@@ -681,16 +342,6 @@ def read_into(pipe, sink):
         keep(sink, data)
 
 
-def texts_of(process, chunks):
-    """Return (stdout, stderr) from the bytes read from each pipe, decoded as the pipe would; None for no pipe."""
-    texts = []
-    for pipe in (process.stdout, process.stderr):
-        raw = b"".join(list(chunks.get(pipe, [])))
-        texts.append(None if pipe is None else raw.decode(pipe.encoding, pipe.errors or "strict")
-                     if hasattr(pipe, "encoding") else raw)
-    return tuple(texts)
-
-
 def communicate_threads(process, timeout):
     """Without os.waitid: drain each pipe on a thread and return once the leader exits; raise TimeoutExpired.
 
@@ -756,32 +407,6 @@ def communicate(process, timeout):
             pipe.close()
         raise
     return texts_of(process, chunks)
-
-
-JOB_KILL_ON_CLOSE = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-JOB_EXTENDED_LIMITS = 9  # JobObjectExtendedLimitInformation
-
-
-def job_limits(ctypes):
-    """Return a JOBOBJECT_EXTENDED_LIMIT_INFORMATION whose limit is: kill every process of the job when it closes."""
-    big, word, size = ctypes.c_int64, ctypes.c_uint32, ctypes.c_size_t
-
-    class Basic(ctypes.Structure):
-        _fields_ = [("PerProcessUserTimeLimit", big), ("PerJobUserTimeLimit", big), ("LimitFlags", word),
-                    ("MinimumWorkingSetSize", size), ("MaximumWorkingSetSize", size), ("ActiveProcessLimit", word),
-                    ("Affinity", size), ("PriorityClass", word), ("SchedulingClass", word)]
-
-    class Counters(ctypes.Structure):
-        _fields_ = [(name, ctypes.c_uint64) for name in ("Reads", "Writes", "Others", "ReadBytes", "WriteBytes",
-                                                         "OtherBytes")]
-
-    class Extended(ctypes.Structure):
-        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters), ("ProcessMemoryLimit", size),
-                    ("JobMemoryLimit", size), ("PeakProcessMemoryUsed", size), ("PeakJobMemoryUsed", size)]
-
-    limits = Extended()
-    limits.BasicLimitInformation.LimitFlags = JOB_KILL_ON_CLOSE
-    return limits
 
 
 def join_job(process):
@@ -905,14 +530,6 @@ def run_command_text(argv, folder, env=None, base="", timeout=600, cwd=None):
     return process.returncode, f"{out or ''}\n{err or ''}"
 
 
-def finding_lines(said, limit=400):
-    """Return ': <the check's lines on one line>' cut at limit characters, or '' when it printed nothing."""
-    lines = [line.strip() for line in said.splitlines() if line.strip()]
-    lines = [line[1:].strip() if line.startswith("- ") else line for line in lines]
-    text = " ".join(lines)
-    return f": {text if len(text) <= limit else text[:limit - 3] + '...'}" if text else ""
-
-
 def run_git(repo, *args):
     """Run a git command and return (exit code, output)."""
     result = loop_paths.run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -923,32 +540,6 @@ def run_git(repo, *args):
 def run_git_waiting(repo, *args):
     """Run a git command like run_git, waiting out another driver's index.lock; a lock held too long is returned."""
     return loop_paths.waiting_out_index_lock(lambda: run_git(repo, *args))
-
-
-def split_folder(paths, name):
-    """Return the folder of the project split a layout-2 command works on; no name, an unknown one or a single refuses.
-
-    Nothing picks a split for the person: the driver of one split never reads or writes another's folder. A split
-    whose split.md cannot be read refuses only a command that names it, and the other splits are still driven.
-    """
-    kinds, broken = {}, {}
-    for found, folder in loop_paths.split_dirs(paths).items():
-        try:
-            kinds[found] = loop_paths.split_kind(folder)
-        except loop_paths.NotSet as error:
-            broken[found] = str(error)
-    projects = sorted(found for found, kind in kinds.items() if kind == "project")
-    if not name:
-        raise Refused("this specs folder is laid out in splits: name the one to drive with --split "
-                      f"({', '.join(projects) or 'it has no project split'})")
-    if name in broken:
-        raise Refused(broken[name])
-    if name not in kinds:
-        raise Refused(f"there is no split {name!r} in {paths['folder']} ({', '.join(projects) or 'none'})")
-    if kinds[name] != "project":
-        raise Refused(f"the split {name} is a single split: the driver runs project splits only "
-                      f"({', '.join(projects) or 'none'})")
-    return os.path.join(paths["folder"], name)
 
 
 def context(args):
@@ -991,21 +582,6 @@ def context(args):
         "stop_file": os.path.join(run_dir, f"{key}.stop"),
         "status": os.path.join(folder, "status.json"), "status_md": os.path.join(folder, "status.md"),
     }
-
-
-def layout2(ctx):
-    """Say whether the context is of a layout-2 split."""
-    return ctx.get("layout") == 2
-
-
-def spec_dir(ctx, name):
-    """Return the folder of an item's spec: a layout-1 spec folder of the project, a layout-2 feature of the split."""
-    return os.path.join(ctx["project_dir"] if layout2(ctx) else ctx["folder"], name)
-
-
-def check_folder(ctx):
-    """Return the folder the approval check and the preflight read: the split (layout 2), else the project folder."""
-    return ctx["project_dir"] if layout2(ctx) else ctx["folder"]
 
 
 def start_time(pid):
@@ -1125,30 +701,6 @@ def render(status):
     return "\n".join(lines) + "\n"
 
 
-LOCK_NAME = "tests-lock.json"  # the project tests lock: recorded once the driver has committed it
-
-
-def synced(ctx, status=None):
-    """Return what guards one write of the status or the hash record: project_step's project lock and merge
-    (ctx["sync"]) when steps run beside each other; nothing for the driver, which is the only writer."""
-    hook = (ctx or {}).get("sync")
-    return hook(ctx, status) if hook else contextlib.nullcontext()
-
-
-def tracked(ctx):
-    """Return (name, path) of each file whose hash the driver records: the status files and the project tests lock."""
-    return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
-
-
-RECORD = "the driver's hash record"
-WHERE = "--repo PATH [--split SPLIT]"  # literal placeholders; the next-command sub-agent writes the real words
-
-
-def item_words(ctx, item):
-    """Return the words that name an item in a person's command: --item W001 in layout 1, --feature name in layout 2."""
-    return f"--feature {item}" if layout2(ctx or {}) else f"--item {item}"
-
-
 def changed_state(ctx):
     """Return the names of the recorded files the driver did not write; a file is judged once a hash is recorded.
 
@@ -1189,17 +741,6 @@ def state_stop(ctx, names, kept):
     return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}")
 
 
-def keep_changed(ctx, names):
-    """Copy the changed files next to the session files, outside the specs repo; return where, as a sentence."""
-    os.makedirs(ctx["sessions_dir"], exist_ok=True)
-    paths = {**dict(tracked(ctx)), RECORD: ctx["state"]}
-    for name in names:
-        source = paths[name]
-        with contextlib.suppress(OSError):
-            shutil.copyfile(source, os.path.join(ctx["sessions_dir"], f"changed-{os.path.basename(source)}"))
-    return f"the changed copy is in {ctx['sessions_dir']}"
-
-
 def check_state(ctx, keep=True):
     """Raise StateChanged when status.json or status.md was changed by anything but the driver."""
     with synced(ctx):
@@ -1207,11 +748,6 @@ def check_state(ctx, keep=True):
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
                          f"then run project_run.py accept {WHERE} to accept the files as they are, and resume")
-
-
-def lock_path(ctx):
-    """Return the path of the project tests lock, beside status.json."""
-    return os.path.join(os.path.dirname(ctx["status"]), LOCK_NAME)
 
 
 def record_lock(ctx, only_if_unrecorded=False):
@@ -1442,20 +978,6 @@ def check_project(ctx, expected, preflight=False):
     return seen
 
 
-def approved_of(ctx, approval):
-    """Return what a split or project approval holds: the approved content (layout 2), else the file's sha256.
-
-    The content is the hash of the approved files, never of who approved or when: approving again with nothing
-    changed leaves it as it was, so no run in flight stops for it. A file with no files map refuses.
-    """
-    if not layout2(ctx):
-        return sha256(approval)
-    try:
-        return loop_paths.approved_content(approval)
-    except loop_paths.NotSet as error:
-        raise Refused(str(error))
-
-
 def check_feature(ctx, status, feature, entry=None):
     """Raise Stopped unless the feature's own approval stands and was given against the split as it is approved now.
 
@@ -1597,18 +1119,6 @@ def note_tip(status, tip):
         print(f"warning: {note}; the final record names the range until a person has read it")
 
 
-def check_orphans(status):
-    """Raise Stopped when processes kept starting under the driver after a step ended, past the sweep's limit.
-
-    The note is also kept in status["orphans"], which resume does not clear, so the final record names it.
-    """
-    unsettled = project_trust.ADOPTED.pop("unsettled", None)
-    if unsettled:
-        status.setdefault("orphans", []).append({"at": now(), "what": unsettled})
-        raise Stopped(unsettled, "a person to find and end the processes the last session or check left running, "
-                                 "then remove the entry from \"orphans\" in status.json and run project_run.py accept")
-
-
 def check_pin(ctx):
     """Raise Stopped before a step that runs plugin code when the plugin is not the pinned one; nothing unpinned."""
     if ctx.get("plugin_sha256"):
@@ -1656,11 +1166,6 @@ def flying(ctx, status):
     runs = status.get("runs") if isinstance(status.get("runs"), dict) else {}
     return [runs[name]["flying"] for name in live_runs(status, ctx)
             if isinstance(runs.get(name), dict) and type(runs[name].get("flying")) in (int, float)]
-
-
-def capped_usd(per_session, left):
-    """Return the lower of a per-session dollar cap and what is left of the project's, either of them None."""
-    return per_session if left is None else left if per_session is None else min(per_session, left)
 
 
 def session_usd(ctx, status):
@@ -1766,25 +1271,6 @@ def settle(status, backlog):
                 else "waiting"
             if state != entry["state"]:
                 entry["state"], changed = state, True
-
-
-def new_item():
-    """Return the status entry of an item that has not run."""
-    return {"state": "waiting", "spec": None, "commit": None, "agent_runs": 0, "reason": None,
-            "attempts": 0, "elapsed": 0.0, "floor": None, "base": None}
-
-
-def session_folder(ctx):
-    """Return the folder an item session starts in: its own work checkout (layout 2), else the production clone."""
-    return ctx.get("work") or ctx["production"]
-
-
-def session_names(ctx, feature):
-    """Return the variables that name a feature's session: its feature, and the app's project folder, which is its
-    work checkout (the gate judges every call by it). Nothing in layout 1, or with no work checkout."""
-    if not (layout2(ctx) and ctx.get("work")):
-        return {}
-    return {FEATURE_ENV: feature or "", "CLAUDE_PROJECT_DIR": os.path.realpath(ctx["work"])}
 
 
 def session_environment(agent, named=(), env=None, override=None):
@@ -1931,16 +1417,6 @@ def run_session(ctx, status, prompt, entry=None):
     return finished
 
 
-def reserve(status, item, usd, session=None):
-    """Record on the item's run (project_step's claim) its live session and the dollars it may spend; None clears."""
-    claim = (status.get("runs") or {}).get(item)
-    if isinstance(claim, dict):
-        claim.pop("flying", None)
-        claim["session"] = session
-        if usd is not None:
-            claim["flying"] = usd
-
-
 MARK = ".session.json"  # beside the sessions' output: one per item whose session is being launched or runs
 LAUNCHES = "sessions"  # in the driver's hash record: the same per item, so a deleted marker hides no session
 
@@ -2010,72 +1486,10 @@ def marked_runs(ctx):
     return found
 
 
-def hold_signals():
-    """Note a termination signal instead of acting on it, while a session is launched and recorded and the project
-    lock is let go; return what was noted."""
-    noted = {"came": [], "handlers": {}}
-    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-        number = getattr(signal, name, None)
-        with contextlib.suppress(ValueError):  # not the main thread: no signal is delivered here, none is held
-            if number is not None:
-                noted["handlers"][number] = signal.signal(number, lambda number, frame: noted["came"].append(number))
-    return noted
-
-
-def release_signals(noted, act=True):
-    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived.
-
-    The signals are blocked while the handlers go back (where the platform can block them), so one that comes then
-    reaches a handler only once all of them are back: never one put back while the others still only note.
-    """
-    numbers = set(noted["handlers"])
-    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, numbers) if numbers and hasattr(signal, "pthread_sigmask") \
-        else None
-    try:
-        for number, handler in noted["handlers"].items():
-            signal.signal(number, signal.SIG_DFL if handler is None else handler)
-    finally:
-        if blocked is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
-    if act and noted["came"]:
-        signal.raise_signal(noted["came"][0])
-
-
 def count_session(totals, output_path, session_id, started):
     """Count a session in the totals: from its output, or, when that holds no usage, from its transcripts."""
     output = output_of(output_path)
     add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
-
-
-def add_usage(totals, output, recovered=None):
-    """Add the tokens and cost a session's output reports to the totals; a session that reports none is unmeasured.
-
-    `recovered` is what its transcripts record, used only when the output reports no usage. Its cost is the
-    cost-state of the main transcript; with none, the session stays uncosted and the usd total a lower bound.
-    """
-    measured = usage_of(output)
-    if measured is None and recovered:
-        measured = (recovered["tokens"], recovered["cache_read"])
-        totals["sessions_recovered"] = totals.get("sessions_recovered", 0) + 1
-    if measured is not None:
-        totals["sessions_measured"] += 1
-        totals["tokens"] = (totals["tokens"] or 0) + measured[0]
-        totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + measured[1]
-    cost = cost_of(output)
-    if cost is None and recovered and usage_of(output) is None:
-        cost = recovered["cost"]
-    if cost is not None:
-        totals["sessions_costed"] = totals.get("sessions_costed", 0) + 1
-        totals["usd"] = totals.get("usd", 0.0) + cost
-
-
-def project_seconds_left(ctx, status):
-    """Return the seconds left of the project's hours budget, infinity when it has none."""
-    hours = ctx["cfg"]["limits"]["hours"]
-    if hours is None:
-        return math.inf
-    spent = datetime.datetime.now(datetime.timezone.utc) - loop_paths.parse_utc(status["totals"]["started_at"])
-    return hours * 3600 - spent.total_seconds()
 
 
 def committed_text(ctx, spec, name):
@@ -2109,11 +1523,6 @@ def prepare_gate(ctx, tree, branch, tip):
 LOCKER = os.path.join(HERE, "check_tests_locked.py")
 
 
-def lock_folder(ctx, spec):
-    """Return the folder that holds the project tests lock for an item's spec folder: the split, else project/."""
-    return ctx["project_dir"] if layout2(ctx) else os.path.join(os.path.dirname(spec), "project")
-
-
 def lock_refusal(ctx, spec, commit):
     """Return the finding text when the commit breaks a test an earlier item locked in the project lock, else None."""
     try:
@@ -2140,9 +1549,6 @@ def locked_test_changed(ctx, spec, tip, commit):
     if changed and project_unpark.accepted(spec, commit, ctx.get("state")):
         changed = project_unpark.uncovered(spec, commit, changed, ctx["production"])  # only what that lock approves
     return changed[0] if changed else None
-
-
-ITEM_LOCKS = "item_locks"  # in the driver's hash record: each item's locked files and the first hash recorded
 
 
 def kept_item_locks(ctx):
@@ -2247,15 +1653,6 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
         "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
         "person delivers it"
     return f"{found}: a person must look; {accept_it}"
-
-
-ABSENT = "absent"  # an item's verified tests lock: the item locked none
-TEST_CHANGE = ("file", "reason", "approved_by", "from", "to")  # an agent-approved test change, as status.json keeps it
-
-
-def spec_lock(spec):
-    """Return the sha256 of an item's tests-lock.json, or ABSENT when it has none: what its delivery checks read."""
-    return sha256(os.path.join(spec, "tests-lock.json")) or ABSENT
 
 
 def add_to_project_lock(ctx, spec, name, verified=None):
@@ -2621,11 +2018,6 @@ def open_item(ctx, status, item):
     return entry, spec_for(ctx, item, entry["floor"])
 
 
-def registered_repair(status, item):
-    """Say whether the item is the repair item the driver registered (status["repair"]), not a name that looks so."""
-    return (status.get("repair") or {}).get("item") == item
-
-
 def mark_feature(ctx, status, item, entry):
     """At a feature's first run: judge its approval, name its folder in the entry, and note whether the run writes spec.
 
@@ -2674,68 +2066,6 @@ def judge_result(ctx, status, item, entry, spec):
     else:
         check_item(ctx, status, item, entry)  # the approval as the session left it, before anything is delivered
         deliver_item(ctx, status, item, entry, result, spec)
-
-
-def unpark_accepts(ctx, item, entry):
-    """Say whether `unpark` is for this park: a tests-lock park, a spec folder, a full commit, an approved lock."""
-    if ctx.pop("lock_park", None) != item:
-        return False
-    spec = spec_dir(ctx, entry["spec"]) if entry.get("spec") else ""
-    if not (os.path.isdir(spec) and FULL.match(str(entry.get("commit") or "").lower())):
-        return False
-    try:
-        project_unpark.approved_lock(spec, item)
-    except ValueError:
-        return False
-    return True
-
-
-def stop_at_park(ctx, status, item):
-    """Raise Stopped when the item just ended parked, whatever `Stop after` says; a failed item goes on (the streak).
-
-    The project branch then stays where the park left it, so after unpark and resume the item's checks see the same
-    tip and the later items run after it.
-    """
-    entry = status["items"][item]
-    if entry["state"] != "parked":
-        ctx.pop("lock_park", None)
-        return
-    needs = "a person to read the reason"
-    if unpark_accepts(ctx, item, entry):
-        needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
-                  f"{WHERE}, then project_run.py resume {WHERE}")
-    reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
-    if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
-        reason += f"; {status['streak']} items in a row are failed or parked"
-    raise Stopped(reason, needs)
-
-
-def split_state(status):
-    """Return open, closed (finish wrote the record for a head) or shipped (its final pull request merged)."""
-    return "shipped" if status.get("shipped") else "closed" if status.get("closed") else "open"
-
-
-def refuse_closed(status, doing):
-    """Raise Refused while a layout-2 split is closed or shipped: no run, delivery or new feature moves its branch.
-
-    A record and a pull request describe the head finish wrote them for, so nothing may move it until a person
-    reopens the split. A shipped split is over: its final pull request merged.
-    """
-    state = split_state(status)
-    if state == "open":
-        return
-    head = (status.get("closed") or {}).get("head")
-    if state == "shipped":
-        raise Refused(f"the split is shipped, so {doing} is refused: its final pull request merged")
-    raise Refused(f"the split is closed at {str(head)[:12]}, so {doing} is refused: a person runs `reopen` to start "
-                  "work on it again (its final record describes that head)")
-
-
-def next_repair(status):
-    """Return the next repair item's id: R001 in layout 1, repair-1 in layout 2 (a name no feature may take)."""
-    if status.get("ended") is not None:
-        return f"repair-{sum(1 for name in status['items'] if name.startswith('repair-')) + 1}"
-    return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
 
 
 def leave_on_project_branch(ctx, status, tip):
@@ -2807,42 +2137,6 @@ def finish(ctx, status, checked=False):
     return 1 if status["stopped"] else 0
 
 
-def close_split(status, head):
-    """Record that finish wrote the final record for this head: the split is closed at it until a person reopens it.
-
-    Closing the same head again keeps the first time, so a finish run twice leaves one mark.
-    """
-    if (status.get("closed") or {}).get("head") != head:
-        status["closed"] = {"head": head, "at": now()}
-
-
-def reopen_split(ctx, status):
-    """Reverse finish: clear the close so runs may start again, and keep the head the record was written for.
-
-    Only a closed split reopens, a shipped one never does. The record stays on disk as the history of that head; it
-    describes a head the branch is about to leave, so the final pull request is refused until finish writes a new one.
-    """
-    if status.get("shipped"):
-        raise Refused("the split is shipped: its final pull request merged, and a shipped split is never reopened")
-    if not status.get("closed"):
-        raise Refused("the split is open: there is no finish to reverse")
-    status.setdefault("reopened", []).append({**status["closed"], "reopened_at": now()})
-    status.pop("closed")
-
-
-def ship_split(status):
-    """Record that the split's final pull request merged: it takes no feature and no run from now on.
-
-    Only a closed split ships (open to closed to shipped); the person says the pull request merged, the driver asks
-    GitHub nothing.
-    """
-    if status.get("shipped"):
-        raise Refused("the split is shipped already")
-    if not status.get("closed"):
-        raise Refused("the split is open: run finish first, open the final pull request, then ship once it merged")
-    status["shipped"] = {"head": status["closed"]["head"], "at": now()}
-
-
 def record_stands(ctx, status):
     """Say whether the record on disk is current for the branch head, so a filled-in one is never overwritten."""
     try:
@@ -2880,29 +2174,6 @@ def loop(ctx, status, backlog, preflight=False):
             raise
 
 
-PERSON = "person"  # in a stop request: a person left it, from their own terminal
-PERSON_STOP = "person_stop"  # in status.json: a person stopped the project; no later stop or resume removes it
-
-
-def stop_requested(ctx, status):
-    """Raise the stop a stop request asks for, and remove the request.
-
-    A person's request is recorded as a fact of its own (status[PERSON_STOP]), apart from the latest stop's reason:
-    whatever stops or parks the project afterwards, it stays until that person lifts it.
-    """
-    if not os.path.exists(ctx["stop_file"]):
-        return
-    person = PERSON in (read(ctx["stop_file"]) or "").split()
-    with contextlib.suppress(OSError):
-        os.remove(ctx["stop_file"])
-    if person:
-        status[PERSON_STOP] = {"at": now()}
-    raise Stopped("a stop request was left by a person" if person else "a stop request was left",
-                  f"the person to run project_run.py resume --lift-stop {WHERE} in their own terminal, or to allow it "
-                  "at the app's "
-                  "permission prompt; then resume" if person else "a person to resume")
-
-
 def stop_entry(stop):
     """Return what status.json records for a stop: its reason and what is needed."""
     return {"reason": stop.reason, "needs": stop.needs}
@@ -2920,12 +2191,6 @@ def person_stop(ctx, status, doing):
                       f"project_run.py resume --lift-stop {WHERE} in their own terminal, or allows it at the app's "
                       "permission prompt")
     status.pop(PERSON_STOP)
-
-
-def refuse_amending(status):
-    """Raise Refused while an amendment is open: no item starts and no resume goes on until a person re-pins."""
-    if isinstance(status.get("amending"), dict):
-        raise Refused("an amendment is open: finish it, approve, then `project_run.py resume --approval <hash>`")
 
 
 def next_item(ctx, status, backlog, preflight=False):
@@ -3055,14 +2320,6 @@ def start(args):
         return loop(ctx, open_project(ctx, backlog), backlog)
     finally:
         drop_lock(ctx)
-
-
-def plugin_files_now():
-    """Return {path: sha256} of the plugin's files as they are; raise Refused when one cannot be read."""
-    try:
-        return project_trust.plugin_hashes()
-    except OSError as error:
-        raise Refused(f"the plugin's files cannot be read to pin them: {error}")
 
 
 def refuse_without_agent(ctx):
@@ -3243,19 +2500,6 @@ def accept(args):
     return 0
 
 
-def named_item(ctx, args):
-    """Return the item a person's command names: --feature in layout 2, --item in layout 1; the other one refuses."""
-    feature, item = getattr(args, "feature", None), getattr(args, "item", None)
-    if layout2(ctx):
-        if item or not feature:
-            raise Refused("this project is laid out in splits: name the feature with --feature (and the split with "
-                          "--split); --item is for layout 1")
-        return feature
-    if feature or not item:
-        raise Refused("this project is not laid out in splits: name the item with --item (--feature is for layout 2)")
-    return item
-
-
 def unpark(args):
     """Accept, as a person, a parked item's approved tests lock, so resume delivers the item; every check runs again.
 
@@ -3352,34 +2596,6 @@ def lift_stop(args):
     return 0
 
 
-def read_exact(path):
-    """Return a file's text with its line endings as they are (CRLF stays CRLF), or None when it cannot be read."""
-    try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except OSError:
-        return None
-
-
-def amendment_block(split):
-    """Return (number, text) of the last `## A<n>:` block of the split's amendments.md, or None when it has none."""
-    blocks = re.findall(r"^## A(\d+):[^\n]*\n(.*?)(?=^## |\Z)", read(os.path.join(split, "amendments.md")) or "",
-                        re.MULTILINE | re.DOTALL)
-    return (int(blocks[-1][0]), blocks[-1][1]) if blocks else None
-
-
-def block_field(block, label):
-    """Return what a `- Label: value` line of an amendment block says, or ''."""
-    found = re.search(rf"^- {label}:[ \t]*(.*)$", block, re.MULTILINE)
-    return found.group(1).strip() if found else ""
-
-
-def changed_names(block):
-    """Return the names the block's `Features changed` field holds, over its continuation lines, in any separator."""
-    found = re.search(r"^- Features changed:(.*?)(?=^- |^## |\Z)", block, re.MULTILINE | re.DOTALL)
-    return set(re.findall(r"[\w.-]+", found.group(1))) if found else set()
-
-
 def merged_problems(ctx, status, name, chain, named):
     """Return why a merged feature is no longer as it merged: its approval, files, item.json or the amendment."""
     folder = spec_dir(ctx, name)
@@ -3453,27 +2669,6 @@ def repin_conditions(ctx, status, backlog, given):
     return now, record if isinstance(record, dict) else {}, last
 
 
-def files_changed(status, new):
-    """Return the files that differ between the approval the amendment opened under and the new one, as a line.
-
-    The earlier files map is the one amend recorded as `previous_files`; it is used only when it hashes to the pin, so
-    a hand edit of status.json cannot put other files in what a person reads before allowing the re-pin.
-    """
-    old = (status.get("amending") or {}).get("previous_files")
-    if not isinstance(old, dict) or approval_chain.content_of(json.dumps({"files": old})) != status["approval"]:
-        return "not recorded for this amendment (amend writes them with the amendment)"
-    new = new if isinstance(new, dict) else {}
-    found = [(name, "added") for name in new if name not in old] + [(name, "removed") for name in old
-                                                                     if name not in new] + [
-        (name, "changed") for name in new if name in old and new[name] != old[name]]
-    return ", ".join(f"{shown_name(name)} ({how})" for name, how in sorted(found)) or "none"
-
-
-def shown_name(name):
-    """Return a file name with every control character (a newline and a tab too) as a visible \\x escape."""
-    return "".join(f"\\x{ord(one):02x}" if one in "\t\n" else project_verify.visible(one) for one in str(name))
-
-
 def re_pin(args):
     """Re-pin, as a person, the run to the approval an amendment ended in, so resume carries on under it; no item runs.
 
@@ -3508,25 +2703,6 @@ def re_pin(args):
         "state") != "merged") or "none"))
     print(f"next: project_step.py resume (the lead session), or project_run.py resume {WHERE} (the driver)")
     return 0
-
-
-AMEND_RULE = check_backlog.AMEND_RULE
-
-
-def amend_skeleton(number, previous, states):
-    """Return the block amend appends to amendments.md: the facts it writes, and placeholders for the person to fill.
-
-    `states` maps each feature to its state in status.json; check_backlog.amendment_findings refuses the block while a
-    placeholder is left. Merged features change only by a new feature; the others, parked and failed ones too, may be
-    amended.
-    """
-    merged = [name for name, state in states.items() if state == "merged"]
-    open_ones = [f"{name} ({state})" for name, state in states.items() if state != "merged"]
-    title, what, why, changed, covers = check_backlog.AMEND_PLACEHOLDERS
-    return (f"## A{number}: {title}\n- Date: {now()[:10]}\n- Previous approval: {previous}\n"
-            f"- Merged features (they change only by a new feature): {', '.join(merged) or 'none'}\n"
-            f"- Amendable features (not merged): {', '.join(open_ones) or 'none'}\n"
-            f"- What: {what}\n- Why: {why}\n- Features changed: {changed}\n- Merged work: {covers}\n")
 
 
 def amend(args):
@@ -3599,15 +2775,6 @@ def amend(args):
     return 0
 
 
-def cancel_texts(text):
-    """Return the texts amendments.md may have held before its last block, as amend padded them, else None."""
-    starts = [one.start() for one in re.finditer(r"^## A\d+:", text, re.MULTILINE)]
-    head = text[:starts[-1]] if starts else None
-    if head is None:
-        return None
-    return [head[:len(head) - cut] for cut in (0, 1, 2) if cut == 0 or head.endswith("\n" * cut)]
-
-
 def cancel_features(ctx, status, backlog):
     """Return what differs in the features' own documents from their approvals, as `feature: finding` lines."""
     held, found = approval_chain.contents(status), []
@@ -3621,17 +2788,6 @@ def cancel_features(ctx, status, backlog):
             problems = [str(error)]
         found += [f"feature {name}: {one}" for one in problems]
     return found
-
-
-def cancel_findings(folder, approved, texts):
-    """Return (the text to restore or None, what differs): the split against the pin once the last block is gone."""
-    found = [one for one in check_backlog.approval_findings(folder) if not one.startswith(check_backlog.AMENDMENTS)]
-    held = approved.get(check_backlog.AMENDMENTS)
-    for text in texts:
-        if (hashlib.sha256(text.encode("utf-8").replace(b"\r\n", b"\n")).hexdigest() == held) if held else not text:
-            return text, found
-    return None, found + [f"{check_backlog.AMENDMENTS} cannot be restored to what the pin approved "
-                          f"({'absent from the files' if not held else 'its approved hash'} does not match)"]
 
 
 def cancel(args):
