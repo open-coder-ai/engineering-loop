@@ -7,6 +7,7 @@ import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import TestCase, main, mock
+from ctl_patch import patch_locked
 
 from helpers import SCRIPTS, RepoCase, write
 
@@ -49,15 +50,15 @@ class LockCheckExit(RepoCase):
     """C4: check_tests_locked's helpers end with stop(), a SystemExit; the driver turns it into Refused."""
 
     def test_a_stop_inside_the_project_lock_check_is_a_refusal_not_an_exit(self):
-        with mock.patch.object(check_tests_locked, "project_lock_problems", side_effect=SystemExit(2)):
+        with patch_locked("project_lock_problems", side_effect=SystemExit(2)):
             with self.assertRaises(project_run.Refused) as caught:
                 project_run.lock_refusal({"production": self.repo}, os.path.join(self.repo, "001-a"), "HEAD")
         self.assertIn("could not be checked", str(caught.exception))
 
     def test_a_malformed_earlier_item_json_is_a_refusal_not_a_traceback(self):
         """C1 made the driver read every earlier folder's item.json, as the gate does; a bad one raises NotSet."""
-        with mock.patch.object(check_tests_locked, "project_lock_problems",
-                               side_effect=loop_paths.NotSet("item.json must hold exactly item, base and approval")):
+        with patch_locked("project_lock_problems",
+                           side_effect=loop_paths.NotSet("item.json must hold exactly item, base and approval")):
             with self.assertRaisesRegex(project_run.Refused, "could not be checked: .*item.json must hold"):
                 project_run.lock_refusal({"production": self.repo}, os.path.join(self.repo, "001-a"), "HEAD")
 

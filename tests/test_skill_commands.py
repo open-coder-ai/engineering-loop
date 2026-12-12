@@ -14,6 +14,9 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
+    "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
+    "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",

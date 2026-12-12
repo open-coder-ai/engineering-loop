@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from ctl_patch import patch_locked
 
 from helpers import SCRIPTS
 from test_lazy_fetch_paths import VARIANTS, variant
@@ -223,7 +224,7 @@ def bypassed(module, names):
             extra = options.pop("extra", None) or {}
             return subprocess.run(["git", *flags, "-C", repo, *args], env={**os.environ, **extra},
                                   capture_output=True, check=False, **options)
-        with mock.patch.object(check_tests_locked, "git_run", git_run):
+        with patch_locked("git_run", git_run):
             yield
     else:
         with mock.patch.object(module, "loop_paths", Unhardened(names)):
