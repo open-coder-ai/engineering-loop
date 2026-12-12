@@ -2308,10 +2308,7 @@ def refuse_without_agent(ctx):
 
 
 def open_project(ctx, backlog):
-    """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
-
-    The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
-    """
+    """Pin the plugin, check the approval and preflight, create and publish the project branch; return status."""
     if ctx.get("folder_mode"):
         return project_run_folder.open_project(ctx, backlog)
     ctx["plugin_files"] = plugin_files_now()  # kept in the record: accept names what changed since
