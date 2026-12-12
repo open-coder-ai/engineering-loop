@@ -91,8 +91,18 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   [spec-folder] --head [commit] --row [digest check printed] --reason [why]`, one row per call, a person's step at the
   app's permission prompt (`person_step.STEPS`). The accept is kept in the loop's home (`close-review-accepted.json`, refused to every command
   and file tool, as `hook-seen.json` is) with the row's id, head and reason, and a different head voids it; of
-  identical rows each needs its own accept. A non-blocking row stops nothing. It is a procedural check, not a boundary: an
-  agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
+  identical rows each needs its own accept. A non-blocking row stops nothing. `loop_gate.py check pr` runs the same check for a standalone run that began a close review
+  (a `begin` of this agent and task, any head): it refuses an open blocking row, a head with no review recorded, and a
+  findings file that no longer matches its count; a log, file or accept record it cannot read is exit 2, never a pass.
+  A trace of a review with no `begin` (a file under `.run/handoff/close`, a line of the agent, an accepted row) is
+  refused too. The close agent's `begin` also notes the begin in the loop's home (`close_witness.py`, kept in
+  `close-review-accepted.json` under `begun`, the file the gate refuses to every command and file tool; it adds only
+  that folder's entry and stops with exit 2 on a record it cannot read). With that note, a missing, empty or unreadable
+  run log is exit 2 and a log with no `begin` a refusal. A run with no note and no run log (the working files are
+  removed at the end of a run) is not asked; a non-blocking row and a row of another head do not refuse. Remaining
+  limit: an agent that can rewrite the run log and every artefact is outside what this procedural check covers.
+  It is a
+  procedural check, not a boundary: an agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
   to the run log and the findings folder, and can unset the agent markers to run `accept-finding` itself.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1

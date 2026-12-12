@@ -13,6 +13,8 @@ from helpers import SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import select_checks
+import select_checks_diff
+import select_checks_read
 
 SYMLINKS_OK = can_symlink()
 
@@ -485,7 +487,7 @@ class SelectChecks(RepoCase):
         os.mkfifo(fifo)
         writer = os.open(fifo, os.O_RDWR)
         self.addCleanup(os.close, writer)
-        with mock.patch.object(select_checks, "READ_SECONDS", 1):
+        with mock.patch.object(select_checks_read, "READ_SECONDS", 1):
             start = time.monotonic()
             with self.assertRaises(select_checks.NotRead) as raised:
                 select_checks.read_capped(fifo, anywhere=True)
@@ -679,9 +681,9 @@ class SelectChecks(RepoCase):
 
     def test_a_git_command_past_the_deadline_is_killed_and_what_it_wrote_is_kept(self):
         slow = [sys.executable, "-c", "import sys, time\nprint('a\\nb\\npartial', end='')\nsys.stdout.flush()\ntime.sleep(60)"]
-        with mock.patch.object(select_checks, "DIFF_SECONDS", 1):
+        with mock.patch.object(select_checks_diff, "DIFF_SECONDS", 1):
             start = time.monotonic()
-            text, cut = select_checks.bounded_git(slow)
+            text, cut = select_checks_diff.bounded_git(slow)
         self.assertEqual((text, cut), ("a\nb\n", "over 1 s"))
         self.assertLess(time.monotonic() - start, 10)
 

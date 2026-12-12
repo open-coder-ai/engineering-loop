@@ -1,4 +1,5 @@
 test_figure
+test_gate_close_review
 test_gate_split
 test_gate_stray_temp_files
 test_skill_commands

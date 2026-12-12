@@ -1,3 +1,4 @@
 test_amend_text
 test_close_review
 test_figure
+test_gate_close_review

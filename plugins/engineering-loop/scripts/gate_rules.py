@@ -2,6 +2,7 @@
 import approval_chain
 import check_backlog
 import check_tests_locked
+import close_review
 import gate_folders
 import gate_layout2
 import gate_project_wire
@@ -20,7 +21,7 @@ from gate_base import (
 )
 import gate_confread
 from gate_gitrepo import default_names, known
-from gate_rules_specs import rule_specs_recorded
+from gate_rules_specs import rule_final_pr2, rule_specs_recorded
 
 
 # 'test: 006 T05 tests:' as the build skill templates it, and the older '[001] T01 tests:', '[tag-mgmt] T01 tests:' and
@@ -562,21 +563,6 @@ def project_branch(repo, branch=None):
     return current if loop_paths.PROJECT_BRANCH.match(current or "") else None
 
 
-def rule_final_pr2(repo, paths, branch):
-    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md, judged by
-    project_verify on the split's folder, and about this branch."""
-    split = os.path.join(paths["folder"], branch.split("/", 1)[1])
-    if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
-        return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
-    try:
-        found = project_verify.findings(split, repo)
-        wrong = project_verify.read_status(split)["branch"] != branch
-    except project_verify.CannotCheck as error:
-        raise CannotCheck(str(error)) from error
-    found = [f"the record is about another branch than {branch}."] * wrong + found
-    return [f"final pull request: {line}" for line in found]
-
-
 def rule_final_pr(repo, branch, target):
     """Rule 7: a pull request from a project/ branch into the default branch needs a current project-verify.md."""
     bases = named_bases(target)
@@ -662,6 +648,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_item_base(item, target() if callable(target) else target, event)
         findings += [gate_project_wire.ITEM_PR.format(base=item["base"])] if agent and event == "pr" else []
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
+    if event == "pr" and not item and changed and folder:  # a standalone run's close security review
+        findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
     findings += rule_pushed(repo, changed)
     if event == "merge":
         findings += rule_base(repo, paths, changed, item) + rule_specs_recorded(paths, folder)

@@ -12,6 +12,7 @@ import test_project_guard_deliver as guard_deliver
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
 import project_run  # noqa: E402
+import suite_box  # noqa: E402
 
 REASON = "finish starts no session"
 
@@ -24,41 +25,44 @@ class SuiteAfterChecks(guard_deliver.Base):
         write(self.repo, "config.py", f'KEY = "{AWS}"\n')
         self.commit(f"[{self.number}] T02: config")
         self.verify_again()
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.ran = os.path.join(folder.name, "ran")
-        script = write(folder.name, "suite.py", f"open({self.ran!r}, 'w').close()\n")
-        self.ctx["cfg"]["suite"] = [f"{sys.executable} {script}"]
+        self.started = []  # counted outside the box, which stops a marker file a suite command writes outside its clone
+        real = suite_box.passes
+
+        def counted(ctx, command, *rest):
+            """Count the suite commands started, then run them."""
+            self.started.append(command)
+            return real(ctx, command, *rest)
+
+        patcher = mock.patch.object(suite_box, "passes", counted)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.ctx["cfg"]["suite"] = [f"{sys.executable} -c pass"]
 
     def test_an_enforce_blocker_never_runs_the_items_tests(self):
         outcome, _ = self.run_as("enforce")
         self.assertEqual(outcome[0], "parked")
-        self.assertFalse(os.path.exists(self.ran), "the candidate's suite ran before the guard scan refused it")
+        self.assertEqual(self.started, [], "the candidate's suite ran before the guard scan refused it")
         self.assertEqual(self.project_head(), self.project_tip)
 
     def test_a_gate_refusal_never_runs_the_items_tests(self):
         self.ctx["gate_check"] = [sys.executable, "-c", "import sys; sys.exit(1)"]
         outcome, _ = self.run_as("report")
         self.assertEqual(outcome, ("failed", "loop_gate.py check merge refuses the item tip"))
-        self.assertFalse(os.path.exists(self.ran))
+        self.assertEqual(self.started, [])
 
     def test_the_items_tests_do_not_see_the_production_remote(self):
-        seen = os.path.join(os.path.dirname(self.ran), "origin")
-        script = write(os.path.dirname(self.ran), "origin.py", "import subprocess\nopen(%r, 'w').write(subprocess.run("
-                       "['git', 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout)\n" % seen)
-        self.ctx["cfg"]["suite"] = [f"{sys.executable} {script}"]
         remote = self.git("remote", "get-url", "origin")
+        self.assertNotEqual(remote, project_run.suite_clone.NO_REMOTE)
+        # the suite passes only when the clone's origin is the cut-off one, not the production remote
+        self.ctx["cfg"]["suite"] = [f'test "$(git remote get-url origin)" = "{project_run.suite_clone.NO_REMOTE}"']
         self.assertIsNone(self.run_as("report")[0])
-        with open(seen, encoding="utf-8") as handle:
-            recorded = handle.read().strip()
-        self.assertNotEqual(recorded, remote)
-        self.assertEqual(recorded, project_run.suite_clone.NO_REMOTE)  # not the production clone either
+        self.assertEqual(len(self.started), 1)
         self.assertEqual(self.project_head(), self.tip)
 
     def test_when_nothing_refuses_the_suite_still_runs_once_before_the_branch_moves(self):
         outcome, _ = self.run_as("report")
         self.assertIsNone(outcome)
-        self.assertTrue(os.path.exists(self.ran))
+        self.assertEqual(len(self.started), 1)
         self.assertEqual(self.project_head(), self.tip)
 
 

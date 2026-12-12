@@ -21,11 +21,11 @@
   7
  ],
  "suite_min_cases": {
-  "build": 7,
+  "build": 8,
   "idea-to-pr": 4,
-  "plan": 13,
+  "plan": 14,
   "retro": 9,
-  "rules": 19,
+  "rules": 20,
   "ship": 9
  },
  "samples": {

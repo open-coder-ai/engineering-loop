@@ -1,8 +1,11 @@
-"""The loop gate's record-complete rule: the spec folder is committed before merge."""
+"""Two of the loop gate's rules: the spec folder is committed before merge; a split's final pull request."""
 import json
 import os
 import re
-from gate_base import git, names
+
+import loop_paths
+import project_verify
+from gate_base import CannotCheck, git, names
 
 
 def rule_specs_recorded(paths, folder):
@@ -28,3 +31,18 @@ def rule_specs_recorded(paths, folder):
         findings.append(f"specs repo: {folder} holds {shown}, left by an interrupted write. It is not part of the "
                         "record: remove it, and do not commit it.")
     return findings
+
+
+def rule_final_pr2(repo, paths, branch):
+    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md, judged by
+    project_verify on the split's folder, and about this branch."""
+    split = os.path.join(paths["folder"], branch.split("/", 1)[1])
+    if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
+        return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
+    try:
+        found = project_verify.findings(split, repo)
+        wrong = project_verify.read_status(split)["branch"] != branch
+    except project_verify.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+    found = [f"the record is about another branch than {branch}."] * wrong + found
+    return [f"final pull request: {line}" for line in found]
