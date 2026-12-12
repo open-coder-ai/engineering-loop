@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, seal, write
+from helpers import SCRIPTS, RepoCase, accept_config, ensure_run_log, fake_gh, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -60,6 +60,7 @@ class LoopGate(RepoCase):
     def gate(self, event):
         """Run the check for an event; a merge names a project branch, so the rules other than the default branch's are judged."""
         base = ["--base", "project/demo"] if event == "merge" else []
+        ensure_run_log(self.spec)
         return run_script("loop_gate.py", "check", event, "--repo", self.repo, *base, env=self.env)
 
     def hook(self, command, cwd=None, tool="Bash"):
@@ -68,6 +69,7 @@ class LoopGate(RepoCase):
                    "cwd": cwd or self.repo}
         if tool is None:
             del payload["tool_name"]
+        ensure_run_log(self.spec)
         code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         return json.loads(out) if out.strip() else None

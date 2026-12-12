@@ -6,7 +6,7 @@ import sys
 import unittest
 
 import test_loop_gate_blind_spots as base
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, ensure_run_log, run_script, write
 from test_loop_gate_blind_spots import UNREADABLE
 
 sys.path.insert(0, SCRIPTS)
@@ -51,6 +51,7 @@ class Gate(base.Blind):
 
     def check(self, event, *extra):
         """Run loop_gate.py check for an event in the repo; return (exit code, output)."""
+        ensure_run_log(self.spec)
         code, out, _ = run_script("loop_gate.py", "check", event, "--repo", self.repo, *extra, env=self.env)
         return code, out
 

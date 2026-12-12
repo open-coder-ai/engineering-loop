@@ -94,7 +94,7 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   identical rows each needs its own accept. A non-blocking row stops nothing. `loop_gate.py check pr` runs the same check for a standalone run that began a close review
   (a `begin` of this agent and task, any head): it refuses an open blocking row, a head with no review recorded, and a
   findings file that no longer matches its count; a log, file or accept record it cannot read is exit 2, never a pass.
-  A run that never began one is not asked; a non-blocking row and a row of another head do not refuse. It is a
+  A missing, empty or unreadable run log (a real run always has one) is exit 2, and a trace of a review (a file under `.run/handoff/close`, a line of the agent, an accepted row) with no `begin` is refused. Only a run with no begin and no trace is not asked; a non-blocking row and a row of another head do not refuse. The loop keeps no witness of a begin outside the spec folder except the accept record. Remaining limit: an agent that can rewrite the run log and every artefact (and the accept record) is outside what this procedural check covers. It is a
   procedural check, not a boundary: an agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
   to the run log and the findings folder, and can unset the agent markers to run `accept-finding` itself.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint

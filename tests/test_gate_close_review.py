@@ -37,7 +37,12 @@ class CloseReviewGate(RepoCase):
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
         fake_gh(self, self.env)
 
-    gate = base.LoopGate.gate
+
+    def gate(self, event):
+        """Run `loop_gate.py check` for an event as it is: this class never gives a run a log it lacks."""
+        base_args = ["--base", "project/demo"] if event == "merge" else []
+        return run_script("loop_gate.py", "check", event, "--repo", self.repo, *base_args, env=self.env)
+
     record = base.LoopGate.record
     spec_and_plan = base.LoopGate.spec_and_plan
     small_task = base.LoopGate.small_task
@@ -173,6 +178,51 @@ class CloseReviewGate(RepoCase):
         self.ready()
         self.review(findings(BLOCKING))
         self.assertNotIn("close review", json.dumps(self.gate("merge")))
+
+    def log_path(self):
+        """Return the run log's path."""
+        return os.path.join(self.spec, ".run", "run-log.jsonl")
+
+    def edit_log(self, change):
+        """Rewrite the run log's lines with a function of the list of lines."""
+        with open(self.log_path(), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        with open(self.log_path(), "w", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in change(lines)))
+
+    def forced(self):
+        """Make an open blocking row, confirm the gate refuses it, and return the helper's state."""
+        self.ready()
+        self.review(findings(BLOCKING))
+        self.assertIn("open blocking close finding", self.refused())
+
+    def test_a_deleted_run_log_cannot_be_checked_and_does_not_pass(self):
+        self.forced()
+        os.remove(self.log_path())
+        code, out, err = self.gate("pr")
+        self.assertEqual(code, 2, out + err)
+
+    def test_a_truncated_run_log_cannot_be_checked_and_does_not_pass(self):
+        self.forced()
+        open(self.log_path(), "w", encoding="utf-8").close()
+        code, out, err = self.gate("pr")
+        self.assertEqual(code, 2, out + err)
+
+    def test_dropping_the_start_lines_does_not_pass(self):
+        self.forced()
+        self.edit_log(lambda lines: [line for line in lines if '"kind": "start"' not in line])
+        self.assertIn("no begin of a close review is recorded", self.refused())
+
+    def test_renaming_the_close_agent_in_the_log_does_not_pass(self):
+        self.forced()
+        self.edit_log(lambda lines: [line.replace(AGENT, "other-agent") for line in lines])
+        self.assertIn("no begin of a close review is recorded", self.refused())
+
+    def test_moving_the_run_folder_does_not_pass(self):
+        self.forced()
+        os.rename(os.path.join(self.spec, ".run"), os.path.join(self.spec, "run-moved"))
+        code, out, err = self.gate("pr")
+        self.assertEqual(code, 2, out + err)
 
 
 if __name__ == "__main__":
