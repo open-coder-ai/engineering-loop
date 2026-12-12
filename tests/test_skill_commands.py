@@ -16,6 +16,8 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # H5b gate_records split
     "gate_records_base.py", "gate_records_scan.py", "gate_records_where.py",
+    # H5b gate_confread split
+    "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # H5b gate_wrappers split
     "gate_wrappers_specs.py",
     # H5b gate_gitconfig split
