@@ -27,91 +27,17 @@ at run time, or calls this module, is judged as the gate judges any code, by its
 command that sets a key, runs a git command that uses it and unsets it again within one command the text judge cannot
 resolve: the read-back sees the state before and after a command, not between.
 """
-import contextlib
-import glob
-import hashlib
 import json
 import os
-import re
-import stat
 import subprocess
-import time
 
-try:
-    import fcntl
-except ImportError:  # Windows
-    fcntl = None
-try:
-    import msvcrt
-except ImportError:
-    msvcrt = None
-
-import gate_commands
-import gate_gitconfig
-import gate_records
-import gate_trust
-import loop_paths
+import gate_gitconfig  # noqa: F401  (read through this module by tests/test_gate_confread)
+import gate_trust  # noqa: F401
 import person_step
 from gate_base import CannotCheck, read, write_json_atomically
-
-BASELINE = gate_records.BASELINE  # in the loop's home, keyed by the repo's resolved git folder
-SCOPES = ("local", "worktree")
-GIT_SECONDS = 20
-TRUE_WORDS, FALSE_WORDS = ("true", "yes", "on"), ("false", "no", "off", "")
-INT = re.compile(r"^[+-]?\d+[kKmMgG]?$")
-BARE = "core.bare"
-# Keys the judge refuses to write that a correct ordinary tool writes, found by running the tools
-# (tests/test_gate_confread): extensions.* (git sparse-checkout init, git worktree), remote.*.push/mirror (git remote
-# add --mirror), push.default, branch.*.remote/pushRemote (git push -u, git branch --set-upstream-to) and
-# safe.directory (git ignores it in a repo's own config); each is a documented limit of the read-back, and is still
-# refused as command text.
-DROPPED = re.compile(r"^(?:extensions\..+|remote\..+\.(?:push|mirror)|push\.default|branch\..+\.(?:pushremote|remote)|"
-                     r"safe\.directory)$", re.IGNORECASE)
-# filter.<driver>.clean/smudge/process runs code on git add and checkout, so it is kept, except the exact values that
-# `git lfs install --local` writes (read from git-lfs 3.4.1, with and without --skip-smudge).
-LFS_FILTER = {"filter.lfs.clean": ("git-lfs clean -- %f",),
-              "filter.lfs.smudge": ("git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"),
-              "filter.lfs.process": ("git-lfs filter-process", "git-lfs filter-process --skip")}
-# W3-51b adds code_setting (a submodule update command); it is picked up when it is there.
-CODE_SETTING = getattr(gate_gitconfig, "code_setting", None)
-INCLUDE_KEY = gate_gitconfig.INCLUDE_KEY
-JUDGE_KEYS = (gate_gitconfig.BARE_KEY, gate_gitconfig.GUARDED_KEY, gate_gitconfig.INCLUDE_KEY, gate_trust.IDENTITY_KEY,
-              gate_trust.RUNS_KEY)
-
-
-class Unreadable(Exception):
-    """git could not give the repo's settings; hard when git itself timed out or could not be run."""
-
-    def __init__(self, why, hard=False):
-        super().__init__(why)
-        self.hard = hard
-
-
-def watched(key, value=None):
-    """Say whether a lowercased config key (with its value) is one the read-back keeps: one the text judge refuses to
-    write, from the judge's own patterns, less DROPPED."""
-    if DROPPED.match(key) or value is not None and value.strip() in LFS_FILTER.get(key, ()):
-        return False
-    return (any(pattern.match(key) for pattern in JUDGE_KEYS) or bool(gate_commands.runs(key, value))
-            or bool(CODE_SETTING and CODE_SETTING(key, value)))
-
-
-def is_true(value):
-    """Return git's reading of a boolean setting: true, yes, on, or any number but zero (core.bare=2 is true)."""
-    text = (value or "").strip().lower()
-    if text in TRUE_WORDS:
-        return True
-    if text in FALSE_WORDS or not INT.match(text):
-        return False
-    return int(text.rstrip("kKmMgG").lstrip("+") or 0) != 0
-
-
-def environment():
-    """Return the environment git runs in here: no GIT_* variable (the agent's own), no system or global file."""
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
-    env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_OPTIONAL_LOCKS": "0",
-                "GIT_TERMINAL_PROMPT": "0"})
-    return env
+from gate_confread_keys import BARE, BASELINE, GIT_SECONDS, INCLUDE_KEY, JUDGE_KEYS, SCOPES, is_true, watched
+from gate_confread_lock import StoreFailed, baseline_path, lock_taken, locked
+from gate_confread_read import Unreadable, changes, environment, marker_path, shown, unreadable_finding, unsettled
 
 
 def ask(folder, *args):
@@ -162,11 +88,6 @@ def readback(folder):
     return git_dir, {"keys": keys, "includes": sorted(set(includes)), "bare": is_true(bare)}
 
 
-def baseline_path():
-    """Return where the baseline is kept: the person's loop home."""
-    return os.path.join(loop_paths.home(), BASELINE)
-
-
 def load_baseline():
     """Return (readings by git folder, state): "ok", "missing" (the file does not exist: a clean ENOENT) or
     "unreadable" (any other error, or text that is not the record); the readings are {} unless ok."""
@@ -180,13 +101,6 @@ def load_baseline():
     return (repos, "ok") if isinstance(repos, dict) else ({}, "unreadable")
 
 
-def marker_path(git_dir):
-    """Return the file that says the gate has read this repo's settings: a second record, in a folder of its own, so
-    deleting the baseline file alone does not make the repo a first sight again."""
-    name = hashlib.sha256(git_dir.encode("utf-8")).hexdigest()[:32]
-    return os.path.join(loop_paths.home(), gate_records.SEEN_DIR, name)
-
-
 def seen_state(git_dir):
     """Return "unseen" only when the marker is clean absent (ENOENT); "seen" when it is there; "unknown" for any other
     answer (a folder that cannot be searched, a file where a folder should be): the repo may have been read."""
@@ -197,85 +111,6 @@ def seen_state(git_dir):
     except OSError:
         return "unknown"
     return "seen"
-
-
-# never follow a link, never block on a pipe (each where the system has the flag)
-OPEN_SAFELY = (os.O_NOFOLLOW if hasattr(os, "O_NOFOLLOW") else 0) | (os.O_NONBLOCK if hasattr(os, "O_NONBLOCK") else 0)
-LOCK_TRIES, LOCK_WAIT = 250, 0.02  # about 5 seconds of waiting for another process that is writing a reading
-
-
-class StoreFailed(Exception):
-    """A reading could not be recorded: path is what stopped it, why says how, fix says who clears it."""
-
-    def __init__(self, path, why, fix):
-        super().__init__(f"{path} {why}")
-        self.path, self.why, self.fix = path, why, fix
-
-
-def lock_taken(descriptor):
-    """Try to take an exclusive lock on an open file without waiting; say whether it was taken."""
-    try:
-        if fcntl is not None:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        elif msvcrt is not None:
-            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-        return True
-    except OSError:
-        return False
-
-
-@contextlib.contextmanager
-def locked():
-    """Hold the baseline's lock while one reading is added: two processes that first see two repos at once must not
-    each write the whole record from what they read, or one entry is lost (and its repo then looks read-but-gone).
-
-    The lock is the operating system's lock on a plain file that stays where it is: it is released when its holder
-    ends or dies, so there is no stale lock to take over and nothing is ever moved aside or removed. A file that is not
-    a plain file (a folder, a pipe, a link) is never opened; a lock held by another process past about 5 seconds is
-    waited for, then refused. Raises StoreFailed, naming the path and who clears it, when the lock cannot be held."""
-    path = baseline_path() + ".lock"
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-    except OSError as error:
-        raise StoreFailed(os.path.dirname(path), "cannot be made", "a person makes the loop home writable, then reruns "
-                          "the command") from error
-    for leaked in glob.glob(glob.escape(path) + ".stale.*"):  # left by an earlier version of the lock
-        with contextlib.suppress(OSError):
-            if stat.S_ISREG(os.lstat(leaked).st_mode):
-                os.remove(leaked)
-    flags = os.O_RDWR | os.O_CREAT | OPEN_SAFELY
-    descriptor = None
-    for _ in range(LOCK_TRIES):
-        try:
-            seen = os.lstat(path)
-        except FileNotFoundError:
-            seen = None
-        except OSError as error:
-            raise StoreFailed(path, "cannot be read", "a person removes it, then reruns the command") from error
-        if seen is not None and not stat.S_ISREG(seen.st_mode):
-            raise StoreFailed(path, "is not a plain file", "a person removes it, then reruns the command")
-        try:
-            descriptor = os.open(path, flags, 0o600)
-        except OSError as error:
-            raise StoreFailed(path, "cannot be opened", "a person removes it or makes it writable, then reruns the "
-                              "command") from error
-        held = os.fstat(descriptor)
-        if stat.S_ISREG(held.st_mode) and lock_taken(descriptor):
-            try:
-                now = os.lstat(path)
-            except FileNotFoundError:
-                now = None
-            if now is not None and (now.st_dev, now.st_ino) == (held.st_dev, held.st_ino):
-                break  # the file that was locked is the one at the path
-        os.close(descriptor)
-        descriptor = None
-        time.sleep(LOCK_WAIT)
-    if descriptor is None:
-        raise StoreFailed(path, "is held by another process", "wait a moment, then rerun the command")
-    try:
-        yield path
-    finally:
-        os.close(descriptor)  # the system releases the lock; the file stays
 
 
 def store(git_dir, reading, replace=False):
@@ -308,32 +143,6 @@ def record(git_dir, reading, replace=False):
     except OSError as error:
         raise StoreFailed(baseline_path(), "cannot be written", "a person makes the loop home writable, then "
                           "reruns the command") from error
-
-
-def shown(values):
-    """Return a key's values as one short phrase for a finding."""
-    return "not set" if not values else ", ".join(repr(value[:50]) for value in values[-2:])
-
-
-def changes(old, now):
-    """Return [(what, old values, new values)] where the new reading differs from the old in a way to refuse."""
-    found = []
-    if now["bare"] != old.get("bare"):
-        found.append((BARE, [str(old.get("bare")).lower()], [str(now["bare"]).lower()]))
-    for key, values in now["keys"].items():
-        before = old.get("keys", {}).get(key, [])
-        if (values[-1] != (before[-1] if before else None)) or set(values) - set(before):
-            found.append((key, before, values))
-    for directive in sorted(set(now["includes"]) - set(old.get("includes", []))):
-        key, _, value = directive.partition("=")
-        found.append((key, [], [value]))
-    return found
-
-
-def unreadable_finding(folder, why):
-    """Return the refusal for a known loop folder git cannot answer for."""
-    return (f"{os.path.realpath(folder)} is a known loop repo, but git cannot read its settings ({why}). No rule of "
-            "the loop is judged until a person repairs it.")
 
 
 def findings(folder, known, tree=False):
@@ -378,11 +187,6 @@ def findings(folder, known, tree=False):
         if code != 0:
             out.append(unreadable_finding(folder, (error.splitlines() or ["git failed"])[0]))
     return out
-
-
-def unsettled(state, old, now):
-    """Return whether the baseline holds no usable reading of this repo to compare the new one with."""
-    return state == "unreadable" or not isinstance(old, dict) or set(old) != set(now)
 
 
 def accept(repo, argv, known):
