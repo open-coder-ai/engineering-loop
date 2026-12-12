@@ -16,6 +16,7 @@ SCRIPT_WRITERS = frozenset(("cp", "ln", "install", "tee", "truncate", "touch", "
                             "rmdir", "tar", "scp"))
 
 
+PLUGIN_MARK = "engineering-loop plugin this gate runs from"  # in gate_trust.PLUGIN_REFUSAL
 POSITION = re.compile(r"(\")?\$(?:(\d)|\{(\d+)\}|([@*])|\{([@*])\})(\")?")
 # What substitution cannot model: shift, set --, $#, ${@:2}, ${1:-x}, eval, a function, a loop over the arguments, a
 # variable set from one. Such a script keeps the conservative reading (positional_plugin).
@@ -76,3 +77,8 @@ def positional_plugin(words, folder):
         found.append("tee")  # an interpreter's code or a redirect writes what its words name: every word counts
     args = [gate_trust.filled(arg) for arg in (args if POSITIONAL_ZERO.search(script) else args[1:])]
     return list(dict.fromkeys(refusal for name in found for refusal in gate_trust.plugin_words(name, args, folder)))
+
+
+def plugin_only(found):
+    """Return the findings that are a write to the plugin: the rule that holds in every folder, known repo or not."""
+    return [item for item in found if PLUGIN_MARK in item]

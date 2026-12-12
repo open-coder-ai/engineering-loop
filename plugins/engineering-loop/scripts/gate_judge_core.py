@@ -10,6 +10,7 @@ import gate_records
 import gate_session
 import gate_step_env
 import gate_trust
+import gate_trust_positional
 import gate_unread
 import gate_wrappers
 import loop_paths
@@ -255,12 +256,13 @@ class JudgeCore:
 
     def positional(self, words, folder, depth, hops):
         """Return the findings for a shell -c script run with arguments: the script with them put where it uses them
-        (gate_trust_positional), judged as any command; for a script that cannot be so read, its arguments against
-        the writers it names."""
-        script = gate_trust.positional_script(words)
+        (gate_trust_positional), judged as any command where the loop judges, and for a write to the plugin anywhere;
+        for a script that cannot be so read, its arguments against the writers it names."""
+        script = gate_trust_positional.positional_script(words)
         if script is None:
-            return gate_trust.positional_plugin(words, folder)
-        return self.run(script, folder, depth + 1, hops) if depth < SCRIPT_DEPTH else []
+            return gate_trust_positional.positional_plugin(words, folder)
+        found = self.run(script, folder, depth + 1, hops) if depth < SCRIPT_DEPTH else []
+        return found if judges(folder) else gate_trust_positional.plugin_only(found)  # only the plugin rule is global
 
     @staticmethod
     def watched(tokens, folder):
