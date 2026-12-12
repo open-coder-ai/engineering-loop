@@ -14,7 +14,7 @@ from hidden_text import CODE_SPAN, COMMENT, HTML, TAG, UNESCAPED  # noqa: F401 (
 from loop_md import console_replace
 from project_verify_base import NOT_YET, CannotCheck, approved_of, cell, folders, git_out, is_committed  # noqa: F401
 from project_verify_base import is_split, lock_hash, plain, read, read_status, remote_tip, rows_of  # noqa: F401
-from project_verify_base import run_git, table, tip, visible  # noqa: F401
+from project_verify_base import run_git, sha256, table, tip, visible  # noqa: F401
 from project_verify_judged import backlog_problems, feature_problems, history_problems
 from project_verify_judged import human_problems, judged_problems, split_branch_problems, stub_problems
 from project_verify_packages import MAX_PACKAGE_ROWS, packages_added, tool_configs_changed  # noqa: F401
