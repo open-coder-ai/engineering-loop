@@ -7,6 +7,8 @@ import check_backlog
 import hidden_text
 import loop_paths
 from loop_md import write_atomic
+from project_guard_blocks import (ANY_HEADING, BLOCK, RECORD_BLOCK, SPEAKS, forged,  # noqa: F401
+                                  read_text, split_blocks)
 from project_guard_run import INDEX, clean, scan
 from project_guard_text import (HEADING, INTRO, NO_PACKS, code, expected, finding_text,  # noqa: F401
                                 intro, lines, section_lines)
@@ -108,42 +110,10 @@ def refusal(record):
     return f"guard scan (enforce) refuses the merge: {len(named)} blocking finding(s): {'; '.join(named[:3])}{more}"
 
 
-BLOCK = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]*" + re.escape(HEADING) + r"[ \t#]*$", re.IGNORECASE)
-RECORD_BLOCK = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]*Guard scan[ \t#]*$", re.IGNORECASE)
-ANY_HEADING = re.compile(r"^[ \t]{0,3}(#{1,6})(?:[ \t]|$)")
-
-
-def split_blocks(text, pattern=BLOCK):
-    """Return (the lines outside every block the heading pattern names, the lines of each), for any heading level."""
-    outside, blocks, level = [], [], None
-    for line in text.splitlines():
-        found = pattern.match(line)
-        heading = ANY_HEADING.match(line)
-        if found:
-            level = len(found.group(1))
-            blocks.append([])
-        elif level and heading and len(heading.group(1)) <= level:
-            level = None
-        if level and not found:
-            blocks[-1].append(line)
-        elif not level:
-            outside.append(line)
-    return outside, blocks
-
-
 def summary_block(record):
     """Return the lines of the driver's block in an item's run summary: the intro, then the record's lines."""
     first, *rest = lines(record)
     return [intro([record]), f"- {first}", *rest]
-
-
-def read_text(path):
-    """Return a file's text, or None when it cannot be read."""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError):
-        return None
 
 
 def write_summary(spec, record):
@@ -162,14 +132,6 @@ def summary_path(spec, entry):
     """Return the item's run-summary.md when it holds the driver's Guard scan block, else None."""
     path = os.path.join(spec, "run-summary.md") if spec else None
     return path if path and entry.get("guard_scan") and os.path.isfile(path) else None
-
-
-SPEAKS = re.compile(r"guard\s*scan\s*:", re.IGNORECASE)
-
-
-def forged(lines_):
-    """Return the lines that speak for the guard scan: any line with the words `guard scan:` in it."""
-    return [line.strip() for line in lines_ if SPEAKS.search(line)]
 
 
 def record_problems(text, status):
