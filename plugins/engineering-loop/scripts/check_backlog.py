@@ -1,33 +1,48 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
-import bisect
-import decimal
 import errno
 import hashlib
 import json
-import math
 import os
 import posixpath
 import re
 import stat
 import sys
-import unicodedata
-from html.parser import HTMLParser
 
 import approval_chain
 import loop_paths
 import person_step
-from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
+from check_backlog_text import (
+    EMPTY, FIELDS, HIDDEN, ID_FORMS, after_of, budget_bad, budget_minus, folder_of, goals_of, is_empty, item_hours,
+    link_findings, opened, parse_feature, parse_items, preflight_field, preflight_value, read_features,
+    repeat_count, shown, words,
+)
+from check_backlog_command import (
+    BARE, COMMAND_FORMAT, COMMAND_PREFIX, INTERPRETER, LAUNCHER, OTHER_INTERPRETERS, SHELLS, TOOL_NAMES, WRAPPERS,
+    command_findings, prefix_problem,
+)
+from check_backlog_mock import (
+    DESIGN_DIR, MOCK_ADDRESS, MOCK_BARRED, MOCK_COMMENT, MOCK_IMAGE_ATTRS, MOCK_IMAGE_TAGS, MockScan, css_problems,
+    mock_problems, screen_sections, through_link,
+)
+from check_backlog_amend import (
+    AMENDMENTS, AMEND_BLOCK, AMEND_FIELDS, AMEND_PLACEHOLDERS, AMEND_RULE, amendment_findings, block_findings,
+)
+from check_backlog_scope import (
+    Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature, descended,
+    guard_scan_findings, legacy_refusal, open_amendment, refused_approval, report, report_layout2, scope_of,
+    settings_text, spec_findings, split_documents, split_refusal, stamp, write_record,
+)
+from check_backlog_budget import (
+    UNSAFE, budget_count, budget_findings, budget_named, budget_note, budget_problems, budget_runs, budget_tokens,
+    settings_lines,
+)
 
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
 RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
-COMMAND_PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
-COMMAND_FORMAT = "a program name followed by plain words of letters, digits, '-', '_', '.', '/'"
-TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
-              "notebookedit", "todowrite")
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
-SPLIT_FILES = ("brief.md", "rules.md", "decisions.md", "preflight.md", "human-checks.md")  # layout 2: no backlog.md
 SPLIT_RUN_FILES = RUN_FILES + ("project-verify.md", SETTINGS)  # a split's own run files, never hashed
 FEATURE_FILES = ("feature.md", "spec.md")  # a feature's approved files, besides everything under ref/
 REF = "ref"
@@ -42,71 +57,8 @@ TOKEN_CAP = 2 * 2 ** 20  # a token file is parsed whole: the largest real design
 MOVE_OUT = "the project folder holds plan text, so move large or generated files (images, videos, exports) out of it"
 FD_WALK = all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")) and os.scandir in os.supports_fd \
     and os.open in os.supports_dir_fd  # folders can be opened and listed by descriptor (not on Windows)
-UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
-FIELDS = ("Milestone", "After", "Kind", "Goal", "Must", "Not doing", "Goals", "Rules", "Decisions", "Areas",
-          "Human checks", "Size", "Screens")
 DESIGN = "design.md"
-DESIGN_DIR = "design"
-MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "frameset", "applet", "portal",
-               "fencedframe")
-MOCK_ADDRESS = ("href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "cite",
-                "xlink:href", "longdesc", "manifest", "codebase", "usemap", "lowsrc", "dynsrc", "profile", "icon",
-                "archive", "classid", "code", "srcdoc")
 MOCK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")
-MOCK_COMMENT = re.compile(r"<!--(?:[^<>!-]|-(?!-))*-->")
-MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
-MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
-ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d+", "S": r"S\d+"}
-NOT_AN_AGENT = ("", "0", "false", "no", "off")
-EMPTY = ("", "none", "n/a", "-")
-SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env", "pwsh", "powershell", "cmd")
-LAUNCHER = re.compile(r"\.(?:exe|cmd|bat|com)$", re.IGNORECASE)  # bash.exe, git.cmd: the same program
-BARE = ("git", "gh")
-INTERPRETER = re.compile(r"^python[0-9.]*$")
-OTHER_INTERPRETERS = ("perl", "node", "ruby", "php", "awk", "gawk", "nawk", "lua", "deno", "bun", "tclsh")
-WRAPPERS = ("command", "xargs", "nice", "sudo", "doas", "su", "timeout", "exec", "nohup", "time", "setsid", "stdbuf",
-            "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script")
-
-
-HIDDEN = ("Cc", "Cf", "Zl", "Zp")  # control, format (bidi marks, zero-width), line and paragraph separators
-
-
-def shown(text):
-    """Return text with each control, format (bidi, zero-width) and separator character written as an escape.
-
-    A file name then cannot forge an output line, move the cursor or reorder what is printed.
-    """
-    return "".join(c.encode("unicode_escape").decode("ascii") if unicodedata.category(c) in HIDDEN else c
-                   for c in str(text))
-
-
-def opened(path, entry=None, dir_fd=None):
-    """Return (descriptor, fstat) of a regular file, opened without following a link or blocking; else stop.
-
-    dir_fd, the walk's open folder, makes the open relative to it, so no folder above the file can be swapped.
-    entry, the listing's DirEntry, must name the file that was opened: its lstat is taken just before the open, and a
-    file swapped for another file in between is refused (st_dev and st_ino both compared).
-    """
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
-        info = os.fstat(descriptor)
-    except OSError as error:
-        stop(f"cannot read {shown(path)}: {error.strerror}")
-    if not stat.S_ISREG(info.st_mode):
-        os.close(descriptor)
-        stop(f"cannot check {shown(path)}: not a regular file")
-    try:
-        listed = entry.stat(follow_symlinks=False) if entry is not None else None
-        listed_inode = (listed.st_ino or entry.inode()) if listed is not None else 0
-    except OSError:
-        os.close(descriptor)
-        stop(f"cannot check {shown(path)}: it changed while it was read")
-    different_device = listed is not None and listed.st_dev and info.st_dev and listed.st_dev != info.st_dev
-    if different_device or (listed_inode and info.st_ino and listed_inode != info.st_ino):  # lstat's, as fstat's
-        os.close(descriptor)
-        stop(f"cannot check {shown(path)}: it changed while it was read")
-    return descriptor, info
 
 
 def over_hash_cap(budget, path):
@@ -160,14 +112,6 @@ def read_bytes(path, cap=None, what="a mock"):
         stop(f"cannot check {shown(path)}: {what} is parsed whole, and this one is over "
              f"{cap // 2 ** 20} MB; cut it down or split it")
     return b"".join(chunks)
-
-
-def folder_of(path):
-    """Return the folder holding the six files: the argument itself, or its project/ subfolder."""
-    inner = os.path.join(path, "project")
-    if os.path.isdir(inner) and not os.path.exists(os.path.join(path, "brief.md")):
-        return inner
-    return path
 
 
 def tracked_files(folder):
@@ -224,187 +168,6 @@ def feature_files(folder):
     return dict(sorted(found.items())), sorted(links)
 
 
-def link_findings(links):
-    """Return one finding per symbolic link found in the project folder."""
-    return [f"{shown(name)}: symbolic links are not allowed in the project folder" for name in links]
-
-
-def item_hours(value):
-    """Return the hours a whole 'Time limit per item' value states ('[n] hours'), else None; both readers use it.
-
-    The value must be that and nothing more, so a sign, a second number or a word around it is refused, never read
-    past; the number must be finite and above zero.
-    """
-    whole = (value or "").split("<!--")[0].strip()
-    found = re.fullmatch(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", whole, re.IGNORECASE)
-    hours = float(found.group(1)) if found else None
-    return hours if hours is not None and math.isfinite(hours) and hours > 0 else None
-
-
-def budget_tokens(value, unit):
-    """Return ([the first value written before a unit], why) in one linear pass, as project_run.py reads the first.
-
-    A value is exactly one bracketed group, or a bare run (cut at spaces, the middle dot and , ( ) / ; :) holding a
-    digit or ending in none. A unit word with no value in front is prose. why names a word glued onto a unit after a
-    value (tokens2): project_run.py reads that as the unit.
-    """
-    value = value or ""
-    hits = list(re.finditer(unit, value, re.IGNORECASE))
-    if not hits:
-        return [], ""
-    starts = [run.start() for run in re.finditer(r"[^\s\u00b7\[\],()/;:]+", value)]
-    opens, closes, digits = (
-        [mark.start() for mark in re.finditer(pattern, value)] for pattern in (r"\[", r"\]", r"\d"))
-    found = []
-    for hit in hits:
-        end = hit.start()
-        while end and value[end - 1].isspace():
-            end -= 1
-        if end and value[end - 1] == "]":
-            index = bisect.bisect_left(opens, end - 1) - 1
-            opened = opens[index] if index >= 0 else 0
-            whole = index >= 0 and closes[bisect.bisect_right(closes, opened)] == end - 1
-            token = value[opened + 1:end - 1].strip() if whole else value[opened:end]
-        elif end and value[end - 1] not in "\u00b7[,()/;:":
-            begin = starts[bisect.bisect_right(starts, end - 1) - 1]
-            first = bisect.bisect_left(digits, begin)
-            numeric = first < len(digits) and digits[first] < end
-            if not numeric and value[max(begin, end - 4):end].lower() != "none":
-                continue
-            token = value[begin:end]
-            if numeric and begin > 1 and value[begin - 1] in ",()/;:" and value[begin - 2] in "0123456789.":
-                reach = begin - 1
-                while reach and value[reach - 1] in "0123456789.,()/;:":
-                    reach -= 1
-                token = value[reach:end]
-        else:
-            continue
-        found.append(token)
-        word = re.compile(r"\w*").match(value, hit.end()).group(0)
-        if word:
-            return found, f"`{value[hit.start():hit.end()]}{word}` after a value is not the unit `{unit}`"
-        return found, ""
-    return found, ""
-
-
-def budget_count(value, unit):
-    """Return the number before a unit in a budget line, None for 'none', 'absent' unless there is one plain number."""
-    found, why = budget_tokens(value, unit)
-    if why or len(found) != 1 or not re.fullmatch(r"\d+(?:\.\d+)?|none", found[0], re.IGNORECASE):
-        return "absent"
-    return None if found[0].lower() == "none" else float(found[0])
-
-
-def budget_runs(budget):
-    """Return the whole, positive number of agent runs per item a Budget line names, None when it names none."""
-    found, why = budget_tokens(budget, "agent runs")
-    try:
-        whole = not why and len(found) == 1 and re.fullmatch(r"\d+", found[0])
-        return int(found[0]) if whole and int(found[0]) > 0 else None
-    except ValueError:
-        return None
-
-
-def budget_note(value, unit):
-    """Return ': <what is wrong>' naming the word or value that budget_count refused, or '' when nothing names it."""
-    found, why = budget_tokens(value, unit)
-    odd = [token for token in found if not re.fullmatch(r"\d+(?:\.\d+)?|none", token, re.IGNORECASE)]
-    why = why or (f"`{odd[0]}` is not a plain number" if odd else "")
-    return f": {why}" if why else ""
-
-
-def budget_bad(number, whole=False):
-    """Return True when a budget_count result is not 'none' or a positive finite number (whole when asked)."""
-    if number is None:
-        return False
-    return number == "absent" or not math.isfinite(number) or number <= 0 or (whole and number != int(number))
-
-
-def prefix_problem(entry):
-    """Return why a command prefix still grants too much (bare git/gh, shell, wrapper, bare interpreter), else None."""
-    words_ = entry.split(" ")
-    first = LAUNCHER.sub("", re.split(r"[\\/]", words_[0])[-1]).lower()
-    second = words_[1] if len(words_) > 1 else ""
-    if first in SHELLS:
-        return f"'{first}' starts a shell or changes the environment of any command that follows"
-    if first in WRAPPERS:
-        return f"'{first}' runs whatever command follows it, so the prefix grants any command"
-    if first in BARE:
-        if not second or second.startswith("-"):
-            return f"'{entry}' lets a session run any {first} command or change its configuration; name the subcommand"
-    elif INTERPRETER.match(first) or first in OTHER_INTERPRETERS:
-        module = first.startswith("python") and second == "-m" and len(words_) > 2
-        if not module and (not second or second.startswith("-")):
-            return f"'{entry}' runs code the person did not read; name a script path"
-    return None
-
-
-def words(value):
-    """Return the IDs and names in a list cell, split at commas, dots between spaces, 'and' and semicolons."""
-    return [part.strip(" `") for part in re.split(r"\s*(?:,|;|·|\band\b)\s*", value) if part.strip(" `")]
-
-
-def is_empty(value):
-    """Say whether a field's value says nothing (blank, none, or an unfilled [placeholder])."""
-    text = value.strip().strip("`").lower()
-    return text in EMPTY or (text.startswith("[") and text.endswith("]"))
-
-
-def after_of(fields):
-    """Return the item IDs an item's 'After' field names; the one reading the driver and the check share."""
-    value = fields.get("After", "none")
-    return [] if is_empty(value) else words(value)
-
-
-def parse_items(text):
-    """Return the backlog's items as (heading token, title, {field: value}, must lines) in order."""
-    items, current = [], None
-    for line in text.splitlines():
-        heading = re.match(r"^###\s+(\S+?):?(?:\s+(.*))?$", line)
-        if heading:
-            current = [heading.group(1).rstrip(":"), (heading.group(2) or "").strip(), {}, [], None]
-            items.append(current)
-            continue
-        if re.match(r"^#{1,2}\s", line):
-            current = None
-        if current is None:
-            continue
-        top = re.match(r"^- (.*)$", line)
-        nested = re.match(r"^\s{2,}[-*]\s+(.*\S)", line)
-        if top:
-            current[4] = None
-            for part in re.split(r"\s+·\s+", top.group(1)):
-                key = re.match(rf"^({'|'.join(FIELDS)}):\s*(.*)$", part)
-                if key:
-                    current[4] = key.group(1)
-                    current[2][key.group(1)] = key.group(2).strip()
-                elif current[4]:
-                    current[2][current[4]] += " · " + part
-        elif nested and current[4] == "Must":
-            current[3].append(nested.group(1))
-    return [tuple(item[:4]) for item in items]
-
-
-def preflight_value(text, label):
-    """Return the value after 'label:' on a preflight line, backticks removed, or None when the label is absent."""
-    for line in text.splitlines():
-        for part in re.split(r"\s+·\s+", line.lstrip("- ")):
-            if part.startswith(label + ":"):
-                return part[len(label) + 1:].strip().strip("`").strip()
-    return None
-
-
-def repeat_count(text):
-    """Return (k, finding) for the optional 'Repeat new tests: k' line: k is None when it is absent; else 2 to 20."""
-    value = preflight_value(text, "Repeat new tests")
-    if value is None:
-        return None, None
-    value = value.split("<!--")[0].strip()
-    if re.fullmatch(r"[0-9]{1,3}", value) and 2 <= int(value) <= 20:
-        return int(value), None
-    return None, f"preflight.md: Repeat new tests '{value}' is not a whole number from 2 to 20 (no line is off)"
-
-
 def pack_entries(pack_dir):
     """Return the .md entries of the packs folder; stop (cannot check) past PACK_CAP entries or for a link out."""
     if os.path.islink(pack_dir):
@@ -436,27 +199,6 @@ def listed(directory, count=None, root=None, skip=(), label=None):
     except OSError as error:
         stop(f"cannot check {shown(label or directory)}: {error.strerror}")
     return kept
-
-
-class Entry:
-    """A DirEntry listed through a folder's descriptor, with the path it has under the walk's top folder."""
-
-    def __init__(self, entry, path):
-        self.entry, self.name, self.path = entry, entry.name, path
-
-    def __getattr__(self, name):
-        return getattr(self.entry, name)
-
-
-def descended(parent, entry):
-    """Return the descriptor of a folder opened inside the parent's, never through a link; stop if it was swapped."""
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
-    try:
-        return os.open(entry.name, flags, dir_fd=parent)
-    except OSError as error:
-        why = "it changed while it was read" if error.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT) \
-            else error.strerror
-        stop(f"cannot check {shown(entry.path)}: {why}")
 
 
 def walk_pinned(top, skip=(), leave=()):
@@ -525,138 +267,6 @@ def pack_findings(folder):
             continue
         names.add(name[: -len(".md")])
     return findings, names
-
-
-def screen_sections(lines):
-    """Return [(token, {part name in lower case: its lines})] for each '## S..' section of design.md, in order."""
-    found, part = [], None
-    for line in lines:
-        if re.match(r"^##\s", line):
-            head = re.match(r"^##\s+(S[-_.]?\d[\w.-]*?):?(?:\s|$)", line, re.IGNORECASE)
-            found.append((head.group(1), {}) if head else None)
-            part = None
-        elif found and found[-1] is not None:
-            sub = re.match(r"^###\s+(.*\S)", line)
-            if sub:
-                part = sub.group(1).strip().lower()
-                found[-1][1].setdefault(part, [])
-            elif part:
-                found[-1][1][part].append(line)
-    return [each for each in found if each]
-
-
-def css_problems(text):
-    """Return what in style text is refused: @import, image-set, expression, a url( that is not #id or an image."""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    text = re.sub(r"\\([0-9a-fA-F]{1,6})\s?", lambda each: chr(min(int(each.group(1), 16), 0x10FFFF)), text)
-    flat = re.sub(r"\\(.)", r"\1", text, flags=re.DOTALL).lower()
-    found = ["imports a stylesheet"] if "@import" in flat else []
-    allowed = re.compile(r"url\(\s*[\"']?\s*(?:#|data:image/)")
-    if any(not allowed.match(flat[each.start():]) for each in re.finditer(r"url\(", flat)):
-        found.append("holds a style address that is not #id or an inline image")
-    if re.search(r"image-set\(|image\(|cross-fade\(|expression\(|(?<![\w-])src\(", flat):
-        found.append("holds a style function that loads an address")
-    return found
-
-
-class MockScan(HTMLParser):
-    """Read a mock with the standard library's HTML parser and note what it must not hold."""
-
-    def __init__(self, siblings):
-        super().__init__(convert_charrefs=False)
-        self.siblings, self.problems, self.style, self.in_style, self.starts = siblings, [], [], False, 0
-        self.foreign = 0
-
-    def note(self, why):
-        """Record a problem once."""
-        if why not in self.problems:
-            self.problems.append(why)
-
-    def address_ok(self, tag, name, value):
-        """Say whether an address attribute holds only a #fragment, another mock, or (for an image) an inline image."""
-        if re.fullmatch(r"#\S*", value) or value.split("#", 1)[0] in self.siblings:
-            return True
-        return tag in MOCK_IMAGE_TAGS and name in MOCK_IMAGE_ATTRS and re.fullmatch(
-            r"data:image/[a-z0-9.+-]+[;,][^\s\"'<>]*", value, re.IGNORECASE) is not None
-
-    def handle_starttag(self, tag, attrs):
-        attrs = [(name.lower(), value or "") for name, value in attrs]
-        names = dict(attrs)
-        self.starts += tag != "style"
-        if tag in MOCK_BARRED:
-            self.note(f"holds the element <{tag}>")
-        if tag == "meta" and "http-equiv" in names:
-            self.note("holds <meta http-equiv>")
-        target = names.get("attributename", "").strip().lower()
-        if tag in ("set", "animate") and re.match(r"(?:xlink:)?href$|on", target):
-            self.note(f"holds <{tag}> that changes an address or a handler")
-        for name, value in attrs:
-            if name.startswith("on"):
-                self.note(f"holds the event-handler attribute {name}")
-            if name in MOCK_ADDRESS and not self.address_ok(tag, name, value):
-                self.note(f"holds the address {value[:40]!r} in {name}, which is not a #fragment, a mock in "
-                          f"{DESIGN_DIR}/ or an inline image")
-            if name == "style" or "url(" in value.lower():
-                for why in css_problems(value):
-                    self.note(why)
-        if tag in ("svg", "math"):
-            self.foreign += 1
-        if tag == "style" and self.foreign:
-            self.note("holds <style> inside <svg> or <math>, which browsers read as markup")
-        self.in_style = self.in_style or tag == "style"
-
-    def handle_endtag(self, tag):
-        self.in_style = self.in_style and tag != "style"
-        if tag in ("svg", "math") and self.foreign:
-            self.foreign -= 1
-
-    def handle_data(self, data):
-        if self.in_style:
-            self.style.append(data)
-            if "<" in data:
-                self.note("holds a < inside <style>, which a browser may read as markup")
-        elif re.search(r"<[A-Za-z/!?]", data):
-            self.note("holds markup the parser could not read")
-
-    def handle_decl(self, decl):
-        if not decl.lower().startswith("doctype"):
-            self.note("holds a declaration other than the doctype")
-
-    def handle_pi(self, data):
-        self.note("holds a processing instruction")
-
-    def unknown_decl(self, data):
-        self.note("holds a declaration the parser could not read")
-
-
-def mock_problems(text, siblings):
-    """Return what a mock holds that is refused: a script or frame, an event handler, or an address outside the folder.
-
-    Allowed, never listed refused: an address attribute holds only a #fragment, the file name of a mock in design/, or
-    an inline image. A plain-text check with the standard library's parser, not a browser sandbox."""
-    scan = MockScan(siblings)
-    if any(not MOCK_COMMENT.match(text, each.start()) for each in re.finditer(r"<!--", text)):
-        scan.note("holds a comment that browsers and the parser may read differently")
-    try:
-        scan.feed(text)
-        scan.close()
-    except Exception:  # the parser cannot make sense of it: refuse, never pass
-        return ["cannot be read as HTML"]
-    bare = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
-    bare = re.sub(r"<style\b.*?</style\s*>", "", bare, flags=re.DOTALL | re.IGNORECASE)
-    if len(re.findall(r"<[A-Za-z]", bare)) != scan.starts or "<!--" in bare:
-        scan.note("holds markup the parser could not read")
-    if re.search(r"<\s*script", text, re.IGNORECASE):
-        scan.note("holds the element <script>")
-    for why in css_problems("\n".join(scan.style)):
-        scan.note(why)
-    return scan.problems
-
-
-def through_link(folder, path):
-    """Say whether any part of a relative path under the folder is a symbolic link."""
-    parts = path.split("/")
-    return any(os.path.islink(os.path.join(folder, *parts[:count])) for count in range(1, len(parts) + 1))
 
 
 def mock_findings(folder, screen, mock):
@@ -728,35 +338,6 @@ def document_findings(folder, text):
     return guard_scan_findings(text["preflight.md"]) + pack_findings(folder)[0]
 
 
-def split_refusal(folder):
-    """Return why a folder cannot be checked or approved as a project split, else None."""
-    try:
-        kind = loop_paths.split_kind(folder)
-    except loop_paths.NotSet as error:
-        return str(error)
-    if kind != "project":
-        return f"{loop_paths.SPLIT_FILE}: a {kind} split holds no project documents and takes no approval"
-    return None
-
-
-def split_documents(folder):
-    """Return ({file name: text}, the names of the split documents that are missing)."""
-    missing = [name for name in SPLIT_FILES if not os.path.isfile(os.path.join(folder, name))]
-    return ({} if missing else {name: read_text(os.path.join(folder, name)) for name in SPLIT_FILES}), missing
-
-
-def parse_feature(name, text):
-    """Return a feature.md as the (name, title, {field: value}, must lines) an item of a backlog is."""
-    body = "\n".join(line for line in text.splitlines() if not re.match(r"^#\s", line))
-    return parse_items(f"### {name}\n{body}")[0]
-
-
-def read_features(split):
-    """Return [(name, folder, feature.md text)] for the features of a split folder, in name order."""
-    return [(name, path, read_text(os.path.join(path, loop_paths.FEATURE_FILE)))
-            for name, path in loop_paths.child_dirs(split, loop_paths.FEATURE_FILE).items()]
-
-
 def check_folder(folder, settings):
     """Return (item count, findings) for a project folder; `settings` is kept for the dry run's call."""
     missing = [name for name in FILES if not os.path.isfile(os.path.join(folder, name))]
@@ -764,69 +345,6 @@ def check_folder(folder, settings):
         return 0, [f"{name}: the file is missing" for name in missing]
     text = {name: read_text(os.path.join(folder, name)) for name in FILES}
     return len(parse_items(text["backlog.md"])), document_findings(folder, text) + design_findings(folder)
-
-
-AMENDMENTS = "amendments.md"
-AMEND_RULE = (f"{AMENDMENTS} holds one block per re-pin: A1 opens approval 2, A2 opens approval 3 and so on; "
-              "a feature-only change is not recorded here")
-AMEND_PLACEHOLDERS = ("<title>", "<what changes>", "<why>", "<the amendable features this touches, or none>",
-                      "<the new features that cover it, or none>")  # what project_run.py amend writes to be filled in
-AMEND_FIELDS = ("Date", "Previous approval", "What", "Why", "Features changed", "Merged work")
-AMEND_BLOCK = re.compile(r"^## (A(\d+): ?[^\n]*)\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
-
-
-def amendment_findings(folder, features):
-    """Return the findings of a split's amendments.md: none when it has no such file (an unamended split is as before).
-
-    A block is `## A<n>: title` with the six fields project_run.py amend writes. Refused: a heading that is no block,
-    numbers that are not 1..n in order, a block still holding the skeleton's placeholders, a field missing or empty, a
-    Date that is no day, a Previous approval that is not a sha256, and a Features changed word that names no feature of
-    the split. Whether a named feature is merged is not known here: resume --approval refuses that.
-    """
-    path = os.path.join(folder, AMENDMENTS)
-    if not os.path.lexists(path):
-        return []
-    text = read_text(path)
-    found = [f"{AMENDMENTS}: '## {head[:60]}' is no amendment heading; write `## A<n>: <title>`"
-             for head in re.findall(r"^## (.*)$", text, re.MULTILINE) if not re.match(r"A\d+: \S", head)]
-    blocks = AMEND_BLOCK.findall(text)
-    if not blocks:
-        return found or [f"{AMENDMENTS}: holds no `## A<n>: <title>` block; project_run.py amend writes one"]
-    numbers = [int(number) for _, number, _ in blocks]
-    if numbers != list(range(1, len(numbers) + 1)):
-        found.append(f"{AMENDMENTS}: the blocks are numbered {', '.join(f'A{one}' for one in numbers)}, not A1 to "
-                     f"A{len(blocks)} in order. {AMEND_RULE}")
-    for heading, number, body in blocks:
-        found += block_findings(f"{AMENDMENTS} A{number}", heading, body, features)
-    return found
-
-
-def block_findings(label, heading, body, features):
-    """Return the findings of one amendment block: its heading line (without `## `) and the lines after it."""
-    found = [f"{label}: still holds the skeleton's `{one}`: fill it in" for one in AMEND_PLACEHOLDERS
-             if one in heading + "\n" + body]
-    fields = {}
-    for name in AMEND_FIELDS:
-        value = re.search(rf"^- {name}:(.*?)(?=^- |\Z)", body, re.MULTILINE | re.DOTALL)
-        fields[name] = value.group(1).strip() if value else None
-        if value is None:
-            found.append(f"{label}: has no `- {name}:` line")
-        elif not fields[name]:
-            found.append(f"{label}: `- {name}:` is empty")
-    if fields["Date"] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields["Date"]):
-        found.append(f"{label}: Date `{fields['Date'][:30]}` is not a day written YYYY-MM-DD")
-    if fields["Previous approval"] and not re.fullmatch(r"[0-9a-f]{64}", fields["Previous approval"]):
-        found.append(f"{label}: Previous approval is not a 64-digit sha256 (project_run.py amend writes it from "
-                     "status.json; do not type it)")
-    changed = fields["Features changed"] or ""
-    words = [] if any(one in changed for one in AMEND_PLACEHOLDERS) else [  # a placeholder is reported as one, above
-        word.lstrip("-") for word in re.split(r"[\s,;`]+", changed)]
-    unknown = [word for word in dict.fromkeys(words) if word and word.lower() != "none" and word not in features]
-    if unknown:
-        found.append(f"{label}: Features changed names {', '.join(unknown)}, not a feature of the split "
-                     f"({', '.join(sorted(features)) or 'it has none'}); write feature names separated by commas, "
-                     "or none")
-    return found
 
 
 def check_split(folder):
@@ -842,74 +360,6 @@ def check_split(folder):
         folder, features)
 
 
-def spec_findings(folder, name):
-    """Return the finding for a spec.md that is empty: the person approves it, so an empty one is not approved."""
-    spec = os.path.join(folder, "spec.md")
-    if os.path.isfile(spec) and not read_text(spec).strip():
-        return [f"feature {name}: spec.md is empty: write the spec or remove the file"]
-    return []
-
-
-def check_feature(folder):
-    """Return findings for one feature: its split must be a project split with its documents, and its spec not empty."""
-    split = os.path.dirname(folder)
-    why = split_refusal(split)
-    if why:
-        return [why]
-    name, path = os.path.basename(folder), os.path.join(folder, loop_paths.FEATURE_FILE)
-    empty = [f"feature {name}: {loop_paths.FEATURE_FILE} is empty"] if os.path.isfile(path) and not read_text(
-        path).strip() else []
-    return [f"split {os.path.basename(split)}: {each} is missing; a feature is read against it"
-            for each in split_documents(split)[1]] + empty + spec_findings(folder, name)
-
-
-def report(count, findings, folder):
-    """Print the check's verdict and return its exit code."""
-    if findings:
-        print(f"check_backlog: fail ({len(findings)} finding(s), {count} item(s) in backlog.md)")
-        for finding in findings:
-            print(f"- {finding}")
-        return 1
-    print(f"check_backlog: pass ({count} item(s), the safety checks pass; the reviewers read the rest) in {folder}")
-    return 0
-
-
-LEGACY = re.compile(r"^legacy:[ \t]*yes[ \t]*$", re.MULTILINE | re.IGNORECASE)
-
-
-def legacy_refusal(scope, folder):
-    """Return why a migrated layout-1 split (split.md says 'legacy: yes') is not approved or verified, or None."""
-    split = folder if scope == "split" else os.path.dirname(folder) if scope == "feature" else None
-    if split and LEGACY.search(read_text(os.path.join(split, loop_paths.SPLIT_FILE))):
-        return (f"{split} is a project finished in layout 1 and migrated as it was (split.md says 'legacy: yes'); "
-                "it is a record, never approved again and never run again")
-    return None
-
-
-def scope_of(path):
-    """Return ('split'|'feature'|'legacy', folder): split.md or feature.md decides; else a layout-1 folder."""
-    full = os.path.abspath(path)
-    if os.path.isfile(os.path.join(full, loop_paths.SPLIT_FILE)):
-        return "split", full
-    if os.path.isfile(os.path.join(full, loop_paths.FEATURE_FILE)) \
-            and os.path.isfile(os.path.join(os.path.dirname(full), loop_paths.SPLIT_FILE)):
-        return "feature", full
-    return "legacy", folder_of(path)
-
-
-def report_layout2(count, findings, path, scope):
-    """Print the verdict of a split or feature check and return its exit code."""
-    if findings:
-        print(f"check_backlog: fail ({len(findings)} finding(s), {count} feature(s) in the split)" if scope == "split"
-              else f"check_backlog: fail ({len(findings)} finding(s) in the feature)")
-        for finding in findings:
-            print(f"- {finding}")
-        return 1
-    print(f"check_backlog: pass ({count} feature(s), the safety checks pass; the reviewers read the rest) in {path}"
-          if scope == "split" else f"check_backlog: pass (feature {os.path.basename(path)}) in {path}")
-    return 0
-
-
 def run_check(path):
     """Check the folder (a split, a feature, or a layout-1 project folder) and return (exit code, folder)."""
     scope, folder = scope_of(path)
@@ -920,94 +370,6 @@ def run_check(path):
         stop(f"{path} is not a folder")
     count, findings = check_folder(folder, os.path.join(os.path.dirname(os.path.abspath(folder)), SETTINGS))
     return report(count, findings, path), folder
-
-
-def agent_signal():
-    """Return the first marker of an agent's shell, as Chock reads it, or None in a person's own terminal."""
-    env = os.environ
-    if env.get("CHOCK_AGENT_COMMIT", "").strip().lower() not in NOT_AN_AGENT:
-        return "CHOCK_AGENT_COMMIT"
-    if env.get("CLAUDECODE") == "1":
-        return "CLAUDECODE=1"
-    if env.get("AI_AGENT", "").strip():
-        return "AI_AGENT"
-    return None
-
-
-GUARD_LABEL = re.compile(  # the whole line: a list marker, the label, a separator or none, one value word, nothing else
-    r"^[ \t]*[-*+>#]*[ \t]*guard[\s_-]*scan(?:[\s_-]*required)?[ \t]*[:=]?[ \t]*"
-    r"(?:[\[`]*(?:report|enforce|off|yes|no)[\]`]*|\[(?:report \| enforce \| off|yes \| no)\])[ \t]*$", re.IGNORECASE)
-GUARD_EXACT = re.compile(r"^[ \t]*-[ \t]*Guard scan(?: required)?:")
-
-
-def guard_scan_findings(preflight):
-    """Return a finding for each line that is only a guard scan label and one value but not in the accepted form.
-
-    The driver reads only '- Guard scan: ...' and '- Guard scan required: ...', so a near miss would silently leave the
-    scan on its default. A line with any other words is prose and passes.
-    """
-    return [f"preflight.md: '{line.strip()[:80]}' looks like a Guard scan line but is not written as "
-            "'- Guard scan: report | enforce | off' or '- Guard scan required: yes | no'"
-            for line in preflight.splitlines() if GUARD_LABEL.match(line) and not GUARD_EXACT.match(line)]
-
-
-def settings_lines(preflight):
-    """Return ([(label, value)] the approved preflight.md sets, findings), read as check reads them."""
-    budget = re.search(r"^\s*-\s*Budget:\s*(.*)$", preflight, re.MULTILINE)
-    found = {"Project budget": budget.group(1).split("<!--")[0].strip() if budget else None}
-    for label in ("Project branch", "Time limit per item", "Stop after", "Rule tests"):
-        value = preflight_value(preflight, label)
-        value = value.split("<!--")[0].strip() if value else value
-        found[label] = f"`{value}`" if label == "Rule tests" and value and value.lower() != "none" else value
-    runs = budget_runs(found["Project budget"] or "")
-    lines, problems = [], []
-    for label in ("Project branch", "Time limit per item", "Budget", "Stop after", "Rule tests"):
-        if any(f"{label}:" in line and UNSAFE.search(line.rstrip("\r")) for line in preflight.split("\n")):
-            problems.append(f"preflight.md: {label} holds a control character; it cannot go in the settings file")
-    if problems:
-        return lines, problems
-    for label in ("Project branch", "Time limit per item", "Project budget", "Stop after", "Rule tests"):
-        value = found[label]
-        if value:
-            lines.append((label, value))
-        if label == "Project budget" and runs:
-            cap = budget_count(found["Project budget"], "tokens")
-            typed = budget_tokens(found["Project budget"], "tokens")[0]
-            cap = "none" if cap in (None, "absent") else format(decimal.Decimal(typed[0]), "f").split(".")[0]
-            lines.append(("Budget per run", f"[{runs}] agent runs \u00b7 [{cap}] tokens"))
-    return lines, problems
-
-
-def settings_text(settings, lines):
-    """Return the settings file's text with each line set, replacing a line with the same label or appending."""
-    text = read_text(settings) if os.path.isfile(settings) else "# engineering-loop.md: settings\n"
-    for label, value in lines:
-        line = f"- {label}: {value}"
-        pattern = re.compile(rf"^-\s*{re.escape(label)}:.*$", re.MULTILINE)
-        text = pattern.sub(lambda _: line, text, count=1) if pattern.search(text) \
-            else text.rstrip("\n") + "\n" + line + "\n"
-    return text
-
-
-def write_record(target, record):
-    """Write an approval record: the file is made first, then replaced whole."""
-    if not os.path.exists(target):
-        open(target, "a", encoding="utf-8").close()
-    write_atomic(target, json.dumps(record, indent=2) + "\n")
-
-
-def stamp():
-    """Return the time an approval is written, as RFC 3339 UTC, to the second."""
-    return loop_paths.utc_now()
-
-
-def open_amendment(folder):
-    """Say whether the split's status.json (in the split folder, where project_run reads it) holds an open amendment."""
-    try:
-        with open(os.path.join(folder, "status.json"), encoding="utf-8") as handle:
-            return isinstance(json.load(handle).get("amending"), dict)
-    except (OSError, ValueError, AttributeError):
-        return False
 
 
 def approve_split(path, who, names):
@@ -1157,124 +519,6 @@ def approve(path, who, words=None, names=None):
     return 0
 
 
-def preflight_field(text, name):
-    """Return a preflight line's (or dotted segment's) value without a comment, as project_run.py reads it."""
-    found = re.search(rf"(?:^\s*-\s*|\u00b7\s*){re.escape(name)}:\s*([^\u00b7\n]*)", text, re.MULTILINE)
-    return found.group(1).split("<!--")[0].strip() if found else None
-
-
-def budget_minus(value, unit):
-    """Return the text of a minus sign written on a number that sits before the unit (-5, - [5], -[5]), else ''.
-
-    Scans back from each unit word, so a long run of spaces or digits costs one pass, not one per start.
-    """
-    for hit in re.finditer(unit, value or "", re.IGNORECASE):
-        end = hit.start()
-        while end and value[end - 1].isspace():
-            end -= 1
-        closed = end and value[end - 1] == "]"
-        end -= bool(closed)
-        while end and value[end - 1].isspace():
-            end -= 1
-        start = end
-        while start and (value[start - 1].isdecimal() or value[start - 1] == "."):
-            start -= 1
-        if not re.fullmatch(r"\d+(?:\.\d+)?", value[start:end]):
-            continue
-        while start and value[start - 1].isspace():
-            start -= 1
-        if start and value[start - 1] == "[":
-            start -= 1
-            while start and value[start - 1].isspace():
-                start -= 1
-        if start and value[start - 1] == "-":
-            return value[start - 1:hit.end()]
-    return ""
-
-
-def budget_named(value, unit, none_ok=True):
-    """Return ': <the token budget_count refused>' for a unit on a Budget line, so no refusal is left unnamed."""
-    note = budget_note(value, unit)
-    if note:
-        return note
-    minus = budget_minus(value, unit)
-    if minus:
-        return f": `{minus}` is negative"
-    if not none_ok and budget_count(value, unit) is None:
-        return f": `none` is not allowed before `{unit}` here; write a number"
-    hit = re.search(unit, value, re.IGNORECASE)
-    if not hit:
-        return f": no number in front of `{unit}`"
-    words = value[:hit.start()].split()[-1:]  # the word before the unit, found without a backtracking pattern
-    shown = f"{words[0]} {hit.group(0)}" if words else hit.group(0)
-    if budget_count(value, unit) not in (None, "absent"):
-        return f": `{shown}` is not a positive number" + ("" if unit in ("hours", "usd") else " that is whole")
-    return f": `{shown}` has no plain number"
-
-
-def budget_problems(budget):
-    """Return what is wrong with a Budget line's value: the one verdict project_run.py shares with the approval."""
-    found = []
-    for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
-        number = budget_count(budget, unit)
-        minus = budget_minus(budget, unit)
-        if (number is None and not none_ok) or budget_bad(number, unit != "hours") or minus:
-            found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}"
-                         + budget_named(budget, unit, none_ok))
-    if budget_runs(budget) is None:
-        found.append("preflight.md: Budget has no positive whole number of agent runs per item"
-                     + budget_named(budget, "agent runs"))
-    if re.search(r"usd", budget, re.IGNORECASE):
-        number = budget_count(budget, "usd")
-        minus = budget_minus(budget, "usd")
-        if budget_bad(number) or minus:
-            found.append("preflight.md: Budget has a usd cap that is not a positive number or none"
-                         + budget_named(budget, "usd"))
-    return found
-
-
-def budget_findings(text):
-    """Return the findings for the Budget line's sessions, tokens, hours and the per-item time limit."""
-    found = []
-    line = re.search(r"^\s*-\s*Budget:\s*(.*)$", text, re.MULTILINE)
-    budget = line.group(1).split("<!--")[0].strip() if line else None
-    if budget is not None:
-        found += budget_problems(budget)
-    line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
-    session = line.group(1).split("<!--")[0].strip() if line else None
-    for unit in (("turns", "usd") if session is not None else ()):
-        number = budget_count(session, unit)
-        if re.search(r"-\s*\d", session) or budget_bad(number, unit == "turns"):
-            found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
-                         f"{unit} or none" + budget_note(session, unit))
-    limit = preflight_field(text, "Time limit per item")
-    if limit is not None and item_hours(limit) is None:
-        found.append("preflight.md: Time limit per item has no positive number of hours")
-    return found
-
-
-def command_findings(text):
-    """Return one finding per entry on the 'Commands allowed without a prompt' line that is not a plain prefix."""
-    found = re.search(r"Commands allowed without a prompt:\s*(.*)$", text, re.MULTILINE)
-    value = found.group(1).split("<!--")[0] if found else ""
-    entries = re.findall(r"`([^`]+)`", value) or [part.strip(" []") for part in value.split(",")]
-    result = []
-    for entry in (name for name in entries if name and name.lower() not in ("none", "list")):
-        word = entry.split(" ")[0]
-        if not COMMAND_PREFIX.match(entry) or word.startswith("-") or word.lower() in TOOL_NAMES \
-                or word.startswith("mcp__"):
-            result.append(f"preflight.md: '{entry}' is not a plain command prefix ({COMMAND_FORMAT})")
-        elif prefix_problem(entry):
-            result.append(f"preflight.md: '{entry}' is too broad: {prefix_problem(entry)}; name the subcommand, "
-                          "such as 'git status' or 'python3 -m unittest'")
-    return result
-
-
-def goals_of(brief):
-    """Return the goal IDs of the brief's Goals table in order."""
-    return [cells[0] for cells in table_rows(section(brief, "Goals")) if re.fullmatch(ID_FORMS["G"], cells[0])]
-
-
 def coverage_findings(folder, approving=None):
     """Return a finding for each goal no feature of the split names: among all, and among those being approved.
 
@@ -1340,13 +584,6 @@ def approve_refusals(scope, folder, approving=None):
                  for ref in re.findall(r"G\d+", fields.get("Goals", ""))}
         found += [f"brief.md: goal {goal} is named by no item" for goal in goals if goal not in named]
     return found
-
-
-def refused_approval(findings):
-    """Print the refusal for approve's findings and return 1, or return 0 when there are none."""
-    if findings:
-        print("REFUSED: " + "; ".join(findings))
-    return 1 if findings else 0
 
 
 def approval_findings(folder):
