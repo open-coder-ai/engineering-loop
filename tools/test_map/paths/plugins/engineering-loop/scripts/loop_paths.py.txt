@@ -12,6 +12,7 @@ test_e2e_run
 test_figure
 test_folder_context
 test_folder_mode_e2e
+test_folder_mode_start
 test_folder_scripts
 test_gate_confirm_refs
 test_gate_deny_count

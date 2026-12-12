@@ -17,7 +17,7 @@ if __name__ == "__main__":  # run only the plugin's source: no site, user site, 
 
 import argparse
 import contextlib
-import ctypes
+import ctypes  # noqa: F401  (test_project_children patches project_run.ctypes)
 import datetime
 import decimal
 import glob

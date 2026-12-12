@@ -274,7 +274,8 @@
   "test_gate_deny_count": 68.2,
   "test_eval_probes": 0.3,
   "test_dry_run_isolation": 61.1,
-  "test_folder_specs": 2.3
+  "test_folder_specs": 2.3,
+  "test_folder_mode_start": 2.7
  },
  "tests": {
   "test_check_file_lines.Counting.test_the_counting_rules": 0.005,
@@ -6092,6 +6093,9 @@
   "test_example_verify_record.ExampleWorkflow.test_the_script_the_example_runs_exists_in_this_tree": 0.0,
   "test_example_verify_record.ExampleWorkflow.test_the_sha_placeholder_is_the_only_one": 0.0,
   "test_example_verify_record.ExampleWorkflow.test_the_specs_checkout_has_full_history": 0.0,
+  "test_folder_mode_start.FolderStart.test_a_plain_folder_start_refuses_a_second_start": 0.46,
+  "test_folder_mode_start.FolderStart.test_start_tip_and_a_feature_session_in_its_work_copy": 1.614,
+  "test_folder_mode_start.GitStartUnchanged.test_a_git_start_writes_the_status_git_mode_always_wrote": 0.602,
   "test_folder_mode_e2e.Detection.test_a_change_made_and_put_back_between_snapshots_is_not_seen": 0.869,
   "test_folder_mode_e2e.Detection.test_a_file_changed_after_build_is_reported_at_the_next_stage_end": 0.993,
   "test_folder_mode_e2e.Detection.test_a_file_changed_after_the_last_snapshot_is_found_when_the_live_folder_is_compared": 0.753,
