@@ -13,14 +13,13 @@ from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_features  # noqa: E402
-import loop_features_cmds  # noqa: E402
 import loop_features_git  # noqa: E402
 import loop_features_reserve  # noqa: E402
 import loop_features_state  # noqa: E402
 import loop_paths  # noqa: E402
 
 NAME = "demo"
-PARTS = (loop_features_git, loop_features_state, loop_features_reserve, loop_features_cmds)
+PARTS = (loop_features_git, loop_features_state, loop_features_reserve, loop_features)
 
 
 @contextlib.contextmanager

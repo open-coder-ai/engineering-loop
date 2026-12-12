@@ -21,6 +21,7 @@ from loop_features_git import (
     run_git,
     settle,
     sync_down,
+    upstream_where,
 )
 from loop_features_reserve import (
     TEMPLATE,
@@ -49,7 +50,7 @@ from loop_md import console_replace, write_atomic
 from loop_paths import Failed, NotSet
 
 # Other scripts and tests read these names from here; they moved to the loop_features_* modules.
-__all__ = ["FINAL", "TEMPLATE", "publish", "pushed_branch", "read_json", "reservations", "state_of"]
+__all__ = ["FINAL", "TEMPLATE", "publish", "pushed_branch", "read_json", "reservations", "state_of", "upstream_where"]
 
 
 def split_add(args):
