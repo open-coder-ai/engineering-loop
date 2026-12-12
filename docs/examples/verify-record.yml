@@ -1,0 +1,68 @@
+# Example adopter workflow: judge a pull request's verify record with `verify_record.py ci`.
+# Copy this file to .github/workflows/verify-record.yml in YOUR repo; it is not run from here.
+# The checker scripts come from a pinned commit of the plugin repo (replace __ENGINEERING_LOOP_SHA__ with a full
+# 40-character commit SHA), never from the pull request. Only where this repo carries the plugin itself (this
+# plugin's own dogfood job), check out `${{ github.event.pull_request.base.sha }}` of this repo instead.
+# Optional repository variable SPECS_REF: the specs branch or pull request ref under review; empty means the default
+# branch. Set it so `ci --merge` can compare the lock and record with the specs default branch (fetch-depth 0 below).
+# The check is only as strong as protection of THIS file: a pull request runs the workflow from its merge ref.
+name: verify-record
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      SPECS_REPO: ${{ vars.SPECS_REPO }}
+      SPEC_FOLDER: ${{ vars.SPEC_FOLDER }}
+    steps:
+      - name: Fail early when a repository variable is empty
+        run: |
+          test -n "$SPECS_REPO" || { echo "set the repository variable SPECS_REPO"; exit 1; }
+          test -n "$SPEC_FOLDER" || { echo "set the repository variable SPEC_FOLDER"; exit 1; }
+      - name: Check out the checker at a pinned plugin commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: open-coder-ai/engineering-loop
+          ref: __ENGINEERING_LOOP_SHA__
+          path: checker
+          persist-credentials: false
+      - name: Check out the production repo at the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: production
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the specs repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ vars.SPECS_REPO }}
+          ref: ${{ vars.SPECS_REF }}
+          path: specs
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Judge the verify record
+        run: >-
+          python3 checker/plugins/engineering-loop/scripts/verify_record.py ci
+          --specs specs --production production --head "$HEAD_SHA"
+          --spec-folder "$SPEC_FOLDER" --merge
+
+  verify-record-result:
+    # A required check must not pass when the job above was skipped or cancelled.
+    needs: verify-record
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULT: ${{ needs.verify-record.result }}
+    steps:
+      - name: Fail unless verify-record succeeded
+        run: test "$RESULT" = "success"

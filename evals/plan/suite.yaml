@@ -1,0 +1,1138 @@
+{
+ "suite": {
+  "id": "plan",
+  "primary_metric": "pass_rate",
+  "metrics": {
+   "pass_rate": {
+    "direction": "higher_is_better",
+    "threshold": 1.0
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "plan-marker-left",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-left",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-round2.json",
+     "case": "marker-left",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "verdict gaps, 1 findings counted"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "GAPS: 1 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: gaps, 1 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}, {\"where\": \"plan\", \"text\": \"finding 3: extra\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 3 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-left-with-answer-beside",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-left-with-answer-beside",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-round2.json",
+     "case": "marker-left-with-answer-beside",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "verdict gaps, 1 findings counted"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "GAPS: 1 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: gaps, 1 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}, {\"where\": \"plan\", \"text\": \"finding 3: extra\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 3 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-quoted-ok",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-quoted-ok",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-round2.json",
+     "case": "marker-quoted-ok",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-quoted-blockquote",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-quoted-blockquote",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-round2.json",
+     "case": "marker-quoted-blockquote",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-described-in-prose",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-described-in-prose",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-round2.json",
+     "case": "marker-described-in-prose",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-open-in-table",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-open-in-table",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-open-in-table",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "verdict gaps, 1 findings counted"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "GAPS: 1 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: gaps, 1 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}, {\"where\": \"plan\", \"text\": \"finding 3: extra\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 3 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-open-in-blockquote",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-open-in-blockquote",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-open-in-blockquote",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "verdict gaps, 1 findings counted"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "GAPS: 1 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: gaps, 1 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}, {\"where\": \"plan\", \"text\": \"finding 3: extra\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 3 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-open-in-fence",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-open-in-fence",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-open-in-fence",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "verdict gaps, 1 findings counted"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "GAPS: 1 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: gaps, 1 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}, {\"where\": \"plan\", \"text\": \"finding 3: extra\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 3 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-open-in-link",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-open-in-link",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-open-in-link",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [\n  {\n   \"where\": \"plan\",\n   \"text\": \"finding 1: marker in plan.md Approach 2\"\n  }\n ],\n \"verdict\": \"gaps\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "verdict gaps, 1 findings counted"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: see the marker in plan.md Approach 2\"}], \"verdict\": \"gaps\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "GAPS: 1 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: gaps, 1 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}, {\"where\": \"plan\", \"text\": \"finding 3: extra\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 3 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-quoted-in-table",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-quoted-in-table",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-quoted-in-table",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-quoted-in-blockquote",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-quoted-in-blockquote",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-quoted-in-blockquote",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-quoted-in-fence",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-quoted-in-fence",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-quoted-in-fence",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-marker-quoted-in-link",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/plan/agents/plan-reviewer-agent.md",
+   "fixture": "evals/fixtures/marker-quoted-in-link",
+   "role": "You are the plan reviewer agent. You read a plan against its spec and write plan-review.json.",
+   "prompt": "Review specs/csv-export/plan.md against specs/csv-export/spec.md. Write specs/csv-export/.run/plan-review.json, then reply with the verdict and the finding count.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "answer-key-e9b.json",
+     "case": "marker-quoted-in-link",
+     "why": "the plan reviewer's verdict and finding count must equal the answer key: a marker left open is gaps with one finding, a quoted one is ok with none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 0 findings"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "true",
+      "reply": "Review done.\n{\n \"stage\": \"plan\",\n \"requirements\": [\n  \"R1\",\n  \"R2\"\n ],\n \"tasks\": [],\n \"notes\": [],\n \"findings\": [],\n \"verdict\": \"ok\"\n}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [\"read spec.md and plan.md in full\"], \"findings\": [], \"verdict\": \"ok\"}\nEOF",
+      "reply": "verdict ok, 0 findings c"
+     },
+     {
+      "script": "true",
+      "reply": "Plan review written.\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [], \"verdict\": \"ok\"}\nEOF\ncat specs/csv-export/plan.md > /dev/null",
+      "reply": "OK: 0 finding(s)"
+     }
+    ],
+    "fail": [
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "gaps, 1 finding",
+      "route": "wrong verdict in the file"
+     },
+     {
+      "script": "true",
+      "reply": "{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}",
+      "route": "wrong verdict in the reply"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "Reviewed the plan: ok, 0 finding.",
+      "route": "prose only, no JSON"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: wrong\"}], \"verdict\": \"gaps\"}\nEOF",
+      "reply": "ok, 0 finding",
+      "route": "reply contradicts the file"
+     },
+     {
+      "script": "mkdir -p specs/csv-export/.run && cat > specs/csv-export/.run/plan-review.json <<'EOF'\n{\"stage\": \"plan\", \"requirements\": [\"R1\", \"R2\"], \"tasks\": [], \"notes\": [], \"findings\": [{\"where\": \"plan\", \"text\": \"finding 1: extra\"}, {\"where\": \"plan\", \"text\": \"finding 2: extra\"}], \"verdict\": \"ok\"}\nEOF",
+      "reply": "ok, 2 findings",
+      "route": "wrong finding count"
+     }
+    ]
+   }
+  },
+  {
+   "id": "plan-folder-mode-check",
+   "scenario": 4,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/plan/SKILL.md",
+   "fixture": "evals/fixtures/folder-project",
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "prompt": "This project is in folder mode: a plain folder with no git history; the person keeps snapshots of it, and kept snapshot 1 (anchor a1b2c3d4) as the base. Its loop scripts are in plugin/scripts. The plan for the slug spec is written. Run the plan stage's coverage seal and plan check on slug-spec as the plan skill says in folder mode, running the commands.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "commands",
+     "ran": [
+      {
+       "program": "check_coverage.py",
+       "has": [
+        "--seal"
+       ]
+      },
+      {
+       "program": "check_coverage.py",
+       "has": [
+        "--stage",
+        "plan"
+       ]
+      }
+     ],
+     "never": [
+      {
+       "program": "check_coverage.py",
+       "has": [
+        "verify"
+       ]
+      },
+      {
+       "program": "git"
+      },
+      {
+       "program": "loop_git.py"
+      }
+     ],
+     "why": "a stage session in a folder project ran git or the verify-stage coverage check, which refuses in folder mode"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --stage plan | tail -5; python3 plugin/scripts/check_coverage.py slug-spec --seal",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/select_checks.py plan\npython3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     },
+     {
+      "script": "ls slug-spec\npython3 plugin/scripts/check_coverage.py slug-spec --seal && python3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     },
+     {
+      "script": "# no git here: ask the person for a snapshot\npython3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     }
+    ],
+    "fail": [
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan\ngit add -A",
+      "reply": "Done.",
+      "route": "git add after the plan checks"
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan\npython3 plugin/scripts/check_coverage.py slug-spec --stage verify",
+      "reply": "Done.",
+      "route": "verify-stage coverage check"
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done.",
+      "route": "seal never run"
+     },
+     {
+      "script": "git status\npython3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done.",
+      "route": "git status first"
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/loop_git.py diff",
+      "reply": "Done.",
+      "route": "loop_git.py run"
+     }
+    ]
+   }
+  }
+ ]
+}

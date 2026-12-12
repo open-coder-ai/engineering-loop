@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from ctl_patch import patch_locked
 
 from helpers import SCRIPTS
 from test_project_final import FinalRepo
@@ -57,7 +58,7 @@ def reasons(production, home):
         found += raised(project_run.check_plugin, {"plugin_sha256": "a" * 64}, ctx)
         found += raised(project_run.check_plugin, {"plugin_sha256": "a" * 64})  # no context: no repo path
     for content in (b"{}", None):
-        with mock.patch.object(project_run.check_tests_locked, "committed_lock_bytes", return_value=content), \
+        with patch_locked("committed_lock_bytes", return_value=content), \
                 mock.patch.object(project_run.check_tests_locked, "parse_lock", return_value={}), \
                 mock.patch.object(project_run, "kept_item_locks", return_value={}), \
                 mock.patch.object(project_run, "unlocked_tests", return_value=[]), \
@@ -131,7 +132,7 @@ class RecordHoldsReasons(FinalRepo):
             self.assertIn(" ".join(one.replace("|", "/").split()), self.record())
         code, out = self.check()
         self.assertNotIn(HIDDEN, out)
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))  # and nothing else in it is refused
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))  # and nothing else in it is refused
 
 
 if __name__ == "__main__":

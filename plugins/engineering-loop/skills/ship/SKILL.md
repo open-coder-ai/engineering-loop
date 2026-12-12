@@ -7,8 +7,8 @@ argument-hint: "[feature] [--pr-only]"
 # Engineering loop: ship
 
 Load `engineering-loop:rules` first, and `merge-policy.md` and `run-log.md` beside it; `gate-layers.md` when a gate call refuses, and
-`project-mode.md` when the spec folder holds an `item.json`. You are the orchestrator agent. This stage has no agents of
-its own: for CI fixes it starts the build stage's implementer agent. Nothing is added to the production repo here.
+`project-mode.md` when the spec folder holds an `item.json`. You are the orchestrator agent. This stage has one agent of
+its own, the close security reviewer agent (step 5); for CI fixes it starts the build stage's implementer agent. Nothing is added to the production repo here.
 Keep progress.md current at every step, stage ship (the rules' `.run/` entry): name the operation in your line to the
 progress sub-agent before you start it, and `nothing` when you have confirmed it happened.
 
@@ -65,11 +65,11 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    (b) run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: exit 1 means the
    log's starts and returns do not match; fix the log, never the summary. It fills the Tool line. Read the file
    against progress.md and what you saw in the run; correct by hand only a fact the log cannot hold, and say what you
-   corrected; fill in the fields left in brackets. Keep `.run/` for now; step 7 commits a copy of its log, never `.run/` itself. Commit
+   corrected; fill in the fields left in brackets. Keep `.run/` for now; step 8 commits a copy of its log, never `.run/` itself. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
-   **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 6 do not apply.
-   **Folder mode** (no git): skip steps 2 to 6 and write the handoff folder with `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder] --folder [dir] --anchor [hash] --base [snapshot]`; it refuses unless the verify record stands.
+   **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 7 do not apply.
+   **Folder mode** (no git): skip steps 2 to 7 and write the handoff folder with `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder] --folder [dir] --anchor [hash] --base [snapshot]`; it refuses unless the verify record stands.
 3. **Pull request.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Look for a pull request that already exists for the branch (`gh pr list --head loop/[nnn]-[slug] --state all
@@ -97,7 +97,7 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    here, so project mode is unchanged), do these before step 5 and again whenever a push is next:
    - **Re-run once.** Re-run with `gh run rerun --failed` only when every failing step is checkout, setup, cache,
      toolchain install or a runner or network step, and no step that runs the project's commands failed. At most one
-     re-run per CI run overall, not per job, noted in the summary's CI line (given to the summary sub-agent, step 7). A failure again is a normal
+     re-run per CI run overall, not per job, noted in the summary's CI line (given to the summary sub-agent, step 8). A failure again is a normal
      fix round above. Never skip or disable a check.
    - **Moved default branch.** `git fetch`; if the default branch moved, merge it into the loop branch (never rebase)
      and verify again as verify step 1 does. If the merge conflicts, run `git merge --abort`, stop and report to the
@@ -112,20 +112,33 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
      push. (b) In a resumed session with no kept value, the remote head from `git ls-remote` must equal local HEAD or
      be an ancestor of it (`git merge-base --is-ancestor`); otherwise stop and report. progress.md holds only
      `Pushed: yes` or `no`, no head, so record nothing there.
-5. **Hand over.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py" --repo .`, or
-   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`. Record its line
-   in progress.md's Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after
-   the last push, and fix what it refuses: the pull request you hand over must carry a record for its current
-   commit. Then leave the pull request open and green and tell the user the reason the policy printed. Never merge
-   it: only a person merges into the default branch, and an item or the project's final pull request is delivered by
-   the driver (`project-mode.md`). Do not try to change the reason.
-6. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
+5. **Close security review**, after the last push (a standalone run; an item stops at step 2). Run `begin` with
+   `--findings-file [spec-folder]/.run/handoff/close/findings-close-security.md`, then start
+   `engineering-loop:close-security-reviewer-agent` in its own session, always, whatever `select_checks.py` printed,
+   with only the merge base with the default branch and the command that prints the whole change
+   (`git diff [merge base]..HEAD`; it reads it, you never paste it), the spec's requirements and constraints, the Code
+   and Review sections of the security pack and of the dependencies pack when a dependency changed
+   (`... select_checks.py" diff ... --section Code --section Review --only security,dependencies`) and the path of
+   `findings-format.md`. Give it the `save-findings` command and that file as build step 6 does (`-round2`, `-round3`
+   for a later round, named at that round's `begin`), and on a later round also its earlier file; no other agent's
+   findings. When it returns, run `end` with the same `--findings-file`, test each blocking finding as build step 6
+   does, and list every finding, blocking or not, in the pull request body. `check pr` (step 6) refuses while a blocking close finding is open for
+   the head: `close_review.py check` names each row. So you never hand over a pull request with one that is neither
+   fixed nor reported to the person: fix it with an implementer agent as step 4 does (at most three rounds, then
+   verify, push and review the new whole diff, and run a close review for the new head), or stop and report it.
+6. **Hand over.** Record `merge policy: pr-only (only a person merges into the default branch)` in progress.md's
+   Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after the last push, and
+   fix what it refuses: the pull request you hand over must carry a record for its current commit. Then leave the
+   pull request open and green and tell the user that only a person merges it. Never merge it: only a person
+   merges into the default branch, and an item or the project's final pull request is delivered by the driver
+   (`project-mode.md`). Do not try to change the line.
+7. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
    the settings file allows it.
-7. **End of the run**, handed over as an open pull request: write the summary again as in step 1, so CI fix rounds
+8. **End of the run**, handed over as an open pull request: write the summary again as in step 1, so CI fix rounds
    and agents recorded since step 1 are counted: give the sub-agent the result [open, the pull request number, the
    merge policy line, the commit verified], the CI line [runs, failures fixed] and the left-open list to write, then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [the same result]`; keep the log: run `python "${CLAUDE_SKILL_DIR}/../../scripts/keep_run_log.py" [spec-folder]` (`run-log.md`,
    Kept log), and if it exits 2 commit nothing, keep `.run/` and tell the person; commit the specs repo with the kept
    log; then delete `.run/` from disk and push. If the run stopped for any other reason, keep `.run/` on this machine
    so the run can resume here; resuming on another machine is not supported.
-8. Report as the `engineering-loop:run` skill says.
+9. Report as the `engineering-loop:run` skill says.

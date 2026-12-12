@@ -1,3 +1,5 @@
+test_amend_text
+test_backlog_contracts
 test_backlog_design
 test_backlog_pack_listing
 test_bound_pin_test
@@ -20,6 +22,8 @@ test_gate_plugin_root
 test_gate_unread_item
 test_git_routing
 test_guard_index
+test_guard_packs_choice
+test_guard_scan_skills
 test_headless_rules
 test_loop_gate_refs
 test_loop_md_bounded
@@ -49,3 +53,4 @@ test_ship_keeps_log
 test_keep_run_log
 test_never_rules
 test_import_spec_publish
+test_dry_run_layout2

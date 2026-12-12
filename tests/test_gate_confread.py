@@ -19,6 +19,7 @@ import time
 import unittest
 from unittest import mock
 
+from gate_patch import patch_gate
 from helpers import SCRIPTS, RepoCase
 from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
@@ -107,7 +108,7 @@ class ReadBack(RepoCase):
         out = io.StringIO()
         env = {"ENGINEERING_LOOP_SPECS": self.env["ENGINEERING_LOOP_SPECS"], "ENGINEERING_LOOP_HOME": self.home}
         with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
-                contextlib.redirect_stdout(out), mock.patch.object(loop_gate, "known", lambda path: True):
+                contextlib.redirect_stdout(out), patch_gate("known", lambda path: True):
             loop_gate.main(["hook"])
         return out.getvalue().strip() or None
 
@@ -201,7 +202,7 @@ class Unchanged(ReadBack):
         self.config("core.hooksPath", ".husky")
         self.start()
         self.config("core.hooksPath", unset=True)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
         self.git("config", "core.hooksPath", "first")
         self.git("config", "--add", "core.hooksPath", "second")
         self.start()
@@ -227,7 +228,7 @@ class Unchanged(ReadBack):
     def test_a_hooks_path_set_before_the_first_look_is_the_baseline(self):
         """A tool like husky sets core.hooksPath in a correct repo: it is not refused for being there."""
         self.config("core.hooksPath", ".husky")
-        self.assertEqual(self.start(), "loop rules: ok before commit\n")
+        self.assertEqual(self.start(), "loop rules: pass before commit\n")
         self.assertEqual(self.stage_end()[0], 0)
         self.config("core.hooksPath", "elsewhere")
         code, out = self.stage_end()
@@ -491,7 +492,7 @@ class CorrectWorkIsNotRefused(ReadBack):
         self.start()
         done = subprocess.run(["bash", "-c", command], cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_push_default_current(self):
         """git config push.default current."""
@@ -540,7 +541,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertIn(repr(value), lines[0])
                 self.assertIn("accept-config", lines[0])
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-                self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+                self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_remote_add_mirror_push(self):
         """git remote add --mirror=push: only the remote's address is a finding (the person records it), not the
@@ -556,7 +557,7 @@ class CorrectWorkIsNotRefused(ReadBack):
         self.assertIn("remote.m.url", lines[0])
         self.assertNotIn("mirror", lines[0])
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_clone_mirror(self):
         """git clone --mirror of the repo, into a folder outside it."""
@@ -727,7 +728,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
             self.assertIn("accept-config", answer)
         self.assertEqual(self.stage_end()[0], 1)  # still: nothing re-recorded
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_an_unreadable_baseline_is_refused_the_same_way(self):
         """A baseline file that is not JSON is as good as gone for a repo already read."""
@@ -738,7 +739,7 @@ class TheBaselineCannotBeResetByDeletingIt(ReadBack):
 
     def test_a_first_sight_still_records_and_is_silent(self):
         """No marker and no baseline: the repo's first reading is recorded and says nothing."""
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
         self.assertTrue(os.path.exists(os.path.join(self.home, gate_records.SEEN_DIR)))
 
 
@@ -753,7 +754,7 @@ class FilterKeys(ReadBack):
                 done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+                self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
     def test_any_other_filter_command_is_refused_through_an_allowed_form(self):
         """filter.x.clean (and lfs's own with another value) set by a command the judge cannot read, plus
@@ -872,7 +873,106 @@ class WhenTheRecordsCannotBeRead(ReadBack):
             handle.write("not json")
         self.assertEqual(self.stage_end()[0], 1)
         self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
+
+
+    def test_a_second_hook_between_the_marker_and_the_baseline_waits_and_passes(self):
+        """A writer holds the lock with the marker written and no baseline yet. The reader must reach for the lock (it
+        waits), and once the writer has recorded the baseline it finds nothing to refuse. No timing decides this: the
+        writer goes on only when the reader has tried the lock, or after 10 s, when the test fails."""
+        git_dir = os.path.join(self.repo, ".git")
+        tried, got, real = threading.Event(), [], gate_confread.lock_taken
+
+        def watching(descriptor):
+            taken = real(descriptor)
+            if not taken:
+                tried.set()
+            return taken
+
+        def reader():
+            got.append(gate_confread.findings(self.repo, lambda folder: True))
+
+        with mock.patch.dict(os.environ, self.env), patch_gate("lock_taken", watching):
+            reading = gate_confread.readback(self.repo)[1]
+            with gate_confread.locked():
+                os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+                with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8") as handle:
+                    handle.write(git_dir + "\n")
+                thread = threading.Thread(target=reader)
+                thread.start()
+                reached = tried.wait(10)
+                gate_confread.write_json_atomically(gate_confread.baseline_path(), {"repos": {git_dir: reading}})
+            thread.join(30)
+        self.assertTrue(reached, "the reader did not wait for the lock")
+        self.assertEqual(got, [[]])
+
+    def test_a_writer_between_the_baseline_read_and_the_marker_check_refuses_nothing(self):
+        """The reader has read the baseline (no entry); then another hook's whole first sight runs, and only then does
+        the reader look at the marker. The marker and the baseline must be read in one hold of the lock, so the writer
+        waits and the reader records the first sight. The writer is let in at the marker check; the reader goes on
+        when the writer is done or has been seen waiting for the lock (10 s cap): no timing decides."""
+        git_dir = os.path.join(self.repo, ".git")
+        settled, writer = threading.Event(), []
+        real_seen, real_taken = gate_confread.seen_state, gate_confread.lock_taken
+
+        def watching(descriptor):
+            taken = real_taken(descriptor)
+            if not taken and threading.current_thread() is not threading.main_thread():
+                settled.set()  # the writer found the lock held
+            return taken
+
+        def first_sight():
+            gate_confread.store(git_dir, gate_confread.readback(self.repo)[1])
+            settled.set()
+
+        def checking(path):
+            thread = threading.Thread(target=first_sight)
+            writer.append(thread)
+            thread.start()
+            settled.wait(10)
+            return real_seen(path)
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "seen_state", checking), \
+                patch_gate("lock_taken", watching):
+            found = gate_confread.findings(self.repo, lambda folder: True)
+            writer[0].join(30)
+            repos, state = gate_confread.load_baseline()
+        self.assertEqual((found, state, list(repos)), ([], "ok", [git_dir]))
+
+    def test_a_marker_with_no_baseline_is_still_refused_after_the_second_look(self):
+        """Nothing writes the baseline: the second look finds the lock free and the repo is refused."""
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+            with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
+                pass
+            found = gate_confread.findings(self.repo, lambda folder: True)
+        self.assertTrue(found and "is missing or unreadable" in found[0], found)
+
+    def test_a_baseline_without_this_repos_entry_is_still_refused_after_the_second_look(self):
+        """The baseline holds another repo only, and this repo's marker is there: refused, nothing recorded."""
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+            with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
+                pass
+            gate_confread.write_json_atomically(gate_confread.baseline_path(), {"repos": {"/elsewhere/.git": {}}})
+            found = gate_confread.findings(self.repo, lambda folder: True)
+            repos = gate_confread.load_baseline()[0]
+        self.assertTrue(found and "is missing or unreadable" in found[0], found)
+        self.assertEqual(list(repos), ["/elsewhere/.git"])
+
+    def test_a_lock_held_past_the_wait_refuses_the_second_look(self):
+        """The writer never lets go: the reader gives up after the lock's bounded wait and refuses (fails closed)."""
+        git_dir = os.path.join(self.repo, ".git")
+        with mock.patch.dict(os.environ, self.env), patch_gate("LOCK_TRIES", 3), \
+                patch_gate("LOCK_WAIT", 0.01):
+            os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
+            with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
+                pass
+            with gate_confread.locked():
+                with self.assertRaises(gate_confread.CannotCheck):
+                    gate_confread.findings(self.repo, lambda folder: True)
 
 
 class TwoRepoFirstSightsAtOnce(ReadBack):
@@ -955,7 +1055,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         self.assertTrue(gate_confread.lock_taken(holder))
         loop_gate.known.cache_clear()
         err = io.StringIO()
-        with mock.patch.object(gate_confread, "LOCK_TRIES", 5), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01), \
+        with patch_gate("LOCK_TRIES", 5), patch_gate("LOCK_WAIT", 0.01), \
                 mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
             self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
         line = err.getvalue().strip()
@@ -1014,7 +1114,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         """B finds A's lock busy and gives up: A's lock is still held, and the file is where it was."""
         with mock.patch.dict(os.environ, self.env), gate_confread.locked() as path:
             before = os.lstat(path)
-            with mock.patch.object(gate_confread, "LOCK_TRIES", 3), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+            with patch_gate("LOCK_TRIES", 3), patch_gate("LOCK_WAIT", 0.01):
                 with self.assertRaises(gate_confread.StoreFailed):
                     with gate_confread.locked():
                         self.fail("two holders")
@@ -1032,7 +1132,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
             old = time.time() - 3600
             os.utime(path, (old, old))
             before = os.lstat(path)
-            with mock.patch.object(gate_confread, "LOCK_TRIES", 3), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+            with patch_gate("LOCK_TRIES", 3), patch_gate("LOCK_WAIT", 0.01):
                 with self.assertRaises(gate_confread.StoreFailed):
                     with gate_confread.locked():
                         self.fail("a lock that is held was taken")
@@ -1052,7 +1152,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         for name in (self.lock(), self.lock() + ".stale.123"):
             open(name, "w", encoding="utf-8").close()
             os.utime(name, (old, old))
-        self.assertEqual(self.stage_end(), (0, "loop rules: ok before commit\n"))
+        self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
         self.assertTrue(os.path.isfile(self.lock()))
         self.assertFalse(os.path.exists(self.lock() + ".stale.123"))
 

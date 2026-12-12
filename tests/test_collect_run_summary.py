@@ -367,11 +367,11 @@ class CollectRunSummary(unittest.TestCase):
 
     def test_a_summary_of_an_earlier_run_is_refused_and_one_of_this_run_is_kept(self):
         self.ran("--stage", "spec", "--agent", "spec-critic-agent")
-        write(self.spec_dir, "run-summary.md", "# Run summary x\n\n- Result: r · Started 2001-01-01 00:00 UTC "
-                                               "· Finished 2001-01-02 00:00 UTC\n")
+        write(self.spec_dir, "run-summary.md", "# Run summary x\n\n- Result: r · Started 2001-01-01T00:00:00Z "
+                                               "· Finished 2001-01-02T00:00:00Z\n")
         code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
         self.assertEqual(code, 1, out)
-        self.assertIn("2001-01-01 00:00 UTC", out)
+        self.assertIn("2001-01-01T00:00:00Z", out)
         first = json.loads(pathlib.Path(self.spec_dir, ".run", "run-log.jsonl").read_text(encoding="utf-8")
                            .splitlines()[0])["time"]
         write(self.spec_dir, "run-summary.md", f"# Run summary x\n\n- Result: r · Started {first} · Finished {first}\n")
@@ -663,7 +663,7 @@ class BeginEndAndSaveFindings(unittest.TestCase):
                                 "--model", "inherit")
         self.assertEqual(code, 0, out)
         self.assertEqual(len(out.strip().splitlines()), 1)
-        self.assertIn("begin: build reviewer-agent T01 recorded; budget ok (0 of no limit agent runs", out)
+        self.assertIn("begin: build reviewer-agent T01 recorded; budget pass (0 of no limit agent runs", out)
         self.assertEqual([(e["kind"], e["agent"], e["task"], e["model"]) for e in self.events()],
                          [("start", "reviewer-agent", "T01", "inherit")])
 

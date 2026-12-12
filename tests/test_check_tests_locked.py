@@ -9,47 +9,8 @@ import unittest
 from helpers import SCRIPTS, RepoCase, run_script, write
 
 
-class TestsLockedByCommit(RepoCase):
-    """Small path: the tests commit is the lock."""
-
-    def setUp(self):
-        """Commit the tests."""
-        super().setUp()
-        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
-        self.tests = self.commit("[001] T01 tests: export")
-
-    def locked(self, *extra):
-        """Run the check against the tests commit."""
-        return run_script("check_tests_locked.py", "check", "--commit", self.tests, "--repo", self.repo, *extra)
-
-    def test_code_written_beside_the_tests_passes(self):
-        write(self.repo, "src/export.py", "def export(): return 1\n")
-        code, out, _ = self.locked()
-        self.assertEqual(code, 0, out)
-        self.assertIn("1 file(s) unchanged", out)
-
-    def test_edited_test_fails(self):
-        write(self.repo, "tests/test_export.py", "assert True\n")
-        code, out, _ = self.locked()
-        self.assertEqual(code, 1)
-        self.assertIn("- tests/test_export.py", out)
-
-    def test_deleted_test_fails(self):
-        os.remove(os.path.join(self.repo, "tests/test_export.py"))
-        self.assertEqual(self.locked()[0], 1)
-
-    def test_test_edited_in_a_later_commit_fails_with_head(self):
-        write(self.repo, "tests/test_export.py", "assert True\n")
-        head = self.commit("[001] T01: export")
-        self.assertEqual(self.locked("--head", head)[0], 1)
-
-    def test_unknown_commit_is_an_input_error(self):
-        code, _, _ = run_script("check_tests_locked.py", "check", "--commit", "nope", "--repo", self.repo)
-        self.assertEqual(code, 2)
-
-
-class TestsLockedByManifest(RepoCase):
-    """Full path: the tests are handed over uncommitted, so a manifest is the lock."""
+class RecordHandedOver(RepoCase):
+    """Full path: the tests are handed over uncommitted, and record writes a manifest of them."""
 
     def setUp(self):
         """Hand over one new test file and one edited one, and record them."""
@@ -63,43 +24,16 @@ class TestsLockedByManifest(RepoCase):
         self.manifest = os.path.join(self.project, "001-x/.run/handoff/T01/tests-lock.json")
         self.recorded = run_script("check_tests_locked.py", "record", "--manifest", self.manifest, "--repo", self.repo)
 
-    def locked(self):
-        """Run the check against the manifest."""
-        return run_script("check_tests_locked.py", "check", "--manifest", self.manifest, "--repo", self.repo)
-
     def test_record_takes_the_handed_over_files(self):
         code, out, _ = self.recorded
         self.assertEqual(code, 0, out)
         self.assertIn("recorded 2 file(s)", out)
-
-    def test_code_written_beside_the_tests_passes(self):
-        write(self.repo, "src/new.py", "def new(): return 1\n")
-        code, out, _ = self.locked()
-        self.assertEqual(code, 0, out)
-
-    def test_edited_new_test_fails(self):
-        write(self.repo, "tests/test_new.py", "assert True\n")
-        code, out, _ = self.locked()
-        self.assertEqual(code, 1)
-        self.assertIn("- tests/test_new.py", out)
-
-    def test_reverted_existing_test_fails(self):
-        write(self.repo, "tests/test_old.py", "assert old() == 1\n")
-        self.assertEqual(self.locked()[0], 1)
-
-    def test_deleted_test_fails(self):
-        os.remove(os.path.join(self.repo, "tests/test_new.py"))
-        self.assertEqual(self.locked()[0], 1)
 
     def test_record_with_nothing_handed_over_is_an_input_error(self):
         self.commit("everything")
         code, _, err = run_script("check_tests_locked.py", "record", "--manifest", self.manifest, "--repo", self.repo)
         self.assertEqual(code, 2)
         self.assertIn("no test files", err)
-
-    def test_broken_manifest_is_an_input_error(self):
-        write(self.project, "001-x/.run/handoff/T01/tests-lock.json", "[]")
-        self.assertEqual(self.locked()[0], 2)
 
 
 class TestsLockKeptToTheMerge(RepoCase):
@@ -375,10 +309,6 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual(self.verify()[0], 2)
         self.assertEqual(self.lock("--task", "T01", "--also", "missing.py")[0], 2)
 
-    def test_the_old_record_and_check_commands_still_work(self):
-        self.assertEqual(run_script("check_tests_locked.py", "check", "--commit", self.tests, "--repo", self.repo)[0], 0)
-
-
 
 class BuildOutputNeverLocked(RepoCase):
     """A project with no .gitignore: running its tests leaves __pycache__ that must never reach the lock."""
@@ -629,8 +559,6 @@ class OnlyBuildOutputIsDropped(RepoCase):
         write(self.repo, "tests/t1.py", "other\n")
         write(self.repo, "tests/s1.py", "other\n")
         self.commit("add unrelated files")
-        code, out, err = self.tool("check", "--commit", commit, "--head", "HEAD")
-        self.assertEqual(code, 0, out + err)
         import loop_gate
         self.assertEqual(loop_gate.rule_tests_locked(self.repo, self.base, True), [])
         self.lock_commit(commit)
@@ -764,10 +692,8 @@ class LineEndingsAreWhatGitStores(RepoCase):
         self.assertEqual(self.tool("verify-lock", self.spec)[0], 0)
         code, out, err = self.tool("verify-lock", self.spec, "--head", "HEAD")
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(self.tool("check", "--manifest", self.manifest)[0], 0)
         self.put("tests/test_export.py", self.BODY.replace(b"== 1", b"== 9"))
         self.assertEqual(self.tool("verify-lock", self.spec)[0], 1)
-        self.assertEqual(self.tool("check", "--manifest", self.manifest)[0], 1)
 
     def test_lock_commit_verifies_against_the_crlf_working_tree_and_a_real_edit_fails(self):
         tests = self.commit("[001] T01 tests: export")

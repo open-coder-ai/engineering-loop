@@ -39,9 +39,10 @@ python tools/build_packaging.py --build goose --out <folder>
 ## Check that it worked
 
 1. Run `/engineering-loop:dry-run`. It builds a sandbox, runs the whole loop on a small built-in case, and ends
-   with `dry run: PASS` or `FAIL`. It touches none of your repos.
+   with `dry run: pass` or `dry run: fail`. It touches none of your repos.
 2. Run `python3 -m unittest discover -s tests` in a clone of this repo to run the unit tests of the scripts. The
-   suite takes minutes.
+   whole suite takes 47 to 53 minutes as one job on a hosted runner (`AGENTS.md`); run the modules you care about
+   with `python3 -m unittest tests.<module>`.
 
 ## Update
 
@@ -68,6 +69,159 @@ not verified on a real install for this page.
 | --- | --- |
 | Your production repo | code and tests, on `loop/` branches, through a pull request; the gate refuses loop files in it |
 | A specs repo you choose | specs, plans, verify records, run summaries, the project's settings file, project folders |
-| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files |
+| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files, the record of which folders are in folder mode and their snapshots, the verify checkouts' registry, and the close-review findings a person accepted |
 
 If you name no specs repo, the loop uses a local one at `~/.engineering-loop/specs`, which has no remote.
+
+## Repository rulesets for the default and project branches
+
+The gate refuses an agent's push to the default branch, but it reads command text and cannot see every way a program
+can push (`SECURITY.md`). What GitHub itself refuses is the backstop, and only you can set it up. This section gives
+the settings and the commands. Nothing here was run by this repository: no test applies a ruleset to a real repo, so
+every statement about GitHub's behaviour carries its basis. **vendor docs, untested here** means the GitHub REST or
+settings documentation says so and no test or recorded run in this repo exercises it; it stays that way until an
+adopter measures it and reports back. **unmeasured** means nobody has looked. Applying these rulesets does not make
+the loop safe: the only thing that checks them is preflight's report of what GitHub says is in force, and that report is
+not a verdict.
+
+You need a token that is an admin of the repo to create a ruleset ("Administration" repository permission, write;
+vendor docs, untested here). Use it for this setup only, never as the loop's token (see "A separate identity for the
+loop" below).
+
+### The settings
+
+| Setting | Default branch | `project/*` branches | Basis |
+| --- | --- | --- | --- |
+| Deletion blocked (`deletion` rule) | yes | yes | vendor docs, untested here |
+| Force pushes blocked (`non_fast_forward` rule) | yes | yes | vendor docs, untested here |
+| Pull request required (`pull_request` rule) | yes, at least one approving review | no: see the note below | vendor docs, untested here |
+| Required status checks, pinned to an `integration_id` | yes | no: see the note below | vendor docs, untested here |
+| Bypass actors | none (`"bypass_actors": []`) | none | vendor docs, untested here |
+| A pushed ref's rule applies to the loop's token | not measured | not measured | unmeasured |
+
+Why the project branches get no pull request and no required checks: the run step delivers each item to its project
+branch by fast-forward push, not through a pull request (`docs/reference.md`). A rule that requires a pull request or
+a check on that branch is expected to refuse the run step's own push (vendor docs, untested here), so the project
+ruleset blocks deletion and rewriting only. The default branch is where a person merges the one pull request the
+project ends with. Preflight reads the rulesets and, separately, classic branch protection, and it prints `absent` only when every source it reads says so. A `gh api` call that exits non-zero reads as not read, so on a setup with rulesets only, where GitHub is expected to answer 404 for the classic protection of a branch that has none (vendor behaviour, not measured here), the line is expected to be `rule project/<name> pull request required: unmeasured (classic answer not read)`, before and after the branch exists, and the same for the default branch; `absent` appears only when the classic answer is read (`docs/reference.md`). The same holds for `required status checks` on the project branch. Both are the expected lines for this setup, not findings.
+
+The required check's `integration_id` is the id of the GitHub App that reports the check. A required check without it
+accepts a check of that name from any source (vendor docs, untested here). Preflight prints the id GitHub holds for
+each required check (`integration_id <n>`, or `no integration_id`); put the number it prints, or the id of your CI's
+app, in the JSON below in place of `123456`, and the name of your CI job in place of `ci`. Whether a workflow runs on
+pull requests at all is not read by these rules; see step 7 of `idea-to-pr`.
+
+### The default branch
+
+Save this as `default-branch-ruleset.json`:
+
+```json
+{
+  "name": "engineering-loop: default branch",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {"type": "deletion"},
+    {"type": "non_fast_forward"},
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": true,
+        "required_review_thread_resolution": false
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {"context": "ci", "integration_id": 123456}
+        ]
+      }
+    }
+  ]
+}
+```
+
+Create it (replace `OWNER/REPO`; this is the call GitHub's "Create a repository ruleset" page documents):
+
+```
+gh api --method POST repos/OWNER/REPO/rulesets --input default-branch-ruleset.json
+```
+
+### The project branches
+
+Save this as `project-branches-ruleset.json`:
+
+```json
+{
+  "name": "engineering-loop: project branches",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/project/*"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {"type": "deletion"},
+    {"type": "non_fast_forward"}
+  ]
+}
+```
+
+```
+gh api --method POST repos/OWNER/REPO/rulesets --input project-branches-ruleset.json
+```
+
+The `refs/heads/project/*` pattern is an fnmatch-style ref pattern (vendor docs, untested here). Whether it matches the
+branch your `preflight.md` names is what preflight's `rule project/<name> ...` lines tell you.
+
+### A separate identity for the loop
+
+Run the loop with a token that is not an admin and that no ruleset lists as a bypass actor. Use a GitHub App
+installation token or a fine-grained personal access token limited to the one repo, with:
+
+| Permission | Level | Why | Basis |
+| --- | --- | --- | --- |
+| Contents | write | push `loop/` and `project/` branches | vendor docs, untested here |
+| Pull requests | write | open the pull request | vendor docs, untested here |
+| Administration | none | creating or editing a ruleset needs Administration write | vendor docs, untested here |
+| Commit statuses | none | creating a commit status needs Commit statuses write; without it the token cannot write a status that a required check of that name could accept | vendor docs, untested here |
+
+Keep the identity's own id out of every ruleset's `bypass_actors`. Whether a given token can push to a branch your
+rulesets guard is unmeasured here.
+
+### Confirm with preflight
+
+Run `python3 plugins/engineering-loop/scripts/preflight.py check <project>` with the loop's own token and read the
+lines after the checks:
+
+- `rule <branch> deletion blocked`, `non-fast-forward blocked`, `pull request required` and `required status checks`
+  are each `present`, `absent` or `unmeasured`, for the default branch and for the project branch. `unmeasured` means
+  GitHub was not asked or the answer was denied; it is not `absent`.
+- The required-checks line names each check with `integration_id <n>`; it should match the id in your JSON.
+- `token:` says whether the token is an admin of the repo and whether a ruleset's bypass actors cover it. A line
+  starting `WARN token: admin` means this token can merge past the rules, so the rules alone do not stop it; use the
+  separate identity above. `token: unmeasured (...)` means GitHub did not say.
+- `state` and `separation:` (from `check`) say whether the loop home, the project folder and the plugin directory can be written by the identity preflight runs as. `separation: separated` means a create-and-delete probe was refused in all three; it does not mean an item session cannot write them. The plugin directory reads `unmeasured` while a run is live. `state probe from session launch` lines then repeat the create-and-delete probe for the loop home and the plugin directory from one small child process started with the environment, folder and uid an item session gets (never an agent; its environment is listed by name only); they are report-only and do not change `separation:`. Detection, not enforcement.
+
+These lines report what GitHub answered to preflight's reads. They do not show that a push would be refused; no test or
+recorded run here makes that push.
+
+GitHub pages checked for this section: REST "Rules" (create a repository ruleset; fields `name`, `target`,
+`enforcement`, `bypass_actors`, `conditions.ref_name`, rule types `deletion`, `non_fast_forward`, `pull_request` and
+`required_status_checks`, and the Administration permission), and REST "Commit statuses" (the Commit statuses write
+permission).

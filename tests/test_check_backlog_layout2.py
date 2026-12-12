@@ -124,7 +124,7 @@ class Check(Layout2):
 
     def test_a_valid_split_and_each_valid_feature_pass(self):
         code, out = run("check", self.split)
-        self.assertEqual((code, out.startswith("check_backlog: ok (2 feature(s)")), (0, True), out)
+        self.assertEqual((code, out.startswith("check_backlog: pass (2 feature(s)")), (0, True), out)
         for name in FEATURES:
             code, out = run("check", self.feature(name))
             self.assertEqual((code, f"feature {name}" in out), (0, True), out)
@@ -378,15 +378,23 @@ class Review(Layout2):
                     break
                 self.assertEqual((code, "Budget has no positive" in out), (1, True), (fault, out))
                 self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
-        self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1") + "- Item merges: always\n"})
-        for path, args in ((self.split, ()), (self.split, ("--features", "project-skeleton")),
-                           (self.feature("lock-key"), ())):
-            code, out = self.approve(*args, path=path)
-            self.assertEqual((code, "Item merges 'always' is not pr-only or auto" in out), (1, True), (path, out))
+        for which, args in (("split", ()), ("split", ("--features", "project-skeleton,lock-key")), ("lock-key", ())):
+            self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1")
+                          + "- Item merges: always\n"})
+            if which != "split":
+                self.assertEqual(self.approve(path=self.split)[0], 0)
+            code, out = self.approve(*args, path=self.split if which == "split" else self.feature(which))
+            self.assertEqual((code, "Item merges" in out), (0, False), (which, args, out))
         self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1") + (
             "- Commands allowed without a prompt: `git`\n")})
         code, out = self.approve()
         self.assertEqual((code, "too broad" in out), (1, True), out)
+        self.fresh(**{"preflight.md": PREFLIGHT.replace("project/demo", "project/release-1")})
+        self.assertEqual(self.approve(path=self.split)[0], 0)
+        write(self.split, "preflight.md", PREFLIGHT.replace("project/demo", "project/release-1").replace(
+            "project 400 sessions", "project 0 sessions"))
+        code, out = self.approve(path=self.feature("lock-key"))
+        self.assertEqual((code, "Budget has no positive" in out), (1, True), out)
 
     def test_a_malformed_feature_name_stops_every_approve(self):
         write(self.split, "Bad_Name/feature.md", LOCK)

@@ -43,11 +43,11 @@ class CheckTask(RepoCase):
         self.assertEqual(code, 0, out + err)
         lines = out.strip().splitlines()
         self.assertEqual(len(lines), 5, out)
-        self.assertTrue(lines[0].startswith("verify-lock: tests locked: ok"), lines[0])
+        self.assertTrue(lines[0].startswith("verify-lock: tests locked: pass"), lines[0])
         self.assertTrue(lines[1].startswith("sizing: sizing T01: files declared 2, actual 1"), lines[1])
         self.assertTrue(lines[2].startswith("select_checks: areas none"), lines[2])
         self.assertIn("security reviewer agent: no", lines[2])
-        self.assertTrue(lines[3].startswith("tool-configs: tool configs T01: ok"), lines[3])
+        self.assertTrue(lines[3].startswith("tool-configs: tool configs T01: pass"), lines[3])
         self.assertEqual(lines[4], "task T01: all four checks passed")
 
     def test_an_undeclared_lint_config_edit_is_refused_and_a_declared_one_passes(self):
@@ -55,14 +55,14 @@ class CheckTask(RepoCase):
         write(self.repo, "ruff.toml", "line-length = 100\n")
         code, out, _ = self.check()
         self.assertEqual(code, 1, out)
-        self.assertIn("tool-configs: FAILED (exit 1)", out)
+        self.assertIn("tool-configs: fail (exit 1)", out)
         self.assertIn("  - ruff.toml: added; the sizing block of T01 does not list it; add it to a plan task, or leave it", out)
         plan = PLAN.replace("files [2: src/reports/export.py, tests/test_export.py]",
                             "files [3: src/reports/export.py, tests/test_export.py, ruff.toml]")
         write(self.spec, "plan.md", plan)
         code, out, err = self.check()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("tool-configs: tool configs T01: ok", out)
+        self.assertIn("tool-configs: tool configs T01: pass", out)
 
 
 
@@ -81,7 +81,7 @@ class CheckTask(RepoCase):
         write(self.repo, "auth/session.py", "x = 1\n")
         code, out, _ = self.check()
         self.assertEqual(code, 1, out)
-        self.assertIn("select_checks: FAILED (exit 1)", out)
+        self.assertIn("select_checks: fail (exit 1)", out)
         self.assertIn("  UNDECLARED by the plan for T01: security", out)
 
     def test_a_failing_check_prints_its_full_text_and_the_others_stay_one_line(self):
@@ -90,7 +90,7 @@ class CheckTask(RepoCase):
             write(self.repo, f"src/reports/{name}", "x = 1\n")
         code, out, _ = self.check()
         self.assertEqual(code, 1, out)
-        self.assertIn("verify-lock: FAILED (exit 1)", out)
+        self.assertIn("verify-lock: fail (exit 1)", out)
         self.assertIn("  tests locked: CHANGED", out)
         self.assertIn("  - tests/test_export.py", out)
         self.assertIn("sizing: sizing T01: files declared 2, actual 4", out)
@@ -105,11 +105,23 @@ class CheckTask(RepoCase):
         self.assertIn("  - note: changed but not in the declared list: tests/test_other.py", out)
         self.assertNotIn("run the script alone", out)
 
+    def test_git_mode_checks_the_lock_at_the_head_given(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        head = self.commit("[001] T01 code: export")
+        code, out, err = self.check("--head", head)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(f"verify-lock: tests locked: pass (2 locked file(s) unchanged in {head})", out)
+        write(self.repo, "tests/test_export.py", "assert export() == 2\n")
+        edited = self.commit("[001] T01 edit the locked test")
+        code, out, _ = self.check("--head", edited)
+        self.assertEqual(code, 1, out)
+        self.assertIn("verify-lock: fail (exit 1)", out)
+
     def test_a_check_that_cannot_run_is_exit_2_never_a_pass(self):
         code, out, _ = run_script("check_task.py", self.spec, "--task", "T09", "--base", self.base, "--repo", self.repo,
                                   env=self.env)
         self.assertEqual(code, 2, out)
-        self.assertIn("sizing: COULD NOT CHECK (exit 2)", out)
+        self.assertIn("sizing: error (exit 2)", out)
         self.assertNotIn("all four checks passed", out)
 
     def test_tail_keeps_only_the_last_lines_of_a_failing_check(self):

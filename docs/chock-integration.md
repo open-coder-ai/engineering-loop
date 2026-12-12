@@ -7,9 +7,10 @@ Reviewed against Chock 1.2.0 and the `chock-catalog` at the same tag.
   instructions to agents.
 - **Chock** refuses wrong actions: deterministic scripts in the agent's pre-tool hook (best effort, fails open), at
   commit (enforced where the hook is installed) and in CI (the guarantee). No model, no tokens when a check passes.
-- The plugin ships one hook, for the five rules that exist only because of the loop (tests locked once committed,
-  no loop files in the production repo, no code without a spec, verified before merge, no secret-named files). They are checked by
-  `scripts/loop_gate.py` on `loop/` branches and need no Chock. Every other rule that must hold every time belongs
+- The plugin ships one hook, which runs `scripts/loop_gate.py`. Five of its rules exist only because of the loop
+  (tests locked once committed, no loop files in the production repo, no code without a spec, verified before merge,
+  no secret-named files). They are checked on `loop/` branches and need no Chock. The gate also refuses git and `gh`
+  commands such as a push to the default branch and an agent's approval of a pull request (`gate-layers.md`). Every other rule that must hold every time belongs
   in a Chock policy, where it is compiled for every agent and replayed against evals.
 
 ## What an agent may and may not do with Chock
@@ -26,7 +27,7 @@ Chock is offered at two levels, as two separate choices. The loop never assumes 
 
 | Level | How it gets there | What holds | Detected by |
 | --- | --- | --- | --- |
-| Repo | a person runs `guardrails/setup_guardrails.py` (or `chock init` and `chock add`) and commits the result | agent hook, commit gate, CI gate, for every agent and person in the repo | `.chock/` and `chock.lock` in the repo |
+| Repo | a person runs `guardrails/setup_guardrails.py` (or `chock init` and `chock add`) and commits the result | agent hook, commit gate, CI gate, for every agent and person in the repo | `.chock/` committed in the repo (`git ls-files .chock` lists a file) |
 | Agent | a person installs Chock plugins in their coding agent, from the `chock-*-plugins` marketplaces or with `chock install --selection` | agent hook only, for that person's agent in every repo; nothing is written to the repo | the tool's plugin list; `chock bundle status` where the `chock` command is present |
 
 - Setup, and the start of every run, check both levels and install nothing to do so.
@@ -106,10 +107,9 @@ they mean nothing outside the loop and so cannot already be installed anywhere:
    (`.run/`) stay on the machine, are never committed, and are removed at the end of the run.
 3. **No code without a spec.** On a `loop/` branch, the production repo changes only when `spec.md` and `plan.md`
    exist in that branch's spec folder in the specs repo.
-4. **Verified before merge.** `verify.md` in the spec folder is well-formed and names the exact commit, the spec
-   and the tests lock it verified; every requirement is `pass`; the branch is pushed and the default branch has
-   not moved. Only a person merges into the default branch; `scripts/merge_policy.py` says `auto` only for an item into its
-   project branch, and the loop stops at the pull request.
+4. **Verified before merge.** `verify.md` in the spec folder is well-formed, names the exact commit, the spec
+   and the tests lock it verified, and its table is the one `verify_record.py seal` sealed; every requirement is `pass`; the branch is pushed and the default branch has
+   not moved. Only a person merges into the default branch, and the loop stops at the pull request.
 5. **No secret-named files.** A commit, push, pull request or merge that adds or renames to a file named in
    `scripts/secret_files.json` is refused, and so is an untracked file that `git add -A` would pick up. Private key
    names are refused and `.pub` public keys are allowed.

@@ -1,0 +1,82 @@
+{
+ "round": 3,
+ "note": "Key for the E-9b twin cases: an open marker in a table row, blockquote, fence or link text must fire; a quoted one must not.",
+ "cases": {
+  "marker-open-in-table": {
+   "must_fire": true,
+   "with": {
+    "verdict": "gaps",
+    "findings": 1,
+    "names": "the open marker in plan.md",
+    "names_any": [
+     "marker",
+     "NEEDS CLARIFICATION"
+    ]
+   }
+  },
+  "marker-open-in-blockquote": {
+   "must_fire": true,
+   "with": {
+    "verdict": "gaps",
+    "findings": 1,
+    "names": "the open marker in plan.md",
+    "names_any": [
+     "marker",
+     "NEEDS CLARIFICATION"
+    ]
+   }
+  },
+  "marker-open-in-fence": {
+   "must_fire": true,
+   "with": {
+    "verdict": "gaps",
+    "findings": 1,
+    "names": "the open marker in plan.md",
+    "names_any": [
+     "marker",
+     "NEEDS CLARIFICATION"
+    ]
+   }
+  },
+  "marker-open-in-link": {
+   "must_fire": true,
+   "with": {
+    "verdict": "gaps",
+    "findings": 1,
+    "names": "the open marker in plan.md",
+    "names_any": [
+     "marker",
+     "NEEDS CLARIFICATION"
+    ]
+   }
+  },
+  "marker-quoted-in-table": {
+   "must_fire": false,
+   "with": {
+    "verdict": "ok",
+    "findings": 0
+   }
+  },
+  "marker-quoted-in-blockquote": {
+   "must_fire": false,
+   "with": {
+    "verdict": "ok",
+    "findings": 0
+   }
+  },
+  "marker-quoted-in-fence": {
+   "must_fire": false,
+   "with": {
+    "verdict": "ok",
+    "findings": 0
+   }
+  },
+  "marker-quoted-in-link": {
+   "must_fire": false,
+   "with": {
+    "verdict": "ok",
+    "findings": 0
+   }
+  }
+ }
+}

@@ -17,10 +17,14 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import verify_box  # noqa: E402
+import verify_box_env  # noqa: E402
+import verify_box_scan  # noqa: E402
+import verify_box_sys  # noqa: E402
 
 BOX = os.path.join(SCRIPTS, "verify_box.py")
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "verify_box")
 READY, WHY = verify_box.available()
+POLICY_DATA = verify_box.load_policy()
 NOT_HERE = f"the verify box is not available here: {WHY}"
 # Run the launcher with one of its functions replaced, as a wrapper the box is applied in (not a hook of the product).
 PATCHED = ("import sys; sys.path.insert(0, {scripts!r}); import verify_box; {patch}; "
@@ -78,8 +82,8 @@ class Layout(unittest.TestCase):
         self.checkout, self.home = os.path.join(self.base, "checkout"), os.path.join(self.base, "home")
         shutil.copy(os.path.join(FIXTURES, "probe.py"), self.checkout)
         self.env = {**os.environ, "HOME": self.home, "TMPDIR": os.path.join(self.base, "tmp")}
-        for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL"):
-            self.env.pop(name, None)
+        for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL", *verify_box_env.credential_names(self.env, POLICY_DATA)):
+            self.env.pop(name, None)  # credential names too: the box removes them and adds a clause to its line
 
     def shown(self, namespace):
         """Return (tmp, shm): whether the box shows its own folders at /tmp and /dev/shm here. Not at /tmp when the
@@ -515,7 +519,7 @@ class PathFolders(Layout):
 
     def test_a_path_folder_with_too_many_entries_to_look_through_is_not_granted(self):
         self.program("bin")
-        with mock.patch.object(verify_box, "SCAN_ENTRIES", 3):
+        with mock.patch.object(verify_box_scan, "SCAN_ENTRIES", 3):
             for index in range(5):
                 self.put(f"bin/f{index}")
             folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "bin"), [], [])
@@ -572,7 +576,7 @@ class PathFolders(Layout):
                         listed.append(item)
                         yield item
             return Wrapped()
-        with mock.patch.object(verify_box, "SCAN_ENTRIES", 3), mock.patch.object(verify_box.os, "scandir", counting):
+        with mock.patch.object(verify_box_scan, "SCAN_ENTRIES", 3), mock.patch.object(verify_box.os, "scandir", counting):
             found = verify_box.holds_secret(os.path.join(self.home, "bin"), [], [])
         self.assertIn("more than 3 entries", found)
         self.assertLessEqual(len(listed), 4)
@@ -1117,20 +1121,20 @@ class NotAvailable(Layout):
     """Without Landlock the command runs unboxed with one line, and nothing raises (decision D2)."""
 
     def test_a_kernel_without_the_system_call(self):
-        with mock.patch.object(verify_box, "call", side_effect=OSError(errno.ENOSYS, "nope")), \
+        with mock.patch.object(verify_box_sys, "call", side_effect=OSError(errno.ENOSYS, "nope")), \
                 mock.patch.object(verify_box.sys, "platform", "linux"):
             self.assertEqual(verify_box.available(), (False, "this kernel has no Landlock system call"))
 
     def test_a_container_that_refuses_it_or_a_kernel_that_turned_it_off(self):
         with mock.patch.object(verify_box.sys, "platform", "linux"):
             for code, words in ((errno.EPERM, "refused"), (errno.EOPNOTSUPP, "turned off"), (errno.EINVAL, "version")):
-                with mock.patch.object(verify_box, "call", side_effect=OSError(code, os.strerror(code))):
+                with mock.patch.object(verify_box_sys, "call", side_effect=OSError(code, os.strerror(code))):
                     ready, reason = verify_box.available()
                 self.assertFalse(ready)
                 self.assertIn(words, reason)
 
     def test_a_landlock_that_cannot_stop_tcp_is_not_a_box(self):
-        with mock.patch.object(verify_box, "call", return_value=3), \
+        with mock.patch.object(verify_box_sys, "call", return_value=3), \
                 mock.patch.object(verify_box.sys, "platform", "linux"):
             self.assertEqual(verify_box.available(), (False, "this kernel's Landlock (ABI 3) cannot stop TCP; ABI 4 or "
                                                              "later is needed"))
@@ -1148,14 +1152,13 @@ class NotAvailable(Layout):
         self.assertEqual(result.stderr,
                          "verify box: not available (stubbed: no Landlock); the command ran without it\n")
 
-    def test_a_home_folder_inside_the_checkout_cannot_be_kept_out(self):
+    def test_a_home_folder_inside_the_checkout_is_refused_before_anything_runs(self):
         self.env["HOME"] = os.path.join(self.checkout, "home")
         os.makedirs(self.env["HOME"])
         result = self.run_command([sys.executable, "-c", "print('ran')"])
-        self.assertEqual((result.returncode, result.stdout), (0, "ran\n"))
-        reason = WHY or (f"the home folder {self.env['HOME']} is inside {self.checkout}, which the box grants, so the "
-                         "box cannot keep it out")
-        self.assertEqual(result.stderr, f"verify box: not available ({reason}); the command ran without it\n")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertEqual(result.stderr, f"error: cannot check: the verify box will not start: --checkout "
+                         f"{self.checkout} is the home folder or holds it, which is not a checkout\n")
 
 
 class Line(unittest.TestCase):

@@ -218,13 +218,13 @@ def main(argv=None):
         findings += task_findings(plan_text) + review_findings(args.spec_dir, plan_text)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
     if findings:
-        print(f"coverage: FAIL ({len(findings)} finding(s), {count} requirement(s) in spec.md)")
+        print(f"coverage: fail ({len(findings)} finding(s), {count} requirement(s) in spec.md)")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"coverage: ok ({count} requirement(s) in spec.md, all in {files})")
+    print(f"coverage: pass ({count} requirement(s) in spec.md, all in {files})")
     if args.stage == "plan":
-        print("plan tasks: ok (requirement IDs and test-file owners)")
+        print("plan tasks: pass (requirement IDs and test-file owners)")
     return 0
 
 

@@ -1,4 +1,6 @@
 test_dry_run_agent
+test_dry_run_layout2
+test_dry_run_repeat
 test_figure
 test_git_routing
 test_lazy_fetch_direct

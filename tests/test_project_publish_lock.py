@@ -38,14 +38,14 @@ class PublishLock(RepoCase):
 
     def test_a_lock_held_briefly_is_waited_out_and_the_status_is_committed(self):
         self.hold(0.5)
-        project_run.publish(self.ctx, "project status: started")
-        self.assertEqual(self.git("log", "-1", "--format=%s", repo=self.specs), "project status: started")
+        project_run.publish(self.ctx, "started")
+        self.assertEqual(self.git("log", "-1", "--format=%s", repo=self.specs), "chore(loop): project status: started")
 
     def test_a_lock_held_past_the_wait_still_refuses_and_names_the_lock(self):
         self.hold(60)
         with mock.patch.object(loop_paths, "INDEX_LOCK_TRIES", 3), mock.patch.object(loop_paths, "INDEX_LOCK_PAUSE", 0):
             with self.assertRaises(project_run.Refused) as caught:
-                project_run.publish(self.ctx, "project status: started")
+                project_run.publish(self.ctx, "started")
         self.assertIn("cannot stage the status files", str(caught.exception))
         self.assertIn("index.lock", str(caught.exception))
 

@@ -3,6 +3,7 @@ test_check_coverage_plan_values
 test_check_coverage_rollback
 test_check_coverage_task_ids
 test_e2e_run
+test_folder_mode_e2e
 test_folder_scripts
 test_headless_rules
 test_no_git

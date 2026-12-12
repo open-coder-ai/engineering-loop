@@ -242,7 +242,7 @@ class Unstarted(Migration):
         log = self.git("log", "--format=%s", "-3", repo=self.specs).splitlines()
         self.assertEqual(log[2], "layout 1")
         self.assertTrue(log[1].endswith("specs layout 2, move the project folder into its split"), log)
-        self.assertEqual(log[0], "demo: specs layout 2")
+        self.assertEqual(log[0], "chore(loop): demo: specs layout 2")
         self.assertEqual(self.git("rev-parse", "HEAD", repo=self.remote), self.git("rev-parse", "HEAD", repo=self.specs))
 
     def test_a_failing_step_pushes_nothing_and_says_where_it_stopped(self):

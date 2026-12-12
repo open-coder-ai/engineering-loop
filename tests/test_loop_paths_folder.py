@@ -25,6 +25,8 @@ class Folder(unittest.TestCase):
         self.folder = os.path.realpath(os.path.join(self.tmp, "work"))
         self.home = os.path.join(self.tmp, "home")
         self.state = os.path.join(self.tmp, "state")
+        self.specs_folder = os.path.join(self.tmp, "loop-specs")
+        os.makedirs(self.specs_folder)
         os.makedirs(self.folder)
         for name, text in (("a.txt", "one\n"), ("b.txt", "two\n")):
             with open(os.path.join(self.folder, name), "w", encoding="utf-8") as out:
@@ -41,7 +43,8 @@ class Folder(unittest.TestCase):
 
     def chosen(self):
         """Choose folder mode on the folder with an explicit state folder."""
-        code, out, err = self.paths("set", "--folder", self.folder, "--state", self.state)
+        code, out, err = self.paths("set", "--folder", self.folder, "--state", self.state,
+                                    "--specs-folder", self.specs_folder)
         self.assertEqual((code, err), (0, ""), out)
         return out
 
@@ -72,16 +75,17 @@ class Switch(Folder):
         self.chosen()
         with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as source:
             saved = json.load(source)
-        self.assertEqual(saved, {self.folder: {"state": os.path.realpath(self.state)}})
+        self.assertEqual(saved, {self.folder: {"state": os.path.realpath(self.state),
+                                 "specs": os.path.realpath(self.specs_folder)}})
 
     def test_notice_names_what_folder_mode_does_not_promise(self):
         out = self.chosen()
-        for words in ("best-effort", "does NOT refuse a change when it is written", "stage end", "keep the anchor",
+        for words in ("best-effort", "does NOT refuse a change to your files when it is written", "loop's own state files", "needs git", "stage end", "keep the anchor",
                       "head", "folder-check"):
             self.assertIn(words.lower(), out.lower())
 
     def test_default_state_folder_is_outside_the_folder(self):
-        code, _, err = self.paths("set", "--folder", self.folder)
+        code, _, err = self.paths("set", "--folder", self.folder, "--specs-folder", self.specs_folder)
         self.assertEqual((code, err), (0, ""))
         with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as source:
             state = json.load(source)[self.folder]["state"]
@@ -94,6 +98,37 @@ class Switch(Folder):
 
     def test_folder_that_is_not_a_folder_is_refused(self):
         self.refused("set", "--folder", os.path.join(self.tmp, "nope"), words=("cannot check", "not a folder"))
+
+    def test_specs_folder_is_recorded_beside_the_state_folder(self):
+        specs = os.path.join(self.folder, "specs")
+        os.makedirs(specs)
+        code, _, err = self.paths("set", "--folder", self.folder, "--specs-folder", specs)
+        self.assertEqual((code, err), (0, ""))
+        with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)[self.folder]["specs"], os.path.realpath(specs))
+
+    def test_no_specs_folder_on_a_fresh_folder_is_refused_and_records_nothing(self):
+        code, out, err = self.paths("set", "--folder", self.folder, "--state", self.state)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("folder mode needs --specs-folder <folder>", err)
+        self.assertFalse(os.path.exists(self.home))
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_set_again_without_specs_folder_exits_0_and_keeps_the_recorded_one(self):
+        self.chosen()
+        code, out, err = self.paths("set", "--folder", self.folder, "--state", self.state)
+        self.assertEqual((code, err), (0, ""), out)
+        with open(os.path.join(self.home, "folder-mode.json"), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)[self.folder]["specs"], os.path.realpath(self.specs_folder))
+
+    def test_specs_folder_that_is_not_a_folder_is_refused(self):
+        self.refused("set", "--folder", self.folder, "--specs-folder", os.path.join(self.tmp, "nope"),
+                     words=("cannot check", "not a folder"))
+
+    def test_specs_folder_without_folder_is_refused(self):
+        code, _, err = self.paths("set", "--specs-folder", self.folder)
+        self.assertEqual(code, 2, err)
+        self.assertIn("--specs-folder goes with --folder", err)
 
     def test_specs_and_folder_together_are_refused(self):
         self.refused("set", "--folder", self.folder, "--specs", self.tmp, words=("not both",))
@@ -182,7 +217,10 @@ class Ordinary(Folder):
                 out.write(f"file {number}\n" * (number % 7 + 1))
             state = os.path.join(self.tmp, f"s{number}")
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(loop_paths.main(["set", "--folder", work, "--state", state]), 0)
+                specs = os.path.join(self.tmp, f"p{number}")
+                os.makedirs(specs)
+                self.assertEqual(loop_paths.main(["set", "--folder", work, "--state", state,
+                                                  "--specs-folder", specs]), 0)
                 self.assertEqual(folder_backend.main(["--state", state, "snapshot", work]), 0)
                 self.assertEqual(folder_backend.main(["--state", state, "head"]), 0)
                 head = out.getvalue().strip().splitlines()[-1]

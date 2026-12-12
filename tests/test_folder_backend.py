@@ -216,7 +216,7 @@ class Verify(Base):
         for anchor in self.heads:
             code, out, err = self.verify(anchor)
             self.assertEqual((code, err), (0, ""))
-            self.assertIn("ok", out)
+            self.assertIn("pass: ", out)
 
     def test_without_an_anchor_the_limit_is_stated(self):
         """With no anchor verify checks the chain itself and says what that does not exclude."""

@@ -21,35 +21,132 @@ def load(*parts):
 
 
 LIBRARIES = (
-    "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
+    # H5b gate_judge_core split
+    "gate_judge_core_names.py", "gate_judge_core_run.py", "gate_judge_core_hidden.py", "gate_judge_core_roots.py",
+    "gate_judge_core_simple.py", "gate_judge_core_item.py",
+    # H5b gate_judge_gh split
+    "gate_judge_gh_names.py", "gate_judge_gh_api.py", "gate_judge_gh_rules.py",
+    # H5b gate_judge_specs split
+    "gate_judge_specs_names.py", "gate_judge_specs_runs.py", "gate_judge_specs_files.py", "gate_judge_specs_words.py",
+    "gate_judge_specs_shell.py",
+    # H5b gate_gitrefs split
+    "gate_gitrefs_push.py",
+    # H5b gate_judge_git split
+    "gate_judge_git_names.py", "gate_judge_git_rules.py", "gate_judge_git_home.py", "gate_judge_git_push.py",
+    # H5b gate_records split
+    "gate_records_base.py", "gate_records_scan.py", "gate_records_where.py",
+    # H5b gate_base split
+    "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
+    # H5b gate_confread split
+    "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
+    # H5b gate_wrappers split
+    "gate_wrappers_specs.py",
+    # H5b gate_gitconfig split
+    "gate_gitconfig_dynamic.py", "gate_gitconfig_flags.py", "gate_gitconfig_runtime.py", "gate_gitconfig_text.py",
+    # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
+    "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
+    "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
+    # H5 loop_gate split 2
+    "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it, no CLI
+    # H5b gate_layout2.py split
+    "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
+    "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
+    # H5b gate_gitrepo split
+    "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
+    "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
+    # H5b gate_shell split
+    "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
+    # H5 gate_rules split
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
+    # H5 preflight split 2
+    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
+    # H5 loop_paths split: imported by loop_paths.py, no CLI
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    # H5 check_backlog split
+    "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
+    "check_backlog_scope.py", "check_backlog_text.py",
+    # H5 preflight split
+    "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
+    "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
+    # H5 check_tests_locked split
+    "check_tests_locked_approved.py", "check_tests_locked_files.py",
+    "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
+    # H5 loop_gate split
+    "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it, no CLI
+    # H5 project_run split 1
+    "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
+    "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
+    # H5 project_step split
+    "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",
+    "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py, no CLI
+    "project_close.py",  # SEC-1e: finish asks close_review for an open blocking row; imported by project_run.py
+    "folder_context.py",  # H1 (FM-1b, FM-4a): a recorded folder stands where a git repo does; imported, not drawn
+    "tip_box.py",  # imported by project_step.py (W2-04b): a green tip with the suite's box state; no CLI
+    "verify_box_env.py",  # imported by verify_box.py (W2-30a): the env scrub and the --checkout guard; no CLI
+    # R1 verify_record (this PR)
+    "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
+    "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
+    "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
+    "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
+    # W2-41 (#465)
+    "verify_record_summaries.py",
+    # R1 scrub_content (#475)
+    "scrub_content_chars.py", "scrub_content_clock.py", "scrub_content_html.py", "scrub_content_links.py",
+    "scrub_content_md.py",
+    # R1 check_dependencies (#478)
+    "check_dependencies_names.py", "check_dependencies_json.py", "check_dependencies_requirements.py",
+    "check_dependencies_toml.py", "check_dependencies_files.py", "check_dependencies_manifests.py",
+    # R1 select_checks (#479)
+    "select_checks_read.py", "select_checks_diff.py", "select_checks_areas.py",
+    # R1 project_trust (#480)
+    "project_trust_anchor.py", "project_trust_lock.py", "project_trust_sweep.py",
+    # R1 project_verify (#481)
+    "project_verify_base.py", "project_verify_packages.py", "project_verify_sections.py", "project_verify_judged.py",
+    # R1 loop_features (#484)
+    "loop_features_git.py", "loop_features_state.py", "loop_features_reserve.py",
+    # R1 project_guard (#485)
+    "project_guard_blocks.py",
+    "loop_md.py", "loop_md_base.py", "loop_md_git.py", "loop_md_gitenv.py", "loop_md_text.py",
+    "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",
-    "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
-    "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
+    "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
+    "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
+    "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
+    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
+    "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
+    "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
+    "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
+    "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # its split modules
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
     "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
-    "gate_rules.py", "gate_hooks.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
+    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # the modules loop_gate.py was split into (W3-54): read by it, no CLI
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
+    "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
-    "retro_counts.py",  # the retro skill runs it; it decides nothing, so it is not drawn
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
+    "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn
     "folder_backend.py",  # TEMPORARY (SC-3a): standalone folder backend, wired by SC-3b to SC-3g; not drawn
     "verify_folder.py",  # TEMPORARY (SC-3e): library of verify_checkout.py, run_in_checkout.py and verify_record.py; not drawn
+    "close_review.py",  # TEMPORARY (SEC-1c): the close review's stop; drawn when SEC-1d and SEC-1e wire it into ship and finish
     "ship_folder.py",  # TEMPORARY (SC-3f): library of keep_run_log.py's folder mode; not drawn
+    "project_folder.py",  # TEMPORARY (FM-4b): standalone, wired by FM-4f
+    "approval_chain.py",  # library: approval chain readers of check_backlog.py and project_verify.py; not drawn
 )
 
 

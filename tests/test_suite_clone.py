@@ -14,12 +14,13 @@ from helpers import SCRIPTS, RepoCase, write
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
 import project_run  # noqa: E402
+import suite_box  # noqa: E402
 import suite_clone  # noqa: E402
 
 OBSERVE = ("import json, os, subprocess, sys; out = lambda *a: subprocess.run(['git', *a], capture_output=True, "
            "text=True); json.dump({'cwd': os.getcwd(), 'origin': out('remote', 'get-url', 'origin').stdout.strip(), "
            "'push': out('push', 'origin', 'HEAD:refs/heads/reached-from-check6').returncode, "
-           "'tokens': sorted(n for n in os.environ if n in ('GH_TOKEN', 'GITHUB_TOKEN'))}, open(sys.argv[1], 'w'))")
+           "'tokens': sorted(n for n in os.environ if n in ('GH_TOKEN', 'GITHUB_TOKEN'))}, sys.stdout)")
 
 
 class CheckSix(test_preflight.Case):
@@ -31,19 +32,26 @@ class CheckSix(test_preflight.Case):
         self.addCleanup(shutil.rmtree, remote, True)
         self.git("init", "-q", "--bare", "-b", "main", repo=remote)
         self.git("remote", "set-url", "origin", remote)
-        seen = os.path.join(self.tools, "seen.json")
-        script = write(self.tools, "observe.py", OBSERVE + "\n")
-        self.set_preflight(**{"Unit tests": f"`{sys.executable} {script} {seen}`"})
+        write(self.repo, "observe.py", OBSERVE + "\n")  # in the clone: the box hides a script left in the real temp folder
+        self.set_preflight(**{"Unit tests": f"`{sys.executable} observe.py`"})
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "preflight")
-        with mock.patch.dict(os.environ, {"GH_TOKEN": "leak", "GITHUB_TOKEN": "leak"}):
+        outputs, real = [], suite_box.boxed_run  # the box stops a write outside the clone: the command prints it
+
+        def spy(*args, **kwargs):
+            """Keep the command's output, which the check does not print on a pass."""
+            result = real(*args, **kwargs)
+            outputs.append(result[1])
+            return result
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "leak", "GITHUB_TOKEN": "leak"}), \
+                mock.patch.object(suite_box, "boxed_run", spy):
             found = self.status(preflight.check_commands)
-        with open(seen, encoding="utf-8") as handle:
-            return found, json.load(handle), remote
+        return found, json.loads(outputs[0].splitlines()[-1]), remote
 
     def test_check_six_runs_in_a_cut_off_clone_without_tokens(self):
         (status, message), seen, remote = self.observe()
-        self.assertEqual(status, "PASS", message)
+        self.assertEqual(status, "pass", message)
         self.assertNotEqual(os.path.realpath(seen["cwd"]), os.path.realpath(self.repo))
         self.assertEqual(seen["origin"], suite_clone.NO_REMOTE)
         self.assertNotEqual(seen["push"], 0)
@@ -55,7 +63,7 @@ class CheckSix(test_preflight.Case):
         self.set_preflight(**{"Unit tests": f"`{need}`"})
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "x"}):
             status, message = self.status(preflight.check_commands)
-        self.assertEqual(status, "FAIL")
+        self.assertEqual(status, "fail")
         self.assertIn("without", message)
         self.assertIn("GITHUB_TOKEN", message)
         self.assertIn("cannot be an approved command", message)

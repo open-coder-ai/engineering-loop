@@ -1,4 +1,5 @@
 """Keep a known production repo known by its saved link, and guard the files and settings that configure it."""
+import functools
 import os
 import re
 import subprocess
@@ -6,6 +7,7 @@ import subprocess
 import gate_config
 import gate_folders
 import loop_paths
+from gate_trust_tar import tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -77,15 +79,78 @@ def language(program):
     return None
 
 
+SCRIPT_VARIABLES = ("CLAUDE_SKILL_DIR", "CLAUDE_PLUGIN_ROOT")
+VARIABLE_USE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+HEREDOC_START = re.compile(r"<<-?\s*\\?(['\"]?)([A-Za-z_]\w*)\1")
+RUNS_SCRIPT = re.compile(r"""(?P<lead>^|[;&|(]|\b(?:then|do|else))\s*python[\d.]*(?:[ \t]+-[BEIOSsuqv]+)*[ \t]+"""
+                         r"""(?P<script>"[^"\n]*"|'[^'\n]*'|[^\s'"|;&<>()`]+)""")
+VARIABLE_SET = re.compile(r"\beval\b|\b(?:unset|read|export|declare|typeset|local|readonly|mapfile|readarray)\b[^\n]*"
+                          r"\bCLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\b|\bCLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\s*\+?=|printf\s+-v")
+
+
+def plugin_script(word, text):
+    """Return the real path of the plugin script a python command's script word names, else None.
+
+    The word must be absolute once ${CLAUDE_SKILL_DIR} or ${CLAUDE_PLUGIN_ROOT} is filled from the hook's own
+    environment (no other variable, no glob, no substitution, a name the command never sets), and must resolve to an
+    existing file under the scripts folder of the plugin this gate runs from. A name that is unset, or that leads
+    anywhere else, is not a plugin script: it stays a word as before.
+    """
+    word = word[1:-1] if word[:1] in "\"'" and word[-1:] == word[:1] else word
+    for found in VARIABLE_USE.finditer(word):
+        name = found.group(1) or found.group(2)
+        if name not in SCRIPT_VARIABLES or not os.environ.get(name) or VARIABLE_SET.search(text):
+            return None
+    word = VARIABLE_USE.sub(lambda found: os.environ.get(found.group(1) or found.group(2), ""), word)
+    if not os.path.isabs(word) or re.search(r"[$`*?\[\]{}~\\]", word):
+        return None
+    path, scripts = os.path.realpath(word), folded(os.path.join(PLUGIN_ROOT, "scripts")) + os.sep
+    return path if os.path.isfile(path) and folded(path).startswith(scripts) else None
+
+
+def without_plugin_scripts(text):
+    """Return the command text with the script word of each `python <plugin script>` command left out.
+
+    Running a plugin script is not writing it: the script word of a command whose program is python and whose script
+    is one of the plugin's own (plugin_script) is dropped, so the reply piped into `save-findings` that happens to
+    name an action (move, link, copy) does not make the script's own path a written path. Only that one word goes:
+    every other word, a second mention of the script included, is judged as before. A heredoc body is data and is
+    left as it is.
+    """
+    lines, waiting = text.split("\n"), []
+    for number, line in enumerate(lines):
+        if waiting:
+            waiting = waiting[1:] if line.strip() == waiting[0] else waiting
+            continue
+        for found in reversed(list(RUNS_SCRIPT.finditer(line))):
+            if plugin_script(found.group("script"), text):
+                line = line[:found.start("script")] + line[found.end("script"):]
+        lines[number] = line
+        waiting = [name for _, name in HEREDOC_START.findall(line.replace("<<<", "   "))]
+    return "\n".join(lines)
+
+
+def filled(text):
+    """Return text with $NAME and ${NAME} of CLAUDE_SKILL_DIR and CLAUDE_PLUGIN_ROOT filled from the hook's own
+    environment, as the shell fills them before an interpreter reads its code; any other name, and a name that is
+    unset or empty, stays as written."""
+    def fill(found):
+        name = found.group(1) or found.group(2)
+        return (os.environ.get(name) or found.group(0)) if name in SCRIPT_VARIABLES else found.group(0)
+    return VARIABLE_USE.sub(fill, text)
+
+
 def written_words(text):
     """Return the words of a command text that runs an interpreter and writes, as paths; nothing when it only reads.
 
     Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
     piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
-    time (os.path.join, +, pathlib's /) is not seen.
+    time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
+    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
     """
     if not any(pattern.search(text) for pattern in WRITES):
         return []
+    text = filled(without_plugin_scripts(text))
     found, pending = [], [text]
     while pending and len(found) < MAX_WORDS * 4:
         for single, double, bare in WORD.findall(pending.pop()):
@@ -391,28 +456,35 @@ def reads_only(program, args, git_word=None):
     return program in READ_ONLY
 
 
-def tar_places(words):
-    """Return what a tar command writes: the folder it extracts into (-C, --directory, only when it extracts) and
-    the archive it creates or changes (-f, --file, only when it writes one); bundles are read in order."""
-    found, index, letters = [], 0, ""
-    while index < len(words):
-        word = words[index]
-        index += 1
-        name, equals, value = word.partition("=")
-        if name in ("--directory", "--file"):
-            if not equals and index < len(words):
-                value, index = words[index], index + 1
-            found.append(("C" if name == "--directory" else "f", value))
-        elif name in ("--extract", "--get", "--create", "--append", "--update", "--concatenate", "--delete"):
-            letters += {"--extract": "x", "--get": "x", "--delete": "r"}.get(name, "c")
-        elif re.fullmatch(r"-?[A-Za-z]+", word) and (word.startswith("-") or index == 1):
-            letters += word.lstrip("-")
-            for letter in word.lstrip("-"):
-                if letter in "fC" and index < len(words):
-                    found.append((letter, words[index]))
-                    index += 1
-    extracts, writes = "x" in letters, bool(set(letters) & set("cruA"))
-    return [value for kind, value in found if kind == "C" and extracts or kind == "f" and writes]
+@functools.lru_cache(maxsize=None)
+def declared(path):
+    """Return the subcommand names a script declares with a literal add_parser("name") or add_parser('name')."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return frozenset()
+    return frozenset(double or single for double, single in
+                     re.findall(r"""add_parser\(\s*(?:"([^"\n]+)"|'([^'\n]+)')""", text))
+
+
+def subcommand_slot(args, folder):
+    """Return the index in args of the one word that may be a subcommand of a plugin script, or None.
+
+    That is the word right after the script, when the script is an existing file in the plugin root's scripts folder
+    and the word is bare (no separator, not . or .., no glob, $, backtick, ~, : or { }, no trailing dot or space),
+    names no file or folder in the folder, and is a name the script declares with a literal add_parser.
+    """
+    at = next((index for index, word in enumerate(args) if not word.startswith("-")), None)
+    if at is None or at + 1 >= len(args) or re.search(r"[$`*?\[~]", args[at]):
+        return None
+    script = os.path.realpath(os.path.join(folder, args[at]))
+    word = args[at + 1]
+    scripts = folded(os.path.join(PLUGIN_ROOT, "scripts")) + os.sep
+    if not (os.path.isfile(script) and folded(script).startswith(scripts)):
+        return None
+    bare = word and not re.search(r"[/\\$`*?\[\]{}~:]|^-|[. ]$", word) and word not in (".", "..")
+    return at + 1 if bare and not os.path.lexists(os.path.join(folder, word)) and word in declared(script) else None
 
 
 def plugin_words(program, args, folder):
@@ -425,13 +497,15 @@ def plugin_words(program, args, folder):
     or a move counts as a folder above the root only when what it copies would land on the way to the root (a
     source of that name, the source's contents with a trailing /. or /, or -T); / counts only for removers.
     """
-    words = [word for arg in args for word in gate_folders.braces(arg)]
+    words = expanded = [word for arg in args for word in gate_folders.braces(arg)]
     if program == "tar":
         words = tar_places(words)
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
+    slot = False
     if language(program) or program in ("sh", "bash", "dash", "zsh", "ksh"):
+        slot = bool(language(program)) and subcommand_slot(expanded, folder) is not None
         words = words[1:]
     transfer = program in TRANSFERS
     copies = program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
@@ -440,6 +514,8 @@ def plugin_words(program, args, folder):
                    for word in args) or any(re.search(r"[/\\]\.?$", word) for word in words[:-1])
     hits = []
     for at, word in enumerate(words):
+        if slot and at == 0:
+            continue
         word = re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word)
         cut = re.search(r"[$`*?\[]", word)
         word = os.path.dirname(word[:cut.start()]) or "." if cut else word

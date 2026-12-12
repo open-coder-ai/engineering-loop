@@ -1,5 +1,4 @@
-"""Tests for project mode's base branch: item.json, the gate's base and rule 6, and the merge policy for an item."""
-import datetime
+"""Tests for project mode's base branch: item.json, and the gate's base and rule 6."""
 import hashlib
 import json
 import os
@@ -7,9 +6,8 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
+from helpers import SCRIPTS, RepoCase, run_script, stand_in, seal, write, allow_remote
 from test_loop_gate import SPEC, VERIFY
-from test_merge_policy import FAKE_GH as POLICY_GH
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -18,6 +16,7 @@ import loop_paths  # noqa: E402
 BASE = "project/demo"
 NO_PR = "in project mode an item opens no pull request"
 STEP = "project_step.py run"
+FIXED = "item.json may not change after reserve"
 RULES = "\n## Project rules\n| Rule | Its test | The runner's line |\n| --- | --- | --- |\n" \
         "| P1 | tests/test_export.py | 1 passed |\n"
 FAKE_GH = """#!{python}
@@ -45,10 +44,6 @@ def approval_of(preflight, listed=True):
 
 
 APPROVAL = approval_of(PREFLIGHT)
-CHECKED = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
-    "enforcement_level": "non_admins", "contexts": ["ci"], "checks": []}}}
-UNCHECKED = {"protected": False, "protection": {"enabled": False, "required_status_checks": {
-    "enforcement_level": "off", "contexts": [], "checks": []}}}
 
 
 class ItemRepo(RepoCase):
@@ -136,6 +131,7 @@ class ItemRepo(RepoCase):
         code, stamp, err = run_script("verify_record.py", "stamp", folder, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, err)
         write(folder, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()) + RULES)
+        seal(folder)
         self.git("push", "-q", "-u", "origin", "HEAD")
         self.git("add", "-A", repo=self.specs)
         self.git("commit", "-q", "-m", "verify", repo=self.specs)
@@ -369,144 +365,6 @@ class ItemsOneAfterAnother(ItemRepo):
         self.assertEqual(self.git("ls-tree", "-r", "--name-only", "origin/main").splitlines(), ["README.md"])
         merges = self.git("log", "--merges", "--format=%s", f"origin/{BASE}").splitlines()
         self.assertEqual(len(merges), 3)
-
-
-class ItemMergePolicy(ItemRepo):
-    """merge_policy.py for an item: the lower bar for a project branch, and only for it."""
-
-    def setUp(self):
-        """An item on its branch, the hook seen, the git hooks installed, GitHub requiring a check on the branch."""
-        super().setUp()
-        self.git("remote", "set-url", "origin", "https://github.com/some-owner/reports.git")
-        self.link()
-        self.item(fetch=False)
-        self.marker = self.seen()
-        self.assertEqual(run_script("loop_gate.py", "git-hooks", "install", "--repo", self.repo, env=self.env)[0], 0)
-        stand_in(self.bin, "gh", POLICY_GH)
-
-    def seen(self, hours_ago=0):
-        """Write the hook marker as the gate does: a call recorded for this repo some hours ago."""
-        when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours_ago)
-        marker = {"repos": {self.repo: {"seen": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "calls": 1}}}
-        return write(self.home, "hook-seen.json", json.dumps(marker) + "\n")
-
-    def policy(self, branch=CHECKED, rules=(), *flags):
-        """Run merge_policy.py with the stand-in gh answering as given; return its one line."""
-        answers = {"branch": branch, "rules": list(rules), "repo": {"default_branch": "main"}, "rulesets": {}}
-        code, out, err = run_script("merge_policy.py", "--repo", self.repo, *flags,
-                                    env={**self.env, "FAKE_GH": json.dumps(answers)})
-        self.assertEqual(code, 0, err)
-        return out.strip()
-
-    def commit_specs(self, message="change"):
-        """Commit everything in the specs repo."""
-        self.git("add", "-A", repo=self.specs)
-        self.git("commit", "-q", "-m", message, repo=self.specs)
-
-    def approve(self, preflight=PREFLIGHT, listed=True, approval=True):
-        """Write and commit a preflight.md and an approval.json, then reserve a fresh item under them."""
-        write(self.folder, "project/preflight.md", preflight)
-        if approval:
-            write(self.folder, "project/approval.json", approval_of(preflight, listed))
-        else:
-            os.remove(self.approval)
-        self.commit_specs("approve")
-        flags = [] if approval else ["--approval", "ab" * 32]
-        code, shown, err = self.reserve("second", "--item", "W002", "--base", BASE, *flags)
-        self.assertEqual(code, 0, err)
-        self.git("checkout", "-q", "--no-track", "-b", shown["branch"], BASE)
-        self.number = shown["spec number"]
-
-    def test_auto_when_all_four_conditions_hold_with_no_verification_app_named(self):
-        self.assertEqual(self.policy(), "merge policy: auto")
-        ruleset = [{"type": "required_status_checks", "ruleset_id": 1, "parameters": {
-            "required_status_checks": [{"context": "ci"}], "strict_required_status_checks_policy": False}}]
-        self.assertEqual(self.policy(branch=UNCHECKED, rules=ruleset), "merge policy: auto")
-
-    def test_each_missing_condition_is_pr_only_with_its_reason(self):
-        self.assertIn("pr-only (GitHub requires no status check on project/demo)", self.policy(branch=UNCHECKED))
-        self.seen(hours_ago=13)
-        self.assertIn("no hook call for this repo in the last 12 hours", self.policy())
-        os.remove(self.marker)
-        self.assertIn("no hook call for this repo in the last 12 hours", self.policy())
-        self.seen()
-        os.remove(os.path.join(self.repo, ".git", "hooks", "pre-push"))
-        self.assertIn("git hooks are not installed", self.policy())
-
-    def test_the_pr_only_flag_overrides_an_item_that_would_be_auto(self):
-        self.assertEqual(self.policy(), "merge policy: auto")
-        self.assertEqual(self.policy(CHECKED, (), "--pr-only"), "merge policy: pr-only (asked for with --pr-only)")
-
-    def test_a_hook_call_for_another_repo_or_a_marker_the_gate_did_not_write_does_not_count(self):
-        marker = {"repos": {os.path.dirname(self.repo): {"seen": datetime.datetime.now(
-            datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "calls": 1}}}
-        write(self.home, "hook-seen.json", json.dumps(marker) + "\n")
-        self.assertIn("no hook call for this repo in the last 12 hours", self.policy())
-        for text in ("", "{}", '{"repos": "yes"}', '{"repos": {"%s": {"seen": "now"}}}' % self.repo):
-            write(self.home, "hook-seen.json", text)
-            self.assertIn("no hook call for this repo in the last 12 hours", self.policy(), text)
-
-    def test_hooks_that_only_carry_the_marker_are_not_installed_hooks(self):
-        gate = os.path.join(SCRIPTS, "loop_gate.py")
-        for name in loop_gate.HOOK_CHECKS:
-            write(os.path.join(self.repo, ".git", "hooks"), name,
-                  f"#!/bin/sh\n{loop_gate.HOOK_MARK}\nGATE={gate}\nexit 0\n")
-        self.assertIn("git hooks are not installed", self.policy())
-
-    def test_the_merge_policy_comes_from_the_approved_preflight_and_not_from_the_settings(self):
-        self.approve(preflight="# Preflight\n- Item merges: pr-only\n")
-        self.assertIn("preflight.md does not say 'Item merges: auto'", self.policy())
-        write(self.folder, "engineering-loop.md", SETTINGS + "- Item merges: [auto]\n- Merge policy: [auto]\n")
-        self.assertIn("preflight.md does not say 'Item merges: auto'", self.policy())
-        self.approve(preflight="# Preflight\n- Item merges: [auto]\n")
-        write(self.folder, "engineering-loop.md", SETTINGS + "- Item merges: [pr-only]\n")
-        self.assertEqual(self.policy(), "merge policy: auto")
-
-    def test_a_settings_line_set_after_the_approval_does_not_make_an_item_auto(self):
-        self.approve(preflight="# Preflight\n")
-        write(self.folder, "engineering-loop.md", SETTINGS + "- Item merges: [auto]\n")
-        self.assertIn("preflight.md does not say 'Item merges: auto'", self.policy())
-
-    def test_an_approval_that_does_not_cover_the_preflight_is_pr_only(self):
-        self.approve(listed=False)
-        self.assertIn("approval.json does not list preflight.md", self.policy())
-        self.approve(approval=False)
-        self.assertIn("has no approval.json", self.policy())
-
-    def test_a_preflight_edited_after_the_approval_is_pr_only_committed_or_not(self):
-        write(self.folder, "project/preflight.md", PREFLIGHT + "- Budget: more\n")
-        self.assertIn("preflight.md has uncommitted changes", self.policy())
-        self.commit_specs("edit the preflight")
-        self.assertIn("preflight.md is not the one approval.json lists", self.policy())
-
-    def test_a_preflight_that_is_not_committed_is_pr_only(self):
-        os.remove(os.path.join(self.folder, "project", "preflight.md"))
-        self.commit_specs("drop the preflight")
-        self.assertIn("preflight.md is not committed", self.policy())
-
-    def test_an_item_json_that_changed_after_reserve_is_pr_only(self):
-        write(self.spec_folder(), "item.json", json.dumps({"item": "W001", "base": "project/other",
-                                                           "approval": "a" * 64}))
-        self.assertIn("item.json may not change after reserve", self.policy())
-
-    def test_a_single_run_is_not_helped_by_the_preflight(self):
-        code, shown, err = self.reserve("plain")
-        self.assertEqual(code, 0, err)
-        self.git("checkout", "-q", "--no-track", "-b", shown["branch"], "main")
-        write(self.folder, "engineering-loop.md", SETTINGS + "- Item merges: [auto]\n")
-        self.assertEqual(self.policy(), "merge policy: pr-only (only a person merges into the default branch)")
-
-    def test_a_malformed_item_json_is_pr_only(self):
-        write(self.spec_folder(), "item.json", "{")
-        self.assertIn("item.json is not usable", self.policy())
-
-    def spec_folder(self):
-        """Return the spec folder of the item's branch."""
-        return os.path.join(self.folder, f"{self.number}-export" if self.number == "001" else
-                            f"{self.number}-second")
-
-
-FIXED = "item.json may not change after reserve"
 
 
 class ItemJsonFixed(ItemRepo):

@@ -30,7 +30,7 @@ BAD = {
 
 
 class ManifestReaders(RepoCase):
-    """Both readers of the manifest, 'check --manifest' and 'lock --manifest', refuse the same inputs."""
+    """The reader of the manifest, 'lock --manifest', refuses every input outside the schema."""
 
     def setUp(self):
         """Hand over one new test and record its manifest."""
@@ -45,7 +45,6 @@ class ManifestReaders(RepoCase):
     def readers(self, manifest):
         """Run each command that reads a manifest on it; return {command: (code, stdout, stderr)}."""
         return {
-            "check": run_script("check_tests_locked.py", "check", "--manifest", manifest, "--repo", self.repo),
             "lock": run_script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--manifest", manifest,
                                "--repo", self.repo),
         }

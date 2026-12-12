@@ -17,8 +17,10 @@ from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
+import loop_md_git  # noqa: E402
 import loop_paths  # noqa: E402
 import select_checks  # noqa: E402
+import select_checks_diff
 
 
 @unittest.skipIf(os.name == "nt", "the planted programs are shell scripts")
@@ -53,7 +55,7 @@ class Hostile(RepoCase):
     def diff(self, unread=None):
         """Run diff_text on the work tree against HEAD with a short deadline; return (text, unread)."""
         unread = [] if unread is None else unread
-        with mock.patch.object(select_checks, "DIFF_SECONDS", 5):
+        with mock.patch.object(select_checks_diff, "DIFF_SECONDS", 5):
             return select_checks.diff_text(self.repo, "HEAD", None, unread), unread
 
     def assert_not_run(self, text, unread):
@@ -88,7 +90,7 @@ class Hostile(RepoCase):
     def test_the_callers_programs_in_the_environment_are_not_passed(self):
         """GIT_EXTERNAL_DIFF and friends do not reach git; lazy fetch and transports stay off."""
         seen = []
-        real = select_checks.bounded_git
+        real = select_checks_diff.bounded_git
 
         def spy(argv, env=None):
             """Record the environment diff_text gives git, then run it."""
@@ -96,7 +98,7 @@ class Hostile(RepoCase):
             return real(argv, env)
         poisoned = {"GIT_EXTERNAL_DIFF": self.program, "GIT_ASKPASS": self.program, "GIT_NO_LAZY_FETCH": "0",
                     "GIT_ALLOW_PROTOCOL": "file:ext"}
-        with mock.patch.dict(os.environ, poisoned), mock.patch.object(select_checks, "bounded_git", spy):
+        with mock.patch.dict(os.environ, poisoned), mock.patch.object(select_checks_diff, "bounded_git", spy):
             text, unread = self.diff()
         self.assert_not_run(text, unread)
         env = seen[0]
@@ -107,7 +109,7 @@ class Hostile(RepoCase):
 
     def test_the_argument_list_has_no_textconv_after_the_verb(self):
         seen = []
-        with mock.patch.object(select_checks, "bounded_git", lambda argv, env=None: (seen.append(argv), ("", None))[1]):
+        with mock.patch.object(select_checks_diff, "bounded_git", lambda argv, env=None: (seen.append(argv), ("", None))[1]):
             select_checks.diff_text(self.repo, "HEAD", None, [])
         argv = seen[0]
         self.assertIn("--no-textconv", argv[argv.index("diff"):])
@@ -173,14 +175,14 @@ class Deadline(RepoCase):
     def timers(self, deadline):
         """Run loop_md.git under an injected deadline and return the intervals of the timers it started."""
         intervals = []
-        real = loop_md.threading.Timer
+        real = loop_md_git.threading.Timer
 
         def timer(interval, function):
             """Record the interval, return a real timer."""
             intervals.append(interval)
             return real(interval, function)
         loop_paths.DEADLINE.append(deadline)
-        with mock.patch.object(loop_md.threading, "Timer", timer):
+        with mock.patch.object(loop_md_git.threading, "Timer", timer):
             names = loop_md.git(self.repo, "ls-files", "-z")
         return names, intervals
 
@@ -192,15 +194,15 @@ class Deadline(RepoCase):
 
     def test_no_deadline_leaves_the_timer_at_its_own_limit(self):
         intervals = []
-        real = loop_md.threading.Timer
-        with mock.patch.object(loop_md.threading, "Timer", lambda i, f: (intervals.append(i), real(i, f))[1]):
+        real = loop_md_git.threading.Timer
+        with mock.patch.object(loop_md_git.threading, "Timer", lambda i, f: (intervals.append(i), real(i, f))[1]):
             loop_md.git(self.repo, "ls-files", "-z")
         self.assertEqual(intervals, [loop_md.GIT_SECONDS])
 
     def test_a_spent_deadline_stops_before_git_starts(self):
-        started, real = [], loop_md.threading.Timer
+        started, real = [], loop_md_git.threading.Timer
         loop_paths.DEADLINE.append(time.monotonic() - 1)
-        with mock.patch.object(loop_md.threading, "Timer", lambda *a: (started.append(a), real(*a))[1]), \
+        with mock.patch.object(loop_md_git.threading, "Timer", lambda *a: (started.append(a), real(*a))[1]), \
                 self.assertRaises(SystemExit) as caught:
             loop_md.git(self.repo, "ls-files", "-z")
         self.assertEqual(caught.exception.code, 2)

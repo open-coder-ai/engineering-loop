@@ -7,9 +7,11 @@ test_dry_run_agent
 test_dry_run_project
 test_dry_run_strict
 test_figure
+test_folder_context
 test_gate_git_calls
 test_gate_unread_item
 test_git_routing
+test_guard_packs_choice
 test_headless_rules
 test_lazy_fetch_paths
 test_loop_migrate

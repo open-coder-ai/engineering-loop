@@ -1,5 +1,7 @@
+test_amend_text
 test_dry_run_agent
 test_figure
+test_folder_context
 test_gate_layout2
 test_gate_named_records
 test_gate_plain_work
@@ -15,6 +17,7 @@ test_gate_records_env
 test_git_routing
 test_loop_features_p3c
 test_person_step
+test_project_base_moved
 test_project_desktop_run
 test_project_item
 test_project_item_driver_layout2
@@ -24,3 +27,4 @@ test_project_step_layout2
 test_project_step_record
 test_run_trace
 test_skill_commands
+test_tip_box

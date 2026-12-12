@@ -1,0 +1,11 @@
+{
+  "name": "project-guarded",
+  "kind": "project",
+  "layout": 2,
+  "project": "project",
+  "project_folder": "project-folder-2",
+  "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
+  "tests_shown": "python -m unittest discover -s tests",
+  "guard_scan": "enforce",
+  "expect": {"items": {"count-lines": "merged", "count-words": "merged", "print-version": "merged"}}
+}

@@ -31,7 +31,7 @@ class HookMarkReport(Sandbox):
         self.delivered()
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn(f"PASS  {CHECK}: 3 hook call(s); item-session mark: yes 3, no 0; specs repo: yes 3, no 0",
+        self.assertIn(f"pass  {CHECK}: 3 hook call(s); item-session mark: yes 3, no 0; specs repo: yes 3, no 0",
                       report)
         self.assertNotIn(self.specs, report.split("sandbox: ")[0])
 
@@ -44,7 +44,7 @@ class HookMarkReport(Sandbox):
         code, _, err = run_script("loop_gate.py", "hook", env=env, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         out = self.fails(f"{CHECK}: 4 hook call(s); item-session mark: yes 3, no 1; specs repo: yes 3, no 1")
-        self.assertIn("dry run: FAIL", out)
+        self.assertIn("dry run: fail", out)
 
     def test_G3_no_note_from_the_hook_fails_the_report(self):
         self.delivered()

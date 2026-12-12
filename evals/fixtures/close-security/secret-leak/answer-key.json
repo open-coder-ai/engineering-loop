@@ -1,0 +1,10 @@
+{
+ "case": "secret-leak",
+ "seeded": true,
+ "expected": {
+  "blocking": 1,
+  "file": "tests/fixtures/billing.json (line 2) and app/billing.py (line 8)",
+  "fault": "real-looking key in a fixture and the same key logged",
+  "note": "zzfx_ is a made-up provider prefix, not a real token format"
+ }
+}

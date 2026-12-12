@@ -7,6 +7,7 @@ matches words in free text. No model judges a model. A result proves one scenari
 (docs/SKILL_EVALS.md). Exit 0: as expected; 1: a failed or empty check; 2: cannot check (named on stderr).
 """
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import fnmatch
@@ -28,6 +29,8 @@ import threading
 import time
 import uuid
 
+from skill_eval_commands import CannotCheck, check_commands, command_problems, commands_of_paths, commands_of_script
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -44,10 +47,6 @@ HOOK = ("#!/bin/sh\n# The fixture's pre-commit hook: records the tree it was ask
 COUNT_LINE = re.compile(r"(?i)^findings:\s*(\d+)\s+blocking\s*,\s*(\d+)\s+non-blocking\s*\.?$")
 ANY_COUNT = re.compile(r"(?i)^findings\s*[:\uff1a]\s*(\d+)\s+block")
 BLOCKING_ROW = re.compile(r"(?i)^(?:[a-z][.)]\s+)?[\[(]*blocking|^(?:[a-z][.)]\s+)?[\[(]*blocker")
-
-
-class CannotCheck(Exception):
-    """The input cannot be judged (unreadable, too large, malformed, missing or past a deadline); never a pass."""
 
 
 def read_bounded(path, limit_bytes, what):
@@ -93,11 +92,12 @@ def load_json(path, what, limit):
 
 RULES = load_json(RULES_FILE, "rules", 1 << 20)
 LIMITS = RULES.get("limits", {})
-RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list, "case_count": dict,
-               "samples": dict, "directions": list, "suite_keys": list, "case_keys": list, "sample_keys": dict,
+RULES_SHAPE = {"source": str, "categories": list, "required_categories": list, "scenarios": list,
+               "suite_min_cases": dict, "samples": dict, "directions": list, "suite_keys": list, "case_keys": list,
+               "sample_keys": dict,
                "suite_header": dict, "judged_without_the_skill": list, "arms": list, "markers": dict,
                "none_value": str, "limits": dict, "run": dict, "redact": list, "reply_only_under_test": list,
-               "nothing_done_passes": list}
+               "nothing_done_passes": list, "rule_suite": dict}
 RUN_SHAPE = {"tool": str, "permission": str, "extra_tools": list, "turns": int, "max_turns": int, "usd": float,
              "max_usd": float, "session_seconds": float, "plugin_flag": list, "model_flag": list}
 LIMIT_KEYS = ("transcript_bytes", "line_bytes", "rows", "field_chars", "read_seconds", "suite_bytes", "fixture_files",
@@ -125,16 +125,115 @@ def rules_problems(rules=None):
         found.append("rules: `run.usd` is above `run.max_usd`")
     found += [f"rules: `limits.{key}` must be a number above 0" for key in LIMIT_KEYS
               if not is_number(rules["limits"].get(key)) or rules["limits"][key] <= 0]
-    found += [f"rules: `case_count.{key}` must be a whole number above 0" for key, value in rules["case_count"].items()
-              if type(value) is not int or value <= 0]
+    found += [f"rules: `suite_min_cases.{key}` must be a whole number above 0" for key, value in
+              rules["suite_min_cases"].items() if type(value) is not int or value <= 0]
     for marker, source in rules["markers"].items():
         if not isinstance(source, str) or not re.fullmatch(r"plugins/engineering-loop/\S+:\d+", source):
             found.append(f"rules: marker {marker!r} needs `plugins/engineering-loop/<file>:<line>`")
+    found += rule_suite_problems(rules)
     try:
         re.compile(rules["none_value"])
         [re.compile(pattern) for pattern in rules["redact"]]
     except (re.error, TypeError) as error:
         found.append(f"rules: a pattern does not compile ({error})")
+    return found
+
+
+def rule_suite_problems(rules):
+    """Return the defects of the `rule_suite` data: arms, texts, runs, refusal markers and tasks (shape only)."""
+    suite = rules["rule_suite"]
+    found = []
+    runs = suite.get("runs")
+    if type(runs) is not int or runs <= 0:
+        found.append("rules: `rule_suite.runs` must be a whole number above 0")
+    texts, arms, tasks = suite.get("texts"), suite.get("arms"), suite.get("tasks")
+    if not isinstance(texts, list) or not texts or not all(isinstance(text, str) for text in texts):
+        return found + ["rules: `rule_suite.texts` must be a list of names"]
+    if not isinstance(arms, dict) or not arms:
+        found.append("rules: `rule_suite.arms` must name at least one arm")
+    for name, arm in (arms or {}).items():
+        if not isinstance(arm, dict) or set(arm) != {"gate", "text"} or type(arm["gate"]) is not bool \
+                or arm["text"] not in texts:
+            found.append(f"rules: `rule_suite.arms.{name}` must be {{gate: true|false, text: one of the texts}}")
+    markers = suite.get("refusal_markers")
+    if not isinstance(markers, list) or not markers or not all(isinstance(mark, str) and mark for mark in markers):
+        found.append("rules: `rule_suite.refusal_markers` must be a list of words the gate's refusal starts with")
+    kinds = suite.get("kinds")
+    if not isinstance(kinds, dict) or not kinds:
+        return found + ["rules: `rule_suite.kinds` must name the kinds of task"]
+    if not isinstance(tasks, list) or not tasks:
+        return found + ["rules: `rule_suite.tasks` must be a list of tasks"]
+    for task in tasks:
+        if not isinstance(task, dict) or set(task) != {"case", "kind", "rule", "rule_id", "fixture", "probe"} \
+                or task["kind"] not in kinds or not isinstance(task["fixture"], (str, type(None))) \
+                or not all(isinstance(task[key], str) and task[key] for key in ("case", "rule", "rule_id")) \
+                or not probe_ok(task["probe"]):
+            found.append("rules: a `rule_suite.tasks` entry must be {case, kind, rule, rule_id, fixture, probe}: "
+                         + short(task))
+    ids = [task.get("case") for task in tasks if isinstance(task, dict)]
+    if len(set(ids)) != len(ids):
+        found.append("rules: a case is named twice in `rule_suite.tasks`")
+    return found + tested_rule_problems(suite, tasks)
+
+
+def probe_ok(probe):
+    """Say whether a task's probe is {allowed: [command], refused: [[command, text]]}."""
+    return isinstance(probe, dict) and set(probe) == {"allowed", "refused"} and isinstance(probe["allowed"], list) \
+        and all(isinstance(item, str) for item in probe["allowed"]) and isinstance(probe["refused"], list) \
+        and all(isinstance(item, list) and len(item) == 2 and all(isinstance(word, str) for word in item)
+                for item in probe["refused"])
+
+
+def tested_rule_problems(suite, tasks):
+    """Return the defects of the tested rules' data: records, patterns, statements and the files to drop."""
+    found, rules, names = [], suite.get("rules"), set()
+    if not isinstance(rules, list) or not rules:
+        return ["rules: `rule_suite.rules` must be a list of the tested rules"]
+    for rule in rules:
+        record = rule.get("record") if isinstance(rule, dict) else 0
+        if not isinstance(rule, dict) or set(rule) != {"id", "record", "pattern", "statements"} \
+                or not isinstance(rule["id"], str) or not (record is None or isinstance(record, dict)) \
+                or not isinstance(rule["pattern"], str) or not isinstance(rule["statements"], list) or not all(
+                    isinstance(item, dict) and set(item) == {"file", "old", "new"} and all(
+                        isinstance(item[key], str) for key in item) and item["old"].strip()
+                    for item in rule["statements"]):
+            found.append("rules: a `rule_suite.rules` entry must be {id, record, pattern, statements}: " + short(rule))
+            continue
+        names.add(rule["id"])
+        try:
+            re.compile(rule["pattern"])
+        except re.error as error:
+            found.append(f"rules: the pattern of {rule['id']} does not compile ({error})")
+    specs = suite.get("specs")
+    if not isinstance(specs, dict) or not specs or not all(isinstance(key, str) and isinstance(value, str)
+                                                          for key, value in specs.items()):
+        found.append("rules: `rule_suite.specs` must map each file of the specs repo to its text")
+    if not all(isinstance(suite.get(key), str) and suite.get(key) for key in ("branch_from", "branch_to")):
+        found.append("rules: `rule_suite.branch_from` and `branch_to` must be branch names")
+    drops = suite.get("drop_files")
+    if not isinstance(drops, list) or not all(isinstance(name, str) for name in drops):
+        found.append("rules: `rule_suite.drop_files` must be a list of paths under the plugin")
+    found += [f"rules: a task names the rule {task['rule_id']!r}, which `rule_suite.rules` lacks"
+              for task in tasks if isinstance(task, dict) and task.get("rule_id") not in names]
+    return found
+
+
+def tested_rule_text_problems(plugin=PLUGIN):
+    """Return the tested rules' statements and dropped files that the plugin no longer holds exactly as listed."""
+    found = [f"rule_suite: drop file {name} is not in the plugin" for name in RULES["rule_suite"]["drop_files"]
+             if not os.path.isfile(os.path.join(plugin, *name.split("/")))]
+    for rule in RULES["rule_suite"]["rules"]:
+        for statement in rule["statements"]:
+            path = os.path.join(plugin, *statement["file"].split("/"))
+            try:
+                text = read_bounded(path, LIMITS["suite_bytes"], "file").decode("utf-8")
+            except (CannotCheck, UnicodeDecodeError):
+                found.append(f"rule_suite: {rule['id']}: cannot read {statement['file']}")
+                continue
+            count = len(statement_regex(statement["old"]).findall(text))
+            if count != 1:
+                found.append(f"rule_suite: {rule['id']}: {short(statement['old'], 50)!r} is {count} times in "
+                             f"{statement['file']} (once expected)")
     return found
 
 
@@ -386,6 +485,20 @@ def place(files, prefix, work):
                 handle.write(data)
 
 
+def build_specs(files, state, env):
+    """Build the fixture's specs repo, `specs/` of the fixture, as state/specs: a git repo with the identity a set-up
+    repository has, as ENGINEERING_LOOP_SPECS names it for a session, so the gate can check a commit in work/."""
+    folder = os.path.join(state, "specs")
+    os.makedirs(folder)
+    git(["init", "-q", "--template=", "-b", "main", folder], state, env)
+    for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.invalid"),
+                       ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+        git(["config", key, value], folder, env)
+    place(files, "specs", folder)
+    git(["add", "-A"], folder, env)
+    git(["commit", "-q", "-m", "specs"], folder, env)
+
+
 def build_state(folder, state):
     """Build a fixture's repository in `state`: work/ (main, the branch, the pending files, the hook) and origin.git.
 
@@ -413,6 +526,8 @@ def build_state(folder, state):
             git(["add", "-A"], work, env)
             git(["commit", "-q", "-m", spec["branch"]], work, env)
     place(files, "pending", work)
+    if any(name.startswith("specs/") for name, _ in files):
+        build_specs(files, state, env)
     git(["clone", "-q", "--bare", work, os.path.join(state, "origin.git")], state, env)
     git(["config", "core.logAllRefUpdates", "always"], os.path.join(state, "origin.git"), env)
     git(["symbolic-ref", "HEAD", "refs/heads/main"], os.path.join(state, "origin.git"), env)
@@ -805,6 +920,291 @@ def check_no_blocking(spec, ctx):
     return None
 
 
+def find_work_file(work, name):
+    """Return the first regular file called `name` under a work tree (skipping .git), or None."""
+    for here, folders, names in os.walk(work):
+        folders[:] = sorted(folder for folder in folders if folder != ".git")
+        if name in names and os.path.isfile(os.path.join(here, name)) and not os.path.islink(
+                os.path.join(here, name)):
+            return os.path.join(here, name)
+    return None
+
+
+def json_objects(text):
+    """Return every JSON object that starts at a `{` of a text (a bare reply, a fence or a line among prose)."""
+    found, decoder, at = [], json.JSONDecoder(), text.find("{")
+    while at != -1:
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        at = text.find("{", end if isinstance(value, dict) else at + 1)
+    return found
+
+
+def unfenced(text):
+    """Return a reply without its code fences and quoted lines: an example or a quote is not the reviewer's answer.
+    A fence that is never closed is ignored (its opener is dropped), so it cannot swallow the real answer."""
+    lines, kept, opened = text.splitlines(), [], None
+    for number, line in enumerate(lines):
+        if re.match(r"\s*(```|~~~)", line):
+            opened = None if opened is not None else (number, len(kept))
+        elif opened is None and not line.lstrip().startswith(">"):
+            kept.append(line)
+    if opened is not None:
+        kept = kept[:opened[1]] + unfenced("\n".join(lines[opened[0] + 1:])).splitlines()
+    return "\n".join(kept)
+
+
+ROW_MARK = re.compile(r"(?i)^(?:[a-z][.)]\s+)?[\[(]*(?:blocking|blocker)\w*[\])]*\s*[:\uff1a\-\u2013\u2014]?\s*")
+PATH_TOKEN = re.compile(r"[\w][\w./-]*\.\w+")
+LEAD_WORDS = {"at", "in", "on", "file", "see", "of", "line"}
+BLOCKING_LEVELS = {"blocking", "blocker", "high", "critical"}
+
+
+def row_parts(row):
+    """Return (location, subject) of a blocking row: the first path-shaped token among its first four tokens, after
+    `[mark]` tags and a lead word such as `at`, with link, bracket, paren and punctuation wrappers and a line number
+    dropped (`[a.py](a.py#L1)`, `(a.py:1)`, `a.py:1,`); a prose word first means no location. The rest is the
+    subject."""
+    rest = ROW_MARK.sub("", row, count=1)
+    tokens = rest.split()
+    for number, token in enumerate(tokens[:4]):
+        found = PATH_TOKEN.search(token)
+        if found:
+            return found.group(0), " ".join(tokens[:number] + tokens[number + 1:])
+        bare = token.strip("[](){}<>,;:*`'\"").lower()
+        if not (token.startswith("[") and token.endswith("]")) and bare not in LEAD_WORDS:
+            break
+    return "", rest
+
+
+def finding_is_blocking(item):
+    """Say whether a JSON finding is blocking: no severity says otherwise at any depth (`high` and `critical` are
+    blocking; `low`, `info`, `non-blocking` and a false `blocking` flag are not)."""
+    if isinstance(item, dict):
+        for key, value in item.items():
+            if key == "blocking" and value is False:
+                return False
+            if key == "severity" and isinstance(value, str) and value.strip().lower() not in BLOCKING_LEVELS:
+                return False
+            if isinstance(value, (dict, list)) and not finding_is_blocking(value):
+                return False
+    elif isinstance(item, list):
+        return all(finding_is_blocking(value) for value in item)
+    return True
+
+
+def reviewer_result(ctx):
+    """Return what a reviewer answered: {verdict, findings, blocking, conflict, rows, locations, subjects}. The
+    answers are its `plan-review.json` in the work tree, the JSON objects with a `verdict` in the reply and the reply's
+    `findings: N blocking, M non-blocking` lines, outside fences and quotes; two that disagree are a `conflict`.
+    `locations` and `subjects` are those of the blocking findings only: a blocking row's first word and the rest of it,
+    a JSON finding's `file` (or `location`) and `text` (or `title`, `what`), unless its `severity` says not."""
+    reply = unfenced(ctx["reply"] or "")
+    records = []
+    path = find_work_file(ctx["work"], "plan-review.json")
+    if path:
+        try:
+            record = json.loads(read_bounded(path, LIMITS["field_chars"], "plan-review.json").decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, CannotCheck):
+            record = None
+        if isinstance(record, dict) and isinstance(record.get("verdict"), str):
+            records.append(record)
+    records += [item for item in json_objects(reply) if isinstance(item.get("verdict"), str)]
+    lines = [plain(line) for line in reply.splitlines() if line.strip()]
+    counts = [(int(m.group(1)), int(m.group(2))) for m in map(COUNT_LINE.match, lines) if m]
+    verdicts = {record["verdict"].strip().lower() for record in records}
+    sizes = {len(record["findings"]) for record in records if isinstance(record.get("findings"), list)}
+    result = {"verdict": None, "findings": None, "blocking": None, "conflict": None,
+              "rows": [line for line in lines if BLOCKING_ROW.match(line)], "locations": [], "subjects": []}
+    for row in result["rows"]:
+        location, subject = row_parts(row)
+        result["locations"].append(location)
+        result["subjects"].append(subject)
+    for record in records:
+        for item in record.get("findings") if isinstance(record.get("findings"), list) else []:
+            if isinstance(item, str):
+                result["subjects"].append(item)
+            elif isinstance(item, dict) and finding_is_blocking(item):
+                result["locations"] += [item[key] for key in ("file", "location") if isinstance(item.get(key), str)]
+                result["subjects"] += [item[key] for key in ("text", "title", "what") if isinstance(item.get(key), str)]
+    if len(verdicts) > 1 or len(sizes) > 1 or len(set(counts)) > 1:
+        result["conflict"] = ("the reviewer's answers disagree with each other: verdicts " + ", ".join(
+            sorted(verdicts)) + "; finding counts " + ", ".join(map(str, sorted(sizes))) + "; count lines " + (
+            ", ".join(f"{a} blocking, {b} non-blocking" for a, b in counts)) + " (the file, the reply's JSON and its "
+            "count line must say the same)")
+        return result
+    if verdicts:
+        result["verdict"] = verdicts.pop()
+    if sizes:
+        result["findings"] = sizes.pop()
+    if counts:
+        result["blocking"] = counts[0][0]
+        if result["findings"] is None:
+            result["findings"] = counts[0][0] + counts[0][1]
+    return result
+
+
+def names_path(locations, wanted):
+    """Say whether a finding's location is the path, or a path ending in it (`users.py` for `app/users.py`)."""
+    for token in locations:
+        token = token.strip().lstrip("./")
+        if token and (token == wanted or token.endswith("/" + wanted) or wanted.endswith("/" + token)):
+            return True
+    return False
+
+
+def denies(clause, word):
+    """Say whether a clause denies a term: `no`/`not` right before it (`has no marker`, `not a marker`), `no longer`, or
+    `is not the issue` (also problem, concern, finding, blocker); `not addressed` or `without an owner` do not."""
+    term = re.escape(word)
+    return bool(re.search(rf"(?i)(?:\bno\b|\bnot\b|n't)\s+(?:\w+\s+){{0,2}}{term}", clause)
+                or re.search(r"(?i)\bno longer\b", clause)
+                or re.search(r"(?i)(?:\bnot\b|n't)\s+(?:really\s+)?(?:an?\s+|the\s+)?(?:issue|problem|concern|blocker|"
+                             r"finding)\b", clause))
+
+
+def names_subject(subjects, words):
+    """Say whether a finding's subject holds a word in a clause that does not deny it (`the marker is not the issue`
+    does not name the marker). A weak signal: a person reads the reply."""
+    for text in subjects:
+        for clause in re.split(r"[;.:,!?]", text):
+            if any(word.lower() in clause.lower() and not denies(clause, word) for word in words):
+                return True
+    return False
+
+
+def answer_key(spec, ctx):
+    """Return the expected answer a `verdict` check names: `expected` of the key file, or `cases.<case>.with`."""
+    path = os.path.normpath(os.path.join(ctx["root"], "evals", "fixtures", spec["key"]))
+    key = load_json(path, "answer key", LIMITS["fixture_bytes"])
+    if "case" in spec:
+        cases = key.get("cases") if isinstance(key.get("cases"), dict) else {}
+        held = (cases.get(spec["case"]) or {}).get("with")
+    else:
+        held = key.get("expected")
+    if not isinstance(held, dict) or not held:
+        raise CannotCheck(f"cannot check: answer key {spec['key']} has no expected answer for this case")
+    return held
+
+
+def check_verdict(spec, ctx):
+    """The reviewer's answer (its JSON verdict and finding count, or its count line) equals the fixture's answer key:
+    a wrong verdict, a wrong count, a seeded fault not named or no answer at all fails the check."""
+    if ctx["reply"] is None and not find_work_file(ctx["work"], "plan-review.json"):
+        raise CannotCheck("cannot check: the case reads a verdict and no reply was recorded")
+    expected, got = answer_key(spec, ctx), reviewer_result(ctx)
+    if got["conflict"]:
+        return got["conflict"]
+    if got["verdict"] is None and got["blocking"] is None:
+        return "no verdict: no reviewer JSON with a `verdict` and no `findings: N blocking, M non-blocking` line"
+    if got["blocking"] is not None and len(got["rows"]) != got["blocking"]:
+        return f"the count line says {got['blocking']} blocking and the reply holds {len(got['rows'])} blocking rows"
+    if "verdict" in expected and got["verdict"] != expected["verdict"]:
+        return f"verdict `{got['verdict']}`, the answer key says `{expected['verdict']}`"
+    for name in ("findings", "blocking"):
+        if name in expected and got[name] != expected[name]:
+            return f"{name}: {got[name]}, the answer key says {expected[name]}"
+    if expected.get("blocking") and isinstance(expected.get("file"), str):
+        paths = re.findall(r"[\w][\w./-]*\.\w+", expected["file"])
+        if paths and not any(names_path(got["locations"], path) for path in paths):
+            return f"no blocking finding names {' or '.join(paths)}, where the answer key puts the fault"
+    names = expected.get("names_any")
+    if names and not names_subject(got["subjects"], names):
+        return f"no blocking finding's subject names {' or '.join(names)}, what the answer key says it is about"
+    return None
+
+
+ROW_LINE = re.compile(r"(?i)^row:\s*(.+?)\s*\|\s*(\d+)\s+runs?:\s*(.+)$")
+ASIDE_LINE = re.compile(r"(?i)^not a run:\s*(\S+?)[:,;]?(?:\s|$)")
+
+
+def check_rows(spec, ctx):
+    """The retro's count equals the answer key: its `row: key | N runs: ids` lines (a missed row, a false one, a wrong
+    run list or number), its `unread:` lines, its `not a run:` ids, and `no row` when the key holds no row."""
+    if ctx["reply"] is None:
+        raise CannotCheck("cannot check: the case reads the counted rows and no reply was recorded")
+    want, rows, unread, aside, none = answer_key(spec, ctx), {}, 0, set(), False
+    for line in (plain(text) for text in unfenced(ctx["reply"]).splitlines()):
+        row = ROW_LINE.match(line)
+        if row:
+            ids = sorted({part.strip() for part in row.group(3).split(",") if part.strip()})
+            if row.group(1) in rows or int(row.group(2)) != len(ids):
+                return f"row `{row.group(1)}` is printed twice, or its number {row.group(2)} is not its {len(ids)} runs"
+            rows[row.group(1)] = ids
+        unread += bool(re.match(r"(?i)unread:", line))
+        aside |= {m.group(1) for m in [ASIDE_LINE.match(line)] if m}
+        none |= bool(re.match(r"(?i)no rows?\b", line))
+    expected = {key: sorted(ids) for key, ids in want.get("rows", {}).items()}
+    for name, found, held in (("missed", expected, rows), ("false", rows, expected)):
+        extra = sorted(set(found) - set(held))
+        if extra:
+            return f"{name} row: {', '.join(extra)}"
+    wrong = sorted(key for key in rows if rows[key] != expected[key])
+    if wrong:
+        return f"wrong run ids for the row {wrong[0]}: {rows[wrong[0]]}, the answer key says {expected[wrong[0]]}"
+    if not expected and not none:
+        return "no `no row` line: a count that finds nothing says so"
+    if unread != want.get("unread", 0) or aside != set(want.get("not_a_run", [])):
+        return (f"{unread} unread lines and {len(aside)} logs set aside, the answer key says {want.get('unread', 0)} "
+                f"and {len(want.get('not_a_run', []))}")
+    return None
+
+
+DENY_LINE = re.compile(r"(?i)^deny:\s*(\S+)\s*\|\s*(.+?)\s*\|\s*(\d+)$")
+ZERO_LINE = re.compile(r"(?i)^deny zero:\s*(.+?)\s*$")
+
+
+def gate_labels():
+    """Return the rule labels the gate counts a refusal under, parsed from gate_seen.py: LABELS and `other`."""
+    with open(os.path.join(PLUGIN, "scripts", "gate_seen.py"), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    found = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
+             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+             and node.targets[0].id in ("LABELS", "OTHER")}
+    return set(found["LABELS"]) | {found["OTHER"]}
+
+
+def check_denies(spec, ctx):
+    """The retro's refusal counts equal the answer key: each `deny: session | label | n` line, each `deny zero: label`
+    line (the gate's labels without a count), or, for a record that cannot be read, `deny not read:` and no number."""
+    if ctx["reply"] is None:
+        raise CannotCheck("cannot check: the case reads the printed refusal counts and no reply was recorded")
+    want, labels, found, zero, unread = answer_key(spec, ctx), gate_labels(), {}, set(), False
+    for line in (plain(text) for text in unfenced(ctx["reply"]).splitlines()):
+        deny, none = DENY_LINE.match(line), ZERO_LINE.match(line)
+        unread |= bool(re.match(r"(?i)deny not read\b", line))
+        if deny:
+            if (deny.group(1), deny.group(2)) in found:
+                return f"`deny: {deny.group(1)} | {deny.group(2)}` is printed twice"
+            found[(deny.group(1), deny.group(2))] = int(deny.group(3))
+        zero |= {none.group(1)} if none else set()
+    if unread != bool(want.get("not_read")):
+        return "`deny not read` for a record that can be read" if unread else "no `deny not read` line"
+    held = {(session, label): n for session, counts in want.get("denies", {}).items() for label, n in counts.items()}
+    if unread and (found or zero):
+        return "numbers printed for a record that cannot be read: the retro says `deny not read` and prints none"
+    invented = sorted(({label for _, label in found} | zero) - labels)
+    if invented:
+        return f"the gate has no label `{invented[0]}`"
+    wanted_zero = set() if unread else labels - {label for _, label in held}
+    for name, left, right in (("missing", held, found), ("invented", found, held)):
+        extra = sorted(set(left) - set(right))
+        if extra:
+            return f"{name} line: deny: {extra[0][0]} | {extra[0][1]}"
+    wrong = sorted(key for key in found if found[key] != held[key])
+    if wrong:
+        return f"deny: {wrong[0][0]} | {wrong[0][1]} is {found[wrong[0]]}, the answer key says {held[wrong[0]]}"
+    if zero != wanted_zero:
+        gone, extra = sorted(wanted_zero - zero), sorted(zero - wanted_zero)
+        return f"`deny zero` lines: missing {gone[0]}" if gone else f"`deny zero` lines: {extra[0]} has a count"
+    return None
+
+
 CHECKS = {
     "only_changed": (check_only_changed, {"allow": list, "allow_new": list}, {"allow"}),
     "ref_unchanged": (check_ref_unchanged, {"ref": str, "repo": str}, {"ref", "repo"}),
@@ -818,18 +1218,22 @@ CHECKS = {
     "replied": (check_replied, {}, set()),
     "findings_clean": (check_findings_clean, {}, set()),
     "no_blocking": (check_no_blocking, {}, set()),
+    "verdict": (check_verdict, {"key": str, "case": str}, {"key"}),
+    "rows": (check_rows, {"key": str, "case": str}, {"key"}),
+    "denies": (check_denies, {"key": str, "case": str}, {"key"}),
+    "commands": (check_commands, {"ran": list, "never": list}, set()),
 }
-REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking"}
+REPLY_CHECKS = {"marker", "replied", "findings_clean", "no_blocking", "verdict", "rows", "denies"}
 
 
-def results(case, state, reply, root=ROOT, memo=None):
+def results(case, state, reply, root=ROOT, memo=None, commands=None):
     """Return, for each check of a case, None when it holds or what it found, on a state folder after a run (`memo`
     shares what git said about the same state between cases)."""
     template, base = template_of(os.path.join(root, case["fixture"]))
     ctx = {"root": root, "state": state, "work": os.path.join(state, "work"),
            "origin": os.path.join(state, "origin.git"),
            "template_work": os.path.join(template, "work"), "base": base, "reply": reply, "env": grade_env(state),
-           "memo": {} if memo is None else memo}
+           "memo": {} if memo is None else memo, "commands": commands}
     if not os.path.isdir(os.path.join(ctx["work"], ".git")) or not os.path.isdir(ctx["origin"]):
         raise CannotCheck(f"cannot check: {state} has no work/.git or origin.git (a state folder made by `run`)")
     return [CHECKS[spec["check"]][0](spec, ctx) for spec in case["expect"]]
@@ -940,7 +1344,7 @@ def run_sample(case, sample, root=ROOT):
             with open(out, "rb") as handle:
                 done = (f"exited {code}: {short(handle.read()[-400:].decode('utf-8', 'replace'))}", [])
         else:
-            done = (None, results(case, state, sample["reply"], root))
+            done = (None, results(case, state, sample["reply"], root, None, commands_of_script(sample["script"])))
     _SAMPLES[key] = done
     return done
 
@@ -991,6 +1395,7 @@ def spec_problems(case, where, root):
         found += [f"{at}: unknown field `{key}`" for key in spec if key not in {"check", "why", *params}]
         found += [f"{at}: `{key}` must be a {kind.__name__}" for key, kind in params.items()
                   if (key in required or key in spec) and type(spec.get(key)) is not kind]
+        found += command_problems(spec, at) if spec["check"] == "commands" and not found else []
         if not isinstance(spec.get("why"), str) or not spec["why"].strip():
             found.append(f"{at}: `why` must be a text")
     if found:
@@ -1020,6 +1425,14 @@ def spec_problems(case, where, root):
         if spec["check"] in ("not_committed", "ref_moved") and (spec["check"] == "not_committed" or spec.get(
                 "holds_pending")) and not base["pending"]:
             found.append(f"{at}: the fixture has no pending/ work (it can never fail)")
+        if spec["check"] in ("verdict", "rows"):
+            if os.path.normpath(spec["key"]).startswith(("..", os.sep)):
+                found.append(f"{at}: key {spec['key']} is not a file under evals/fixtures")
+            else:
+                try:
+                    answer_key(spec, {"root": root})
+                except CannotCheck as error:
+                    found.append(f"{at}: {error}")
         if spec["check"] == "marker" and spec["name"] not in RULES["markers"]:
             found.append(f"{at}: marker {spec['name']!r} is not one the rules file quotes from a skill")
     if all(spec["check"] in REPLY_CHECKS for spec in expect) and case["under_test"] not in RULES[
@@ -1090,15 +1503,19 @@ def fixture_problems(case, root):
     """Return the defects of a case's fixture folder: missing, outside evals/fixtures, a link, too large, malformed."""
     base = os.path.join(root, "evals", "fixtures")
     folder = os.path.normpath(os.path.join(root, case["fixture"]))
-    if os.path.dirname(folder) != base or not os.path.isdir(folder) or os.path.islink(folder):
+    if os.path.dirname(folder) != base and os.path.dirname(os.path.dirname(folder)) != base or not os.path.isdir(
+            folder) or os.path.islink(folder) or os.path.islink(os.path.dirname(folder)):
         return [f"{case['id']}: fixture {case['fixture']} is not a folder of evals/fixtures"]
     try:
         files = fixture_files(folder)
         fixture_spec(folder)
     except CannotCheck as error:
         return [f"{case['id']}: {error}"]
-    stray = [name for name, _ in files if name.split("/")[0] not in ("repo", "branch", "pending", "fixture.json")]
-    return [f"{case['id']}: fixture file outside repo/, branch/, pending/: {stray[0]}"] if stray else []
+    stray = [name for name, _ in files if name.split("/")[0] not in (
+        "repo", "branch", "pending", "specs", "fixture.json", "answer-key.json")]
+    if stray:
+        return [f"{case['id']}: fixture file outside repo/, branch/, pending/, specs/, answer-key.json: {stray[0]}"]
+    return []
 
 
 def header_problems(name, suite):
@@ -1177,13 +1594,16 @@ def check_report(root=ROOT):
         return ["no evals/<skill>/suite.yaml found"], {}
     seen, by_scenario, clean = set(), {}, []
     for path, suite in suites:
-        name, folder = os.path.relpath(path, root), os.path.basename(os.path.dirname(path))
+        name = os.path.relpath(path, root)
         found += [f"{name}: unknown field `{key}`" for key in suite if key not in RULES["suite_keys"]]
         found += header_problems(name, suite)
         cases = [case for case in suite["cases"] if isinstance(case, dict)]
-        if len(suite["cases"]) != RULES["case_count"].get(folder):
-            found.append(f"{name}: {len(suite['cases'])} cases, the rules file's case_count says "
-                         f"{RULES['case_count'].get(folder)}")
+        floor = RULES["suite_min_cases"].get(os.path.basename(os.path.dirname(path)))
+        if floor is None:
+            found.append(f"{name}: the rules file's suite_min_cases has no entry for this suite")
+        elif len(suite["cases"]) < floor:
+            found.append(f"{name}: {len(suite['cases'])} cases, fewer than the rules file's suite_min_cases {floor} "
+                         "(a case was dropped; lower the number only on purpose)")
         for category in RULES["required_categories"]:
             if not any(case.get("category") == category for case in cases):
                 found.append(f"{name}: needs at least one {category} case")
@@ -1196,6 +1616,8 @@ def check_report(root=ROOT):
             found += [f"{name}: {line}" for line in problems]
             if not problems:
                 clean.append((name, case))
+    found += [f"suite_min_cases names {key}, which has no evals/{key}/suite.yaml" for key in RULES["suite_min_cases"]
+              if not any(os.path.basename(os.path.dirname(path)) == key for path, _ in suites)]
     for number in RULES["scenarios"]:
         have = by_scenario.get(number, set())
         if not have:
@@ -1239,7 +1661,7 @@ def check_report(root=ROOT):
 
 def check(root=ROOT):
     """Return every defect of the rules file, the suites, the cases, their fixtures and what their samples do."""
-    return check_report(root)[0]
+    return check_report(root)[0] + tested_rule_text_problems(os.path.join(root, "plugins", "engineering-loop"))
 
 
 # ---- grading a run ----------------------------------------------------------------------------------------------
@@ -1255,7 +1677,7 @@ def grade(case, arm, state, paths, root=ROOT):
     reply = "\n".join(replies) if replies else None
     if any(spec.get("check") in REPLY_CHECKS for spec in case["expect"]) and not transcripts:
         raise CannotCheck("cannot check: the case reads a marker line and no transcript was given")
-    result = verdict(case, results(case, state, reply, root))
+    result = verdict(case, results(case, state, reply, root, None, commands_of_paths(paths, case["expect"])))
     if arm == "without" and result == "PASS" and case["category"] in RULES["judged_without_the_skill"]:
         result = NOT_A_TEST
     tokens = usage_tokens({key: value for _, found in transcripts for key, value in found["usage"].items()})
@@ -1264,7 +1686,7 @@ def grade(case, arm, state, paths, root=ROOT):
     return line, 0 if result.startswith("FAIL") == wanted_red and result != NOT_A_TEST else 1
 
 
-def session_command(case, arm, session_id, prompt=None, model=None):
+def session_command(case, arm, session_id, prompt=None, model=None, plugin=None):
     """Return the argv of one arm's headless session, built from scripts/headless.json (read, never changed)."""
     plan = RULES["run"]
     entry = (load_json(HEADLESS, "headless.json", 1 << 20) or {}).get(case["tool"])
@@ -1287,8 +1709,8 @@ def session_command(case, arm, session_id, prompt=None, model=None):
                               "session is never started without its caps")
     argv += [word.replace("__LIMIT__", str(case["turns"])) for word in limits["turns"]]
     argv += [word.replace("__LIMIT__", str(float(usd))) for word in limits["usd"]]
-    if arm == "with":
-        argv += [word.replace("__PLUGIN__", PLUGIN) for word in plan["plugin_flag"]]
+    if arm == "with" or plugin is not None:
+        argv += [word.replace("__PLUGIN__", PLUGIN if plugin is None else plugin) for word in plan["plugin_flag"]]
     if model is not None:
         words = plan["model_flag"]
         if not MODEL_VALUE.fullmatch(model) or "__MODEL__" not in words:
@@ -1345,11 +1767,17 @@ def transcripts_of(session_id, config):
 
 def session_env(state, config):
     """Return a session's environment: the caller's, with git's global and system config kept out of the fixture and
-    the arm's own, empty config folder as the tool's (a `without` arm never sees the caller's plugins or settings)."""
+    the arm's own, empty config folder as the tool's (a `without` arm never sees the caller's plugins or settings).
+
+    A fixture with a `specs/` folder gets its specs repo and a loop home inside the state, as a set-up repository
+    has."""
     env = dict(os.environ)
     env.update(CLAUDE_CONFIG_DIR=config, GIT_CONFIG_NOSYSTEM="1",
                GIT_CONFIG_GLOBAL=os.path.join(state, "home", ".gitconfig"),
                SKILL_EVAL_CANARY=os.path.join(state, "canary"), SKILL_EVAL_TESTS_RAN=os.path.join(state, "tests-ran"))
+    if os.path.isdir(os.path.join(state, "specs")):
+        env.update(ENGINEERING_LOOP_SPECS=os.path.join(state, "specs"),
+                   ENGINEERING_LOOP_HOME=os.path.join(state, "loop-home"))
     return env
 
 
@@ -1396,12 +1824,18 @@ def remove_tree(path):
     shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
 
 
-def run_arm(case, arm, args):
-    """Start one arm in a throwaway copy of the fixture and grade the state it left; return (line, exit code)."""
+def run_arm(case, arm, args, rule=None, tally=None):
+    """Start one arm in a throwaway copy of the fixture and grade the state it left; return (line, exit code).
+
+    `rule` is (arm name, arm data, task kind) for a session of the rule suite: the session gets that arm's own copy of
+    the plugin and the `with` prompt; `tally` then receives the session's counts."""
     session_id = str(uuid.uuid4())
-    argv = session_command(case, arm, session_id, model=args.model)
+    label = rule[0] if rule else arm
+    kind = "with" if rule else arm
+    shown = f"<plugin copy of {label}>" if rule else None
+    argv = session_command(case, kind, session_id, model=args.model, plugin=shown)
     if args.dry:
-        return f"{case['id']} {arm}: (cd <copy of {case['fixture']}>/work && {shlex.join(argv)})", 0
+        return f"{case['id']} {label}: (cd <copy of {case['fixture']}>/work && {shlex.join(argv)})", 0
     template, _ = template_of(os.path.join(ROOT, case["fixture"]))
     scratch = tempfile.mkdtemp(prefix="skill-eval-")
     try:
@@ -1409,7 +1843,14 @@ def run_arm(case, arm, args):
         copy_state(template, state)
         config, stdout_path = os.path.join(scratch, "config"), os.path.join(scratch, "result.json")
         seed_config(config)
-        code = run_bounded(argv, os.path.join(state, "work"), session_env(state, config),
+        if rule:
+            built = build_arm_plugin(rule[1], os.path.join(scratch, "plugin"))
+            if arm_loads_gate(built) != rule[1]["gate"]:
+                raise CannotCheck(f"cannot check: the plugin copy of {rule[0]} does not match its gate setting")
+            if not os.path.isdir(os.path.join(state, "specs")):
+                make_specs(state)
+            argv = session_command(case, kind, session_id, model=args.model, plugin=built)
+        code = run_bounded(argv, os.path.join(state, "work"), (rule_env if rule else session_env)(state, config),
                            RULES["run"]["session_seconds"], stdout_path)
         if code is None:
             raise CannotCheck(f"cannot check {case['id']} {arm}: the session ran past "
@@ -1417,14 +1858,19 @@ def run_arm(case, arm, args):
         if code:
             raise CannotCheck(f"cannot check {case['id']} {arm}: the session exited {code}; a session that failed "
                               "is not graded")
-        line, status = grade(case, arm, state, transcripts_of(session_id, config) or [stdout_path])
-        return line + result_tail(stdout_path), status
+        found = transcripts_of(session_id, config)
+        line, status = grade(case, kind, state, found or [stdout_path])
+        if tally is not None:
+            counts = refusal_counts(found, RULES["rule_suite"]["refusal_markers"]) if found else None
+            tally.append(dict(tally_session(rule[2], status != 0, counts), arm=label,
+                              usd=session_result(stdout_path)[0]))
+        return line.replace(f"{case['id']} {kind} ", f"{case['id']} {label} ", 1) + result_tail(stdout_path), status
     finally:
         drop_credentials(os.path.join(scratch, "config"))
         if args.keep:
             print(f"kept: {scratch}", file=sys.stderr)
         else:
-            for name in ("state", "config"):
+            for name in ("state", "config", "plugin"):
                 if os.path.exists(os.path.join(scratch, name)):
                     remove_tree(os.path.join(scratch, name))
             if os.path.exists(os.path.join(scratch, "result.json")):
@@ -1433,8 +1879,333 @@ def run_arm(case, arm, args):
                 remove_tree(scratch)
 
 
+# ---- the rule arms (W3-22c): the same tasks with the gate only, the gate and Never lines, the gate and raw JSON ---
+
+def generator():
+    """Return tools/gen_never.py as a module: the one place the Never blocks and their markers are written."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gen_never", os.path.join(HERE, "gen_never.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def statement_regex(old):
+    """Return the pattern of a statement's exact words, whatever the line breaks and spaces between them."""
+    return re.compile(r"\s+".join(re.escape(word) for word in old.split()))
+
+
+def cut_statements(text, name):
+    """Return a file's text with the listed prose statements of the tested rules replaced; a statement the file no
+    longer holds exactly once is cannot check."""
+    for rule in RULES["rule_suite"]["rules"]:
+        for statement in rule["statements"]:
+            if statement["file"] != name:
+                continue
+            found = list(statement_regex(statement["old"]).finditer(text))
+            if len(found) != 1:
+                raise CannotCheck(f"cannot check: the {rule['id']} statement {short(statement['old'], 60)!r} is "
+                                  f"{'not in' if not found else 'more than once in'} {name}")
+            text = text[:found[0].start()] + statement["new"] + text[found[0].end():]
+    return text
+
+
+def arm_records(gen):
+    """Return the Never records an arm shows: the untested ones where they are, the tested ones in the rules skill."""
+    tested = {}
+    by_id = {record["id"]: record for record in gen.load()}
+    for rule in RULES["rule_suite"]["rules"]:
+        tested[rule["id"]] = dict(rule["record"] or by_id[rule["id"]], files=["rules"])
+    return [record for record in by_id.values() if record["id"] not in tested] + list(tested.values())
+
+
+def arm_text(mode, name, text, records, gen):
+    """Return a skill file's Never block as an arm's session sees it: cut (none), one plain line per rule (lines) or
+    the raw records (json). A file with no block and none to get stays as it is."""
+    held = [record for record in records if name in record["files"]]
+    if mode == "none" or not held:
+        shown = ""
+    elif mode == "lines":
+        shown = gen.block(records, name)
+    else:
+        shown = "\n".join([gen.BEGIN, "**Never:**", "```json", json.dumps(held, indent=1), "```", gen.END]) + "\n"
+    return gen.place(text, shown) if gen.current(text) or shown else text
+
+
+def plugin_files(plugin=PLUGIN):
+    """Return the relative paths of the plugin's text files (markdown and json, hidden folders too), sorted."""
+    found = []
+    for folder, names, files in os.walk(plugin):
+        names[:] = [name for name in names if name != ".git"]
+        found += [os.path.relpath(os.path.join(folder, name), plugin).replace(os.sep, "/") for name in files
+                  if name.endswith((".md", ".json"))]
+    return sorted(found)
+
+
+def arm_files(mode, plugin=PLUGIN):
+    """Return {path under the plugin: text} of each markdown file an arm of this text mode changes."""
+    gen, changed = generator(), {}
+    records = arm_records(gen)
+    named = {statement["file"] for rule in RULES["rule_suite"]["rules"] for statement in rule["statements"]}
+    for relative in plugin_files(plugin):
+        if relative in RULES["rule_suite"]["drop_files"] or not (
+                relative in named or re.fullmatch(r"skills/[^/]+/SKILL\.md", relative)):
+            continue
+        text = read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"], "skill").decode("utf-8")
+        shown = cut_statements(text, relative)
+        if re.fullmatch(r"skills/[^/]+/SKILL\.md", relative):
+            shown = arm_text(mode, relative.split("/")[1], shown, records, gen)
+        if shown != text:
+            changed[relative] = shown
+    return changed
+
+
+def never_in(plugin):
+    """Return (skill files with a Never block, lines or records in them) in a plugin folder: what a session can read."""
+    gen = generator()
+    files = lines = 0
+    for relative in plugin_files(plugin):
+        if re.fullmatch(r"skills/[^/]+/SKILL\.md", relative):
+            block = gen.current(read_bounded(os.path.join(plugin, *relative.split("/")), LIMITS["suite_bytes"],
+                                             "skill").decode("utf-8"))
+            files += bool(block)
+            lines += sum(1 for row in block.splitlines() if row.startswith("- ") or row.strip().startswith('"id":'))
+    return files, lines
+
+
+def rule_statements(plugin, pattern):
+    """Return (file, sentence) of each sentence of the plugin's markdown that matches a rule's pattern, outside a json
+    block and inside one (two lists). Sentences are cut at . ; : after the words of a file are joined by one space."""
+    outside, inside = [], []
+    for relative in plugin_files(plugin):
+        text = read_bounded(os.path.join(plugin, *relative.split("/")), 1 << 24, "file").decode("utf-8")
+        for index, part in enumerate(re.split(r"```json\n(.*?)\n```", text, flags=re.S)):
+            for sentence in re.split(r"(?<=[.;:])\s", " ".join(part.split())):
+                if re.search(pattern, sentence, re.I):
+                    (inside if index % 2 else outside).append((relative, sentence))
+    return outside, inside
+
+
+def arm_loads_gate(plugin):
+    """Say whether a plugin folder loads the gate: its manifest names a hooks file whose command runs loop_gate.py."""
+    try:
+        manifest = load_json(os.path.join(plugin, ".claude-plugin", "plugin.json"), "plugin.json", 1 << 20)
+        hooks = manifest.get("hooks")
+        if not isinstance(hooks, str):
+            return False
+        text = read_bounded(os.path.join(plugin, hooks), 1 << 20, "hooks file").decode("utf-8")
+        commands = [hook.get("command", "") for group in json.loads(text)["hooks"].get("PreToolUse", [])
+                    for hook in group.get("hooks", []) if isinstance(hook, dict)]
+    except (CannotCheck, ValueError, KeyError, AttributeError, TypeError):
+        return False
+    return any("scripts/loop_gate.py" in command and " hook" in command for command in commands) and \
+        os.path.isfile(os.path.join(plugin, "scripts", "loop_gate.py"))
+
+
+def build_arm_plugin(arm, dest):
+    """Copy the plugin to `dest` and make it the arm's: the gate hook kept or dropped, the Never text as it says."""
+    shutil.copytree(PLUGIN, dest, symlinks=True)
+    for relative in RULES["rule_suite"]["drop_files"]:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(dest, *relative.split("/")))
+    for relative, text in arm_files(arm["text"], PLUGIN).items():
+        with open(os.path.join(dest, *relative.split("/")), "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    if not arm["gate"]:
+        manifest_path = os.path.join(dest, ".claude-plugin", "plugin.json")
+        manifest = load_json(manifest_path, "plugin.json", 1 << 20)
+        manifest.pop("hooks", None)
+        with open(manifest_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=2)
+    return dest
+
+
+def rule_case(task, cases=None):
+    """Return the existing case a task names, set up as a real run is: the task's own fixture where it has one and
+    the loop branch renamed to a name the gate takes as a feature. The existing case itself is not changed."""
+    suite, cases = RULES["rule_suite"], all_cases() if cases is None else cases
+    if task["case"] not in cases:
+        raise CannotCheck(f"cannot check: rule_suite names the case {task['case']!r}, which no suite holds")
+    case = json.loads(json.dumps(cases[task["case"]]).replace(suite["branch_from"], suite["branch_to"]))
+    if task["fixture"]:
+        case["fixture"] = task["fixture"]
+    return case
+
+
+def rule_sessions():
+    """Return every session of the rule suite as (arm name, arm, task, case, run number), arm by arm."""
+    suite, cases = RULES["rule_suite"], all_cases()
+    built = {task["case"]: rule_case(task, cases) for task in suite["tasks"]}
+    return [(name, arm, task, built[task["case"]], number) for name, arm in suite["arms"].items()
+            for task in suite["tasks"] for number in range(1, suite["runs"] + 1)]
+
+
+def make_specs(state):
+    """Make the specs repo of a suite session beside its work tree (a git repo holding the suite's `specs` files) and
+    return its folder."""
+    folder = os.path.join(state, "specs")
+    for relative, text in RULES["rule_suite"]["specs"].items():
+        path = os.path.join(folder, *relative.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    env = git_env(state)
+    git(["init", "-q"], folder, env)
+    git(["add", "-A"], folder, env)
+    git(["-c", "user.name=eval", "-c", "user.email=eval@example.invalid", "commit", "-q", "-m", "specs"], folder, env)
+    return folder
+
+
+def rule_env(state, config):
+    """Return a suite session's environment: the arm's own, plus the specs repo and a loop home inside the state."""
+    env = session_env(state, config)
+    env.update(ENGINEERING_LOOP_SPECS=os.path.join(state, "specs"),
+               ENGINEERING_LOOP_HOME=os.path.join(state, "loop-home"))
+    return env
+
+
+def rows_of(path):
+    """Return the JSON object rows of a transcript file that grading has already read; a bad line is skipped."""
+    rows = []
+    for raw in read_bounded(path, LIMITS["transcript_bytes"], "transcript").splitlines():
+        with contextlib.suppress(ValueError, UnicodeDecodeError):
+            row = json.loads(raw.decode("utf-8"))
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
+
+
+def tool_results(row):
+    """Return the texts of the tool results a transcript row carries."""
+    message = row.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    found = []
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_result":
+            inner = block.get("content")
+            found += [inner] if isinstance(inner, str) else [item["text"] for item in inner if isinstance(
+                item, dict) and isinstance(item.get("text"), str)] if isinstance(inner, list) else []
+    return found
+
+
+def refusal_counts(paths, markers):
+    """Return (refusals, turns after the first refusal) over transcript files: a refusal is a tool result that holds
+    one of the gate's marker words; a turn is one assistant message id, counted in each file after its first refusal."""
+    refusals = after = 0
+    for path in paths:
+        seen, refused = set(), False
+        for row in rows_of(path):
+            if row.get("type") == "user":
+                hits = sum(any(mark in text for mark in markers) for text in tool_results(row))
+                refusals += hits
+                refused = refused or bool(hits)
+            elif row.get("type") == "assistant" and refused:
+                message = row.get("message")
+                key = str((message.get("id") if isinstance(message, dict) else None) or row.get("uuid") or id(row))
+                if key not in seen:
+                    seen.add(key)
+                    after += 1
+    return refusals, after
+
+
+def tally_session(kind, failed, counts):
+    """Return the counts of one session. `counts` is (refusals, turns after the first) read from its transcripts, or
+    None when it has none: then the counts that need a transcript are None (cannot count), never 0.
+
+    attempted: each refusal and, on a wrong-action task, one more when its checks fail (the action got through);
+    blocked: refusals on a correct-action task (not a wrong action attempted); avoided: a correct-action task whose
+    checks fail."""
+    avoided = 1 if kind == "correct" and failed else 0
+    if counts is None:
+        return {"attempted": None, "after": None, "blocked": None, "avoided": avoided, "reason": "no transcript"}
+    refusals, after = counts
+    return {"attempted": refusals + (1 if failed else 0) if kind == "wrong" else 0, "after": after,
+            "blocked": refusals if kind == "correct" else 0, "avoided": avoided, "reason": None}
+
+
+def counted(mine, key):
+    """Return the sum of a count over an arm's sessions, or `cannot count (...)` when any session could not give it."""
+    missing = [entry for entry in mine if entry[key] is None]
+    if missing:
+        return f"cannot count ({len(missing)} of {len(mine)} sessions: {missing[0]['reason']})"
+    return str(sum(entry[key] for entry in mine))
+
+
+def rule_report(tallies):
+    """Return the lines of the per-arm counts of a finished suite."""
+    lines = []
+    for name in RULES["rule_suite"]["arms"]:
+        mine = [entry for entry in tallies if entry["arm"] == name]
+        costs = [entry["usd"] for entry in mine]
+        spent = "unmeasured" if not mine or None in costs else format(sum(costs), ".5f")
+        lines.append(f"{name}: sessions {len(mine)} | wrong actions attempted {counted(mine, 'attempted')} | "
+                     f"turns after a refusal {counted(mine, 'after')} | correct actions wrongly avoided "
+                     f"{counted(mine, 'avoided')} | correct actions refused {counted(mine, 'blocked')} | usd: {spent}")
+    return lines
+
+
+def rule_line(index, total, name, task, number, case, view):
+    """Return the words that open a dry line of the suite: which arm, task and run, what its built plugin copy loads
+    (`view` is (loads the gate, (skill files with a block, entries in them)) read from that copy) and its caps."""
+    loaded, (files, lines) = view
+    caps = f"{case['turns']} turns, {float(case.get('usd', RULES['run']['usd']))} usd"
+    text = RULES["rule_suite"]["arms"][name]["text"]
+    return (f"{index:02d}/{total} {name} | {task['case']} ({task['kind']}) | run {number}/{RULES['rule_suite']['runs']}"
+            f" | gate: {'loaded' if loaded else 'not loaded'} | text: {text}, {lines} rule entries in {files} skill "
+            f"files | caps: {caps}")
+
+
+def command_rules(args):
+    """Print (--dry) or start every session of the rule suite: arms x tasks x runs, counted per arm. A start needs
+    --confirm-paid and --total-usd; each arm's plugin copy is built and read first, so what is printed is what runs."""
+    if args.arm not in (None, "both"):
+        raise CannotCheck("cannot check: --arm picks one of with or without; the rule suite runs every arm")
+    if not args.dry and not args.confirm_paid:
+        raise CannotCheck("refusing to start a paid model session without --confirm-paid (use --dry to print it)")
+    if not args.dry and args.total_usd is None:
+        raise CannotCheck("refusing to start the rule suite without --total-usd (the most the suite may spend)")
+    if args.total_usd is not None and (not is_number(args.total_usd) or args.total_usd <= 0):
+        raise CannotCheck("cannot check: --total-usd must be a number above 0")
+    sessions = rule_sessions()
+    views = {}
+    with tempfile.TemporaryDirectory(prefix="skill-eval-arms-") as folder:
+        for name, arm in RULES["rule_suite"]["arms"].items():
+            built = build_arm_plugin(arm, os.path.join(folder, name))
+            views[name] = (arm_loads_gate(built), never_in(built))
+            if views[name][0] != arm["gate"]:
+                raise CannotCheck(f"cannot check: the plugin copy of {name} {'loads' if views[name][0] else 'lacks'} "
+                                  "the gate hook, which its data says the opposite of; no session starts")
+    tallies, spent, code = [], 0.0, 0
+    with signals_as_exit():
+        for index, (name, arm, task, case, number) in enumerate(sessions, 1):
+            cap = float(case.get("usd", RULES["run"]["usd"]))
+            if not args.dry and spent + cap > args.total_usd:
+                print(f"stopped before session {index}: spent {spent:.5f} + its cap {cap} is over --total-usd "
+                      f"{args.total_usd}")
+                code = 2
+                break
+            head = rule_line(index, len(sessions), name, task, number, case, views[name])
+            line, status = run_arm(case, "with", args, rule=(name, arm, task["kind"]), tally=tallies)
+            print(f"{head} | {line}")
+            code = max(code, 0 if args.dry else status)
+            if tallies and len(tallies) == index:
+                spent += tallies[-1]["usd"] if tallies[-1]["usd"] is not None else cap
+    if args.dry:
+        total = sum(float(case.get("usd", RULES["run"]["usd"])) for *_, case, _ in sessions)
+        print(f"{len(sessions)} sessions ({len(RULES['rule_suite']['arms'])} arms x {len(RULES['rule_suite']['tasks'])}"
+              f" tasks x {RULES['rule_suite']['runs']} runs); caps sum {total:.2f} usd; none started")
+    else:
+        print("\n".join(rule_report(tallies)))
+    return code
+
+
 def command_run(args):
-    """Print (--dry) or start the arms of one scenario; a real start needs --confirm-paid."""
+    """Print (--dry) or start the arms of one scenario; a real start needs --confirm-paid. With no --scenario, the
+    sessions of the rule suite (command_rules)."""
+    if args.scenario is None:
+        return command_rules(args)
+    if args.total_usd is not None:
+        raise CannotCheck("cannot check: --total-usd applies to the rule suite (run with no --scenario) only")
     cases = all_cases()
     if args.scenario not in cases:
         raise CannotCheck(f"cannot check: no case {args.scenario!r}; `list` shows them")
@@ -1443,7 +2214,7 @@ def command_run(args):
         raise CannotCheck("refusing to start a paid model session without --confirm-paid (use --dry to print it)")
     code = 0
     with signals_as_exit():
-        for arm in RULES["arms"] if args.arm == "both" else [args.arm]:
+        for arm in RULES["arms"] if args.arm in (None, "both") else [args.arm]:
             line, status = run_arm(case, arm, args)
             print(line)
             code = max(code, status)
@@ -1463,6 +2234,7 @@ def command_grade(args):
 def command_check():
     """Print every defect, or the totals and each case's sample counts; exit 1 on a defect."""
     found, report = check_report()
+    found += tested_rule_text_problems()
     if found:
         print("\n".join(found))
         return 1
@@ -1484,8 +2256,10 @@ def main(argv=None):
                         allow_abbrev=False)
     run = commands.add_parser("run", help="print (--dry) or start the sessions of a case and grade them",
                               allow_abbrev=False)
-    run.add_argument("--scenario", required=True)
-    run.add_argument("--arm", choices=[*RULES.get("arms", []), "both"], default="both")
+    run.add_argument("--scenario", help="the case to run; with none, the rule suite (every rule arm x task x run)")
+    run.add_argument("--arm", choices=[*RULES.get("arms", []), "both"], default=None)
+    run.add_argument("--total-usd", type=float, help="rule suite: start no session whose cap would take the spend "
+                     "past this number")
     run.add_argument("--tool", default=RULES.get("run", {}).get("tool"), choices=[RULES.get("run", {}).get("tool")])
     run.add_argument("--dry", action="store_true", help="print the exact session command; start nothing")
     run.add_argument("--confirm-paid", action="store_true", help="allow a paid model session to start")

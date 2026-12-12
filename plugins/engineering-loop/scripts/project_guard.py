@@ -1,4 +1,5 @@
 """Layer 3 at merge: the driver runs the guard scan on an item's commits and records what it found."""
+import json
 import os
 import re
 
@@ -6,8 +7,11 @@ import check_backlog
 import hidden_text
 import loop_paths
 from loop_md import write_atomic
-from project_guard_run import clean, scan
-from project_guard_text import HEADING, INTRO, code, expected, finding_text, intro, lines, section_lines  # noqa: F401
+from project_guard_blocks import (ANY_HEADING, BLOCK, RECORD_BLOCK, SPEAKS, forged,  # noqa: F401
+                                  read_text, split_blocks)
+from project_guard_run import INDEX, clean, scan
+from project_guard_text import (HEADING, INTRO, NO_PACKS, code, expected, finding_text,  # noqa: F401
+                                intro, lines, section_lines)
 
 MODES = ("report", "enforce", "off")
 FIELD = r"(?:^\s*-\s*|·\s*){}:\s*([^·\n]*)"
@@ -35,7 +39,55 @@ def read_settings(text):
                          "(one line; leave it out for no)")
     if mode == "off" and answer == "yes":
         raise ValueError("preflight.md says 'Guard scan: off' and 'Guard scan required: yes', which cannot both hold")
+    if answer == "yes" and read_packs(text) == []:
+        raise ValueError("preflight.md says 'Guard scan required: yes' and 'Packs: none': a required scan with no "
+                         "packs chosen cannot hold (leave required out, or choose a pack)")
     return mode, answer == "yes"
+
+
+LOOSE_PACKS = re.compile(r"(?:^[ \t]*[-*]?[ \t]*|\u00b7[ \t]*)(packs[ \t]*:)", re.IGNORECASE | re.MULTILINE)
+EXACT_PACKS = re.compile(r"(?:^[ \t]*-[ \t]*|\u00b7[ \t]*)Packs:", re.MULTILINE)
+
+
+def near_misses(text):
+    """Return each spelling of a `Packs:` label at the start of a line or after a dot that is not the exact segment."""
+    exact = {found.end() - len("Packs:") for found in EXACT_PACKS.finditer(text)}
+    lines = text.splitlines()
+    return [lines[text.count("\n", 0, found.start(1))].strip()[:80] for found in LOOSE_PACKS.finditer(text)
+            if found.start(1) not in exact]
+
+
+def read_packs(text):
+    """Return the packs a preflight's `Packs:` segment chose: None when absent (every pack), [] for none, else ids.
+
+    The segment sits on the `Guardrails:` line. Raise ValueError for a repeat, an empty value or an id not in the index.
+    """
+    found = values(text, "Packs")
+    spelled = near_misses(text)
+    if spelled:
+        raise ValueError(f"preflight.md has '{spelled[0]}', which looks like the 'Packs:' segment but is not written "
+                         "as '· Packs: id, id' or '· Packs: none' (exact spelling and case, on the Guardrails line); "
+                         "it would be read as absent and every pack would run")
+    if not found:
+        return None
+    if len(found) > 1:
+        raise ValueError("preflight.md has more than one 'Packs:' segment (leave it out for every pack)")
+    value = found[0].strip("[]` ")
+    if value.lower() == "none":
+        return []
+    chosen = [name.strip("[]` ") for name in value.split(",")]
+    if len(chosen) > 1 and any(name.lower() == "none" for name in chosen):
+        raise ValueError(f"preflight.md has 'Packs: {value}': none cannot be combined with pack ids")
+    try:
+        with open(INDEX, encoding="utf-8") as handle:
+            known = [pack["id"] for pack in json.load(handle)["packs"]]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"preflight.md has 'Packs:' but the plugin's pack index cannot be read: {error}")
+    bad = [name or "(empty)" for name in chosen if name not in known]
+    if bad:
+        raise ValueError(f"preflight.md has 'Packs: {value}': not in the pack index: {', '.join(bad)} "
+                         f"(known: {', '.join(known)}; or none)")
+    return list(dict.fromkeys(chosen))
 
 
 def refusal(record):
@@ -58,42 +110,10 @@ def refusal(record):
     return f"guard scan (enforce) refuses the merge: {len(named)} blocking finding(s): {'; '.join(named[:3])}{more}"
 
 
-BLOCK = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]*" + re.escape(HEADING) + r"[ \t#]*$", re.IGNORECASE)
-RECORD_BLOCK = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]*Guard scan[ \t#]*$", re.IGNORECASE)
-ANY_HEADING = re.compile(r"^[ \t]{0,3}(#{1,6})(?:[ \t]|$)")
-
-
-def split_blocks(text, pattern=BLOCK):
-    """Return (the lines outside every block the heading pattern names, the lines of each), for any heading level."""
-    outside, blocks, level = [], [], None
-    for line in text.splitlines():
-        found = pattern.match(line)
-        heading = ANY_HEADING.match(line)
-        if found:
-            level = len(found.group(1))
-            blocks.append([])
-        elif level and heading and len(heading.group(1)) <= level:
-            level = None
-        if level and not found:
-            blocks[-1].append(line)
-        elif not level:
-            outside.append(line)
-    return outside, blocks
-
-
 def summary_block(record):
     """Return the lines of the driver's block in an item's run summary: the intro, then the record's lines."""
     first, *rest = lines(record)
     return [intro([record]), f"- {first}", *rest]
-
-
-def read_text(path):
-    """Return a file's text, or None when it cannot be read."""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError):
-        return None
 
 
 def write_summary(spec, record):
@@ -112,14 +132,6 @@ def summary_path(spec, entry):
     """Return the item's run-summary.md when it holds the driver's Guard scan block, else None."""
     path = os.path.join(spec, "run-summary.md") if spec else None
     return path if path and entry.get("guard_scan") and os.path.isfile(path) else None
-
-
-SPEAKS = re.compile(r"guard\s*scan\s*:", re.IGNORECASE)
-
-
-def forged(lines_):
-    """Return the lines that speak for the guard scan: any line with the words `guard scan:` in it."""
-    return [line.strip() for line in lines_ if SPEAKS.search(line)]
 
 
 def record_problems(text, status):
@@ -206,7 +218,13 @@ def at_merge(cfg, item, entry, tree, tip, commit, spec, delivered=False):
     """
     mode, required = cfg.get("guard_scan", "report"), cfg.get("guard_scan_required", False)
     record = {"mode": mode, "required": required, "range": f"{tip[:12]}..{commit[:12]}"}
-    found = {"outcome": "off", "reason": "preflight"} if mode == "off" else scan(tree, tip, commit, mode)
+    packs = cfg.get("guard_packs")
+    if mode == "off":
+        found = {"outcome": "off", "reason": "preflight"}
+    elif packs == []:
+        found = {"outcome": "off", "reason": NO_PACKS}
+    else:
+        found = scan(tree, tip, commit, mode) if packs is None else scan(tree, tip, commit, mode, packs)
     if found.get("outcome") == "skipped" and found.get("commits") == 0 and not delivered:  # a claimed tip adds commits
         found = {"outcome": "not_run", "reason": f"the item's range {tip[:12]}..{commit[:12]} holds no commits, so "
                                                  "nothing was scanned"}

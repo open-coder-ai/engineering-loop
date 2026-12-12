@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,6 +55,22 @@ class ProjectLead(unittest.TestCase):
         self.assertIn("the preflight here is `python", named)
         self.assertIn('dry_run.py" preflight', named)
 
+    def test_the_layout_2_prompt_names_every_feature_of_the_split_in_an_order_its_after_lines_allow(self):
+        """R4c's lead asked 'which feature?': the skill never chooses for the person, so the sandbox names them."""
+        with tempfile.TemporaryDirectory() as folder:
+            for name, after in (("alpha", "zeta"), ("zeta", "none")):
+                os.makedirs(os.path.join(folder, "tally", name))
+                with open(os.path.join(folder, "tally", name, "feature.md"), "w", encoding="utf-8") as handle:
+                    handle.write(f"# Feature: {name}\n- After: {after}\n- Kind: feature\n")
+            with open(os.path.join(folder, "tally", "split.md"), "w", encoding="utf-8") as handle:
+                handle.write("kind: project\n")
+            prompt = dry_run_agent.lead_prompt(folder, "/prod", ["tally"])
+            self.assertTrue(prompt.endswith(
+                " The person names every feature of each split to run, listed by name in an order their After lines "
+                "allow: split tally: zeta, alpha."), prompt[-200:])
+            self.assertNotIn("__FEATURES__", prompt)
+            self.assertNotIn("The person names", dry_run_agent.lead_prompt(folder, "/prod"))
+
     def test_the_tip_is_checked_before_the_first_item_after_each_delivery_and_after_a_resume(self):
         first_run = self.text.index(STEP + "run --item [W00N]")
         self.assertLess(self.text.index(STEP + "tip` before the first item, and again after every `resume`"), first_run)
@@ -87,7 +104,12 @@ class ProjectLead(unittest.TestCase):
         self.assertIsNone(person_step.step_of(["python", "project_run.py", "resume"]))
 
     def test_each_item_runs_as_a_background_step_not_as_a_sub_agent(self):
-        self.assertIn("as a background command with the longest timeout your tool allows", self.text)
+        flat = " ".join(self.text.split())
+        self.assertIn("as a background command whose limit is longer than the item's own time limit in preflight.md",
+                      flat)
+        self.assertIn("in Claude Code, `run_in_background` with a timeout of 7200000 ms. "
+                      "A foreground limit is too short", flat)
+        self.assertNotIn("the longest timeout your tool allows", self.text)
         self.assertNotIn("item-worker", self.text)
         self.assertFalse(os.path.exists(os.path.join(PLUGIN, "agents")))
 

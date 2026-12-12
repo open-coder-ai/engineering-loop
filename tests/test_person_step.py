@@ -20,6 +20,7 @@ import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+import person_step_lock  # noqa: E402
 
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
@@ -66,6 +67,8 @@ class Hook(unittest.TestCase):
                               ("python3 project_run.py clear-session --item W002 --repo .", "clear-session"),
                               ("python3 project_run.py resume --lift-stop --repo .", "resume"),
                               ("python3 project_run.py resume --repo . --lift-stop", "resume"),
+                              ("python3 project_run.py resume --approval abcdef123456 --repo .", "resume"),
+                              ("python3 project_run.py resume --repo . --approval=abcdef123456", "resume"),
                               ("python3 -m check_backlog approve demo --by Dev", "approve")):
             for mode in MODES_THAT_ASK:
                 said = self.answer(command, mode)
@@ -86,6 +89,29 @@ class Hook(unittest.TestCase):
         self.assertIn("left for item W007 in repo prod", said["permissionDecisionReason"])
         said = self.answer("python3 project_run.py resume --lift-stop --repo prod")
         self.assertIn("lift the stop you made in repo prod", said["permissionDecisionReason"])
+        said = self.answer("python3 project_run.py resume --approval abcdef123456 --repo prod")
+        self.assertIn("re-pin the run of repo prod", said["permissionDecisionReason"])
+        self.assertNotIn("lift the stop", said["permissionDecisionReason"])
+
+    def test_amend_asks_in_every_mode_that_asks_and_records_a_grant_for_its_exact_line(self):
+        for command in ("python3 project_run.py amend --split release-1 --repo .",
+                        "python3 ../scripts/project_run.py amend --repo . --split=release-1"):
+            for mode in MODES_THAT_ASK:
+                said = self.answer(command, mode)
+                self.assertEqual(said and said["hookSpecificOutput"]["permissionDecision"], "ask", (command, mode))
+                self.assertIn("a person's step (project_run.py amend)", said["permissionDecisionReason"])
+                self.assertTrue(self.grant()["step"].endswith("amend"))
+
+    def test_the_prompt_names_the_split_amend_opens_an_amendment_of(self):
+        said = self.answer("python3 project_run.py amend --split release-1 --repo prod")
+        self.assertIn("open an amendment of the approved split release-1 in repo prod", said["permissionDecisionReason"])
+
+    def test_amend_is_denied_where_no_prompt_is_assured_and_is_no_step_for_project_step(self):
+        for mode in MODES_WITHOUT_PROMPT:
+            said = self.answer("python3 project_run.py amend --split release-1", mode)
+            self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "deny", mode)
+        self.assertIsNone(self.grant())
+        self.assertIsNone(self.answer("python3 project_step.py amend --split release-1"))
 
     def test_a_mode_without_a_prompt_is_denied_and_no_grant_is_written(self):
         for mode in MODES_WITHOUT_PROMPT:
@@ -107,6 +133,7 @@ class Hook(unittest.TestCase):
         for command in ("python3 project_run.py status", "python3 check_backlog.py check demo", "echo unpark",
                         "python3 project_run.py resume --repo .", "python3 project_run.py resume",
                         "python3 project_step.py resume --lift-stop",
+                        "python3 project_step.py resume --approval abcdef123456 --repo .",
                         "python3 -c 'print(1)' project_run.py unpark", "grep project_run.py unpark notes.md"):
             self.assertIsNone(self.answer(command), command)
         self.assertIsNone(self.grant())
@@ -393,7 +420,7 @@ class LineGrants(unittest.TestCase):
         lock = os.path.join(folder, person_step.LOCK_NAME)
         with open(lock, "w", encoding="utf-8"):
             pass
-        with mock.patch.object(person_step, "LOCK_TRIES", 3), mock.patch.object(person_step, "LOCK_WAIT", 0):
+        with mock.patch.object(person_step_lock, "LOCK_TRIES", 3), mock.patch.object(person_step_lock, "LOCK_WAIT", 0):
             with self.assertRaises(person_step.GrantError):
                 self.give()
             self.assertEqual(self.files(), [person_step.LOCK_NAME])
@@ -428,7 +455,7 @@ class LineGrants(unittest.TestCase):
         mutex = lock + ".takeover"
         with open(mutex, "w", encoding="utf-8"):
             pass  # a waiter made it just now; the looker below saw an older one, and renames this one aside
-        with mock.patch.object(person_step, "stale", side_effect=[True, False]):
+        with mock.patch.object(person_step_lock, "stale", side_effect=[True, False]):
             person_step.take_over(lock)
         self.assertTrue(os.path.exists(mutex))
         self.assertEqual(os.listdir(folder), [person_step.LOCK_NAME + ".takeover"])

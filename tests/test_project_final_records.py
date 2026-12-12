@@ -35,7 +35,7 @@ class HumanChecks(FinalRepo):
     def assert_ok(self):
         """Assert the check passes and says nothing else."""
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
 
     def test_a_table_equal_to_the_approved_checks_passes_silently(self):
         self.assertIn(TABLE + ROW, self.record())

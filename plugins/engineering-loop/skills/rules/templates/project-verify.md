@@ -2,6 +2,7 @@
 
 - Commit verified: [full 40-character hash of the project branch head] · Approval: sha256 [hash of approval.json] · Project lock: sha256 [hash of tests-lock.json, or none]
 - Items: [n] · Merged: [n] · Failed: [n] · Parked: [n] · Blocked: [n]
+- Approvals in order: [only when the project was approved more than once: the driver's line, copied exactly; else delete this line]
 
 ## Commands run (real output)
 | Command | Result | Notes |

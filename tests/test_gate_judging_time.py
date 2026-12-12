@@ -38,7 +38,7 @@ def hook_answer(command, clock=None):
         reads.append(1)
         return len(reads) * STEP
 
-    with mock.patch.object(loop_gate, "stdin_text", return_value=payload), redirect_stdout(out), \
+    with patch_gate("stdin_text", return_value=payload), redirect_stdout(out), \
             mock.patch.object(gate_base.time, "monotonic", moved if clock is None else real):
         loop_gate.hook()
     os.rmdir(folder)

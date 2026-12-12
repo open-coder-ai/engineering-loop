@@ -3,6 +3,7 @@ test_confirmation2_driver
 test_e2e_run
 test_figure
 test_final_round
+test_folder_mode_e2e
 test_gate_verify_checkouts
 test_hostile_home
 test_lazy_fetch_stripped

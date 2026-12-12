@@ -20,52 +20,51 @@ interrupted (the step ended its feature session first).
 
 Layout 2 (a project folder with a `.layout` file) is what this skill leads: a split `[project]/[split]` holding one
 folder per feature, each run by its name. A layout-1 folder (`[project]/project/`, items `W00N`) is led the same way
-until P8 migrates it: a line marked "layout 1" applies only to such a project, never to a split. Words marked
-"(P3c)" arrive with the P3c driver: until it is in the plugin they do not exist, so if a step refuses one, report it
-and stop; never fall back to another command.
+until P8 migrates it: a line marked "layout 1" applies only to such a project, never to a split. If a step refuses a
+command, report it and stop; never fall back to another command.
 
 ## 1. Approve, check and start
 Intake and approval are the `engineering-loop:idea-to-pr` skill's steps 1 to 10: follow them there when the split or a
 feature has no `approval.json`, so the person approves at the app's permission prompt. Then, as its step 11 says, run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [project]/[split]`, the same for each
 approved `[project]/[split]/[feature]`, and
-`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`; report each FAIL and stop on one. Also tell the person every `SKIP` line of check 5, with its reason, at
+`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`; report each `fail` and stop on one. Also tell the person every `skipped` line of check 5, with its reason, at
 start, resume and finish alike: it says GitHub confirmed no required status check, so whether CI runs on the final
 pull request is theirs to confirm; it blocks nothing. In
 a dry run, which says it is a sandbox and names its preflight (`dry_run.py preflight [project]`), run that preflight in
-place of `preflight.py check` (layout 1 only: every dry-run case is a layout-1 project until P7 moves them): the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its
-FAILs there say nothing about the split. Tell the person what the idea-to-pr step 10 summary tells them, with one
+place of `preflight.py check` (it takes the project folder or a split's, and a dry-run sandbox of either layout): the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its
+FAILs there say nothing about the split. Tell the person which guardrail packs the approved preflight's `Packs:` segment chose (none written means every pack; `none` means no scan packs, and the record says so); the person chose them at intake (idea-to-pr step 8). Tell the person what the idea-to-pr step 10 summary tells them, with one
 change: you lead the features from this session, and each one reaches the project branch only through
 `project_step.py run`. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start`, for a split with
---split [split] added (P3c; start never guesses the split). Exit 1 or 2: report it as it stands and stop. Exit 0: run
+--split [split] added (start never guesses the split). Exit 1 or 2: report it as it stands and stop. Exit 0: run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip` before the first item, and again after every
 `resume`: `run` starts a feature only on a project branch tip a step has checked green, and refuses (exit 2) naming
 `tip` when none has. `tip`, `resume` and `finish` take the only started split; when several are started they refuse
-and list them: add --split [split] (P3c), never pick one yourself.
+and list them: add --split [split], never pick one yourself.
 
 ## 2. The features
 Show the person the open features: `loop_features.py list --open --split [split]` (the plugin's scripts folder, as
 above). A feature is ready when every feature in its `After` line is merged in `status.json`. The person names the
 feature to run; never choose one for them, never rename one to make it usable, and never start one whose `After` is
 not merged (layout 1: take the ready items in backlog order). Run it with
-python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split; P3c) or
+python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split) or
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]` (layout 1 only)
-as a background command with the longest timeout your tool allows (three items took 77 minutes in dry run 12).
+as a background command whose limit is longer than the item's own time limit in preflight.md: in Claude Code, `run_in_background` with a timeout of 7200000 ms. A foreground limit is too short and kills the item mid-plan (three items took 77 minutes in dry run 12).
 A feature checkout runs no LFS filter. If a file in it reads as an LFS pointer (version https://git-lfs...),
 run `git lfs pull` in that checkout when the project uses LFS.
 
 Layout 1 only: Run one item at a time, also when several are ready: an item whose session overlapped another's delivery is
-parked ("project branch moved"). In a split (P3c): ready features of a split may run beside each other, each as its own
+parked ("project branch moved"). In a split: ready features of a split may run beside each other, each as its own
 run --feature background command, its own session and its own work checkout. Never put two features through one
 session, never start a second `run` of a feature while its claim is live, never touch another feature's folder or
 checkout, and run nothing else in the production or specs repo while a `run` is going. When a run ends, read its
 output and `status.json`:
 - exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then ask the person which
   newly ready feature to start. When `tip` names a repair item for a red project branch, run it the same way
-  before any other (layout 1 only: `run --item [R00N]`; a split: run --feature repair-N, P3c); a second red is its stop.
+  before any other (layout 1 only: `run --item [R00N]`; a split: run --feature repair-N); a second red is its stop.
 - exit 1 with the item failed and no stop named ("stopped:" is not in the output): the split goes on. Report the
   feature and its reason, run `tip`, and take the next ready item; the items after the failed one stay blocked.
-- exit 1 with the feature parked because the project branch moved (a split, P3c): run the same run --feature again when
+- exit 1 with the feature parked because the project branch moved (a split): run the same run --feature again when
   the person says; the driver then starts a catch-up session that only merges `origin/project/[split]` into
   `loop/[feature]`, resolves and runs verify again. It counts in the split budget and the feature's attempts. Never do
   the merge yourself.
@@ -88,7 +87,10 @@ output and `status.json`:
   - Give it the printed refusal, the production repo path and the split name; it reads only status.json.
   - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
     shell and --split when the project is laid out in splits, and one sentence why.
-  - accept, unpark, clear-session and resume --lift-stop are a person's steps: you never run them.
+  - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
+    a person's steps: you never run them. So are `check_backlog.py approve`, `loop_features.py ship`,
+    `project_step.py reopen`, `loop_gate.py accept-config` and `close_review.py accept-finding`, which run only on the
+    person's Allow at the app's permission prompt or in their own terminal.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause.
 
 Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,
@@ -113,8 +115,8 @@ session is still alive; never delete a file in the loop's home to get past it. T
 
 ## 4. Judge and finish
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and do what the idea-to-pr skill's `finish`
-   section says with its exit and its record. For a split (P3c) `finish` also closes the split at that head: no feature
-   runs after it until the person reopens it.
+   section says with its exit and its record. For a split `finish` also closes the split at that head: no feature
+   runs after it until the person reopens it. `finish` refuses (exit 1, the open row named in `stopped`) and closes nothing while a blocking close-review row is open for that head; fix it and review again, or a person runs `close_review.py accept-finding` for the row. A split with no close review begun is not asked.
    After it exits 0 or 1, dispatch one sub-agent with a fresh context:
    - It reads only status.json and project-verify.md of the split.
    - It writes finish-report.json in your scratch folder: complete (true when every item is merged), items (item,
@@ -132,11 +134,12 @@ session is still alive; never delete a file in the loop's home to get past it. T
    `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" check [project folder]` (layout 1; a split: its folder)
    and fix what it refuses.
 4. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
-   person opens and merges the final pull request; you run neither. For a split (P3c), the person's steps only, never yours
+   person opens and merges the final pull request; you run neither. For a split, the person's steps only, never yours
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]
    --repo [production repo] opens a finished split again; python [plugin scripts path]/loop_features.py ship [split]
    --repo [production repo], after the final pull request merged, ends the split.
 
-The person's steps stay three: approve the split and its features (the prompt), lift a park (the prompt), and open and
-merge the final pull request. Two more exist only for a fault: lifting a stop the person made, and clearing a killed
-run's launch; and for a split (P3c) two more end or reopen it.
+The person's steps are the ones `person_step.py` lists: approve the split and its features (the prompt), lift a park
+(the prompt), and open and merge the final pull request. Others exist only for a fault: `accept`, lifting a stop the person
+made (`resume --lift-stop`), and clearing a killed run's launch (`clear-session`). For a split, `reopen` and `ship` open and
+end it again, and for a split a run has started, `amend`, `amend --cancel` and `resume --approval HASH` change what was approved.

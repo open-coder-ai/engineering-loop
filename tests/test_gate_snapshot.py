@@ -22,10 +22,13 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.folder = os.path.realpath(os.path.join(self.tmp, "work"))
         self.state = os.path.join(self.tmp, "state")
+        self.specs_folder = os.path.join(self.tmp, "loop-specs")
+        os.makedirs(self.specs_folder)
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.tmp, "home")}
         os.makedirs(self.folder)
         self.put("a.txt", "a\n")
         code, out, err = run_script("loop_paths.py", "set", "--folder", self.folder, "--state", self.state,
+                                    "--specs-folder", self.specs_folder,
                                     env=self.env)
         self.assertEqual((code, err), (0, ""), out)
 
@@ -106,7 +109,7 @@ class Check(Base):
         code, out, err = self.check(head)
         self.assertEqual(code, 2, out)
         self.assertIn("sub/locked.txt", err)
-        self.assertNotIn("ok", out)
+        self.assertNotIn("pass: ", out)
 
     def test_each_unreadable_file_is_named(self):
         if os.name == "nt":
@@ -264,6 +267,7 @@ class LabelLimit(Base):
 
     def test_the_setup_notice_states_the_limit(self):
         code, out, err = run_script("loop_paths.py", "set", "--folder", self.folder, "--state", self.state,
+                                    "--specs-folder", self.specs_folder,
                                     env=self.env)
         self.assertEqual(code, 0, err)
         self.assertIn("tests lock", out)

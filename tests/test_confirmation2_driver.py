@@ -91,8 +91,8 @@ class InheritedGitDir(RepoCase):
     def test_the_suite_commands_get_no_inherited_git_variable(self):
         tree = suite_clone.checkout(self.repo, self.outside, self.base)
         suite_clone.cut(tree)
-        seen = os.path.join(self.outside, "seen.txt")
-        command = f"git remote get-url origin > {seen}"
+        seen = os.path.join(tree, "seen.txt")  # the box stops a write outside the checkout
+        command = "git remote get-url origin > seen.txt"
         with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(self.victim, ".git"), "GIT_WORK_TREE": self.victim}):
             self.assertIsNone(project_run.run_suite({"cfg": {"suite": [command], "hours": 1}}, tree))
         with open(seen, encoding="utf-8") as handle:
@@ -128,9 +128,10 @@ class InheritedGitDir(RepoCase):
         # P5c round 4: git runs on a private copy of the git folder, so the loop sets GIT_DIR, GIT_WORK_TREE,
         # GIT_OBJECT_DIRECTORY and GIT_OPTIONAL_LOCKS itself; nothing inherited ("x", "y") reaches git
         # W2-44e: GIT_NO_LAZY_FETCH on every git; no transport at all for a command that contacts no remote
+        # W2-41: GIT_GRAFT_FILE is the null device on every git, so info/grafts swaps no commit's parents
         loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_WORK_TREE",
                      "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                     "GIT_CONFIG_COUNT", "GIT_NO_LAZY_FETCH")
+                     "GIT_CONFIG_COUNT", "GIT_NO_LAZY_FETCH", "GIT_GRAFT_FILE")
         self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
                           and name not in loops_own and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))],
                          [])
@@ -231,12 +232,13 @@ class CleanClosesFirst(Sandbox):
             self.assertEqual([h.name for h in handles if not h.closed and h.name == path], [], "removed while open")
             real_remove(path)
 
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(dry_run, "open", tracked, create=True), \
+        with mock.patch.dict(os.environ, self.person), mock.patch.object(dry_run, "open", tracked, create=True), \
                 mock.patch.object(dry_run.os, "remove", side_effect=remove), \
-                contextlib.redirect_stdout(io.StringIO()) as out:
+                contextlib.redirect_stdout(io.StringIO()) as out:  # the pointer is in the person's own loop home
+            self.assertTrue(os.path.exists(dry_run.last_path()))
             self.assertEqual(dry_run.main(["clean", self.sandbox]), 0)
+            self.assertFalse(os.path.exists(dry_run.last_path()))
         self.assertEqual(out.getvalue().strip(), f"dry run: removed {self.sandbox}")
-        self.assertFalse(os.path.exists(os.path.join(self.env["ENGINEERING_LOOP_HOME"], dry_run.LAST)))
         self.assertFalse(os.path.exists(self.sandbox))
 
 

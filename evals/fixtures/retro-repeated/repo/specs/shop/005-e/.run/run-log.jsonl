@@ -1,0 +1,2 @@
+{"agent": "implementer-agent", "kind": "refusal", "policy": "tests locked", "time": "2026-11-05 10:00 UTC", "where": "Bash"}
+{"kind": "stage", "stage": "build", "time": "2026-11-05 10:00 UTC"}

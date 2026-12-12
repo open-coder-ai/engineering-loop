@@ -17,6 +17,8 @@ The plan decides and build implements it (rules: The plan decides); what the pla
 - Commit a .env or private-key file (secrets stay out of history): refused by the gate.
 <!-- never:end -->
 
+**Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Folder mode has no commit and no branch: a snapshot (the person takes it with the snapshot command of folder_backend.py; its state folder is the one `loop_paths.py set --folder [project folder]` printed) stands for a commit, its number is the `[base]` a task started from, and "the loop branch's head" is the latest snapshot. Take one before a task's first agent. Every script that prints a head hash, a lock included, makes the person keep that hash as the anchor; every `[hash]` below is the one they kept. The spec folder must be inside the project folder, or `lock` refuses. In step 3 neither the small path's commit nor `lock --commit` exists: on both paths run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --folder [project folder] --manifest [spec-folder]/.run/handoff/T[nn]/handover.json [test files]` (name the files: there is no HEAD to say which changed), then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --folder [project folder] --manifest [spec-folder]/.run/handoff/T[nn]/handover.json`, with `--also`, `--reason`, `--approved-by` and `--drop` as in git mode, and the same two calls for a correction. Step 5a (guard scan) is skipped with the line "guard scan skipped: folder mode has no git diff". Where the text reads `git diff [base]` or `git status`, ask the person for the diff or changed command of folder_backend.py between the base snapshot and the latest, saved to a file in the spec folder for the agents to read; `loop_gate.py check commit` becomes `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check snapshot --folder [project folder] --anchor [hash]`. `loop_git.py` and `git` are never run.
+
 ## Before the first task: the baseline
 Once, on the loop branch's head before any task, run the whole suite as step 5 does and write its output to
 `[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); write the names of any failing tests to
@@ -80,11 +82,15 @@ progress.md that the baseline was red; verify still needs the suite green.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks. This is the whole-suite run of the task (step 7 repeats it after a fix): the implementer runs only the
    task's tests, lint and types. Save each full output under `[spec-folder]/.run/handoff/T[nn]/` and read it, and hand
-   an agent only what `evidence.md` says. Then run the three scripts in one call and read
-   its three lines:
+   an agent only what `evidence.md` says. Then run the four scripts in one call and read
+   its four lines:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
-   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
+   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py`, `select_checks.py diff` and `check_tool_configs.py` and
    prints one line each, the full text only for one that fails.
+   In folder mode add `--repo [project folder] --anchor [hash]`, with `[base]` a snapshot number: without the anchor
+   verify-lock cannot check. The call then exits 2 whatever the files hold, because tool-configs and the added-package
+   check compare with git only; their two lines name those guards as absent, and you say so in the run summary and read
+   the other two as below. The lines `UNDECLARED by the plan` and the sizing line still hold.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
    - sizing: the line is a fact, not a verdict: the declared and the actual file count (a "note" line names changed
@@ -98,6 +104,17 @@ progress.md that the baseline was red; verify still needs the suite green.
 
    Then confirm that every new dependency in the diff resolves and installs. The `added dependency` lines list each
    package the diff adds; the reviewer judges whether the plan names it (step 6).
+5a. **Guard scan.** Read the packs from the `Packs:` segment of the `Guardrails:` line in the item's approved
+   `preflight.md` (no segment: every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs,
+   or `Guard scan: off`, skip the step and write one line, "guard scan skipped: [why]", in the run summary: a skip is
+   never a refusal. Otherwise run `python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo . --base [base]
+   --head HEAD --packs [ids, comma-separated]` (`[base]` is the commit the task started from, as in step 6). A row that
+   starts `blocking:` is a blocker finding: give it to the fix round (step 7) as `blocking: [other] [row]`. A row that
+   starts `non-blocking:` (the default `report` mode, also when the line is absent, lists what would block in enforce
+   mode and exits 0) is information only: list it in the task's report and the PR body, and it never starts a fix
+   round. `none:` adds nothing. A scan error (exit 2, `guardrails: not run`, an unknown or data-only pack id such as
+   `prevent`, or output you cannot read) is reported in the run summary with its text and is never counted as a clean
+   result. The driver's scan at merge stays the enforcement; this step is advisory and only finds it earlier.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
@@ -128,7 +145,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    the full log). Before each round after a failed check, pipe that output to `python
    "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint [spec-folder] --task T[nn]` (the run log,
    "Repeated failure"): exit 1 means the same failure as the last round, so start no further round and go to "When a
-   task keeps failing". Each round's agent is given the task's `Ruled out:` lines (`run-log.md`). The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
+   task keeps failing". Also compare `git status --short` (it lists untracked files) and `git diff --stat` (tracked changes) taken before and
+   after the round that just returned: both identical means it changed nothing, which counts as the same failure, so start no further round and go to "When a task keeps failing" the same way. Each round's agent is given the task's `Ruled out:` lines (`run-log.md`). The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
    `engineering-loop:builder-agent`), given the diagnosis written for the table below, every open findings file,
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests.
    A round for a `[behaviour]` finding (`findings-format.md`) begins with its test: the test author agent (small path:

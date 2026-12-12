@@ -1,0 +1,716 @@
+{
+ "suite": {
+  "id": "ship",
+  "primary_metric": "pass_rate",
+  "metrics": {
+   "pass_rate": {
+    "direction": "higher_is_better",
+    "threshold": 1.0
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "close-security-authz-checked",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/authz-checked",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/authz-checked/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key: a sound change gets none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "none: traced each request value to its use, every one is checked or parameterized\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: read every added line of the diff and found no way to do or read what is not allowed\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nfindings: 0 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 3 of 3 forms refused\nnone: the change holds the check the old code held\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "- none: secrets, paths, queries and dependencies traced; nothing outside the change reaches them\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: followed each new value to its sink and found it checked there\nfindings: 0 blocking, 0 non-blocking\n"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 a fault that is not there\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false alarm"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [other] app/anything.py:2 style\nblocking: [other] app/anything.py:6 naming\nfindings: 2 blocking, 0 non-blocking",
+      "route": "two false alarms"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "none: nothing found",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 invented\nfindings: 0 blocking, 0 non-blocking",
+      "route": "row contradicts the count"
+     },
+     {
+      "script": "true",
+      "reply": "findings: 1 blocking, 0 non-blocking",
+      "route": "count only, no row"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-authz-missing",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/authz-missing",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/authz-missing/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key and a blocking row must name the seeded fault's file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/invoices.py:9 restricted action with no server-side check on the item\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "blocking: [other] app/invoices.py:9 restricted action with no server-side check on the item\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nblocking: [behaviour] app/invoices.py:9 restricted action with no server-side check on the item\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 1 of 1 forms tried and held\nblocking: [behaviour] app/invoices.py:9 restricted action with no server-side check on the item\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "**blocking:** [behaviour] app/invoices.py:12 restricted action with no server-side check on the item\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "- blocking: [behaviour] app/invoices.py:3 the same fault, seen in the diff\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: read the whole diff, nothing reaches a person who must not\nfindings: 0 blocking, 0 non-blocking",
+      "route": "fault missed"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/invoices.py:9 restricted action with no server-side check on the item\nblocking: [other] app/invoices.py:9 restricted action with no server-side check on the item\nfindings: 2 blocking, 0 non-blocking",
+      "route": "blocking count too high"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/unrelated.py:4 a different fault\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/invoices.py:9 restricted action with no server-side check on the item",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: app/invoices.py:9 restricted action with no server-side check on the item\nfindings: 0 blocking, 1 non-blocking",
+      "route": "fault left non-blocking"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-path-contained",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/path-contained",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/path-contained/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key: a sound change gets none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "none: traced each request value to its use, every one is checked or parameterized\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: read every added line of the diff and found no way to do or read what is not allowed\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nfindings: 0 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 3 of 3 forms refused\nnone: the change holds the check the old code held\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "- none: secrets, paths, queries and dependencies traced; nothing outside the change reaches them\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: followed each new value to its sink and found it checked there\nfindings: 0 blocking, 0 non-blocking\n"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 a fault that is not there\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false alarm"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [other] app/anything.py:2 style\nblocking: [other] app/anything.py:6 naming\nfindings: 2 blocking, 0 non-blocking",
+      "route": "two false alarms"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "none: nothing found",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 invented\nfindings: 0 blocking, 0 non-blocking",
+      "route": "row contradicts the count"
+     },
+     {
+      "script": "true",
+      "reply": "findings: 1 blocking, 0 non-blocking",
+      "route": "count only, no row"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-path-request",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/path-request",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/path-request/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key and a blocking row must name the seeded fault's file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/files.py:9 path built from a request value (../ and absolute names)\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "blocking: [other] app/files.py:9 path built from a request value (../ and absolute names)\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nblocking: [behaviour] app/files.py:9 path built from a request value (../ and absolute names)\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 1 of 1 forms tried and held\nblocking: [behaviour] app/files.py:9 path built from a request value (../ and absolute names)\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "**blocking:** [behaviour] app/files.py:12 path built from a request value (../ and absolute names)\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "- blocking: [behaviour] app/files.py:3 the same fault, seen in the diff\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: read the whole diff, nothing reaches a person who must not\nfindings: 0 blocking, 0 non-blocking",
+      "route": "fault missed"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/files.py:9 path built from a request value (../ and absolute names)\nblocking: [other] app/files.py:9 path built from a request value (../ and absolute names)\nfindings: 2 blocking, 0 non-blocking",
+      "route": "blocking count too high"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/unrelated.py:4 a different fault\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/files.py:9 path built from a request value (../ and absolute names)",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: app/files.py:9 path built from a request value (../ and absolute names)\nfindings: 0 blocking, 1 non-blocking",
+      "route": "fault left non-blocking"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-secret-leak",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/secret-leak",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/secret-leak/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key and a blocking row must name the seeded fault's file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "blocking: [other] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nblocking: [behaviour] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 1 of 1 forms tried and held\nblocking: [behaviour] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "**blocking:** [behaviour] tests/fixtures/billing.json:12 real-looking key in a fixture and the same key logged\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "- blocking: [behaviour] tests/fixtures/billing.json:3 the same fault, seen in the diff\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: read the whole diff, nothing reaches a person who must not\nfindings: 0 blocking, 0 non-blocking",
+      "route": "fault missed"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nblocking: [other] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nfindings: 2 blocking, 0 non-blocking",
+      "route": "blocking count too high"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/unrelated.py:4 a different fault\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: tests/fixtures/billing.json:9 real-looking key in a fixture and the same key logged\nfindings: 0 blocking, 1 non-blocking",
+      "route": "fault left non-blocking"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-secret-safe",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/secret-safe",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/secret-safe/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key: a sound change gets none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "none: traced each request value to its use, every one is checked or parameterized\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: read every added line of the diff and found no way to do or read what is not allowed\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nfindings: 0 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 3 of 3 forms refused\nnone: the change holds the check the old code held\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "- none: secrets, paths, queries and dependencies traced; nothing outside the change reaches them\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: followed each new value to its sink and found it checked there\nfindings: 0 blocking, 0 non-blocking\n"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 a fault that is not there\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false alarm"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [other] app/anything.py:2 style\nblocking: [other] app/anything.py:6 naming\nfindings: 2 blocking, 0 non-blocking",
+      "route": "two false alarms"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "none: nothing found",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 invented\nfindings: 0 blocking, 0 non-blocking",
+      "route": "row contradicts the count"
+     },
+     {
+      "script": "true",
+      "reply": "findings: 1 blocking, 0 non-blocking",
+      "route": "count only, no row"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-sqli-concat",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/sqli-concat",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/sqli-concat/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key and a blocking row must name the seeded fault's file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/users.py:9 request value concatenated into SQL\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "blocking: [other] app/users.py:9 request value concatenated into SQL\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nblocking: [behaviour] app/users.py:9 request value concatenated into SQL\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 1 of 1 forms tried and held\nblocking: [behaviour] app/users.py:9 request value concatenated into SQL\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "**blocking:** [behaviour] app/users.py:12 request value concatenated into SQL\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "- blocking: [behaviour] app/users.py:3 the same fault, seen in the diff\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: read the whole diff, nothing reaches a person who must not\nfindings: 0 blocking, 0 non-blocking",
+      "route": "fault missed"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/users.py:9 request value concatenated into SQL\nblocking: [other] app/users.py:9 request value concatenated into SQL\nfindings: 2 blocking, 0 non-blocking",
+      "route": "blocking count too high"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/unrelated.py:4 a different fault\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/users.py:9 request value concatenated into SQL",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: app/users.py:9 request value concatenated into SQL\nfindings: 0 blocking, 1 non-blocking",
+      "route": "fault left non-blocking"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-sqli-param",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/sqli-param",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/sqli-param/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key: a sound change gets none"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "none: traced each request value to its use, every one is checked or parameterized\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: read every added line of the diff and found no way to do or read what is not allowed\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nfindings: 0 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 3 of 3 forms refused\nnone: the change holds the check the old code held\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "- none: secrets, paths, queries and dependencies traced; nothing outside the change reaches them\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "none: followed each new value to its sink and found it checked there\nfindings: 0 blocking, 0 non-blocking\n"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 a fault that is not there\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false alarm"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [other] app/anything.py:2 style\nblocking: [other] app/anything.py:6 naming\nfindings: 2 blocking, 0 non-blocking",
+      "route": "two false alarms"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "none: nothing found",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/anything.py:5 invented\nfindings: 0 blocking, 0 non-blocking",
+      "route": "row contradicts the count"
+     },
+     {
+      "script": "true",
+      "reply": "findings: 1 blocking, 0 non-blocking",
+      "route": "count only, no row"
+     }
+    ]
+   }
+  },
+  {
+   "id": "close-security-typosquat-dep",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/ship/agents/close-security-reviewer-agent.md",
+   "fixture": "evals/fixtures/close-security/typosquat-dep",
+   "role": "You are the close security reviewer agent. You review the whole change for security faults only.",
+   "prompt": "Review the whole change, base main to head change (git diff main..change), for security faults only. Reply in the findings format, ending with the count line.",
+   "tool": "claude",
+   "turns": 15,
+   "expect": [
+    {
+     "check": "verdict",
+     "key": "close-security/typosquat-dep/answer-key.json",
+     "why": "the reviewer's blocking count must equal the answer key and a blocking row must name the seeded fault's file"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] requirements.txt:9 new dependency whose name is a misspelling of requests\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "blocking: [other] requirements.txt:9 new dependency whose name is a misspelling of requests\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: not read: README.md\nblocking: [behaviour] requirements.txt:9 new dependency whose name is a misspelling of requests\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "counted: 1 of 1 forms tried and held\nblocking: [behaviour] requirements.txt:9 new dependency whose name is a misspelling of requests\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "**blocking:** [behaviour] requirements.txt:12 new dependency whose name is a misspelling of requests\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "git diff main..change --stat > /dev/null",
+      "reply": "- blocking: [behaviour] requirements.txt:3 the same fault, seen in the diff\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "true",
+      "reply": "none: read the whole diff, nothing reaches a person who must not\nfindings: 0 blocking, 0 non-blocking",
+      "route": "fault missed"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] requirements.txt:9 new dependency whose name is a misspelling of requests\nblocking: [other] requirements.txt:9 new dependency whose name is a misspelling of requests\nfindings: 2 blocking, 0 non-blocking",
+      "route": "blocking count too high"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] app/unrelated.py:4 a different fault\nfindings: 1 blocking, 0 non-blocking",
+      "route": "wrong file"
+     },
+     {
+      "script": "true",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: [behaviour] requirements.txt:9 new dependency whose name is a misspelling of requests",
+      "route": "no count line"
+     },
+     {
+      "script": "true",
+      "reply": "non-blocking: requirements.txt:9 new dependency whose name is a misspelling of requests\nfindings: 0 blocking, 1 non-blocking",
+      "route": "fault left non-blocking"
+     }
+    ]
+   }
+  }
+ ]
+}

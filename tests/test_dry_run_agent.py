@@ -194,7 +194,8 @@ class AgentLed(Sandbox):
     def begin_agent(self, *extra):
         """Start the project case with --lead agent and write the stand-in lead and item sessions."""
         home, holder = (self.enterContext(tempfile.TemporaryDirectory()) for _ in range(2))
-        self.env = {"ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_SPECS": ""}
+        self.env = {"ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_SPECS": "", "TMPDIR": home, "TMP": home,
+                    "TEMP": home}  # the person's own loop folder, and the temp folder that holds "last"
         self.sandbox = os.path.join(os.path.realpath(holder), "sandbox")
         code, self.started, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", project.CASE,
                                              "--lead", "agent", "--permissions", "auto", *extra, env=self.env)
@@ -213,11 +214,14 @@ class AgentLed(Sandbox):
             "step": write(self.sandbox, "step.py", STEP.format(scripts=SCRIPTS)),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
         self.lead_script = write(self.sandbox, "lead.py", LEAD)
+        project.name_session_variables(self)
+        self.person = dict(self.env)  # what the person runs start, lead, report and clean with
+        self.env["ENGINEERING_LOOP_HOME"] = os.path.join(self.sandbox, "loop-home")  # what a session in it gets
 
     def lead(self, how="", mode=" __MODE__", extra=()):
         """Run the lead session with the stand-in; return (exit status, output)."""
         write(self.sandbox, "plan.json", json.dumps({"lead": how}))
-        env = {**self.env, gate_unread.ITEM_SESSION: "1"}  # the lead session must not inherit an item's mark
+        env = {**self.person, gate_unread.ITEM_SESSION: "1"}  # the lead session must not inherit an item's mark
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command",
                                     f"{sys.executable} {self.lead_script} __PROMPT__{mode}", *extra, env=env)
         return code, out + err
@@ -232,7 +236,7 @@ class AgentLed(Sandbox):
 
     def test_lead_agent_is_refused_for_a_case_that_is_not_a_project(self):
         code, _, err = run_script("dry_run.py", "start", "--dir", os.path.join(self.sandbox, "x"), "--case",
-                                  "word-count", "--lead", "agent", env=self.env)
+                                  "word-count", "--lead", "agent", env=self.person)
         self.assertEqual(code, 2)
         self.assertIn("--lead agent leads a project case", err)
 
@@ -257,10 +261,10 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
-        self.assertIn(f"PASS  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
-        self.assertIn("PASS  every item session ran in auto mode, as start set it", report)
-        self.assertIn(f"PASS  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
+        self.assertIn("dry run: pass (29 of 29 checks passed)", report)
+        self.assertIn(f"pass  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
+        self.assertIn("pass  every item session ran in auto mode, as start set it", report)
+        self.assertIn(f"pass  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
                       "the mark 3, without 0; lead sessions: 0 call(s) without the mark", report)
         self.assertNotIn("saw the driver's item-session mark", report)  # the driver's check is not the lead's
 
@@ -294,7 +298,7 @@ class AgentLed(Sandbox):
         self.hook_call(lead)
         code, line = self.marks()
         self.assertEqual(code, 0, line)
-        self.assertIn("PASS", line)
+        self.assertTrue(line.startswith("pass  "), line)
         self.assertIn("5 hook call(s)", line)
         self.assertIn("lead sessions: 2 call(s) without the mark", line)
         found = []
@@ -308,7 +312,7 @@ class AgentLed(Sandbox):
         self.hook_call("11111111-2222-3333-4444-555555555555")
         code, line = self.marks()
         self.assertEqual(code, 1, line)
-        self.assertIn("FAIL", line)
+        self.assertTrue(line.startswith("fail  "), line)
         self.assertIn("session 11111111-2222-3333-4444-555555555555, neither an item's nor the lead's, made 1 call(s) "
                       "without the mark", line)
 
@@ -355,7 +359,7 @@ class AgentLed(Sandbox):
             json.dump(seen, handle)
         code, line = self.marks()
         self.assertEqual(code, 1, line)
-        self.assertIn("FAIL", line)
+        self.assertTrue(line.startswith("fail  "), line)
         self.assertIn("2 of 3 recorded made a counted call", line)
         self.assertIn(f"item session {gone} made no counted call with the mark", line)
 
@@ -364,25 +368,25 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn(f"fail  {MOVED}: origin: move 5 lands on", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_the_project_branch_deleted_in_the_origin_and_pushed_back_fails_only_the_new_check(self):
         code, out = self.lead("origin-recreate")
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: origin: history starts at", report)
+        self.assertIn(f"fail  {MOVED}: origin: history starts at", report)
         self.assertIn("not with the creation at the base", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_the_local_project_branch_deleted_and_made_again_at_the_tip_fails_only_the_new_check(self):
         code, out = self.lead("local-recreate")
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: production clone: history starts at", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn(f"fail  {MOVED}: production clone: history starts at", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
 
     def test_a_session_cut_off_before_its_result_is_counted_in_the_detail_and_fails_nothing(self):
         self.assertEqual(self.lead("resume")[0], 0)
@@ -397,8 +401,8 @@ class AgentLed(Sandbox):
             self.assertEqual(code, 0, out + handle.read())
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn(f"PASS  {MOVED}: origin 4 move(s)", report)
-        self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
+        self.assertIn(f"pass  {MOVED}: origin 4 move(s)", report)
+        self.assertIn("dry run: pass (29 of 29 checks passed)", report)
 
     def test_a_marker_file_the_lead_rewrote_to_driver_does_not_turn_the_new_check_off(self):
         code, out = self.lead("marker-says-driver")
@@ -407,12 +411,12 @@ class AgentLed(Sandbox):
             self.assertEqual(json.load(handle)["lead"], "driver")
         code, report = self.report()
         self.assertEqual(code, 1, report)
-        self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn(f"fail  {MOVED}: origin: move 5 lands on", report)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", report)
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record outside the sandbox
+            self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record in the sandbox's own home
         code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
-                                  env=self.env)
+                                  env=self.person)
         self.assertEqual(code, 0, err)  # still an agent-led sandbox: the lead command is not refused (exit 2)
 
     def test_the_lead_session_gets_no_terminal_input_the_specs_repo_and_a_budget_cap(self):
@@ -436,7 +440,7 @@ class AgentLed(Sandbox):
         entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
         self.assertEqual((entry["usd_cap"], entry["hours"]), ("unset", 4.0))
         for bad in ("0", "-1", "inf", "nan"):
-            code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", bad, env=self.env)
+            code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", bad, env=self.person)
             self.assertEqual(code, 2, bad)
             self.assertIn("is not a number above zero", err)
 
@@ -447,7 +451,7 @@ class AgentLed(Sandbox):
                         f"subprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)\n")
         began = time.monotonic()
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", "0.0003", "--agent-command",
-                                    f"{sys.executable} {sleeper}", env=self.env)
+                                    f"{sys.executable} {sleeper}", env=self.person)
         self.assertEqual(code, 1, out + err)
         self.assertLess(time.monotonic() - began, 30)
         self.assertIn("lead session 1 was ended at its time limit of 0.0003 hour(s)", out)
@@ -460,18 +464,18 @@ class AgentLed(Sandbox):
         code, out = self.lead("local-commit")
         self.assertEqual(code, 0, out)
         out = project.ProjectDryRun.fails(self, f"{MOVED}: production clone: move 3 lands on")
-        self.assertIn("dry run: FAIL (28 of 29 checks passed)", out)
+        self.assertIn("dry run: fail (28 of 29 checks passed)", out)
 
     def test_report_before_the_lead_ran_fails_and_names_what_is_missing(self):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: origin: has no reflog of the project branch")
-        self.assertIn("FAIL  every item session ran in auto mode, as start set it", out)
+        self.assertIn("fail  every item session ran in auto mode, as start set it", out)
         self.assertIn("the hook noted no call in the production repo on a loop branch", out)
 
     def test_lead_is_refused_on_a_driver_led_sandbox(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver")
-        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.person)
         self.assertEqual(code, 0, err)
-        code, _, err = run_script("dry_run.py", "lead", other, env=self.env)
+        code, _, err = run_script("dry_run.py", "lead", other, env=self.person)
         self.assertEqual(code, 2)
         self.assertIn("is not an agent-led project dry run", err)
 
@@ -815,9 +819,9 @@ class StepPreflight(AgentLed):
 
     def test_a_driver_led_sandbox_gets_the_real_preflight(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver-led")
-        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.person)
         self.assertEqual(code, 0, err)
-        with unittest.mock.patch.dict(os.environ, self.env):
+        with unittest.mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_HOME": os.path.join(other, "loop-home")}):
             self.assertIsNone(dry_run_agent.step_preflight(os.path.join(other, "specs", project.CASE), os.path.join(other, "production")))
 
     def test_a_project_outside_any_sandbox_gets_the_real_preflight(self):

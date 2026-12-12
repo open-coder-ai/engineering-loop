@@ -17,7 +17,7 @@ Read on 2026-11-27 from [github/spec-kit](https://github.com/github/spec-kit) (R
 | `/speckit-constitution` | `rules.md`, written at intake by `/engineering-loop:idea-to-pr` | Each rule names how it is enforced; the backlog challenger agent reports one that does not |
 | `/speckit-specify` | `/engineering-loop:spec` for one feature; `brief.md` at intake for a whole project | The spec goes to an independent critic agent before the plan |
 | `/speckit-plan` | `/engineering-loop:plan`; `decisions.md` at intake for the stack | An independent plan challenger agent attacks it |
-| `/speckit-tasks` | The tasks in `plan.md`; `backlog.md` at intake for a project | Tests are written before the code and locked |
+| `/speckit-tasks` | The tasks in `plan.md`; at intake for a project, one `feature.md` per feature (layout 1: `backlog.md`) | Tests are written before the code and locked |
 | `/speckit-implement` | `/engineering-loop:build` | Independent test author, implementer and reviewer agents; the gate runs before each commit |
 | `/speckit-converge` | `/engineering-loop:verify` | A fresh verifier agent checks each requirement against the exact commit |
 
@@ -40,10 +40,10 @@ Read on 2026-11-27 from [bmad-code-org/BMAD-METHOD](https://github.com/bmad-code
 | BMAD | Closest equivalent here | Differs in |
 | --- | --- | --- |
 | `bmad-agent-analyst` (a brief) | `brief.md`, step 1 of `/engineering-loop:idea-to-pr` | You answer in your own session; no persona |
-| `bmad-agent-pm` (a PRD) | `brief.md` and `backlog.md` from `/engineering-loop:idea-to-pr` | The backlog is split into items sized to one run |
+| `bmad-agent-pm` (a PRD) | `brief.md` and the feature files (layout 1: `backlog.md`) from `/engineering-loop:idea-to-pr` | The work is split into features sized to one run |
 | `bmad-ux` | `design.md` and its mocks, step 3 of `/engineering-loop:idea-to-pr`, when the product has screens | Mocks are static files you open and accept |
 | `bmad-architecture` | `decisions.md` (Stack and Runs on), step 4 of `/engineering-loop:idea-to-pr` | Every choice carries its reason and rejected options |
-| `bmad-agent-po` (requirements and tickets) | `backlog.md` with its challenger agent and `check_backlog.py` | One approval over every file, by hash |
+| `bmad-agent-po` (requirements and tickets) | The feature files with the backlog challenger agent, and `check_backlog.py` | One approval of the split's documents, then of each feature, by file hashes |
 | `bmad-build` | `/engineering-loop:run` for one change | The run ends at a verified pull request that a person merges |
 
 ## Your existing documents

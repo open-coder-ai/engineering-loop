@@ -54,20 +54,23 @@ ALLOWED = {
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",
-    ("merge_policy.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
+    ("preflight_launch.py", "run_launch_child"): "starts one fixed python -c probe child (no git) with the session's environment",
+    ("preflight_rules.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
     ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
     ("import_spec_publish.py", "judge"): "starts this plugin's own check_backlog.py (python) on a private copy of the "
                                          "staged files in a temporary folder; no git, no repository folder",
     ("dry_run.py", "script"): "starts one of this plugin's own python scripts (no git itself) in a dry run's sandbox",
     ("dry_run.py", "cli_run"): "starts python on a case's own step in the sandbox's production folder",
+    ("dry_run.py", "installed_version"): "claude --version names no repository and reads none; it only prints a number",
     ("dry_run.py", "checks"): "the case's own test command in the sandbox's production folder",
     ("dry_run_agent.py", "run_lead"): "the dry run's lead agent in the sandbox's production folder; the sandbox's "
                                       "specs repo is reached only through the loop's scripts, which route their git",
     ("project_run.py", "<module>"): "re-executes the interpreter on this script's own argv (python -B); no git",
     ("project_run.py", "end_group"): "taskkill of a process group the driver started; names no repository",
-    ("project_run.py", "run_command"): "runs the project's own configured command (test, lint, build) in the feature's "
-                                       "checkout or the production repo, as the person set it; never in a specs repo",
-    ("project_run.py", "run_suite"): "runs the project's own test suite in the feature's checkout (a clone of the "
+    ("project_run.py", "run_command_text"): "runs the project's own configured command (test, lint, build) in the "
+                                            "feature's checkout or the production repo, as the person set it; "
+                                            "never in a specs repo",
+    ("suite_box.py", "passes"): "runs the project's own test suite in the feature's checkout (a clone of the "
                                      "production repo); never in a specs repo",
     ("project_run.py", "run_session"): "starts the agent in the production repo's feature checkout; the specs repo is "
                                        "reached only through the loop's scripts, which route their git",
@@ -77,16 +80,14 @@ ALLOWED = {
     ("check_backlog.py", "descended"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_backlog.py", "walk_pinned"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("loop_md.py", "read_text"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("retro_counts.py", "read_log"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("retro_counts.py", "ledger_lock"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("run_trace.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("select_checks.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("run_trace_read.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("select_checks_read.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_skill_frontmatter.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_transcript"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("loop_md.py", "read_env"): "config read through the hardened prefix and env: git rev-parse reads where the repo is, no program runs",
-    ("loop_md.py", "filters_off"): "config read through the hardened prefix and env: git config --list names the programs to switch off",
-    ("select_checks.py", "bounded_git"): "argv and env hardened by diff_text (loop_paths.harden) before this Popen reads the diff",
+    ("loop_md_gitenv.py", "read_env"): "config read through the hardened prefix and env: git rev-parse reads where the repo is, no program runs",
+    ("loop_md_gitenv.py", "filters_off"): "config read through the hardened prefix and env: git config --list names the programs to switch off",
+    ("select_checks_diff.py", "bounded_git"): "argv and env hardened by diff_text (loop_paths.harden) before this Popen reads the diff",
     ("run_in_checkout.py", "run_bounded"): "runs a command the person gave in a feature's work checkout with a cleaned environment; the work checkout is no specs repo",
     ("verify_box.py", "main"): "execs the command the person gave inside the verify box, in the feature's work checkout; the box confines it, no specs repo",
     ("skill_eval.py", "git"): "skill_eval's git in a fixture folder it built or a repository a session wrote, with SAFE_GIT; no specs repo",
@@ -167,7 +168,7 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_the_scan_sees_the_starts_in_this_repository_it_was_built_for(self):
         known = {(os.path.basename(path), function) for path in scanned_files()
                  for function, _, _, _ in routing_scan.starts(path)}
-        for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command"), ("loop_git.py", "git"),
+        for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command_text"), ("loop_git.py", "git"),
                     ("gitchange.py", "run_git"), ("blobs.py", "start"), ("gate_base.py", "run_in_time")):
             self.assertIn(key, known)
 
@@ -192,7 +193,7 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_every_direct_git_call_site_asks_harden_for_a_snapshot(self):
         """P5c round 5: git reads a repository's own config at every command unless it runs on loop_paths' snapshot, so a
         call site that hardens an argv without `snapshot=` is raceable by a concurrent writer: it fails here."""
-        sites = (("loop_git.py", "git"), ("preflight.py", "run"), ("gate_base.py", "run_in_time"),
+        sites = (("loop_git.py", "git"), ("preflight_base.py", "run"), ("gate_base.py", "run_in_time"),
                  (os.path.join("guard_checks", "gitchange.py"), "run_git"), (os.path.join("guard_checks", "blobs.py"), "start"),
                  ("loop_paths.py", "run_in"))
         for name, function in sites:

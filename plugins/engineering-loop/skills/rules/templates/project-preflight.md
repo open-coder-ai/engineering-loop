@@ -3,10 +3,18 @@
 - Project branch: project/[slug] · Status checks required on it: [yes]
 - Install: `[command]` · Unit tests: `[command]` · Integration tests: `[command or none]`
 - Lint / format / type check: `[commands]` · Rule tests: `[command]`
+- End-to-end tests: `[command or none]`
+  Optional: the command that runs the whole system the way a person would. Each milestone ends with an item that
+  runs it (`idea-to-pr` step 7). `none` is an answer only when the project has nothing that runs. Leave the line out
+  when no milestone needs it.
 - CI: [workflow names] · Runs on pull requests into: [main, project/**]
 - Outside programs: [name, minimum version, needed locally and in CI]
 - Keys and accounts: [names only, never values]
-- Guardrails: [repo | agent | none] · Policies: [ids] · Dependency allowlist: [in place | not used]
+- Guardrails: [repo | agent | none] · Policies: [ids] · Packs: [ids | none] · Dependency allowlist: [in place | not used]
+  `Packs:` is optional: the guard-scan packs the person confirmed at intake, ids from `guardrails/packs.json`, comma-separated,
+  or `none`. The driver scans only those. Leave it out for every pack. An id not in the index is refused. Not a Chock
+  policy: `Policies:` stays Chock's and is checked against `chock.lock`. The hook's own refusals (the "prevent" list,
+  `guardrails/prevent.json`) always run and are never listed here.
 - Git hooks: [installed]
 - Agent tool: [name and version] · Commands allowed without a prompt: `git add`, `git commit`, `git checkout` or `git switch`, `git fetch`, `git push`, `git rev-parse`, [and the project's own prefixes, comma-separated]
 - Command prefix format: a program name and plain words of letters, digits, - _ . / (`python -m unittest`);
@@ -14,10 +22,6 @@
   here, and the driver builds the tool rule from it itself. The driver also allows the loop's own scripts and
   `git -C`; list no bare `python` for them. Write each prefix as the session will run it (the skills write
   `python`). Delete this line when you fill the file in.
-- Item merges: pr-only
-  Only a person sets this. `auto` also needs GitHub to require a status check on the project branch,
-  the loop's git hooks installed and a recent hook marker.
-- Models: explore [inherit] · write [inherit] · review [inherit]
 - Budget: per item [80] agent runs · project [n] sessions · [n or none] tokens · [n or none] hours
 - Per session: [n or none] turns · [n or none] usd
   The driver passes these to each headless session as its turn and cost caps and never raises one.
@@ -32,6 +36,12 @@
   `--permission-mode dontAsk`: a call no allow rule covers is denied, but the rules add to your own Claude Code
   permissions. Its list does not yet carry an item session to completion (live dry run 8 denied 16 calls an item
   needed). Any other value is refused. Leave the line out for auto.
+- Session environment: [none]
+  Optional: variable names, separated by commas, that an item session may see beyond the fixed list in
+  `scripts/session_env.json` (PATH, HOME, locale, proxy, CA, git and ssh names, `ENGINEERING_LOOP_HOME`, and the login
+  names of your agent). Every other variable of the shell that started the driver (tokens, cloud credentials) is
+  withheld. Name here a login variable your agent needs that the list lacks. Names only, never values. Leave the line
+  out for none.
 - Guard scan: [report]
   Optional: `report`, `enforce` or `off`. The driver scans every commit of an item before it merges the item. Report
   records the findings and refuses nothing. Enforce parks the item on a blocking finding, on a file or submodule the

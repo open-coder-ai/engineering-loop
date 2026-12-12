@@ -14,6 +14,9 @@ You do not need to write Python to make a real difference here:
   and the refusal.
 - **Docs.** Clarify a confusing section of a README or a skill, or fix a typo.
 - **A new check script or check pack.** One check that is exact enough to be a script, with its tests.
+  A new refusal must name its class (A, a security boundary; B, an honest-mistake guard; C, bookkeeping) and its
+  layer, as "The bar for a new refusal" in [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md)
+  says: a B or C proposal is instruction text, not code.
 - **Review.** Read someone else's change, or their run report, and say whether it holds.
 
 ## Development setup

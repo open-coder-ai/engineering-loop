@@ -1,0 +1,167 @@
+"""The Tool line, the run summary write and the failure fingerprint of collect_run_summary."""
+import contextlib
+import hashlib
+import json
+import os
+import re
+
+from collect_run_summary_log import PLUGIN_DIR, add_event, load, log_path
+from collect_run_summary_record import FAILURE_LINE
+from loop_md import MAX_BYTES, read, read_text, stdin_text, stop, write_atomic
+
+LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
+
+
+@contextlib.contextmanager
+def own_repo_only():
+    """Run the body with the caller's git location variables removed, so git finds the folder's own repo."""
+    held = {name: os.environ.pop(name) for name in LOCATION if name in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(held)
+
+
+def tool_version(plugin_dir):
+    """Return the version in the plugin's plugin.json, or 'unmeasured' when it cannot be read or is not a version."""
+    manifest = os.path.join(plugin_dir, ".claude-plugin", "plugin.json")
+    try:
+        if not os.path.isfile(manifest) or os.path.getsize(manifest) > MAX_BYTES:
+            return "unmeasured"
+        found = json.loads(read_text(manifest)).get("version")
+    except (SystemExit, OSError, ValueError, AttributeError, RecursionError):
+        return "unmeasured"
+    if isinstance(found, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", found):
+        return found
+    return "unmeasured"
+
+
+def git_text(plugin_dir, *args):
+    """Return the text of a git read in the plugin folder, or None when git fails or the call stops."""
+    try:
+        done = read(plugin_dir, *args)
+    except SystemExit:
+        return None
+    return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
+
+
+def tool_commit(plugin_dir):
+    """Return the plugin's own commit (with ' (modified)' when its folder differs), else 'unmeasured'.
+
+    Only when git's top folder is the plugin folder or the folder that holds it as plugins/engineering-loop, and
+    plugin.json is tracked at HEAD there; a plugin inside another repository or a gitfile to one gives 'unmeasured'.
+    """
+    root = os.path.realpath(plugin_dir)
+    with own_repo_only():
+        top = git_text(root, "rev-parse", "--show-toplevel") if os.path.isdir(root) else None
+        if not top:
+            return "unmeasured"
+        top = os.path.realpath(top)
+        if root not in (top, os.path.realpath(os.path.join(top, "plugins", "engineering-loop"))):
+            return "unmeasured"
+        rel = os.path.relpath(os.path.join(root, ".claude-plugin", "plugin.json"), top).replace(os.sep, "/")
+        head = git_text(root, "rev-parse", "HEAD")
+        if (git_text(top, "ls-tree", "--name-only", "HEAD", "--", rel) != rel
+                or not head or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head)):
+            return "unmeasured"
+        changed = git_text(root, "status", "--porcelain", "--untracked-files=all", "--", ".")
+    return "unmeasured" if changed is None else head + (" (modified)" if changed else "")
+
+
+def tool_line(plugin_dir):
+    """Return the Tool line: the plugin.json version and the git commit of the plugin folder, else 'unmeasured'."""
+    return f"- Tool: engineering-loop version {tool_version(plugin_dir)} · commit {tool_commit(plugin_dir)}"
+
+
+TEMPLATE = os.path.join(PLUGIN_DIR, "skills", "rules", "templates", "run-summary.md")
+
+
+STARTED = re.compile(r"· Started (.+?) · Finished")
+
+
+def with_tool_line(text, plugin_dir):
+    """Return the summary text with exactly one Tool line, the measured one, after the Result line."""
+    lines = [line for line in text.splitlines() if not line.startswith("- Tool:")]
+    after = next((number + 1 for number, line in enumerate(lines) if line.startswith("- Result:")), len(lines))
+    return "\n".join(lines[:after] + [tool_line(plugin_dir)] + lines[after:]) + "\n"
+
+
+def without_model(events):
+    """Return the agent runs recorded without a model."""
+    return [event for event in events if event["kind"] == "agent" and "model" not in event]
+
+
+def write(args):
+    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's."""
+    events = load(args.spec_dir)
+    if not events:
+        stop(f"{log_path(args.spec_dir)} has no events")
+    path = os.path.join(args.spec_dir, "run-summary.md")
+    if not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
+        print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
+        return 1
+    started = STARTED.search(read_text(path)) if os.path.exists(path) else None
+    if started and not started.group(1).startswith("[") and started.group(1) != events[0]["time"]:
+        print(f"run summary: REFUSED ({path} is for the run started {started.group(1)}, "
+              f"the log's run started {events[0]['time']}; write it again from this log)")
+        return 1
+    if os.path.exists(path) and not started:
+        print("run summary: the existing file carries no 'Started' time to match to this log; kept as written")
+    # the file is the summary sub-agent's text; the template stands in when none was written
+    write_atomic(path, with_tool_line(read_text(path if os.path.exists(path) else TEMPLATE), args.plugin_dir))
+    if without_model(events):
+        print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
+              "the Models line says 'not recorded' for them")
+    print(f"run summary: wrote {path} from {len(events)} event(s)")
+    return 0
+
+
+VOLATILE = (
+    (re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?"), "<time>"),
+    (re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|m)\b"), "<duration>"),
+    (re.compile(r"(?:/tmp|/var/folders|/private/tmp)/[^\s:'\"]+"), "<tmp>"),
+    (re.compile(r"0x[0-9a-fA-F]+"), "<addr>"),
+    (re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"), "<hash>"),
+)
+
+
+def fingerprint_of(text):
+    """Return a sha256 of the failing lines of check output, with times, durations, temp paths and hashes removed."""
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        for pattern, token in VOLATILE:
+            line = pattern.sub(token, line)
+        if line:
+            lines.append(line)
+    failing = [line for line in lines if FAILURE_LINE.search(line)] or lines
+    return hashlib.sha256("\n".join(failing).encode("utf-8")).hexdigest()[:16]
+
+
+def red_runs(args):
+    """Print the red runs recorded in build, one line per locked test; exit 1 when there are none."""
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    reds = [event for event in events if event["kind"] == "red"]
+    for event in reds:
+        print(f"{event['task']} | {event['test']} | {event['output']}")
+    if not reds:
+        print("red runs: none recorded; break each requirement's test yourself")
+    return 0 if reds else 1
+
+
+def fingerprint(args):
+    """Record a task's failure fingerprint; exit 1 when the same failure came twice running."""
+    text = read_text(args.file) if args.file else stdin_text()
+    if not text.strip():
+        stop("fingerprint needs the failing check output, from --file or stdin")
+    value = fingerprint_of(text)
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    earlier = [event["fingerprint"] for event in events
+               if event["kind"] == "fingerprint" and event.get("task") == args.task]
+    add_event(args.spec_dir, "fingerprint", {"task": args.task, "fingerprint": value})
+    if earlier and earlier[-1] == value:
+        print(f"fingerprint: REPEATED {value} for {args.task}: the same failure as the last round; "
+              "start no further fix round")
+        return 1
+    print(f"fingerprint: {value} recorded for {args.task} ({'changed' if earlier else 'first'})")
+    return 0

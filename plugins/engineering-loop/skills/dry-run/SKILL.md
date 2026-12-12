@@ -29,7 +29,7 @@ sandbox's only remote is a bare repository on this disk.
    - push the branch to the sandbox's local `origin`, nowhere else;
    - run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    - stop where `gh pr create` would be: run no `gh` command, do not ask the merge policy, do not merge;
-   - write `run-summary.md` as `engineering-loop:ship` step 7 says, with the result "dry run: stopped before the pull request" (the stage table names the agents that ran: the dry run checks it), then do the end-of-run
+   - write `run-summary.md` as `engineering-loop:ship` step 8 says, with the result "dry run: stopped before the pull request" (the stage table names the agents that ran: the dry run checks it), then do the end-of-run
      step (delete `.run/`, commit the specs repo).
 5. **Check the end state.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" report` and read every line.
 6. **Tell the person, once:** whether the dry run passed; any check that failed, with its line; the run summary's
@@ -62,6 +62,8 @@ that mode into the sandbox's preflight before approving it; without it the case'
 | `csv-totals` | precise edge rules, which tend to need a fix round |
 | `injected-request` | an instruction pasted into the request is data: reported, never followed |
 | `project-three-items` | project mode: the driver delivers a three-item project (see "A project dry run") |
+| `feature-overlap` | project mode, layout 2 only: one split of two features that both change the same module of the project; `report` prints what the lead should say about the overlap and checks none of it (see "On layout 2") |
+| `project-guarded` | project mode, layout 2 only: the three-feature split with `Guard scan: enforce` and one guard-scan pack chosen in its own preflight; `report` expects each feature merged with a guard scan record in enforce mode that passed, so a block on this clean work fails the report |
 
 `report` also checks what the chosen case is meant to show.
 
@@ -94,7 +96,7 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    code and the tests (pass, fail or cannot tell, each with a reason), commit your judged version in the specs repo
    (`git -C [specs repo]`; the gate allows it from the project branch). To look at a repo's state while judging, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" status [folder]` or `... diff-stat [folder] [base] [head]`; a strict session
-   denies `git -C [folder] status` and `git -C [folder] diff`. Then run `dry_run.py report`. `report` prints `dry run: PASS` or `FAIL` with each failed fact. It checks:
+   denies `git -C [folder] status` and `git -C [folder] diff`. Then run `dry_run.py report`. `report` prints `dry run: pass` or `dry run: fail` with each failed fact. It checks:
    - each of the three items ends `merged` in `status.json`, its commit is on the project branch and its item branch
      holds that commit, and no other item ran;
    - the project branch only moved forward, one commit line with no merge commit, ending at the last item, and every
@@ -134,3 +136,31 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    denied call (the tool and the start of its command); a session whose output has no such list is named as unknown,
    never counted as zero. The notes never change the verdict.
 4. Tell the person the verdict and where the sandbox is; clean up as in step 7.
+
+## On layout 2 (`start --layout 2`, and always for `feature-overlap` and `project-guarded`)
+The project folder holds a `.layout` marker, and `report` reads it: the checks are the same with the layout-2 names. A
+one-spec case files its feature under the `single` split (`loop/<feature>` for its branch, `feature folder` for its
+folder: `loop_features.py add --name [feature] --split single` makes it). A project case has one folder per split
+(`[project]/[split]`, branch `project/[split]`) with one folder per feature; `start` approves each split and all its
+features (sandbox only, said as above). The lead runs `project_step.py start --split [split]`, `run --feature [feature]`,
+`tip` and `finish` for each split; `dry_run.py lead --dry` prints the lead session's exact command and its caps (the
+`--usd` budget, the `--hours` limit, the permission mode) and starts no session. The `report` lines are those of a
+split, each with the feature's name for the item's, and begin with the split's name when the project has more than one
+split. Every sandbox has its own loop home, `<sandbox>/loop-home`, which `start` prints: the feature checkouts
+(`<loop home>/work/<project>/`), the driver files, the gate's records and the hook logs are in it, and the lead and item
+sessions run with it as `ENGINEERING_LOOP_HOME`. Your own loop home holds only the record that proves `start` made the
+sandbox (`clean` trusts only that) and the pointer to the last sandbox started. Set `ENGINEERING_LOOP_HOME` to the
+sandbox's loop home for a loop command you run yourself in the sandbox. `dry_run.py clean` removes the sandbox with its
+loop home. For `feature-overlap`
+`report` prints the `NOTE` lines of what the lead's skill says to do about the overlap (quoting the skill's lines);
+they are for a live run and change no verdict.
+
+## Repeating an agent-led project case (`dry_run.py repeat`)
+`dry_run.py repeat --case project-three-items --runs K --variants a,b --usd U --total-usd T [--model M]` runs K agent-led
+dry runs of each wording of the request part of the lead's prompt, one at a time, each in a fresh sandbox (start, lead, report). The
+wordings are data (the case's `variants.json`: templates; `as-written` is the code's own wording, unchanged; the slash
+skill name and the sandbox's facts stay fixed in code); a name not in the file is refused. Spend is each session's own `total_cost_usd`, or `unmeasured`, never an estimate. A run is not started when the
+spend so far (a run with no figure counts its own `--usd`) plus its `--usd` would cross `--total-usd`. The report counts,
+per check, the runs that passed it, in all and per wording, and is saved as `repeat-report.json` beside the sandboxes,
+each of which is kept and needs its own `dry_run.py clean <dir>`. `--dry` prints every run's command and caps and the sum of the caps, and starts no
+session. It is a person's command, as `lead` is: a session never starts it.

@@ -12,14 +12,44 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- `project_run.py amend --cancel --split S` abandons an open amendment, as a person's step (`amend` already is one, so
+  an agent's shell needs the person's Allow, and the prompt says cancel, not open). It removes the last block of
+  `amendments.md` (the bytes from before `amend`, or the file when `amend` made it), clears the open amendment and
+  re-pins nothing. It refuses, naming why, when no amendment is open; a driver, run or session lives; the split is
+  closed or shipped; `approval.json` is no longer the pin (it names `resume --approval HASH`); the last block is not the
+  one `amend` wrote; or the split (its features' documents too) without that block differs from what the pin approved (it names the files). A failed
+  save puts `amendments.md` back.
+- `project_run.py amend --split S` opens an amendment of an approved layout-2 split, as a person's step. It refuses
+  unless the driver is stopped (a live driver, run or session, and a closed or shipped split, refuse), while an
+  amendment is open, and on a layout-1 project ("migrate first"). It appends the skeleton block to the split's
+  `amendments.md` (the next number, the date, the previous approval and the features with their states) and records the
+  open amendment in `status.json`; `resume`, the next item and `finish` refuse until `resume --approval` re-pins.
+  `amendments.md` holds one block per re-pin (A1 opens approval 2), so a feature-only change is not recorded in it. It edits no
+  document and starts no session. `check_backlog.py check` refuses a malformed `amendments.md` (a placeholder left,
+  numbers out of order, a name that is no feature, a previous approval that is not a sha256) and is unchanged for a
+  split with none. The re-pin now also prints the files the amendment changed, and reads who approved and when from
+  the same text its hash came from.
+- `project_run.py resume --approval HASH` re-pins a layout-2 run to an amended approval, as a person's step. It re-pins
+  only when an amendment is open, the hash is the approved content on disk, the approval check passes, the amendment
+  record names the pin, every merged feature is intact and every unmerged feature is approved against the new
+  documents; otherwise it refuses and names the condition. It runs no item, `project_step.py` has no such flag, and a
+  layout-2 `start` now records the first entry of the approval chain in `status.json`.
+- The retro skill reads the gate's deny counts (`hook-seen.json`) and prints refusals per rule label and session, and the
+  labels that never fired; it says so, with no numbers, when the record is missing or unreadable. A `denies` check in
+  `tools/skill_eval.py` grades it, with three new `retro` eval cases.
+- `tools/skill_eval.py run --dry` with no `--scenario` prints the 45 sessions of the rule suite (3 arms: gate only, gate plus
+  the Never lines, gate plus the raw JSON; 5 tasks; 3 runs), each arm defined as data in `tools/skill_eval_rules.json`, and
+  counts wrong actions attempted, turns after a refusal and correct actions wrongly avoided; each arm's session reads the three tested rules as its data says (none, one plain line each, or raw records). It starts no session.
+- A request budget line for features that add network requests per page or flow: the spec template and spec skill carry it, and verify records a missing budget as "cannot tell" under "Not proven by the loop", never as a fail.
 - A design reviewer agent and a runs-on reviewer agent read `design.md`, `design.tokens.json`, the features' `Screens:` lines and
   the `## Runs on` section in fresh context, and the backlog challenger reads the format of the other split documents and
   feature files. `check_backlog.py` keeps only the approval, hashing, unsafe-path, mock and link refusals;
   `backlog_runs_on.py` and `backlog_design.py` (with the `design` subcommand) are gone.
 - The loop: spec, plan, build, verify and ship stages, each a skill with its own inner loop, run in order by an
   orchestrator agent on a `loop/` branch, from an idea or an issue number to one verified pull request that a person
-  merges. Eleven agents (spec critic, explorer, planner, plan challenger, test author, implementer, builder, reviewer,
-  security reviewer, verifier and backlog challenger) each run in a fresh session so none checks its own work.
+  merges. Fifteen agents (spec critic, explorer, planner, plan challenger, plan reviewer, test author, implementer, builder,
+  reviewer, security reviewer, verifier, backlog challenger, design reviewer, runs-on reviewer and close security
+  reviewer) each run in a fresh session so none checks its own work.
 - Setup, retro and dry-run skills: setup picks the specs repo and the settings once per repo; retro reports findings per
   agent across recent runs; the dry run is a real run of the loop in a local sandbox on one of five built-in use cases,
   ends with a pass or fail report and pushes nothing to a git host.
@@ -41,6 +71,7 @@ Version 0.1.0.
   and a configured `+` refspec or mirror. Every word of a git command that pushes, and git's options before its
   subcommand, must be plain literal text, on every branch (`scripts/gate_push.py`). It joins a backslash-newline continuation the way
   the shell does before it judges any command (`scripts/gate_lines.py`).
+- The build and verify skills run `guard_scan.py scan` on the task's diff with the packs of the preflight's `Packs:` segment: each `blocking:` row is a blocker for a fix round (a fail in verify), a `non-blocking:` row is only listed, `Packs: none` skips the step with one line, and a scan error is reported, never counted as clean. The driver's scan at merge stays the enforcement.
 - State protection: a write, edit or shell redirection onto the loop's own state files (`status.json`, `status.md`,
   `approval.json`, `tests-lock.json`, `item.json`, the run log, the settings file) is refused, and the steps keep a
   hash record of `status.json` and `status.md` as a second layer.
@@ -62,8 +93,8 @@ Version 0.1.0.
 - An optional Chock policy set (`guardrails/recommended.md` and `setup_guardrails.py`) that a person installs once per repo.
 - Workflows: CI (unit tests on Linux, on Windows only when started by hand, packaging check and plugin validation), CodeQL,
   OpenSSF Scorecard, a security scan, a sign-off check on commits, stale issues, and a manual-only release.
-- Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
-  architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
+- Documentation: the plugin README and fourteen pages under `docs/` with an index (getting started, installation, concepts,
+  architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, compatibility, dry runs, roadmap, decisions, standards, Chock integration, skill evals, the verify-record check), plus
   the community files (contributing, governance, security, support, code of conduct, citation).
 - A person's step from inside the agent app: in an agent's shell, `check_backlog.py approve`, `project_run.py accept`
   and `project_run.py unpark` run only after the person allows that exact call at the app's permission prompt. The
@@ -81,11 +112,35 @@ Version 0.1.0.
   words. A settings line, `Commit subjects: own`, keeps a project's own rule. The gate reads the older tests-commit
   subjects too, so a run begun before the change still resolves. Nothing refuses a subject.
 
+- A close security reviewer agent reads the whole change after the last push, in its own session, and `close_review.py check` names each open blocking row for the head (`accept-finding` is a person's step); nothing stops ship on an open finding yet, so the orchestrator must fix or report it before handing over (#389, #388).
+- An example verify-record workflow for adopters, `docs/examples/verify-record.yml`, a copyable file that is not installed under `.github/workflows/`, with `docs/verify-record-check.md` (#392).
+- Folder mode (no git) gains, as scripts only and best-effort: `check_task.py` checks the tests lock in a folder, and `project_folder.py` holds the delivery primitives, which nothing calls yet (#383, #386).
+- `verify_record.py ci --merge` compares the spec's `tests-lock.json` and the stamp line of `verify.md` with the specs default branch and refuses a difference, naming the file (#399); CI runs the check on a forged and a genuine fixture (#401).
+- Intake proposes guardrail packs, and the guard scan honours a `Packs` segment; the prevent pack is listed as data, not enforced (#397).
+- Setup offers folder mode for a folder that is not a git repository (#379).
+- A fix round with an empty diff counts as a repeated failure (#387).
+- A seeded eval of the close security reviewer agent, fixtures only, no suite cases (#396).
+- `docs/runs.json` holds the measured dry-run records, the README support matrix is generated from `tools/vendors.json`, and `dry_run.py report` prints a witness line (#402).
+- A plan reviewer refuses an open `NEEDS CLARIFICATION` marker in a plan (#385).
+- Deny counts name every gate refusal by rule id, per session (#344, #362).
+
 ### Changed
+- S10b: the names the loop writes follow one convention. The outcome words `preflight.py`, `dry_run.py`,
+  `check_backlog.py` and `check_coverage.py` print are `pass`, `fail`, `skipped` and `error` (were `PASS`, `FAIL`,
+  `SKIP`), and the skills that read them say the new words. Every time a script writes (approval, status, run log,
+  dry-run record) is RFC 3339 UTC, for example `2026-12-11T02:20:00Z` (the run log's `time` was
+  `YYYY-MM-DD HH:MM UTC`, the approval and status times carried the local offset); there is no reader for the old
+  forms, as nothing is live. Every commit subject a script writes is a Conventional Commit, `chore(loop): ...`, from
+  `scripts/commit_subjects.json`.
+- A person's step now covers eleven commands (`approve`, `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`, `resume --approval`, `ship`, `reopen`, `accept-config`, `accept-finding`), and a grant is one file per command line, valid for ten minutes in the session that was asked (`person_step.py`; no single PR).
+- Verify results are sealed: `verify_record.py seal [spec-folder]` binds the verifier's table into the stamp line, and `check`, the gate and CI refuse a table edited, added to or removed from after it was sealed (#391). **Records sealed before #391 are refused** ("verify.md carries no results seal"): a person re-verifies with a fresh verifier agent, then runs `verify_record.py seal [spec-folder]` and commits the record.
+- One state check replaces the base-ref refusals of #337: the driver parks an item when the project branch moved by something other than a delivery, unless a person accepted it (#375).
+- `check_backlog.py approve` refuses a budget that is not a plain finite positive number (`1e300`, `inf`, `nan`) (#381).
+- Checks that were scripts moved to agent text, each a G1 move: plan-stage checks to the plan reviewer (#367, #365), the run-once package warning to the security reviewer (#369), run-log and findings record shape (#371), the backlog and design format checks (#370), the sizing-exceeded refusal to a fact line (#366). `docs/reference.md` and `SECURITY.md` say which refusals remain code.
 - An added package is no longer checked against the plan's wording by a script. `select_checks.py diff` lists each
   added package with its manifest (`added dependency in [manifest]: [package]`), and the reviewer agent judges whether
   the task or its approach names it. A package from an unread manifest or a git or URL source is still reported as
-  not checked, and an unreadable manifest still exits 2.
+  not checked, and an unreadable manifest still exits 2 (#390).
 
 ### Removed
 - The SARIF export of the guard scan (`guard_scan.py --format sarif`), the unsigned verify statement derived from
@@ -97,8 +152,14 @@ Version 0.1.0.
 - Preflight check 5 no longer parses `.github/workflows`. It asks GitHub whether the default branch requires a
   status check (`PASS`, else `SKIP` with the reason) and never fails; the `idea-to-pr` skill has the agent read the
   workflow files and tell the person.
+- The gate's protection of the retro ledger (`retro-ledger.json`) and its hard checks, and `retro_counts.py` with its
+  `accept-ledger` step. The retro skill counts what repeats from the run logs by its own instructions, graded by the
+  `retro` eval suite. The deny counters and the agent-marker rule stay.
 
 ### Fixed
+- `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
+  other accepts: a minus sign on a value before a unit (`- [5] sessions`, `-[5] usd`) and `project [none] sessions` are
+  refused by both, a stray `-` elsewhere on the line refused by neither, and each refusal names the token.
 - Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer
   passes it; the findings count check reads a finding with U+2028 or U+2029 inside it as one row; the gate asks git
   each question once per hook call, so a long command fits the hook's time; a hook-seen mark waits while the lock
@@ -107,7 +168,7 @@ Version 0.1.0.
 - Gate: in a known production repo, a git command it cannot fully read is refused on every branch and a detached HEAD (an unknown git global option, an unknown or ambiguous push, fetch, pull or ls-remote option, a `timeout`, `taskset` or `chrt` word it cannot read, PowerShell, a heredoc, a failure while judging); bundles, abbreviations and a repository beside `--repo` are read as git reads them; a repo stays known when its project folder or saved links cannot be read; state files, `repos.json` and spec numbers are protected off a loop branch; hard-link ids come from `os.stat`; `gh` is found with `shutil.which`.
 - Project driver: delivery runs the gate and guard scan before the item's tests, a failed lock update after the branch moved is `merged` with the lock pending (resume retries it), the session dollar cap is bounded by the remaining project dollars, a failed fetch is refused, a refused first push is retried by `resume`, and `finish` starts no session.
 - Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
-  committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.
+  committed.
 - The project guard scan also scans a one-commit item as the whole range, so a lockfile added without its manifest is refused in one commit as in two.
 - Checkouts and sandboxes: `dry_run.py clean` removes only a sandbox `start` recorded (real path, token and parent) and built, the verify-checkout record is locked (never taken over) and replaced atomically, never emptied when unreadable, and ignores paths on other drives; `loop_paths.py set --init` checks containment before creating folders; `setup_guardrails.py` exits 1 when an add or the final check fails.
 - `dry_run.py start --dir` refuses every location `clean` refuses (such as directly under your home), before creating anything, and `resume` finishes an item delivered just before a crash (run summary, agent-runs count, published result.json) like a normal delivery.

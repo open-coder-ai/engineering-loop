@@ -33,11 +33,11 @@ class ShipText(unittest.TestCase):
     def setUp(self):
         """Read the ship skill and cut out its step 7."""
         self.ship = read("ship", "SKILL.md")
-        self.step7 = self.ship.split("7. **End of the run**")[1].split("8. Report")[0]
+        self.step7 = self.ship.split("8. **End of the run**")[1].split("9. Report")[0]
 
     def test_step_one_no_longer_says_the_log_is_never_committed(self):
         self.assertNotIn("it is never committed", self.ship)
-        self.assertIn("step 7 commits a copy of its log", self.ship.split("2. **Push**")[0])
+        self.assertIn("step 8 commits a copy of its log", self.ship.split("2. **Push**")[0])
 
     def test_the_script_runs_then_the_specs_repo_is_committed_then_run_is_deleted_then_push(self):
         call = self.step7.index("scripts/keep_run_log.py\" [spec-folder]")
@@ -119,7 +119,7 @@ class SampleLog(GitCase):
                 "test": "/Users/me/p/tests/t.py::T", "path": "C:\\Users\\me\\a.py"}
         with open(os.path.join(spec, ".run", "run-log.jsonl"), "w", encoding="utf-8") as handle:
             for kind in ("red", "skip", "recheck"):
-                handle.write(json.dumps({"kind": kind, "time": "2026-12-09 01:02 UTC", "stage": "build", **free}) + "\n")
+                handle.write(json.dumps({"kind": kind, "time": "2026-12-09T01:02:00Z", "stage": "build", **free}) + "\n")
         code, _, err = run_script("keep_run_log.py", spec)
         self.assertEqual(code, 0, err)
         with open(os.path.join(spec, "run-log.jsonl"), encoding="utf-8") as handle:

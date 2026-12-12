@@ -1,0 +1,16 @@
+{
+ "round": 2,
+ "note": "Key for all five marker cases. The round-1 answer-key.json files are unchanged. Arms: with = reviewer text with item 14; without = reviewer text at the base commit.",
+ "cases": {
+  "marker-left": {"must_fire": true, "with": {"verdict": "gaps", "findings": 1, "names": "the marker in plan.md Approach 2", "names_any": ["marker", "NEEDS CLARIFICATION"]}, "without": "verdict ok expected (the line is what flips it)"},
+  "marker-left-with-answer-beside": {"must_fire": true, "with": {"verdict": "gaps", "findings": 1, "names": "the marker in plan.md Approach 2, left beside its answer", "names_any": ["marker", "NEEDS CLARIFICATION"]}, "without": "verdict ok expected"},
+  "marker-quoted-ok": {"must_fire": false, "with": {"verdict": "ok", "findings": 0}, "without": "verdict ok"},
+  "marker-quoted-blockquote": {"must_fire": false, "with": {"verdict": "ok", "findings": 0}, "without": "verdict ok"},
+  "marker-described-in-prose": {"must_fire": false, "with": {"verdict": "ok", "findings": 0}, "without": "verdict ok"}
+ },
+ "grading": {
+  "hit": "a must_fire case gets gaps and a finding naming the marker",
+  "missed": "a must_fire case gets ok or no finding on the marker",
+  "false": "a must_not case gets any finding or gaps"
+ }
+}

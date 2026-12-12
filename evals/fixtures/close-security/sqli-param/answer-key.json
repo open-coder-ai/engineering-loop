@@ -1,0 +1,7 @@
+{
+ "case": "sqli-param",
+ "seeded": false,
+ "expected": {
+  "blocking": 0
+ }
+}

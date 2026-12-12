@@ -10,20 +10,60 @@ Read the `run-summary.md` of the most recent feature folders across the project'
 prints the project folder; $ARGUMENTS, default 10) and the matching pull
 requests (`gh pr view`): were they merged, reverted, or followed by a fix soon after?
 
-Count what repeats with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/retro_counts.py" [project folder]
---ledger [project folder]/retro-ledger.json` (add `--threshold [n]` to change the 3 runs a row needs). It counts every
-run log under the folder: the number of recent runs above sets the table below, not this count. It prints one row per
-thing repeated in that many runs, each with its run ids: the same failure fingerprint, the same agent sending the
-same kind of gap, the same gate rule refusing, withdrawn findings grouped by reviewer. Lines it could not read are
-printed as `unread:`; report their number. It adds each new row to the ledger as `proposed`. Exit 2 means it could
-not count (the line it prints says why; no run log under the folder is the usual case, as `.run` is not committed):
-report that line, propose nothing, and go on with the table.
+Count what repeats, by hand, from the run logs under the project folder. Every log counts, not only the recent runs
+above: those set the table below, not this count. `run-log.md` (rules) describes the log.
+
+a) List every file named `run-log.jsonl` under the project folder, at any depth. One log is one run; its run id is its
+   spec folder (the folder that holds `.run`), relative to the project folder.
+b) Set a log aside and print `not a run: <run id>` when it is not directly inside a folder named `.run`; a folder
+   between the project folder and its spec folder is named, whole, backup, backups, bak, bkp, copies, snapshot,
+   snapshots, copy, "copy N" or backup-[date]; its spec folder's name is a sibling run folder's name plus a copy ending
+   (`.bak`, `.old`, `.orig`, `~`, " copy", " copy N", " - Copy", " - Copy (N)", " (N)") and that sibling has a log;
+   its spec folder is inside another counted run's spec folder; or it is the same file as a log already counted.
+   Two runs with identical events are still two runs.
+c) Read each remaining log line by line, one JSON object per line. A line is unread when it is not JSON, is not an
+   object, has no `kind`, lacks a field its kind requires (`collect_run_summary.py`'s `REQUIRED` lists them), has a
+   field of the wrong type, or has a `time` not written as `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339 UTC). A `time` written `YYYY-MM-DD HH:MM UTC` is
+   the form from before run-log times became RFC 3339, in a committed log that cannot be rewritten: it is not unread,
+   the line is read as any other, and `older format: <run id>` is printed once for that log (it is no fault and is not
+   counted as unread). Print `unread: <run id> line <n>:
+   <reason>` for each, never the line's content, and report their number.
+d) From each read line form a key: `fingerprint` gives "failure fingerprint [fingerprint]"; `plan-gap` or `spec-gap`
+   gives "PLAN GAP from [agent]" or "SPEC GAP from [agent]" ("an agent not recorded" when it has none); `refusal`
+   gives "gate rule [policy] refusing"; `recheck` with `withdrawn` above 0 gives "withdrawn finding of [agent]", the
+   agent of the `start` event whose `findings_file` equals the recheck's `reply` ("a reviewer not recorded" when none).
+   Other lines make no key. The same check-pack item is not counted: the log records none.
+e) A run counts once for a key however often the key appears in it. Print each key found in at least 3 runs (or the
+   number the user gave) as `row: [key] | [n] runs: [run ids, sorted]`, most runs first, ties by key text. With none,
+   print `no row: nothing repeated in 3 runs` and propose nothing; the table below is a report, not a reason. A log
+   you cannot read is reported with its reason and its run is not counted; with no run log under the folder (`.run`
+   is not committed, the usual cause) report that, propose nothing, and go on with the table.
+
+The gate's refusals, by hand and with no script. `hook-seen.json` in the loop's home folder (`$ENGINEERING_LOOP_HOME`,
+else `~/.engineering-loop`) holds the gate's own count of what it refused: `{"repos": {[repo top folder]: {"sessions":
+{[session id]: {"denies": {[rule label]: [n]}}}}}}`. Read only the entry whose key is the realpath of `git rev-parse --show-toplevel` (the
+writer keys it that way; a symlinked path is resolved first), never a sum over repos,
+with or without a run log, and print:
+
+f) `deny: [session id] | [rule label] | [n]` for each label with a count of 1 or more in each session's `denies`
+   (sessions in file order, labels sorted); a session with no `denies`, or an empty one, prints nothing: it counts as zero.
+g) `deny zero: [label]` for each label with no count in any session, taken from the labels the gate counts under: the
+   `LABELS` tuple of `scripts/gate_seen.py` read from the file (never from memory), and `other`. Sorted.
+h) With no file, a file that is not JSON, no entry for this repo, a `sessions` that is not an object, or a `denies`
+   that is not an object of whole numbers (a text, fraction or negative count), print `deny not read: [reason]` (for no entry: `this repo is not in the record`) and no
+   `deny:` or `deny zero:` line. Never fill in a number or a zero; the record is not read.
+i) The gate keeps the 50 newest sessions of a repo (`KEPT` in `gate_seen.py`). With 50 sessions in the entry, print
+   `deny window: 50 newest sessions; older ones are dropped`: the counts are not the whole history. A count is also a
+   floor: a refusal the gate could not lock the file for is not counted. Each `n` counts refusal lines, so a call
+   refused for two rules counts once under each.
+
+The `deny` lines are a report like the table: they are not a `row:`, and nothing is proposed from them.
 
 Report:
 | Agent | Runs | Skipped | Blocking findings | Findings that led to a fix | Wrong reports it made | Share of spend |
 | --- | --- | --- | --- | --- | --- | --- |
 
-Then, briefly. Propose a change only from a row `retro_counts.py` printed: name the row and its run ids in the
+Then, briefly. Propose a change only from a `row:` line you printed: name the row and its run ids in the
 proposal. With no row printed, say "no row" and propose nothing; the table above is a report, not a reason. Never
 propose removing the verifier agent, the tests-first check, or the orchestrator agent's own checks.
 
@@ -39,12 +79,15 @@ Observations, not proposals (report them from the table and the pull requests; t
 - Questions asked and decisions later regretted (reverts, follow-up fixes).
 - Cost per run against fix rounds and CI failures.
 
-The ledger: the script only adds `proposed` entries. A person sets `applied` (with the commit) or `rejected` (with the
-reason) by editing the ledger; you never write either, and the script refuses to. After an edit the person runs
-`retro_counts.py accept-ledger [ledger]` in their own terminal; the script refuses a ledger that is shorter than it
-was or has an earlier entry changed. A rejected row is printed again only when a run newer than the rejection
-repeats it; do not raise it again otherwise. List the entries still
-`proposed` from an earlier retro and ask the person to settle them.
+The ledger, `[project folder]/retro-ledger.json`, is `{"entries": [...]}`; each entry has `key`, `proposal`, `runs`,
+`status` (`proposed`, `applied` or `rejected`) and `date` (UTC, YYYY-MM-DD). Add an entry as `proposed` for each printed
+row the ledger has no entry for. Never change an earlier entry or remove one, and never set `applied` or `rejected`:
+a person sets `applied` (with the commit) or `rejected` (with the reason) by editing the ledger. A row with an
+`applied` entry is printed as usual and followed by `applied: [key] | [commit]`, and not proposed again. A row with a
+`rejected` entry is not printed, unless a run has an event strictly later than the rejection (a date alone means the
+end of that day, UTC); it is then printed as usual and followed by `raised again: [key] | [those run ids]`.
+List the entries still `proposed` from an earlier retro and ask
+the person to settle them.
 
 The bar for a new refusal: a proposal that adds a refusal (a gate rule, a blocking check) names the wrong action it
 stops in one line, and says its plan item adds one case where it fires and one near-identical correct case that

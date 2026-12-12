@@ -1,0 +1,90 @@
+"""Git runner and file digests of check_tests_locked.py (H5 split, moved unchanged)."""
+import hashlib
+import subprocess
+import tempfile
+import loop_paths
+from check_tests_locked_files import HistoryUnreadable, raw_digest, regular_in_tree
+
+GIT_TIMEOUT = 120
+REGULAR_MODES = ("100644", "100755")
+
+
+def git_run(repo, args, flags=(), **options):
+    """Run git on a repo through the one hardened runner (loop_paths.run_in): in a specs repo no hook, no program and a
+    cleaned environment. A specs repo whose config or hooks are refused is an unreadable one (HistoryUnreadable)."""
+    options.setdefault("timeout", GIT_TIMEOUT)
+    try:
+        return loop_paths.run_in(repo, args, flags=flags, capture_output=True, check=False, **options)
+    except loop_paths.NotSet as error:
+        raise HistoryUnreadable(str(error)) from error
+
+
+def stored_bytes(repo, names):
+    """Return {name: the bytes git would store for it}, through git's clean filters and line-ending rules.
+
+    Git writes the filtered blobs into a throwaway object folder, never the repository's own; {} when git cannot.
+    """
+    if not names or any("\n" in name or "\r" in name for name in names):
+        return {}
+    with tempfile.TemporaryDirectory() as objects:
+        scratch = {"GIT_OBJECT_DIRECTORY": objects}
+        try:
+            hashed = git_run(repo, ["hash-object", "-w", "--stdin-paths"], extra=scratch,
+                             input="\n".join(names).encode("utf-8", "surrogateescape") + b"\n")
+            ids = hashed.stdout.decode().split()
+            if hashed.returncode != 0 or len(ids) != len(names):
+                return {}
+            read = git_run(repo, ["cat-file", "--batch"], extra=scratch, input="\n".join(ids).encode() + b"\n")
+        except (OSError, subprocess.TimeoutExpired, HistoryUnreadable):
+            return {}
+    if read.returncode != 0:
+        return {}
+    found, at = {}, 0
+    for name in names:
+        end = read.stdout.find(b"\n", at)
+        fields = read.stdout[at:end].split()
+        if end < 0 or len(fields) != 3 or fields[1] != b"blob":
+            return {}
+        size = int(fields[2])
+        found[name] = read.stdout[end + 1:end + 1 + size]
+        at = end + size + 2
+    return found
+
+
+def digests(repo, names, raw=False):
+    """Return {name: sha256 of the bytes git would commit for it, or None when absent or not a regular file}.
+
+    With raw (folder mode, no git) the hash is of the bytes on disk, and a regular file that cannot be read is None.
+    """
+    names = list(dict.fromkeys(names))
+    found = {name: None for name in names}
+    regular = [name for name in names if regular_in_tree(repo, name)]
+    if raw:
+        return {**found, **{name: raw_digest(repo, name) for name in regular}}
+    stored = stored_bytes(repo, regular)
+    for name in regular:
+        found[name] = hashlib.sha256(stored[name]).hexdigest() if name in stored else raw_digest(repo, name)
+    return found
+
+
+def digest(repo, name):
+    """Return the sha256 of a regular file as git would commit it, or None when absent or not a regular file."""
+    return digests(repo, [name])[name]
+
+
+def mode_and_blob_at(repo, revision, name):
+    """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it."""
+    result = git_run(repo, ["ls-tree", "-z", "--end-of-options", revision, "--", name], flags=["--literal-pathspecs"])
+    fields = result.stdout.split(b"\0")[0].partition(b"\t")[0].split()
+    if result.returncode != 0 or len(fields) != 3:
+        return None, None
+    return fields[0].decode(), fields[2].decode()
+
+
+def digest_at(repo, revision, name):
+    """Return the sha256 of a regular file as it is at a commit, or None when it has none there (a link is none)."""
+    mode, blob = mode_and_blob_at(repo, revision, name)
+    if mode not in REGULAR_MODES:
+        return None
+    result = git_run(repo, ["cat-file", "blob", blob])
+    return hashlib.sha256(result.stdout).hexdigest() if result.returncode == 0 else None

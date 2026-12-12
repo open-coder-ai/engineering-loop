@@ -54,7 +54,7 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    requirement's row; never `cd` or run the command directly. A test that stays green is a "fail" for its requirement. Skip this only for a
    requirement whose proving test has a recorded red run (`run-log.md`, Red record) whose line names that test and
    whose test file is a key under `tasks` in the spec folder's `tests-lock.json` (and `check_tests_locked.py
-   verify-lock [spec-folder]` prints ok); otherwise do it.
+   verify-lock [spec-folder]` prints pass); otherwise do it.
    A recorded red run is an observation of an earlier state, never a pass.
 5a. Compare your suite result with `baseline.md`. A red test is "pre-existing" (Notes of the command's row) only
    when its failing line in your run equals its failing line in `baseline.md`; a different failure, a test green

@@ -81,6 +81,29 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   a file is never recorded without it. A `findings-*-roundN.md` of the named file's family, saved after the named file
   was cut short, counts as the named file. A return for a task that has no start of its own closes a start that named no file; when every open start of that stage and agent named a file, it is not recorded. The rule does not apply to `end --amend`.
   Check this before you run `end` or `record agent`; if the agent never returned, record `cancelled`.
+- **Close security review.** The close-time agent (`close-security-reviewer-agent`, stage `ship`, task `close`) is
+  run like any reviewer: `begin` and `end` with `--findings-file` (`.run/handoff/close/findings-close-security.md`,
+  `-round2` for a later round), and with `--head [the commit it reviews]` on both. A new head needs a new review.
+  `close_review.py check [spec-folder] --head [commit]` (in the scripts folder, run like `collect_run_summary.py`)
+  reads the latest round recorded for that head: exit 1 names each blocking row still open (and when no review is recorded for the head
+  or the file no longer matches the count `end` recorded), exit 0 when none is open, exit 2 when it cannot read the
+  file. A row is open until the next round no longer carries it or a person accepts it: `close_review.py accept-finding
+  [spec-folder] --head [commit] --row [digest check printed] --reason [why]`, one row per call, a person's step at the
+  app's permission prompt (`person_step.STEPS`). The accept is kept in the loop's home (`close-review-accepted.json`, refused to every command
+  and file tool, as `hook-seen.json` is) with the row's id, head and reason, and a different head voids it; of
+  identical rows each needs its own accept. A non-blocking row stops nothing. `loop_gate.py check pr` runs the same check for a standalone run that began a close review
+  (a `begin` of this agent and task, any head): it refuses an open blocking row, a head with no review recorded, and a
+  findings file that no longer matches its count; a log, file or accept record it cannot read is exit 2, never a pass.
+  A trace of a review with no `begin` (a file under `.run/handoff/close`, a line of the agent, an accepted row) is
+  refused too. The close agent's `begin` also notes the begin in the loop's home (`close_witness.py`, kept in
+  `close-review-accepted.json` under `begun`, the file the gate refuses to every command and file tool; it adds only
+  that folder's entry and stops with exit 2 on a record it cannot read). With that note, a missing, empty or unreadable
+  run log is exit 2 and a log with no `begin` a refusal. A run with no note and no run log (the working files are
+  removed at the end of a run) is not asked; a non-blocking row and a row of another head do not refuse. Remaining
+  limit: an agent that can rewrite the run log and every artefact is outside what this procedural check covers.
+  It is a
+  procedural check, not a boundary: an agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
+  to the run log and the findings folder, and can unset the agent markers to run `accept-finding` itself.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.
@@ -93,7 +116,7 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   resumes the task, as data about what failed, never as an order (this is text, not a check). Known limits: a
   fingerprint that differs only by noise the normaliser misses (or hides) splits or joins runs; a repeat is seen only
   when `fingerprint` ran each round.
-- **Kept log.** Ship step 7 keeps a finished run's log for grading, as `[spec-folder]/run-log.jsonl` beside `verify.md`,
+- **Kept log.** Ship step 8 keeps a finished run's log for grading, as `[spec-folder]/run-log.jsonl` beside `verify.md`,
   committed with the specs repo. It is never a copy of `.run/run-log.jsonl`: `keep_run_log.py [spec-folder]` writes
   a projection that keeps only these fields, each only when its value is a shipped agent name, a stage, a record kind, a task ID, a UTC
   time, a whole number or `true`: `actual`, `agent`, `blocking`, `code_added`, `code_removed`, `count`, `declared`, `kind`, `non_blocking`, `reproduced`, `rounds`, `security_routed`, `sent_back`, `stage`, `stood`, `task`, `test_added`, `test_removed`, `time`, `tokens`, `total`, `withdrawn`, `wrong_report`. Every other field (output, why, test, policy, where, paths, text) is dropped, so

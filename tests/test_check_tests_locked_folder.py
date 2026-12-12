@@ -21,12 +21,15 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.folder = os.path.realpath(os.path.join(self.tmp, "work"))
         self.state = os.path.join(self.tmp, "state")
+        self.specs_folder = os.path.join(self.tmp, "loop-specs")
+        os.makedirs(self.specs_folder)
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.tmp, "home")}
         self.spec = os.path.join(self.folder, "specs", "001-thing")
         os.makedirs(self.spec)
         self.put("tests/test_a.py", "a = 1\n")
         self.put("tests/test_b.py", "b = 2\n")
         code, out, err = run_script("loop_paths.py", "set", "--folder", self.folder, "--state", self.state,
+                                    "--specs-folder", self.specs_folder,
                                     env=self.env)
         self.assertEqual((code, err), (0, ""), out)
 
@@ -366,7 +369,6 @@ class Refusals(Base):
         self.refused(self.verify(self.snap(), "--head", "abc"), "cannot check", "--head")
 
     def test_a_tests_commit_is_git_only(self):
-        self.refused(self.tool("check", "--commit", "abc", "--folder", self.folder), "cannot check", "git")
         self.refused(self.tool("lock", self.spec, "--task", "T01", "--commit", "abc", "--folder", self.folder),
                      "cannot check", "git")
 

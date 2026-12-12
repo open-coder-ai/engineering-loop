@@ -1,1 +1,2 @@
 test_verify_box
+test_verify_box_gaps

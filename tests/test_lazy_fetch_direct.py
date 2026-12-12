@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from ctl_patch import patch_locked
 
 from helpers import SCRIPTS
 from test_lazy_fetch_paths import VARIANTS, variant
@@ -26,8 +27,10 @@ import loop_paths
 import project_guard
 import project_run
 import project_verify
-import select_checks
+import project_verify_base
+import select_checks_diff
 import verify_record
+import verify_record_git
 
 
 def delete_object(work, name):
@@ -98,7 +101,7 @@ def drive_branch_moves(root, work, missing):
 def drive_diff_text(root, work, missing):
     """Run select_checks.diff_text from the missing commit to HEAD (a refused diff stops the script: SystemExit)."""
     with contextlib.redirect_stderr(io.StringIO()), contextlib.suppress(SystemExit):
-        select_checks.diff_text(work, missing, "HEAD", [])
+        select_checks_diff.diff_text(work, missing, "HEAD", [])
 
 
 def drive_history(root, work, missing):
@@ -143,13 +146,14 @@ def drive_dry_run_git(root, work, missing):
 SITES = [
     ("project_run.run_git", project_run, {"run_git"}, keep_missing_commit,
      lambda r, w, m: project_run.run_git(w, "log", "-1", m), True),
-    ("project_verify.run_git", project_verify, {"run_git"}, keep_missing_commit,
+    ("project_verify.run_git", project_verify_base, {"run_git"}, keep_missing_commit,
      lambda r, w, m: project_verify.run_git(w, "log", "-1", m), True),
-    ("project_verify.git_out", project_verify, {"git_out"}, keep_missing_commit,
+    ("project_verify.git_out", project_verify_base, {"git_out"}, keep_missing_commit,
      lambda r, w, m: project_verify.git_out(w, "log", "-1", m), True),
-    ("verify_record.head", verify_record, {"head"}, keep_missing_commit, drive_head, True),
-    ("verify_record.in_repo", verify_record, {"in_repo"}, lose_head, lambda r, w, m: verify_record.in_repo(w), False),
-    ("verify_record.tracked", verify_record, {"tracked"}, keep_missing_commit,
+    ("verify_record_git.head", verify_record_git, {"head"}, keep_missing_commit, drive_head, True),
+    ("verify_record_git.in_repo", verify_record_git, {"in_repo"}, lose_head,
+     lambda r, w, m: verify_record.in_repo(w), False),
+    ("verify_record_git.tracked", verify_record_git, {"tracked"}, keep_missing_commit,
      lambda r, w, m: verify_record.tracked(w, m), True),
     ("check_tests_locked.stored_bytes", check_tests_locked, {"stored_bytes"}, lose_blob, drive_stored_bytes, False),
     ("check_tests_locked.mode_and_blob_at", check_tests_locked, {"mode_and_blob_at"}, keep_missing_commit,
@@ -175,7 +179,7 @@ SITES = [
     ("dry_run_agent.branch_moves", dry_run_agent, {"branch_moves"}, add_reflog, drive_branch_moves, False),
     ("project_guard.committed_outside", project_guard, {"committed_outside"}, lose_blob,
      lambda r, w, m: project_guard.committed_outside(w, os.path.join(w, "a", "f2.txt")), True),
-    ("select_checks.diff_text", select_checks, {"diff_text"}, keep_missing_commit, drive_diff_text, True),
+    ("select_checks_diff.diff_text", select_checks_diff, {"diff_text"}, keep_missing_commit, drive_diff_text, True),
 ]
 
 
@@ -220,7 +224,7 @@ def bypassed(module, names):
             extra = options.pop("extra", None) or {}
             return subprocess.run(["git", *flags, "-C", repo, *args], env={**os.environ, **extra},
                                   capture_output=True, check=False, **options)
-        with mock.patch.object(check_tests_locked, "git_run", git_run):
+        with patch_locked("git_run", git_run):
             yield
     else:
         with mock.patch.object(module, "loop_paths", Unhardened(names)):

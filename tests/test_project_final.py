@@ -100,9 +100,20 @@ class FinalRepo(ItemRepo):
 class ProjectVerify(FinalRepo):
     """project_verify.py: the record is checked against status.json, git, the approval and the lock."""
 
+    def test_an_added_package_is_in_the_drafted_record_and_a_record_without_it_is_refused(self):
+        self.set_status(W001={"state": "merged", "commit": self.tip, "reason": None,
+                              "packages": [{"file": "requirements.txt", "what": "requests"}]})
+        self.draft()
+        self.assertIn(f"## {project_verify.PACKAGES}", self.record())
+        self.assertIn("| W001 | requirements.txt | requests |", self.record())
+        self.assertEqual(self.check()[0], 0)
+        write(self.folder, RECORD, self.record().replace("requests", "other"))
+        self.save()
+        self.refused(project_verify.PACKAGES)
+
     def test_a_current_record_passes_and_the_stamp_names_the_head_the_approval_and_the_lock(self):
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
         stamp = run_script("project_verify.py", "stamp", self.folder, "--repo", self.repo, env=self.env)[1]
         self.assertIn(f"Commit verified: {self.tip} · Approval: sha256 {self.approval_hash} · Project lock: sha256 none",
                       stamp)
@@ -203,7 +214,7 @@ class ProjectVerify(FinalRepo):
         self.set_status(R001={"state": "failed", "commit": None, "reason": "no"})
         self.draft()
         code, out = self.check()
-        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+        self.assertEqual((code, out.strip()), (0, "project verify: pass"))
 
     def test_two_items_naming_one_commit_are_refused_and_so_are_commits_not_in_one_line(self):
         self.approve_two()

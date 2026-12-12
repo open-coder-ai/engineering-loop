@@ -1,0 +1,118 @@
+{
+  "about": "The environment an item session is launched with: only these names, the login names of its agent (vendor), plus the ones preflight.md's 'Session environment:' line lists. Names are matched case-insensitively and exactly. Everything else the driver was started with (tokens, cloud credentials) is left out.",
+  "names": {
+    "PATH": "finds git, python and the vendor CLI",
+    "HOME": "the vendor CLI's saved login and settings, git's config, and the transcripts the driver reads, all live under it",
+    "USERPROFILE": "HOME on Windows",
+    "USER": "tools that print or look up the account",
+    "LOGNAME": "same as USER",
+    "SHELL": "the shell the agent's commands run in",
+    "LANG": "text encoding of tool output",
+    "LANGUAGE": "message language",
+    "TERM": "tools that colour or size their output",
+    "COLORTERM": "same as TERM",
+    "NO_COLOR": "a person's wish for plain output",
+    "TZ": "time zone of timestamps",
+    "TMPDIR": "where scratch files go (POSIX)",
+    "TMP": "same, Windows",
+    "TEMP": "same, Windows",
+    "XDG_CONFIG_HOME": "where the vendor CLI and git keep config on Linux",
+    "XDG_CACHE_HOME": "caches",
+    "XDG_DATA_HOME": "data files",
+    "XDG_RUNTIME_DIR": "per-user sockets and runtime files",
+    "SYSTEMROOT": "Windows cannot start most programs without it",
+    "SYSTEMDRIVE": "Windows system drive",
+    "WINDIR": "Windows folder",
+    "COMSPEC": "Windows command shell",
+    "PATHEXT": "Windows executable suffixes",
+    "APPDATA": "Windows per-user config, where the vendor CLI keeps its login",
+    "LOCALAPPDATA": "Windows per-user data",
+    "PROGRAMDATA": "Windows shared data",
+    "PROGRAMFILES": "Windows program folder",
+    "HOMEDRIVE": "Windows home drive",
+    "HOMEPATH": "Windows home path",
+    "HTTPS_PROXY": "the vendor CLI and package tools reach the network through the person's proxy (the URL may carry credentials)",
+    "HTTP_PROXY": "same as HTTPS_PROXY",
+    "NO_PROXY": "hosts that skip the proxy",
+    "SSL_CERT_FILE": "the person's CA bundle, needed behind a proxy that re-signs traffic",
+    "SSL_CERT_DIR": "same as SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS": "the same CA bundle, for the vendor CLI",
+    "REQUESTS_CA_BUNDLE": "the same CA bundle, for Python tools",
+    "CLAUDECODE": "an agent-shell marker check_backlog.agent_signal reads: without it a session looks like a person's terminal and may run a person's step",
+    "AI_AGENT": "same marker, set by other agent apps",
+    "CHOCK_AGENT_COMMIT": "same marker, read by Chock and by agent_signal",
+    "PYTHONDONTWRITEBYTECODE": "set by the driver's own start-up for its children",
+    "PYTHONNOUSERSITE": "set by the driver's own start-up for its children",
+    "PYTHONPYCACHEPREFIX": "set by the driver's own start-up for its children",
+    "ENGINEERING_LOOP_HOME": "a path, not a secret: the loop's records and grants live there, and the session's scripts and the gate resolve the same home as the driver only if they see it; dropped, a custom home is not protected from the session",
+    "LC_ALL": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "LC_CTYPE": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "LC_COLLATE": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "LC_MESSAGES": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "LC_MONETARY": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "LC_NUMERIC": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "LC_TIME": "locale category (exact POSIX name; a prefix would also pass LC_ anything)",
+    "SSH_AUTH_SOCK": "a session that fetches or pushes over ssh reaches the person's agent socket (a path, not a key)",
+    "GIT_SSH_COMMAND": "how git reaches ssh remotes",
+    "GIT_CONFIG_GLOBAL": "the person's git config file when it is not under HOME",
+    "GNUPGHOME": "where gpg finds the key that signs a commit",
+    "GPG_TTY": "gpg's pinentry terminal for a signed commit",
+    "ALL_PROXY": "same as HTTPS_PROXY (the URL may carry credentials)"
+  },
+  "vendor": {
+    "claude": {
+      "ANTHROPIC_API_KEY": "API-key login of claude -p (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_AUTH_TOKEN": "bearer-token login of claude -p, used with a gateway (claude's own docs, as the author recalls them; unmeasured)",
+      "CLAUDE_CODE_OAUTH_TOKEN": "long-lived subscription token login of claude -p (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_BASE_URL": "the gateway a person's key belongs to (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_MODEL": "the model the person chose (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_SMALL_FAST_MODEL": "the person's choice of the small model (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_CUSTOM_HEADERS": "gateway headers a person's setup needs (claude's own docs, as the author recalls them; unmeasured)",
+      "CLAUDE_CONFIG_DIR": "where claude keeps its saved login and transcripts when it is not under HOME (claude's own docs, as the author recalls them; unmeasured)",
+      "CLAUDE_CODE_USE_BEDROCK": "provider choice: claude on Amazon Bedrock (claude's own docs, as the author recalls them; unmeasured)",
+      "CLAUDE_CODE_USE_VERTEX": "provider choice: claude on Google Vertex AI (claude's own docs, as the author recalls them; unmeasured)",
+      "AWS_REGION": "Bedrock region (claude's own docs, as the author recalls them; unmeasured)",
+      "AWS_PROFILE": "Bedrock login by named profile (claude's own docs, as the author recalls them; unmeasured)",
+      "AWS_ACCESS_KEY_ID": "Bedrock login by key (claude's own docs, as the author recalls them; unmeasured)",
+      "AWS_SECRET_ACCESS_KEY": "Bedrock login by key (claude's own docs, as the author recalls them; unmeasured)",
+      "AWS_SESSION_TOKEN": "Bedrock login by temporary credentials (claude's own docs, as the author recalls them; unmeasured)",
+      "AWS_BEARER_TOKEN_BEDROCK": "Bedrock login by bearer token (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_BEDROCK_BASE_URL": "Bedrock gateway (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_VERTEX_PROJECT_ID": "Vertex project (claude's own docs, as the author recalls them; unmeasured)",
+      "CLOUD_ML_REGION": "Vertex region (claude's own docs, as the author recalls them; unmeasured)",
+      "ANTHROPIC_VERTEX_BASE_URL": "Vertex gateway (claude's own docs, as the author recalls them; unmeasured)",
+      "GOOGLE_APPLICATION_CREDENTIALS": "Vertex login: a path to a credentials file (claude's own docs, as the author recalls them; unmeasured)"
+    },
+    "codex": {
+      "OPENAI_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "OPENAI_BASE_URL": "gateway (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "CODEX_HOME": "where codex keeps its saved login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    },
+    "cursor": {
+      "CURSOR_API_KEY": "API-key login of the cursor agent CLI (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    },
+    "devin": {
+      "WINDSURF_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "DEVIN_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    },
+    "antigravity": {
+      "GEMINI_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "GOOGLE_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "GOOGLE_APPLICATION_CREDENTIALS": "a path to a credentials file (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    },
+    "droid": {
+      "FACTORY_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    },
+    "kimi": {
+      "KIMI_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "MOONSHOT_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    },
+    "goose": {
+      "GOOSE_PROVIDER": "provider choice (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "GOOSE_MODEL": "model choice (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "OPENAI_API_KEY": "provider key (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "ANTHROPIC_API_KEY": "provider key (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",
+      "GOOGLE_API_KEY": "provider key (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)"
+    }
+  }
+}

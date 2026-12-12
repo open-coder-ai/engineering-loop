@@ -1,6 +1,7 @@
 test_a2_fail_closed
 test_branch_grammar_single_source
 test_check_tests_locked
+test_close_review
 test_diff_replay
 test_driver_cleanup
 test_dry_run
@@ -10,6 +11,8 @@ test_dry_run_project
 test_e2e_run
 test_figure
 test_file_tools_gate
+test_folder_context
+test_folder_mode_e2e
 test_gate_a4
 test_gate_amend
 test_gate_check_unreadable
@@ -61,7 +64,6 @@ test_loop_gate_parsing
 test_loop_gate_refs
 test_loop_gate_unread
 test_manifests
-test_merge_policy
 test_never_rules
 test_no_git
 test_person_step

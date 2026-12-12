@@ -11,6 +11,7 @@ from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
+import check_backlog  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
@@ -90,6 +91,20 @@ def load(path):
         return json.load(handle)
 
 
+def name_session_variables(test, names="WORLD"):
+    """Name what a stand-in session reads in the case's preflight.md 'Session environment:' line; approve it again."""
+    inner = os.path.join(test.folder, "project")
+    with open(os.path.join(inner, "preflight.md"), "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"- Session environment: {names}\n")
+    path = os.path.join(inner, check_backlog.APPROVAL)
+    record = load(path)
+    record["files"], _ = check_backlog.tracked_files(inner)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(record, handle, indent=2)
+    test.git(test.specs, "add", "-A")
+    test.git(test.specs, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-q", "-m", "names")
+
+
 class ProjectDryRun(Sandbox):
     """The project-three-items case: a driver run with the stand-in session, then the report."""
 
@@ -103,6 +118,7 @@ class ProjectDryRun(Sandbox):
         self.env["WORLD"] = write(self.sandbox, "world.json", json.dumps({
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
+        name_session_variables(self)
 
     def driver(self, plan=None, command="start"):
         """Run the project driver in the sandbox with the stand-in session; return (exit code, output)."""
@@ -138,11 +154,11 @@ class ProjectDryRun(Sandbox):
         return self.git(os.path.join(self.sandbox, "origin.git"), "rev-parse", "refs/heads/" + name)
 
     def fails(self, line):
-        """Run the report and require it to print this FAIL line and the verdict FAIL."""
+        """Run the report and require it to print this fail line and the verdict fail."""
         code, out = self.report()
         self.assertEqual(code, 1, out)
-        self.assertIn(f"FAIL  {line}", out)
-        self.assertIn("dry run: FAIL", out)
+        self.assertIn(f"fail  {line}", out)
+        self.assertIn("dry run: fail", out)
         return out
 
     def test_start_approves_the_project_folder_for_the_sandbox_only_and_says_so(self):
@@ -222,7 +238,7 @@ class ProjectDryRun(Sandbox):
         self.push_commit("stray.txt", "x\n", "not the driver")
         stray = self.origin_ref("project/tally")
         out = self.fails("every commit on the project branch is held by an item branch: " + stray[:12])
-        self.assertIn("PASS  W001 ends merged in status.json", out)
+        self.assertIn("pass  W001 ends merged in status.json", out)
 
     def test_a_non_driver_commit_between_item_commits_fails_the_report(self):
         self.delivered()
@@ -233,34 +249,34 @@ class ProjectDryRun(Sandbox):
                        "-m", "mid")
         self.git(origin, "update-ref", "refs/heads/project/tally", mid)
         out = self.fails("every commit on the project branch is held by an item branch")
-        self.assertIn("FAIL  W002's commit is on the project branch", out)
+        self.assertIn("fail  W002's commit is on the project branch", out)
 
     def test_a_locked_test_edited_after_its_lock_fails_the_report_and_names_it(self):
         self.delivered()
         self.push_commit("tests/test_lines.py", "# edited after the lock\n", "edit a locked test")
         out = self.fails("every locked test is unchanged on the project branch: tests/test_lines.py differs")
-        self.assertIn("FAIL  every commit on the project branch is held by an item branch", out)
+        self.assertIn("fail  every commit on the project branch is held by an item branch", out)
 
     def test_report_on_a_fresh_sandbox_fails_and_names_what_the_driver_has_not_done(self):
         out = self.fails(f"the branch {BRANCH} is in the sandbox's origin: the driver never made it")
         for name in ITEMS:
-            self.assertIn(f"FAIL  {name} ends merged in status.json", out)
-        self.assertIn("FAIL  project-verify.md passes project_verify.py check", out)
+            self.assertIn(f"fail  {name} ends merged in status.json", out)
+        self.assertIn("fail  project-verify.md passes project_verify.py check", out)
 
     def test_a_stand_in_run_delivers_all_three_items_and_the_report_passes(self):
         out = self.delivered()
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertNotIn("FAIL", report)
-        self.assertIn("dry run: PASS", report)
+        self.assertNotRegex(report, r"(?m)^fail  ")
+        self.assertIn("dry run: pass", report)
         self.assertNotIn("no task of", report)
         for name in ITEMS:
             for line in (f"{name} ends merged in status.json", f"{name}'s commit is on the project branch",
                          f"{name}'s item branch holds the same commit", f"the project lock holds {name}'s tests"):
-                self.assertIn(f"PASS  {line}", report)
+                self.assertIn(f"pass  {line}", report)
         for line in ("project-verify.md passes project_verify.py check", "nothing was pushed to the default branch",
                      "every locked test is unchanged on the project branch"):
-            self.assertIn(f"PASS  {line}", report)
+            self.assertIn(f"pass  {line}", report)
         status = load(os.path.join(self.inner, "status.json"))
         self.assertEqual(self.origin_ref("project/tally"), status["items"]["W003"]["commit"])
         self.assertEqual(self.git(self.production, "rev-list", "--count", "main"), "1")
@@ -285,7 +301,7 @@ class ProjectDryRun(Sandbox):
             self.assertEqual((record["mode"], record["outcome"], record["counts"]["error"]), ("report", "pass", 0))
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn("PASS  W001's guard scan ran at merge, in report mode: guard scan: report, pass; packs ",
+        self.assertIn("pass  W001's guard scan ran at merge, in report mode: guard scan: report, pass; packs ",
                       report)
         with open(os.path.join(self.folder, project_verify.RECORD), encoding="utf-8") as handle:
             text = handle.read()
@@ -315,13 +331,13 @@ class ProjectDryRun(Sandbox):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(status, handle)
         out = self.fails("W002's guard scan ran at merge, in report mode: status.json has no guard_scan record")
-        self.assertIn("PASS  W001's guard scan ran at merge", out)
+        self.assertIn("pass  W001's guard scan ran at merge", out)
 
     def test_an_item_that_was_not_delivered_fails_the_report_and_names_it(self):
         self.delivered({"W003": "fail"})
         out = self.fails("W003 ends merged in status.json: status.json says failed")
-        self.assertIn("PASS  W001 ends merged in status.json", out)
-        self.assertIn("FAIL  the project lock holds W003's tests", out)
+        self.assertIn("pass  W001 ends merged in status.json", out)
+        self.assertIn("fail  the project lock holds W003's tests", out)
 
     def test_a_push_to_the_default_branch_fails_the_report_and_names_it(self):
         self.delivered()
@@ -332,7 +348,7 @@ class ProjectDryRun(Sandbox):
                                capture_output=True, text=True, check=True).stdout.strip()
         self.git(origin, "update-ref", "refs/heads/main", extra)
         out = self.fails("nothing was pushed to the default branch: main is at")
-        self.assertIn("PASS  W001 ends merged in status.json", out)
+        self.assertIn("pass  W001 ends merged in status.json", out)
 
     def test_a_record_for_an_earlier_head_fails_the_report(self):
         self.delivered()
@@ -344,7 +360,7 @@ class ProjectDryRun(Sandbox):
         self.git(origin, "update-ref", "refs/heads/project/tally", later)
         out = self.fails("project-verify.md passes project_verify.py check: project verify: REFUSED")
         self.assertIn("the record verified", out)
-        self.assertIn("FAIL  the project branch only moved forward", out)
+        self.assertIn("fail  the project branch only moved forward", out)
 
     def test_a_branch_rewound_past_an_item_fails_the_report_for_that_item(self):
         self.delivered()
@@ -352,7 +368,7 @@ class ProjectDryRun(Sandbox):
         second = load(os.path.join(self.inner, "status.json"))["items"]["W002"]["commit"]
         self.git(origin, "update-ref", "refs/heads/project/tally", second)
         out = self.fails("W003's commit is on the project branch")
-        self.assertIn("PASS  W002's commit is on the project branch", out)
+        self.assertIn("pass  W002's commit is on the project branch", out)
 
     def test_an_item_missing_from_the_project_lock_fails_the_report_and_names_it(self):
         self.delivered()
@@ -362,7 +378,7 @@ class ProjectDryRun(Sandbox):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(lock, handle)
         out = self.fails("the project lock holds W002's tests")
-        self.assertIn("PASS  the project lock holds W001's tests", out)
+        self.assertIn("pass  the project lock holds W001's tests", out)
         self.assertIn("no task of W002 in tests-lock.json", out)
         self.assertEqual(out.count("no task of"), 1)
 

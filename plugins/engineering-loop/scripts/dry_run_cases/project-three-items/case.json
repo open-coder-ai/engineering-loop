@@ -6,5 +6,7 @@
   "branch": "project/tally",
   "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
   "tests_shown": "python -m unittest discover -s tests",
-  "expect": {"items": {"W001": "merged", "W002": "merged", "W003": "merged"}}
+  "expect": {"items": {"W001": "merged", "W002": "merged", "W003": "merged"}},
+  "layout2": {"project_folder": "project-folder-2", "use_case": "USE-CASE-2.md",
+             "expect": {"items": {"count-lines": "merged", "count-words": "merged", "print-version": "merged"}}}
 }

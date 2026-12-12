@@ -2,6 +2,7 @@
 import argparse
 import atexit
 import contextlib
+import datetime
 try:
     import fcntl
 except ImportError:  # Windows: no cross-process lock; the snapshot's own checks still refuse a lost update
@@ -20,46 +21,48 @@ import time
 import unicodedata
 import uuid
 
+import folder_context
 import loop_md
 from loop_md import console_replace, stop, write_atomic
+from loop_paths_files import (
+    NotSet, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
+    plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types,
+)
+from loop_paths_layout import (
+    SPEC_FOLDER, ITEM, ITEM_ID, PROJECT_BRANCH, APPROVAL, LAYOUT, LAYOUT_LINE, APPROVAL_FILE, FEATURE_FILE,
+    SPLIT_FILE, SPLIT_NAME, SPLIT_KIND, RESERVED, parse_item, read_item, approval_hash, numbered, spec_folders,
+    spec_dir, valid_split_name, reserved_name, layout_of, child_dirs, split_dirs, feature_dirs, split_kind,
+    run_key, approved_content,
+)
+from loop_paths_gitargs import (
+    VALUE_OPTIONS, CLONE_VALUES, clone_destination, git_target, TRANSPORTS, NO_LAZY_FETCH, CONTACTS, LOCAL_ONLY,
+    REMOTE_VALUES, ERE_REMOTE_VALUES, SCHEME, SCP, local_path, is_empty_folder, is_git_entry, work_top,
+    NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS,
+    INDEX_WRITERS, MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index,
+)
+from loop_paths_snapfiles import (
+    GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
+    in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
+)
+from loop_paths_records import (
+    TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
+    origin_key, folder_owner, folder_claim, same_repo, saved_by_folder, FOLDER_MODE, FOLDER_NOTICE, CannotCheck,
+    inside, run_folder, Failed, lock_busy, lock_message, taken_numbers, write_claim, is_mine,
+)
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
 SETTINGS = "engineering-loop.md"
-SPEC_FOLDER = re.compile(r"^(\d+)-")
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
-OWNER = re.compile(r"^\s*-\s*Production repo:\s*(.+?)\s*$", re.MULTILINE)
 LOCK = ".reserve.lock"
 RECORD_LOCK = ".record.lock"
 RECORD_LOCK_TRIES = 1200
-CLAIM = ".production-key"
-RESERVATION = "claim"
-ITEM = "item.json"
-# \Z, not $: "$" also matches before a trailing newline, so "W1\n" would pass these three
-ITEM_ID = re.compile(r"^[WR]\d+\Z")
-PROJECT_BRANCH = re.compile(r"^project/[a-z0-9]+(-[a-z0-9]+)*\Z")
-APPROVAL = re.compile(r"^[0-9a-f]{64}\Z")
-IGNORE = ".gitignore"
-WORKING = ".run/"
+
+
 RETRIES, RETRY_WAIT = 4, 0.3
-TOKEN = re.compile(r"^Reservation: (\S+)$", re.MULTILINE)
 ATTEMPTS = 5
-LAYOUT, LAYOUT_LINE = ".layout", "specs-layout: 2"
-SPLIT_FILE, FEATURE_FILE, APPROVAL_FILE = "split.md", "feature.md", "approval.json"
 FEATURE_NAME = re.compile(r"^(?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
 FEATURE_BRANCH = re.compile(r"^loop/([a-z0-9]+(-[a-z0-9]+)*)\Z")  # no length cap: legacy branches stay valid
-SPLIT_NAME = re.compile(r"^(?=.{1,40}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
-SPLIT_KIND = re.compile(r"^kind:[ \t]*(project|single)[ \t]*$", re.MULTILINE)
-RESERVED = frozenset({"checks", "design", "ref", "project", "features", "shared", "con", "prn", "aux", "nul",
-                      *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))})
-
-
-class NotSet(Exception):
-    """No specs repo has been named for this production repo."""
-
-
-class Unreadable(NotSet, ValueError):
-    """The person's saved links (repos.json) cannot be read, or are not the shape the loop writes."""
 
 
 REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
@@ -170,134 +173,7 @@ def specs_roots():
     return sorted({os.path.realpath(os.path.expanduser(str(value))) for value in values if value})
 
 
-OUTSIDE = ("specs repo: the git folder of {top} is {where}, outside the specs repo, so no git runs in it. To restore: "
-           "put the repository's own .git folder back in {top} (a person repairs it), then run the step again.")
-
-
-SPECIAL = ("specs repo: {path}, part of the git folder of {top}, is {what}; the git folder must be a folder and its "
-           "config files regular files inside the repository (never a link, a pipe, a socket or a device), so no git "
-           "runs in it. To restore: look at it (`ls -la {path}`), put back what git itself wrote there (a person "
-           "repairs it), then run the step again. Nothing is removed for you.")
-# open for reading without blocking on a pipe and without following a link (the two flags do not exist on Windows)
-READ_FLAGS = os.O_RDONLY | (0 if os.name == "nt" else os.O_NONBLOCK | os.O_NOFOLLOW)
-READ_LIMIT = 1 << 20  # a config file or a gitfile
 COPY_LIMIT = 64 << 20  # a file of the git folder the snapshot copies (a 100,000-file index is ~10 MB)
-
-
-def _kind(mode):
-    """Return a few words naming the file type of a stat mode."""
-    for test, name in ((stat.S_ISLNK, "a symbolic link"), (stat.S_ISFIFO, "a named pipe"), (stat.S_ISSOCK, "a socket"),
-                       (stat.S_ISBLK, "a block device"), (stat.S_ISCHR, "a character device"),
-                       (stat.S_ISDIR, "a folder"), (stat.S_ISREG, "a regular file")):
-        if test(mode):
-            return name
-    return "a special file"
-
-
-def regular_bytes(path, top):
-    """Return the contents of a regular file inside a repository (at most READ_LIMIT bytes), None when it is missing.
-
-    The file is checked with lstat and opened with O_NOFOLLOW and O_NONBLOCK, then checked again on the open handle, so
-    a link, a named pipe, a socket or a device (which git would read live, or hang on) is refused (NotSet) naming the
-    path, and a pipe swapped in after the check can never block the loop."""
-    try:
-        info = os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    except OSError as error:
-        raise NotSet(SPECIAL.format(path=path, top=top, what=f"unreadable ({error.strerror})")) from error
-    if not stat.S_ISREG(info.st_mode):
-        raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
-    try:
-        descriptor = os.open(path, READ_FLAGS)
-    except OSError as error:
-        what = f"changed while it was read ({error.strerror})"
-        raise NotSet(SPECIAL.format(path=path, top=top, what=what)) from error
-    try:
-        opened = os.fstat(descriptor)
-        if not stat.S_ISREG(opened.st_mode):
-            what = f"{_kind(opened.st_mode)} (swapped in after the check)"
-            raise NotSet(SPECIAL.format(path=path, top=top, what=what))
-        data = os.read(descriptor, READ_LIMIT + 1)
-        while 0 < len(data) <= READ_LIMIT:
-            more = os.read(descriptor, READ_LIMIT + 1 - len(data))
-            if not more:
-                break
-            data += more
-    except OSError as error:
-        raise NotSet(SPECIAL.format(path=path, top=top, what=f"unreadable ({error.strerror})")) from error
-    finally:
-        os.close(descriptor)
-    if len(data) > READ_LIMIT:
-        raise NotSet(SPECIAL.format(path=path, top=top, what=f"larger than {READ_LIMIT} bytes"))
-    return data
-
-
-def must_be_folder(path, top):
-    """Refuse (NotSet) a path that exists and is not a folder (lstat: a link to one is refused too); missing is fine."""
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return
-    if not stat.S_ISDIR(info.st_mode):
-        raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
-
-
-def plain_path(data, prefix, path, top):
-    """Return the one path a gitfile (prefix `gitdir: `) or a `commondir` file names, read as git reads the whole file.
-
-    Only `<prefix><path>` with at most one newline after it, valid UTF-8, no control character and no space (an NBSP
-    included) at either end of the path is accepted; any other form, where git and this reader could take different
-    paths, is refused (NotSet), never normalised."""
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        text = None
-    named = text[len(prefix):] if text is not None and text.startswith(prefix) else None
-    if named is not None and named.endswith("\n"):
-        named = named[:-1]
-    if (named is None or not named or named != named.strip()
-            or any(unicodedata.category(char) == "Cc" for char in named)):
-        raise NotSet(SPECIAL.format(path=path, top=top, what="not a single plain line naming a folder (no extra line, "
-                                    "blank at either end, control character or byte git and the loop could read "
-                                    "differently)"))
-    return named
-
-
-def git_dirs(top, contained=True):
-    """Return the real git folders of a specs repo: its .git (a folder, or a `gitdir:` file followed to its target) and
-    that folder's `commondir`; NotSet when one of them is outside the specs repo (unless `contained` is off: a user's
-    own linked worktree or `--separate-git-dir` checkout keeps its git folder elsewhere), or is not what git needs: a
-    .git that
-    is a link, a pipe or another special file, a gitfile or commondir that is not a regular file, a target that is not
-    a folder."""
-    dot, found = os.path.join(top, ".git"), []
-    where = os.path.realpath(dot)
-    try:
-        try:
-            info = os.lstat(dot)
-        except OSError:
-            info = None
-        if info is not None and stat.S_ISREG(info.st_mode):
-            raw = regular_bytes(dot, top) or b""
-            if not raw.startswith(b"gitdir:"):
-                raise NotSet(OUTSIDE.format(top=top, where="a file that names no git folder"))
-            where = os.path.realpath(os.path.join(top, plain_path(raw, "gitdir: ", dot, top)))
-        found.append(where)
-        common = os.path.join(where, "commondir")
-        data = regular_bytes(common, top)
-        if data is not None:
-            found.append(os.path.realpath(os.path.join(where, plain_path(data, "", common, top))))
-    except OSError as error:
-        raise NotSet(OUTSIDE.format(top=top, where=f"unreadable ({error})")) from error
-    for place in found:
-        if contained and place != top and not place.startswith(top + os.sep):
-            raise NotSet(OUTSIDE.format(top=top, where=place))
-    if info is not None and not stat.S_ISDIR(info.st_mode) and not stat.S_ISREG(info.st_mode):
-        raise NotSet(SPECIAL.format(path=dot, top=top, what=_kind(info.st_mode)))
-    for place in found:
-        must_be_folder(place, top)
-    return list(dict.fromkeys(found))
 
 
 NESTED_NAME = re.compile(r"^(?:\.git|git~\d+)$", re.IGNORECASE)
@@ -367,41 +243,6 @@ def pinned_in(folder):
     if place is None:
         return pinned(specs_top(folder))
     return [f"--git-dir={os.path.join(place, '.git')}", f"--work-tree={place}"]
-
-
-def anchor_of(specs):
-    """Return a hash of a specs repo's config files and its whole hooks tree (in its git folders, a gitfile's target
-    and commondir included): names, types, modes and contents."""
-    digest = hashlib.sha256()
-
-    def feed(label, path):
-        """Add one entry (its name, type, mode and contents, or the target of a link) to the hash."""
-        try:
-            info = os.lstat(path)
-        except OSError:
-            digest.update(f"{label}\0missing\0".encode("utf-8", "surrogateescape"))
-            return
-        digest.update(f"{label}\0{stat.S_IFMT(info.st_mode)}\0{stat.S_IMODE(info.st_mode)}\0".encode(
-            "utf-8", "surrogateescape"))
-        if stat.S_ISLNK(info.st_mode):
-            digest.update(os.readlink(path).encode("utf-8", "surrogateescape"))
-        elif stat.S_ISREG(info.st_mode):
-            try:
-                digest.update(regular_bytes(path, specs) or b"")
-            except NotSet:
-                digest.update(b"special")  # swapped for a pipe or a link while it was read
-    feed(".git", os.path.join(specs, ".git"))
-    for base in git_dirs(specs):
-        feed(f"{base}/config", os.path.join(base, "config"))
-        feed(f"{base}/config.worktree", os.path.join(base, "config.worktree"))
-        feed(f"{base}/objects/info/alternates", os.path.join(base, "objects", "info", "alternates"))
-        hooks = os.path.join(base, "hooks")
-        feed(f"{base}/hooks", hooks)
-        for folder, names, files in os.walk(hooks):
-            names.sort()
-            for name in sorted([*names, *files]):
-                feed(os.path.relpath(os.path.join(folder, name), hooks), os.path.join(folder, name))
-    return digest.hexdigest()
 
 
 # The settings the loop itself writes or git writes by itself (init, clone, remote add, push -u, the person's setup of
@@ -523,20 +364,6 @@ NOT_PASSED = ("loop: the account's git setting {name} is not passed to git in th
               "passed): use ssh or a built-in helper for the specs repo's remote.")
 
 
-def account_files_regular(top):
-    """Refuse (NotSet) an account git config file (~/.gitconfig, the XDG one) that is a pipe, socket or device: git
-    would read live content from it. A link to a regular file (dotfiles managers make them) is fine."""
-    home_dir = os.environ.get("HOME") or os.path.expanduser("~")
-    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home_dir, ".config")
-    for path in (os.path.join(home_dir, ".gitconfig"), os.path.join(xdg, "git", "config")):
-        try:
-            info = os.stat(path)
-        except OSError:
-            continue
-        if not stat.S_ISREG(info.st_mode):
-            raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
-
-
 def account_args(top):
     """Return the leading git arguments (-c key=value pairs) that carry the account's identity, ACCOUNT_KEYS settings
     and credential helpers into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
@@ -591,32 +418,6 @@ def specs_top(repo):
 
 HARDENED = ["-c", "loop.hardened=1"]  # git ignores it; it marks an argv that was hardened already
 FSMONITOR_OFF = [*HARDENED, "-c", "core.fsmonitor=false"]
-VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path",
-                 "--attr-source")
-
-
-def check_git_file_types(top):
-    """Refuse (NotSet) a git folder whose HEAD, index, packed-refs or shallow file, or a file of its objects/info, is a
-    link, a pipe or another special file, before any git runs on the repository (git would wait on a pipe)."""
-    for base in git_dirs(top):
-        for name in ("HEAD", "index", "packed-refs", "shallow"):
-            path = os.path.join(base, name)
-            try:
-                info = os.lstat(path)
-            except OSError:
-                continue
-            if not stat.S_ISREG(info.st_mode):
-                raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
-        info_folder = os.path.join(base, "objects", "info")
-        try:
-            names = os.listdir(info_folder)
-        except OSError:
-            continue
-        for name in names:
-            path = os.path.join(info_folder, name)
-            kind = os.lstat(path).st_mode
-            if not (stat.S_ISREG(kind) or stat.S_ISDIR(kind)):
-                raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(kind)))
 
 
 def guard(top, nested=True):
@@ -674,56 +475,8 @@ def specs_git(repo, hooks=True, fresh=False):
     return lead, {**specs_env(), "XDG_CONFIG_HOME": os.devnull}
 
 
-CLONE_VALUES = ("-b", "--branch", "--depth", "-o", "--origin", "--reference", "--reference-if-able", "--template",
-                "--config", "-c", "--filter", "-j", "--jobs", "--separate-git-dir", "--shallow-since",
-                "--shallow-exclude", "-u", "--upload-pack", "--server-option", "--bundle-uri", "--ref-format")
-
-
-def clone_destination(argv, folder):
-    """Return the folder a `git clone` argv writes into (made absolute from `folder`), or None."""
-    at = 1
-    while at < len(argv) and str(argv[at]).startswith("-"):
-        word = str(argv[at])
-        at += 2 if word == "-C" or word == "-c" or word in ("--git-dir", "--work-tree") else 1
-    if at >= len(argv) or argv[at] != "clone":
-        return None
-    rest, positional, skip = argv[at + 1:], [], False
-    for word in rest:
-        word = str(word)
-        if skip:
-            skip = False
-        elif word.startswith("-"):
-            skip = word in CLONE_VALUES
-        else:
-            positional.append(word)
-    return os.path.join(folder, positional[-1]) if len(positional) >= 2 else None
-
-
-def git_target(argv, cwd):
-    """Return (folder git acts in, the subcommand) for a git argv."""
-    folder, at = os.path.abspath(cwd or os.getcwd()), 1
-    while at < len(argv) and str(argv[at]).startswith("-"):
-        word = str(argv[at])
-        if word == "-C" and at + 1 < len(argv):
-            folder = os.path.join(folder, str(argv[at + 1]))
-        at += 2 if word in VALUE_OPTIONS else 1
-    return folder, (str(argv[at]) if at < len(argv) else "")
-
-
 LOCAL_REMOTES = "local-remotes.json"  # in the loop's home: the local paths git may use as a remote (driver-written)
-TRANSPORTS = "https:ssh"  # GIT_ALLOW_PROTOCOL of the loop's git: no local or file:// remote (its hooks run here)
-# a missing object is never fetched from the remote the repo's config names; git's messages are English, so a caller
-# that reads them (loop_md.cannot_check_missing) is not fooled by a translation
-NO_LAZY_FETCH = {"GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C", "LANGUAGE": "C"}
-# archive contacts a remote only with --remote (git_transports)
-CONTACTS = ("clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule", "archive", "fetch-pack", "send-pack")
-LOCAL_ONLY = {**NO_LAZY_FETCH, "GIT_ALLOW_PROTOCOL": ""}  # and no transport at all: git before 2.45 ignores the first
 TRUSTED_LOCAL = set()  # real paths this process itself chose to fetch or clone from (a production repo, a checkout)
-REMOTE_VALUES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote)|remote\.pushdefault)$",
-                           re.IGNORECASE)
-ERE_REMOTE_VALUES = r"^(remote\..+\.(url|pushurl)|branch\..+\.(remote|pushremote)|remote\.pushdefault)$"
-SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
-SCP = re.compile(r"^[^/\\:]+:")
 
 
 def trust_local(path):
@@ -764,27 +517,6 @@ def forget_local_remote(path):
     with exclusive(home(), "the local remote record"):
         found = local_remote_record()
         replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found - {real}), indent=1) + "\n")
-
-
-def local_path(word, base):
-    """Return the real path a remote address names when it is a local path or file:// URL, else None."""
-    if word.startswith("file://"):
-        word = word[len("file://"):].split("?", 1)[0]
-        word = word[word.index("/"):] if "/" in word else word
-        return os.path.realpath(os.path.join(base, word))
-    if SCHEME.match(word) or (SCP.match(word) and not re.match(r"^[A-Za-z]:[\\/]", word)):
-        return None
-    if os.sep not in word and "/" not in word and not word.startswith("."):
-        return None  # a remote's name
-    return os.path.realpath(os.path.join(base, word))
-
-
-def is_empty_folder(path):
-    """Say whether a path is an existing folder with nothing in it."""
-    try:
-        return os.path.isdir(path) and not os.listdir(path)
-    except OSError:
-        return False
 
 
 def remote_settings(folder):
@@ -849,54 +581,6 @@ def plain_env(env, extra, argv=None, cwd=None):
     return full
 
 
-def is_git_entry(path):
-    """Return whether a `.git` entry is a gitfile or a git folder, a folder holding anything named HEAD (a pipe there is
-    refused when the snapshot is taken, not passed over): an empty `.git` is passed over, as git does (and says
-    "not a git repository")."""
-    return os.path.islink(path) or os.path.isfile(path) or os.path.lexists(os.path.join(path, "HEAD"))
-
-
-def work_top(folder):
-    """Return the real top of the work tree a folder is in (the nearest parent holding a .git entry), None when none."""
-    here = os.path.realpath(folder)
-    while True:
-        if is_git_entry(os.path.join(here, ".git")):
-            return here
-        parent = os.path.dirname(here)
-        if parent == here:
-            return None
-        here = parent
-
-
-NEUTRAL_DIFF_OPTIONS = ("--no-ext-diff", "--no-textconv", "--no-color")  # the loop's own, ahead of any other option
-HEX_ID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
-# Every option a diff may carry for the exemption below, none of which takes its value as the next argument: any other
-# option (`--src-prefix <id>`, `-U <id>`) could swallow a full id, which is then no revision.
-KNOWN_DIFF_OPTIONS = frozenset({"--stat", "--name-only", "--name-status", "--numstat", "--shortstat", "--summary",
-                                "--raw", "-p", "-u", "--patch", "--no-patch", "--quiet", "--exit-code", "--check",
-                                "--binary", "--full-index", "--no-abbrev", "--no-renames", "-M", "-C", "-z", "--cached",
-                                "--staged"})
-KNOWN_DIFF_JOINED = re.compile(r"^(?:--(?:src-prefix|dst-prefix|diff-filter|abbrev|line-prefix|unified)=.*|-U\d+)$")
-
-
-def reads_no_work_tree(argv, word):
-    """Return whether a `git diff` provably never looks into a work tree, so a gitlink in the index cannot make it run
-    `git status` in a nested repository: `--cached` or `--staged`, or exactly two full commit ids, in an argv whose
-    every option is a known one that takes no separate value (a `--` pathspec may follow). `--raw` is no proof:
-    `diff --raw` and `diff --raw HEAD` compare against the work tree."""
-    if word != "diff" or word not in argv:
-        return False
-    rest = [str(item) for item in argv[argv.index(word) + 1:] if str(item) not in NEUTRAL_DIFF_OPTIONS]
-    before = rest[:rest.index("--")] if "--" in rest else rest  # what follows `--` is a pathspec, never an option
-    options = [item for item in before if item.startswith("-")]
-    if any(item not in KNOWN_DIFF_OPTIONS and not KNOWN_DIFF_JOINED.match(item) for item in options):
-        return False
-    if any(item in ("--cached", "--staged") for item in options):
-        return True
-    revisions = [item for item in before if not item.startswith("-")]
-    return len(revisions) == 2 and all(HEX_ID.match(item) for item in revisions)
-
-
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
@@ -913,6 +597,10 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     made = set(SNAPSHOTS)
     try:
         argv, full = hardened(argv, cwd, env, extra, snapshot)
+        if argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):  # real history, never a swapped one
+            at = len(HARDENED) + 1 if argv[1:3] == HARDENED else 1  # the marker of a hardened argv stays first
+            argv = argv if NO_REPLACE[0] in argv[:at + 3] else [*argv[:at], *NO_REPLACE, *argv[at:]]
+            full = {**full, **NO_GRAFTS}
         if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
             repo, args = programs
             place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
@@ -986,60 +674,6 @@ CHANGED_WHILE = ("a config of the repository was replaced while git ran in it; t
                  "driver clones it again (a program may have run if the replacement held a setting).")
 QUARANTINED = set()  # repositories whose config was replaced during a command: refused until cloned again
 SNAPSHOTS = {}  # private git folder -> the Snapshot a hardened command runs on, until finish or discard
-GITLINK_WORDS = frozenset({"status", "diff", "add", "commit", "stash", "reset", "checkout", "switch", "restore", "rm",
-                           "mv", "merge", "pull"})
-CONFIG_FILE_WORDS = frozenset({"remote", "config", "gh"})  # commands that need the settings as the repo's own file
-UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "stash", "bisect", "replace",
-                         "filter-branch"})
-IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
-               "sequencer")
-LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
-PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)$")
-SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow")
-SHARED = re.compile(r"^sharedindex\.(?:[0-9a-f]{40}|[0-9a-f]{64})$")  # the base a split index names, in the git folder
-SHARED_LIMIT = 16  # the shared indexes the snapshot carries (git keeps a few until they expire); more is refused
-
-
-def in_git_folder(rel):
-    """Return whether a file of the snapshot belongs to the worktree's own git folder (HEAD, the index and the shared
-    indexes of a split index), not to the common one."""
-    return rel in ("HEAD", "index") or bool(SHARED.match(rel))
-
-
-def shared_names(folder, shown):
-    """Return the names of the shared indexes in an open git folder, refusing (NotSet) more than SHARED_LIMIT."""
-    names = sorted(name for name in os.listdir(folder) if SHARED.match(name))
-    if len(names) > SHARED_LIMIT:
-        raise NotSet(f"{shown} holds {len(names)} shared indexes (the loop carries {SHARED_LIMIT}); no git runs on it.")
-    return names
-
-
-REF_FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
-
-
-class Part:
-    """One folder or file name of a ref (git's own rules, `git check-ref-format`: no control character, space, ~ ^ : ?
-    * [ or backslash, no `..` or `@{`, nothing that starts with a dot or ends with `.lock`) or of a git folder file."""
-
-    @staticmethod
-    def match(name):
-        """Return whether a name is one the loop carries; every traversal form (`.`, `..`, a slash) is excluded."""
-        return (bool(name) and not name.startswith(".") and not name.endswith(".lock") and "/" not in name
-                and ".." not in name and "@{" not in name and REF_FORBIDDEN.search(name) is None)
-
-
-PART = Part()
-
-
-def ref_ok(name):
-    """Return whether a full ref name (`refs/heads/x`) is valid as `git check-ref-format` has it: every component passes
-    PART, no trailing dot, not the single `@`, at least two components."""
-    parts = name.split("/")
-    return len(parts) > 1 and name != "@" and not name.endswith(".") and all(PART.match(part) for part in parts)
-
-
-HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\n]+)|([0-9a-f]{40}|[0-9a-f]{64}))\n?$")
-OPEN_DIR = os.O_RDONLY | (0 if os.name == "nt" else os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
 DEADLINE = []  # monotonic times by which the driver git command being run must be over (the whole call)
@@ -1072,15 +706,6 @@ def check_deadline():
         for hook in list(ON_EXPIRY):
             hook(min(DEADLINE))
         raise subprocess.TimeoutExpired("git", 0)
-
-
-def open_below(parent, name):
-    """Open a folder by name below an open folder, never following a link; NotSet when it is one (or not a folder)."""
-    try:
-        return os.open(name, OPEN_DIR, dir_fd=parent)
-    except OSError as error:
-        raise NotSet(f"{name} in the git folder is a link or not a folder ({error.strerror}); the loop carries only "
-                     "plain folders and files of a git folder, so no git runs in it.") from error
 
 
 def read_below(parent, name, shown):
@@ -1136,95 +761,7 @@ def walk_below(parent, shown, rel="", skip=False):
             raise NotSet(f"{where} is {_kind(info.st_mode)}; no git runs on it.")
 
 
-def write_below(root, rel, data, shown):
-    """Write a file (or delete it with data None) at a relative path below an open folder, through the folder
-    descriptors one component at a time, never following a link."""
-    names = rel.split("/")
-    if rel.startswith("refs/") and not ref_ok(rel) or any(name in ("", ".", "..") for name in names):
-        raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
-    chain = [root]
-    try:
-        for name in names[:-1]:
-            if not PART.match(name):
-                raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
-            try:
-                os.mkdir(name, 0o755, dir_fd=chain[-1])
-            except FileExistsError:
-                pass
-            chain.append(open_below(chain[-1], name))
-        if not PART.match(names[-1]):
-            raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
-        if data is None:
-            try:
-                os.unlink(names[-1], dir_fd=chain[-1])
-            except FileNotFoundError:
-                pass
-            for depth in range(len(names) - 2, 1, -1):  # a folder the removal emptied goes too (refs/<kind> stays)
-                try:
-                    os.rmdir(names[depth], dir_fd=chain[depth])
-                except OSError:
-                    break
-            return
-        temporary = f".loop-{uuid.uuid4().hex[:10]}"
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=chain[-1])
-        try:
-            os.write(descriptor, data)
-        finally:
-            os.close(descriptor)
-        os.rename(temporary, names[-1], src_dir_fd=chain[-1], dst_dir_fd=chain[-1])
-    finally:
-        for descriptor in chain[1:]:
-            os.close(descriptor)
-
-
-READERS = frozenset({"status", "diff", "log", "show", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file",
-                     "diff-tree", "diff-files", "diff-index", "for-each-ref", "merge-base", "show-ref", "describe",
-                     "var", "check-ignore", "check-ref-format", "hash-object", "name-rev", "blame", "grep", "shortlog",
-                     "count-objects", "verify-commit", "ls-remote", "fsck"})
-
-
-INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "merge", "pull",
-                           "rebase", "cherry-pick", "revert", "stash", "apply", "am", "read-tree", "update-index"})
-MOVERS = frozenset({"checkout", "switch", "restore", "reset", "merge", "pull", "rebase", "cherry-pick", "revert", "am"})
-SYMBOLIC_READ_OPTIONS = ("-q", "--quiet", "--short", "--recurse", "--no-recurse")
 WAIT_NOTICE, WAIT_AGAIN = 2.0, 30.0  # seconds of waiting for the lock before one line says so, then how often
-
-
-RESET_MODES = ("--soft", "--mixed", "--hard", "--merge", "--keep")
-
-
-def writes_index(word, argv):
-    """Return whether a command may take git's `index.lock`: the index-changing ones, less `reset --soft`, which never
-    writes the index. The mode is the one git takes: the last of --soft, --mixed, --hard, --merge, --keep before a `--`
-    (nothing after it is an option; `--so` is `--soft`). A `merge` that turns out to change nothing is not told apart
-    from one that writes, so a real lock refuses it as well (the limit is in the rules)."""
-    if word not in INDEX_WRITERS:
-        return False
-    if word != "reset" or word not in argv:
-        return True
-    rest = [str(item) for item in argv[argv.index(word) + 1:]]
-    options = rest[:rest.index("--")] if "--" in rest else rest
-    mode = None
-    for item in options:
-        for name in RESET_MODES:
-            if item == name or (len(item) >= 4 and name.startswith(item) and item.startswith("--")):
-                mode = name
-    return mode != "--soft"
-
-
-def is_read_form(word, argv):
-    """Return whether this command cannot write: a reader, or the read form of `symbolic-ref` (one name and no -d or
-    -m: `symbolic-ref HEAD`, `-q`, `--short`; whatever follows a `--` is a name, never an option)."""
-    if word in READERS:
-        return True
-    if word != "symbolic-ref" or word not in argv:
-        return False
-    rest = [str(item) for item in argv[argv.index(word) + 1:]]
-    options, names = (rest[:rest.index("--")], rest[rest.index("--") + 1:]) if "--" in rest else (rest, [])
-    if any(item not in SYMBOLIC_READ_OPTIONS for item in options if item.startswith("-")):
-        return False
-    names = [item for item in options if not item.startswith("-")] + names
-    return len(names) == 1
 
 
 def take_lock(real, word, read_only=False):
@@ -1264,37 +801,6 @@ def take_lock(real, word, read_only=False):
     except BaseException:
         os.close(descriptor)
         raise
-
-
-def scan_index(data, hash_length=20):
-    """Return (has a gitlink, has an unmerged path, read to the end) of git's index bytes (versions 2 to 4; the hash is
-    20 bytes, 32 in a sha256 repository). A gitlink is a nested repository's commit: the commands that refresh the index
-    would run `git status` inside it, with that repository's own config. An unmerged path (a stage over 0) is a
-    conflict. An index it cannot read to the end says so: it is never taken for a conflict or for clean."""
-    if data[:4] != b"DIRC" or len(data) < 12:
-        return False, False, not data
-    version, count = struct.unpack(">II", data[4:12])
-    position, gitlink, unmerged, flag_at = 12, False, False, 40 + hash_length
-    try:
-        for _ in range(count):
-            mode, = struct.unpack(">I", data[position + 24:position + 28])
-            flags, = struct.unpack(">H", data[position + flag_at:position + flag_at + 2])
-            gitlink = gitlink or mode >> 12 == 0o16
-            unmerged = unmerged or bool(flags & 0x3000)
-            head = position + flag_at + 2 + (2 if flags & 0x4000 else 0)
-            if version == 4:
-                while data[head] & 0x80:  # the offset-encoded count of bytes dropped from the previous name
-                    head += 1
-                position = data.index(b"\0", head + 1) + 1
-            else:
-                length = flags & 0xFFF
-                end = head + length if length < 0xFFF else data.index(b"\0", head)
-                position = position + ((end - position + 8) & ~7)
-        if position + hash_length > len(data):
-            return gitlink, unmerged, False
-    except (struct.error, IndexError, ValueError):
-        return gitlink, unmerged, False
-    return gitlink, unmerged, True
 
 
 class Snapshot:
@@ -1863,6 +1369,12 @@ def config_signature(top):
     return found
 
 
+NO_REPLACE = ("--no-replace-objects",)  # git then reads the real objects: a replace ref swaps none
+# git 2.43 still reads info/grafts, which also swaps a commit's parents; a file that cannot exist (not the null device
+# itself: git then prints a deprecation hint on every call)
+NO_GRAFTS = {"GIT_GRAFT_FILE": os.path.join(os.devnull, "grafts")}
+
+
 def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **options):
     """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
@@ -1935,25 +1447,6 @@ def production_root(repo):
     return os.path.realpath(root) if root else None
 
 
-def origin_key(url):
-    """Return host/path for an origin URL read exactly one way, or None when it reads two ways or none."""
-    url = re.sub(r"^[\w+.-]+::", "", url.strip())
-    scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
-    url = url[scheme.end():] if scheme else url
-    if url[:1] in ("/", "."):
-        found = url  # a local path has no userinfo to read
-    else:
-        host = r"[A-Za-z0-9.-]+(?::\d+)?"
-        scp = "" if scheme else r"|[A-Za-z0-9.-]+:"
-        bare = re.match(rf"(?:{host}(?=[/?#]|$){scp})", url) and "@" not in re.split(r"[/?#]", url, maxsplit=1)[0]
-        users = [m.end() for m in re.finditer("@", url) if re.match(rf"(?:{host}/{scp})", url[m.end():])]
-        if bool(bare) == bool(users):
-            return None
-        found = url if bare else url[users[-1]:]
-        found = found.replace(":", "/", 1) if users and not scheme else found
-    return re.sub(r"\.git$", "", re.sub(r"[?#].*$", "", found).strip("/")).lower()
-
-
 def project_key(root):
     """Return what identifies the production repo: its origin as host/owner/name, or its path when it has none."""
     url = git(root, "remote", "get-url", "origin")
@@ -2003,33 +1496,6 @@ def configured(repo):
     return not (path == root or path.startswith(root + os.sep))
 
 
-def folder_owner(settings):
-    """Return the production key the folder's settings file names; None for no line, a placeholder or plain words."""
-    try:
-        with open(settings, encoding="utf-8") as handle:
-            found = OWNER.search(handle.read())
-    except FileNotFoundError:
-        return None
-    except OSError as error:
-        raise NotSet(f"cannot read {settings}: {error.strerror}") from error
-    value = found.group(1).split("·")[0].strip().strip("`").rstrip("/") if found else ""
-    return value if "/" in value and not value.startswith("[") and " " not in value else None
-
-
-def folder_claim(folder):
-    """Return the production key the project folder was claimed for on first use, or None when it is unclaimed."""
-    try:
-        with open(os.path.join(folder, CLAIM), encoding="utf-8") as handle:
-            text = handle.read()
-    except FileNotFoundError:
-        return None
-    except OSError as error:
-        raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {error.strerror}") from error
-    if text and not text.endswith("\n"):
-        raise NotSet(f"{os.path.join(folder, CLAIM)} is cut short, so its owner is unknown; delete it and run again")
-    return text.strip() or None
-
-
 def claim_folder(paths):
     """Claim an unclaimed project folder for this production repo; return the claim file when it was written."""
     if folder_claim(paths["folder"]) is not None:
@@ -2038,17 +1504,6 @@ def claim_folder(paths):
     path = os.path.join(paths["folder"], CLAIM)
     write_atomic(path, paths["key"] + "\n")
     return path
-
-
-def same_repo(owner, key):
-    """Say whether a settings file's production repo is this one: the key itself, or its trailing owner/name."""
-    owner, key = owner.lower(), key.lower()
-    return owner == key or key.endswith("/" + owner)
-
-
-def saved_by_folder(saved, root):
-    """Return the entry saved for this folder under an earlier key (an origin remote added since), or nothing."""
-    return next((entry for entry in saved["projects"].values() if entry.get("root") == root), {})
 
 
 def resolve(repo, specs=None):
@@ -2064,8 +1519,8 @@ def locate(repo, specs=None, owners=True):
     Without owners, a claim or settings file that names another repo is not checked either.
     """
     root = production_root(repo)
-    if root is None:
-        raise NotSet(f"{os.path.abspath(repo)} is not inside a git repository")
+    if root is None:  # a recorded folder-mode folder stands where the git repo does
+        return folder_context.locate(sys.modules[__name__], repo, specs, owners)
     key, saved = project_key(root), load()
     entry = saved["projects"].get(key) or saved_by_folder(saved, root)
     choices = (
@@ -2098,42 +1553,6 @@ def locate(repo, specs=None, owners=True):
     }
 
 
-def parse_item(text, label):
-    """Return the item.json in a text as a dict; raise NotSet, naming label, when it is not one."""
-    try:
-        item = json.loads(text)
-    except ValueError as error:
-        raise NotSet(f"cannot read {label}: {error}") from error
-    shaped = isinstance(item, dict) and set(item) == {"item", "base", "approval"}
-    if not shaped or not all(isinstance(value, str) for value in item.values()):
-        raise NotSet(f"{label} must hold exactly item, base and approval, each a string")
-    named = ((ITEM_ID, "item"), (PROJECT_BRANCH, "base"), (APPROVAL, "approval"))
-    if not all(pattern.match(item[key]) for pattern, key in named):
-        raise NotSet(f"{label} names an item like W012, a base like project/[slug] and a sha256 approval")
-    return item
-
-
-def read_item(folder):
-    """Return the spec folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
-    path = os.path.join(folder, ITEM) if folder else ""
-    if not path or not os.path.exists(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return parse_item(handle.read(), path)
-    except (OSError, ValueError) as error:
-        raise NotSet(f"cannot read {path}: {error}") from error
-
-
-def approval_hash(paths):
-    """Return the sha256 of the project folder's project/approval.json, or None when it is not there."""
-    try:
-        with open(os.path.join(paths["folder"], "project", "approval.json"), "rb") as handle:
-            return hashlib.sha256(handle.read()).hexdigest()
-    except OSError:
-        return None
-
-
 def write_item(folder, item):
     """Write the item.json that makes a spec folder an item of a project; return its path."""
     path = os.path.join(folder, ITEM)
@@ -2141,96 +1560,8 @@ def write_item(folder, item):
     return path
 
 
-def numbered(folder):
-    """Return (spec number, folder name) for every spec folder in the project folder, duplicates included."""
-    if not os.path.isdir(folder):
-        return []
-    names = sorted(name for name in os.listdir(folder) if os.path.isdir(os.path.join(folder, name)))
-    return [(int(SPEC_FOLDER.match(name).group(1)), name) for name in names if SPEC_FOLDER.match(name)]
-
-
-def spec_folders(folder):
-    """Return {spec number: folder name} for the specs in the project folder; two with one number is an error."""
-    found = {}
-    for number, name in numbered(folder):
-        if number in found:
-            raise NotSet(
-                f"two spec folders in {folder} share the number {number:03d}: {found[number]} and {name}; "
-                "give one of them another number"
-            )
-        found[number] = name
-    return {SPEC_FOLDER.match(name).group(1): name for name in found.values()}
-
-
-def spec_dir(paths, number):
-    """Return the folder of the spec with this number, or None when there is none."""
-    wanted = int(number)
-    name = next((name for found, name in spec_folders(paths["folder"]).items() if int(found) == wanted), None)
-    return os.path.join(paths["folder"], name) if name else None
-
-
 class Ambiguous(NotSet):
     """Two folders in different splits carry one feature name; nothing may pick one."""
-
-
-def valid_split_name(name):
-    """Say whether a name may be a new split: the split grammar, not reserved, and not a layout-1 spec folder's."""
-    return bool(SPLIT_NAME.match(name)) and not reserved_name(name) and not SPEC_FOLDER.match(name)
-
-
-def reserved_name(name):
-    """Say whether a split or feature name is one the layout keeps for itself (a folder it uses, or a device name)."""
-    return name in RESERVED or name.startswith("repair-")
-
-
-def layout_of(folder):
-    """Return 2 for a project folder with the layout marker, 1 for one with a project/ or NNN-* folder, else None.
-
-    A folder with the marker and a layout-1 folder too is mixed: it raises NotSet, never a guess.
-    """
-    marker = os.path.join(folder, LAYOUT)
-    try:
-        with open(marker, encoding="utf-8") as handle:
-            text = handle.read().strip()
-    except FileNotFoundError:
-        text = None
-    except OSError as error:
-        raise NotSet(f"cannot read {marker}: {error.strerror}") from error
-    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-    legacy = any(os.path.isdir(os.path.join(folder, name)) and (name == "project" or SPEC_FOLDER.match(name))
-                 and not os.path.isfile(os.path.join(folder, name, SPLIT_FILE)) for name in names)
-    if text is None:
-        return 1 if legacy else None
-    if text != LAYOUT_LINE:
-        raise NotSet(f"{marker} says {text!r}; this loop reads only {LAYOUT_LINE!r}")
-    if legacy:
-        raise NotSet(f"{folder} has the layout-2 marker and also a project/ or NNN-* folder (layout 1); "
-                     "it is a mixed folder and nothing guesses which layout is meant")
-    return 2
-
-
-def child_dirs(folder, marker):
-    """Return {name: path} for the real direct child folders of folder that hold a file named marker."""
-    if not os.path.isdir(folder):
-        return {}
-    found = {}
-    for name in sorted(os.listdir(folder)):
-        path = os.path.join(folder, name)
-        if not name.startswith(".") and os.path.isdir(path) and not os.path.islink(path) \
-                and os.path.isfile(os.path.join(path, marker)):
-            found[name] = path
-    return found
-
-
-def split_dirs(paths):
-    """Return {split name: folder} for every direct child of the project folder that holds split.md."""
-    return child_dirs(paths["folder"], SPLIT_FILE)
-
-
-def feature_dirs(paths):
-    """Return [(feature name, split name, folder)] for every folder with a feature.md in a split, duplicates too."""
-    return [(name, split, path) for split, folder in split_dirs(paths).items()
-            for name, path in child_dirs(folder, FEATURE_FILE).items()]
 
 
 def feature_dir(paths, name):
@@ -2240,43 +1571,6 @@ def feature_dir(paths, name):
         where = ", ".join(loop_md.clean_text(one) for one in found)
         raise Ambiguous(f"duplicate feature name {loop_md.clean_text(name)}: {where}; keep one of them")
     return found[0] if found else None
-
-
-def split_kind(folder):
-    """Return 'project' or 'single', the kind split.md in this split folder names; anything else raises NotSet."""
-    path = os.path.join(folder, SPLIT_FILE)
-    try:
-        with open(path, encoding="utf-8") as handle:
-            found = SPLIT_KIND.search(handle.read())
-    except OSError as error:
-        raise NotSet(f"cannot read {path}: {error.strerror}") from error
-    if not found:
-        raise NotSet(f"{path} must hold a line 'kind: project' or 'kind: single'")
-    return found.group(1)
-
-
-def run_key(paths, split):
-    """Return the one name the driver's lock, hash record, session folder and stop file of a split are filed under."""
-    if not SPLIT_NAME.match(split):
-        raise NotSet(f"{split!r} is not a split name (lowercase letters, digits and single hyphens)")
-    tag = hashlib.sha256(os.path.join(paths["folder"], split).encode("utf-8")).hexdigest()[:10]
-    return f"{paths['project']}-{split}-{tag}"
-
-
-def approved_content(path):
-    """Return the sha256 of the files map in an approval.json (what was approved, not who or when); None if missing."""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            approval = json.load(handle)
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError) as error:
-        raise NotSet(f"cannot read {path}: {error}") from error
-    files = approval.get("files") if isinstance(approval, dict) else None
-    if not isinstance(files, dict) or not all(isinstance(key, str) and isinstance(value, str)
-                                              and APPROVAL.match(value) for key, value in files.items()):
-        raise NotSet(f"{path} holds no files map of file names to sha256 hashes")
-    return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def show(args):
@@ -2308,12 +1602,12 @@ def identity(args):
     except NotSet as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    missing = []
-    for label, path in (("production", paths["production"]), ("specs", paths["specs"])):
-        for role in ("AUTHOR", "COMMITTER"):
-            code, _, error = run_git(path, "var", f"GIT_{role}_IDENT")
-            if code != 0:
-                missing.append(f"{label} clone {path}: git has no {role.lower()} identity ({error or 'unknown'})")
+    if paths.get("folder_mode"):  # no git: nothing to check, and it says so rather than passing
+        return print(folder_context.NO_IDENTITY) or 0
+    missing = [f"{label} clone {path}: git has no {role.lower()} identity ({error or 'unknown'})"
+               for label, path in (("production", paths["production"]), ("specs", paths["specs"]))
+               for role in ("AUTHOR", "COMMITTER") for code, _, error in [run_git(path, "var", f"GIT_{role}_IDENT")]
+               if code != 0]
     if missing:
         print(f"git identity: REFUSED ({len(missing)} missing)")
         for line in missing:
@@ -2321,28 +1615,8 @@ def identity(args):
         print("Commit nothing as the agent. Ask the person to run in that clone: "
               'git config user.name "Their Name" && git config user.email "them@example.com"')
         return 1
-    print("git identity: ok (git names an author and a committer in the production clone and the specs clone)")
+    print("git identity: pass (git names an author and a committer in the production clone and the specs clone)")
     return 0
-
-
-FOLDER_MODE = "folder-mode.json"
-FOLDER_NOTICE = (
-    "folder mode (best-effort): this folder is not under git. It does NOT refuse a change when it is written: a change "
-    "is found only when a snapshot is compared at a stage end, and a change made and put back in between is not seen. "
-    "The snapshot store is files the writer of this folder may be able to write too, so it proves nothing until you "
-    "keep the anchor.\n"
-    "Keep the anchor: after each snapshot run `python3 folder_backend.py --state {state} head`, copy the hash it "
-    "prints somewhere the writer of this folder cannot write (a note on paper, another machine), and pass it to "
-    "`loop_paths.py folder-check --folder {folder} --anchor <hash>`. With no anchor, or a wrong one, "
-    "folder-check refuses: it exits 2.\n"
-    "Limit: a snapshot labelled \"tests lock\" is only a label. The tests lock cannot tell one written by "
-    "`check_tests_locked.py lock` from one taken by hand with `folder_backend.py snapshot --label`, so a copied spec "
-    "folder whose lock and test were edited, then snapshotted with that label, verifies ok at the copy's path. "
-    "The anchor does not catch it: the log was extended, not rewritten.")
-
-
-class CannotCheck(Exception):
-    """Folder mode could not check: one line, exit 2."""
 
 
 def folder_records():
@@ -2370,12 +1644,6 @@ def folder_state(folder):
     return real, entry["state"]
 
 
-def inside(path, top):
-    """Say whether a real path is top or below it."""
-    path, top = os.path.normcase(path), os.path.normcase(top)
-    return path == top or path.startswith(top + os.sep)
-
-
 def save_folder(args):
     """Choose folder mode for a plain folder: record it and its state folder, and print the best-effort notice."""
     folder = os.path.realpath(os.path.expanduser(args.folder))
@@ -2385,11 +1653,22 @@ def save_folder(args):
     state = os.path.realpath(os.path.expanduser(args.state or default))
     if inside(state, folder) or inside(folder, state):
         raise CannotCheck("the state folder and the project folder must not contain each other")
+    entry = {"state": state}
+    if args.specs_folder:
+        specs = os.path.realpath(os.path.expanduser(args.specs_folder))
+        if not os.path.isdir(specs) or inside(state, specs) or inside(specs, state):
+            raise CannotCheck(f"{specs} is not a folder, or it and the state folder contain each other")
+        entry["specs"] = specs
     saved = folder_records()
-    saved[folder] = {"state": state}
+    if "specs" not in entry and isinstance(saved.get(folder, {}).get("specs"), str):
+        entry["specs"] = saved[folder]["specs"]  # set again without --specs-folder keeps the one recorded
+    if "specs" not in entry:  # no specs folder leaves every state file unjudged: refuse before writing anything
+        raise CannotCheck("folder mode needs --specs-folder <folder>: the folder that holds the loop's state files")
+    saved[folder] = entry
     os.makedirs(home(), exist_ok=True)
     write_atomic(os.path.join(home(), FOLDER_MODE), json.dumps(saved, indent=2, sort_keys=True) + "\n")
     print(f"saved: folder mode for {folder}, snapshots kept in {state}")
+    print(f"specs folder (the hook refuses a write to its state files): {entry['specs']}")
     print(FOLDER_NOTICE.format(state=state, folder=folder))
     return 0
 
@@ -2408,17 +1687,6 @@ def check_folder(args):
     return 0
 
 
-def run_folder(run, args):
-    """Run a folder-mode command; a refusal is one line and exit 2."""
-    try:
-        return run(args)
-    except (CannotCheck, OSError) as error:
-        message = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
-        first = (message or "unknown").splitlines()[0]
-        print(f"error: {first if first.startswith('cannot') else 'cannot check: ' + first}", file=sys.stderr)
-        return 2
-
-
 def save(args):
     """Save the specs repo for this production repo in the person's own settings."""
     if args.folder:
@@ -2426,16 +1694,15 @@ def save(args):
             print("error: set takes --specs or --folder, not both", file=sys.stderr)
             return 2
         return run_folder(save_folder, args)
-    if args.state:
-        print("error: --state goes with --folder", file=sys.stderr)
+    if args.state or args.specs_folder:
+        print(f"error: {'--state' if args.state else '--specs-folder'} goes with --folder", file=sys.stderr)
         return 2
     if not args.specs:
         print("error: set needs --specs (a git specs repo) or --folder (a plain folder, no git)", file=sys.stderr)
         return 2
     root = production_root(args.repo)
     if root is None:
-        print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
-        return 2
+        return folder_context.set_specs(sys.modules[__name__], args)
     path = os.path.realpath(os.path.expanduser(args.specs))
     if path == root or path.startswith(root + os.sep):
         print("error: the specs repo must be outside the production repo", file=sys.stderr)
@@ -2482,23 +1749,6 @@ def save(args):
             return 2
     print(f"saved: specs for {key} go to {folder}")
     return 0
-
-
-class Failed(Exception):
-    """A reservation could not be completed; the message says what happened."""
-
-
-def lock_busy(error):
-    """True when an exclusive create met a held lock; Windows raises PermissionError for one being deleted."""
-    return isinstance(error, FileExistsError) or (os.name == "nt" and isinstance(error, PermissionError))
-
-
-def lock_message(path, error, held):
-    """Return the held message, or, when the last try was refused permission and no lock file is there, say that."""
-    if isinstance(error, PermissionError) and not os.path.lexists(path):
-        return (f"{path} cannot be created: permission denied ({error.strerror}) on every try, and no lock file is "
-                "there; check who may write that folder, or what holds it open")
-    return held
 
 
 def locked(folder):
@@ -2563,11 +1813,6 @@ def replace_record(path, text):
             time.sleep(0.1)
 
 
-def taken_numbers(paths):
-    """Return the spec numbers in use in the project folder."""
-    return {found for found, _ in numbered(paths["folder"])}
-
-
 def keep_working_files_out(specs):
     """Add .run/ to the specs repo's .gitignore once; return the file when it was written, else None."""
     path = os.path.join(specs, IGNORE)
@@ -2580,25 +1825,6 @@ def keep_working_files_out(specs):
         return None
     write_atomic(path, text + ("" if not text or text.endswith("\n") else "\n") + WORKING + "\n")
     return path
-
-
-def write_claim(paths, name, token):
-    """Write the claim file that says whose reservation the spec folder is, with this reservation's own token."""
-    path = os.path.join(paths["folder"], name, RESERVATION)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(f"Reserved: production repo {paths['key']}, branch loop/{name}\nReservation: {token}\n")
-    return path
-
-
-def is_mine(paths, name, token):
-    """Say whether the spec folder holds this reservation's token, and not another run's."""
-    try:
-        with open(os.path.join(paths["folder"], name, RESERVATION), encoding="utf-8") as handle:
-            found = TOKEN.search(handle.read())
-    except OSError:
-        return False
-    return bool(found) and found.group(1) == token
 
 
 def untracked_file(specs, path):
@@ -2663,7 +1889,8 @@ def claim(paths, slug, token, taken=(), item=None):
         if not claimed and os.path.exists(key_file) and untracked_file(paths["specs"], key_file):
             claimed = key_file
         if run_git(paths["specs"], "rev-parse", "--git-dir")[0] == 0:
-            commit(paths, files + ([claimed] if claimed else []), f"{paths['project']} {number:03d}: reserved")
+            commit(paths, files + ([claimed] if claimed else []),
+                   subject("reserved", project=paths["project"], name=f"{number:03d}"))
     except BaseException:
         if created and os.path.isdir(created):
             run_git(paths["specs"], "reset", "-q", "--", created)
@@ -2698,7 +1925,7 @@ def renumber(paths, number, name, slug, token, taken, item=None):
         if item:
             write_item(new, item)
         must(paths, "stage the reservation", "add", "--", new)
-        message = f"{paths['project']} {free:03d}: reserved (was {number:03d}, taken on the remote)"
+        message = subject("reserved_again", project=paths["project"], name=f"{free:03d}", was=f"{number:03d}")
         must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *([old, new] if mine else [new]))
     finally:
         os.remove(lock)
@@ -2784,6 +2011,8 @@ def main(argv=None):
     sav.add_argument("--specs", help="folder of the specs repo: a clone, outside the production repo")
     sav.add_argument("--folder", help="folder mode, no git: a plain folder; best-effort, see the notice it prints")
     sav.add_argument("--state", help="with --folder: where snapshots are kept (default: under the loop's own folder)")
+    sav.add_argument("--specs-folder", help="with --folder, required unless one is recorded: the folder that holds "
+                     "the loop's state files, which the hook then refuses to write")
     sav.add_argument("--name", help="folder name for this project in the specs repo (default: the repo's name)")
     sav.add_argument("--default", action="store_true", help="also use this specs repo for repos with none saved")
     sav.add_argument("--init", action="store_true", help="create the folder as a new local git repository if needed")

@@ -29,6 +29,26 @@ orchestrator agent. No sub-agents are needed here.
   `^[A-Za-z0-9._-]+$`; if either does not, stop and report it, and never put it in the command. When the call fails,
   report its own error text as the reason GitHub is not reachable. Skip the call when `origin` is not on
   github.com or there is no `origin`.
+- **The folder is not a git repository** (`git rev-parse --is-inside-work-tree` does not print
+  `true` there): ask once, as one question with two answers, and say git is the recommended one. With `--no-questions`, choose neither: report that
+  the folder is not a git repository.
+  - *git init* (recommended): run `git init` in the folder and carry on as for any git repository. Git keeps the
+    guards that read commits, merges and pushes: the gate's refusals to push or merge into the default branch, the
+    git hooks of step 5, and the tests lock that a commit records.
+  - *folder mode*: ask the person which folder will hold the loop's own state files (approval.json,
+    tests-lock.json; their specs folder, which may be outside the project folder), then run `python
+    "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" set --folder <folder> --specs-folder <specs folder>`. Show the
+    person the notice it prints, word for word, and tell them to keep the anchor it names: the loop's checks mean
+    nothing without it. Say that folder mode finds a change to their files at a stage end and refuses none when it is
+    written; the hook refuses only a write to the loop's own state files in the specs folder and a delete of a folder
+    holding them. Setup always asks for the specs folder: `set --folder <folder>` refuses without one. Also say that the guards named under *git init* are absent in it. Then stop and report: the steps after this one need a
+    git repository in the production folder. In a plain folder `loop_paths.py show`,
+    `loop_paths.py set --specs <folder>` and `loop_paths.py identity` each stop with exit 2, "is not inside a git
+    repository", and `loop_gate.py git-hooks status` and `loop_gate.py git-hooks install` each stop with exit 2, "git
+    rev-parse --git-path hooks: fatal: not a git repository".
+    Say that folder mode is recorded and that the specs repo, the settings file and the git hooks are not set up for
+    a plain folder yet. Run none of them and do not work round the refusal.
+  A git repository is not asked this: git mode stays the default and nothing here changes for it.
 
 ## 2. Where the specs go
 Nothing of the loop is written into the production repo. Specs, plans, verify records, run summaries, working files

@@ -18,6 +18,7 @@ orchestrator agent. The agents that built the code take no part here. Finding `[
 
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
 
+**Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. The candidate is the latest snapshot, not a commit: ask the person to take one with the snapshot command of folder_backend.py (only a person runs it; its state folder is the one `loop_paths.py set --folder [project folder]` printed) and for the head hash they kept; every `[hash]` below is that. Step 1 has no branch to bring up to date: skip it. Step 2 is `verify_checkout.py prepare --folder [project folder] --anchor [hash]` (it prints `checkout:` and `snapshot:`), step 3 is `verify_record.py stamp-folder [spec-folder] --folder [project folder] --anchor [hash]`, and step 5's record check is `verify_record.py check-folder [spec-folder] --folder [project folder] --anchor [hash]`; `seal`, `status` and `clean` run as written. `select_checks.py diff` takes `--repo [project folder] --base [snapshot number]`. The verifier agent and the reviewer agent read changes from a file the person saves into the spec folder from the changed or diff command of folder_backend.py between two snapshots, never through `loop_git.py` or `git`. Step 5b (guard scan) is skipped with the line "guard scan skipped: folder mode has no git diff".
 1. **Bring the branch up to date first.** `git fetch`, then merge the default branch (an item: its project branch, `project-mode.md`, Stages in item mode) into the branch with a merge
    commit (never rebase pushed history). Conflicts go to an implementer agent (before the pull request is open; once it is open, ship step 4 aborts and reports). After a conflicted merge, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base HEAD^1` on the merge commit and start the
@@ -73,7 +74,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,
    `target/`, `node_modules/`, a `.pyc` beside its tracked source); put what it lists in the record as what setup
    produced. `clean` removes only a checkout `prepare` recorded.
-5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
+5. **Check it yourself.** First `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" seal [spec-folder]`: it binds the verifier's table into the stamp line, and any later edit to a row is refused; never seal a table you did not get from the verifier. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
    its output; it is the one record check (form, then the stamp: current commit, spec and lock file) and the same
    decision the gate makes. Do not read `templates/verify.md`; the check says what is wrong. A refusal goes back to
    the same verifier agent as a fix round; a report your check shows wrong is recorded on that return
@@ -95,9 +96,19 @@ Verification is about one commit. It is run on the final candidate, and run agai
    file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
    answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
    reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).
+5b. **Guard scan.** Read the packs from the `Packs:` segment of the `Guardrails:` line in `preflight.md` (no segment:
+   every id in `guardrails/packs.json`; no preflight.md: none). With `Packs: none`, no packs, or `Guard scan: off`,
+   skip the step with one line, "guard scan skipped: [why]", in the run summary: never a refusal. Otherwise run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo [checkout folder] --base [where the branch left
+   the default branch] --head HEAD --packs [ids, comma-separated]`. A row that starts `blocking:` is a blocker finding
+   (`blocking: [other] [row]`) and counts as a fail in step 6. A row that starts `non-blocking:` (the default `report`
+   mode lists what would block in enforce mode and exits 0) is information only: list it in the report and the PR body;
+   it is never a fail. `none:` adds nothing. A scan error (exit 2, `guardrails: not run`, an unknown or data-only pack
+   id such as `prevent`, or unreadable output) is reported with its text and is never counted as a clean result. The
+   driver's scan at merge stays the enforcement; this step is advisory.
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
-   - any fail, or a scope finding → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
+   - any fail, a scope finding, or a `blocking:` guard-scan row → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
      requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
      amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
      none. Then the build stage builds them, then this whole stage again with a **fresh**
@@ -107,6 +118,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
 6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
+6b. A spec that adds network requests per page or flow but states no request budget is "cannot tell": it keeps its reason in verify.md and goes in the pull request body under "Not proven by the loop", never as a "fail" or a block.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Record the findings and cycles for the run summary, update
    progress.md for stage verify (the rules' `.run/` entry) with cycle n, the number of this cycle (1, then 2), and

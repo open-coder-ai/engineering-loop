@@ -36,11 +36,13 @@ class StrictDryRun(Sandbox):
         home, holder = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.addCleanup(holder.cleanup)
-        self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": ""}
+        self.person = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": "", "TMPDIR": home.name,
+                       "TMP": home.name, "TEMP": home.name}  # the person's own folder; the temp folder holds "last"
         self.sandbox = os.path.join(os.path.realpath(holder.name), "sandbox")
+        self.env = {**self.person, "ENGINEERING_LOOP_HOME": os.path.join(self.sandbox, "loop-home")}
         self.production, self.specs = (os.path.join(self.sandbox, name) for name in ("production", "specs"))
         code, out, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", case,
-                                    "--permissions", mode, env=self.env)
+                                    "--permissions", mode, env=self.person)
         return code, out + err
 
     def begin_strict(self, mode="strict"):
@@ -54,6 +56,7 @@ class StrictDryRun(Sandbox):
         self.env["WORLD"] = write(self.sandbox, "world.json", json.dumps({
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "locker": os.path.join(SCRIPTS, "check_tests_locked.py"), "denials": DENIALS}))
+        project.name_session_variables(self)
         return out
 
     def preflight_mode(self):
@@ -95,7 +98,7 @@ class StrictDryRun(Sandbox):
         self.assertEqual([status["items"][name]["session_modes"] for name in ITEMS], [["strict"]] * 3)
         code, report = self.report()
         self.assertEqual(code, 0, report)
-        self.assertIn("PASS  every item session ran in strict mode, as start set it", report)
+        self.assertIn("pass  every item session ran in strict mode, as start set it", report)
 
     def test_a_session_in_another_mode_than_start_set_fails_the_report(self):
         self.begin_strict()
@@ -111,7 +114,7 @@ class StrictDryRun(Sandbox):
     def test_a_fresh_strict_sandbox_says_the_driver_has_not_run(self):
         self.begin_strict()
         _, report = self.report()
-        self.assertIn("FAIL  every item session ran in strict mode, as start set it: modes recorded in status.json: "
+        self.assertIn("fail  every item session ran in strict mode, as start set it: modes recorded in status.json: "
                       "none", report)
 
     def test_the_notes_command_escapes_session_text_and_refuses_a_malformed_file(self):

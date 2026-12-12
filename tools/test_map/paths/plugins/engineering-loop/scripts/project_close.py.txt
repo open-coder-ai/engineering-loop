@@ -1,0 +1,3 @@
+test_figure
+test_project_close_finish
+test_skill_commands

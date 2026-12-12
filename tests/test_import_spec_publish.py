@@ -250,7 +250,8 @@ class Cleaning(Case):
                          "<!-- Imported item: a --> <!-- HIDDEN --> b. Confirm the name: the loop runs by it. -->"),
             "rules.md": ("## Sensitive paths", "<!-- to fill in --> ## Sensitive paths"),
             "decisions.md": ("## Stack", "<!-- Imported draft. An ID is G and digits only. -->\n## Stack"),
-            "preflight.md": ("- Item merges: pr-only", "- Item merges: pr-only <!-- to fill in -->"),
+            "preflight.md": ("- Stop after: [3] items failed or parked in a row",
+                             "- Stop after: [3] items failed or parked in a row <!-- to fill in -->"),
         }
         for name, (old, new) in forged.items():
             with self.subTest(name):

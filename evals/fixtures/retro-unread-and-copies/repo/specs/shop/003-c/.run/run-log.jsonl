@@ -1,0 +1,4 @@
+{"fingerprint": "assert 1 == 2", "kind": "fingerprint", "task": "T01", "time": "2026-11-03 10:00 UTC"}
+this line is not json
+{"kind": "fingerprint", "time": "2026-11-03 10:00 UTC", "task": "T01"}
+{"kind": "fingerprint", "time": "yesterday", "task": "T01", "fingerprint": "assert 1 == 2"}

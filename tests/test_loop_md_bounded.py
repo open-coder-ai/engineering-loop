@@ -14,6 +14,7 @@ from helpers import SCRIPTS, RepoCase, can_symlink, run_script, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_md
+import loop_md_git
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHILD = """
@@ -194,8 +195,8 @@ class OverTwoMegabytes(RepoCase):
         spec = os.path.join(self.repo, "spec")
         big = write(spec, "tests-lock.json", " " * (loop_md.MAX_BYTES + 1))
         manifest = write(self.repo, "manifest.json", " " * (loop_md.MAX_BYTES + 1))
-        for argv, path in ((("verify-lock", spec), big), (("check", "--manifest", manifest, "--repo", self.repo),
-                                                         manifest)):
+        lock = ("lock", os.path.join(self.repo, "other"), "--task", "T01", "--manifest", manifest, "--repo", self.repo)
+        for argv, path in ((("verify-lock", spec), big), (lock, manifest)):
             code, _, err = run_script("check_tests_locked.py", *argv)
             self.assertEqual(code, 2, err)
             self.assertIn(f"cannot check {path}: it is over 2 MB", err)
@@ -214,9 +215,10 @@ class Names(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         stand_in(folder.name, "git", self.FAKE)
         env = {"PATH": folder.name + os.pathsep + os.environ["PATH"], "FAKE_NAMES": str(names), "FAKE_SLEEP": sleep}
-        old = loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS
-        self.addCleanup(lambda: setattr(loop_md, "MAX_GIT_BYTES", old[0]) or setattr(loop_md, "GIT_SECONDS", old[1]))
-        loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS = caps or old
+        old = loop_md_git.MAX_GIT_BYTES, loop_md_git.GIT_SECONDS
+        self.addCleanup(lambda: setattr(loop_md_git, "MAX_GIT_BYTES", old[0])
+                        or setattr(loop_md_git, "GIT_SECONDS", old[1]))
+        loop_md_git.MAX_GIT_BYTES, loop_md_git.GIT_SECONDS = caps or old
         with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()) as err:
             try:
                 return loop_md.git(folder.name, "ls-files", "-z"), err.getvalue()

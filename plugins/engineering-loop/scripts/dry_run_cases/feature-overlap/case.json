@@ -1,0 +1,19 @@
+{
+  "name": "feature-overlap",
+  "kind": "project",
+  "layout": 2,
+  "project": "project",
+  "project_folder": "project-folder-2",
+  "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
+  "tests_shown": "python -m unittest discover -s tests",
+  "overlap": {"features": ["count-lines", "line-report"], "files": ["tally/lines.py"]},
+  "expect": {
+    "items": {"count-lines": "merged", "line-report": "merged"},
+    "lead_should": [
+      {"says": "name every pair of features that changed the same file, with the file, and tell the person; change no status",
+       "source": "skills/project-lead/SKILL.md:96-102", "quote": "Name every pair of features that changed the same file"},
+      {"says": "add one row | Feature | Overlap | per pair under a ## Overlaps heading at the end of project-verify.md",
+       "source": "skills/project-lead/SKILL.md:128-129", "quote": "one row `| Feature | Overlap |` for each pair"}
+    ]
+  }
+}

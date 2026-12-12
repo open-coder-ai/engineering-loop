@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -97,6 +97,8 @@ class LoopGate(RepoCase):
         code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
         self.assertEqual(code, 0, err)
         write(self.spec, "verify.md", text.replace("__STAMP__", stamp.strip()))
+        if stamp.strip() in text.replace("__STAMP__", stamp.strip()):  # a test that typed its own header is not sealed
+            seal(self.spec)
 
     def push(self):
         """Push the branch to a remote, creating the remote on first use."""
@@ -1428,7 +1430,7 @@ class LoopGate(RepoCase):
         self.assertEqual(self.shell_hook({}, "git status", cwd=os.path.dirname(self.repo)), (0, "", ""))
 
     def test_B1_an_error_while_judging_is_a_refusal_in_a_known_repo_on_any_branch_and_in_a_dry_run_silent_elsewhere(self):
-        with mock.patch.object(loop_gate, "judge", side_effect=RuntimeError("boom")):
+        with patch_gate("judge", side_effect=RuntimeError("boom")):
             code, answer = self.in_process_hook("git status")
             self.assertEqual(code, 0)
             self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
@@ -1444,7 +1446,7 @@ class LoopGate(RepoCase):
         self.assertEqual(self.in_process_hook("git status"), (0, None))
 
     def test_B1_an_error_in_a_command_that_acts_in_another_folder_is_judged_by_that_folder(self):
-        with mock.patch.object(loop_gate, "judge", side_effect=RuntimeError("boom")):
+        with patch_gate("judge", side_effect=RuntimeError("boom")):
             code, answer = self.in_process_hook(f"cd {self.repo} && git status", cwd=os.path.dirname(self.repo))
         self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))
 
@@ -1472,7 +1474,7 @@ class LoopGate(RepoCase):
             return subprocess.run([sys.executable, "-c", "import time; time.sleep(60)"], timeout=120, check=False)
 
         started = time.monotonic()
-        with patch_gate("HOOK_BUDGET", 4), mock.patch.object(loop_gate, "judge", side_effect=slow):
+        with patch_gate("HOOK_BUDGET", 4), patch_gate("judge", side_effect=slow):
             code, answer = self.in_process_hook("git status")
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))

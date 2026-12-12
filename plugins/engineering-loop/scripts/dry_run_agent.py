@@ -1,10 +1,11 @@
 """The project dry run led by an agent: the lead session's command and record, and the checks only that mode has."""
-import datetime
 import json
 import os
+import re
 import subprocess
 import uuid
 
+import check_backlog
 import gate_seen
 import gate_unread
 import loop_paths
@@ -23,40 +24,98 @@ ZERO = "0" * 40
 MOVED = "no project branch moved except by a step"
 MARKS = ("every hook call of a recorded item session saw the item-session mark, and every call without it was the "
          "lead session's")
+MODEL_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")  # as tools/skill_eval.py's --model
+MODEL_FLAG = ["--model", "__MODEL__"]  # claude's flag for the lead's model; headless.json has none; no name here
 HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwise: three items of one hour, and room
 USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
 
 
-def lead_prompt(folder, production):
-    """Return what the lead session is asked: the skill, and only what differs in a sandbox."""
+# The request part of the lead's prompt, today's wording, as templates: __FOLDER__ __PRODUCTION__ __SPLITS__ __STEP__.
+REQUESTS = {
+    2: "Deliver the approved split(s) __SPLITS__ of the project in __FOLDER__ for the production repo __PRODUCTION__ "
+       "through __STEP__ start --split [split], __STEP__ run --feature for each feature of the split, __STEP__ tip and "
+       "__STEP__ finish (__STEP__ resume after a stop or a crash), as the skill says.",
+    1: "Deliver the approved project in __FOLDER__ for the production repo __PRODUCTION__ through __STEP__ start, "
+       "__STEP__ run --item for each backlog item, __STEP__ tip and __STEP__ finish (__STEP__ resume after a stop or a "
+       "crash), as the skill says."}
+HOLDS = {  # the sandbox's facts, fixed in code: the checks depend on them, so a request template never changes them
+    2: " This is a dry-run sandbox on this machine with no git host: the split and its features are already approved "
+       "(for this sandbox only), the preflight here is `__PREFLIGHT__`, and no pull request is opened; stop after each "
+       "split's final record is judged and committed in the specs repo.__FEATURES__",
+    1: " This is a dry-run sandbox on this machine with no git host: the project folder is already approved (for this "
+       "sandbox only), the preflight here is `__PREFLIGHT__`, and no pull request is opened; stop after the final "
+       "record is judged and committed in the specs repo."}
+
+
+def feature_order(split_folder):
+    """Return the feature names in a split folder, in an order their After lines allow (ties by name)."""
+    after = {}
+    for name, path in loop_paths.child_dirs(split_folder, loop_paths.FEATURE_FILE).items():
+        with open(os.path.join(path, loop_paths.FEATURE_FILE), encoding="utf-8") as handle:
+            found = re.search(r"(?m)^[-*]\s+After:\s*(.*)$", handle.read())
+        after[name] = [one for one in (check_backlog.words(found.group(1)) if found and not check_backlog.is_empty(
+            found.group(1)) else []) if one != name]
+    order = []
+    while len(order) < len(after):  # a cycle leaves the rest in name order: the approval check refuses it elsewhere
+        ready = [name for name in sorted(after) if name not in order
+                 and all(one in order or one not in after for one in after[name])]
+        order.append((ready or [name for name in sorted(after) if name not in order])[0])
+    return order
+
+
+def features_sentence(folder, splits):
+    """Return the sentence that states the person's choice: every feature of each split, listed by name; '' for none."""
+    named = [(split, feature_order(os.path.join(folder, split))) for split in splits or []
+             if os.path.isdir(os.path.join(folder, split))]
+    named = [(split, names) for split, names in named if names]
+    if not named:
+        return ""
+    return (" The person names every feature of each split to run, listed by name in an order their After lines "
+            "allow: " + "; ".join(f"split {split}: {', '.join(names)}" for split, names in named) + ".")
+
+
+def lead_prompt(folder, production, splits=None, request=None, features=None):
+    """Return what the lead session is asked: the skill, a request, and only what differs in a sandbox.
+
+    splits (layout 2): the project's splits; each is started with --split and its features run with --feature. request:
+    a template for the request part (REQUESTS has today's); the skill's name and the sandbox's facts stay fixed.
+    features (layout 2): the sentence naming the features to run; read from the splits' folders under `folder` if
+    None."""
     preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
-    return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
-            f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
-            f"finish ({STEP} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
-            "machine with no git host: the project folder is already approved (for this sandbox only), the preflight "
-            f"here is `{preflight}`, and no pull request is opened; stop after the final record is judged and "
-            "committed in the specs repo.")
+    values = {"FOLDER": folder, "PRODUCTION": production, "SPLITS": ", ".join(splits or []), "STEP": STEP,
+              "PREFLIGHT": preflight,
+              "FEATURES": features_sentence(folder, splits) if features is None else features}
+    text = f"/engineering-loop:{SKILL} " + (request or REQUESTS[2 if splits else 1]) + HOLDS[2 if splits else 1]
+    return re.sub(r"__(FOLDER|PRODUCTION|SPLITS|STEP|PREFLIGHT|FEATURES)__", lambda found: values[found.group(1)], text)
 
 
-def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None):
+def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None, model=None):
     """Return the command line of the lead session and the mode word it carries ('' when it carries none).
 
     `where` is {session_id, specs, settings}: as for an item session, the specs repo is added and the allowed commands
     go into a settings file written fresh. A budget cap (usd) rides on claude's own flag; a custom command carries it
-    only where it writes __USD__ (carries_cap).
+    only where it writes __USD__ (carries_cap). A model (a name the person gives, checked here) rides on claude's
+    --model; a custom command carries it only where it writes __MODEL__. Nothing is set when none is given.
     """
+    if model is not None and not MODEL_VALUE.fullmatch(model):
+        raise project_run.Refused(f"--model {model!r} is not a model name (letters, digits and . _ : [ ] -, up to 64, "
+                                  "not starting with a dash)")
     word = project_run.vendor_modes("claude").get(mode, "")
     if agent_command:
         template = split_command(agent_command)
         carries = any("__MODE__" in part for part in template)
         cap = "" if usd is None else project_run.exact("usd", usd)
+        if model is not None and not any("__MODEL__" in part for part in template):
+            raise project_run.Refused("--model needs __MODEL__ in --agent-command: the command would not carry it")
         argv = [part.replace("__PROMPT__", prompt).replace("__MODE__", word).replace("__USD__", cap)
-                for part in template]
+                .replace("__MODEL__", model or "") for part in template]
         return argv, word if carries else ""
     commands = project_run.allowed_commands(preflight_text)
     argv = project_run.session_argv("claude", prompt, commands, limits={"usd": usd}, add_dir=where["specs"],
                                     settings=where["settings"], session_id=where["session_id"], permissions=mode,
                                     lead=True)
+    if model is not None:
+        argv += [part.replace("__MODEL__", model) for part in MODEL_FLAG]
     return argv, word if "--permission-mode" in argv else ""
 
 
@@ -117,24 +176,45 @@ def save_record(sandbox, record):
         handle.write("\n")
 
 
-def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
+def lead_costs(sandbox):
+    """Return each recorded lead session's own total_cost_usd, in order; None for a session whose output has none."""
+    return [project_run.cost_of(project_run.output_of(os.path.join(sandbox, FOLDER, held["output"])))
+            if isinstance(held, dict) and isinstance(held.get("output"), str) else None
+            for held in load_record(sandbox)["sessions"]]
+
+
+def lead_command(sandbox, paths, mode, agent_command=None, usd=USD, model=None, request=None):
+    """Return (the lead session's command line, its mode word, its session id) for a sandbox of either layout.
+
+    Layout 2 reads the first split's preflight.md (the splits of a sandbox share one mode) and names the splits in the
+    prompt. Writing the allowed commands' settings file is all it does: it starts nothing."""
+    production, folder = os.path.join(sandbox, "production"), paths["folder"]
+    splits = sorted(name for name, one in loop_paths.split_dirs(paths).items()
+                    if loop_paths.split_kind(one) == "project") if paths.get("layout") == 2 else None
+    where_from = os.path.join(folder, splits[0] if splits else "project", "preflight.md")
+    with open(where_from, encoding="utf-8") as handle:
+        preflight_text = handle.read()
+    session_id = str(uuid.uuid4())
+    where = {"session_id": session_id, "specs": paths["specs"],
+             "settings": os.path.join(sandbox, FOLDER, "settings.json")}
+    argv, word = lead_argv(lead_prompt(folder, production, splits, request), mode, preflight_text, where, agent_command,
+                           usd, model)
+    return argv, word, session_id
+
+
+def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, model=None, request=None):
     """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
 
     As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
     group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
     """
-    production, folder = os.path.join(sandbox, "production"), paths["folder"]
-    with open(os.path.join(folder, "project", "preflight.md"), encoding="utf-8") as handle:
-        preflight_text = handle.read()
-    session_id = str(uuid.uuid4())
-    where = {"session_id": session_id, "specs": paths["specs"],
-             "settings": os.path.join(sandbox, FOLDER, "settings.json")}
-    argv, word = lead_argv(lead_prompt(folder, production), mode, preflight_text, where, agent_command, usd)
+    production = os.path.join(sandbox, "production")
+    argv, word, session_id = lead_command(sandbox, paths, mode, agent_command, usd, model, request)
     record = load_record(sandbox)
     entry = {"mode": mode if word else "unset", "mode_word": word, "session_id": session_id,
              "output": f"session-{len(record['sessions']) + 1}.out", "exit": None, "hours": hours,
-             "usd_cap": usd if carries_cap(agent_command, usd) else "unset",
-             "started_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+             "usd_cap": usd if carries_cap(agent_command, usd) else "unset", "model": model or "unset",
+             "started_at": loop_paths.utc_now()}
     record["sessions"].append(entry)
     save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
     env = {key: value for key, value in os.environ.items() if key != gate_unread.ITEM_SESSION}
@@ -159,7 +239,7 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
             except BaseException:
                 project_run.end_group(process)
                 raise
-    entry["ended_at"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    entry["ended_at"] = loop_paths.utc_now()
     save_record(sandbox, record)
     how = f"was ended at its time limit of {hours:g} hour(s)" if entry.get("timed_out") else (
         f"ended with exit status {entry['exit']}")
@@ -253,14 +333,14 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
                               capture_output=True, text=True, encoding="utf-8", errors="replace",
                               check=False).stdout.split()
     problems += [f"the production clone has another project branch: {name}" for name in heads
-                 if name != case["branch"]]
+                 if name not in case.get("branches", [case["branch"]])]
     if case["branch"] in heads:
         read("production clone:", production)
     add(MOVED, not problems, "; ".join(problems) or f"{', '.join(counts)}, each to the base or a delivered item, "
         "from the creation at the base")
 
 
-def session_marks(add, entry, status, sandbox, finished=()):
+def session_marks(add, entry, status, sandbox, finished=(), where="the production repo"):
     """Add the hook-mark check of a run led by an agent, from the counts the gate keeps by session_id (gate_seen).
 
     The lead's own hook calls carry no item-session mark, so the totals cannot say what a correct run looks like.
@@ -272,7 +352,7 @@ def session_marks(add, entry, status, sandbox, finished=()):
     session_id recorded for both counts as an item's.
     """
     if not isinstance(entry, dict):
-        return add(MARKS, False, "the hook noted no call in the production repo on a loop branch")
+        return add(MARKS, False, f"the hook noted no call in {where} on a loop branch")
     items = {one for held in ((status or {}).get("items") or {}).values() if isinstance(held, dict)
              for one in held.get("session_ids") or [] if isinstance(one, str)}
     leads = {held.get("session_id") for held in load_record(sandbox)["sessions"] if isinstance(held, dict)} - items

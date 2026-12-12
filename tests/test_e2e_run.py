@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, review_plan, run_script, write, allow_remote
+from helpers import SCRIPTS, RepoCase, review_plan, run_script, seal, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -256,7 +256,6 @@ class Run:
 
     def t01_commit(self):
         """Build, small path: the orchestrator agent's own checks, then the task's commit and its record."""
-        self.check("check_tests_locked.py", "check", "--commit", self.t01_lock)
         self.check("check_tests_locked.py", "verify-lock", self.folder)
         declared, actual = self.counts("T01", self.t01_base) if self.checked else ("2", "2")
         self.check("select_checks.py", "diff", "--base", self.t01_base, "--plan", self.plan_path, "--task", "T01")
@@ -294,7 +293,6 @@ class Run:
 
     def t02_commit(self):
         """Build, full path: the checks, both reviews, a fix round, a refusal, then the task's one commit."""
-        self.check("check_tests_locked.py", "check", "--manifest", self.manifest)
         self.check("check_tests_locked.py", "verify-lock", self.folder)
         declared, actual = self.counts("T02", self.t02_base) if self.checked else ("2", "2")
         touched = self.check("select_checks.py", "diff", "--base", self.t02_base, "--plan", self.plan_path,
@@ -356,6 +354,7 @@ class Run:
         self.case.addCleanup(shutil.rmtree, checkout, True)
         self.case.assertEqual(prepared[1], "commit: " + self.case.git("rev-parse", "HEAD"))
         write(self.folder, "verify.md", text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip()))
+        seal(self.folder)
         self.ok("verify_checkout.py", "status", checkout)
         self.ok("verify_checkout.py", "clean", checkout)
         self.check("check_coverage.py", self.folder)
@@ -365,7 +364,7 @@ class Run:
         self.commit_specs("001: verify")
 
     def ship(self, commit=True):
-        """Ship stage: run summary, specs committed, push, the gates, the merge policy; the working files stay."""
+        """Ship stage: run summary, specs committed, push, the gates; the working files stay."""
         self.used = self.check("collect_run_summary.py", "budget", self.folder)
         self.ok("collect_run_summary.py", "write", self.folder)
         if commit:
@@ -374,8 +373,6 @@ class Run:
         self.check("loop_gate.py", "check", "pr")
         self.silent('gh pr create --title "[001] Report export"')
         self.progress("Stage: ship · pull request 7 open for loop/001-export · pending: merge")
-        if os.path.exists(os.path.join(SCRIPTS, "merge_policy.py")):
-            self.policy = self.check("merge_policy.py")
         self.check("verify_record.py", "check", self.folder, "--merge")
         self.check("loop_gate.py", "check", "merge", "--base", "project/demo")
         if self.checked:
@@ -400,8 +397,6 @@ class WholeRun(RepoCase):
     def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
         run = Run(self).through("end")
         self.assertTrue(run.kept_until_the_end)
-        if hasattr(run, "policy"):
-            self.assertIn("merge policy: pr-only", run.policy)
 
         tracked = self.git("ls-files").splitlines()
         self.assertEqual(sorted(tracked), ["README.md", "src/auth/login.py", "src/reports/__init__.py",
@@ -420,7 +415,7 @@ class WholeRun(RepoCase):
         with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
             self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
-        self.assertIn("budget: ok (12 of 80 agent runs", run.used)
+        self.assertIn("budget: pass (12 of 80 agent runs", run.used)
 
 
 class WrongMoves(RepoCase):
@@ -457,7 +452,7 @@ class WrongMoves(RepoCase):
         run.t01_tests()
         run.t01_code()
         write(self.repo, "tests/test_export.py", "assert True\n")
-        self.refused(run, "check_tests_locked.py", "check", "--commit", run.t01_lock, says="- tests/test_export.py")
+        self.refused(run, "check_tests_locked.py", "verify-lock", run.folder, says="tests/test_export.py")
         self.refused(run, "loop_gate.py", "check", "commit", says="tests locked: tests/test_export.py")
         self.assertIn("tests locked", run.hook('git commit -am "[001] T01: export rows"')["permissionDecisionReason"])
 
@@ -466,7 +461,7 @@ class WrongMoves(RepoCase):
         run.t02_tests()
         run.t02_code()
         write(self.repo, "tests/test_login.py", "assert True\n")
-        self.refused(run, "check_tests_locked.py", "check", "--manifest", run.manifest, says="- tests/test_login.py")
+        self.refused(run, "check_tests_locked.py", "verify-lock", run.folder, says="tests/test_login.py")
 
     def test_a_sign_in_check_in_a_task_that_declared_no_security_area_is_reported(self):
         run = self.run_to("plan")
@@ -510,6 +505,7 @@ class WrongMoves(RepoCase):
                       run.hook("gh pr merge --squash")["permissionDecisionReason"])
         stamp = run.ok("verify_record.py", "stamp", run.folder).strip()
         write(run.folder, "verify.md", VERIFY.replace("__STAMP__", stamp))
+        seal(run.folder)
         run.commit_specs("001: verified again")
         run.ok("verify_record.py", "check", run.folder, "--merge")
         run.ok("loop_gate.py", "check", "merge", "--base", "project/demo")
@@ -613,3 +609,107 @@ class WrongMoves(RepoCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Layout2Run(Run):
+    """The same run on layout 2: the feature is `export` in the single split, its branch is loop/export."""
+
+    def __init__(self, case, **more):
+        """Name the feature's folder in the single split."""
+        super().__init__(case, **more)
+        self.folder = os.path.join(self.project, "single", "export")
+        self.plan_path = os.path.join(self.folder, "plan.md")
+        self.manifest = os.path.join(self.folder, ".run", "handoff", "T02", "tests-lock.json")
+
+    def commit_specs(self, message):
+        """Commit the project folder's records in the specs repo: the marker, the single split and the feature's."""
+        names = [".layout", "engineering-loop.md", ".production-key", "single/split.md"] + [
+            f"single/export/{name}" for name in ("feature.md", "spec.md", "plan.md", "tests-lock.json", "verify.md",
+                                                 "run-summary.md", "claim", "item.json")]
+        present = [os.path.join(os.path.basename(self.project), name) for name in names
+                   if os.path.exists(os.path.join(self.project, name))]
+        self.case.git("add", "--", *present, repo=self.specs)
+        self.case.git("commit", "-q", "--allow-empty", "-m", message, repo=self.specs)
+
+    def setup(self):
+        """Setup as before, then the layout marker and the single split."""
+        write(self.project, ".layout", "specs-layout: 2\n")
+        write(self.project, "single/split.md", "kind: single\n")
+        super().setup()
+
+    def spec(self):
+        """Spec stage: the feature is reserved with loop_features.py, its branch is loop/export."""
+        out = self.ok("loop_features.py", "add", "--name", "export", "--split", "single")
+        self.case.assertIn("branch: loop/export", out)
+        self.case.git("checkout", "-q", "-b", "loop/export")
+        write(self.folder, "spec.md", SPEC)
+        self.progress("Stage: spec")
+        self.record("guardrails", "--policies", "none (instructions only)")
+        self.agent("spec", "spec-critic-agent", "--blocking", "0", "--non-blocking", "1", always=True)
+        self.commit_specs("export: spec")
+
+
+class WholeRunLayout2(RepoCase):
+    """The run the skills describe, on layout 2, from setup to after the merge: which stages hold is measured here."""
+
+    def test_a_whole_run_in_the_single_split_reaches_the_end_and_leaves_both_repos_clean(self):
+        run = Layout2Run(self).through("end")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
+        self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
+        kept = self.git("ls-files", os.path.basename(run.project), repo=run.specs).splitlines()
+        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "tests-lock.json", "feature.md"):
+            self.assertIn(f"{os.path.basename(run.project)}/single/export/{name}", kept)
+
+
+class BudgetSettingsLayout2(unittest.TestCase):
+    """collect_run_summary.py budget finds the settings file of a feature: a single split takes the project's."""
+
+    LINE = "- Budget per run: [{runs}] agent runs \u00b7 [none] tokens\n"
+
+    def folders(self, kind="single", project=None, split=None):
+        """Return a layout-2 feature folder in a split of this kind, with the settings files given (agent runs)."""
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        project_dir = os.path.join(root.name, "demo")
+        feature = os.path.join(project_dir, "release-1", "alpha")
+        write(os.path.dirname(feature), "split.md", f"kind: {kind}\n")
+        write(feature, "feature.md", "# Feature: alpha\n")
+        for folder, runs in ((project_dir, project), (os.path.dirname(feature), split)):
+            if runs is not None:
+                write(folder, "engineering-loop.md", self.LINE.format(runs=runs))
+        return feature
+
+    def budget(self, feature):
+        """Run the budget check on a feature folder; return (exit code, output)."""
+        code, out, err = run_script("collect_run_summary.py", "budget", feature)
+        return code, out + err
+
+    def test_a_single_split_reads_the_project_file_it_has_no_file_of_its_own(self):
+        code, out = self.budget(self.folders(project=7))
+        self.assertEqual(code, 0, out)
+        self.assertIn("of 7 agent runs", out)
+
+    def test_a_project_split_is_never_given_the_project_file(self):
+        code, out = self.budget(self.folders(kind="project", project=7))
+        self.assertEqual(code, 2, out)
+        self.assertIn(os.path.join("release-1", "engineering-loop.md"), out)
+
+    def test_a_project_split_reads_its_own_file(self):
+        code, out = self.budget(self.folders(kind="project", project=7, split=9))
+        self.assertEqual(code, 0, out)
+        self.assertIn("of 9 agent runs", out)
+
+    def test_no_file_anywhere_still_stops_and_names_the_projects_path_for_a_single_split(self):
+        code, out = self.budget(self.folders())
+        self.assertEqual(code, 2, out)
+        self.assertIn("has no 'Budget per run:' line", out)
+
+    def test_a_layout_1_spec_folder_still_reads_the_file_beside_it(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        write(root.name, "engineering-loop.md", self.LINE.format(runs=5))
+        write(root.name, "001-export/spec.md", "x\n")
+        code, out = self.budget(os.path.join(root.name, "001-export"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("of 5 agent runs", out)

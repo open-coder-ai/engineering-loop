@@ -75,19 +75,48 @@ tip = git("rev-parse", "HEAD")
 git("push", "-q", "origin", "loop/%s:refs/heads/loop/%s" % (feature, feature))
 if how == "moved_always":  # moves the branch in a catch-up session too
     how, catch = "moved", False
-if how == "moved" and not catch:  # another feature reaches the project branch first
+if how in ("moved", "raw_moved") and not catch:  # another feature reaches the project branch first (raw: no record)
     other = os.path.join(world["tmp"], "other-clone-%d" % os.getpid())
     subprocess.run(["git", "clone", "-q", world["origin"], other], check=True, capture_output=True)
     git("checkout", "-q", base, where=other)
     open(os.path.join(other, "OUTSIDE-%d.txt" % os.getpid()), "w").write("x")
     git("add", "-A", where=other)
+    moved_from = git("rev-parse", "HEAD", where=other)
     git("commit", "-q", "-m", "outside", where=other)
     git("push", "-q", "origin", base, where=other)
+    # another feature's driver delivered it: that driver's own save leaves the record (MOVER), as a real one does
+    if how == "moved":
+        done = subprocess.run(world["mover"], capture_output=True, text=True, env={
+            **os.environ, "MOVER_NAME": "mover-%d" % os.getpid(), "MOVER_BASE": moved_from,
+            "MOVER_COMMIT": git("rev-parse", "HEAD", where=other)})
+        log("mover exit %d %s" % (done.returncode, (done.stdout + done.stderr)[-300:].replace("\n", " | ")))
 open(os.path.join(spec, "verify.md"), "w").write("Commit verified: " + tip + "\n")
 commit_spec(os.path.join(spec, "verify.md"))
 json.dump({"feature": feature, "state": "merged", "commit": tip, "reason": None},
           open(os.path.join(spec, "result.json"), "w"))
 '''
+
+MOVER = """import json, os, sys
+sys.path.insert(0, {scripts!r})
+import project_run, project_step
+over = json.load(open({overrides!r}))
+real = project_run.context
+def context(args):
+    for key, value in over.items():
+        setattr(args, key, value)
+    return real(args)
+project_run.context = context
+def record(ctx, backlog, args):
+    with project_run.synced(ctx):
+        status = project_step.load(ctx, backlog)
+        status["items"][os.environ["MOVER_NAME"]] = {{
+            **project_run.new_item(), "state": "merged", "commit": os.environ["MOVER_COMMIT"],
+            "base": os.environ["MOVER_BASE"]}}
+        project_run.save(ctx, status)  # delivered_tip is left as it was: under parallel runs it can lag a delivery
+    return 0
+project_step.tip = record
+sys.exit(project_step.main())
+"""
 
 
 class StepLayout2(Layout2Case):
@@ -113,9 +142,11 @@ class StepLayout2(Layout2Case):
         self.git("fetch", "-q", "origin")
         self.plan_file = write(self.tmp, "plan-" + os.path.basename(self.repo) + ".json", "{}")
         self.events = os.path.join(self.tmp, "events-" + os.path.basename(self.repo) + ".log")
+        self.mover = [sys.executable, os.path.join(self.tmp, "mover.py"), "tip", "--repo", self.repo,
+                      "--specs", self.specs, "--split", self.SPLIT]
         self.world = write(self.tmp, "world-" + os.path.basename(self.repo) + ".json", json.dumps({
             "plan": self.plan_file, "events": self.events, "split": os.path.join(self.project, self.SPLIT),
-            "specs": self.specs, "origin": self.origin, "tmp": self.tmp}))
+            "specs": self.specs, "origin": self.origin, "tmp": self.tmp, "mover": self.mover}))
         self.rc_script = write(self.tmp, "rc.py", RC)
         self.rc, self.gate_rc = os.path.join(self.tmp, "rc"), os.path.join(self.tmp, "gate-rc")
         agent = write(self.tmp, "agent.py", AGENT)
@@ -125,6 +156,7 @@ class StepLayout2(Layout2Case):
             "backlog_check": rc + self.rc, "preflight": rc + self.rc, "gate_check": rc + self.gate_rc,
             "agent_command": f"{sys.executable} {agent} __PROMPT__ __MODE__"}))
         self.wrapper = write(self.tmp, "step.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
+        write(self.tmp, "mover.py", MOVER.format(scripts=SCRIPTS, overrides=overrides))
         self.env = {**os.environ, "WORLD": self.world, **PERSON}
 
     def plan(self, **how):
@@ -143,7 +175,8 @@ class StepLayout2(Layout2Case):
                 "- Install: `none` · Unit tests: `python check.py` · Integration tests: none\n"
                 "- CI: ci · Runs on pull requests into: main, project/**\n"
                 "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours\n"
-                "- Time limit per item: 1 hours\n- Stop after: 3 items failed or parked in a row\n" + ALLOWED)
+                "- Time limit per item: 1 hours\n- Stop after: 3 items failed or parked in a row\n"
+                "- Session environment: WORLD\n" + ALLOWED)
         write(folder, "preflight.md", text)
         files = {key: check_backlog.sha256(os.path.join(folder, key)) for key in ("brief.md", "preflight.md")}
         write(folder, "approval.json", json.dumps({"approved_by": "person:alice", "approved_at": "then",

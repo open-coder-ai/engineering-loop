@@ -5,6 +5,7 @@ test_ci_verify
 test_dry_run
 test_e2e_run
 test_figure
+test_folder_mode_e2e
 test_headless_rules
 test_input_limits
 test_lazy_fetch_direct
@@ -16,4 +17,5 @@ test_repeat_new_tests
 test_skill_commands
 test_specs_routing
 test_verify_folder
+test_verify_forged_record
 test_verify_record

@@ -3,6 +3,8 @@ test_git_routing
 test_git_routing_main
 test_run_in_checkout
 test_skill_commands
+test_tip_box
 test_verify_box
 test_windows_audit
 test_windows_portability
+test_verify_box_gaps
