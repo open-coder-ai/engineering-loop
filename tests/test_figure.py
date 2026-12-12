@@ -21,6 +21,9 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5b gate_gitrepo split
+    "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
+    "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
