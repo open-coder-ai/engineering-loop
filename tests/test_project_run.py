@@ -1,12 +1,15 @@
 """Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
+import contextlib
 import datetime
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import pathlib
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,6 +22,7 @@ from helpers import SCRIPTS, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+import verify_box
 
 PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are POSIX: this system has no os.killpg")
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; os.kill with SIGTERM terminates there
@@ -1089,6 +1093,163 @@ class ProjectHarness(unittest.TestCase):
     def states(self):
         """Return {item: state} from status.json."""
         return {name: item["state"] for name, item in self.status()["items"].items()}
+
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "verify_box")
+BOX = unittest.skipUnless(verify_box.available()[0], "the verify box needs Linux with Landlock ABI 4 or later")
+
+
+class BoxProbe:
+    """A mixin for tests of a suite run in the verify box: a fake home folder and temp folder (never the real ones), a
+    folder to write in outside the checkout, and a test command that exits 1 when the box lets a probe through."""
+
+    COMMAND = f"{sys.executable} suite_probe.py"
+
+    def box_setup(self):
+        """Make the fake folders, a local server, and the probe command's plan; point HOME and TMPDIR at them."""
+        base = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        self.fake, self.scratch, self.outside = (os.path.join(base, name) for name in ("home", "tmp", "outside"))
+        for folder in (self.fake, self.scratch, self.outside):
+            os.mkdir(folder)
+        write(self.fake, "secret.txt", "s")
+        env = mock.patch.dict(os.environ, {"HOME": self.fake, "TMPDIR": self.scratch})
+        env.start()
+        self.addCleanup(env.stop)
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        self.addCleanup(server.close)
+        self.plan = json.dumps({"port": server.getsockname()[1], "read": os.path.join(self.fake, "secret.txt"),
+                                "write": os.path.join(self.outside, "x")})
+
+    def box_files(self, folder):
+        """Put the probe command and its plan in a folder (the checkout)."""
+        shutil.copy(os.path.join(FIXTURES, "suite_probe.py"), folder)
+        write(folder, "probe.json", self.plan)
+
+    def box_clean(self):
+        """Say whether the outside folder is still empty."""
+        return os.listdir(self.outside) == []
+
+
+class SuiteBox(BoxProbe, unittest.TestCase):
+    """W2-04: run_suite runs each approved test command in the verify box, and says when it cannot."""
+
+    def setUp(self):
+        """Make the fake folders and a checkout in the fake temp folder, with the probe command in it."""
+        self.box_setup()
+        self.tree = tempfile.mkdtemp(dir=self.scratch)
+        self.box_files(self.tree)
+        self.ctx = {"cfg": {"suite": [self.COMMAND], "hours": 1}}
+
+    @BOX
+    def test_the_network_outside_write_and_home_read_probes_are_stopped(self):
+        self.assertIsNone(project_run.run_suite(self.ctx, self.tree))
+        self.assertTrue(self.box_clean())
+        self.assertTrue(self.ctx["suite_box"].startswith("verify box: on ("), self.ctx["suite_box"])
+
+    @BOX
+    def test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work(self):
+        with mock.patch.object(project_run, "box_argv", lambda ctx, argv, tree: argv):
+            self.assertEqual(project_run.run_suite(self.ctx, self.tree), self.COMMAND)
+        self.assertFalse(self.box_clean())
+
+    def test_an_unavailable_box_says_so_once_per_run_and_the_suite_runs_as_before(self):
+        self.ctx["cfg"]["suite"] = ["true", "true", "true"]
+        said = io.StringIO()
+        with mock.patch.object(verify_box, "available", return_value=(False, "stubbed")), \
+                contextlib.redirect_stderr(said):
+            self.assertIsNone(project_run.run_suite(self.ctx, self.tree))
+            self.assertIsNone(project_run.run_suite(self.ctx, self.tree))
+        self.assertEqual(said.getvalue(), "verify box: not available (stubbed); the command ran without it\n")
+        self.assertEqual(self.ctx["suite_box"], "not available (stubbed)")
+
+    @BOX
+    def test_a_box_that_will_not_start_is_reported_and_is_not_a_failing_suite(self):
+        hidden = os.path.join(self.fake, ".cache")  # a temp folder in a hidden folder of the home: the box refuses
+        os.mkdir(hidden)
+        tree = tempfile.mkdtemp(dir=self.scratch)
+        with mock.patch.dict(os.environ, {"TMPDIR": hidden}), self.assertRaises(project_run.Refused) as caught:
+            project_run.run_suite(self.ctx, tree)
+        self.assertIn("verify box will not start", str(caught.exception))
+        self.assertIn("not a failing suite", str(caught.exception))
+        self.assertEqual(self.ctx["suite_box"], "would not start")
+
+    @BOX
+    def test_a_failing_command_in_the_box_is_still_a_failing_suite(self):
+        self.ctx["cfg"]["suite"] = ["true", "false", "true"]
+        self.assertEqual(project_run.run_suite(self.ctx, self.tree), "false")
+
+
+
+
+STEP_WRAPPER = """import json, sys
+sys.path.insert(0, {scripts!r})
+import project_run, project_step
+over = json.load(open({overrides!r}))
+real = project_run.context
+def context(args):
+    for key, value in over.items():
+        setattr(args, key, value)
+    return real(args)
+project_run.context = context
+sys.exit(project_step.main())
+"""
+
+
+class StepSuiteBox(BoxProbe, ProjectHarness):
+    """W2-04: the suite `project_step.py run` runs on an item's tip is boxed (the stand-in checks come through a test
+    wrapper: project_step.py itself offers no override)."""
+
+    def setUp(self):
+        """Commit the probe command and its plan to the project, make it the suite, and write the wrapper."""
+        super().setUp()
+        self.box_setup()
+        self.box_files(self.prod)
+        self.run_git(self.prod, "add", "-A")
+        self.run_git(self.prod, "commit", "-q", "-m", "probe")
+        self.run_git(self.prod, "push", "-q", "origin", "main")
+        self.write_project(**{"Unit tests": "`python3 suite_probe.py`"})
+        rc = f"{sys.executable} {self.rc_script} "
+        overrides = write(self.tmp, "overrides.json", json.dumps({
+            "backlog_check": rc + self.rc, "preflight": rc + self.rc, "gate_check": rc + self.gate_rc,
+            "agent_command": self.agent_command}))
+        self.wrapper = write(self.tmp, "step.py", STEP_WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
+
+    def step(self, name, *extra):
+        """Run one project_step.py step through the wrapper; return (exit code, output and error text)."""
+        done = subprocess.run([sys.executable, self.wrapper, name, "--repo", self.prod, *extra], capture_output=True,
+                              text=True, check=False, env={**os.environ, **self.env}, timeout=300)
+        return done.returncode, done.stdout + done.stderr
+
+    def run_item(self):
+        """Start the project and run W001 (the items depend on each other): return the run's exit code and text."""
+        for name in ("start", "tip"):
+            code, text = self.step(name)
+            self.assertEqual(code, 0, text)
+        return self.step("run", "--item", "W001")
+
+    @BOX
+    def test_an_item_run_through_project_step_stops_the_three_probes(self):
+        code, text = self.run_item()
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.states()["W001"], "merged")
+        self.assertTrue(self.box_clean())
+        self.assertNotIn("not available", text)
+
+    @BOX
+    def test_the_same_project_unboxed_is_red_so_the_probe_fires_on_correct_work(self):
+        with open(self.wrapper, encoding="utf-8") as handle:
+            text = handle.read()
+        last = "sys.exit(project_step.main())"
+        unboxed = "project_run.box_argv = lambda ctx, argv, tree: argv"
+        self.wrapper = write(self.tmp, "unboxed.py", text.replace(last, unboxed + "\n" + last))
+        self.assertEqual(self.step("start")[0], 0)
+        code, said = self.step("tip")  # the suite runs on the project tip first: unboxed, the probes got through
+        self.assertEqual(code, 1, said)
+        self.assertIn("red", said)
+        self.assertFalse(self.box_clean())
 
 
 class Projects(ProjectHarness):

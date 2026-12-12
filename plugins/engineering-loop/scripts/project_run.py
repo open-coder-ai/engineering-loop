@@ -48,6 +48,7 @@ import project_unpark
 import project_verify
 import run_in_checkout
 import suite_clone
+import verify_box
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 
@@ -1694,10 +1695,48 @@ def cut_origin(tree):
         raise Refused(str(error))
 
 
+def box_argv(ctx, argv, tree):
+    """Return argv run in the verify box (the box launcher replaces itself with the command); where the box is not
+    available, say so once per run on stderr (the line run_in_checkout prints) and return argv as it was.
+
+    ctx["suite_box"] records the state: the box's own line when it is on, else "not available (<reason>)".
+    """
+    ready, reason = verify_box.available()
+    if ready:
+        return [sys.executable, verify_box.__file__, "--checkout", tree, "--", *argv]
+    unboxed(ctx, reason)
+    return argv
+
+
+def unboxed(ctx, reason):
+    """Record that the suite ran without the box, and print the one line saying so the first time in a run."""
+    state = f"not available ({reason})"
+    if ctx.get("suite_box") != state:
+        print(f"{verify_box.PREFIX}{state}; the command ran without it", file=sys.stderr, flush=True)
+    ctx["suite_box"] = state
+
+
+def box_failure(ctx, code, text):
+    """Read the box's lines in a command's error text: record its state; return the line saying it would not start
+    (the command did not run, which is not a failing suite), else None. A box that ran the command unboxed after
+    all (its own check found it unsafe here) is recorded and said once, as an unavailable box is."""
+    for line in text.splitlines():
+        if code == 2 and line.startswith("error: cannot check: the verify box"):
+            ctx["suite_box"] = "would not start"
+            return line
+        if line.startswith(f"{verify_box.PREFIX}not available ("):
+            unboxed(ctx, line[len(verify_box.PREFIX) + len("not available ("):].split("); the command ran")[0])
+        elif line.startswith(verify_box.PREFIX):
+            ctx["suite_box"] = line
+    return None
+
+
 def run_suite(ctx, tree, commands=None):
     """Run the approved test commands in a checkout; return the first command that fails or times out, else None.
 
-    A command no shell on this system can run raises Refused: it could not run, which is not a failing suite.
+    Each runs in the verify box where Linux has Landlock (verify_box.py); elsewhere it runs as it did and one line
+    says so. A command no shell on this system can run, or a box that would not start, raises Refused: the suite
+    did not run, which is not a failing suite.
     """
     commands = ctx["cfg"]["suite"] if commands is None else commands
     if not commands:
@@ -1710,14 +1749,14 @@ def run_suite(ctx, tree, commands=None):
         except suite_clone.NoShell as error:
             raise Refused(f"{error}; that is not a failing suite, and nothing was recorded against the code")
         try:
-            process = subprocess.Popen(argv, cwd=tree, stdin=subprocess.DEVNULL,
+            process = subprocess.Popen(box_argv(ctx, argv, tree), cwd=tree, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                        encoding="utf-8", errors="replace", env=env, **flags)
         except OSError:
             return command
         join_job(process)
         try:
-            communicate(process, ctx["cfg"]["hours"] * 3600)
+            _, said = communicate(process, ctx["cfg"]["hours"] * 3600)
         except subprocess.TimeoutExpired:
             end_group(process)
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -1727,6 +1766,9 @@ def run_suite(ctx, tree, commands=None):
             end_group(process)
             raise
         end_group(process, grace=False)
+        failure = box_failure(ctx, process.returncode, said or "")
+        if failure:
+            raise Refused(f"{failure}; that is not a failing suite, and nothing was recorded against the code")
         if process.returncode != 0:
             return command
     return None

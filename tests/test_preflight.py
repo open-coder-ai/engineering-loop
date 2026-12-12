@@ -16,6 +16,8 @@ sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import preflight  # noqa: E402
 import project_run  # noqa: E402
+import test_project_run  # its BoxProbe mixin only: a test case imported by name would run twice
+import verify_box
 
 GH = """#!{python}
 import os, sys
@@ -439,6 +441,53 @@ class Commands(Case):
     def test_runs_the_command_in_the_production_repo(self):
         self.set_preflight(**{"Unit tests": "`python3 -c 'import os,sys; sys.exit(0 if os.path.isdir(\".git\") else 1)'`"})
         self.assertEqual(self.status(preflight.check_commands)[0], "pass")
+
+
+class CommandsInTheBox(test_project_run.BoxProbe, Case):
+    """Check 6 runs each approved command in the verify box (W2-04), as the driver's suite does."""
+
+    def setUp(self):
+        """Commit the probe command and its plan to origin's main, so the fresh clone holds them."""
+        super().setUp()
+        self.box_setup()
+        self.box_files(self.repo)
+        self.commit("probe")
+        self.git("push", "-q", "origin", "main")
+        self.set_preflight(**{"Unit tests": "`python3 suite_probe.py`"})
+
+    @test_project_run.BOX
+    def test_the_network_outside_write_and_home_read_probes_are_stopped(self):
+        ctx = self.ctx()
+        status, message = preflight.check_commands(ctx)
+        self.assertEqual(status, "pass", message)
+        self.assertTrue(self.box_clean())
+        self.assertTrue(ctx["suite_box_ctx"]["suite_box"].startswith("verify box: on ("))
+
+    @test_project_run.BOX
+    def test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work(self):
+        with mock.patch.object(project_run, "box_argv", lambda ctx, argv, tree: argv):
+            status, message = self.status(preflight.check_commands)
+        self.assertEqual(status, "fail", message)
+        self.assertIn("exited 1", message)
+        self.assertFalse(self.box_clean())
+
+    def test_an_unavailable_box_says_so_once_for_all_the_commands(self):
+        self.set_preflight(**{"Unit tests": "`python3 -c pass`, `python3 -c pass`"})
+        said = io.StringIO()
+        with mock.patch.object(verify_box, "available", return_value=(False, "stubbed")), \
+                mock.patch("sys.stderr", said):
+            self.assertEqual(self.status(preflight.check_commands)[0], "pass")
+        self.assertEqual(said.getvalue(), "verify box: not available (stubbed); the command ran without it\n")
+
+    @test_project_run.BOX
+    def test_a_box_that_will_not_start_fails_the_check_and_says_so(self):
+        hidden = os.path.join(self.fake, ".cache")  # a temp folder in a hidden folder of the home: the box refuses
+        os.mkdir(hidden)
+        with mock.patch.dict(os.environ, {"TMPDIR": hidden}):
+            status, message = self.status(preflight.check_commands)
+        self.assertEqual(status, "fail", message)
+        self.assertIn("did not run", message)
+        self.assertIn("verify box will not start", message)
 
 
 class Programs(Case):
