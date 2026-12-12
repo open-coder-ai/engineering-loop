@@ -3,6 +3,10 @@
 - Project branch: project/[slug] · Status checks required on it: [yes]
 - Install: `[command]` · Unit tests: `[command]` · Integration tests: `[command or none]`
 - Lint / format / type check: `[commands]` · Rule tests: `[command]`
+- End-to-end tests: `[command or none]`
+  Optional: the command that runs the whole system the way a person would. Each milestone ends with an item that
+  runs it (`idea-to-pr` step 7). `none` is an answer only when the project has nothing that runs. Leave the line out
+  when no milestone needs it.
 - CI: [workflow names] · Runs on pull requests into: [main, project/**]
 - Outside programs: [name, minimum version, needed locally and in CI]
 - Keys and accounts: [names only, never values]
