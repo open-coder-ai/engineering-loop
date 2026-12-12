@@ -496,6 +496,8 @@ def main(argv=None):
         return gate_snapshot.run(args)
     if args.git_hook and not known(args.repo):
         return 0
+    if (absent := folder_context.check_absent(loop_paths, args.repo, args.event)) is not None:  # folder: no git
+        return absent
     try:
         why = stuck_repo(args.repo) if not args.git_hook and args.event in ("commit", "push") else ""
     except Exception:  # noqa: BLE001 - the look is extra: the check below still reports what it finds
@@ -513,11 +515,9 @@ def main(argv=None):
                              message_known=not args.before_message, target=args.base)
             if args.event == "commit":
                 findings += rule_commit_attribution(message)
-    except CannotCheck as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
     except Exception as error:  # an unexpected failure is "could not check" (2), never "refused" (1)
-        print(f"error: the check failed before it reached a verdict ({type(error).__name__}: {error})", file=sys.stderr)
+        unexpected = f"the check failed before it reached a verdict ({type(error).__name__}: {error})"
+        print(f"error: {error if isinstance(error, CannotCheck) else unexpected}", file=sys.stderr)
         return 2
     if findings:
         print(f"loop rules: REFUSED before {args.event}")
