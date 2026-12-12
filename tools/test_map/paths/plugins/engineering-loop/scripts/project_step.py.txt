@@ -1,6 +1,7 @@
 test_amend_text
 test_dry_run_agent
 test_figure
+test_folder_context
 test_gate_layout2
 test_gate_named_records
 test_gate_plain_work

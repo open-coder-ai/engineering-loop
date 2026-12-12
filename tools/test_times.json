@@ -48,6 +48,7 @@
   "test_final_round": 21.1,
   "test_finding_check": 5.7,
   "test_folder_backend": 10.1,
+  "test_folder_context": 2.5,
   "test_frontmatter": 0.0,
   "test_gate_a4": 5.9,
   "test_gate_a4_words": 2.2,
@@ -6474,6 +6475,21 @@
   "test_preflight.CommandsInTheBox.test_a_box_that_will_not_start_fails_the_check_and_says_so": 0.975,
   "test_preflight.CommandsInTheBox.test_an_unavailable_box_says_so_once_for_all_the_commands": 0.906,
   "test_preflight.CommandsInTheBox.test_the_network_outside_write_and_home_read_probes_are_stopped": 0.939,
-  "test_preflight.CommandsInTheBox.test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work": 0.878
+  "test_preflight.CommandsInTheBox.test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work": 0.878,
+  "test_folder_context.PreflightChecks.test_checks_2_4_5_and_10_are_not_applicable_without_git": 0.0,
+  "test_folder_context.PreflightChecks.test_item_merges_auto_in_a_code_span_is_refused_and_pr_only_is_not": 0.0,
+  "test_folder_context.PreflightChecks.test_item_merges_auto_is_refused_in_a_folder": 0.0,
+  "test_folder_context.PreflightChecks.test_preflight_runs_end_to_end_in_a_recorded_folder": 0.2,
+  "test_folder_context.PreflightChecks.test_the_report_only_lines_say_no_git_instead_of_asking_github": 0.0,
+  "test_folder_context.SetupCommands.test_a_folder_that_was_never_recorded_is_still_refused": 0.2,
+  "test_folder_context.SetupCommands.test_a_split_starts_without_an_origin_in_folder_mode_only": 0.1,
+  "test_folder_context.SetupCommands.test_git_hooks_in_a_git_repo_still_work": 0.2,
+  "test_folder_context.SetupCommands.test_git_hooks_status_and_install_say_there_are_no_hooks_and_install_nothing": 0.3,
+  "test_folder_context.SetupCommands.test_identity_says_it_checked_nothing_and_never_passes": 0.1,
+  "test_folder_context.SetupCommands.test_set_specs_in_an_unrecorded_folder_is_refused": 0.1,
+  "test_folder_context.SetupCommands.test_set_specs_says_it_saved_nothing": 0.2,
+  "test_folder_context.SetupCommands.test_show_refuses_a_specs_folder_inside_the_project_folder": 0.2,
+  "test_folder_context.SetupCommands.test_show_works_on_the_folder_and_keeps_the_specs_outside_it": 0.2,
+  "test_folder_context.SetupCommands.test_start_gets_past_context_and_names_the_first_missing_piece": 0.7
  }
 }

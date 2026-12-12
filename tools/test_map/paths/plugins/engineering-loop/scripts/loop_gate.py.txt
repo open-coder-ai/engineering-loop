@@ -11,6 +11,7 @@ test_dry_run_project
 test_e2e_run
 test_figure
 test_file_tools_gate
+test_folder_context
 test_folder_mode_e2e
 test_gate_a4
 test_gate_amend

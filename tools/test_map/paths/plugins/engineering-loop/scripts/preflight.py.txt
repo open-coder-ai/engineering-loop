@@ -7,6 +7,7 @@ test_dry_run_agent
 test_dry_run_project
 test_dry_run_strict
 test_figure
+test_folder_context
 test_gate_git_calls
 test_gate_unread_item
 test_git_routing

@@ -13,6 +13,7 @@ import urllib.parse
 import uuid
 
 import check_backlog
+import folder_context
 import gate_unread
 import loop_gate
 import loop_paths
@@ -1026,7 +1027,7 @@ REPO_CHECKS = (2, 3, 5, 6)
 def build_context(args, words):
     """Return what the checks read: the clone, the project folder and its files; raise CouldNot if they are missing."""
     try:
-        root = loop_paths.production_root(args.repo)
+        root = loop_paths.production_root(args.repo) or folder_context.top(loop_paths, args.repo)
     except (OSError, subprocess.SubprocessError) as error:
         raise CouldNot(f"git could not run: {error}") from error
     if root is None:
@@ -1045,6 +1046,7 @@ def build_context(args, words):
     if pre is None:
         raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}")
     return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
+            "folder_mode": loop_paths.production_root(root) is None,
             "agent_command": args.agent_command, "timeout": args.timeout, "rules": requires_checks,
             "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS),
             "run_settings": os.path.join(folder, check_backlog.SETTINGS) if split else None}
@@ -1076,7 +1078,7 @@ def run_checks(ctx, out=sys.stdout):
             found.append(status)
             continue
         try:
-            status, message = function(ctx)
+            status, message = folder_context.swap(ctx, number, function)(ctx)
         except (OSError, subprocess.SubprocessError) as error:
             status, message = "fail", f"could not run ({type(error).__name__}); a person must run this check by hand"
         print(f"{status:<7} {number:>2} {name}: {message}", file=out)
@@ -1116,7 +1118,7 @@ def main(argv=None):
         ctx = build_context(args, words)
         ctx["repo_only"] = mode == "repo"
         found = run_checks(ctx)
-        for line in report_rules(ctx) + token_rights(ctx) + ([] if ctx["repo_only"] else separation_lines(ctx)):
+        for line in folder_context.report(ctx, report_rules, token_rights, separation_lines):
             print(line)
     except CouldNot as error:
         print(f"error: {error}", file=sys.stderr)

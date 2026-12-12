@@ -21,6 +21,7 @@ import time
 import unicodedata
 import uuid
 
+import folder_context
 import loop_md
 from loop_md import console_replace, stop, write_atomic
 
@@ -2096,8 +2097,8 @@ def locate(repo, specs=None, owners=True):
     Without owners, a claim or settings file that names another repo is not checked either.
     """
     root = production_root(repo)
-    if root is None:
-        raise NotSet(f"{os.path.abspath(repo)} is not inside a git repository")
+    if root is None:  # a recorded folder-mode folder stands where the git repo does
+        return folder_context.locate(sys.modules[__name__], repo, specs, owners)
     key, saved = project_key(root), load()
     entry = saved["projects"].get(key) or saved_by_folder(saved, root)
     choices = (
@@ -2340,12 +2341,12 @@ def identity(args):
     except NotSet as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    missing = []
-    for label, path in (("production", paths["production"]), ("specs", paths["specs"])):
-        for role in ("AUTHOR", "COMMITTER"):
-            code, _, error = run_git(path, "var", f"GIT_{role}_IDENT")
-            if code != 0:
-                missing.append(f"{label} clone {path}: git has no {role.lower()} identity ({error or 'unknown'})")
+    if paths.get("folder_mode"):  # no git: nothing to check, and it says so rather than passing
+        return print(folder_context.NO_IDENTITY) or 0
+    missing = [f"{label} clone {path}: git has no {role.lower()} identity ({error or 'unknown'})"
+               for label, path in (("production", paths["production"]), ("specs", paths["specs"]))
+               for role in ("AUTHOR", "COMMITTER") for code, _, error in [run_git(path, "var", f"GIT_{role}_IDENT")]
+               if code != 0]
     if missing:
         print(f"git identity: REFUSED ({len(missing)} missing)")
         for line in missing:
@@ -2481,8 +2482,7 @@ def save(args):
         return 2
     root = production_root(args.repo)
     if root is None:
-        print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
-        return 2
+        return folder_context.set_specs(sys.modules[__name__], args)
     path = os.path.realpath(os.path.expanduser(args.specs))
     if path == root or path.startswith(root + os.sep):
         print("error: the specs repo must be outside the production repo", file=sys.stderr)

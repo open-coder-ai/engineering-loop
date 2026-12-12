@@ -28,6 +28,7 @@ import traceback
 
 import check_backlog
 import dry_run_agent
+import folder_context
 import loop_paths
 import person_step
 import project_run as run
@@ -35,7 +36,6 @@ import project_sync as sync
 import project_trust
 import suite_clone
 from loop_md import console_replace
-
 
 NotNow = run.NotNow  # a step the project is not ready for: refused, and the project is not marked stopped
 EXITS = "exit codes: 0 done; 1 stopped (the stop is named); 2 refused, or an internal error; 130 interrupted"
@@ -76,7 +76,7 @@ def load(ctx, backlog):
 
 def start(ctx, backlog, args):
     """Start the project as the driver's start does (pin, approval, preflight, project branch); run no item."""
-    if run.layout2(ctx) and run.run_git(ctx["production"], "remote", "get-url", "origin")[0] != 0:
+    if run.layout2(ctx) and folder_context.lacks_origin(run, ctx):
         raise run.Refused("a split runs its features in checkouts of their own, made from the production repo's origin "
                           "(design OQ-8): this repo has no origin, so parallel runs cannot start; add one "
                           "(git remote add origin <address>), push the default branch, then start")
