@@ -16,6 +16,7 @@ import test_loop_gate_blind_spots as base
 from helpers import SCRIPTS, accept_config, run_script, write
 
 sys.path.insert(0, SCRIPTS)
+import gate_hook_write  # noqa: E402
 import loop_gate  # noqa: E402
 from gate_patch import patch_gate
 
@@ -603,7 +604,7 @@ class GitHooksJudgeContent(base.Blind):
         """A hook is absent, or it is the loop's whole text and executable; and no temporary file is left."""
         path = os.path.join(self.hooks(), name)
         if os.path.lexists(path):
-            self.assertEqual(loop_gate.raw_text(path), loop_gate.hook_text(name), name)
+            self.assertEqual(gate_hook_write.raw_text(path), loop_gate.hook_text(name), name)
             self.assertTrue(os.access(path, os.X_OK), name)
         self.assertEqual([f for f in os.listdir(self.hooks()) if f.endswith(".tmp")], [])
 
@@ -625,12 +626,12 @@ class GitHooksJudgeContent(base.Blind):
     def test_W2_32_an_install_stopped_before_the_replace_keeps_the_hook_that_was_there(self):
         self.install("install")
         path = os.path.join(self.hooks(), "pre-commit")
-        before = loop_gate.raw_text(path)
+        before = gate_hook_write.raw_text(path)
         with mock.patch.object(loop_gate.os, "replace", side_effect=OSError("disk")):
             code, _, err = self.install_here()
         self.assertEqual(code, 1)
         self.assertIn("disk", err)
-        self.assertEqual(loop_gate.raw_text(path), before)
+        self.assertEqual(gate_hook_write.raw_text(path), before)
         for name in loop_gate.HOOK_CHECKS:
             self.assert_whole_or_absent(name)
 
@@ -661,7 +662,7 @@ class GitHooksJudgeContent(base.Blind):
         code, _, err = self.install("install")
         self.assertEqual(code, 1)
         self.assertIn(foreign, err)
-        self.assertEqual(loop_gate.raw_text(foreign), "#!/bin/sh\necho mine\n")
+        self.assertEqual(gate_hook_write.raw_text(foreign), "#!/bin/sh\necho mine\n")
         self.assertFalse(os.path.exists(os.path.join(self.hooks(), "pre-commit")))
         self.assertIn("commit-msg: foreign hook present", self.install("status")[1])
         self.assertEqual([f for f in os.listdir(self.hooks()) if f.endswith(".tmp")], [])
@@ -678,7 +679,7 @@ class GitHooksJudgeContent(base.Blind):
         self.assertEqual(code, 1)
         self.assertIn(link, err)
         self.assertTrue(os.path.islink(link))
-        self.assertEqual(loop_gate.raw_text(target), loop_gate.HOOK_MARK + "\n")
+        self.assertEqual(gate_hook_write.raw_text(target), loop_gate.HOOK_MARK + "\n")
         self.assertIn("pre-commit: foreign hook present", self.install("status")[1])
         os.unlink(link)
         moved = os.path.join(outside, "hooks")

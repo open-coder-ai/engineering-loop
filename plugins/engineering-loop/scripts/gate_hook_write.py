@@ -6,6 +6,15 @@ import tempfile
 from gate_hooks import hook_state
 
 
+def raw_text(path):
+    """Return a file's text with its line endings as written, or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except (OSError, ValueError):
+        return None
+
+
 def own_hook_state(path):
     """Return 'absent', 'foreign', 'broken' (an empty file, or ours but not executable) or 'ours' for a hook file.
 

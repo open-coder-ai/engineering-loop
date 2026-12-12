@@ -364,15 +364,6 @@ def hook_text(name):
     return text.replace("__ARGS__", HOOK_CHECKS[name])
 
 
-def raw_text(path):
-    """Return a file's text with its line endings as written, or None when it cannot be read."""
-    try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, ValueError):
-        return None
-
-
 def hooks_installed(repo):
     """Say whether each of the loop's git hooks in this clone is byte for byte what git-hooks install writes here."""
     try:
@@ -408,7 +399,7 @@ def git_hooks(args):
             stale = "; but loop_gate.py is not at its path any more: install again" if (
                 state == "ours" and f"GATE={shlex.quote(gate)}\n" not in (read(os.path.join(folder, name)) or "")
             ) else ""
-            text = raw_text(os.path.join(folder, name)) if state == "ours" else None
+            text = gate_hook_write.raw_text(os.path.join(folder, name)) if state == "ours" else None
             if state == "ours" and not stale and text != hook_text(name):  # the version line alone is not trusted
                 old = hook_version(text)
                 stale = (f"; stale: version {old or 'none'}"
