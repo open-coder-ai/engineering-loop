@@ -19,12 +19,6 @@ SKILL = "project-lead"  # C3c's skill; its name is open to change in C4
 STEP = "project_step.py"  # C3a's step script: start, run --item, resume, tip, finish
 MARKER = ".engineering-loop-dry-run"  # dry_run.py's marker file at the top of a sandbox
 FOLDER = "lead"  # in the sandbox, beside its three repositories, never inside one
-HOME_FOLDER = "loop-home"  # in the sandbox: its own loop home (checkouts, grants, records, hook logs)
-
-
-def sandbox_home(sandbox):
-    """Return the sandbox's own loop home: the folder every session in the sandbox gets as ENGINEERING_LOOP_HOME."""
-    return os.path.join(sandbox, HOME_FOLDER)
 RECORD = "lead.json"
 ZERO = "0" * 40
 MOVED = "no project branch moved except by a step"
@@ -225,7 +219,6 @@ def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD, mod
     save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
     env = {key: value for key, value in os.environ.items() if key != gate_unread.ITEM_SESSION}
     env[loop_paths.ENV_SPECS] = paths["specs"]
-    env[loop_paths.ENV_HOME] = sandbox_home(sandbox)  # the sandbox's own home, never the person's (DR-ISO-1)
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     with open(os.path.join(sandbox, FOLDER, entry["output"]), "w", encoding="utf-8") as out:
         try:
