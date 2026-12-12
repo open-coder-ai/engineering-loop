@@ -181,14 +181,14 @@ guessed. A feature that depends on a failed one is blocked.
 
 ## What has been run
 
-[docs/runs.json](runs.json) lists 19 live dry runs of the built-in `project-three-items` case, 12 led by the driver
-(2026-11-24 to 2026-12-02) and 7 led by an agent (2026-12-04 to 2026-12-11): 6 ended pass, 12 ended fail and 1 has no
+[docs/runs.json](runs.json) lists 25 live dry runs of the built-in `project-three-items` case, 12 led by the driver
+(2026-11-24 to 2026-12-02) and 13 led by an agent (2026-12-04 to 2026-12-12): 6 ended pass, 18 ended fail and 1 has no
 report. The best agent-led run, on 2026-12-04 (Claude Code 2.1.336, Linux, led by a lead agent), merged all three items
 and passed 29 of 29 report checks; the lead's own wall clock was 19 min 57 s, which leaves out the item sessions, and
 its tokens are unmeasured. Four ran on 2026-12-11 in a cloud session; three merged none and the fourth merged one: the first had no user-scope plugin install, so its item
 sessions did not find the run skill; the second had one, its sessions loaded the skills, and its items parked at the commit gate;
 the third had one and the gate fix, no commit was refused, and one item still ended failed at the driver's merge check;
-the fourth had every fix in, merged one item of three, and parked another when the project branch moved during the run. That is one small case in a sandbox, not an average and not a real repository. The first six runs are
+the fourth had every fix in, merged one item of three, and parked another when the project branch moved during the run. Six more ran on 2026-12-12 with every fix in: the first merged none (a reviewer agent's call to a plugin script was refused by the gate), the second merged one, and the last four did no work, because the item checkouts are shared between sandboxes and the gate refused each item session's first command for a changed remote. That is one small case in a sandbox, not an average and not a real repository. The first six runs are
 in [Live project dry runs](dry-runs.md).
 
 ## Next
