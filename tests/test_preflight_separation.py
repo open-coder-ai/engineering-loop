@@ -13,6 +13,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
+from preflight_patch import patch_preflight  # noqa: E402
 
 ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -31,7 +32,7 @@ class Separation(unittest.TestCase):
         for folder in (self.home, self.specs, os.path.join(self.plugin, "scripts")):
             os.makedirs(folder)
         patches = (mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}),
-                   mock.patch.object(preflight, "HERE", os.path.join(self.plugin, "scripts")))
+                   patch_preflight("HERE", os.path.join(self.plugin, "scripts")))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -58,7 +59,7 @@ class Separation(unittest.TestCase):
                          [f"state probe {name}: writable" for name in names])
 
     def test_one_writable_folder_is_enough_to_not_be_separated(self):
-        with mock.patch.object(preflight, "probe_writable", side_effect=["not writable (EACCES)", "writable",
+        with patch_preflight("probe_writable", side_effect=["not writable (EACCES)", "writable",
                                                                          "not writable (EROFS)"]):
             self.assertEqual(self.summary(self.lines()), "not separated")
 
@@ -87,7 +88,7 @@ class Separation(unittest.TestCase):
         self.assertFalse(os.path.exists(self.home))
 
     def test_a_platform_without_uids_is_unmeasured(self):
-        with mock.patch.object(preflight, "os", types.SimpleNamespace(name="nt", geteuid=os.geteuid)):
+        with patch_preflight("os", types.SimpleNamespace(name="nt", geteuid=os.geteuid)):
             self.assertEqual(preflight.uid_line(), f"state loop home owner: {preflight.NO_UID}")
         saved = os.geteuid
         del os.geteuid

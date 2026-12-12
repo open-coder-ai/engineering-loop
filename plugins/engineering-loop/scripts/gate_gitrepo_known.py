@@ -1,0 +1,141 @@
+"""Say whether the loop knows a folder as a repo, and where a dry run or a folder-mode project holds one."""
+import functools
+import json
+import loop_paths
+import os
+import re
+import subprocess
+import unicodedata
+import gate_trust
+
+
+@functools.lru_cache(maxsize=None)
+def known(folder):
+    """Say whether the loop knows this folder as a production repo: a specs repo is named for it.
+
+    What the specs repo holds does not matter: a project folder the loop cannot read keeps the repo known, so
+    every rule that needs it refuses rather than falls silent. So does a repo git cannot answer for (stuck_repo).
+    """
+    try:
+        return loop_paths.configured(folder) or gate_trust.saved_link(folder) or bool(stuck_repo(folder))
+    except (OSError, subprocess.SubprocessError):
+        return bool(stuck_repo(folder))
+
+
+def stuck_repo(folder):
+    """Return why git cannot answer for the repo a folder is in, naming the reason and the way out; '' when it can.
+
+    The repo is the nearest .git entry from the folder up, as git finds it (GIT_DIR names it when set). Git refusing
+    to read it makes known() true: the folder is judged as a loop repo, and a git or gh command there is refused.
+    """
+    top = os.path.realpath(folder)
+    while not os.path.lexists(os.path.join(top, ".git")) and top != os.path.dirname(top):
+        top = os.path.dirname(top)
+    dot_git = os.path.join(top, ".git")
+    if not os.path.lexists(dot_git):
+        if not os.environ.get("GIT_DIR"):
+            return ""
+        top = os.path.realpath(folder)
+    dot_git = os.environ.get("GIT_DIR") or dot_git
+    try:
+        code, _, error = loop_paths.run_git(top, "rev-parse", "--git-dir")
+    except (OSError, subprocess.SubprocessError) as failure:
+        code, error = 1, f"git cannot be run ({type(failure).__name__}: {failure})"
+    if code == 0:
+        return ""
+
+    def shown(value):
+        """Return a value as one visible line: every control and format character (bidi marks, soft hyphen, tags)
+        and the line and paragraph separators written as escapes."""
+        def escape(char):
+            code = ord(char)
+            if unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp"):
+                return char
+            return "\\x%02x" % code if code < 256 else "\\u%04x" % code if code < 0x10000 else "\\U%08x" % code
+
+        return "".join(escape(char) for char in str(value))
+
+    if os.path.isfile(dot_git):  # a .git file that cannot be read is not caught: the gate fails shut for every command
+        with open(dot_git, encoding="utf-8", errors="replace") as handle:
+            handle.read(4096)
+    line = shown((error.splitlines() or ["git failed"])[0])
+    return f"git cannot read the repo at {shown(dot_git)} ({line}); a person has to repair it or clone the repo again"
+
+
+def stuck_refusal(why):
+    """Return the refusal for a git or gh command in a folder whose repo git cannot read (stuck_repo)."""
+    return (f"cannot check: {why}. Until then git and gh commands here are refused (the loop cannot tell which rules "
+            "apply); everything else is judged as in a loop repo with an active project.")
+
+
+DRY_RUN_RECORD = "dry-run-sandboxes.json"  # dry_run.SANDBOXES: the private record `start` keeps in the loop's home
+
+
+def recorded_sandboxes():
+    """Return the sandboxes dry_run.py start made, from its private record in the loop's home ({} when there is
+    none or it cannot be read). The record is where the driver says what a sandbox is: a session cannot write the
+    home, as it can the engineeringloop.* settings of a repo's own config, which therefore decide nothing here."""
+    def read():
+        """Return the real paths the record names."""
+        try:
+            with open(os.path.join(loop_paths.home(), DRY_RUN_RECORD), encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError, loop_paths.NotSet):
+            return []
+        return [os.path.realpath(name) for name in found if isinstance(name, str) and name] \
+            if isinstance(found, dict) else []
+    cache = loop_paths.GIT_CACHE
+    if cache is None:
+        return read()
+    return cache.setdefault(("dry-run record", loop_paths.home()), read())
+
+
+def dry_run_sandbox(folder):
+    """Return the sandbox folder when the folder is in one dry_run.py start made (its private record in the loop's
+    home), else None. The repo's own engineeringloop.dryrun and .sandbox settings are not read: a session can write
+    them, and a planted `sandbox=/` would widen what a dry run's push may reach."""
+    real = os.path.realpath(folder)
+    return next((place for place in recorded_sandboxes() if place != os.sep
+                 and (real == place or real.startswith(place + os.sep))), None)
+
+
+def inside(sandbox, url):
+    """Say whether a remote's address is a folder on this machine inside the sandbox."""
+    if re.match(r"^[\w+.-]+://", url) and not url.startswith("file://"):
+        return False
+    if re.match(r"^[^/\\]+@[^/]+:", url) or re.match(r"^[\w.-]+:[^/\\]", url):
+        return False
+    path = os.path.realpath(url[len("file://"):] if url.startswith("file://") else url)
+    return (path + os.sep).startswith(os.path.realpath(sandbox) + os.sep)
+
+
+def folder_root(where):
+    """Return the recorded folder-mode folder a path is in (loop_paths.py set --folder), else None."""
+    try:
+        real = os.path.realpath(where)
+        return next((top for top in loop_paths.folder_records() if loop_paths.inside(real, top)), None)
+    except (OSError, loop_paths.CannotCheck):
+        return None
+
+
+def folder_projects(where):
+    """Return the specs folder a recorded folder-mode project names (set --folder --specs-folder) when where is in the
+    recorded folder or in that specs folder, else []: only a folder the person named holds the loop's state files."""
+    try:
+        real = os.path.realpath(where)
+        return [os.path.realpath(entry["specs"]) for top, entry in loop_paths.folder_records().items()
+                if isinstance(entry.get("specs"), str) and (loop_paths.inside(real, top)
+                                                           or loop_paths.inside(real, entry["specs"]))]
+    except (OSError, loop_paths.CannotCheck):
+        return []
+
+
+def folder_record_error():
+    """Return why the folder-mode record cannot be read, naming the file and the repair, or '' when it can."""
+    try:
+        loop_paths.folder_records()
+        return ""
+    except loop_paths.CannotCheck as error:
+        return (f"folder mode: {error}. Repair: ask a person to fix or delete {loop_paths.FOLDER_MODE} in the loop's "
+                f"home and run `loop_paths.py set --folder <folder>` again; until then a write of a state file is "
+                f"refused.")
