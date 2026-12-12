@@ -2291,6 +2291,8 @@ def open_project(ctx, backlog):
 
     The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
     """
+    if ctx.get("folder_mode"):
+        return project_run_folder.open_project(ctx, backlog)
     ctx["plugin_files"] = plugin_files_now()  # kept in the record: accept names what changed since
     pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
     if os.path.exists(ctx["status"]):

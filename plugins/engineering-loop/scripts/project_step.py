@@ -24,7 +24,6 @@ import traceback
 import dry_run_agent
 import folder_context
 import project_run as run
-import project_run_folder
 import project_sync as sync
 import project_trust
 import tip_box
@@ -52,7 +51,7 @@ def start(ctx, backlog, args):
                           "(design OQ-8): this repo has no origin, so parallel runs cannot start; add one "
                           "(git remote add origin <address>), push the default branch, then start")
     with run.synced(ctx):
-        status = (project_run_folder.open_project if ctx.get("folder_mode") else run.open_project)(ctx, backlog)
+        status = run.open_project(ctx, backlog)
     print(f"started: project branch {status['branch']}; next: project_step.py tip")
     return 0
 
