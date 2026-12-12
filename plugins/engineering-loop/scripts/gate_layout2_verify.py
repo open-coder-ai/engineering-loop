@@ -1,4 +1,4 @@
-"""Gate layout 2: the verify checkouts the driver keeps, and what unpacks or removes them (H5 split of gate_layout2.py)."""
+"""Gate layout 2: the verify checkouts the driver keeps, and what unpacks or removes them (H5b split)."""
 import os
 import re
 

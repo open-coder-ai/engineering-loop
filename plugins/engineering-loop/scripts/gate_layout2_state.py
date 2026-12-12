@@ -1,4 +1,4 @@
-"""Gate layout 2: the state files of a project, a split and a feature, and the lock check (H5 split of gate_layout2.py)."""
+"""Gate layout 2: the state files of a project, split and feature, and the lock check (H5b split)."""
 import hashlib
 import json
 import os
