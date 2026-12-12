@@ -19,6 +19,7 @@ sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
 import loop_paths  # noqa: E402
 import select_checks  # noqa: E402
+import select_checks_diff
 
 
 @unittest.skipIf(os.name == "nt", "the planted programs are shell scripts")
@@ -53,7 +54,7 @@ class Hostile(RepoCase):
     def diff(self, unread=None):
         """Run diff_text on the work tree against HEAD with a short deadline; return (text, unread)."""
         unread = [] if unread is None else unread
-        with mock.patch.object(select_checks, "DIFF_SECONDS", 5):
+        with mock.patch.object(select_checks_diff, "DIFF_SECONDS", 5):
             return select_checks.diff_text(self.repo, "HEAD", None, unread), unread
 
     def assert_not_run(self, text, unread):
@@ -88,7 +89,7 @@ class Hostile(RepoCase):
     def test_the_callers_programs_in_the_environment_are_not_passed(self):
         """GIT_EXTERNAL_DIFF and friends do not reach git; lazy fetch and transports stay off."""
         seen = []
-        real = select_checks.bounded_git
+        real = select_checks_diff.bounded_git
 
         def spy(argv, env=None):
             """Record the environment diff_text gives git, then run it."""
@@ -96,7 +97,7 @@ class Hostile(RepoCase):
             return real(argv, env)
         poisoned = {"GIT_EXTERNAL_DIFF": self.program, "GIT_ASKPASS": self.program, "GIT_NO_LAZY_FETCH": "0",
                     "GIT_ALLOW_PROTOCOL": "file:ext"}
-        with mock.patch.dict(os.environ, poisoned), mock.patch.object(select_checks, "bounded_git", spy):
+        with mock.patch.dict(os.environ, poisoned), mock.patch.object(select_checks_diff, "bounded_git", spy):
             text, unread = self.diff()
         self.assert_not_run(text, unread)
         env = seen[0]
@@ -107,7 +108,7 @@ class Hostile(RepoCase):
 
     def test_the_argument_list_has_no_textconv_after_the_verb(self):
         seen = []
-        with mock.patch.object(select_checks, "bounded_git", lambda argv, env=None: (seen.append(argv), ("", None))[1]):
+        with mock.patch.object(select_checks_diff, "bounded_git", lambda argv, env=None: (seen.append(argv), ("", None))[1]):
             select_checks.diff_text(self.repo, "HEAD", None, [])
         argv = seen[0]
         self.assertIn("--no-textconv", argv[argv.index("diff"):])
