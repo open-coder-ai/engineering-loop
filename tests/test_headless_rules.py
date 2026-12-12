@@ -433,7 +433,8 @@ class RulesInASettingsFile(unittest.TestCase):
             # for the owner's Windows dry run.
             # 45,999 bytes measured after the evidence script joined the headless list (SM6b); 45,085 before.
             # 46,903 bytes measured after keep_run_log joined the headless list (W3-30); 45,999 before.
-            self.assertLess(os.path.getsize(path), 47500, here)
+            # 48,939 bytes measured after close_review joined the headless list (SEC-1d); 46,903 before.
+            self.assertLess(os.path.getsize(path), 49500, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

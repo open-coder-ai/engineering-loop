@@ -61,6 +61,7 @@
         "check_coverage",
         "check_task",
         "check_tests_locked",
+		"close_review",	
         "collect_run_summary",
         "guard_scan",
         "keep_run_log",
@@ -82,6 +83,9 @@
         ]
       },
       "script_subs": {
+		"close_review": [
+			"check"
+		],
         "check_backlog": [
           "check",
           "design"
