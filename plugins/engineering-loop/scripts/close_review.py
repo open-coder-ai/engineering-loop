@@ -18,6 +18,7 @@ import collect_run_summary as crs
 import gate_records
 import loop_paths
 import person_step
+from gate_base import CannotCheck
 from loop_md import console_replace, read_text, shown, stop
 
 AGENT, TASK = "close-security-reviewer-agent", "close"
@@ -84,31 +85,48 @@ def open_rows(spec_dir, head):
     return [(ident, row) for ident, row in row_ids(crs.blocking_lines(text)) if (head, ident) not in taken], None
 
 
+def artefacts(spec_dir, events):
+    """Return what shows a close review ran: a file under .run/handoff/close, a line of the agent, a person's accept."""
+    close = os.path.join(spec_dir, ".run", "handoff", "close")
+    found = [name for name in (os.listdir(close) if os.path.isdir(close) else [])]
+    found += [f"a {event['kind']} line of {AGENT}" for event in events if event.get("agent") == AGENT]
+    return found + ["a row a person accepted"] * bool(held_record().get(os.path.realpath(spec_dir)))
+
+
 def pr_findings(spec_dir, head):
     """Return the gate's `check pr` findings for a standalone run's close review of the full commit id head.
 
     A run that began a close review (a start of AGENT, task close, for any head) requires one for this head: none
-    recorded for it, or a findings file that no longer matches its count, is a finding, as is each open blocking
-    row. A run that never began one is not asked. An unreadable log, file or accept record raises OSError, ValueError
-    or SystemExit (the gate then says it could not check), never a pass.
+    recorded for it, or a findings file that no longer matches its count, is a finding, as is each open blocking row.
+    A run with no begin record but a trace of a review (artefacts) is refused. A real run always has a run log: a
+    missing, empty or unreadable one, like an unreadable findings file or accept record, is "could not check" (the
+    gate's CannotCheck, exit 2), never a pass. Only a run that began none and left no trace is not asked. The
+    evidence is in the spec folder and the loop's home (the accept record); the loop keeps no other witness.
     """
-    events = crs.load_or_empty(spec_dir)
-    if not any(event["kind"] == "start" and event.get("agent") == AGENT and event.get("task") == TASK
-               for event in events):
-        return []
-    forms = sorted({event.get("head") for event in events if event["kind"] == "agent" and event.get("read")
-                    and event.get("agent") == AGENT and event.get("task") == TASK
-                    and len(event.get("head") or "") >= 7 and head.startswith(event["head"])})
-    if not forms:
-        return [(f"close review: a close security review was begun but none is recorded for head {head[:12]}. "
-                 "Run it for this head (ship step 5).")]
-    found = []
-    for form in forms:
-        rows, why = open_rows(spec_dir, form)
-        found += [f"close review: {why}."] * bool(why)
-        found += [(f"close review: open blocking close finding {ident}: {shown(row)[:200]}. Fix it and review again, "
-                   "or a person runs close_review.py accept-finding for the row.") for ident, row in rows]
-    return found
+    try:
+        events = crs.load(spec_dir)
+        if not events:
+            raise ValueError("the run log is empty")
+        if not any(event["kind"] == "start" and event.get("agent") == AGENT and event.get("task") == TASK
+                   for event in events):
+            seen = artefacts(spec_dir, events)
+            return [(f"close review: no begin of a close review is recorded, but {', '.join(seen[:3])} show one ran. "
+                     "Record it (begin), or a person reads the run folder.")] * bool(seen)
+        forms = sorted({event.get("head") for event in events if event["kind"] == "agent" and event.get("read")
+                        and event.get("agent") == AGENT and event.get("task") == TASK
+                        and len(event.get("head") or "") >= 7 and head.startswith(event["head"])})
+        if not forms:
+            return [(f"close review: a close security review was begun but none is recorded for head {head[:12]}. "
+                     "Run it for this head (ship step 5).")]
+        found = []
+        for form in forms:
+            rows, why = open_rows(spec_dir, form)
+            found += [f"close review: {why}."] * bool(why)
+            found += [(f"close review: open blocking close finding {ident}: {shown(row)[:200]}. Fix it and review "
+                       "again, or a person runs close_review.py accept-finding for the row.") for ident, row in rows]
+        return found
+    except (OSError, ValueError, SystemExit) as error:
+        raise CannotCheck("the close security review could not be read (run log, findings or accept record)") from error
 
 
 def check(args):

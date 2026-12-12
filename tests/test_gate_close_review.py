@@ -69,6 +69,13 @@ class CloseReviewGate(RepoCase):
             self.assertEqual(code, 0, out + err)
         return path
 
+    def other_event(self):
+        """Record the begin of another agent: the run log of a run with no close review exists."""
+        code, out, err = run_script("collect_run_summary.py", "begin", self.spec, "--stage", "build", "--agent",
+                                    "implementer-agent", "--task", "T01", "--head", self.head, "--settings",
+                                    os.path.join(self.home, "engineering-loop.md"), env=self.env)
+        self.assertEqual(code, 0, out + err)
+
     def refused(self):
         """Return the output of `check pr`, asserting it exits 1."""
         code, out, err = self.gate("pr")
@@ -158,6 +165,7 @@ class CloseReviewGate(RepoCase):
 
     def test_a_run_that_never_began_a_close_review_is_not_asked(self):
         self.ready()
+        self.other_event()
         code, out, err = self.gate("pr")
         self.assertEqual(code, 0, out + err)
 
