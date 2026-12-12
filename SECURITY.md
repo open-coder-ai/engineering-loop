@@ -327,7 +327,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   denials, and the gate does not stop a person.
 - **Git hooks can be bypassed** (`--no-verify`, deleting a hook, setting another hooks path), and a person
   decides whether to install them. The optional git hooks also let a commit through when `loop_gate.py` is missing from
-  the path they were installed with (on a loop branch they refuse only when no python is on PATH); the Claude Code
+  the path they were installed with (on a loop or project branch they refuse only when no python is on PATH); the Claude Code
   hook is the main layer.
 - **It refuses a push that forces or deletes, and any push it cannot read word for word.** In a known production
   repo (and, in an item session, for a force, mirror, prune or delete, in any repo), on every branch, every word of a git command that pushes, including git's own options before the subcommand,
