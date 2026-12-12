@@ -17,7 +17,7 @@ class PositionalWrites(base.PluginScriptRun):
     def check(self, commands, refused, **kinds):
         """Assert each command is refused (or allowed) with the variables set and, unless said, with them unset."""
         for command in commands:
-            for skill in kinds.get("skills", (True, False)):
+            for skill in kinds.get("setting", (True, False)):
                 self.assertEqual(self.refused(command, skill=skill), refused, (command, skill))
 
     def test_a_script_that_writes_through_its_positional_arguments_to_the_plugin_is_refused(self):
@@ -36,8 +36,8 @@ class PositionalWrites(base.PluginScriptRun):
 
     def test_a_filled_variable_in_an_argument_is_the_plugin(self):
         self.check(("bash -c 'echo x | tee \"$@\"' _ \"${{CLAUDE_SKILL_DIR}}/../../scripts/x\"",
-                    "bash -c 'echo x | tee \"$@\"' _ \"$CLAUDE_PLUGIN_ROOT/scripts/x\""), True, skills=(True,))
-        self.check(("bash -c 'echo x | tee \"$@\"' _ \"${{CLAUDE_SKILL_DIR}}/../../scripts/x\"",), False, skills=(False,))
+                    "bash -c 'echo x | tee \"$@\"' _ \"$CLAUDE_PLUGIN_ROOT/scripts/x\""), True, setting=(True,))
+        self.check(("bash -c 'echo x | tee \"$@\"' _ \"${{CLAUDE_SKILL_DIR}}/../../scripts/x\"",), False, setting=(False,))
 
     def test_an_ordinary_script_with_arguments_passes(self):
         self.check(("bash -c 'echo x | tee \"$@\"' _ out.txt",
@@ -63,14 +63,14 @@ class PositionalWrites(base.PluginScriptRun):
                     "python3 -c \"import shutil; shutil.copy('a', '${{CLAUDE_PLUGIN_ROOT}}/scripts/x')\"",
                     "node -e \"require('fs').writeFileSync('${{CLAUDE_SKILL_DIR}}/../../scripts/x','x')\"",
                     "perl -e 'open(F, \">${{CLAUDE_PLUGIN_ROOT}}/scripts/x\")'",
-                    "python3 - <<EOF\nopen('${{CLAUDE_PLUGIN_ROOT}}/scripts/x','w')\nEOF"), True, skills=(True,))
+                    "python3 - <<EOF\nopen('${{CLAUDE_PLUGIN_ROOT}}/scripts/x','w')\nEOF"), True, setting=(True,))
 
     def test_an_unset_variable_is_not_the_plugin_and_a_read_passes(self):
-        self.check(("python3 -c \"open('${{CLAUDE_SKILL_DIR}}/../../scripts/x','w')\"",), False, skills=(False,))
-        self.check(("python3 -c \"print(open('${{CLAUDE_SKILL_DIR}}/SKILL.md').read())\"",
+        self.check(("python3 -c \"open('${{CLAUDE_SKILL_DIR}}/../../scripts/x','w')\"",), False, setting=(False,))
+        self.check(("python3 -c \"print(open('${{CLAUDE_SKILL_DIR}}/notes.txt').read())\"",
                     "python3 -c \"print(open('${{CLAUDE_PLUGIN_ROOT}}/scripts/x').read())\"",
                     "python3 -c \"open('out.txt','w').write(open('${{CLAUDE_SKILL_DIR}}/../../hooks/x').read())\"",
-                    "python3 -c \"open('out.txt','w')\"", "python3 -c \"print(1)\""), False, skills=(False,))
+                    "python3 -c \"open('out.txt','w')\"", "python3 -c \"print(1)\""), False, setting=(False,))
 
     def test_an_interpreter_whose_argument_is_a_plugin_file_stays_refused_as_before(self):
         self.check(("python3 -c \"import sys; open(sys.argv[1],'w')\" " + SCRIPT,
