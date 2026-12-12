@@ -11,7 +11,10 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
 import project_run  # noqa: E402
+import suite_box  # noqa: E402
 import suite_clone  # noqa: E402
+
+UNBOXED = mock.patch.object(suite_box, "box_argv", lambda ctx, argv, tree: argv)  # the argv the box is handed
 
 
 class RunAsJudged(unittest.TestCase):
@@ -19,7 +22,7 @@ class RunAsJudged(unittest.TestCase):
 
     def popen_argv(self, command):
         """Return what run_suite hands Popen for one command."""
-        with mock.patch.object(project_run.subprocess, "Popen", side_effect=OSError("stop")) as popen:
+        with UNBOXED, mock.patch.object(suite_box.subprocess, "Popen", side_effect=OSError("stop")) as popen:
             project_run.run_suite({"cfg": {"suite": [command], "hours": 1}}, tempfile.gettempdir())
         self.assertNotIn("shell", popen.call_args[1])
         return popen.call_args[0][0]
@@ -88,7 +91,7 @@ class RunAsJudged(unittest.TestCase):
             self.assertEqual(suite_clone.shell({"PATH": "x"}), "/Git/bin/bash.exe")
 
     def test_check_six_runs_the_command_as_judged(self):
-        with mock.patch.object(preflight, "run", return_value=(0, "")) as ran, \
+        with UNBOXED, mock.patch.object(preflight, "run", return_value=(0, "")) as ran, \
                 mock.patch.object(preflight.suite_clone, "checkout", return_value=tempfile.gettempdir()), \
                 mock.patch.object(preflight.suite_clone, "cut"), \
                 mock.patch.object(preflight.suite_clone, "git", return_value=(0, "a" * 40)), \
