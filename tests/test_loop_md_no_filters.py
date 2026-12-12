@@ -14,6 +14,7 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import loop_git
 import loop_md
+import loop_md_gitenv
 from guard_checks import gitchange
 
 IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
@@ -287,11 +288,11 @@ class Programs(unittest.TestCase):
         self.assertEqual(self.marks(), [])
 
     def test_a_name_listing_read_takes_no_extra_config_read(self):
-        with mock.patch.object(loop_md.subprocess, "run", wraps=loop_md.subprocess.run) as spy, \
+        with mock.patch.object(loop_md_gitenv.subprocess, "run", wraps=loop_md_gitenv.subprocess.run) as spy, \
                 mock.patch.dict(os.environ, plain_env(), clear=True):
             loop_md.read(self.repo, "ls-tree", "-r", "--name-only", "-z", "HEAD")
         self.assertEqual(len(spy.call_args_list), 1)
-        with mock.patch.object(loop_md.subprocess, "run", wraps=loop_md.subprocess.run) as spy, \
+        with mock.patch.object(loop_md_gitenv.subprocess, "run", wraps=loop_md_gitenv.subprocess.run) as spy, \
                 mock.patch.dict(os.environ, plain_env(), clear=True):
             loop_md.read(self.repo, "log", "-p", "HEAD")
         self.assertEqual(len(spy.call_args_list), 2)
