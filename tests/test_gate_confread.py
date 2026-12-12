@@ -19,6 +19,7 @@ import time
 import unittest
 from unittest import mock
 
+from gate_patch import patch_gate
 from helpers import SCRIPTS, RepoCase
 from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
@@ -107,7 +108,7 @@ class ReadBack(RepoCase):
         out = io.StringIO()
         env = {"ENGINEERING_LOOP_SPECS": self.env["ENGINEERING_LOOP_SPECS"], "ENGINEERING_LOOP_HOME": self.home}
         with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
-                contextlib.redirect_stdout(out), mock.patch.object(loop_gate, "known", lambda path: True):
+                contextlib.redirect_stdout(out), patch_gate("known", lambda path: True):
             loop_gate.main(["hook"])
         return out.getvalue().strip() or None
 

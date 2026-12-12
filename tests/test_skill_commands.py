@@ -16,6 +16,8 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # H5b gate_judge_git split
     "gate_judge_git_names.py", "gate_judge_git_rules.py", "gate_judge_git_home.py", "gate_judge_git_push.py",
+    # H5 loop_gate split 2
+    "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",

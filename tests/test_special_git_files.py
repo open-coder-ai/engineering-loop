@@ -15,6 +15,7 @@ import time
 import unittest
 from unittest import mock
 
+from gate_patch import patch_gate
 from helpers import SCRIPTS, write
 from test_verify_checkouts_p5c import FILTER, SHOW, Base
 
@@ -1420,7 +1421,7 @@ class Regressions(Special):
                    "tool_input": {"command": f"git -C {checkout} symbolic-ref HEAD refs/heads/x"}, "cwd": checkout}
         out = io.StringIO()
         try:
-            with mock.patch.object(loop_gate, "judged", judged), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+            with patch_gate("judged", judged), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
                     contextlib.redirect_stdout(out):
                 loop_gate.hook()
         finally:
