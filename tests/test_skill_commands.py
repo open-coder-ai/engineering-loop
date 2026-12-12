@@ -22,6 +22,9 @@ HELPERS = {
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py", "dry_run_agent.py", "dry_run_repeat.py",
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
+    "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
+    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
+    "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
