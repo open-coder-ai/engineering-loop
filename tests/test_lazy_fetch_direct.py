@@ -26,6 +26,7 @@ import loop_paths
 import project_guard
 import project_run
 import project_verify
+import project_verify_base
 import select_checks
 import verify_record
 
@@ -143,9 +144,9 @@ def drive_dry_run_git(root, work, missing):
 SITES = [
     ("project_run.run_git", project_run, {"run_git"}, keep_missing_commit,
      lambda r, w, m: project_run.run_git(w, "log", "-1", m), True),
-    ("project_verify.run_git", project_verify, {"run_git"}, keep_missing_commit,
+    ("project_verify.run_git", project_verify_base, {"run_git"}, keep_missing_commit,
      lambda r, w, m: project_verify.run_git(w, "log", "-1", m), True),
-    ("project_verify.git_out", project_verify, {"git_out"}, keep_missing_commit,
+    ("project_verify.git_out", project_verify_base, {"git_out"}, keep_missing_commit,
      lambda r, w, m: project_verify.git_out(w, "log", "-1", m), True),
     ("verify_record.head", verify_record, {"head"}, keep_missing_commit, drive_head, True),
     ("verify_record.in_repo", verify_record, {"in_repo"}, lose_head, lambda r, w, m: verify_record.in_repo(w), False),
