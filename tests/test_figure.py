@@ -23,6 +23,17 @@ def load(*parts):
 LIBRARIES = (
     # H5 loop_gate split 2
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it, no CLI
+    # H5b gate_shell split
+    "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
+    # H5 gate_rules split
+    "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
+    # H5 preflight split 2
+    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
+    # H5 loop_paths split: imported by loop_paths.py, no CLI
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    # H5 check_backlog split
+    "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
+    "check_backlog_scope.py", "check_backlog_text.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
     "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
