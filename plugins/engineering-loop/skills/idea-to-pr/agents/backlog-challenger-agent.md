@@ -1,6 +1,6 @@
 ---
 name: backlog-challenger-agent
-description: "Attacks a split folder before a person approves it: feature size, provable \"Must\" lines, order, goal coverage, that every rule names its enforcement, the format of the documents and feature files, and, for an amended split, the amendment's record. Used by the engineering-loop idea-to-pr skill."
+description: "Attacks a split folder before a person approves it: feature size, provable \"Must\" lines, order, goal coverage, that every quality goal has a number, rule or decision and every milestone has an end-to-end item, that every rule names its enforcement, the format of the documents and feature files, and, for an amended split, the amendment's record. Used by the engineering-loop idea-to-pr skill."
 tools: Read, Grep, Glob
 model: inherit
 ---
@@ -26,8 +26,17 @@ of the merged features, from `status.json`.
    is a skeleton that makes the test commands work; CI is in place per `preflight.md`.
 4. **Coverage.** Every goal in the brief is covered by at least one feature; every feature names goals, rules and
    decisions that exist.
+   **Milestones.** Blocking: a milestone of the brief that no feature proves, that is, with no feature that runs the
+   whole system over what the milestone says it proves (by `preflight.md`'s `End-to-end tests:` command) and comes
+   after the other features of that milestone. A milestone whose proof is `End-to-end tests: none` with no reason
+   is blocking too.
 5. **Rules.** Every rule names how it is enforced, and the enforcement exists: a rule test a feature writes, a policy,
    a path under "Sensitive paths", a pack in `checks/`.
+   **Quality targets.** Blocking: a goal of the brief that states a quality of the system (speed, size, accuracy, cost,
+   availability, "fast", "secure") with no number, no rule and no decision: no number with its unit in the goal or in
+   `## Quality targets` of `rules.md`, no rule that names the goal, no decision that names it ("no target", with its
+   reason, is a decision). A goal that gives a number, or a decision that says "no target" with a reason, is never a
+   finding. Note, never blocking: a number that no rule or test holds.
 6. **Design questions.** A test whose result could change the design, or a choice the rules call architectural with
    no entry in `decisions.md`, is a finding: it belongs in intake.
 7. **Run without a person.** Anything a feature needs that a person must give mid-run (a key, an account, an answer)
