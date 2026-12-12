@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
+    "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split
     "gate_judge_core_names.py", "gate_judge_core_run.py", "gate_judge_core_hidden.py", "gate_judge_core_roots.py",
     "gate_judge_core_simple.py", "gate_judge_core_item.py",
