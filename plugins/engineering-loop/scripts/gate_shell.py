@@ -648,7 +648,8 @@ def programs(command, cwd, variables=None, moves=None):
         inner = inner_command(tokens)
         if inner:
             if gate_unread.positional(tokens, program_name):
-                found.append(([POSITIONAL, program_name(tokens[0])], folder, text))
+                kept = tokens[gate_unread.shell_arguments(tokens[1:])[0] + 2:]  # the arguments, one word, as shlex.join
+                found.append(([POSITIONAL, program_name(tokens[0]), shlex.join([inner, *kept])], folder, text))
             found.append(([SCRIPT, inner], folder, text))
             if only_expansions(inner):
                 found.append(([BUILT, inner], folder, text))

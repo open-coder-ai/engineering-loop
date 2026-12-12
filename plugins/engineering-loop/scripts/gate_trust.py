@@ -129,16 +129,27 @@ def without_plugin_scripts(text):
     return "\n".join(lines)
 
 
+def filled(text):
+    """Return text with $NAME and ${NAME} of CLAUDE_SKILL_DIR and CLAUDE_PLUGIN_ROOT filled from the hook's own
+    environment, as the shell fills them before an interpreter reads its code; any other name, and a name that is
+    unset or empty, stays as written."""
+    def fill(found):
+        name = found.group(1) or found.group(2)
+        return (os.environ.get(name) or found.group(0)) if name in SCRIPT_VARIABLES else found.group(0)
+    return VARIABLE_USE.sub(fill, text)
+
+
 def written_words(text):
     """Return the words of a command text that runs an interpreter and writes, as paths; nothing when it only reads.
 
     Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
     piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
     time (os.path.join, +, pathlib's /) is not seen. The script word of `python <plugin script>` is not a candidate.
+    ${CLAUDE_SKILL_DIR} and ${CLAUDE_PLUGIN_ROOT} are read as the hook's environment fills them, in code too.
     """
     if not any(pattern.search(text) for pattern in WRITES):
         return []
-    text = without_plugin_scripts(text)
+    text = filled(without_plugin_scripts(text))
     found, pending = [], [text]
     while pending and len(found) < MAX_WORDS * 4:
         for single, double, bare in WORD.findall(pending.pop()):
@@ -543,6 +554,36 @@ def plugin_words(program, args, folder):
                     os.path.basename(other.rstrip("/\\")) == below for other in words[:at]):
                 hits.append(path)
     return plugin_refusal(hits, folder, program)
+
+
+POSITIONAL_USE = re.compile(r"\$(?:[@*0-9]|\{[@*0-9])")
+POSITIONAL_ZERO = re.compile(r"\$(?:0\b|\{0\})")
+POSITIONAL_REDIRECT = re.compile(r">>?\s*[\"']?\$(?:[@*0-9]|\{[@*0-9])")
+SCRIPT_WRITERS = frozenset(("cp", "ln", "install", "tee", "truncate", "touch", "mkdir", "mkfifo", "mknod", "dd", "sed",
+                            "rsync", "rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", "shred", "unlink",
+                            "rmdir", "tar", "scp"))
+
+
+def positional_plugin(script, args, folder):
+    """Return the refusal for a shell -c whose arguments after its script reach the plugin through the script.
+
+    `bash -c 'echo x | tee "$@"' _ <plugin file>` writes the file its argument names; the gate reads the script and the
+    arguments apart, so no command it judges holds the path. The arguments (braces expanded, $CLAUDE_SKILL_DIR and
+    $CLAUDE_PLUGIN_ROOT filled, $0 left out unless the script reads it) are judged as the arguments of each writer
+    the script names (a word of the writers list, an interpreter, or a redirect to a positional), and only when the
+    script holds a positional ($@, $*, $1 ...). A script with no positional, or one that names no writer, reads them.
+    """
+    if not args or not POSITIONAL_USE.search(script):
+        return []
+    words = {os.path.basename(word) for word in re.split(r"[\s;&|()<>`'\"{}]+", script) if word}
+    names = [name for name in sorted(words) if name in SCRIPT_WRITERS]
+    if any(language(name) for name in words) or POSITIONAL_REDIRECT.search(script):
+        names.append("tee")  # an interpreter's code or a redirect writes what its words name: every word counts
+    args = [filled(arg) for arg in (args if POSITIONAL_ZERO.search(script) else args[1:])]
+    found = []
+    for name in names:
+        found += plugin_words(name, args, folder)
+    return list(dict.fromkeys(found))
 
 
 def plugin_tree(word, args, where, folder):

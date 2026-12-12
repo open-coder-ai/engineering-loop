@@ -748,7 +748,12 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `parallel` running a writer. An interpreter or shell reads its script, a copy reads its sources, tar counts the
   folder it extracts into and the archive it writes, a copy's or move's destination above the folder counts only
   when what it copies would land on the way (`cp -rT`, `x/.`, a source of that name), and `/` counts only for
-  removers. An inline program's quoted literal that reaches the folder counts beside a write or remove call. A git
+  removers. An inline program's quoted literal that reaches the folder counts beside a write or remove call, with
+  `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PLUGIN_ROOT}` filled from the hook's environment as the shell fills them. The
+  arguments after a `sh|bash|dash|zsh|ksh -c` script count as the arguments of each writer the script names (a
+  copy, `tee`, a remover, an interpreter, a redirect to a positional) when the script holds `$@`, `$*` or `$1`
+  and the argument reaches the folder, in any folder, known repo or not; `$0` counts only when the script reads it
+  (best effort: a script that builds the argument's name, or a function or `eval` that rereads it, is not seen). A git
   `checkout`, `restore`, `reset`, `stash`, `clean`, `merge`, `pull` and the like in a repo inside or holding the
   folder is refused, unless every pathspec lands elsewhere. When the folder is inside the repo the command runs in
   and that repo is off an item branch, the writes are the plugin's own development and pass. Another folder that is

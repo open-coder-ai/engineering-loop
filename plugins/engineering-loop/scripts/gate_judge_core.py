@@ -165,6 +165,8 @@ class JudgeCore:
                 found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
+                script, *kept = shlex.split(tokens[2])
+                found += gate_trust.positional_plugin(script, kept, folder)
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == STEP_ENV:
@@ -296,10 +298,12 @@ class JudgeCore:
             return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
         inner = inner_command(rest) if kind == "shell" else None
         shell = gate_unread.positional(rest, program_name) if inner is not None and judges(folder) else None
+        reach = gate_trust.positional_plugin(inner, rest[gate_unread.shell_arguments(rest[1:])[0] + 2:], folder) \
+            if inner is not None else []
         if shell:
-            return [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
+            return reach + [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
         if inner is not None and depth < SCRIPT_DEPTH:
-            return self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
+            return reach + self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
             return self.simple(rest, folder, text, depth, hops, command)
         return [HIDDEN_PUSH.format(program=program_name(tokens[0]))] if self.watched(tokens, folder) else []
