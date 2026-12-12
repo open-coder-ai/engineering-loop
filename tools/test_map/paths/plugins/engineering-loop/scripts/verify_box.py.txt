@@ -1,6 +1,7 @@
 test_figure
 test_git_routing
 test_git_routing_main
+test_python_boxed_only
 test_run_in_checkout
 test_skill_commands
 test_tip_box

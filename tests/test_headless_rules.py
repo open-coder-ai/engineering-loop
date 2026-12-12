@@ -1,5 +1,7 @@
 """Tests that an item session's allowed-tools list covers every command the skills tell it to run."""
+import contextlib
 import glob
+import io
 import json
 import ntpath
 import os
@@ -236,8 +238,14 @@ class RunThreeDenials(unittest.TestCase):
     """The commands run 3's item sessions were denied (2026-11-25) are allowed, or no skill asks for them."""
 
     def setUp(self):
-        """Build the rules of a project whose own commands are python -m unittest and python -m tally."""
-        self.rules = rules_with("python -m tally")
+        """Build the rules of a project whose own commands are python -m unittest and python -m tally.
+
+        The verify box is forced off: in strict with the box on, no python rule is written (W2-30; see
+        test_python_boxed_only), and these cases are the rules that remain where it is not. Its one line goes to stderr.
+        """
+        with mock.patch("verify_box.available", return_value=(False, "forced by the test")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.rules = rules_with("python -m tally")
 
     def test_a_plugin_script_by_its_plain_path_is_allowed_quoted_and_unquoted(self):
         for quote in ('"', ""):

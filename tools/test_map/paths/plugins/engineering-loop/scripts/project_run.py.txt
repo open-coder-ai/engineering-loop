@@ -54,6 +54,7 @@ test_project_trust_more
 test_project_trust_site
 test_project_unpark
 test_project_verify_layout2
+test_python_boxed_only
 test_readme_contracts
 test_record_placeholders
 test_review3_checks
