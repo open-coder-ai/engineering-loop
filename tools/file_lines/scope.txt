@@ -1,0 +1,2 @@
+plugins/engineering-loop/scripts/*.py
+tools/*.py
