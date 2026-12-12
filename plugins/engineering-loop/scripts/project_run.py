@@ -66,7 +66,6 @@ from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
     transcript_usage, usage_of)
 from project_run_job import end_job, join_job
-from project_run_pipes import MAX_OUTPUT, keep, read_into
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
     new_item, release_signals, reserve, session_folder, session_names, texts_of)
@@ -94,6 +93,7 @@ COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py ta
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
 MINUTE = 60
+MAX_OUTPUT = 16 * 1024 * 1024
 PYTHON = [sys.executable, *project_trust.PYTHON_FLAGS]  # every Python child runs only the plugin's own source
 BACKLOG_CHECK = [*PYTHON, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
 PREFLIGHT = [*PYTHON, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
@@ -313,6 +313,13 @@ def wait_leader(process, timeout):
     return None
 
 
+def keep(sink, data):
+    """Append data to sink up to MAX_OUTPUT bytes in all; what comes past the cap is read and dropped."""
+    room = MAX_OUTPUT - sum(len(part) for part in sink)
+    if room > 0:
+        sink.append(data[:room])
+
+
 def drain(pipe, sink):
     """Read what a non-blocking pipe holds now into sink; return False at end of file."""
     while True:
@@ -322,6 +329,20 @@ def drain(pipe, sink):
             return True
         if not data:
             return False
+        keep(sink, data)
+
+
+def read_into(pipe, sink):
+    """Read a pipe into sink until end of file, or until it is closed under the reader (a thread's loop)."""
+    raw = getattr(pipe, "buffer", pipe)
+    raw = getattr(raw, "raw", raw)  # one read call returns what is there now, not a full buffer
+    while True:
+        try:
+            data = raw.read(65536)
+        except (OSError, ValueError):
+            return
+        if not data:
+            return
         keep(sink, data)
 
 
