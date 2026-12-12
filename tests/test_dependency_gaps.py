@@ -11,6 +11,7 @@ from helpers import SCRIPTS, RepoCase, write
 sys.path.insert(0, SCRIPTS)
 import check_dependencies  # noqa: E402
 import project_verify  # noqa: E402
+import project_verify_packages  # noqa: E402
 
 
 class Gaps(RepoCase):
@@ -347,7 +348,7 @@ class PriorityCut(Gaps):
     def cut(self, old, new, limit=2):
         """Return packages_added's rows for the change with the cap lowered to limit."""
         self.between("requirements.txt", old, new)
-        with mock.patch.object(project_verify, "MAX_PACKAGE_ROWS", limit):
+        with mock.patch.object(project_verify_packages, "MAX_PACKAGE_ROWS", limit):
             return project_verify.packages_added(self.repo, self.commit_before, self.commit_after)
 
     def swaps(self, count, host="evil"):
