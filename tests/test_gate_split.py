@@ -74,6 +74,7 @@ class Layers(unittest.TestCase):
                               ("gate_judge_specs_runs", "JudgeSpecsRuns"), ("gate_judge_specs_files", "JudgeSpecsFiles"),
                               ("gate_judge_specs_words", "JudgeSpecsWords"), ("gate_judge_specs_shell", "JudgeSpecsShell"),
                               ("gate_judge_gh", "JudgeGh"),
+                              ("gate_judge_gh_api", "JudgeGhApi"), ("gate_judge_gh_rules", "JudgeGhRules"),
                               ("gate_judge_l2", "JudgeL2")):
             for name, value in vars(getattr(sys.modules[module], mixin)).items():
                 if callable(value) or isinstance(value, staticmethod):
