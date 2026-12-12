@@ -28,6 +28,7 @@ import project_run
 import project_verify
 import select_checks
 import verify_record
+import verify_record_git
 
 
 def delete_object(work, name):
@@ -147,9 +148,10 @@ SITES = [
      lambda r, w, m: project_verify.run_git(w, "log", "-1", m), True),
     ("project_verify.git_out", project_verify, {"git_out"}, keep_missing_commit,
      lambda r, w, m: project_verify.git_out(w, "log", "-1", m), True),
-    ("verify_record.head", verify_record, {"head"}, keep_missing_commit, drive_head, True),
-    ("verify_record.in_repo", verify_record, {"in_repo"}, lose_head, lambda r, w, m: verify_record.in_repo(w), False),
-    ("verify_record.tracked", verify_record, {"tracked"}, keep_missing_commit,
+    ("verify_record_git.head", verify_record_git, {"head"}, keep_missing_commit, drive_head, True),
+    ("verify_record_git.in_repo", verify_record_git, {"in_repo"}, lose_head,
+     lambda r, w, m: verify_record.in_repo(w), False),
+    ("verify_record_git.tracked", verify_record_git, {"tracked"}, keep_missing_commit,
      lambda r, w, m: verify_record.tracked(w, m), True),
     ("check_tests_locked.stored_bytes", check_tests_locked, {"stored_bytes"}, lose_blob, drive_stored_bytes, False),
     ("check_tests_locked.mode_and_blob_at", check_tests_locked, {"mode_and_blob_at"}, keep_missing_commit,

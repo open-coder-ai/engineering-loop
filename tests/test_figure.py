@@ -21,6 +21,9 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # R1 verify_record (this PR)
+    "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
+    "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
     "verify_record_summaries.py",
