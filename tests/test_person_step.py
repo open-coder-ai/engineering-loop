@@ -20,6 +20,7 @@ import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)
 import person_step  # noqa: E402
+import person_step_lock  # noqa: E402
 
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
@@ -419,7 +420,7 @@ class LineGrants(unittest.TestCase):
         lock = os.path.join(folder, person_step.LOCK_NAME)
         with open(lock, "w", encoding="utf-8"):
             pass
-        with mock.patch.object(person_step, "LOCK_TRIES", 3), mock.patch.object(person_step, "LOCK_WAIT", 0):
+        with mock.patch.object(person_step_lock, "LOCK_TRIES", 3), mock.patch.object(person_step_lock, "LOCK_WAIT", 0):
             with self.assertRaises(person_step.GrantError):
                 self.give()
             self.assertEqual(self.files(), [person_step.LOCK_NAME])
@@ -454,7 +455,7 @@ class LineGrants(unittest.TestCase):
         mutex = lock + ".takeover"
         with open(mutex, "w", encoding="utf-8"):
             pass  # a waiter made it just now; the looker below saw an older one, and renames this one aside
-        with mock.patch.object(person_step, "stale", side_effect=[True, False]):
+        with mock.patch.object(person_step_lock, "stale", side_effect=[True, False]):
             person_step.take_over(lock)
         self.assertTrue(os.path.exists(mutex))
         self.assertEqual(os.listdir(folder), [person_step.LOCK_NAME + ".takeover"])

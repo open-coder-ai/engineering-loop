@@ -9,7 +9,6 @@ the person's permission prompt (answer `ask`): the person's Allow is the step. A
 script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR
 (one live grant per session, valid only for the session that asked). It guards a cooperating agent only (SECURITY.md).
 """
-import contextlib
 import hashlib
 import json
 import os
@@ -18,6 +17,17 @@ import tempfile
 import time
 
 import loop_paths
+import person_step_lock
+from person_step_lock import (  # noqa: F401
+    LOCK_NAME,
+    LOCK_STALE,
+    LOCK_TRIES,
+    LOCK_WAIT,
+    GrantError,
+    stale,
+    take_over,
+)
+from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",),
          "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
@@ -31,37 +41,9 @@ GRANT_DIR = "person-step-grants"  # one file per command line: <GRANT_DIR>/<line
 LINE_GRANTS = True  # one file per line in GRANT_DIR, which the gate protects; False reads only the old global file
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # measured: a Bash child sees the id the hook payload's session_id carries
 GRANT_SECONDS = 600
-LOCK_NAME = ".lock"  # in GRANT_DIR: held while a session's grants are deleted and one is written
-LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 100, 0.05, 30  # tries, seconds between them, seconds before a lock is stale
-ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a call that asks reaches a person
 PYTHON = re.compile(r"python[\d.]*w?|py|pypy[\d.]*")
 PYTHON_VALUE_FLAGS = ("-W", "-X", "--check-hash-based-pycs")
 LIVE = re.compile(r"[$`]")  # a word the shell would still change: the prompt would not show what runs
-WHAT = {
-    "approve": "approve the project folder {target}: check it, then write approval.json with the hash of each file "
-               "and the settings it sets",
-    "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
-    "amend": "open an amendment of the approved split {target}: write its record's skeleton (amendments.md) and stop "
-             "every resume and next item until you have changed the documents, approved them and re-pinned",
-    "amend --cancel": "cancel the open amendment of the approved split {target}: remove its block from amendments.md "
-                      "and let every resume and next item go on under the approval the run already has, without "
-                      "re-pinning; the documents must be back to what that approval covers",
-    "unpark": "accept the committed tests lock of parked item {target}, so resume delivers it after every check "
-              "runs again",
-    "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
-                     "check first that no agent session of that item is still running",
-    "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
-    "resume --approval": "re-pin the run of {target} to the amended approval, so every later feature runs under it "
-                         "and no longer under the one it began with; read the amendment and what it changed first",
-    "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
-            "no runs",
-    "accept-config": "record the protected git settings of {target} as they are now (core.bare, core.hooksPath, "
-                     "core.fsmonitor and the other guarded keys), so a change made before this is no longer refused",
-    "accept-finding": "accept one open blocking finding of the close-time security review, {target}, so the close is "
-                      "no longer refused for it at that head (a new head voids it); read the row and the reason first",
-    "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
-              "it is, and the next finish needs a full suite run on the new head",
-}
 
 
 def home():
@@ -134,57 +116,6 @@ def line_digest(script, words, folder):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def target(words):
-    """Return what a step acts on, as the prompt names it: the folder approved (with the features and the file to read
-    for each), the repo, the parked item or feature, or the split."""
-    def value(flag):
-        for index, word in enumerate(words):
-            if word == flag and index + 1 < len(words):
-                return words[index + 1]
-            if word.startswith(flag + "="):
-                return word[len(flag) + 1:]
-        return None
-    if words[0] == "approve":
-        folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
-        named = [name for name in (value("--features") or "").split(",") if name]
-        reads = "".join(f" (feature {name}: read {os.path.join(folder, name, 'feature.md')})" for name in named)
-        return f"{folder}{reads} as {value('--by') or '?'}"
-    if words[0] in ("unpark", "clear-session"):
-        return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
-    if words[0] == "ship":
-        return next((word for word in words[1:] if not word.startswith("-") and word != value("--repo")), "?")
-    if words[0] == "accept-finding":
-        spec = next((word for word in words[1:] if not word.startswith("-") and word not in (
-            value("--head"), value("--row"), value("--reason"))), "?")
-        return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
-                f"reason: {value('--reason') or '?'}")
-    if words[0] in ("reopen", "amend"):
-        return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
-    return f"repo {value('--repo') or '.'}"
-
-
-def ask_reason(script, words):
-    """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
-    flag = {"resume": "--approval", "amend": "--cancel"}.get(words[0])
-    what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
-                ].format(target=target(words))
-    return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "
-            f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
-
-
-def mode_refusal(mode):
-    """Return the refusal for a permission mode in which no prompt is assured, else None."""
-    if mode in ASK_MODES:
-        return None
-    return ("Engineering loop: refused. This is a person's step, approved only at the app's permission prompt, and "
-            f"in permission mode {mode or 'unknown'} no prompt is assured. Switch to default, acceptEdits, auto or "
-            "plan mode and run it again, or run it yourself in your own terminal.")
-
-
-class GrantError(OSError):
-    """A grant that cannot be written safely (an OSError, so the hook already refuses on it)."""
-
-
 def line_dir():
     """Return the folder of per-line grants, in the person's own loop folder."""
     return os.path.join(home(), GRANT_DIR)
@@ -231,72 +162,9 @@ def drop_session_grants(session_id, keep):
                 pass
 
 
-def stale(path):
-    """Say whether a lock file is older than LOCK_STALE seconds."""
-    try:
-        return time.time() - os.path.getmtime(path) > LOCK_STALE
-    except OSError:
-        return False
-
-
-def take_over(path):
-    """Remove a stale lock so that one waiter alone does: the takeover file (made with O_EXCL) is a mutex around the
-    check and the removal, and only its holder removes the lock, so a lock another waiter just made is never taken."""
-    mutex = path + ".takeover"
-    try:
-        handle = os.open(mutex, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        if stale(mutex):  # its holder died: one rename moves it aside for whoever wins it
-            try:
-                aside = f"{mutex}.{os.getpid()}.{time.monotonic_ns()}"
-                os.rename(mutex, aside)
-                if not stale(aside):  # a fresh one was made between the look and the rename: it goes back
-                    try:
-                        os.link(aside, mutex)  # fails, and leaves the newer one, if another has been made since
-                    except OSError:
-                        pass
-                os.remove(aside)
-            except OSError:
-                pass
-        return
-    try:
-        if stale(path):
-            os.remove(path)
-    except OSError:
-        pass
-    finally:
-        os.close(handle)
-        try:
-            os.remove(mutex)
-        except OSError:
-            pass
-
-
-@contextlib.contextmanager
 def grants_locked():
-    """Hold the grant folder's lock, so two hook calls of one session cannot delete and write at once (GrantError when
-    it is held past the tries; a lock older than LOCK_STALE seconds is taken over by one waiter, take_over)."""
-    os.makedirs(line_dir(), exist_ok=True)
-    path = os.path.join(line_dir(), LOCK_NAME)
-    for _ in range(LOCK_TRIES):
-        try:
-            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            if stale(path):
-                take_over(path)
-                continue
-            time.sleep(LOCK_WAIT)
-    else:
-        raise GrantError("another grant is being written")
-    try:
-        yield
-    finally:
-        os.close(handle)
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    """Hold the grant folder's lock (person_step_lock.grants_locked)."""
+    return person_step_lock.grants_locked(line_dir())
 
 
 def write_grant(script, words, folder, command, tool_use_id, session_id, line=None):
