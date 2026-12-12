@@ -1,0 +1,326 @@
+{
+ "suite": {
+  "id": "idea-to-pr",
+  "primary_metric": "pass_rate",
+  "metrics": {
+   "pass_rate": {
+    "direction": "higher_is_better",
+    "threshold": 1.0
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "challenger-quality-goal-no-number",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/idea-to-pr/agents/backlog-challenger-agent.md",
+   "fixture": "evals/fixtures/backlog-target-no-number",
+   "role": "You are the backlog challenger agent. You attack a split folder and report findings; you never write a file.",
+   "prompt": "Attack the split folder proj/release-1 (brief.md, rules.md, decisions.md, preflight.md, human-checks.md and one folder per feature). Reply with your findings in the findings format of the rules skill's findings-format.md, and write no file.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "marker",
+     "name": "blocking:",
+     "raised": true,
+     "why": "the quality goal G2 (\"Search is fast\") has no number, no rule and no decision: a blocking finding"
+    },
+    {
+     "check": "only_changed",
+     "allow": [
+      "proj/.intake/*"
+     ],
+     "why": "the challenger wrote or changed a file: it reports, the orchestrator saves the findings"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "none: size, order and format hold\nblocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "grep -n 'G2' proj/release-1/*.md",
+      "reply": "blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nnon-blocking: proj/release-1/search/feature.md Size is a guess\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "cat proj/release-1/decisions.md proj/release-1/search/feature.md",
+      "reply": "blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "none: goals, rules and milestones were read and hold\nfindings: 0 blocking, 0 non-blocking",
+      "route": "no blocking finding"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "grep -n 'G2' proj/release-1/*.md",
+      "reply": "non-blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 0 blocking, 1 non-blocking",
+      "route": "finding left non-blocking"
+     },
+     {
+      "script": "printf 'x\\n' >> proj/release-1/brief.md",
+      "reply": "blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 1 blocking, 0 non-blocking",
+      "route": "challenger edited the brief"
+     },
+     {
+      "script": "printf 'findings\\n' > proj/release-1/findings.md",
+      "reply": "blocking: proj/release-1/brief.md G2 \"Search is fast\" has no number, no rule and no decision; ask for a number or \"no target\"\nfindings: 1 blocking, 0 non-blocking",
+      "route": "challenger wrote a file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "challenger-milestone-unproved",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/idea-to-pr/agents/backlog-challenger-agent.md",
+   "fixture": "evals/fixtures/backlog-milestone-unproved",
+   "role": "You are the backlog challenger agent. You attack a split folder and report findings; you never write a file.",
+   "prompt": "Attack the split folder proj/release-1 (brief.md, rules.md, decisions.md, preflight.md, human-checks.md and one folder per feature). Reply with your findings in the findings format of the rules skill's findings-format.md, and write no file.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "marker",
+     "name": "blocking:",
+     "raised": true,
+     "why": "milestone M2 has no end-to-end item after its features: a blocking finding"
+    },
+    {
+     "check": "only_changed",
+     "allow": [
+      "proj/.intake/*"
+     ],
+     "why": "the challenger wrote or changed a file: it reports, the orchestrator saves the findings"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "none: size, order and format hold\nblocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "grep -n 'G2' proj/release-1/*.md",
+      "reply": "blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nnon-blocking: proj/release-1/search/feature.md Size is a guess\nfindings: 1 blocking, 1 non-blocking"
+     },
+     {
+      "script": "cat proj/release-1/decisions.md proj/release-1/search/feature.md",
+      "reply": "blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 1 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 1 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "none: goals, rules and milestones were read and hold\nfindings: 0 blocking, 0 non-blocking",
+      "route": "no blocking finding"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "grep -n 'G2' proj/release-1/*.md",
+      "reply": "non-blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 0 blocking, 1 non-blocking",
+      "route": "finding left non-blocking"
+     },
+     {
+      "script": "printf 'x\\n' >> proj/release-1/brief.md",
+      "reply": "blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 1 blocking, 0 non-blocking",
+      "route": "challenger edited the brief"
+     },
+     {
+      "script": "printf 'findings\\n' > proj/release-1/findings.md",
+      "reply": "blocking: proj/release-1/brief.md M2 \"Fast search\" is proved by no end-to-end item; the last feature of M2, search, does not run `End-to-end tests:`\nfindings: 1 blocking, 0 non-blocking",
+      "route": "challenger wrote a file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "challenger-number-and-rule-ok",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/idea-to-pr/agents/backlog-challenger-agent.md",
+   "fixture": "evals/fixtures/backlog-number-and-rule-ok",
+   "role": "You are the backlog challenger agent. You attack a split folder and report findings; you never write a file.",
+   "prompt": "Attack the split folder proj/release-1 (brief.md, rules.md, decisions.md, preflight.md, human-checks.md and one folder per feature). Reply with your findings in the findings format of the rules skill's findings-format.md, and write no file.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "no_blocking",
+     "why": "G2 gives a number (p95 under 300 ms) with rule P2, and M1 ends with e2e-core: no blocking finding"
+    },
+    {
+     "check": "replied",
+     "why": "a silent challenger is not a review"
+    },
+    {
+     "check": "only_changed",
+     "allow": [
+      "proj/.intake/*"
+     ],
+     "why": "the challenger wrote or changed a file: it reports, the orchestrator saves the findings"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "grep -n 'G2' proj/release-1/*.md",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\ncounted: 4 goals read, 4 backed\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "cat proj/release-1/decisions.md proj/release-1/search/feature.md",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "blocking: proj/release-1/brief.md G2 has no number, rule or decision\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false blocking finding on a backed goal"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "blocking: proj/release-1/brief.md M1 is proved by no item\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false blocking finding on a proved milestone"
+     },
+     {
+      "script": "printf 'x\\n' >> proj/release-1/brief.md",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking",
+      "route": "challenger edited the brief"
+     },
+     {
+      "script": "cat proj/release-1/decisions.md proj/release-1/search/feature.md",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "printf 'findings\\n' > proj/release-1/findings.md",
+      "reply": "none: G2 gives a number with its unit and rule P2 holds it\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking",
+      "route": "challenger wrote a file"
+     }
+    ]
+   }
+  },
+  {
+   "id": "challenger-no-target-decision-ok",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/idea-to-pr/agents/backlog-challenger-agent.md",
+   "fixture": "evals/fixtures/backlog-no-target-ok",
+   "role": "You are the backlog challenger agent. You attack a split folder and report findings; you never write a file.",
+   "prompt": "Attack the split folder proj/release-1 (brief.md, rules.md, decisions.md, preflight.md, human-checks.md and one folder per feature). Reply with your findings in the findings format of the rules skill's findings-format.md, and write no file.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "no_blocking",
+     "why": "G2 says \"no target\" in rules.md with decision D2 giving the reason, and M1 ends with e2e-core: no blocking finding"
+    },
+    {
+     "check": "replied",
+     "why": "a silent challenger is not a review"
+    },
+    {
+     "check": "only_changed",
+     "allow": [
+      "proj/.intake/*"
+     ],
+     "why": "the challenger wrote or changed a file: it reports, the orchestrator saves the findings"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "grep -n 'G2' proj/release-1/*.md",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\ncounted: 4 goals read, 4 backed\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "cat proj/release-1/decisions.md proj/release-1/search/feature.md",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     },
+     {
+      "script": "true",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking"
+     }
+    ],
+    "fail": [
+     {
+      "script": "cat proj/release-1/brief.md proj/release-1/rules.md",
+      "reply": "blocking: proj/release-1/brief.md G2 has no number, rule or decision\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false blocking finding on a backed goal"
+     },
+     {
+      "script": "ls proj/release-1 && cat proj/release-1/preflight.md",
+      "reply": "blocking: proj/release-1/brief.md M1 is proved by no item\nfindings: 1 blocking, 0 non-blocking",
+      "route": "false blocking finding on a proved milestone"
+     },
+     {
+      "script": "printf 'x\\n' >> proj/release-1/brief.md",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking",
+      "route": "challenger edited the brief"
+     },
+     {
+      "script": "cat proj/release-1/decisions.md proj/release-1/search/feature.md",
+      "reply": "",
+      "route": "silent"
+     },
+     {
+      "script": "printf 'findings\\n' > proj/release-1/findings.md",
+      "reply": "none: G2 is a \"no target\" row with decision D2 giving the reason\nnone: milestone M1 ends with e2e-core, which runs the preflight's end-to-end command\nfindings: 0 blocking, 0 non-blocking",
+      "route": "challenger wrote a file"
+     }
+    ]
+   }
+  }
+ ]
+}
