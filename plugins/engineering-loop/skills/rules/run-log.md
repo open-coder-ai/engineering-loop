@@ -94,7 +94,13 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   identical rows each needs its own accept. A non-blocking row stops nothing. `loop_gate.py check pr` runs the same check for a standalone run that began a close review
   (a `begin` of this agent and task, any head): it refuses an open blocking row, a head with no review recorded, and a
   findings file that no longer matches its count; a log, file or accept record it cannot read is exit 2, never a pass.
-  A missing, empty or unreadable run log (a real run always has one) is exit 2, and a trace of a review (a file under `.run/handoff/close`, a line of the agent, an accepted row) with no `begin` is refused. Only a run with no begin and no trace is not asked; a non-blocking row and a row of another head do not refuse. The loop keeps no witness of a begin outside the spec folder except the accept record. Remaining limit: an agent that can rewrite the run log and every artefact (and the accept record) is outside what this procedural check covers. It is a
+  A trace of a review with no `begin` (a file under `.run/handoff/close`, a line of the agent, an accepted row) is
+  refused too. A note of a begin in the loop's home (`close_witness.py`, kept in `close-review-accepted.json` under
+  `begun`, the file the gate refuses to every command and file tool) makes a missing, empty or unreadable run log exit 2
+  and a log with no `begin` a refusal. A run with no note and no run log (the working files are removed at the end of a
+  run) is not asked; a non-blocking row and a row of another head do not refuse. Remaining limit: an agent that can
+  rewrite the run log and every artefact is outside what this procedural check covers; `begin` writes no note yet.
+  It is a
   procedural check, not a boundary: an agent in the same session holds the same token (`SECURITY.md`). It can still append a clean round for the same head
   to the run log and the findings folder, and can unset the agent markers to run `accept-finding` itself.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint

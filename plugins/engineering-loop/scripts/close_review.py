@@ -14,6 +14,7 @@ import os
 import sys
 
 import check_backlog
+import close_witness
 import collect_run_summary as crs
 import gate_records
 import loop_paths
@@ -88,7 +89,7 @@ def open_rows(spec_dir, head):
 def artefacts(spec_dir, events):
     """Return what shows a close review ran: a file under .run/handoff/close, a line of the agent, a person's accept."""
     close = os.path.join(spec_dir, ".run", "handoff", "close")
-    found = [name for name in (os.listdir(close) if os.path.isdir(close) else [])]
+    found = list(os.listdir(close)) if os.path.isdir(close) else []
     found += [f"a {event['kind']} line of {AGENT}" for event in events if event.get("agent") == AGENT]
     return found + ["a row a person accepted"] * bool(held_record().get(os.path.realpath(spec_dir)))
 
@@ -96,20 +97,23 @@ def artefacts(spec_dir, events):
 def pr_findings(spec_dir, head):
     """Return the gate's `check pr` findings for a standalone run's close review of the full commit id head.
 
-    A run that began a close review (a start of AGENT, task close, for any head) requires one for this head: none
-    recorded for it, or a findings file that no longer matches its count, is a finding, as is each open blocking row.
-    A run with no begin record but a trace of a review (artefacts) is refused. A real run always has a run log: a
-    missing, empty or unreadable one, like an unreadable findings file or accept record, is "could not check" (the
-    gate's CannotCheck, exit 2), never a pass. Only a run that began none and left no trace is not asked. The
-    evidence is in the spec folder and the loop's home (the accept record); the loop keeps no other witness.
+    The witness (close_witness: the begin of a review noted in the loop's home, which an agent cannot edit) says a
+    review was begun. With it, a missing, empty or unreadable run log is "could not check" (the gate's CannotCheck,
+    exit 2) and a log with no begin record is refused. Without it, a log with a begin, or with a trace of a review
+    (artefacts) but no begin, is judged as follows; no witness and no log is not asked (no review was begun).
+    A run that began one needs a review of this head: none recorded for it, a findings file that no longer matches
+    its count, or an open blocking row is a finding. An unreadable findings file or accept record is exit 2.
     """
     try:
+        witness = close_witness.begun(spec_dir)
+        if not os.path.exists(crs.log_path(spec_dir)) or not os.path.getsize(crs.log_path(spec_dir)):
+            if witness:
+                raise ValueError("a close review was begun (noted in the loop's home) but the run log is missing")
+            return []
         events = crs.load(spec_dir)
-        if not events:
-            raise ValueError("the run log is empty")
         if not any(event["kind"] == "start" and event.get("agent") == AGENT and event.get("task") == TASK
                    for event in events):
-            seen = artefacts(spec_dir, events)
+            seen = (["the loop's home notes a begin"] if witness else []) + artefacts(spec_dir, events)
             return [(f"close review: no begin of a close review is recorded, but {', '.join(seen[:3])} show one ran. "
                      "Record it (begin), or a person reads the run folder.")] * bool(seen)
         forms = sorted({event.get("head") for event in events if event["kind"] == "agent" and event.get("read")
@@ -125,7 +129,7 @@ def pr_findings(spec_dir, head):
             found += [(f"close review: open blocking close finding {ident}: {shown(row)[:200]}. Fix it and review "
                        "again, or a person runs close_review.py accept-finding for the row.") for ident, row in rows]
         return found
-    except (OSError, ValueError, SystemExit) as error:
+    except (OSError, ValueError, TypeError, SystemExit) as error:
         raise CannotCheck("the close security review could not be read (run log, findings or accept record)") from error
 
 

@@ -214,12 +214,3 @@ def bad_locks(path, sha):
                       "dot slash": "./tests/x", "control": "tests/a\\nb"}.items():
         texts[f"path {name}"] = f'{{"changes": [], "tasks": {{"T01": {{"files": {{"{bad}": {one}}}}}}}}}'
     return texts
-
-
-def ensure_run_log(spec):
-    """Give a spec folder a run log with one event if it has none: a real run always has one (SEC-1d), a fixture may not."""
-    log = os.path.join(spec, ".run", "run-log.jsonl")
-    if os.path.isdir(spec) and not os.path.exists(log):
-        os.makedirs(os.path.dirname(log), exist_ok=True)
-        with open(log, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"kind": "question", "time": "2026-12-12T00:00:00Z"}) + "\n")

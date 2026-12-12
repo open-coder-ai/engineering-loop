@@ -4,10 +4,12 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
+import close_witness
 import test_loop_gate as base
 
 AGENT = "close-security-reviewer-agent"
@@ -72,6 +74,8 @@ class CloseReviewGate(RepoCase):
             code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env,
                                         stdin=text if step == "save-findings" else None)
             self.assertEqual(code, 0, out + err)
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):  # what the close agent's begin notes
+            close_witness.note_begun(self.spec, head or self.head)
         return path
 
     def other_event(self):
@@ -196,6 +200,14 @@ class CloseReviewGate(RepoCase):
         self.review(findings(BLOCKING))
         self.assertIn("open blocking close finding", self.refused())
 
+    def hook(self, command=None, tool="Bash", path=None):
+        """Return the pre-tool hook's refusal text for a shell command or a file-tool call, "" when it is silent."""
+        tool_input = {"command": command} if command else {"file_path": path, "content": "x", "new_string": "x"}
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input, "cwd": self.repo}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out.strip() else ""
+
     def test_a_deleted_run_log_cannot_be_checked_and_does_not_pass(self):
         self.forced()
         os.remove(self.log_path())
@@ -223,6 +235,28 @@ class CloseReviewGate(RepoCase):
         os.rename(os.path.join(self.spec, ".run"), os.path.join(self.spec, "run-moved"))
         code, out, err = self.gate("pr")
         self.assertEqual(code, 2, out + err)
+
+    def test_the_witness_is_in_the_loop_home_and_an_agent_cannot_delete_move_or_edit_it(self):
+        self.forced()
+        record = os.path.join(self.home, "close-review-accepted.json")
+        with open(record, encoding="utf-8") as handle:
+            self.assertIn(os.path.realpath(self.spec), json.load(handle)["begun"])
+        for command in (f"rm {record}", f"mv {record} {record}.old", f"echo '{{}}' > {record}", f"rm -f {record}"):
+            self.assertIn("close-review-accepted.json", self.hook(command), command)
+        for tool in ("Write", "Edit"):
+            self.assertIn("close-review-accepted.json", self.hook(tool=tool, path=record), tool)
+
+    def test_a_run_with_no_witness_and_no_run_log_is_not_asked(self):
+        self.ready()
+        code, out, err = self.gate("pr")
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_witness_and_a_log_with_no_begin_is_refused(self):
+        self.ready()
+        self.other_event()
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
+            close_witness.note_begun(self.spec, self.head)
+        self.assertIn("loop's home notes a begin", self.refused())
 
 
 if __name__ == "__main__":
