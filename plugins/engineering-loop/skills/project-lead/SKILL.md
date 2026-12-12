@@ -116,7 +116,9 @@ session is still alive; never delete a file in the loop's home to get past it. T
 ## 4. Judge and finish
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and do what the idea-to-pr skill's `finish`
    section says with its exit and its record. For a split `finish` also closes the split at that head: no feature
-   runs after it until the person reopens it.
+   runs after it until the person reopens it. `finish` refuses (exit 1, the open row named in `stopped`) and closes
+   nothing while a blocking close-review row is open for that head; fix it and review again, or a person runs
+   `close_review.py accept-finding` for the row. A split with no close review begun is not asked.
    After it exits 0 or 1, dispatch one sub-agent with a fresh context:
    - It reads only status.json and project-verify.md of the split.
    - It writes finish-report.json in your scratch folder: complete (true when every item is merged), items (item,

@@ -140,6 +140,8 @@ What these do and do not prove, plainly:
   prints its header, `check` with the same folder refuses it when stale or unequal to `status.json`.
   `finish` writes its header lines and closes the split at the branch head, so no feature runs until a
   person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull
+  `finish` also refuses, and closes nothing, while a blocking close-review row is open for that head (the answer
+  `check pr` gives a standalone run, read by close_review.py); a person's close_review.py accept-finding clears a row.
   request merges, a person's loop_features.py ship [split] ends the split. The record is outside the approval hash. `check`
   vouches for the head, the approval and lock hashes (a run approved more than once also has one `Approvals in order`
   line under the header, listing every approval in order; the driver writes it, a record that drops one is refused, and so is an earlier approval no committed `approval.json` of the split ever held;

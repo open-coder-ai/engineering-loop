@@ -21,6 +21,7 @@ def load(*parts):
 
 
 LIBRARIES = (
+    "project_close.py",  # SEC-1e: finish asks close_review for an open blocking row; imported by project_run.py
     "folder_context.py",  # H1 (FM-1b, FM-4a): a recorded folder stands where a git repo does; imported, not drawn
     "tip_box.py",  # imported by project_step.py (W2-04b): a green tip with the suite's box state; no CLI
     "verify_box_env.py",  # imported by verify_box.py (W2-30a): the env scrub and the --checkout guard; no CLI
