@@ -38,6 +38,7 @@ import approval_chain
 import check_backlog
 import check_sizing
 import check_tests_locked
+import folder_lock
 import gate_unread
 import loop_features
 import loop_paths
@@ -104,6 +105,9 @@ FEATURE_ENV = "ENGINEERING_LOOP_FEATURE"  # layout 2: the feature a session is r
 
 class Refused(Exception):
     """The driver could not run or could not tell: exit 2."""
+
+
+folder_lock.Refused = Refused  # the folder-mode lock reads refuse as the driver does
 
 
 class Stopped(Exception):
@@ -2115,13 +2119,14 @@ def lock_refusal(ctx, spec, commit):
     try:
         project_dir = lock_folder(ctx, spec)
         number = None if layout2(ctx) else loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(spec)))
-        found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit,
-                                                         int(number.group(1)) if number else None)
+        found = (folder_lock if folder_lock.active(ctx) else check_tests_locked).project_lock_problems(
+            ctx["production"], project_dir, commit, int(number.group(1)) if number else None)
     except (OSError, subprocess.SubprocessError, SystemExit, loop_paths.NotSet) as error:  # stop() is SystemExit
         raise Refused(f"the project tests lock could not be checked: {error}")
     return "; ".join(found) or None
 
 
+@folder_lock.folder_form
 def locked_test_changed(ctx, spec, tip, commit):
     """Return the first project-locked file the item's range changes, else None; no person is present to approve it."""
     lock, bad = check_tests_locked.project_lock(lock_folder(ctx, spec))
@@ -2179,6 +2184,7 @@ def record_item_lock(ctx, spec):
             write_record(ctx, state)
 
 
+@folder_lock.folder_form
 def unlocked_tests(ctx, spec, lock, tip, commit):
     """Return the test files (check_sizing's patterns) the item's range adds or changes that no tests lock holds."""
     code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "--diff-filter=AMT", "-z",
@@ -2192,6 +2198,7 @@ def unlocked_tests(ctx, spec, lock, tip, commit):
     return [name for name in output.split("\0") if name and check_sizing.is_test(name) and name not in held]
 
 
+@folder_lock.folder_form
 def first_committed(ctx, lock, tip, commit):
     """Return {locked file: its first content} for each locked file whose lock hash is not its content at the first
     commit of tip..commit that adds or changes it: a lock rewritten after the test was committed, unless a recorded
@@ -2217,7 +2224,8 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
     explains every hash does not park: it is listed for the person who merges (test_changes, finish, the record).
     """
     try:
-        content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+        content = (folder_lock.lock_bytes(spec) if folder_lock.active(ctx) else
+                   check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec)))
     except check_tests_locked.UnreadableLock as error:  # git failed: not "the item has no committed lock"
         return f"git could not read its committed tests lock ({error}); a person must look"
     digest = hashlib.sha256(content).hexdigest() if content is not None else None
@@ -2268,6 +2276,9 @@ def add_to_project_lock(ctx, spec, name, verified=None):
     if code != 0:
         raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
     path = os.path.join(lock_folder(ctx, spec), LOCK_NAME)
+    if folder_lock.active(ctx):  # a plain specs folder has no commit: the lock file as written is the record
+        record_state(ctx, {LOCK_NAME: [sha256(path)]})
+        return mark_lock_update(ctx, None)
     lock = os.path.relpath(path, ctx["specs"])
     unchanged = not stage(ctx["specs"], [lock], "the project tests lock")
     message = loop_paths.subject("tests_lock", name=name)
