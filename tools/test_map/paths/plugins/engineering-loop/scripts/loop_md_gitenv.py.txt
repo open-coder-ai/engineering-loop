@@ -1,0 +1,4 @@
+test_figure
+test_git_routing
+test_loop_md_no_filters
+test_skill_commands

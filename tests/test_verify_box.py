@@ -17,6 +17,8 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import verify_box  # noqa: E402
+import verify_box_scan  # noqa: E402
+import verify_box_sys  # noqa: E402
 
 BOX = os.path.join(SCRIPTS, "verify_box.py")
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "verify_box")
@@ -515,7 +517,7 @@ class PathFolders(Layout):
 
     def test_a_path_folder_with_too_many_entries_to_look_through_is_not_granted(self):
         self.program("bin")
-        with mock.patch.object(verify_box, "SCAN_ENTRIES", 3):
+        with mock.patch.object(verify_box_scan, "SCAN_ENTRIES", 3):
             for index in range(5):
                 self.put(f"bin/f{index}")
             folders, notes = verify_box.path_folders(self.home, [], os.path.join(self.home, "bin"), [], [])
@@ -572,7 +574,7 @@ class PathFolders(Layout):
                         listed.append(item)
                         yield item
             return Wrapped()
-        with mock.patch.object(verify_box, "SCAN_ENTRIES", 3), mock.patch.object(verify_box.os, "scandir", counting):
+        with mock.patch.object(verify_box_scan, "SCAN_ENTRIES", 3), mock.patch.object(verify_box.os, "scandir", counting):
             found = verify_box.holds_secret(os.path.join(self.home, "bin"), [], [])
         self.assertIn("more than 3 entries", found)
         self.assertLessEqual(len(listed), 4)
@@ -1117,20 +1119,20 @@ class NotAvailable(Layout):
     """Without Landlock the command runs unboxed with one line, and nothing raises (decision D2)."""
 
     def test_a_kernel_without_the_system_call(self):
-        with mock.patch.object(verify_box, "call", side_effect=OSError(errno.ENOSYS, "nope")), \
+        with mock.patch.object(verify_box_sys, "call", side_effect=OSError(errno.ENOSYS, "nope")), \
                 mock.patch.object(verify_box.sys, "platform", "linux"):
             self.assertEqual(verify_box.available(), (False, "this kernel has no Landlock system call"))
 
     def test_a_container_that_refuses_it_or_a_kernel_that_turned_it_off(self):
         with mock.patch.object(verify_box.sys, "platform", "linux"):
             for code, words in ((errno.EPERM, "refused"), (errno.EOPNOTSUPP, "turned off"), (errno.EINVAL, "version")):
-                with mock.patch.object(verify_box, "call", side_effect=OSError(code, os.strerror(code))):
+                with mock.patch.object(verify_box_sys, "call", side_effect=OSError(code, os.strerror(code))):
                     ready, reason = verify_box.available()
                 self.assertFalse(ready)
                 self.assertIn(words, reason)
 
     def test_a_landlock_that_cannot_stop_tcp_is_not_a_box(self):
-        with mock.patch.object(verify_box, "call", return_value=3), \
+        with mock.patch.object(verify_box_sys, "call", return_value=3), \
                 mock.patch.object(verify_box.sys, "platform", "linux"):
             self.assertEqual(verify_box.available(), (False, "this kernel's Landlock (ABI 3) cannot stop TCP; ABI 4 or "
                                                              "later is needed"))
