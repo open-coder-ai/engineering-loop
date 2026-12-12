@@ -1,3 +1,4 @@
 test_close_review
-test_gate_close_review
+test_close_witness
 test_figure
+test_gate_close_review
