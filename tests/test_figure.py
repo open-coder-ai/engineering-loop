@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5 loop_gate split
+    "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it, no CLI
     "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py, no CLI
     "project_close.py",  # SEC-1e: finish asks close_review for an open blocking row; imported by project_run.py
     "folder_context.py",  # H1 (FM-1b, FM-4a): a recorded folder stands where a git repo does; imported, not drawn
