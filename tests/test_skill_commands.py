@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5b gate_confread split
+    "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # H5b gate_wrappers split
     "gate_wrappers_specs.py",
     # H5b gate_gitconfig split

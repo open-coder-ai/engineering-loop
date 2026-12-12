@@ -892,7 +892,7 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         def reader():
             got.append(gate_confread.findings(self.repo, lambda folder: True))
 
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "lock_taken", watching):
+        with mock.patch.dict(os.environ, self.env), patch_gate("lock_taken", watching):
             reading = gate_confread.readback(self.repo)[1]
             with gate_confread.locked():
                 os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
@@ -933,7 +933,7 @@ class WhenTheRecordsCannotBeRead(ReadBack):
             return real_seen(path)
 
         with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "seen_state", checking), \
-                mock.patch.object(gate_confread, "lock_taken", watching):
+                patch_gate("lock_taken", watching):
             found = gate_confread.findings(self.repo, lambda folder: True)
             writer[0].join(30)
             repos, state = gate_confread.load_baseline()
@@ -965,8 +965,8 @@ class WhenTheRecordsCannotBeRead(ReadBack):
     def test_a_lock_held_past_the_wait_refuses_the_second_look(self):
         """The writer never lets go: the reader gives up after the lock's bounded wait and refuses (fails closed)."""
         git_dir = os.path.join(self.repo, ".git")
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread, "LOCK_TRIES", 3), \
-                mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+        with mock.patch.dict(os.environ, self.env), patch_gate("LOCK_TRIES", 3), \
+                patch_gate("LOCK_WAIT", 0.01):
             os.makedirs(os.path.dirname(gate_confread.marker_path(git_dir)), exist_ok=True)
             with open(gate_confread.marker_path(git_dir), "w", encoding="utf-8"):
                 pass
@@ -1055,7 +1055,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         self.assertTrue(gate_confread.lock_taken(holder))
         loop_gate.known.cache_clear()
         err = io.StringIO()
-        with mock.patch.object(gate_confread, "LOCK_TRIES", 5), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01), \
+        with patch_gate("LOCK_TRIES", 5), patch_gate("LOCK_WAIT", 0.01), \
                 mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
             self.assertEqual(loop_gate.main(["check", "commit", "--repo", self.repo]), 2)
         line = err.getvalue().strip()
@@ -1114,7 +1114,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         """B finds A's lock busy and gives up: A's lock is still held, and the file is where it was."""
         with mock.patch.dict(os.environ, self.env), gate_confread.locked() as path:
             before = os.lstat(path)
-            with mock.patch.object(gate_confread, "LOCK_TRIES", 3), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+            with patch_gate("LOCK_TRIES", 3), patch_gate("LOCK_WAIT", 0.01):
                 with self.assertRaises(gate_confread.StoreFailed):
                     with gate_confread.locked():
                         self.fail("two holders")
@@ -1132,7 +1132,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
             old = time.time() - 3600
             os.utime(path, (old, old))
             before = os.lstat(path)
-            with mock.patch.object(gate_confread, "LOCK_TRIES", 3), mock.patch.object(gate_confread, "LOCK_WAIT", 0.01):
+            with patch_gate("LOCK_TRIES", 3), patch_gate("LOCK_WAIT", 0.01):
                 with self.assertRaises(gate_confread.StoreFailed):
                     with gate_confread.locked():
                         self.fail("a lock that is held was taken")
