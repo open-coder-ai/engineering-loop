@@ -24,6 +24,7 @@ import sys
 import tempfile
 
 from loop_md import console_replace
+from verify_box_env import checkout_refusal, scrub, status
 from verify_box_ns import (  # noqa: F401
     CLONE_NEWUSER, CLONE_NEWNET, CLONE_NEWNS, MS_NOSUID, MS_NODEV, MS_BIND, MS_REC, MS_PRIVATE, SIOCGIFFLAGS,
     SIOCSIFFLAGS, IFF_UP, close_inherited_sockets, map_ids, unshare, enter_private_network, mount, bind_over,
@@ -190,14 +191,23 @@ def main(argv=None):
         parser.error("name the command to run")
     if not os.path.isdir(args.checkout):
         parser.error(f"{args.checkout} is not a folder")
+    wide = checkout_refusal(args.checkout)
+    if wide:
+        print(f"error: cannot check: the verify box will not start: {wide}", file=sys.stderr)
+        return 2
     try:
-        lines = enter(args.checkout, unix=args.allow_unix_sockets)
+        policy = load_policy()  # before the box: it cannot read this folder afterwards
+        lines = enter(args.checkout, policy, unix=args.allow_unix_sockets)
     except Unsafe as error:
         print(f"error: cannot check: the verify box will not start: {error}", file=sys.stderr)
         return 2
     except OSError as error:
         print(f"error: cannot check: the verify box could not be set up: {error}", file=sys.stderr)
         return 2
+    if lines and lines[0].startswith(f"{PREFIX}on ("):  # a missing box keeps today's behaviour: nothing is removed
+        removed = scrub(os.environ, policy)
+        if removed:
+            lines[0] += f"; {status(removed)}"
     for line in lines:
         print(line, file=sys.stderr)
     sys.stderr.flush()
