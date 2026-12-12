@@ -11,6 +11,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
+from preflight_patch import patch_preflight  # noqa: E402
 
 ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 SECRET = "sk-sentinel-secret-value-0451"
@@ -32,8 +33,8 @@ class LaunchProbe(unittest.TestCase):
             os.makedirs(folder)
         self.ctx = {"pre": "x", "root": self.prod, "folder": self.specs, "agent": "claude", "agent_command": None}
         patches = (mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}),
-                   mock.patch.object(preflight, "HERE", os.path.join(self.plugin, "scripts")),
-                   mock.patch.object(preflight, "plain", return_value="claude"),
+                   patch_preflight("HERE", os.path.join(self.plugin, "scripts")),
+                   patch_preflight("plain", return_value="claude"),
                    mock.patch.object(preflight.project_run, "read_preflight", return_value={"session_env": []}),
                    mock.patch.object(preflight.project_run, "allowed_commands", return_value=["git status"]))
         for patch in patches:
@@ -55,7 +56,7 @@ class LaunchProbe(unittest.TestCase):
         """Patch the child's program so its probe file has a fixed name, and return that name."""
         code = preflight.LAUNCH_CODE.replace("uuid.uuid4().hex", "'fixed'").replace("os.getpid()", "1")
         code = code.replace("os.unlink(path)", unlink)
-        patch = mock.patch.object(preflight, "LAUNCH_CODE", code)
+        patch = patch_preflight("LAUNCH_CODE", code)
         patch.start()
         self.addCleanup(patch.stop)
         return ".preflight-probe-1-fixed"
@@ -129,7 +130,7 @@ class LaunchProbe(unittest.TestCase):
 
     def test_a_live_run_means_the_child_is_not_asked_to_write_in_the_plugin_directory(self):
         self.live_driver()
-        with mock.patch.object(preflight, "run_launch_child", wraps=preflight.run_launch_child) as ran:
+        with patch_preflight("run_launch_child", wraps=preflight.run_launch_child) as ran:
             lines = preflight.launch_lines(self.ctx)
         self.assertEqual(ran.call_args.args[1], [("loop home", self.home)])
         self.assertEqual(self.probe("plugin directory", lines),
@@ -148,7 +149,7 @@ class LaunchProbe(unittest.TestCase):
 
     def test_a_child_that_does_not_finish_is_ended_and_reads_unmeasured(self):
         slow = "import time\ntime.sleep(60)\n"
-        with mock.patch.object(preflight, "LAUNCH_CODE", slow), mock.patch.object(preflight, "LAUNCH_SECONDS", 0.5):
+        with patch_preflight("LAUNCH_CODE", slow), patch_preflight("LAUNCH_SECONDS", 0.5):
             lines = preflight.launch_lines(self.ctx)
         self.assertIn("unmeasured (the probe child did not finish in 0.5 s and was ended)",
                       self.probe("loop home", lines))
@@ -161,7 +162,7 @@ class LaunchProbe(unittest.TestCase):
                          "unmeasured (the probe child could not be started: Permission denied)")
 
     def test_a_child_that_prints_nothing_readable_reads_unmeasured(self):
-        with mock.patch.object(preflight, "LAUNCH_CODE", "print('not json')"):
+        with patch_preflight("LAUNCH_CODE", "print('not json')"):
             lines = preflight.launch_lines(self.ctx)
         self.assertEqual(self.probe("loop home", lines), "unmeasured (the probe child exited 0 without a result)")
 
@@ -188,7 +189,7 @@ class LaunchProbe(unittest.TestCase):
                         mock.patch.object(preflight, "run_checks", return_value=found), \
                         mock.patch.object(preflight, "report_rules", return_value=[]), \
                         mock.patch.object(preflight, "token_rights", return_value=[]), \
-                        mock.patch.object(preflight, "launch_lines", return_value=lines), \
+                        patch_preflight("launch_lines", return_value=lines), \
                         mock.patch("builtins.print"):
                     codes.append(preflight.main(["check"]))
             self.assertEqual(codes, [code] * 3)

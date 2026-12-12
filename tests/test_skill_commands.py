@@ -16,6 +16,8 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # H5b gate_shell split
     "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
+    # H5 preflight split 2
+    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
     "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split

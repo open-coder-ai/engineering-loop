@@ -1,0 +1,77 @@
+"""Check 6 of preflight: each command in preflight.md passes in a fresh clone of HEAD."""
+import re
+import tempfile
+
+import loop_paths
+import project_run
+import suite_box
+import suite_clone
+from preflight_base import no_gh, no_origin, plain, raw, run, unnamed
+from preflight_repo import remote_heads
+
+COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
+            "Rule tests")
+LATER = project_run.LATER
+
+
+def check_commands(ctx):
+    """Check 6: each command in preflight.md passes in a fresh clone of HEAD, run as the driver runs it."""
+    commands, later = [], []
+    for label in COMMANDS:
+        value = raw(ctx["pre"], label) or ""
+        found = [item.strip() for item in re.findall(r"`([^`]+)`", value)]
+        if LATER in value.lower():
+            later += found or [label]
+        elif not unnamed(value) or found:
+            commands += [item for item in found if item.lower() != "none"]
+    waiting = f"; {len(later)} wait for the skeleton item" if later else ""
+    unrunnable = []
+    for command in commands + [item for item in later if item not in COMMANDS]:
+        try:
+            suite_clone.command_argv(command)
+        except suite_clone.NoShell as error:
+            unrunnable.append(str(error))
+    if unrunnable:
+        return "fail", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
+                                                "correct preflight.md")
+    if ctx.get("repo_only") and later:
+        return "fail", (f"{', '.join(later)} wait for a skeleton item; before the backlog is written, the default "
+                        "branch needs a test command that passes: draft the bootstrap (a CI workflow, the test "
+                        "folders, one passing test) for a person to commit and push, and name its commands")
+    if not commands:
+        return "skipped", "preflight.md names no command to run" + waiting
+    code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
+    if code != 0:
+        return "fail", f"the production clone has no commit to run the commands on ({head}); a person must check it"
+    ctx.pop("after", None)
+    if ctx.get("repo_only") and no_gh(ctx) and loop_paths.git(ctx["root"], "remote", "get-url", "origin") is None:
+        ctx["after"] = ("skipped", "origin compare: not run: " + no_origin(ctx["root"]) +
+                        ", so HEAD was not compared with origin's default branch")
+    elif ctx.get("repo_only"):
+        default = plain(raw(ctx["pre"], "Default branch")) or "main"
+        _, branches, why = remote_heads(ctx["root"], default)
+        if branches.get(default) != head.strip():
+            return "fail", (f"the commands run on the clone's HEAD {head.strip()[:12]}, which is not origin's {default}"
+                            f" ({why or (branches.get(default) or 'no such branch')[:12]}); a person must push "
+                            f"{default} (the bootstrap included) and check it out, then run this again")
+    failed = []
+    with tempfile.TemporaryDirectory() as where:
+        try:
+            tree = suite_clone.checkout(ctx["root"], where, head)
+            suite_clone.cut(tree)
+        except suite_clone.Failed as error:
+            return "fail", f"{error}; a person must check the production clone"
+        env = suite_clone.environment(tree=tree)
+        for command in commands:
+            code, why = suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
+            if code is None:
+                failed.append(f"`{command}` could not run ({why})")
+            elif code != 0:
+                failed.append(f"`{command}` exited {code}")
+    if failed:
+        names = suite_clone.dropped()
+        without = f" and without {', '.join(names)}" if names else ""
+        return "fail", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
+                        f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
+                        "(a test that needs a credential cannot be an approved command), or correct preflight.md")
+    return "pass", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
