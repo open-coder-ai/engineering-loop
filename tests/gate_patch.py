@@ -9,7 +9,8 @@ GATE_MODULES = ("gate_base", "gate_base_clock", "gate_base_consts", "gate_base_f
                 "gate_gitrepo_known", "gate_gitrepo_attacks", "gate_gitrepo_scripts", "gate_gitrepo_commits",
                 "gate_gitrepo_paths", "gate_gitrepo_specs",
                 "gate_rules", "gate_rules_specs", "gate_rules_locks", "gate_rules_approval", "gate_rules_refs",
-                "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_specs", "gate_judge_gh", "gate_judge_l2",
+                "gate_hooks", "gate_judge_core", "gate_judge_git", "gate_judge_git_names",
+                "gate_judge_git_rules", "gate_judge_git_home", "gate_judge_git_push", "gate_judge_specs", "gate_judge_gh", "gate_judge_l2",
                 "gate_gitconfig_dynamic", "gate_gitconfig_flags", "gate_gitconfig_runtime", "gate_gitconfig_text",
                 "gate_confread_keys", "gate_confread_lock", "gate_confread_read",
                 "loop_gate_names", "loop_gate_judge", "loop_gate_hookio", "loop_gate_push", "loop_gate_hook", "loop_gate")

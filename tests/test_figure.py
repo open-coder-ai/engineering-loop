@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5b gate_judge_git split
+    "gate_judge_git_names.py", "gate_judge_git_rules.py", "gate_judge_git_home.py", "gate_judge_git_push.py",
     # H5b gate_records split
     "gate_records_base.py", "gate_records_scan.py", "gate_records_where.py",
     # H5b gate_base split
