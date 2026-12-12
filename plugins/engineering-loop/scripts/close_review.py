@@ -166,10 +166,11 @@ def accept(args, argv):
         print(f"accept-finding: REFUSED, nothing recorded: {args.row[:40]!r} is not an open blocking row of head "
               f"{args.head}" + (f" ({why})" if why else ""))
         return 2
-    held = held_record()
     key = os.path.realpath(args.spec_dir)
-    held.setdefault(key, []).append({"head": args.head, "digest": args.row, "reason": args.reason.strip()})
-    person_step.write_file(accept_path(), held, ACCEPT_NAME)
+    with loop_paths.exclusive(loop_paths.home(), "the accept record"):  # read, change and write under one lock
+        held = held_record()
+        held.setdefault(key, []).append({"head": args.head, "digest": args.row, "reason": args.reason.strip()})
+        person_step.write_file(accept_path(), held, ACCEPT_NAME)
     print(f"accept-finding: recorded row {args.row} for head {args.head}")
     return 0
 
