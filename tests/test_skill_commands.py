@@ -14,6 +14,9 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5 check_tests_locked split 2 (the git readers and the lock, record and verify_lock commands)
+    "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
+    "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
     # H5 loop_gate split 2
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it
     # H5b gate_layout2.py split

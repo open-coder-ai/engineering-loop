@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 import time
-from unittest import mock
+from ctl_patch import patch_locked
 
 import test_gate_lock_not_yet as earlier
 from helpers import (
@@ -199,7 +199,7 @@ class CatchUp(earlier.NotYetHere):
             return real(repo, args, *more, **options)
 
         self.assertEqual(check_tests_locked.project_lock_problems(self.mine, self.split, "HEAD", self.MINE), [])
-        with mock.patch.object(check_tests_locked, "git_run", failing):
+        with patch_locked("git_run", failing):
             found = check_tests_locked.project_lock_problems(self.mine, self.split, "HEAD", self.MINE)
         self.assertTrue(any(earlier.NOT_FILE in line for line in found), found)
 
