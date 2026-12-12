@@ -1,0 +1,11 @@
+# Feature: search
+- After: add-note
+- Kind: feature
+- Goal: A person finds a note by a word in it.
+- Must:
+  - `notes find word` prints the notes that hold the word.
+- Not doing: anything outside this goal.
+- Goals: G1, G2 · Rules: P1 · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 3 tasks
