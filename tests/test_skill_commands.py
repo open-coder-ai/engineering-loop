@@ -14,6 +14,24 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # W2-41 (#465)
+    "verify_record_summaries.py",
+    # R1 scrub_content (#475)
+    "scrub_content_chars.py", "scrub_content_clock.py", "scrub_content_html.py", "scrub_content_links.py",
+    "scrub_content_md.py",
+    # R1 check_dependencies (#478)
+    "check_dependencies_names.py", "check_dependencies_json.py", "check_dependencies_requirements.py",
+    "check_dependencies_toml.py", "check_dependencies_files.py", "check_dependencies_manifests.py",
+    # R1 select_checks (#479)
+    "select_checks_read.py", "select_checks_diff.py", "select_checks_areas.py",
+    # R1 project_trust (#480)
+    "project_trust_anchor.py", "project_trust_lock.py", "project_trust_sweep.py",
+    # R1 project_verify (#481)
+    "project_verify_base.py", "project_verify_packages.py", "project_verify_sections.py", "project_verify_judged.py",
+    # R1 loop_features (#484)
+    "loop_features_git.py", "loop_features_state.py", "loop_features_reserve.py",
+    # R1 project_guard (#485)
+    "project_guard_blocks.py",
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
     "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # loop_gate.py split (W3-54)
