@@ -15,14 +15,28 @@ import unicodedata
 import loop_paths
 from loop_md import (console_replace, git, is_build_output, read_text, stop, tracked_at, unborn_index, untracked,
                      write_atomic)
+from check_tests_locked_parse import (  # noqa: F401
+    APPROVERS, CHANGE_FIELDS, CODE_WRITERS, DROP_FIELDS, InvalidLock, LOCK, PROJECT, REPAIR_NAME, SHA256, approver,
+    chain_broken, feature_of, item_of, load_lock, load_manifest, lock_path, locked_files, names_a_person, parse_lock,
+    parse_manifest, plain_path, project_dir_of, spec_key, spec_names, split_of, unique_keys, valid_change,
+)
+from check_tests_locked_approved import (  # noqa: F401
+    accepted_hashes, approved_changes, approved_corrections, approved_drops, drop_entries, entries_of, hashes_held,
+    starts_elsewhere,
+)
+from check_tests_locked_files import (  # noqa: F401
+    GitFailed, HistoryUnreadable, UnreadableLock, handed_over, present, raw_digest, refuse_build_output,
+    regular_in_tree,
+)
+from check_tests_locked_project import (  # noqa: F401
+    ITEM, STATUS, driver_entries, earlier_items, merge_item, merged_specs, project_add, project_sync, record_lock,
+    save_project_lock,
+)
+from check_tests_locked_snapshot import (  # noqa: F401
+    FolderHistory, LOCK_LABEL, folder_history, folder_lock_path, folder_no_project, folder_setup, lock_snapshot,
+    locks_gone, refuse_gone,
+)
 
-LOCK = "tests-lock.json"
-ITEM = "item.json"
-PROJECT = "project"
-STATUS = "status.json"
-REPAIR_NAME = re.compile(r"^repair-[1-9][0-9]*\Z")
-CODE_WRITERS = ("implementer", "builder", "orchestrator", "testauthor")
-APPROVERS = ("revieweragent", "securityrevieweragent", "verifieragent")
 MAX_BYTES = 2 * 1024 * 1024
 GIT_TIMEOUT = 120
 HISTORY_SECONDS = 120
@@ -32,39 +46,8 @@ BLOB_MODES = ("100644", "100755", "120000")
 UNREADABLE = "the specs history could not be read in full"
 LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
 REGULAR_MODES = ("100644", "100755")
-SHA256 = re.compile(r"[0-9a-f]{64}")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
-LOCK_LABEL = "tests lock"  # the label of the snapshot 'lock' takes in folder mode: where a lock's history starts
-CHANGE_FIELDS = {"task", "file", "from", "to", "reason", "approved_by"}
-DROP_FIELDS = CHANGE_FIELDS - {"to"} | {"dropped"}
 DIFFERS, NOT_REGULAR = "differs from the tests lock", "is no longer a regular file"
-
-
-def present(repo, name):
-    """Say whether anything, a link included, is at a path of the working tree."""
-    return os.path.lexists(os.path.join(repo, name))
-
-
-def regular_in_tree(repo, name):
-    """Say whether a path is a regular file in the working tree, with no symbolic link along the way."""
-    parts = name.split("/")
-    try:
-        for count in range(1, len(parts) + 1):
-            info = os.lstat(os.path.join(repo, *parts[:count]))
-            if stat.S_ISLNK(info.st_mode) or (count < len(parts) and not stat.S_ISDIR(info.st_mode)):
-                return False
-        return stat.S_ISREG(info.st_mode)
-    except OSError:
-        return False
-
-
-def raw_digest(repo, name):
-    """Return the sha256 of a file's bytes as they are on disk, or None when it cannot be read."""
-    try:
-        with open(os.path.join(repo, name), "rb") as handle:
-            return hashlib.sha256(handle.read()).hexdigest()
-    except OSError:
-        return None
 
 
 def git_run(repo, args, flags=(), **options):
@@ -130,31 +113,6 @@ def digest(repo, name):
     return digests(repo, [name])[name]
 
 
-def handed_over(repo):
-    """Return (files changed or added in the working tree since HEAD, build-output files left out)."""
-    files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
-    files.update(untracked(repo, build_output=True))
-    held = tracked_at(repo)
-    kept = {name for name in files if not is_build_output(name, tracked=held)}
-    return sorted(kept), len(files) - len(kept)
-
-
-def refuse_build_output(names, where, repo=None):
-    """Refuse files named explicitly that are build output; return the exit code, or None when none is.
-
-    A path is tracked only when a commit says so: in a repo with no commit yet a staged build/ file is still build
-    output.
-    """
-    held = tracked_at(repo, committed=True) if repo else ()
-    found = [name for name in names if is_build_output(name, tracked=held)]
-    if not found:
-        return None
-    print(f"tests locked: REFUSED ({len(found)} file(s) named in {where} are build output, never test files)")
-    for name in found:
-        print(f"- {name}")
-    return 1
-
-
 def record(args):
     """Write the manifest of the handed-over test files and their hashes."""
     raw = bool(args.folder)
@@ -180,140 +138,6 @@ def record(args):
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
     print(f"tests locked: recorded {len(hashes)} file(s) in {args.manifest}{left_out}")
     return 0
-
-
-def split_of(spec_dir):
-    """Return the layout-2 split folder a folder is or is in (it holds split.md), None for a layout-1 spec folder."""
-    spec = os.path.abspath(spec_dir)
-    here = os.path.isfile(os.path.join(spec, loop_paths.SPLIT_FILE))
-    above = os.path.isfile(os.path.join(os.path.dirname(spec), loop_paths.SPLIT_FILE))
-    if here and above:
-        stop(f"{spec} holds {loop_paths.SPLIT_FILE} and is inside a split: it is not clear which is the split")
-    return spec if here else os.path.dirname(spec) if above else None
-
-
-def feature_of(spec_dir):
-    """Return the feature (or repair item) name of a folder inside a split, None outside one; stop on a bad name."""
-    split = split_of(spec_dir)
-    if split is None or split == os.path.abspath(spec_dir):
-        return None
-    name = os.path.basename(os.path.abspath(spec_dir))
-    if not (loop_paths.FEATURE_NAME.match(name) or REPAIR_NAME.match(name)):
-        stop(f"{spec_dir} is in a split but is named {name!r}, which is neither a feature name nor repair-N")
-    return name
-
-
-def lock_path(spec_dir):
-    """Return the path of the kept tests lock in a spec folder."""
-    return os.path.join(spec_dir, LOCK)
-
-
-class InvalidLock(ValueError):
-    """A tests lock is not exactly what 'lock' writes."""
-
-
-def unique_keys(pairs):
-    """Return the object a JSON object reads as; InvalidLock when a key is there twice."""
-    found = dict(pairs)
-    if len(found) != len(pairs):
-        raise InvalidLock("a key is there twice")
-    return found
-
-
-def plain_path(name):
-    """Say whether a locked path is a plain relative path: no absolute, drive, '.', '..' or empty part, no control."""
-    return (isinstance(name, str) and "\\" not in name and not re.match(r"[A-Za-z]:", name)
-            and not any(part in ("", ".", "..") for part in name.split("/"))
-            and not any(ord(char) < 32 or ord(char) == 127 for char in name))
-
-
-def valid_change(change):
-    """Say whether a change entry is exactly what 'lock' writes: a changed file, or a dropped one with dropped true."""
-    if not isinstance(change, dict):
-        return False
-    dropped = change.get("dropped")
-    if set(change) == DROP_FIELDS:
-        return dropped is True and all(isinstance(value, str) for key, value in change.items() if key != "dropped")
-    return set(change) == CHANGE_FIELDS and all(isinstance(value, str) for value in change.values())
-
-
-def chain_broken(tasks, changes):
-    """Return the files whose changes do not chain: each 'from' is the hash before it, the last 'to' is held now."""
-    expected, broken = {}, []
-    for change in changes:
-        name = change["file"]
-        if expected.get(name) not in (None, change["from"]):
-            broken.append(name)
-        expected[name] = change.get("to")
-    for name, value in expected.items():
-        held = {task["files"][name] for task in tasks.values() if name in task.get("files", {})}
-        if value is not None and held and held != {value}:
-            broken.append(name)
-    return sorted(set(broken))
-
-
-def parse_lock(content):
-    """Return the one reading of a tests lock, {'tasks': {task: {'files': {path: sha256}}}, 'changes': [...]}."""
-    try:
-        data = json.loads(content.decode("utf-8") if isinstance(content, bytes) else content,
-                          object_pairs_hook=unique_keys)
-    except (ValueError, RecursionError) as error:
-        raise InvalidLock("not JSON this reader accepts") from error
-    changes = data.get("changes", []) if isinstance(data, dict) else None
-    tasks = data.get("tasks") if isinstance(data, dict) else None
-    if (not isinstance(tasks, dict) or not set(data) <= {"tasks", "changes"} or not isinstance(changes, list)
-            or not all(valid_change(change) for change in changes)):
-        raise InvalidLock("the top level is not a lock")
-    for held in tasks.values():
-        files = held.get("files") if isinstance(held, dict) and set(held) == {"files"} else None
-        if not isinstance(files, dict) or not all(
-                plain_path(name) and isinstance(value, str) and SHA256.fullmatch(value)
-                for name, value in files.items()):
-            raise InvalidLock("a task does not hold a files object of path and sha256")
-    if chain_broken(tasks, changes):
-        raise InvalidLock("the changes do not chain from the first locked hash to the one held now")
-    return {"tasks": tasks, "changes": changes}
-
-
-def parse_manifest(content):
-    """Return {path: sha256} from a hand-over manifest, exactly what 'record' writes; InvalidLock when it is not."""
-    try:
-        data = json.loads(content.decode("utf-8") if isinstance(content, bytes) else content,
-                          object_pairs_hook=unique_keys)
-    except (ValueError, RecursionError) as error:
-        raise InvalidLock("not JSON this reader accepts") from error
-    files = data.get("files") if isinstance(data, dict) and set(data) == {"files"} else None
-    if not isinstance(files, dict) or not all(
-            plain_path(name) and isinstance(value, str) and SHA256.fullmatch(value) for name, value in files.items()):
-        raise InvalidLock("the top level is not a manifest")
-    return files
-
-
-def load_manifest(path):
-    """Return {path: sha256} from a manifest file, or stop with one line when it is not a manifest 'record' wrote."""
-    try:
-        return parse_manifest(read_text(path))
-    except (InvalidLock, UnicodeDecodeError):
-        stop(f"{path} is not a manifest written by 'record'")
-
-
-def load_lock(spec_dir):
-    """Return the tests lock of a spec folder, empty when it has none; stop when the file is not a lock."""
-    path = lock_path(spec_dir)
-    if not os.path.exists(path):
-        return {"tasks": {}, "changes": []}
-    try:
-        return parse_lock(read_text(path))
-    except (InvalidLock, UnicodeDecodeError):
-        stop(f"{path} is not a tests lock written by 'lock'")
-
-
-def locked_files(data):
-    """Return {file: sha256} over every task in the lock."""
-    files = {}
-    for task in data["tasks"].values():
-        files.update(task["files"])
-    return files
 
 
 def mode_and_blob_at(repo, revision, name):
@@ -351,28 +175,6 @@ def lock_problems(repo, spec_dir, head=None, raw=False):
         elif now != value:
             found[name] = DIFFERS
     return len(files), found
-
-
-def approver(name):
-    """Say whether a name is an allowed approver: a reviewing agent kind or 'person:<name>', never a code writer."""
-    text = unicodedata.normalize("NFKC", name).strip().lower()
-    if text.startswith("person:"):
-        who = re.sub(r"[^a-z0-9]", "", text[len("person:"):])
-        for role in (who, who[3:] if who.startswith("the") else who):
-            if role.removesuffix("agent") in CODE_WRITERS:
-                return False
-        return bool(who)
-    return re.sub(r"[^a-z0-9]", "", text.rsplit(":", 1)[-1]) in APPROVERS
-
-
-class HistoryUnreadable(Exception):
-    """The specs history could not be read in full: out of time, a blob over 2 MB, too much data, or git failed."""
-
-
-def spec_key(folder):
-    """Return the spec number (the NNN- prefix, as an int) of a folder name, or the whole name when it has none."""
-    found = re.match(r"(\d+)-", folder)
-    return int(found.group(1)) if found else folder
 
 
 class History:
@@ -522,44 +324,12 @@ def committed_locks(spec_dir, history=None):
     return [] if history is None else history.locks_of(os.path.realpath(spec_dir))
 
 
-def entries_of(locks):
-    """Return every (task, file) any of the lock versions held."""
-    return {(task, name) for data in locks for task, held in data["tasks"].items() for name in held["files"]}
-
-
-def approved_changes(data):
-    """Return the (file, new hash) pairs the lock's own change record says a person approved."""
-    return {
-        (change["file"], change["to"])
-        for change in data["changes"]
-        if "to" in change and change["reason"] and change["approved_by"] and approver(change["approved_by"])
-    }
-
-
-def hashes_held(history, data):
-    """Return ({file: first hash held}, {file: every hash held}) over the old lock versions, oldest first, and now."""
-    first, held = {}, {}
-    for lock_was in [*reversed(history), data]:
-        for name, value in locked_files(lock_was).items():
-            first.setdefault(name, value)
-            held.setdefault(name, set()).add(value)
-    return first, held
-
-
 def changed_in_history(spec_dir, locks=None):
     """Return the locked files that hold, now, a hash other than one an old lock version held, or dropped; sorted."""
     history = committed_locks(spec_dir) if locks is None else locks
     if not history or not os.path.exists(lock_path(spec_dir)):
         return []
     return sorted(name for name, values in hashes_held(history, load_lock(spec_dir))[1].items() if len(values) > 1)
-
-
-def starts_elsewhere(change, first, known=()):
-    """Say whether a change starts from a hash other than the first one committed, bar a project correction.
-
-    A correction of an earlier item's test is first locked at its new hash; its `from` is then one the project held.
-    """
-    return change["from"] != first and not (change.get("to") == first and change["from"] in known)
 
 
 def project_hashes(spec_dir, names):
@@ -591,17 +361,6 @@ def edited_in_lock(spec_dir, locks=None):
         if name in first and starts_elsewhere(next(change for change in data["changes"] if change["file"] == name),
                                               first[name], known.get(name, ()))
     ]
-
-
-def approved_drops(data, tracked=()):
-    """Return the (task, file) entries the lock records as dropped with a reason and an approver, for build output."""
-    return {
-        (change["task"], change["file"])
-        for change in data["changes"]
-        if change.get("dropped") and change["reason"] and change["approved_by"]
-        and approver(change["approved_by"])
-        and is_build_output(change["file"], tracked=tracked)
-    }
 
 
 def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None, kept="committed in the specs repo"):
@@ -669,35 +428,6 @@ def files_to_lock(args):
     if unfit:
         stop(f"not a plain relative path, so it cannot be locked: {', '.join(unfit)}")
     return files, skipped
-
-
-def drop_entries(data, args):
-    """Drop the named build-output entries from the task's files; return an exit code on refusal, else None."""
-    if not (args.reason and args.approved_by):
-        print("tests locked: REFUSED (--drop needs --reason and --approved-by)")
-        return 1
-    if not approver(args.approved_by):
-        print(f"tests locked: REFUSED ({args.approved_by} cannot approve a drop: name reviewer-agent, "
-              "security-reviewer-agent, verifier-agent or person:[name])")
-        return 1
-    held, real = data["tasks"].get(args.task, {}).get("files", {}), () if args.folder else tracked_at(args.repo)
-    problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
-    problems += [f"{name} is not build output: only build output can be dropped, and a wrongly locked real file "
-                 "needs a person" for name in args.drop if name in held and not is_build_output(name, tracked=real)]
-    if problems:
-        print(f"tests locked: REFUSED ({len(problems)} drop(s) not allowed)")
-        for problem in problems:
-            print(f"- {problem}")
-        return 1
-    for name in args.drop:
-        data["changes"].append({"task": args.task, "file": name, "from": held.pop(name), "dropped": True,
-                                "reason": args.reason, "approved_by": args.approved_by})
-    return None
-
-
-def names_a_person(name):
-    """Say whether an --approved-by value names a person ('person:<name>'), read as approver() reads it."""
-    return bool(name) and unicodedata.normalize("NFKC", name).strip().lower().startswith("person:")
 
 
 def lock(args):
@@ -792,35 +522,6 @@ def verify_spec_lock(args):
     return 0
 
 
-def item_of(spec_dir):
-    """Return the item of a spec folder, None for a single run; stop when it is not a valid one.
-
-    In a layout-2 split of kind project the feature's folder name is its id (no item.json is read); a single split's
-    features are single runs.
-    """
-    feature = feature_of(spec_dir)
-    if feature is not None:
-        try:
-            kind = loop_paths.split_kind(split_of(spec_dir))
-        except loop_paths.NotSet as error:
-            stop(str(error))
-        return {"item": feature, "feature": feature} if kind == "project" else None
-    try:
-        return loop_paths.read_item(spec_dir)
-    except loop_paths.NotSet as error:
-        stop(str(error))
-
-
-def project_dir_of(spec_dir):
-    """Return the folder holding the project lock: layout 1 the 'project' folder beside the spec, layout 2 the split."""
-    split = split_of(spec_dir)
-    if split is not None:
-        if split == os.path.abspath(spec_dir):
-            stop(f"{spec_dir} is a split, not a feature folder")
-        return split
-    return os.path.join(os.path.dirname(os.path.abspath(spec_dir)), PROJECT)
-
-
 def project_lock(project_dir):
     """Return (the project lock, None), or (None, a finding line) when the file is not a tests lock."""
     path = lock_path(project_dir)
@@ -830,57 +531,6 @@ def project_lock(project_dir):
         return parse_lock(read_text(path)), None
     except (InvalidLock, UnicodeDecodeError):
         return None, f"{path} is not a project tests lock written by 'project-add'"
-
-
-def approved_corrections(project_dir):
-    """Return {file: [(from, to)]} for the approved changes any spec folder's lock records."""
-    found = {}
-    folder = os.path.abspath(project_dir) if split_of(project_dir) else os.path.dirname(os.path.abspath(project_dir))
-    for name in spec_names(project_dir):
-        path = lock_path(os.path.join(folder, name))
-        try:
-            data = parse_lock(read_text(path)) if os.path.exists(path) else None
-        except (InvalidLock, UnicodeDecodeError):
-            continue
-        for change in data["changes"] if data else []:
-            if "to" in change and change["reason"] and change["approved_by"] and approver(change["approved_by"]):
-                found.setdefault(change["file"], []).append((change["from"], change["to"]))
-    return found
-
-
-def spec_names(project_dir):
-    """Return the names of the folders whose own lock a project lock may take corrections from, in order.
-
-    Layout 1: the numbered spec folders beside project/. Layout 2: the folders of the split itself (features and
-    repair items); another split's are never read.
-    """
-    if split_of(project_dir):
-        names = sorted(name for name in os.listdir(project_dir) if not name.startswith(".")
-                       and os.path.isdir(os.path.join(project_dir, name)) and name not in loop_paths.RESERVED)
-        bad = [name for name in names if os.path.islink(os.path.join(project_dir, name))
-               or not (loop_paths.FEATURE_NAME.match(name) or REPAIR_NAME.match(name))]
-        if bad:
-            stop(f"{project_dir} holds {', '.join(bad)}: neither a feature name nor repair-N, so it is not read")
-        return names
-    return [name for _, name in loop_paths.numbered(os.path.dirname(os.path.abspath(project_dir)))]
-
-
-def accepted_hashes(held, corrections):
-    """Return the hashes a project-locked file may have: the one held, and what approved corrections lead to."""
-    accepted = {held}
-    while True:
-        more = {end for start, end in corrections if start in accepted} - accepted
-        if not more:
-            return accepted
-        accepted |= more
-
-
-class UnreadableLock(Exception):
-    """A tests lock is committed but is not one 'lock' writes, or git could not say whether one is."""
-
-
-class GitFailed(UnreadableLock):
-    """Git failed while reading a committed tests lock, so whether there is one is not known."""
 
 
 def committed_lock_bytes(folder, spec):
@@ -1103,16 +753,6 @@ def content_as_locked(repo, data, names, head=None):
     return same & modes_agree(repo, sorted(same), head) if same else set()
 
 
-def driver_entries(project_dir):
-    """Return {item: entry} from the project's status.json as the driver wrote it, {} when it has none or is not one."""
-    path = os.path.join(project_dir, STATUS)
-    try:
-        items = json.loads(read_text(path)).get("items") if os.path.exists(path) else None
-    except (OSError, ValueError, AttributeError, UnicodeDecodeError):
-        return {}
-    return {name: entry for name, entry in items.items() if isinstance(entry, dict)} if isinstance(items, dict) else {}
-
-
 def item_merged(repo, head, entry, name, files):
     """Say whether an earlier item is merged into head: status.json says merged, or a test it locked reached head.
 
@@ -1125,25 +765,6 @@ def item_merged(repo, head, entry, name, files):
     if isinstance(base, str) and re.fullmatch(r"[0-9a-f]{40}", base):
         files = {path: value for path, value in files.items() if digest_at(repo, base, path) != value}
     return bool(files) and reached(repo, head, files)
-
-
-def earlier_items(project_dir, before):
-    """Return [(spec folder name, item id)] of the items counted as earlier than `before`.
-
-    Layout 1: the numbered spec folders below the number before, with an item.json. Layout 2 has no order, so `before`
-    is the feature being checked and every other folder of the split counts: one of them that is not merged yet has
-    no test in head, so it is not a finding.
-    """
-    folder = os.path.abspath(project_dir)
-    if split_of(project_dir):
-        return [(name, name) for name in spec_names(project_dir) if name != before]
-    folder = os.path.dirname(folder)
-    found = []
-    for number, name in loop_paths.numbered(folder):
-        spec = os.path.join(folder, name)
-        if number < before and os.path.exists(os.path.join(spec, ITEM)):
-            found.append((name, loop_paths.read_item(spec)["item"]))
-    return found
 
 
 def unlocked_merged_items(repo, project_dir, head, before):
@@ -1278,261 +899,6 @@ def verify_lock(args):
     count = len(locked_files(project_lock(project_dir)[0]))
     print(f"tests locked: pass ({count} project-locked file(s) unchanged in {where})")
     return code
-
-
-def merge_item(project, item_id, spec_lock):
-    """Copy an item's lock entries into the project lock; return (entries added, refusal lines)."""
-    approved = {}
-    for change in spec_lock["changes"]:
-        if "to" in change and change["reason"] and change["approved_by"] and approver(change["approved_by"]):
-            approved[(change["file"], change["to"])] = change
-    added, refused, held = 0, [], locked_files(project)
-    for task, body in sorted(spec_lock["tasks"].items()):
-        mine = project["tasks"].setdefault(f"{item_id}:{task}", {"files": {}})["files"]
-        for name, value in sorted(body["files"].items()):
-            if mine.get(name) == value:
-                continue
-            old, hops = held.get(name), []
-            at = value
-            while old not in (None, at) and (name, at) in approved and len(hops) <= len(spec_lock["changes"]):
-                hops.insert(0, approved[(name, at)])
-                at = approved[(name, at)]["from"]
-            if old not in (None, value) and at != old:
-                refused.append(f"{item_id} {name}: locked by an earlier item with other content, and no approved "
-                               "change in the item's lock leads from it")
-                continue
-            for hop in hops:
-                project["changes"].append({"task": f"{item_id}:{task}", "file": name, "from": hop["from"],
-                                           "to": hop["to"], "reason": hop["reason"], "approved_by": hop["approved_by"]})
-                for other in project["tasks"].values():
-                    if name in other["files"]:
-                        other["files"][name] = hop["to"]
-            mine[name] = value
-            held[name] = value
-            added += 1
-    return added, refused
-
-
-def save_project_lock(project_dir, project):
-    """Write the project lock after checking it is still a tests lock."""
-    try:
-        parse_lock(json.dumps(project))
-    except InvalidLock:
-        stop("the project lock would not be a tests lock: a correction does not chain")
-    os.makedirs(project_dir, exist_ok=True)
-    write_atomic(lock_path(project_dir), json.dumps(project, indent=2, sort_keys=True) + "\n")
-
-
-@contextlib.contextmanager
-def record_lock(project_dir):
-    """Hold the record lock while a split's project lock is read, merged and written, so two features add in turn.
-
-    Layout 1 has one driver per project and takes none. The lock file sits in the project folder, outside every
-    split's approved files.
-    """
-    if split_of(project_dir) is None:
-        yield
-        return
-    with loop_paths.exclusive(os.path.dirname(os.path.abspath(project_dir)), "the project tests lock"):
-        yield
-
-
-def project_add(args):
-    """Copy a merged item's lock entries into the project lock; a no-op when they are all there already."""
-    item = item_of(args.spec_dir)
-    if item is None:
-        stop(f"{args.spec_dir} has no {ITEM}: only an item of a project is added to the project lock")
-    if not os.path.exists(lock_path(args.spec_dir)):
-        stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
-    project_dir = project_dir_of(args.spec_dir)
-    with record_lock(project_dir):
-        project = load_lock(project_dir)
-        added, refused = merge_item(project, item["item"], load_lock(args.spec_dir))
-        if added and not refused:
-            save_project_lock(project_dir, project)
-    if refused:
-        print(f"project tests locked: REFUSED ({len(refused)} file(s) of {item['item']} cannot be added)")
-        for line in refused:
-            print(f"- {line}")
-        return 1
-    if added:
-        print(f"project tests locked: {item['item']} adds {added} entr{'y' if added == 1 else 'ies'} to "
-              f"{lock_path(project_dir)}")
-    else:
-        print(f"project tests locked: {item['item']} already held, nothing added")
-    return 0
-
-
-def merged_specs(project_dir):
-    """Return [(spec number, spec folder, item id)] for each item status.json says is merged, in spec order."""
-    path = os.path.join(project_dir, STATUS)
-    try:
-        items = json.loads(read_text(path)).get("items", {}) if os.path.exists(path) else {}
-    except (ValueError, AttributeError):
-        stop(f"{path} is not a status.json")
-    layout2 = split_of(project_dir) is not None
-    folder, found = os.path.abspath(project_dir), []
-    folder = folder if layout2 else os.path.dirname(folder)
-    for item_id, entry in sorted(items.items()):
-        name = entry.get("spec") if isinstance(entry, dict) and entry.get("state") == "merged" else None
-        if not isinstance(name, str) or os.path.basename(name) != name:
-            continue
-        number = loop_paths.SPEC_FOLDER.match(name)
-        if not layout2 and not number:
-            continue
-        spec = os.path.join(folder, name)
-        if layout2 and not os.path.isdir(spec):
-            continue
-        if (item_of(spec) or {}).get("item") == item_id:
-            found.append((0 if layout2 else int(number.group(1)), spec, item_id))
-    return sorted(found)
-
-
-def project_sync(args):
-    """Add the lock entries of every merged item the project lock is missing; a no-op the second time."""
-    project_dir = os.path.abspath(args.project_dir)
-    total, refused, synced = 0, [], 0
-    with record_lock(project_dir):
-        project = load_lock(project_dir)
-        for _, spec, item_id in merged_specs(project_dir):
-            if not os.path.exists(lock_path(spec)):
-                continue
-            added, problems = merge_item(project, item_id, load_lock(spec))
-            total, refused, synced = total + added, refused + problems, synced + bool(added)
-        if total and not refused:
-            save_project_lock(project_dir, project)
-    if refused:
-        print(f"project tests locked: REFUSED ({len(refused)} file(s) cannot be added)")
-        for line in refused:
-            print(f"- {line}")
-        return 1
-    if total:
-        print(f"project tests locked: synced {synced} item(s), {total} entr{'y' if total == 1 else 'ies'} added")
-    else:
-        print("project tests locked: nothing to add")
-    return 0
-
-
-def folder_setup(args):
-    """Folder mode: point the run at the plain folder chosen with 'loop_paths.py set --folder'; CannotCheck if not."""
-    folder, args.state = loop_paths.folder_state(args.folder)
-    args.repo = args.folder = folder
-    return folder
-
-
-def folder_no_project(args):
-    """Refuse a spec folder that is an item of a project: folder mode carries single runs only."""
-    if item_of(args.spec_dir) is not None:
-        raise loop_paths.CannotCheck(f"{args.spec_dir} is an item of a project, and folder mode has no project mode")
-
-
-def folder_lock_path(args):
-    """Return the lock's path inside the folder; CannotCheck when outside, as no snapshot would hold its history."""
-    path = os.path.realpath(lock_path(args.spec_dir))
-    if not loop_paths.inside(path, args.folder) or path == args.folder:
-        raise loop_paths.CannotCheck(f"the tests lock {path} is not inside the folder {args.folder}, so no snapshot "
-                                     "would hold its history: put the spec folder inside the folder")
-    return os.path.relpath(path, args.folder).replace(os.sep, "/")
-
-
-class FolderHistory:
-    """The lock as every snapshot of the chained log held it, newest first (what History is for a git specs repo)."""
-
-    def __init__(self, state, rel):
-        """Read the lock at `rel` from every snapshot; a version that cannot be read or was unreadable is noted.
-
-        first_label is the label of the oldest snapshot that holds a readable version of the lock.
-        """
-        import folder_backend
-
-        self.locks, self.unreadable, self.first_label = [], False, None
-        try:
-            for _, entry in reversed(folder_backend.chain(state)):
-                if rel in folder_backend.unreadable_of(entry):
-                    self.unreadable = True
-                    continue
-                info = folder_backend.manifest_of(state, entry).get(rel)
-                if info is None:
-                    continue
-                try:
-                    content = folder_backend.blob_bytes(state, rel, info, entry["n"])
-                    self.locks.append({"tasks": parse_lock(content)["tasks"]})
-                    self.first_label = entry.get("label")
-                except InvalidLock:
-                    self.unreadable = True
-        except folder_backend.Stop as error:
-            raise loop_paths.CannotCheck(str(error)) from error
-
-    def locks_of(self, folder):
-        """Return every snapshot's version of the lock (the folder is the one the history was read for)."""
-        return self.locks
-
-    def unreadable_in(self, folder):
-        """Say whether any snapshot's version of the lock could not be read."""
-        return self.unreadable
-
-
-def locks_gone(args, skip=None):
-    """Return the tests locks the newest snapshot holds that are no longer at their path in the folder, bar `skip`.
-
-    A lock that moved with its spec folder, or was deleted, is a lock whose history cannot be followed: refused.
-    """
-    import folder_backend
-
-    if not os.path.exists(os.path.join(args.state, "log.jsonl")):
-        return []
-    try:
-        entries = folder_backend.chain(args.state)
-        newest = folder_backend.manifest_of(args.state, entries[-1][1]) if entries else {}
-    except folder_backend.Stop as error:
-        raise loop_paths.CannotCheck(str(error)) from error
-    return sorted(name for name in newest if name.rsplit("/", 1)[-1] == LOCK and name != skip
-                  and not os.path.lexists(os.path.join(args.folder, *name.split("/"))))
-
-
-def refuse_gone(args, skip=None):
-    """Refuse (CannotCheck) when a lock the newest snapshot holds is gone from its path."""
-    gone = locks_gone(args, skip)
-    if gone:
-        raise loop_paths.CannotCheck(f"{gone[0]} held a tests lock in the newest snapshot and is gone from there"
-                                     + (f" (and {len(gone) - 1} more)" if len(gone) > 1 else "")
-                                     + ": a moved or deleted lock has no history to compare; put it back")
-
-
-def folder_history(args):
-    """Verify the snapshot store against the anchor the person kept, then return the lock's FolderHistory.
-
-    Refused (CannotCheck) with no history for the lock at its current path, with a lock that began anywhere but at a
-    snapshot 'lock' took, and with a lock the newest snapshot holds that is gone from its path.
-    """
-    rel = folder_lock_path(args)
-    if not args.anchor:
-        raise loop_paths.CannotCheck("no anchor given: pass --anchor <hash> from `folder_backend.py head`; without "
-                                     "it a rewritten snapshot log cannot be told from the real one")
-    loop_paths.check_folder(argparse.Namespace(folder=args.folder, anchor=args.anchor))
-    refuse_gone(args, skip=rel)
-    history = FolderHistory(args.state, rel)
-    if not history.locks and not history.unreadable:
-        raise loop_paths.CannotCheck(f"no history for this lock: no snapshot holds {rel}; run lock again (it takes "
-                                     "one), then check")
-    if history.locks and history.first_label != LOCK_LABEL:
-        raise loop_paths.CannotCheck(f"no history for this lock: the first snapshot to hold {rel} was not taken by "
-                                     "lock, so it may already hold an edited lock")
-    return history
-
-
-def lock_snapshot(args):
-    """Take the snapshot that starts, or extends, the lock's history; its head is the anchor to keep."""
-    import folder_backend
-
-    options = argparse.Namespace(root=args.folder, state=args.state, label=LOCK_LABEL,
-                                 max_file_bytes=folder_backend.MAX_FILE_BYTES, max_entries=folder_backend.MAX_ENTRIES)
-    try:
-        folder_backend.do_snapshot(options)
-    except folder_backend.Stop as error:
-        raise loop_paths.CannotCheck(str(error)) from error
-    print("tests locked: keep the head above as your anchor (best-effort: it proves nothing if the folder's writer "
-          "can also change where you keep it)")
 
 
 def main(argv=None):
