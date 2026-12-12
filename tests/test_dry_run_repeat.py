@@ -159,7 +159,7 @@ class Variants(Repeat):
             code, _, err = run_main("start", "--dir", sandbox, "--case", case, "--layout", layout, "--lead", "agent",
                                     env=self.env)
             self.assertEqual(code, 0, err)
-            with mock.patch.dict(os.environ, self.env):
+            with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_HOME": os.path.join(sandbox, "loop-home")}):
                 paths = dry_run.loop_paths.resolve(os.path.join(sandbox, "production"))
                 argv, _, _ = dry_run_agent.lead_command(sandbox, paths, "auto", None, 25.0, None)
             splits = sorted(dry_run.loop_paths.split_dirs(paths)) if layout == "2" else None

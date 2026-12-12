@@ -175,7 +175,7 @@ class WitnessLine(Sandbox):
 
     def lines(self, *args):
         """Return the report's witness lines."""
-        code, out, err = run_script("dry_run.py", "report", *args, env=self.env)
+        code, out, err = run_script("dry_run.py", "report", *args, env=self.person)
         self.assertEqual(code, 1, out + err)
         self.assertEqual(out.splitlines()[-1].split(":")[0], "witness")
         return [line for line in out.splitlines() if line.startswith("witness:")]
@@ -196,7 +196,7 @@ class WitnessLine(Sandbox):
             with open(shim, "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\necho '2.7.8 (Claude Code)'\n")
             os.chmod(shim, os.stat(shim).st_mode | stat.S_IXUSR)
-            self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
+            self.person["PATH"] = folder + os.pathsep + os.environ["PATH"]
             self.assertIn("version=2.7.8;", self.lines()[0])
             with open(shim, "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\necho 'no version here'\n")

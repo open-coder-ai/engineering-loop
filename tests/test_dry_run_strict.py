@@ -36,11 +36,13 @@ class StrictDryRun(Sandbox):
         home, holder = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.addCleanup(holder.cleanup)
-        self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": ""}
+        self.person = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": "", "TMPDIR": home.name,
+                       "TMP": home.name, "TEMP": home.name}  # the person's own folder; the temp folder holds "last"
         self.sandbox = os.path.join(os.path.realpath(holder.name), "sandbox")
+        self.env = {**self.person, "ENGINEERING_LOOP_HOME": os.path.join(self.sandbox, "loop-home")}
         self.production, self.specs = (os.path.join(self.sandbox, name) for name in ("production", "specs"))
         code, out, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", case,
-                                    "--permissions", mode, env=self.env)
+                                    "--permissions", mode, env=self.person)
         return code, out + err
 
     def begin_strict(self, mode="strict"):

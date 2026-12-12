@@ -16,7 +16,7 @@ class CleanGuard(Sandbox):
     def setUp(self):
         """Start a dry run."""
         self.begin()
-        self.record_file = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")
+        self.record_file = os.path.join(self.person["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")
 
     def folder_with(self, marker_text):
         """Return a folder holding precious files and a marker file with the text."""
@@ -30,7 +30,7 @@ class CleanGuard(Sandbox):
     def test_a_folder_holding_only_the_marker_is_left_alone(self):
         for text in ("{}\n", json.dumps({"case": "word-count"}), json.dumps({"case": "x", "token": "guess"})):
             folder = self.folder_with(text)
-            code, _, err = run_script("dry_run.py", "clean", folder, env=self.env)
+            code, _, err = run_script("dry_run.py", "clean", folder, env=self.person)
             self.assertEqual(code, 2, err)
             self.assertIn("left alone", err)
             self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
@@ -39,7 +39,7 @@ class CleanGuard(Sandbox):
         with open(os.path.join(self.sandbox, MARKER), encoding="utf-8") as handle:
             copied = handle.read()
         folder = self.folder_with(copied)
-        code, _, err = run_script("dry_run.py", "clean", folder, env=self.env)
+        code, _, err = run_script("dry_run.py", "clean", folder, env=self.person)
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
 
@@ -57,7 +57,7 @@ class CleanGuard(Sandbox):
         write(documents, "precious.txt", "keep\n")
         write(documents, MARKER, json.dumps({"token": "x"}))
         self.forged(documents)
-        env = {**self.env, "HOME": os.path.realpath(fake_home.name), "USERPROFILE": os.path.realpath(fake_home.name)}
+        env = {**self.person, "HOME": os.path.realpath(fake_home.name), "USERPROFILE": os.path.realpath(fake_home.name)}
         code, _, err = run_script("dry_run.py", "clean", documents, cwd=tempfile.gettempdir(), env=env)
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.exists(os.path.join(documents, "precious.txt")))
@@ -65,41 +65,108 @@ class CleanGuard(Sandbox):
     def test_a_forged_record_and_marker_cannot_delete_a_folder_start_did_not_build(self):
         folder = self.folder_with(json.dumps({"token": "x"}))
         self.forged(folder)
-        code, _, err = run_script("dry_run.py", "clean", folder, cwd=tempfile.gettempdir(), env=self.env)
+        code, _, err = run_script("dry_run.py", "clean", folder, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
 
     def test_a_sandbox_that_is_a_git_repository_root_is_left_alone(self):
         self.git(self.sandbox, "init", "-q")
-        code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
+        code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.isdir(self.sandbox))
 
     def test_the_current_folder_inside_the_sandbox_is_left_alone(self):
-        code, _, err = run_script("dry_run.py", "clean", self.sandbox, cwd=self.production, env=self.env)
+        code, _, err = run_script("dry_run.py", "clean", self.sandbox, cwd=self.production, env=self.person)
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.isdir(self.sandbox))
 
     def test_an_unreadable_record_is_refused(self):
         write(os.path.dirname(self.record_file), "dry-run-sandboxes.json", "{")
-        code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
+        code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.isdir(self.sandbox))
 
     def test_a_real_sandbox_is_removed_and_forgotten(self):
         with open(self.record_file, encoding="utf-8") as handle:
             self.assertIn(self.sandbox, json.load(handle))
-        code, out, err = run_script("dry_run.py", "clean", self.sandbox, cwd=tempfile.gettempdir(), env=self.env)
+        code, out, err = run_script("dry_run.py", "clean", self.sandbox, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))
         with open(self.record_file, encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), {})
 
+    def test_a_folder_that_carries_its_own_marker_and_loop_home_record_cannot_vouch_for_itself(self):
+        folder = self.folder_with(json.dumps({"token": "abc"}))
+        for name in ("origin.git", "production", "specs", "loop-home"):
+            os.makedirs(os.path.join(folder, name))
+        write(os.path.join(folder, "loop-home"), "dry-run-sandboxes.json",
+              json.dumps({folder: {"token": "abc", "parent": os.path.dirname(folder)}}))
+        code, _, err = run_script("dry_run.py", "clean", folder, cwd=tempfile.gettempdir(), env=self.person)
+        self.assertEqual(code, 2, err)
+        self.assertIn("no matching record", err)
+        self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
+
+    def test_a_loop_home_inside_a_sandbox_cannot_vouch_for_a_folder_outside_it(self):
+        victim = self.folder_with(json.dumps({"token": "t"}))
+        for name in ("origin.git", "production", "specs"):
+            os.makedirs(os.path.join(victim, name))
+        inner = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")  # a session can write it
+        with open(inner, encoding="utf-8") as handle:
+            found = json.load(handle)
+        found[victim] = {"token": "t", "parent": os.path.dirname(victim)}
+        write(os.path.dirname(inner), "dry-run-sandboxes.json", json.dumps(found))
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=tempfile.gettempdir(), env=self.env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("is in a dry-run sandbox", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+        self.assertTrue(os.path.isdir(self.sandbox))
+
+    def outside_victim(self):
+        """Return (a folder with a forged marker and the folders start builds, an outside loop home that holds a forged
+        record for it): all an item session can write, in places no sandbox holds."""
+        victim = self.folder_with(json.dumps({"token": "t"}))
+        for name in ("origin.git", "production", "specs"):
+            os.makedirs(os.path.join(victim, name))
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        write(home.name, "dry-run-sandboxes.json",
+              json.dumps({victim: {"token": "t", "parent": os.path.dirname(victim)}}))
+        return victim, os.path.realpath(home.name)
+
+    def test_clean_is_refused_in_a_loop_item_session_even_with_a_forged_record_in_an_outside_home(self):
+        victim, home = self.outside_victim()
+        env = {**self.person, "ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_ITEM_SESSION": "1"}
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=tempfile.gettempdir(), env=env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("loop item session", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+
+    def test_clean_is_refused_from_a_folder_inside_a_sandbox_even_with_a_forged_record_in_an_outside_home(self):
+        victim, home = self.outside_victim()
+        env = {**self.person, "ENGINEERING_LOOP_HOME": home}
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=self.production, env=env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("inside a dry-run sandbox", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+
+    def test_a_record_file_that_is_a_link_is_refused(self):
+        victim = self.folder_with(json.dumps({"token": "t"}))
+        for name in ("origin.git", "production", "specs"):
+            os.makedirs(os.path.join(victim, name))
+        elsewhere = write(os.path.dirname(victim), "forged.json",
+                          json.dumps({victim: {"token": "t", "parent": os.path.dirname(victim)}}))
+        os.remove(self.record_file)
+        os.symlink(elsewhere, self.record_file)
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=tempfile.gettempdir(), env=self.person)
+        self.assertEqual(code, 2, err)
+        self.assertIn("is a link", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+
     def test_start_refuses_a_folder_directly_under_home_and_creates_nothing(self):
         fake_home = tempfile.TemporaryDirectory()
         self.addCleanup(fake_home.cleanup)
         home = os.path.realpath(fake_home.name)
-        env = {**self.env, "HOME": home, "USERPROFILE": home}
+        env = {**self.person, "HOME": home, "USERPROFILE": home}
         target = os.path.join(home, "sbh")
         code, _, err = run_script("dry_run.py", "start", "--dir", target, cwd=tempfile.gettempdir(), env=env)
         self.assertEqual(code, 2, err)
@@ -111,9 +178,9 @@ class CleanGuard(Sandbox):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         target = os.path.join(os.path.realpath(holder.name), "a", "sb")
-        code, out, err = run_script("dry_run.py", "start", "--dir", target, cwd=tempfile.gettempdir(), env=self.env)
+        code, out, err = run_script("dry_run.py", "start", "--dir", target, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
-        code, out, err = run_script("dry_run.py", "clean", target, cwd=tempfile.gettempdir(), env=self.env)
+        code, out, err = run_script("dry_run.py", "clean", target, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(target))
 

@@ -118,15 +118,19 @@ class Layout2(Sandbox):
         self.addCleanup(home.cleanup)
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": "", **PERSON}
+        self.person = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": "", "TMPDIR": home.name,
+                       "TMP": home.name, "TEMP": home.name, **PERSON}  # the person's own folder and temp folder
         self.sandbox = os.path.join(os.path.realpath(holder.name), "sandbox")
         code, self.started, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", case,
-                                             *(["--layout", "2"] if case != TWO else []), *more, env=self.env)
+                                             *(["--layout", "2"] if case != TWO else []), *more, env=self.person)
         self.assertEqual(code, 0, err)
+        # what a session in the sandbox gets: the sandbox's own loop home, never the person's folder
+        self.env = {**self.person, "ENGINEERING_LOOP_HOME": os.path.join(self.sandbox, "loop-home")}
+        self.person_home = home.name
         self.production = os.path.join(self.sandbox, "production")
         self.specs = os.path.join(self.sandbox, "specs")
         self.folder = os.path.join(self.specs, case)
-        self.home = home.name
+        self.home = self.env["ENGINEERING_LOOP_HOME"]
 
     def resolved(self):
         """Return the paths of the sandbox's production repo, with the person's own folder as the test's."""
@@ -557,56 +561,59 @@ class Overlap(Stepper):
 
 
 class Clean(Layout2):
-    """clean removes what a layout-2 run made in the loop's home, and nothing else."""
+    """clean removes the sandbox with the loop home it made, and nothing in the person's own loop home."""
 
-    def make_work(self, name, origin):
+    def make_work(self, home, name, origin):
         """Make a feature checkout under <home>/work/<project>/ cloned from an origin, as the step does."""
-        folder = os.path.join(self.home, "work", TALLY, name)
+        folder = os.path.join(home, "work", TALLY, name)
         subprocess.run(["git", "clone", "-q", origin, folder], check=True, capture_output=True)
         return folder
 
     def test_clean_removes_the_work_checkouts_and_driver_files_of_the_sandbox_and_nothing_else(self):
         self.begin2(TALLY)
         origin = os.path.join(self.sandbox, "origin.git")
-        mine = self.make_work("count-lines", origin)
+        mine = self.make_work(self.home, "count-lines", origin)
         elsewhere = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, elsewhere, True)
         subprocess.run(["git", "init", "-q", os.path.join(elsewhere, "other.git")], check=True, capture_output=True)
-        theirs = self.make_work("another-feature", os.path.join(elsewhere, "other.git"))
+        theirs = self.make_work(self.person_home, "another-feature", os.path.join(elsewhere, "other.git"))
         key = loop_paths.run_key(self.resolved(), "tally")
-        run_dir = os.path.join(self.home, "project-run")
-        for name in (f"{key}.lock", f"{key}.state.json", f"{key}.stop", "unrelated.lock"):
-            write(run_dir, name, "x")
-        write(os.path.join(run_dir, f"{key}-sessions"), "session-1.out", "x")
+        for name in (f"{key}.lock", f"{key}.state.json", f"{key}.stop"):
+            write(os.path.join(self.home, "project-run"), name, "x")
+        write(os.path.join(self.home, "project-run", f"{key}-sessions"), "session-1.out", "x")
+        person_run = os.path.join(self.person_home, "project-run")
+        for name in (f"{key}.lock", f"{key}.state.json", "unrelated.lock"):
+            write(person_run, name, "theirs")
         sentinel = write(os.path.dirname(self.sandbox), "sentinel.txt", "keep")
-        sentinel_work = write(os.path.join(self.home, "work", "other-project"), "keep.txt", "keep")
-        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
+        sentinel_work = write(os.path.join(self.person_home, "work", "other-project"), "keep.txt", "keep")
+        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))
         self.assertFalse(os.path.exists(mine))
-        for name in (f"{key}.lock", f"{key}.state.json", f"{key}.stop", f"{key}-sessions"):
-            self.assertFalse(os.path.exists(os.path.join(run_dir, name)), name)
-        for kept in (theirs, os.path.join(run_dir, "unrelated.lock"), sentinel, sentinel_work):
+        self.assertFalse(os.path.exists(os.path.join(self.home, "project-run")))
+        for kept in (theirs, sentinel, sentinel_work, os.path.join(person_run, "unrelated.lock"),
+                     os.path.join(person_run, f"{key}.lock"), os.path.join(person_run, f"{key}.state.json")):
             self.assertTrue(os.path.exists(kept), kept)
-        self.assertIn(f"left alone, not cloned from this sandbox's origin: {theirs}", out)
 
     def test_clean_of_a_run_that_made_no_checkout_makes_no_work_folder_and_keeps_what_is_there(self):
         self.begin2(TALLY)
-        sentinel = write(os.path.join(self.home, "work", "other-project"), "keep.txt", "keep")
-        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
+        sentinel = write(os.path.join(self.person_home, "work", "other-project"), "keep.txt", "keep")
+        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(os.path.join(self.home, "work", TALLY)))
+        self.assertFalse(os.path.exists(os.path.join(self.person_home, "work", TALLY)))
         self.assertTrue(os.path.exists(sentinel))
         self.assertFalse(os.path.exists(self.sandbox))
 
     def test_the_projects_work_folder_goes_when_its_last_checkout_does_and_work_stays(self):
         self.begin2(TALLY)
-        os.makedirs(os.path.join(self.home, "work"))  # a work folder an earlier run, or a person, made
-        self.make_work("count-lines", os.path.join(self.sandbox, "origin.git"))
-        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)
+        os.makedirs(os.path.join(self.person_home, "work"))  # a work folder an earlier run, or a person, made
+        theirs = self.make_work(self.person_home, "count-lines", os.path.join(self.sandbox, "origin.git"))
+        self.make_work(self.home, "count-lines", os.path.join(self.sandbox, "origin.git"))
+        code, out, err = run_script("dry_run.py", "clean", self.sandbox, env=self.person)
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(os.path.join(self.home, "work", TALLY)))
-        self.assertTrue(os.path.isdir(os.path.join(self.home, "work")))
+        self.assertFalse(os.path.exists(self.sandbox))  # with its own checkout
+        self.assertTrue(os.path.isdir(theirs), "a checkout in the person's own loop home is not the sandbox's")
+        self.assertTrue(os.path.isdir(os.path.join(self.person_home, "work")))
 
 
 class Guarded(Stepper):
