@@ -12,6 +12,8 @@ logs every decision. The plan is the design that build implements and decides no
 so it must leave nothing for build to guess. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill. Run `begin` before each agent of this stage and `end` after each return, as the rules say
 (`--stage plan`, fix-round re-runs included).
 
+**Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. In folder mode there is no commit: where this stage says commit, take a snapshot with `python "${CLAUDE_SKILL_DIR}/../../scripts/folder_backend.py" --state [state folder] snapshot [project folder]` (the state folder is the one `loop_paths.py set --folder` printed) and ask the person to keep the head it prints. `select_checks.py packs` and `plan`, and `check_coverage.py --seal` and `--stage plan`, read the plan and spec folders only, so they run as written. Never run `check_coverage.py --stage verify` here: in folder mode it refuses.
+
 1. **Explore.** Start `engineering-loop:explorer-agent`. It cannot write files: its whole reply is the current
    state; save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md` with one plain
    write (not `save-findings`, which is for findings replies). Skip it

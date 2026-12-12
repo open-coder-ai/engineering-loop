@@ -17,6 +17,8 @@ The plan decides and build implements it (rules: The plan decides); what the pla
 - Commit a .env or private-key file (secrets stay out of history): refused by the gate.
 <!-- never:end -->
 
+**Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Folder mode has no commit and no branch: a snapshot (`python "${CLAUDE_SKILL_DIR}/../../scripts/folder_backend.py" --state [state folder] snapshot [project folder]`, the state folder being the one `loop_paths.py set --folder` printed) stands for a commit, its number is the `[base]` a task started from, and "the loop branch's head" is the latest snapshot. Take one before a task's first agent. Every script that prints a head hash, a lock included, makes the person keep that hash as the anchor; every `[hash]` below is the one they kept. The spec folder must be inside the project folder, or `lock` refuses. In step 3 neither the small path's commit nor `lock --commit` exists: on both paths run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --folder [project folder] --manifest [spec-folder]/.run/handoff/T[nn]/handover.json [test files]` (name the files: there is no HEAD to say which changed), then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --folder [project folder] --manifest [spec-folder]/.run/handoff/T[nn]/handover.json`, with `--also`, `--reason`, `--approved-by` and `--drop` as in git mode, and the same two calls for a correction. Step 5a (guard scan) is skipped with the line "guard scan skipped: folder mode has no git diff". Where the text reads `git diff [base]` or `git status`, use `folder_backend.py --state [state folder] diff [base] latest` or `changed [base] latest`; `loop_gate.py check commit` becomes `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check snapshot --folder [project folder] --anchor [hash]`. `loop_git.py` and `git` are never run.
+
 ## Before the first task: the baseline
 Once, on the loop branch's head before any task, run the whole suite as step 5 does and write its output to
 `[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); write the names of any failing tests to
@@ -80,11 +82,15 @@ progress.md that the baseline was red; verify still needs the suite green.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks. This is the whole-suite run of the task (step 7 repeats it after a fix): the implementer runs only the
    task's tests, lint and types. Save each full output under `[spec-folder]/.run/handoff/T[nn]/` and read it, and hand
-   an agent only what `evidence.md` says. Then run the three scripts in one call and read
-   its three lines:
+   an agent only what `evidence.md` says. Then run the four scripts in one call and read
+   its four lines:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
-   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
+   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py`, `select_checks.py diff` and `check_tool_configs.py` and
    prints one line each, the full text only for one that fails.
+   In folder mode add `--repo [project folder] --anchor [hash]`, with `[base]` a snapshot number: without the anchor
+   verify-lock cannot check. The call then exits 2 whatever the files hold, because tool-configs and the added-package
+   check compare with git only; their two lines name those guards as absent, and you say so in the run summary and read
+   the other two as below. The lines `UNDECLARED by the plan` and the sizing line still hold.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
    - sizing: the line is a fact, not a verdict: the declared and the actual file count (a "note" line names changed
