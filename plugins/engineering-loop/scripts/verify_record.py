@@ -55,7 +55,13 @@ MAVEN = re.compile(r"\btests run:\s*(\d+),\s*failures:\s*(\d+),\s*errors:\s*(\d+
 FAILURE_WORDS = (r"(?:time(?:d)?[\s-]?out|crash(?:ed)?|panic(?:ked)?|killed|aborted|segmentation fault|segfault"
                  r"|core dumped|interrupted|cancel(?:l)?ed)")
 FAILURE_WORD = re.compile(rf"\b{FAILURE_WORDS}\b")
-ZERO_FAILURE = re.compile(rf"\b0\s+{FAILURE_WORDS}\b|\b{FAILURE_WORDS}\s*[:=]\s*0\b")
+ZERO_FAILURE = re.compile(rf"\b0\s+{FAILURE_WORDS}\b|\b{FAILURE_WORDS}\s*[:=]\s*0\b"
+                          r"|(?:^|#|\u2139)\s*cancel(?:l)?ed\s+0(?![\d.])")  # the last: node's '# cancelled 0'
+BUN_RAN = re.compile(r"\bran\s+\d+\s+tests?\s+across\s+\d+\s+files?\b")
+BUN_ZERO_FAIL = re.compile(r"(?<![\d.])0\s+fail\b")
+GRADLE_BUILD = re.compile(r"\bbuild successful\b")  # a test task that ran: '> Task :app:test', not '...:testClasses'
+GRADLE_TEST = re.compile(r">\s*task\s+(?::[\w.-]+)*:?[\w-]*test(?![\w-])"
+                         r"(?!\s+(?:up-to-date|no-source|skipped|from-cache|failed))")
 UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
 EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
                   r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
@@ -507,6 +513,7 @@ def ran_verdict(cell):
     """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
     text = " ".join(cell.strip().lower().split())
     text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
+    gradle = 1 if GRADLE_BUILD.search(text) and GRADLE_TEST.search(text) else 0
     cargo, why = cargo_total(text) if "test result:" in text else (0, None)
     maven, why = maven_total(text) if not why and "tests run:" in text else (0, why)
     if why:
@@ -575,14 +582,15 @@ def ran_verdict(cell):
     ran = numbers(RUN_COUNT, text) if has_digit and any(
         mark in text for mark in ("test", "example", "total")) else []
     unit = numbers((RAN_COUNT,), text) if has_digit and "ran" in text else []
-    if unit and not OK_WORD.search(text):
+    bun = BUN_RAN.search(text) and passed and BUN_ZERO_FAIL.search(text)
+    if unit and not (OK_WORD.search(text) or bun):
         return "it gives a run count without the runner's OK"
     ran += unit
     for values in (passed, skipped, ran):
         if len(set(values)) > 1:
             return "its summaries disagree"
     cases += unit_passes
-    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven
+    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven + gradle
     if ran and not passed and not cases:
         total = ran[0] - (skipped[0] if skipped else 0)
     elif ran and passed and ran[0] != passed[0] + (skipped[0] if skipped else 0):
