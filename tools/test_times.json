@@ -6524,6 +6524,18 @@
   "test_folder_context.SetupCommands.test_set_specs_says_it_saved_nothing": 0.2,
   "test_folder_context.SetupCommands.test_show_refuses_a_specs_folder_inside_the_project_folder": 0.2,
   "test_folder_context.SetupCommands.test_show_works_on_the_folder_and_keeps_the_specs_outside_it": 0.2,
-  "test_folder_context.SetupCommands.test_start_gets_past_context_and_names_the_first_missing_piece": 0.7
+  "test_folder_context.SetupCommands.test_start_gets_past_context_and_names_the_first_missing_piece": 0.7,
+  "test_gate_positional_holes.PositionalHoles.test_a_script_at_the_depth_limit_keeps_the_reading_of_every_argument_by_every_writer": 0.188,
+  "test_gate_positional_holes.PositionalHoles.test_a_script_that_only_reads_or_never_names_the_plugin_is_allowed": 0.343,
+  "test_gate_positional_holes.PositionalHoles.test_a_subcommand_word_that_names_a_file_in_the_cwd_is_still_refused": 0.359,
+  "test_gate_positional_holes.PositionalHoles.test_a_write_into_the_plugin_on_the_same_line_is_still_refused": 1.987,
+  "test_gate_positional_holes.PositionalHoles.test_a_write_through_a_positional_fed_by_a_here_string_to_xargs_is_refused": 0.296,
+  "test_gate_positional_holes.PositionalHoles.test_a_write_through_a_positional_in_a_command_substitution_is_refused": 0.334,
+  "test_gate_positional_holes.PositionalHoles.test_a_write_through_a_positional_in_a_nested_shell_is_refused": 0.455,
+  "test_gate_positional_holes.PositionalHoles.test_a_write_through_a_variable_or_dotdot_path_is_still_refused": 0.737,
+  "test_gate_positional_holes.PositionalHoles.test_an_unset_or_redirected_variable_never_makes_a_file_outside_the_plugin_scripts_a_script": 2.405,
+  "test_gate_positional_holes.PositionalHoles.test_every_prescribed_form_with_its_reply_on_stdin_is_allowed_with_the_variable_set_or_unset": 4.524,
+  "test_gate_positional_holes.PositionalHoles.test_only_python_running_a_plugin_script_is_read_that_way": 0.406,
+  "test_gate_positional_holes.PositionalHoles.test_the_form_fails_on_the_base_reading": 0.428
  }
 }

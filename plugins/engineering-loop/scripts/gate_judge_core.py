@@ -259,9 +259,9 @@ class JudgeCore:
         (gate_trust_positional), judged as any command where the loop judges, and for a write to the plugin anywhere;
         for a script that cannot be so read, its arguments against the writers it names."""
         script = gate_trust_positional.positional_script(words)
-        if script is None:
+        if script is None or depth >= SCRIPT_DEPTH:  # not to be put in, or no depth left to judge it: the older reading
             return gate_trust_positional.positional_plugin(words, folder)
-        found = self.run(script, folder, depth + 1, hops) if depth < SCRIPT_DEPTH else []
+        found = self.run(script, folder, depth + 1, hops)
         return found if judges(folder) else gate_trust_positional.plugin_only(found)  # only the plugin rule is global
 
     @staticmethod
