@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5b gate_shell split
+    "gate_shell_config.py", "gate_shell_env.py", "gate_shell_split.py", "gate_shell_words.py",
     # H5 gate_rules split
     "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
     # H5 preflight split 2
