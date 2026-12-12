@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, seal, write
+from helpers import SCRIPTS, holds_nothing, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -64,10 +64,14 @@ class Sandbox(unittest.TestCase):
         self.addCleanup(home.cleanup)
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": ""}
+        self.person = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": "", "TMPDIR": home.name,
+                       "TMP": home.name, "TEMP": home.name}  # the person's own folder; the temp folder holds "last"
         self.sandbox = os.path.join(os.path.realpath(holder.name), "sandbox")
-        code, self.started, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", case, env=self.env)
+        code, self.started, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", case,
+                                             env=self.person)
         self.assertEqual(code, 0, err)
+        # a session in the sandbox gets the sandbox's own loop home; the person's folder is never read or written
+        self.env = {**self.person, "ENGINEERING_LOOP_HOME": os.path.join(self.sandbox, "loop-home")}
         self.production = os.path.join(self.sandbox, "production")
         self.specs = os.path.join(self.sandbox, "specs")
 
@@ -84,7 +88,7 @@ class Sandbox(unittest.TestCase):
 
     def report(self, *args):
         """Run the report and return (exit status, output)."""
-        code, out, err = run_script("dry_run.py", "report", *args, env=self.env)
+        code, out, err = run_script("dry_run.py", "report", *args, env=self.person)
         return code, out + err
 
     def complete(self, files=None, agents=()):
@@ -215,12 +219,12 @@ class DryRun(Sandbox):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_start_refuses_a_folder_that_holds_something(self):
-        code, _, err = run_script("dry_run.py", "start", "--dir", self.sandbox, env=self.env)
+        code, _, err = run_script("dry_run.py", "start", "--dir", self.sandbox, env=self.person)
         self.assertEqual(code, 2)
         self.assertIn("not empty", err)
 
     def test_start_refuses_a_case_that_does_not_exist(self):
-        code, _, err = run_script("dry_run.py", "start", "--case", "nope", env=self.env)
+        code, _, err = run_script("dry_run.py", "start", "--case", "nope", env=self.person)
         self.assertEqual(code, 2)
         self.assertIn("word-count", err)
 
@@ -271,17 +275,16 @@ class DryRun(Sandbox):
         self.assertIn("fail  the specs repo is committed", out)
 
     def test_clean_removes_the_sandbox_and_the_saved_link(self):
-        code, out, err = run_script("dry_run.py", "clean", env=self.env)
+        code, out, err = run_script("dry_run.py", "clean", env=self.person)
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(self.sandbox))
-        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "repos.json"), encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle)["projects"], {})
+        self.assertFalse(os.path.exists(self.sandbox))  # its own loop home, with the saved link, went with it
+        self.assertTrue(holds_nothing(self.person["ENGINEERING_LOOP_HOME"]))
         self.assertEqual(self.report()[0], 2)
 
     def test_clean_refuses_a_folder_that_is_not_a_sandbox(self):
         with tempfile.TemporaryDirectory() as folder:
             write(folder, "notes.txt", "mine\n")
-            code, _, err = run_script("dry_run.py", "clean", folder, env=self.env)
+            code, _, err = run_script("dry_run.py", "clean", folder, env=self.person)
             self.assertEqual(code, 2)
             self.assertIn("not a dry-run sandbox", err)
             self.assertTrue(os.path.exists(os.path.join(folder, "notes.txt")))

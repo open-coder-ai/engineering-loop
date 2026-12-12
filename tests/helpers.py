@@ -48,6 +48,11 @@ def allow_remote(path, home=None):
     return path
 
 
+def holds_nothing(folder):
+    """Say whether a folder has nothing in it (a folder that is not there holds nothing)."""
+    return not os.path.isdir(folder) or not os.listdir(folder)
+
+
 def run_script(name, *args, cwd=None, env=None, stdin=None):
     """Run a script as the orchestrator agent would and return (exit code, stdout, stderr)."""
     result = subprocess.run(

@@ -252,7 +252,8 @@ def repeat(args, dry):
         report["runs"].append(entry)
         try:
             entry["lead_exit"] = start_and_lead(dry, case, args, sandbox, words[name])
-            results = dry.checks(sandbox, "agent")
+            with dry.inside_home(sandbox):
+                results = dry.checks(sandbox, "agent")
             entry["checks"] = {what: bool(passed) for what, passed, _ in results}
             entry["passed"] = f"{sum(entry['checks'].values())} of {len(results)}"
         except (dry.Stop, OSError, project_run.Refused, loop_paths.NotSet) as error:
@@ -260,7 +261,8 @@ def repeat(args, dry):
         except Exception as error:  # fail closed on spend: record it, save, and start no further run
             entry["error"], report["crashed"] = f"{type(error).__name__}: {error}", number
         try:
-            entry["cost"] = run_cost(sandbox) if os.path.isdir(sandbox) else run_cost_none()
+            with dry.inside_home(sandbox):
+                entry["cost"] = run_cost(sandbox) if os.path.isdir(sandbox) else run_cost_none()
         except Exception:  # a cost that cannot be read is unmeasured, and the run is charged its cap
             entry["cost"] = run_cost_none()
         tally(report)
