@@ -22,6 +22,7 @@ def load(*parts):
 
 LIBRARIES = (
     "folder_context.py",  # H1 (FM-1b, FM-4a): a recorded folder stands where a git repo does; imported, not drawn
+    "tip_box.py",  # imported by project_step.py (W2-04b): a green tip with the suite's box state; no CLI
     "verify_box_env.py",  # imported by verify_box.py (W2-30a): the env scrub and the --checkout guard; no CLI
     # R1 verify_record (this PR)
     "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",

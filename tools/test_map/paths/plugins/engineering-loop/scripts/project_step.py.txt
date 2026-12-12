@@ -27,3 +27,4 @@ test_project_step_layout2
 test_project_step_record
 test_run_trace
 test_skill_commands
+test_tip_box
