@@ -1134,6 +1134,11 @@ class BoxProbe:
         return os.listdir(self.outside) == []
 
 
+def says(text, code=0):
+    """Return a suite command that prints text on stderr, as the code under test could, and exits with code."""
+    return f"{sys.executable} -c \"import sys; print('{text}', file=sys.stderr); sys.exit({code})\""
+
+
 class SuiteBox(BoxProbe, unittest.TestCase):
     """W2-04: run_suite runs each approved test command in the verify box, and says when it cannot."""
 
@@ -1176,6 +1181,22 @@ class SuiteBox(BoxProbe, unittest.TestCase):
         self.assertIn("verify box will not start", str(caught.exception))
         self.assertIn("not a failing suite", str(caught.exception))
         self.assertEqual(self.ctx["suite_box"], "would not start")
+
+    @BOX
+    def test_a_suite_that_prints_the_would_not_start_line_is_a_failing_suite_not_a_refusal(self):
+        self.ctx["cfg"]["suite"] = [says("error: cannot check: the verify box will not start: x", 2)]
+        self.assertEqual(project_run.run_suite(self.ctx, self.tree), self.ctx["cfg"]["suite"][0])
+        self.assertTrue(self.ctx["suite_box"].startswith("verify box: on ("), self.ctx["suite_box"])
+
+    @BOX
+    def test_a_suite_that_prints_a_box_line_leaves_the_recorded_state_the_launchers(self):
+        for text in ("verify box: not available (x); the command ran without it", "verify box: hello"):
+            ctx = {"cfg": {"suite": [says(text)], "hours": 1}}
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertIsNone(project_run.run_suite(ctx, self.tree))
+            self.assertTrue(ctx["suite_box"].startswith("verify box: on ("), (text, ctx["suite_box"]))
+            self.assertEqual(said.getvalue(), "")
 
     @BOX
     def test_a_failing_command_in_the_box_is_still_a_failing_suite(self):

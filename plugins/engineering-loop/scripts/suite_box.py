@@ -34,18 +34,21 @@ def unboxed(ctx, reason):
     ctx["suite_box"] = state
 
 
-def box_failure(ctx, code, text):
-    """Read the box's lines in a command's error text and record its state; return the line saying it would not
-    start (the command did not run), else None. A box that ran the command unboxed after all (its own check found it
-    unsafe here) is recorded and said once, as an unavailable box is."""
-    for line in text.splitlines():
-        if code == 2 and line.startswith(NO_START):
-            ctx["suite_box"] = "would not start"
-            return line
-        if line.startswith(f"{verify_box.PREFIX}not available ("):
-            unboxed(ctx, line[len(verify_box.PREFIX) + len("not available ("):].split("); the command ran")[0])
-        elif line.startswith(verify_box.PREFIX):
-            ctx["suite_box"] = line
+def box_failure(ctx, code, text, boxed):
+    """Read the launcher's status line and record the box's state; return the line saying it would not start (the
+    command did not run), else None. Only the FIRST line of the error text counts, and only when the command was
+    boxed: the launcher always writes one status line before it execs or exits, so nothing the command prints
+    afterwards (its code is the code under test) can be first. A box that ran the command unboxed after all (its own
+    check found it unsafe here) is recorded and said once, as an unavailable box is."""
+    lines = text.splitlines()
+    line = lines[0] if boxed and lines else ""
+    if code == 2 and line.startswith(NO_START):
+        ctx["suite_box"] = "would not start"
+        return line
+    if line.startswith(f"{verify_box.PREFIX}not available ("):
+        unboxed(ctx, line[len(verify_box.PREFIX) + len("not available ("):].split("); the command ran")[0])
+    elif line.startswith(verify_box.PREFIX):
+        ctx["suite_box"] = line
     return None
 
 
@@ -60,8 +63,9 @@ def passes(ctx, command, env, tree, seconds):
     except suite_clone.NoShell as error:
         raise project_run.Refused(f"{error}; that is not a failing suite, and nothing was recorded against the code")
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    launched = box_argv(ctx, argv, tree)
     try:
-        process = subprocess.Popen(box_argv(ctx, argv, tree), cwd=tree, stdin=subprocess.DEVNULL,
+        process = subprocess.Popen(launched, cwd=tree, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    encoding="utf-8", errors="replace", env=env, **flags)
     except OSError:
@@ -78,7 +82,7 @@ def passes(ctx, command, env, tree, seconds):
         project_run.end_group(process)
         raise
     project_run.end_group(process, grace=False)
-    failure = box_failure(ctx, process.returncode, said or "")
+    failure = box_failure(ctx, process.returncode, said or "", launched is not argv)
     if failure:
         raise project_run.Refused(f"{failure}; that is not a failing suite, and nothing was recorded against the code")
     return process.returncode == 0
@@ -91,6 +95,7 @@ def boxed_run(ctx, command, env, tree, run, timeout):
         argv = suite_clone.command_argv(command, env)
     except suite_clone.NoShell as error:
         return None, str(error)
-    code, why = run(box_argv(ctx, argv, tree), tree, timeout, env=env)
-    failure = box_failure(ctx, code, why or "") if code is not None else None
+    launched = box_argv(ctx, argv, tree)
+    code, why = run(launched, tree, timeout, env=env)
+    failure = box_failure(ctx, code, why or "", launched is not argv) if code is not None else None
     return (None, f"did not run: {failure}; a person must check the verify box here") if failure else (code, why)

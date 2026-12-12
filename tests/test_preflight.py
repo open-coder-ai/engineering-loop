@@ -481,6 +481,21 @@ class CommandsInTheBox(test_project_run.BoxProbe, Case):
         self.assertEqual(said.getvalue(), "verify box: not available (stubbed); the command ran without it\n")
 
     @test_project_run.BOX
+    def test_a_command_that_prints_box_lines_neither_is_a_refusal_nor_sets_the_state(self):
+        ctx = self.ctx()
+        for text, code, why in (("error: cannot check: the verify box will not start: x", 2, "exited 2"),
+                                ("verify box: not available (x); the command ran without it", 0, None),
+                                ("verify box: hello", 0, None)):
+            self.set_preflight(**{"Unit tests": f"`{test_project_run.says(text, code)}`"})
+            ctx = self.ctx()
+            status, message = preflight.check_commands(ctx)
+            self.assertEqual(status, "fail" if why else "pass", message)
+            if why:
+                self.assertIn(why, message)
+                self.assertNotIn("did not run", message)
+            self.assertTrue(ctx["suite_box"].startswith("verify box: on ("), (text, ctx["suite_box"]))
+
+    @test_project_run.BOX
     def test_a_box_that_will_not_start_fails_the_check_and_says_so(self):
         hidden = os.path.join(self.fake, ".cache")  # a temp folder in a hidden folder of the home: the box refuses
         os.mkdir(hidden)
