@@ -18,6 +18,7 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import folder_context
 import gate_address
 import gate_commands
 import gate_confread
@@ -385,6 +386,8 @@ def hooks_installed(repo):
 
 def git_hooks(args):
     """Install the optional git hooks in this clone, or say which are there; the person runs this, never an agent."""
+    if folder_context.hooks_absent(loop_paths, args.repo):  # a recorded plain folder: no git, so no hooks, exit 0
+        return 0
     try:
         folder = hooks_folder(args.repo)
     except CannotCheck as error:
