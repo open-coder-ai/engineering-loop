@@ -63,7 +63,7 @@ from project_run_text import (
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
     transcript_usage, usage_of)
-from project_run_job import join_job
+from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
     new_item, release_signals, reserve, session_folder, session_names, texts_of)
@@ -409,19 +409,6 @@ def communicate(process, timeout):
             pipe.close()
         raise
     return texts_of(process, chunks)
-
-
-def end_job(process):
-    """End every process in the child's Job Object and close it; nothing when the child has none."""
-    held = getattr(process, "job", None)
-    if not held:
-        return
-    process.job = None
-    kernel, job = held
-    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
-        kernel.TerminateJobObject(ctypes.c_void_p(job), 1)
-    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
-        kernel.CloseHandle(ctypes.c_void_p(job))
 
 
 def end_group(process, grace=True):

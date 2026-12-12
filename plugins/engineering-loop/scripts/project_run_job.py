@@ -1,4 +1,5 @@
 """Windows job objects for the driver's child processes (moved unchanged out of project_run.py)."""
+import contextlib
 import ctypes
 import sys
 
@@ -28,3 +29,16 @@ def join_job(process):
         process.job = (kernel, job)
     except (OSError, AttributeError, TypeError, ValueError):
         return
+
+
+def end_job(process):
+    """End every process in the child's Job Object and close it; nothing when the child has none."""
+    held = getattr(process, "job", None)
+    if not held:
+        return
+    process.job = None
+    kernel, job = held
+    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+        kernel.TerminateJobObject(ctypes.c_void_p(job), 1)
+    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+        kernel.CloseHandle(ctypes.c_void_p(job))
