@@ -6517,6 +6517,8 @@
   "test_folder_context.PreflightChecks.test_the_report_only_lines_say_no_git_instead_of_asking_github": 0.0,
   "test_folder_context.SetupCommands.test_a_folder_that_was_never_recorded_is_still_refused": 0.2,
   "test_folder_context.SetupCommands.test_a_split_starts_without_an_origin_in_folder_mode_only": 0.1,
+  "test_folder_context.SetupCommands.test_check_in_an_unrecorded_folder_is_as_before": 0.4,
+  "test_folder_context.SetupCommands.test_check_never_passes_in_a_recorded_folder_and_keeps_its_exit_codes": 0.6,
   "test_folder_context.SetupCommands.test_git_hooks_in_a_git_repo_still_work": 0.2,
   "test_folder_context.SetupCommands.test_git_hooks_status_and_install_say_there_are_no_hooks_and_install_nothing": 0.3,
   "test_folder_context.SetupCommands.test_identity_says_it_checked_nothing_and_never_passes": 0.1,

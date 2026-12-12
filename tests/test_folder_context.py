@@ -94,6 +94,21 @@ class SetupCommands(unittest.TestCase):
         self.assertIn("not installed", out)
         self.assertNotIn("folder mode", out)
 
+    def test_check_never_passes_in_a_recorded_folder_and_keeps_its_exit_codes(self):
+        for event, expected in (("commit", 0), ("push", 0), ("pr", 2), ("merge", 2)):
+            code, out, _ = run_script("loop_gate.py", "check", event, "--repo", self.project, env=self.env)
+            line = f"loop rules: not applicable in folder mode (no git): nothing checked before {event}\n"
+            self.assertEqual((code, out), (expected, line), event)
+            self.assertNotIn("pass", out)
+
+    def test_check_in_an_unrecorded_folder_is_as_before(self):
+        other = os.path.join(os.path.dirname(self.project), "other")
+        os.makedirs(other)
+        code, out, _ = run_script("loop_gate.py", "check", "commit", "--repo", other, env=self.env)
+        self.assertEqual((code, out), (0, "loop rules: pass before commit\n"))
+        code, out, error = run_script("loop_gate.py", "check", "pr", "--repo", other, env=self.env)
+        self.assertEqual((code, out, error), (2, "", "error: not on a loop branch: nothing was checked\n"))
+
     def test_start_gets_past_context_and_names_the_first_missing_piece(self):
         code, out, error = run_script("project_step.py", "start", cwd=self.project, env=self.env)
         self.assertNotIn("is not inside a git repository", out + error)

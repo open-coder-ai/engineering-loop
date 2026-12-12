@@ -92,6 +92,17 @@ def hooks_absent(lp, repo):
     return bool(found)
 
 
+def check_absent(lp, repo, event):
+    """Answer `loop_gate.py check <event>` in a recorded plain folder: one line, never a pass; else None.
+
+    commit and push exit 0; pr and merge keep the exit 2 they have always had there (no loop branch to check).
+    """
+    if top(lp, repo) is None:
+        return None
+    print(f"loop rules: not applicable in folder mode (no git): nothing checked before {event}")
+    return 2 if event in ("pr", "merge") else 0
+
+
 def check_merges(ctx):
     """Preflight check 4 in folder mode: skipped, no git; its own extra line refuses `Item merges: auto`."""
     if AUTO.search(ctx["pre"]):
