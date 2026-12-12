@@ -1,5 +1,6 @@
 """Tests for DR-ISO-1: every dry-run sandbox runs with its own loop home (<sandbox>/loop-home), so the item checkouts,
-gate records, hook logs and state are per sandbox, and the person's own loop home is never read or written.
+gate records, hook logs and state are per sandbox. The person's own loop home keeps only the record that proves
+start made a sandbox, and the pointer to the last one.
 
 Every session here is a stand-in command (a Python script); no test starts claude."""
 import contextlib
@@ -117,6 +118,13 @@ class Isolation(unittest.TestCase):
         self.assertEqual([one["lead_exit"] for one in runs], [0, 0], "a lead session ended with a refused step")
         return [one["sandbox"] for one in runs]
 
+    def only_the_record_in_the_persons_home(self):
+        """Require that the person's loop home (the default one, under the test's HOME) holds only what start keeps
+        there: the record that proves it made the sandboxes and the pointer to the last one."""
+        self.assertEqual(os.listdir(self.fake), [".engineering-loop"])
+        home = os.path.join(self.fake, ".engineering-loop")
+        self.assertLessEqual(set(os.listdir(home)), {"dry-run-sandboxes.json", "dry-run.json"})
+
     def seen(self, sandbox):
         """Return the real paths of the repos the sandbox's own hook log names (its hook-seen.json)."""
         with open(os.path.join(sandbox, "loop-home", "hook-seen.json"), encoding="utf-8") as handle:
@@ -143,10 +151,9 @@ class Isolation(unittest.TestCase):
         self.assertFalse(set(self.seen(first)) & set(self.seen(second)))
         self.assertNotEqual(os.path.join(first, "loop-home", "hook-seen.json"),
                             os.path.join(second, "loop-home", "hook-seen.json"))
-        self.assertEqual(os.listdir(self.fake), [], "a dry run wrote into the person's HOME")
-        for place in (self.fake, self.holder):  # nothing of the loop's home is in the person's HOME or temp folder
-            self.assertFalse([name for name in os.listdir(place) if name in ("work", "hook-seen.json", "repos.json",
-                                                                             ".engineering-loop", "project-run")])
+        self.only_the_record_in_the_persons_home()
+        for name in ("work", "hook-seen.json", "repos.json", "project-run"):  # nor in the temp folder
+            self.assertFalse(os.path.exists(os.path.join(self.holder, name)))
 
     def test_a_second_sandbox_does_not_reuse_the_first_sandboxs_item_checkout(self):
         first, second = self.repeat()
@@ -185,23 +192,52 @@ class Isolation(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         code, out, err = self.main("report", sandbox, "--lead", "agent")
         self.assertIn(code, (0, 1), out + err)  # the stand-in lead did nothing: the report may fail, it must not stop
-        self.assertEqual(os.listdir(self.fake), [], "a dry run wrote into the person's HOME")
+        self.only_the_record_in_the_persons_home()
         code, out, err = self.main("clean", sandbox)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(sandbox))
-        self.assertEqual(os.listdir(self.fake), [], "clean wrote into the person's HOME")
+        self.only_the_record_in_the_persons_home()
+        with open(os.path.join(self.fake, ".engineering-loop", "dry-run-sandboxes.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {})
 
-    def test_the_sandbox_is_not_a_sandbox_when_only_the_persons_home_holds_its_record(self):
+    def test_a_record_made_only_in_the_sandboxs_own_loop_home_proves_nothing(self):
         sandbox = os.path.join(self.holder, "sb")
         code, out, err = self.main("start", "--dir", sandbox, "--case", CASE, "--layout", "2", "--lead", "agent")
         self.assertEqual(code, 0, out + err)
-        with open(os.path.join(sandbox, "loop-home", "dry-run-sandboxes.json"), encoding="utf-8") as handle:
-            record = handle.read()
-        os.remove(os.path.join(sandbox, "loop-home", "dry-run-sandboxes.json"))
-        write(os.path.join(self.fake, ".engineering-loop"), "dry-run-sandboxes.json", record)  # copied to the person's
-        code, _, err = self.main("clean", sandbox)
+        os.remove(os.path.join(self.fake, ".engineering-loop", "dry-run-sandboxes.json"))  # the person's record is gone
+        code, _, err = self.main("clean", sandbox)  # the sandbox's own copy in loop-home is still there
         self.assertEqual(code, 2, err)
-        self.assertTrue(os.path.isdir(sandbox), "clean removed a sandbox the sandbox's own record did not vouch for")
+        self.assertTrue(os.path.isdir(sandbox), "clean removed a sandbox the person's own record did not vouch for")
+
+    def test_the_last_started_pointer_is_never_written_through_a_link(self):
+        victim = write(self.holder, "victim.txt", "keep\n")
+        home = os.path.join(self.fake, ".engineering-loop")
+        os.makedirs(home)
+        os.symlink(victim, os.path.join(home, "dry-run.json"))
+        sandbox = os.path.join(self.holder, "sb")
+        code, out, err = self.main("start", "--dir", sandbox, "--case", CASE, "--layout", "2", "--lead", "agent")
+        self.assertEqual(code, 0, out + err)
+        with open(victim, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "keep\n")
+        self.assertFalse(os.path.islink(os.path.join(home, "dry-run.json")))  # replaced, not followed
+
+    def test_a_pointer_that_is_a_link_or_corrupt_is_refused_and_never_stops_clean(self):
+        sandbox = os.path.join(self.holder, "sb")
+        code, out, err = self.main("start", "--dir", sandbox, "--case", CASE, "--layout", "2", "--lead", "agent")
+        self.assertEqual(code, 0, out + err)
+        pointer = os.path.join(self.fake, ".engineering-loop", "dry-run.json")
+        victim = write(self.holder, "other.json", json.dumps({"last": sandbox}))
+        os.remove(pointer)
+        os.symlink(victim, pointer)
+        code, _, err = self.main("report")  # no folder given: it would read the pointer
+        self.assertEqual(code, 2, err)
+        os.remove(pointer)
+        write(os.path.dirname(pointer), "dry-run.json", "{")
+        code, _, err = self.main("report")
+        self.assertEqual(code, 2, err)
+        code, out, err = self.main("clean", sandbox)  # a corrupt pointer must not stop the clean that is named
+        self.assertEqual(code, 0, out + err)
+        self.assertFalse(os.path.exists(sandbox))
 
 
 if __name__ == "__main__":

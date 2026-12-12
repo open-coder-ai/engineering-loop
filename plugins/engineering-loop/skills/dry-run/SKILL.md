@@ -148,9 +148,10 @@ features (sandbox only, said as above). The lead runs `project_step.py start --s
 split, each with the feature's name for the item's, and begin with the split's name when the project has more than one
 split. Every sandbox has its own loop home, `<sandbox>/loop-home`, which `start` prints: the feature checkouts
 (`<loop home>/work/<project>/`), the driver files, the gate's records and the hook logs are in it, and the lead and item
-sessions run with it as `ENGINEERING_LOOP_HOME`. A dry run never reads or writes your own `~/.engineering-loop`. Set
-`ENGINEERING_LOOP_HOME` to the sandbox's loop home for a loop command you run yourself in the sandbox. `dry_run.py
-clean` removes the sandbox with its loop home. For `feature-overlap`
+sessions run with it as `ENGINEERING_LOOP_HOME`. Your own loop home holds only the record that proves `start` made the
+sandbox (`clean` trusts only that) and the pointer to the last sandbox started. Set `ENGINEERING_LOOP_HOME` to the
+sandbox's loop home for a loop command you run yourself in the sandbox. `dry_run.py clean` removes the sandbox with its
+loop home. For `feature-overlap`
 `report` prints the `NOTE` lines of what the lead's skill says to do about the overlap (quoting the skill's lines);
 they are for a live run and change no verdict.
 

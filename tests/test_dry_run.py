@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, holds_nothing, run_script, seal, write
+from helpers import SCRIPTS, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -278,7 +278,11 @@ class DryRun(Sandbox):
         code, out, err = run_script("dry_run.py", "clean", env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))  # its own loop home, with the saved link, went with it
-        self.assertTrue(holds_nothing(self.person["ENGINEERING_LOOP_HOME"]))
+        home = self.person["ENGINEERING_LOOP_HOME"]  # only the record of sandboxes (now empty) stays in the person's
+        names = ("dry-run-sandboxes.json", "dry-run.json", "repos.json", "work", "hook-seen.json")
+        self.assertTrue(all(os.path.exists(os.path.join(home, name)) is (name == names[0]) for name in names))
+        with open(os.path.join(home, "dry-run-sandboxes.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {})
         self.assertEqual(self.report()[0], 2)
 
     def test_clean_refuses_a_folder_that_is_not_a_sandbox(self):

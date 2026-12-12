@@ -232,10 +232,9 @@ class CleanClosesFirst(Sandbox):
             self.assertEqual([h.name for h in handles if not h.closed and h.name == path], [], "removed while open")
             real_remove(path)
 
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(dry_run, "open", tracked, create=True), \
+        with mock.patch.dict(os.environ, self.person), mock.patch.object(dry_run, "open", tracked, create=True), \
                 mock.patch.object(dry_run.os, "remove", side_effect=remove), \
-                mock.patch.object(tempfile, "tempdir", self.person["TMPDIR"]), \
-                contextlib.redirect_stdout(io.StringIO()) as out:  # the pointer is in the person's temp folder
+                contextlib.redirect_stdout(io.StringIO()) as out:  # the pointer is in the person's own loop home
             self.assertTrue(os.path.exists(dry_run.last_path()))
             self.assertEqual(dry_run.main(["clean", self.sandbox]), 0)
             self.assertFalse(os.path.exists(dry_run.last_path()))

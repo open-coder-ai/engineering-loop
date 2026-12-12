@@ -16,7 +16,7 @@ class CleanGuard(Sandbox):
     def setUp(self):
         """Start a dry run."""
         self.begin()
-        self.record_file = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")
+        self.record_file = os.path.join(self.person["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")
 
     def folder_with(self, marker_text):
         """Return a folder holding precious files and a marker file with the text."""
@@ -92,7 +92,19 @@ class CleanGuard(Sandbox):
         code, out, err = run_script("dry_run.py", "clean", self.sandbox, cwd=tempfile.gettempdir(), env=self.person)
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(self.sandbox))
-        self.assertFalse(os.path.exists(self.record_file))  # the record was in the sandbox's own home: gone with it
+        with open(self.record_file, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {})
+
+    def test_a_folder_that_carries_its_own_marker_and_loop_home_record_cannot_vouch_for_itself(self):
+        folder = self.folder_with(json.dumps({"token": "abc"}))
+        for name in ("origin.git", "production", "specs", "loop-home"):
+            os.makedirs(os.path.join(folder, name))
+        write(os.path.join(folder, "loop-home"), "dry-run-sandboxes.json",
+              json.dumps({folder: {"token": "abc", "parent": os.path.dirname(folder)}}))
+        code, _, err = run_script("dry_run.py", "clean", folder, cwd=tempfile.gettempdir(), env=self.person)
+        self.assertEqual(code, 2, err)
+        self.assertIn("no matching record", err)
+        self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
 
     def test_start_refuses_a_folder_directly_under_home_and_creates_nothing(self):
         fake_home = tempfile.TemporaryDirectory()
