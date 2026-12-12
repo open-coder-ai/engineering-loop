@@ -29,6 +29,7 @@ LIBRARIES = (
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
+    "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
     "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",
