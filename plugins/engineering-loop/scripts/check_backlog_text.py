@@ -2,11 +2,10 @@
 import math
 import os
 import re
-import stat
 import unicodedata
 
 import loop_paths
-from loop_md import read_text, section, stop, table_rows
+from loop_md import read_text, section, table_rows
 
 
 FIELDS = ("Milestone", "After", "Kind", "Goal", "Must", "Not doing", "Goals", "Rules", "Decisions", "Areas",
@@ -29,35 +28,6 @@ def shown(text):
     """
     return "".join(c.encode("unicode_escape").decode("ascii") if unicodedata.category(c) in HIDDEN else c
                    for c in str(text))
-
-
-def opened(path, entry=None, dir_fd=None):
-    """Return (descriptor, fstat) of a regular file, opened without following a link or blocking; else stop.
-
-    dir_fd, the walk's open folder, makes the open relative to it, so no folder above the file can be swapped.
-    entry, the listing's DirEntry, must name the file that was opened: its lstat is taken just before the open, and a
-    file swapped for another file in between is refused (st_dev and st_ino both compared).
-    """
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
-        info = os.fstat(descriptor)
-    except OSError as error:
-        stop(f"cannot read {shown(path)}: {error.strerror}")
-    if not stat.S_ISREG(info.st_mode):
-        os.close(descriptor)
-        stop(f"cannot check {shown(path)}: not a regular file")
-    try:
-        listed = entry.stat(follow_symlinks=False) if entry is not None else None
-        listed_inode = (listed.st_ino or entry.inode()) if listed is not None else 0
-    except OSError:
-        os.close(descriptor)
-        stop(f"cannot check {shown(path)}: it changed while it was read")
-    different_device = listed is not None and listed.st_dev and info.st_dev and listed.st_dev != info.st_dev
-    if different_device or (listed_inode and info.st_ino and listed_inode != info.st_ino):  # lstat's, as fstat's
-        os.close(descriptor)
-        stop(f"cannot check {shown(path)}: it changed while it was read")
-    return descriptor, info
 
 
 def folder_of(path):

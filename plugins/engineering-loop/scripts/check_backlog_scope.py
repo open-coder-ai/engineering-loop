@@ -1,11 +1,10 @@
 """Scope and report helpers for check_backlog.py: split and feature documents, the check report."""
-import errno
 import json
 import os
 import re
 
 import loop_paths
-from loop_md import read_text, stop, write_atomic
+from loop_md import read_text, write_atomic
 from check_backlog_text import folder_of, shown
 
 
@@ -23,17 +22,6 @@ class Entry:
 
     def __getattr__(self, name):
         return getattr(self.entry, name)
-
-
-def descended(parent, entry):
-    """Return the descriptor of a folder opened inside the parent's, never through a link; stop if it was swapped."""
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
-    try:
-        return os.open(entry.name, flags, dir_fd=parent)
-    except OSError as error:
-        why = "it changed while it was read" if error.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT) \
-            else error.strerror
-        stop(f"cannot check {shown(entry.path)}: {why}")
 
 
 def split_refusal(folder):

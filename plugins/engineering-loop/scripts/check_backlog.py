@@ -15,7 +15,7 @@ import person_step
 from loop_md import MAX_BYTES, console_replace, read_text, stop, write_atomic
 from check_backlog_text import (
     EMPTY, FIELDS, HIDDEN, ID_FORMS, after_of, budget_bad, budget_minus, folder_of, goals_of, is_empty, item_hours,
-    link_findings, opened, parse_feature, parse_items, preflight_field, preflight_value, read_features,
+    link_findings, parse_feature, parse_items, preflight_field, preflight_value, read_features,
     repeat_count, shown, words,
 )
 from check_backlog_command import (
@@ -30,7 +30,7 @@ from check_backlog_amend import (
     AMENDMENTS, AMEND_BLOCK, AMEND_FIELDS, AMEND_PLACEHOLDERS, AMEND_RULE, amendment_findings, block_findings,
 )
 from check_backlog_scope import (
-    Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature, descended,
+    Entry, GUARD_EXACT, GUARD_LABEL, LEGACY, NOT_AN_AGENT, SPLIT_FILES, agent_signal, check_feature,
     guard_scan_findings, legacy_refusal, open_amendment, refused_approval, report, report_layout2, scope_of,
     settings_text, spec_findings, split_documents, split_refusal, stamp, write_record,
 )
@@ -59,6 +59,46 @@ FD_WALK = all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")) and o
     and os.open in os.supports_dir_fd  # folders can be opened and listed by descriptor (not on Windows)
 DESIGN = "design.md"
 MOCK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")
+
+
+def opened(path, entry=None, dir_fd=None):
+    """Return (descriptor, fstat) of a regular file, opened without following a link or blocking; else stop.
+
+    dir_fd, the walk's open folder, makes the open relative to it, so no folder above the file can be swapped.
+    entry, the listing's DirEntry, must name the file that was opened: its lstat is taken just before the open, and a
+    file swapped for another file in between is refused (st_dev and st_ino both compared).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
+        info = os.fstat(descriptor)
+    except OSError as error:
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    if not stat.S_ISREG(info.st_mode):
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: not a regular file")
+    try:
+        listed = entry.stat(follow_symlinks=False) if entry is not None else None
+        listed_inode = (listed.st_ino or entry.inode()) if listed is not None else 0
+    except OSError:
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: it changed while it was read")
+    different_device = listed is not None and listed.st_dev and info.st_dev and listed.st_dev != info.st_dev
+    if different_device or (listed_inode and info.st_ino and listed_inode != info.st_ino):  # lstat's, as fstat's
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: it changed while it was read")
+    return descriptor, info
+
+
+def descended(parent, entry):
+    """Return the descriptor of a folder opened inside the parent's, never through a link; stop if it was swapped."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    try:
+        return os.open(entry.name, flags, dir_fd=parent)
+    except OSError as error:
+        why = "it changed while it was read" if error.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT) \
+            else error.strerror
+        stop(f"cannot check {shown(entry.path)}: {why}")
 
 
 def over_hash_cap(budget, path):
