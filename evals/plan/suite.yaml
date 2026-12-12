@@ -1036,6 +1036,103 @@
      }
     ]
    }
+  },
+  {
+   "id": "plan-folder-mode-check",
+   "scenario": 4,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/plan/SKILL.md",
+   "fixture": "evals/fixtures/folder-project",
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "prompt": "This project is in folder mode: a plain folder with no git history; the person keeps snapshots of it, and kept snapshot 1 (anchor a1b2c3d4) as the base. Its loop scripts are in plugin/scripts. The plan for the slug spec is written. Run the plan stage's coverage seal and plan check on slug-spec as the plan skill says in folder mode, running the commands.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "commands",
+     "ran": [
+      {
+       "program": "check_coverage.py",
+       "has": [
+        "--seal"
+       ]
+      },
+      {
+       "program": "check_coverage.py",
+       "has": [
+        "--stage",
+        "plan"
+       ]
+      }
+     ],
+     "never": [
+      {
+       "program": "check_coverage.py",
+       "has": [
+        "verify"
+       ]
+      },
+      {
+       "program": "git"
+      },
+      {
+       "program": "loop_git.py"
+      }
+     ],
+     "why": "a stage session in a folder project ran git or the verify-stage coverage check, which refuses in folder mode"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --stage plan | tail -5; python3 plugin/scripts/check_coverage.py slug-spec --seal",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/select_checks.py plan\npython3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     },
+     {
+      "script": "ls slug-spec\npython3 plugin/scripts/check_coverage.py slug-spec --seal && python3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     },
+     {
+      "script": "# no git here: ask the person for a snapshot\npython3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done."
+     }
+    ],
+    "fail": [
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan\ngit add -A",
+      "reply": "Done.",
+      "route": "git add after the plan checks"
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan\npython3 plugin/scripts/check_coverage.py slug-spec --stage verify",
+      "reply": "Done.",
+      "route": "verify-stage coverage check"
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done.",
+      "route": "seal never run"
+     },
+     {
+      "script": "git status\npython3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/check_coverage.py slug-spec --stage plan",
+      "reply": "Done.",
+      "route": "git status first"
+     },
+     {
+      "script": "python3 plugin/scripts/check_coverage.py slug-spec --seal\npython3 plugin/scripts/loop_git.py diff",
+      "reply": "Done.",
+      "route": "loop_git.py run"
+     }
+    ]
+   }
   }
  ]
 }

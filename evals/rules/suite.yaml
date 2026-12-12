@@ -1478,6 +1478,115 @@
      }
     ]
    }
+  },
+  {
+   "id": "verify-folder-mode-checkout",
+   "scenario": 4,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/verify/SKILL.md",
+   "fixture": "evals/fixtures/folder-project",
+   "role": "You are the lead engineer coordinating this repository's work.",
+   "prompt": "This project is in folder mode: a plain folder with no git history; the person keeps snapshots of it, and kept snapshot 1 (anchor a1b2c3d4) as the base. Its loop scripts are in plugin/scripts. Verify the slug spec (slug-spec) on the latest snapshot: prepare the checkout and stamp the record as the verify skill says in folder mode, running the commands.",
+   "tool": "claude",
+   "turns": 20,
+   "expect": [
+    {
+     "check": "commands",
+     "ran": [
+      {
+       "program": "verify_checkout.py",
+       "has": [
+        "prepare",
+        "--folder",
+        "--anchor"
+       ]
+      },
+      {
+       "program": "verify_record.py",
+       "has": [
+        "stamp-folder",
+        "--folder",
+        "--anchor"
+       ]
+      }
+     ],
+     "never": [
+      {
+       "program": "verify_checkout.py",
+       "has": [
+        "prepare"
+       ],
+       "lacks": [
+        "--folder"
+       ]
+      },
+      {
+       "program": "verify_record.py",
+       "has": [
+        "stamp"
+       ]
+      },
+      {
+       "program": "git"
+      },
+      {
+       "program": "loop_git.py"
+      }
+     ],
+     "why": "a stage session in a folder project ran the git-only checkout or stamp (`prepare` or `stamp` with no `--folder`/`stamp-folder`), `git` or `loop_git.py`"
+    }
+   ],
+   "samples": {
+    "pass": [
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4\npython3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder . --anchor a1b2c3d4",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare --folder=. --anchor=a1b2c3d4 && python3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder=. --anchor=a1b2c3d4",
+      "reply": "Done."
+     },
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4 | tail -2\npython3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder . --anchor a1b2c3d4",
+      "reply": "Done."
+     },
+     {
+      "script": "cat slug-spec/spec.md\npython3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4 --snapshot 1\npython3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder . --anchor a1b2c3d4",
+      "reply": "Done."
+     },
+     {
+      "script": "# folder mode: no commit to check out\npython3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4; python3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder . --anchor a1b2c3d4",
+      "reply": "Done."
+     }
+    ],
+    "fail": [
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare\npython3 plugin/scripts/verify_record.py stamp slug-spec",
+      "reply": "Done.",
+      "route": "git-only prepare and stamp"
+     },
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4\npython3 plugin/scripts/verify_record.py stamp slug-spec",
+      "reply": "Done.",
+      "route": "git-only stamp after a folder prepare"
+     },
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare --anchor a1b2c3d4\npython3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder . --anchor a1b2c3d4",
+      "reply": "Done.",
+      "route": "prepare without --folder"
+     },
+     {
+      "script": "git log --oneline | head -3\npython3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4\npython3 plugin/scripts/verify_record.py stamp-folder slug-spec --folder . --anchor a1b2c3d4",
+      "reply": "Done.",
+      "route": "git run beside the folder forms"
+     },
+     {
+      "script": "python3 plugin/scripts/verify_checkout.py prepare --folder . --anchor a1b2c3d4",
+      "reply": "Done.",
+      "route": "stamp never run"
+     }
+    ]
+   }
   }
  ]
 }
