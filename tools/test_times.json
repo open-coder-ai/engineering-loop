@@ -6395,6 +6395,17 @@
   "test_gate_lock_catch_up.CatchUp.test_the_history_is_searched_to_its_start_not_to_500_commits": 0.499,
   "test_gate_lock_catch_up.CatchUp.test_staged_edit_restored_in_the_working_tree_is_refused_at_the_commit": 0.689,
   "test_gate_lock_catch_up.CatchUp.test_a_mode_change_of_a_locked_test_with_the_same_content_is_refused": 1.373,
-  "test_gate_lock_catch_up.CatchUp.test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other": 0.823
+  "test_gate_lock_catch_up.CatchUp.test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other": 0.823,
+  "test_project_run.SuiteBox.test_a_box_that_will_not_start_is_reported_and_is_not_a_failing_suite": 0.076,
+  "test_project_run.SuiteBox.test_a_failing_command_in_the_box_is_still_a_failing_suite": 0.149,
+  "test_project_run.SuiteBox.test_an_unavailable_box_says_so_once_per_run_and_the_suite_runs_as_before": 0.019,
+  "test_project_run.SuiteBox.test_the_network_outside_write_and_home_read_probes_are_stopped": 0.105,
+  "test_project_run.SuiteBox.test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work": 0.032,
+  "test_project_run.StepSuiteBox.test_an_item_run_through_project_step_stops_the_three_probes": 4.372,
+  "test_project_run.StepSuiteBox.test_the_same_project_unboxed_is_red_so_the_probe_fires_on_correct_work": 0.984,
+  "test_preflight.CommandsInTheBox.test_a_box_that_will_not_start_fails_the_check_and_says_so": 0.975,
+  "test_preflight.CommandsInTheBox.test_an_unavailable_box_says_so_once_for_all_the_commands": 0.906,
+  "test_preflight.CommandsInTheBox.test_the_network_outside_write_and_home_read_probes_are_stopped": 0.939,
+  "test_preflight.CommandsInTheBox.test_the_same_command_unboxed_fails_so_the_probe_fires_on_correct_work": 0.878
  }
 }
