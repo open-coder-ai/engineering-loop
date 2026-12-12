@@ -68,6 +68,8 @@ class Layers(unittest.TestCase):
 
     def test_judge_has_every_method_of_its_mixins(self):
         for module, mixin in (("gate_judge_core", "JudgeCore"), ("gate_judge_git", "JudgeGit"),
+                              ("gate_judge_git_rules", "JudgeGitRules"), ("gate_judge_git_home", "JudgeGitHome"),
+                              ("gate_judge_git_push", "JudgeGitPush"),
                               ("gate_judge_specs", "JudgeSpecs"), ("gate_judge_gh", "JudgeGh"),
                               ("gate_judge_l2", "JudgeL2")):
             for name, value in vars(getattr(sys.modules[module], mixin)).items():
