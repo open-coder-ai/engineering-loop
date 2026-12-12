@@ -26,7 +26,7 @@ import loop_paths
 import project_guard
 import project_run
 import project_verify
-import select_checks
+import select_checks_diff
 import verify_record
 import verify_record_git
 
@@ -99,7 +99,7 @@ def drive_branch_moves(root, work, missing):
 def drive_diff_text(root, work, missing):
     """Run select_checks.diff_text from the missing commit to HEAD (a refused diff stops the script: SystemExit)."""
     with contextlib.redirect_stderr(io.StringIO()), contextlib.suppress(SystemExit):
-        select_checks.diff_text(work, missing, "HEAD", [])
+        select_checks_diff.diff_text(work, missing, "HEAD", [])
 
 
 def drive_history(root, work, missing):
@@ -177,7 +177,7 @@ SITES = [
     ("dry_run_agent.branch_moves", dry_run_agent, {"branch_moves"}, add_reflog, drive_branch_moves, False),
     ("project_guard.committed_outside", project_guard, {"committed_outside"}, lose_blob,
      lambda r, w, m: project_guard.committed_outside(w, os.path.join(w, "a", "f2.txt")), True),
-    ("select_checks.diff_text", select_checks, {"diff_text"}, keep_missing_commit, drive_diff_text, True),
+    ("select_checks_diff.diff_text", select_checks_diff, {"diff_text"}, keep_missing_commit, drive_diff_text, True),
 ]
 
 
