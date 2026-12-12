@@ -1,4 +1,4 @@
-"""The git rules of the loop gate's judge: the class is built from the mixins of gate_judge_git_rules, _home and _push."""
+"""The git rules of the loop gate's judge: JudgeGit is built from the mixins of the gate_judge_git_* modules."""
 from gate_judge_git_home import JudgeGitHome
 from gate_judge_git_push import JudgeGitPush
 from gate_judge_git_rules import JudgeGitRules
