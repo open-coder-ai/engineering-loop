@@ -46,12 +46,14 @@ import loop_paths
 import person_step
 import project_close
 import project_guard
+import project_run_folder
 import project_trust
 import project_unpark
 import project_verify
 import run_in_checkout
 import suite_box
 import suite_clone
+import verify_folder
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
@@ -1158,6 +1160,8 @@ def suite_of(ctx, status):
 
 def suite_checkout(ctx, folder, commit, steps=None):
     """Make the fresh clone the approved test commands run in (suite_clone.checkout); raise Refused when it fails."""
+    if ctx.get("folder_mode"):
+        return project_run_folder.suite_checkout(ctx, folder, commit, steps)
     try:
         return suite_clone.checkout(ctx["production"], folder, commit, steps)
     except suite_clone.Failed as error:
@@ -1166,6 +1170,8 @@ def suite_checkout(ctx, folder, commit, steps=None):
 
 def cut_origin(tree):
     """Cut the clone off from the production clone and its remote (suite_clone.cut); raise Refused when it fails."""
+    if verify_folder.registered(tree):  # a folder-mode copy has no remote to cut
+        return
     try:
         suite_clone.cut(tree)
     except suite_clone.Failed as error:
@@ -1190,6 +1196,8 @@ def run_suite(ctx, tree, commands=None):
 
 def project_tip(ctx, status):
     """Fetch, then return the commit the project branch is at (origin's when it has one)."""
+    if ctx.get("folder_mode"):
+        return project_run_folder.project_tip(ctx, status)
     repo, branch = ctx["production"], status["branch"]
     code, output = run_git(repo, "fetch", "--quiet", "origin")
     if code != 0 and run_git(repo, "remote", "get-url", "origin")[0] == 0:
