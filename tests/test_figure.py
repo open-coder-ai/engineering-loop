@@ -25,10 +25,13 @@ LIBRARIES = (
     "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "loop_paths.py", "dry_run.py",
     "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
-    "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
+    "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
+    "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
+    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
+    "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
@@ -42,7 +45,7 @@ LIBRARIES = (
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn
     "gate_base.py", "gate_ghwords.py", "gate_shell.py", "gate_gitconfig.py", "gate_gitrepo.py", "gate_gitrefs.py",
-    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
+    "gate_rules.py", "gate_rules_specs.py", "gate_hooks.py", "gate_hook_write.py", "gate_judge_core.py", "gate_judge_git.py", "gate_judge_specs.py",
     "gate_judge_gh.py", "gate_judge_l2.py",  # the modules loop_gate.py was split into (W3-54): read by it, no CLI
     "check_dependencies.py",  # imported by select_checks.py; part of the diff check, not drawn alone
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI

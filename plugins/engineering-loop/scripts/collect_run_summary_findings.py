@@ -1,0 +1,174 @@
+"""Findings files of collect_run_summary: the count check, the round names and recovery."""
+import hashlib
+import os
+import re
+
+from collect_run_summary_log import load, log_path
+from loop_md import read_text, stop
+
+LINE_END = re.compile(r"\r\n|\r|\n")
+# a character str.splitlines breaks at but a findings file does not, then a row label: a row hidden inside another
+HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:", re.IGNORECASE)
+COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
+FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
+NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
+COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
+# a `counted:` line in the shape "N of M refused"; any other shape (forms held, "unmeasured") names no N to enforce
+REFUSED_COUNT = re.compile(r"^counted:\s*(\d+)\s+of\s+\d+\s+refused\b", re.IGNORECASE)
+WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
+EVIDENCE_MARK = " || evidence: "
+REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
+SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
+
+
+# a blocking row's mark, [behaviour] or [other] (US spelling too), straight after its label
+
+
+MARK = re.compile(r"^(?:[-*]\s+)?\**blocking\**\s*:\**\s*\**\[\s*(behaviou?r|other)\s*\]\**\s*\S", re.IGNORECASE)
+PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
+LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
+
+
+def findings_target(spec_dir, file):
+    """Return a findings file's real path, or stop when it is not findings-*.md under the spec folder's .run/handoff."""
+    base = os.path.realpath(os.path.join(spec_dir, ".run", "handoff"))
+    target = os.path.realpath(file)
+    inside = target.startswith(base + os.sep)
+    if not inside or not re.fullmatch(r"findings-[\w.-]*\.md", os.path.basename(target)):
+        stop(f"save-findings writes only findings-*.md under {base}, not {file}")
+    return target
+
+
+def findings_rel(spec_dir, target):
+    """Return a findings file's path relative to the spec folder, as a start event records it."""
+    return os.path.relpath(target, os.path.realpath(spec_dir)).replace(os.sep, "/")
+
+
+def round_family(rel):
+    """Return a findings file's path without its -roundN suffix: the name every round of one file shares."""
+    return re.sub(r"-round\d+(?=\.md$)", "", rel)
+
+
+def round_number(rel):
+    """Return the round a findings file's name stands for: 1 without a -roundN suffix."""
+    found = re.search(r"-round([1-9]\d*)\.md$", rel)
+    return int(found.group(1)) if found else 1
+
+
+def round_name(rel, number):
+    """Return the name of round number of the findings file rel is a round of."""
+    family = round_family(rel)
+    return family if number == 1 else f"{family[:-len('.md')]}-round{number}.md"
+
+
+def cut_file(spec_dir, rel):
+    """Say whether the findings file exists and fails its own check: a reply whose save was cut short."""
+    path = os.path.join(spec_dir, rel)
+    if not os.path.isfile(path):
+        return False
+    try:
+        return check_findings(read_text(path), path)[0] is None
+    except UnicodeDecodeError:
+        return True
+
+
+def rounds_from(spec_dir, named):
+    """Return the findings file named and the rounds that follow it one by one, as far as each exists."""
+    if not os.path.isfile(os.path.join(spec_dir, named)):
+        return []
+    chain, number = [named], round_number(named) + 1
+    while os.path.isfile(os.path.join(spec_dir, round_name(named, number))):
+        chain.append(round_name(named, number))
+        number += 1
+    return chain
+
+
+def recovery(spec_dir, named):
+    """Return what follows a begin-named findings file whose save was cut short: ('end', the one file end takes) once
+    a later round saved whole, ('save', the one name save-findings takes) while every round so far is cut, else None.
+    The file end takes is the first round that passes its check, and no other."""
+    chain = rounds_from(spec_dir, named)
+    if not chain or chain[0] != named or not cut_file(spec_dir, named):
+        return None
+    for rel in chain:
+        if not cut_file(spec_dir, rel):
+            return ("end", rel)
+    return ("save", round_name(named, round_number(chain[-1]) + 1))
+
+
+def recovers(spec_dir, rel, named, what):
+    """Say whether rel is the file a cut begin-named file leaves for what ('end' or 'save') among the named ones."""
+    return any(recovery(spec_dir, name) == (what, rel) for name in named)
+
+
+def given_paths(spec_dir):
+    """Return the findings files the orchestrator named in `begin --findings-file`, relative to the spec folder."""
+    events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    return {event["findings_file"] for event in events if event["kind"] == "start" and event.get("findings_file")}
+
+
+def file_lines(text):
+    """Return a findings file's lines, split at line ends only; U+2028 and U+2029 stay inside their row."""
+    return LINE_END.split(text)
+
+
+def check_findings(text, name):
+    """Return ((blocking, non-blocking), message) when the text is finding rows then its count line, and they match."""
+    numbered = [(number, line.rstrip()) for number, line in enumerate(file_lines(text), 1) if line.strip()]
+    counted = COUNT_LINE.match(numbered[-1][1]) if numbered else None
+    if not counted:
+        return None, f"findings: REFUSED ({name} does not end with the line 'findings: N blocking, M non-blocking')"
+    said = {"blocking": int(counted.group(1)), "non-blocking": int(counted.group(2))}
+    rows = []
+    for number, line in numbered[:-1]:
+        if HIDDEN_ROW.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} has a 'blocking:' or 'non-blocking:' label after "
+                          f"a line or paragraph separator inside it; each finding goes on its own line: "
+                          f"{line[:80]!r})")
+        row = FINDING_ROW.match(line)
+        if row:
+            rows.append(row.group(1).lower())
+        elif (NONE_LINE.match(line) or COUNTED_LINE.match(line)) and LABEL_WORD.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' or 'counted:' line with the word "
+                          f"'blocking' in it; a finding goes on its own 'blocking:' or 'non-blocking:' row: "
+                          f"{line[:80]!r})")
+        elif WITHDRAWN_ROW.match(line):
+            if "security" in os.path.basename(name).lower() or SECURITY_WORD.search(line):
+                return None, (f"findings: REFUSED ({name} line {number} withdraws a security finding; a security "
+                              f"finding is never withdrawn through this path: {line[:80]!r})")
+        elif not (NONE_LINE.match(line) or COUNTED_LINE.match(line) or PLANNER_LINE.match(line)):
+            return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
+                          f"'non-blocking:' first), a 'none:' line, a 'counted:' line or a 'planner:' line: "
+                          f"{line[:80]!r})")
+    if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
+        return None, f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings)"
+    found = {label: rows.count(label) for label in said}
+    if found != said:
+        return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "
+                      f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+    refused = [line for _, line in numbered[:-1] if (m := REFUSED_COUNT.match(line)) and int(m.group(1)) > 0]
+    if refused and not any((m := MARK.match(line)) and m.group(1).lower().startswith("behavi")
+                           for _, line in numbered[:-1]):
+        return None, (f"findings: REFUSED ({name} counts refused inputs above 0 ({refused[0][:60]!r}) and has no "
+                      f"blocking [behaviour] row naming one; a control that fires on a correct change has failed)")
+    return (said["blocking"], said["non-blocking"]), (
+        f"findings: pass ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
+
+
+def findings(args):
+    """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
+    text = read_text(args.file)
+    counts, message = check_findings(text, args.file)
+    print(message)
+    return 0 if counts else 1
+
+
+def blocking_lines(text):
+    """Return the 'blocking:' rows of a findings file, whole, in order."""
+    rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in file_lines(text)]
+    return [line for row, line in rows if row and row.group(1).lower() == "blocking" or HIDDEN_ROW.search(line)]
+
+
+def digest(line):
+    """Return the hash a send-back or recheck record keeps for a finding row."""
+    return hashlib.sha1(line.encode()).hexdigest()
