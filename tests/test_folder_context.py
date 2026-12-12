@@ -122,32 +122,35 @@ class PreflightChecks(unittest.TestCase):
     """Checks 2, 4, 5 and 10 in a folder; check 4 refuses `Item merges: auto`."""
 
     def run_checks(self, text):
-        """Run every check on a folder-mode context; return {number: (status, line)}."""
-        names = {2: "repo", 4: "default branch", 5: "CI", 10: "git hooks"}
+        """Run checks 2, 4, 5 and 10 on a folder-mode context; return the printed lines as (status, line) pairs."""
         ctx = {"folder_mode": True, "pre": text, "root": "/nowhere", "repo_only": False}
         out = io.StringIO()
         original = preflight.CHECKS
-        preflight.CHECKS = tuple(c for c in original if c[0] in names)
+        preflight.CHECKS = tuple(c for c in original if c[0] in (2, 4, 5, 10))
         try:
             found = preflight.run_checks(ctx, out)
         finally:
             preflight.CHECKS = original
-        lines = out.getvalue().splitlines()
-        return dict(zip(names, zip(found, lines)))
+        return list(zip(found, out.getvalue().splitlines()))
 
     def test_checks_2_4_5_and_10_are_not_applicable_without_git(self):
-        for status, line in self.run_checks(PREFLIGHT).values():
-            self.assertEqual(status, "skipped", line)
-            self.assertIn("not applicable: no git", line)
+        rows = self.run_checks(PREFLIGHT)
+        self.assertEqual([line.split()[1] for _, line in rows if "not applicable" in line], ["2", "4", "5", "10"])
+        self.assertTrue(all(status == "skipped" for status, line in rows if "not applicable" in line), rows)
 
-    def test_item_merges_auto_is_refused_in_a_folder(self):
-        status, line = self.run_checks(PREFLIGHT + "- Item merges: auto\n")[4]
-        self.assertEqual(status, "fail", line)
-        self.assertIn("Item merges: auto", line)
+    def test_item_merges_auto_is_refused_on_its_own_line_in_a_folder(self):
+        rows = self.run_checks(PREFLIGHT + "- Item merges: auto\n")
+        refused = [line for status, line in rows if status == "fail"]
+        self.assertEqual(len(refused), 1, rows)
+        self.assertIn("Item merges: 'auto'", refused[0])
+        self.assertTrue(refused[0].split()[1] == "4", refused)
 
-    def test_item_merges_auto_in_a_code_span_is_refused_and_pr_only_is_not(self):
-        self.assertEqual(self.run_checks(PREFLIGHT + "- Item merges: `auto`\n")[4][0], "fail")
-        self.assertEqual(self.run_checks(PREFLIGHT + "- Item merges: pr-only\n")[4][0], "skipped")
+    def test_item_merges_in_a_code_span_is_refused_and_a_folder_without_auto_passes_the_line(self):
+        self.assertIn("fail", [s for s, _ in self.run_checks(PREFLIGHT + "- Item merges: `auto`\n")])
+        for text in (PREFLIGHT, PREFLIGHT + "- Item merges: pr-only\n"):
+            rows = self.run_checks(text)
+            self.assertEqual([s for s, _ in rows].count("pass"), 1, rows)
+            self.assertNotIn("fail", [s for s, _ in rows])
 
     def test_the_report_only_lines_say_no_git_instead_of_asking_github(self):
         lines = folder_context.report({"folder_mode": True, "repo_only": True}, None, None, None)
@@ -161,11 +164,11 @@ class PreflightChecks(unittest.TestCase):
             handle.write(PREFLIGHT + "- Item merges: auto\n")
         _, out, error = run_script("preflight.py", "check", cwd=project, env=env)
         self.assertNotIn("is not inside a git repository", out + error)
-        kinds = (["skipped"], ["fail"], ["pass"])
-        rows = {line.split()[1]: line for line in out.splitlines() if line.split()[:1] in kinds}
-        for number in ("2", "5", "10"):
-            self.assertTrue(rows[number].startswith("skipped") and "not applicable: no git" in rows[number], rows)
-        self.assertTrue(rows["4"].startswith("fail") and "Item merges: auto" in rows["4"], rows)
+        rows = [line for line in out.splitlines() if line.split()[:1] in (["skipped"], ["fail"], ["pass"])]
+        by = {number: [line for line in rows if line.split()[1] == number] for number in ("2", "4", "5", "10")}
+        for number in ("2", "4", "5", "10"):
+            self.assertTrue(by[number][0].startswith("skipped") and "not applicable: no git" in by[number][0], by)
+        self.assertTrue(by["4"][1].startswith("fail") and "Item merges: 'auto'" in by["4"][1], by)
         self.assertNotIn("GitHub requires", out)
 
 

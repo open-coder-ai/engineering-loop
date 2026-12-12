@@ -93,10 +93,13 @@ def hooks_absent(lp, repo):
 
 
 def check_merges(ctx):
-    """Preflight check 4 in folder mode: skipped, no git, unless preflight.md says `Item merges: auto`, then fail."""
+    """Preflight check 4 in folder mode: skipped, no git; its own extra line refuses `Item merges: auto`."""
     if AUTO.search(ctx["pre"]):
-        return "fail", ("'Item merges: auto' in preflight.md is refused in folder mode: there is no pull request to "
-                        "merge, and a person delivers each item; a person must change it and approve again")
+        ctx["after"] = ("fail", (
+            "Item merges: 'auto' in preflight.md is refused in folder mode: there is no pull request to merge, and a "
+            "person delivers each item; a person must change it and approve again"))
+    else:
+        ctx["after"] = ("pass", "Item merges: not 'auto' in preflight.md (folder mode refuses auto)")
     return "skipped", NO_GIT
 
 
