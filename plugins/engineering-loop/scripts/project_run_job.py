@@ -1,0 +1,30 @@
+"""Windows job objects for the driver's child processes (moved unchanged out of project_run.py)."""
+import ctypes
+import sys
+
+from project_run_session import JOB_EXTENDED_LIMITS, job_limits
+
+
+def join_job(process):
+    """On Windows, put a just-started child in its own Job Object, so end_group ends its whole tree; else nothing.
+
+    A Windows tree dissolves when its leader exits, so taskkill /T cannot find the grandchildren; a job keeps them.
+    Best effort: a process the child starts before it joins is not in the job. Any failure leaves taskkill alone.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.restype = ctypes.c_void_p
+        job = kernel.CreateJobObjectW(None, None)
+        if not job:
+            return
+        limits = job_limits(ctypes)
+        if not (kernel.SetInformationJobObject(ctypes.c_void_p(job), JOB_EXTENDED_LIMITS, ctypes.byref(limits),
+                                               ctypes.sizeof(limits))
+                and kernel.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(process._handle)))):
+            kernel.CloseHandle(ctypes.c_void_p(job))
+            return
+        process.job = (kernel, job)
+    except (OSError, AttributeError, TypeError, ValueError):
+        return

@@ -272,7 +272,8 @@
   "test_gate_commit_attribution": 8.4,
   "test_gate_deny_count": 68.2,
   "test_eval_probes": 0.3,
-  "test_dry_run_isolation": 61.1
+  "test_dry_run_isolation": 61.1,
+  "test_folder_specs": 2.3
  },
  "tests": {
   "test_check_file_lines.Counting.test_the_counting_rules": 0.005,
@@ -6603,6 +6604,36 @@
   "test_folder_lock.ProjectLockProblems.test_unchanged_tests_are_clean_and_the_findings_are_those_git_gives": 0.2,
   "test_folder_lock.UnlockedTests.test_a_changed_test_is_listed_but_a_changed_note_is_not": 0.2,
   "test_folder_lock.UnlockedTests.test_a_deleted_test_is_not_listed": 0.2,
-  "test_folder_lock.UnlockedTests.test_an_added_test_no_lock_holds_is_listed_and_a_locked_one_is_not": 0.2
+  "test_folder_lock.UnlockedTests.test_an_added_test_no_lock_holds_is_listed_and_a_locked_one_is_not": 0.2,
+  "test_folder_specs.ApprovalProtections.test_a_file_is_committed_when_it_is_the_snapshots_file": 0.073,
+  "test_folder_specs.ApprovalProtections.test_a_missing_file_is_not_committed": 0.074,
+  "test_folder_specs.ApprovalProtections.test_a_store_that_cannot_be_read_cannot_check_the_chain": 0.076,
+  "test_folder_specs.ApprovalProtections.test_an_earlier_approval_no_snapshot_held_is_found": 0.078,
+  "test_folder_specs.ApprovalProtections.test_an_edited_status_json_is_found_by_check_state": 0.067,
+  "test_folder_specs.ApprovalProtections.test_the_approval_in_status_json_is_the_one_the_drivers_record_holds": 0.066,
+  "test_folder_specs.ApprovalProtections.test_the_driver_check_reads_the_snapshots_for_an_amended_run": 0.078,
+  "test_folder_specs.ApprovalProtections.test_the_run_time_hash_check_stands_without_git": 0.06,
+  "test_folder_specs.CommittedLock.test_a_folder_that_is_not_recorded_still_reads_none": 0.065,
+  "test_folder_specs.CommittedLock.test_a_lock_in_a_plain_specs_folder_is_read_not_taken_for_none": 0.063,
+  "test_folder_specs.CommittedLock.test_no_lock_is_none": 0.063,
+  "test_folder_specs.CommittedReads.test_committed_item_and_spec_for_follow_the_snapshot": 0.085,
+  "test_folder_specs.CommittedReads.test_committed_text_is_the_snapshot_not_the_disk": 0.075,
+  "test_folder_specs.CommittedReads.test_committed_text_of_an_unsnapshotted_file_is_none": 0.076,
+  "test_folder_specs.CommittedReads.test_write_item_without_an_approval_content_is_the_drivers_own_refusal": 0.063,
+  "test_folder_specs.CommittedReads.test_write_item_writes_and_snapshots_item_json": 0.097,
+  "test_folder_specs.GitSpecs.test_committed_text_reads_head": 0.093,
+  "test_folder_specs.GitSpecs.test_it_is_not_answered_from_a_store": 0.094,
+  "test_folder_specs.GitSpecs.test_publish_commits_and_takes_no_snapshot": 0.098,
+  "test_folder_specs.Publish.test_a_changed_status_takes_another_snapshot": 0.096,
+  "test_folder_specs.Publish.test_a_publish_with_nothing_new_takes_no_snapshot": 0.071,
+  "test_folder_specs.Publish.test_a_store_that_cannot_be_read_is_a_refusal_never_a_pass": 0.085,
+  "test_folder_specs.Publish.test_an_extra_file_is_published_with_the_status": 0.105,
+  "test_folder_specs.Publish.test_publish_takes_one_snapshot_labelled_as_a_commit_subject": 0.073,
+  "test_folder_specs.Publish.test_the_snapshot_holds_the_status_files": 0.081,
+  "test_folder_specs.Stage.test_a_file_absent_everywhere_does_not_differ": 0.062,
+  "test_folder_specs.Stage.test_a_file_removed_since_the_snapshot_differs": 0.071,
+  "test_folder_specs.Stage.test_a_new_file_differs_and_a_published_one_does_not": 0.077,
+  "test_folder_specs.Switch.test_a_plain_specs_folder_is_answered_from_a_store_and_a_stranger_is_not": 0.065,
+  "test_folder_specs.Switch.test_the_store_lies_outside_the_specs_folder_and_the_project_folder": 0.06
  }
 }

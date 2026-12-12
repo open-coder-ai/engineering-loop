@@ -5,6 +5,7 @@ import stat
 import subprocess
 import tempfile
 
+import folder_specs
 import loop_paths
 import project_run as run
 import suite_clone
@@ -105,6 +106,7 @@ def make_work(ctx, status, feature):
     return folder
 
 
+@folder_specs.form
 def write_item(ctx, status, feature):
     """Write and commit the feature's item.json (feature, base, both approved contents) before its session starts."""
     folder = run.spec_dir(ctx, feature)

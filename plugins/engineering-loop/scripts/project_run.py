@@ -39,6 +39,7 @@ import check_backlog
 import check_sizing
 import check_tests_locked
 import folder_lock
+import folder_specs
 import gate_unread
 import loop_features
 import loop_paths
@@ -62,6 +63,7 @@ from project_run_text import (
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
     transcript_usage, usage_of)
+from project_run_job import join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
     new_item, release_signals, reserve, session_folder, session_names, texts_of)
@@ -407,31 +409,6 @@ def communicate(process, timeout):
             pipe.close()
         raise
     return texts_of(process, chunks)
-
-
-def join_job(process):
-    """On Windows, put a just-started child in its own Job Object, so end_group ends its whole tree; else nothing.
-
-    A Windows tree dissolves when its leader exits, so taskkill /T cannot find the grandchildren; a job keeps them.
-    Best effort: a process the child starts before it joins is not in the job. Any failure leaves taskkill alone.
-    """
-    if sys.platform != "win32":
-        return
-    try:
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.CreateJobObjectW.restype = ctypes.c_void_p
-        job = kernel.CreateJobObjectW(None, None)
-        if not job:
-            return
-        limits = job_limits(ctypes)
-        if not (kernel.SetInformationJobObject(ctypes.c_void_p(job), JOB_EXTENDED_LIMITS, ctypes.byref(limits),
-                                               ctypes.sizeof(limits))
-                and kernel.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(process._handle)))):
-            kernel.CloseHandle(ctypes.c_void_p(job))
-            return
-        process.job = (kernel, job)
-    except (OSError, AttributeError, TypeError, ValueError):
-        return
 
 
 def end_job(process):
@@ -862,6 +839,7 @@ def finish_save(ctx, status, record):
     return pending.get("anchor")
 
 
+@folder_specs.form
 def stage(repo, names, what):
     """Stage the named files; return whether the index now differs from HEAD for them. A failed step raises Refused."""
     code, output = run_git_waiting(repo, "add", "--", *names)
@@ -873,6 +851,7 @@ def stage(repo, names, what):
     return code == 1
 
 
+@folder_specs.form
 def publish(ctx, what, extra=()):
     """Commit (subject: what) and push only the status files (and any extra) to the specs repo; a failed push warns."""
     names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
@@ -915,6 +894,7 @@ def highest_spec(ctx):
     return max([number for number, _ in loop_paths.numbered(ctx["folder"])] or [0])
 
 
+@folder_specs.form
 def committed_item(ctx, name):
     """Return the item named in a spec folder's item.json as committed in the specs repo's HEAD, or None."""
     relative = os.path.relpath(os.path.join(ctx["folder"], name, "item.json"), ctx["specs"]).replace(os.sep, "/")
@@ -1492,6 +1472,7 @@ def count_session(totals, output_path, session_id, started):
     add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
 
 
+@folder_specs.form
 def committed_text(ctx, spec, name):
     """Return a spec folder file as committed in the specs repo's HEAD, or None."""
     relative = os.path.relpath(os.path.join(spec, name), ctx["specs"]).replace(os.sep, "/")
