@@ -568,6 +568,9 @@ class VerifyRecord(RepoCase):
             "BUILD SUCCESSFUL", "BUILD SUCCESSFUL in 3s\n3 actionable tasks: 3 executed",
             "> Task :app:test UP-TO-DATE\nBUILD SUCCESSFUL", "> Task :app:test NO-SOURCE\nBUILD SUCCESSFUL",
             "> Task :app:testClasses\n> Task :app:compileTestJava\nBUILD SUCCESSFUL",
+            "> Task :app:latest\nBUILD SUCCESSFUL", "> Task :mytest\nBUILD SUCCESSFUL",
+            "> Task :app:integrationTest\nBUILD SUCCESSFUL", "> Task :app:test\n0 tests completed\nBUILD SUCCESSFUL",
+            "> Task :app:test\n0 TESTS COMPLETED\nBUILD SUCCESSFUL", "> Task :app:test\ntests: 0\nBUILD SUCCESSFUL",
         )
         for cell in cells:
             self.assertIsNotNone(verify_record.ran_verdict(cell), repr(cell))

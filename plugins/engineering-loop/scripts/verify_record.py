@@ -60,8 +60,9 @@ ZERO_FAILURE = re.compile(rf"\b0\s+{FAILURE_WORDS}\b|\b{FAILURE_WORDS}\s*[:=]\s*
 BUN_RAN = re.compile(r"\bran\s+\d+\s+tests?\s+across\s+\d+\s+files?\b")
 BUN_ZERO_FAIL = re.compile(r"(?<![\d.])0\s+fail\b")
 GRADLE_BUILD = re.compile(r"\bbuild successful\b")  # a test task that ran: '> Task :app:test', not '...:testClasses'
-GRADLE_TEST = re.compile(r">\s*task\s+(?::[\w.-]+)*:?[\w-]*test(?![\w-])"
+GRADLE_TEST = re.compile(r">\s*task\s+(?::[\w.-]+)*:test(?![\w-])"  # the last segment is exactly 'test'
                          r"(?!\s+(?:up-to-date|no-source|skipped|from-cache|failed))")
+ZERO_TESTS = re.compile(r"(?<![\d.])0\s+tests?\b|\btests?(?:\s+run)?\s*[:=]\s*0\b")  # a stated count of none
 UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
 EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
                   r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
@@ -513,7 +514,7 @@ def ran_verdict(cell):
     """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
     text = " ".join(cell.strip().lower().split())
     text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
-    gradle = 1 if GRADLE_BUILD.search(text) and GRADLE_TEST.search(text) else 0
+    gradle = 1 if GRADLE_BUILD.search(text) and GRADLE_TEST.search(text) and not ZERO_TESTS.search(text) else 0
     cargo, why = cargo_total(text) if "test result:" in text else (0, None)
     maven, why = maven_total(text) if not why and "tests run:" in text else (0, why)
     if why:
