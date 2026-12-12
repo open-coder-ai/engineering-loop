@@ -14,6 +14,9 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # H5 preflight split
+    "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",
+    "preflight_repo.py", "preflight_rules.py", "preflight_token.py",
     "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py
     "project_close.py",  # SEC-1e: finish asks close_review for an open blocking row; imported by project_run.py
     "folder_context.py",  # H1 (FM-1b, FM-4a): folder mode's project context, imported by loop_paths.py
