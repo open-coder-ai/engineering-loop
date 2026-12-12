@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5 loop_paths split: imported by loop_paths.py, no CLI
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py, no CLI
     "project_close.py",  # SEC-1e: finish asks close_review for an open blocking row; imported by project_run.py
     "folder_context.py",  # H1 (FM-1b, FM-4a): a recorded folder stands where a git repo does; imported, not drawn
