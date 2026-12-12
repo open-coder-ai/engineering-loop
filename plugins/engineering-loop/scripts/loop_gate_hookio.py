@@ -1,0 +1,97 @@
+"""What the pre-tool hook reads from a file-tool call and from a person's step (H5 split of loop_gate.py)."""
+import json
+import os
+import re
+
+import gate_layout2
+import gate_trust
+import person_step
+from gate_gitrepo import hooks_folders, known
+from loop_gate_judge import Judge
+
+
+FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+
+
+def path_key(key):
+    """Return how a file-tool input key names paths: "many" for one ending in paths, "one" for one ending in path or
+    file, or target (any case), else ""."""
+    name = key.lower() if isinstance(key, str) else ""
+    return "many" if name.endswith("paths") else "one" if name.endswith(("path", "file")) or name == "target" else ""
+
+
+def path_values(found, kind=""):
+    """Return the value of every path key a file-tool input carries (path, file_path, paths, target, ...), nested
+    ones too, and each item of a paths list; a value that is not text (a list under a one-path key) comes back as it
+    is, so the caller refuses it."""
+    if kind == "many" and isinstance(found, list):
+        return [value for item in found for value in path_values(item, "one")]
+    if kind:
+        return [found]
+    if isinstance(found, list):
+        return [value for item in found for value in path_values(item)]
+    if isinstance(found, dict):
+        return [value for key, item in found.items() if item is not None for value in path_values(item, path_key(key))]
+    return []
+
+
+def file_judged(tool, path, repo):
+    """Return the hook's refusal for a file-tool call on one of the loop's own state files, else nothing.
+
+    The hook matcher sends Write, Edit, MultiEdit and NotebookEdit calls here; a tool it does not name is not seen.
+    """
+    if not path:
+        return ""
+    judge_ = Judge()
+    judge_.start = repo
+    target, how = os.path.expanduser(path), f"the {tool} tool"
+    found = judge_.specs_files([target], repo, how) + gate_trust.protected([target], repo, how, known, hooks_folders)
+    own = judge_.feature_session()
+    found += gate_layout2.reach_findings([target], "", repo, own, how) if own else []
+    return "Engineering loop: refused.\n" + "\n".join(f"- {item}" for item in found) if found else ""
+
+
+POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bash commands, not PowerShell, so it "
+                      "cannot judge this one. Run it with the Bash tool.")
+
+
+# The read-back runs before every shell command (make and npm run git); the person's step that records the settings is
+# the one command it lets through, to its prompt.
+ACCEPT_CONFIG = re.compile(r"\s*(?:python[\d.]*\s+)?\S*loop_gate\.py\s+accept-config(?:\s+--repo\s+\S+)?\s*\Z")
+
+
+def person_steps(command, repo):
+    """Return (script, words, folder) for each person's step a command runs, read as the gate reads it, wrappers and
+    the scripts it runs included."""
+    judge_ = Judge()
+    judge_.run(command, repo)
+    return list(dict.fromkeys((script, tuple(words), folder) for script, words, folder in judge_.steps))
+
+
+def person_step_answer(payload, command, repo):
+    """Send a person's step to the person's permission prompt with a one-use grant; return a refusal, or "" when it
+    is no step or the prompt was asked for (the hook never answers allow)."""
+    try:
+        steps = person_steps(command, repo)
+    except Exception as error:  # noqa: BLE001 - a step the gate cannot read is not sent to the prompt
+        return ("Engineering loop: refused. The gate could not read whether this command runs a person's step "
+                f"({type(error).__name__}: {error}).") if re.search(r"check_backlog|project_run", command) else ""
+    if not steps:
+        return ""
+    if len(steps) > 1:
+        return "Engineering loop: refused. Run one person's step per command, so the prompt names what you allow."
+    script, words, folder = steps[0]
+    refused = person_step.mode_refusal(payload.get("permission_mode"))
+    if refused:
+        return refused
+    if person_step.LIVE.search(command) or any(person_step.LIVE.search(word) for word in words):
+        return ("Engineering loop: refused. A person's step is allowed at the prompt only when its words are "
+                "written out, with no $ or ` the shell would still change: the prompt must show what runs.")
+    words = [os.path.expanduser(word) if word == "~" or word.startswith("~/") else word for word in words]
+    try:
+        person_step.write_grant(script, words, folder, command, payload.get("tool_use_id"), payload.get("session_id"))
+    except OSError as error:
+        return f"Engineering loop: refused. The grant for this person's step could not be written ({error})."
+    decision = {"permissionDecision": "ask", "permissionDecisionReason": person_step.ask_reason(script, words)}
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+    return ""
