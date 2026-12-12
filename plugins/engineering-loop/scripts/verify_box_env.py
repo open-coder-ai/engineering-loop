@@ -9,6 +9,8 @@ import os
 import subprocess
 import tempfile
 
+import loop_paths
+
 
 def credential_names(environ, policy):
     """Return the names in environ that the policy lists: exact, by pattern, or holding a secret word (any case)."""
@@ -40,9 +42,9 @@ def status(count):
 def worktree_top(folder):
     """Return the resolved top of the git worktree that holds folder, or "" (no git, or not in a worktree)."""
     try:
-        done = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
+        done = loop_paths.run_in(folder, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
         return ""
     return os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
 
