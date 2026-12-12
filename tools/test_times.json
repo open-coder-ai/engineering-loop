@@ -6346,6 +6346,23 @@
   "test_gate_lock_not_yet.NotYetHere.test_one_item_that_has_reached_this_branch_is_enough_to_refuse": 0.819,
   "test_gate_lock_not_yet.NotYetHere.test_the_catch_up_merge_and_the_push_of_a_branch_cut_before_the_delivery_pass": 1.892,
   "test_gate_lock_not_yet.NotYetHere.test_the_merge_that_keeps_the_test_passes_at_push": 0.976,
-  "test_gate_lock_not_yet.NotYetHere.test_the_project_lock_check_passes_before_the_catch_up_and_after_it_and_not_after_the_test_is_dropped": 0.53
+  "test_gate_lock_not_yet.NotYetHere.test_the_project_lock_check_passes_before_the_catch_up_and_after_it_and_not_after_the_test_is_dropped": 0.53,
+  "test_gate_lock_catch_up.CatchUp.test_a_conflicted_merge_whose_locked_test_differs_from_the_lock_is_refused": 0.625,
+  "test_gate_lock_catch_up.CatchUp.test_a_correction_recorded_only_in_a_spec_folders_lock_is_not_accepted": 0.848,
+  "test_gate_lock_catch_up.CatchUp.test_a_history_cut_short_by_a_shallow_clone_is_not_read_as_never_held": 1.224,
+  "test_gate_lock_catch_up.CatchUp.test_a_history_git_cannot_read_is_not_read_as_never_held": 0.386,
+  "test_gate_lock_catch_up.CatchUp.test_a_non_merge_commit_that_changes_a_locked_test_is_refused": 1.353,
+  "test_gate_lock_catch_up.CatchUp.test_a_real_shallow_clone_whose_cut_is_under_the_tip_is_not_read_as_never_held": 0.401,
+  "test_gate_lock_catch_up.CatchUp.test_an_unreadable_staged_state_is_an_edit": 0.717,
+  "test_gate_lock_catch_up.CatchUp.test_forty_absent_locked_files_with_500_path_commits_each_are_judged_inside_the_hook_budget": 2.16,
+  "test_gate_lock_catch_up.CatchUp.test_staged_content_that_differs_while_the_working_tree_matches_the_lock_is_refused": 1.389,
+  "test_gate_lock_catch_up.CatchUp.test_staged_content_that_matches_the_lock_while_the_working_tree_differs_is_refused": 0.821,
+  "test_gate_lock_catch_up.CatchUp.test_the_commit_with_a_locked_test_staged_as_the_lock_holds_it_passes_with_git_commit_a": 1.115,
+  "test_gate_lock_catch_up.CatchUp.test_the_conflicted_catch_up_commit_and_the_push_pass": 2.042,
+  "test_gate_lock_catch_up.CatchUp.test_the_content_of_the_lock_is_judged_on_what_the_lock_holds_not_on_the_other_files": 1.041,
+  "test_gate_lock_catch_up.CatchUp.test_the_history_is_searched_to_its_start_not_to_500_commits": 0.499,
+  "test_gate_lock_catch_up.CatchUp.test_staged_edit_restored_in_the_working_tree_is_refused_at_the_commit": 0.689,
+  "test_gate_lock_catch_up.CatchUp.test_a_mode_change_of_a_locked_test_with_the_same_content_is_refused": 1.373,
+  "test_gate_lock_catch_up.CatchUp.test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other": 0.823
  }
 }
