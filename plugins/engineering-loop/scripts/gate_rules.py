@@ -2,6 +2,7 @@
 import approval_chain
 import check_backlog
 import check_tests_locked
+import close_review
 import gate_folders
 import gate_layout2
 import gate_project_wire
@@ -686,6 +687,11 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_item_base(item, target() if callable(target) else target, event)
         findings += [gate_project_wire.ITEM_PR.format(base=item["base"])] if agent and event == "pr" else []
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
+    if event == "pr" and not item and changed and folder:  # a standalone run's close security review (close_review.py)
+        try:
+            findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
+        except (OSError, ValueError, SystemExit) as error:
+            raise CannotCheck("the close security review could not be read") from error
     findings += rule_pushed(repo, changed)
     if event == "merge":
         findings += rule_base(repo, paths, changed, item) + rule_specs_recorded(paths, folder)

@@ -84,6 +84,33 @@ def open_rows(spec_dir, head):
     return [(ident, row) for ident, row in row_ids(crs.blocking_lines(text)) if (head, ident) not in taken], None
 
 
+def pr_findings(spec_dir, head):
+    """Return the gate's `check pr` findings for a standalone run's close review of the full commit id head.
+
+    A run that began a close review (a start of AGENT, task close, for any head) requires one for this head: none
+    recorded for it, or a findings file that no longer matches its count, is a finding, as is each open blocking
+    row. A run that never began one is not asked. An unreadable log, file or accept record raises OSError, ValueError
+    or SystemExit (the gate then says it could not check), never a pass.
+    """
+    events = crs.load_or_empty(spec_dir)
+    if not any(event["kind"] == "start" and event.get("agent") == AGENT and event.get("task") == TASK
+               for event in events):
+        return []
+    forms = sorted({event.get("head") for event in events if event["kind"] == "agent" and event.get("read")
+                    and event.get("agent") == AGENT and event.get("task") == TASK
+                    and len(event.get("head") or "") >= 7 and head.startswith(event["head"])})
+    if not forms:
+        return [(f"close review: a close security review was begun but none is recorded for head {head[:12]}. "
+                 "Run it for this head (ship step 5).")]
+    found = []
+    for form in forms:
+        rows, why = open_rows(spec_dir, form)
+        found += [f"close review: {why}."] * bool(why)
+        found += [(f"close review: open blocking close finding {ident}: {shown(row)[:200]}. Fix it and review again, "
+                   "or a person runs close_review.py accept-finding for the row.") for ident, row in rows]
+    return found
+
+
 def check(args):
     """Return 1 and name each open blocking close finding for the head, or 0 when none is open."""
     rows, why = open_rows(args.spec_dir, args.head)
