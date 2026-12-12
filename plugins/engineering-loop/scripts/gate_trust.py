@@ -7,6 +7,7 @@ import subprocess
 import gate_config
 import gate_folders
 import loop_paths
+from gate_trust_tar import tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -455,30 +456,6 @@ def reads_only(program, args, git_word=None):
     return program in READ_ONLY
 
 
-def tar_places(words):
-    """Return what a tar command writes: the folder it extracts into (-C, --directory, only when it extracts) and
-    the archive it creates or changes (-f, --file, only when it writes one); bundles are read in order."""
-    found, index, letters = [], 0, ""
-    while index < len(words):
-        word = words[index]
-        index += 1
-        name, equals, value = word.partition("=")
-        if name in ("--directory", "--file"):
-            if not equals and index < len(words):
-                value, index = words[index], index + 1
-            found.append(("C" if name == "--directory" else "f", value))
-        elif name in ("--extract", "--get", "--create", "--append", "--update", "--concatenate", "--delete"):
-            letters += {"--extract": "x", "--get": "x", "--delete": "r"}.get(name, "c")
-        elif re.fullmatch(r"-?[A-Za-z]+", word) and (word.startswith("-") or index == 1):
-            letters += word.lstrip("-")
-            for letter in word.lstrip("-"):
-                if letter in "fC" and index < len(words):
-                    found.append((letter, words[index]))
-                    index += 1
-    extracts, writes = "x" in letters, bool(set(letters) & set("cruA"))
-    return [value for kind, value in found if kind == "C" and extracts or kind == "f" and writes]
-
-
 @functools.lru_cache(maxsize=None)
 def declared(path):
     """Return the subcommand names a script declares with a literal add_parser("name") or add_parser('name')."""
@@ -556,34 +533,10 @@ def plugin_words(program, args, folder):
     return plugin_refusal(hits, folder, program)
 
 
-POSITIONAL_USE = re.compile(r"\$(?:[@*0-9]|\{[@*0-9])")
-POSITIONAL_ZERO = re.compile(r"\$(?:0\b|\{0\})")
-POSITIONAL_REDIRECT = re.compile(r">>?\s*[\"']?\$(?:[@*0-9]|\{[@*0-9])")
-SCRIPT_WRITERS = frozenset(("cp", "ln", "install", "tee", "truncate", "touch", "mkdir", "mkfifo", "mknod", "dd", "sed",
-                            "rsync", "rm", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", "shred", "unlink",
-                            "rmdir", "tar", "scp"))
-
-
-def positional_plugin(script, args, folder):
-    """Return the refusal for a shell -c whose arguments after its script reach the plugin through the script.
-
-    `bash -c 'echo x | tee "$@"' _ <plugin file>` writes the file its argument names; the gate reads the script and the
-    arguments apart, so no command it judges holds the path. The arguments (braces expanded, $CLAUDE_SKILL_DIR and
-    $CLAUDE_PLUGIN_ROOT filled, $0 left out unless the script reads it) are judged as the arguments of each writer
-    the script names (a word of the writers list, an interpreter, or a redirect to a positional), and only when the
-    script holds a positional ($@, $*, $1 ...). A script with no positional, or one that names no writer, reads them.
-    """
-    if not args or not POSITIONAL_USE.search(script):
-        return []
-    words = {os.path.basename(word) for word in re.split(r"[\s;&|()<>`'\"{}]+", script) if word}
-    names = [name for name in sorted(words) if name in SCRIPT_WRITERS]
-    if any(language(name) for name in words) or POSITIONAL_REDIRECT.search(script):
-        names.append("tee")  # an interpreter's code or a redirect writes what its words name: every word counts
-    args = [filled(arg) for arg in (args if POSITIONAL_ZERO.search(script) else args[1:])]
-    found = []
-    for name in names:
-        found += plugin_words(name, args, folder)
-    return list(dict.fromkeys(found))
+def positional_plugin(words, folder):
+    """Return the refusal for a shell -c whose arguments after its script reach the plugin (gate_trust_positional)."""
+    import gate_trust_positional  # it uses this module's judges, so it cannot be imported at the top
+    return gate_trust_positional.positional_plugin(words, folder)
 
 
 def plugin_tree(word, args, where, folder):

@@ -23,6 +23,7 @@ from gate_base import (
     STEP_ENV, UNPARSED, UNREADABLE, UNREAD_REF, WRAPPED, XARGS_SHELL, head_branch, loop_branch,
 )
 from gate_ghwords import allowed_ansi, flag_values, only_expansions
+from gate_judge_core_texts import ENV_REFUSAL, PREFLIGHT_REPO_REFUSAL, STDIN_CONFIG_REFUSAL, STDIN_GIT_REFUSAL
 from gate_shell import (
     ansi_quotes, drive_path, git_folder, inner_command, option_pairs, program_name, programs, subcommand, words,
 )
@@ -77,22 +78,6 @@ EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 
 READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", "chattr", "chown", "chgrp", "setfacl", *WRITERS,
                  *EDITORS)  # judged by their own words (hook_files)
-
-
-STDIN_GIT_REFUSAL = ("git run by xargs with its subcommand taken from stdin or from a -I placeholder, or with none "
-                     "written out, could be git config, which the gate cannot read: write the subcommand out.")
-
-
-STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
-                        "read them (core.bare is one a loop repo's agent does not set): write the command out.")
-
-
-ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, GIT_DIR, HOME, GIT_CONFIG_* and "
-               "the like can run a program or move the repo); only GIT_TERMINAL_PROMPT is let through.")
-
-
-PREFLIGHT_REPO_REFUSAL = ("preflight.py repo runs the commands a preflight.md names with no approval: it is for "
-                          "intake, in the person's own session, never in an item session.")
 
 
 class JudgeCore:
@@ -165,8 +150,7 @@ class JudgeCore:
                 found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
-                script, *kept = shlex.split(tokens[2])
-                found += gate_trust.positional_plugin(script, kept, folder)
+                found += gate_trust.positional_plugin(shlex.split(tokens[2]), folder)
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == STEP_ENV:
@@ -298,11 +282,10 @@ class JudgeCore:
             return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
         inner = inner_command(rest) if kind == "shell" else None
         shell = gate_unread.positional(rest, program_name) if inner is not None and judges(folder) else None
-        reach = gate_trust.positional_plugin(inner, rest[gate_unread.shell_arguments(rest[1:])[0] + 2:], folder) \
-            if inner is not None else []
         if shell:
-            return reach + [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
+            return gate_trust.positional_plugin(rest, folder) + [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
         if inner is not None and depth < SCRIPT_DEPTH:
+            reach = gate_trust.positional_plugin(rest, folder)
             return reach + self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
             return self.simple(rest, folder, text, depth, hops, command)
