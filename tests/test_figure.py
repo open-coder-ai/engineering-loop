@@ -24,6 +24,7 @@ LIBRARIES = (
     # R1 verify_record (this PR)
     "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
+    "dry_run_home.py",  # where a dry run keeps its sandbox's loop home and the record that proves start made it; not drawn
     "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
     "verify_record_summaries.py",

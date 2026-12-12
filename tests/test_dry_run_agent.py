@@ -194,7 +194,8 @@ class AgentLed(Sandbox):
     def begin_agent(self, *extra):
         """Start the project case with --lead agent and write the stand-in lead and item sessions."""
         home, holder = (self.enterContext(tempfile.TemporaryDirectory()) for _ in range(2))
-        self.env = {"ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_SPECS": ""}
+        self.env = {"ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_SPECS": "", "TMPDIR": home, "TMP": home,
+                    "TEMP": home}  # the person's own loop folder, and the temp folder that holds "last"
         self.sandbox = os.path.join(os.path.realpath(holder), "sandbox")
         code, self.started, err = run_script("dry_run.py", "start", "--dir", self.sandbox, "--case", project.CASE,
                                              "--lead", "agent", "--permissions", "auto", *extra, env=self.env)
@@ -214,11 +215,13 @@ class AgentLed(Sandbox):
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
         self.lead_script = write(self.sandbox, "lead.py", LEAD)
         project.name_session_variables(self)
+        self.person = dict(self.env)  # what the person runs start, lead, report and clean with
+        self.env["ENGINEERING_LOOP_HOME"] = os.path.join(self.sandbox, "loop-home")  # what a session in it gets
 
     def lead(self, how="", mode=" __MODE__", extra=()):
         """Run the lead session with the stand-in; return (exit status, output)."""
         write(self.sandbox, "plan.json", json.dumps({"lead": how}))
-        env = {**self.env, gate_unread.ITEM_SESSION: "1"}  # the lead session must not inherit an item's mark
+        env = {**self.person, gate_unread.ITEM_SESSION: "1"}  # the lead session must not inherit an item's mark
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command",
                                     f"{sys.executable} {self.lead_script} __PROMPT__{mode}", *extra, env=env)
         return code, out + err
@@ -233,7 +236,7 @@ class AgentLed(Sandbox):
 
     def test_lead_agent_is_refused_for_a_case_that_is_not_a_project(self):
         code, _, err = run_script("dry_run.py", "start", "--dir", os.path.join(self.sandbox, "x"), "--case",
-                                  "word-count", "--lead", "agent", env=self.env)
+                                  "word-count", "--lead", "agent", env=self.person)
         self.assertEqual(code, 2)
         self.assertIn("--lead agent leads a project case", err)
 
@@ -411,9 +414,9 @@ class AgentLed(Sandbox):
         self.assertIn(f"fail  {MOVED}: origin: move 5 lands on", report)
         self.assertIn("dry run: fail (28 of 29 checks passed)", report)
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record outside the sandbox
+            self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record in the sandbox's own home
         code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
-                                  env=self.env)
+                                  env=self.person)
         self.assertEqual(code, 0, err)  # still an agent-led sandbox: the lead command is not refused (exit 2)
 
     def test_the_lead_session_gets_no_terminal_input_the_specs_repo_and_a_budget_cap(self):
@@ -437,7 +440,7 @@ class AgentLed(Sandbox):
         entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
         self.assertEqual((entry["usd_cap"], entry["hours"]), ("unset", 4.0))
         for bad in ("0", "-1", "inf", "nan"):
-            code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", bad, env=self.env)
+            code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", bad, env=self.person)
             self.assertEqual(code, 2, bad)
             self.assertIn("is not a number above zero", err)
 
@@ -448,7 +451,7 @@ class AgentLed(Sandbox):
                         f"subprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)\n")
         began = time.monotonic()
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", "0.0003", "--agent-command",
-                                    f"{sys.executable} {sleeper}", env=self.env)
+                                    f"{sys.executable} {sleeper}", env=self.person)
         self.assertEqual(code, 1, out + err)
         self.assertLess(time.monotonic() - began, 30)
         self.assertIn("lead session 1 was ended at its time limit of 0.0003 hour(s)", out)
@@ -470,9 +473,9 @@ class AgentLed(Sandbox):
 
     def test_lead_is_refused_on_a_driver_led_sandbox(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver")
-        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.person)
         self.assertEqual(code, 0, err)
-        code, _, err = run_script("dry_run.py", "lead", other, env=self.env)
+        code, _, err = run_script("dry_run.py", "lead", other, env=self.person)
         self.assertEqual(code, 2)
         self.assertIn("is not an agent-led project dry run", err)
 
@@ -816,9 +819,9 @@ class StepPreflight(AgentLed):
 
     def test_a_driver_led_sandbox_gets_the_real_preflight(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver-led")
-        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.person)
         self.assertEqual(code, 0, err)
-        with unittest.mock.patch.dict(os.environ, self.env):
+        with unittest.mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_HOME": os.path.join(other, "loop-home")}):
             self.assertIsNone(dry_run_agent.step_preflight(os.path.join(other, "specs", project.CASE), os.path.join(other, "production")))
 
     def test_a_project_outside_any_sandbox_gets_the_real_preflight(self):

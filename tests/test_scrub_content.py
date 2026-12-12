@@ -1,4 +1,5 @@
 """Tests that scrub_content.py strips hidden text, reports it, and refuses what it cannot read."""
+import contextlib
 import importlib.util
 import io
 import os
@@ -32,6 +33,23 @@ def scrub_module():
         sys.path.insert(0, SCRIPTS)
     import scrub_content
     return scrub_content
+
+
+MODULES = ("scrub_content", "scrub_content_chars", "scrub_content_clock", "scrub_content_html", "scrub_content_links",
+           "scrub_content_md")
+
+
+@contextlib.contextmanager
+def patched(name, value):
+    """Patch a name in every module of the script that holds it: a moved function is called through the name its
+    own module imported."""
+    scrub_module()
+    with contextlib.ExitStack() as stack:
+        holders = [sys.modules[module] for module in MODULES]
+        for holder in holders:
+            if hasattr(holder, name):
+                stack.enter_context(mock.patch.object(holder, name, value))
+        yield
 
 
 def cleaned(data):
@@ -397,6 +415,7 @@ class FailClosed(unittest.TestCase):
             "\\[" * size + "\n\n" + "[" * size + "]" * size + "\n\n" + "`" * size + "\n\n"))
         state = {"since": 0, "longest": 0}
         real_check = module.check_clock
+        files = {sys.modules[name].__file__ for name in MODULES}
 
         def check_clock():
             state["longest"], state["since"] = max(state["longest"], state["since"]), 0
@@ -408,11 +427,9 @@ class FailClosed(unittest.TestCase):
             return count_lines
 
         def trace(frame, _event, _arg):
-            return count_lines if frame.f_code.co_filename == module.__file__ else None
-        with mock.patch.object(module, "CLOCK_STEPS", 8, create=True), \
-                mock.patch.object(module, "MAX_SECONDS", 10 ** 6), \
-                mock.patch.object(module, "MAX_WALL_SECONDS", 10 ** 6, create=True), \
-                mock.patch.object(module, "check_clock", check_clock):
+            return count_lines if frame.f_code.co_filename in files else None
+        with patched("CLOCK_STEPS", 8), patched("MAX_SECONDS", 10 ** 6), patched("MAX_WALL_SECONDS", 10 ** 6), \
+                patched("check_clock", check_clock):
             sys.settrace(trace)
             try:
                 module.scrub(text)
@@ -451,13 +468,12 @@ class FailClosed(unittest.TestCase):
         for name, call in calls.items():
             with self.subTest(function=name):
                 module.READINGS.clear()
-                with mock.patch.object(module, "DEADLINE", [None]):
+                with patched("DEADLINE", [None]):
                     call()  # with no limit set the text is read without error
                 for passed in ((0.0, 10.0 ** 9), (10.0 ** 9, 0.0)):  # the CPU limit passed, then the wall limit
                     module.READINGS.clear()
-                    with mock.patch.object(module, "DEADLINE", [passed]), \
-                            mock.patch.object(module, "cpu_clock", lambda: 1.0), \
-                            mock.patch.object(module, "wall_clock", lambda: 1.0), self.assertRaises(module.Refused):
+                    with patched("DEADLINE", [passed]), patched("cpu_clock", lambda: 1.0), \
+                            patched("wall_clock", lambda: 1.0), self.assertRaises(module.Refused):
                         call()
 
     def test_the_limit_is_cpu_time_and_wall_time_only_bounds_a_busy_machine(self):
@@ -468,8 +484,8 @@ class FailClosed(unittest.TestCase):
             """Run main() on the text with each clock reading 0 at the start and then the value given."""
             readings = {"cpu": iter([0.0]), "wall": iter([0.0])}
             stdout = io.BytesIO()
-            with mock.patch.object(module, "cpu_clock", lambda: next(readings["cpu"], cpu)), \
-                    mock.patch.object(module, "wall_clock", lambda: next(readings["wall"], wall)), \
+            with patched("cpu_clock", lambda: next(readings["cpu"], cpu)), \
+                    patched("wall_clock", lambda: next(readings["wall"], wall)), \
                     mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(text.encode("utf-8")))), \
                     mock.patch.object(sys, "stdout", io.TextIOWrapper(stdout)), \
                     mock.patch.object(sys, "stderr", io.StringIO()) as stderr:
