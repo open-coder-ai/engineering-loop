@@ -75,7 +75,11 @@ and the challenger judge the finished folder.
    with Areas `api` or `data` always has it; `none` is an answer); the feature that builds one is the one named in
    the table.
 5. **Rules.** Standing rules, each naming how it is enforced, sensitive paths, paths the loop must not change, any
-   project check packs: `rules.md`, `checks/`.
+   project check packs: `rules.md`, `checks/`. Then, for each quality a goal cares about (speed, size, accuracy,
+   cost, availability), ask for a number with its unit or for "no target"; a word like "fast" is not an answer.
+   A number becomes a row of `rules.md`'s `## Quality targets` and a rule that holds it; "no target" becomes a row
+   with Rule `none` and a decision with the person's reason. Do not move on while a quality a goal states has no
+   number, rule or decision.
 6. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its features; with a design, one
    per screen, tied to the features that build it.
 7. **Repository, then features.** Before the feature files, so the split is approved once: write `preflight.md`'s
@@ -96,11 +100,15 @@ and the challenger judge the finished folder.
    or edits each name. Reserve each with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then fill its
    `feature.md` from `templates/feature.md` (one file per feature; it replaces layout 1's `backlog.md`): Goal, Must, Not doing, After, Areas, Size, Screens and the references it
-   needs. Never choose a suffix or number for a taken name, never rename one, and never use another split's feature in
+   needs. Each milestone of the brief ends with an end-to-end feature: it runs the whole system, by the preflight's
+   `End-to-end tests:` command, over what the milestone says it proves, and comes after every other feature of that
+   milestone. Never choose a suffix or number for a taken name, never rename one, and never use another split's
+   feature in
    `After`. With the bootstrap in place no feature builds the tests, so there is no skeleton feature (only a repo with
    no working test command needs one). For a repo that has code, start `engineering-loop:explorer-agent` first (as the
    plan skill does) and write the feature files from what exists.
-8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases.
+8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases,
+   and the `End-to-end tests:` line (the command each milestone's last feature runs; `none` only when nothing runs).
    Guardrail packs: read `${CLAUDE_SKILL_DIR}/../../guardrails/packs.json` and propose each pack whose
    `propose_when` words fit the brief, saying its `title` and `purpose`; read `guardrails/prevent.json` and tell the person
    what the hook always refuses, so they know what is covered without a choice. The person confirms or changes the list.
