@@ -21,6 +21,9 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # H5 project_run split 1
+    "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
+    "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
     "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py, no CLI
     "project_close.py",  # SEC-1e: finish asks close_review for an open blocking row; imported by project_run.py
     "folder_context.py",  # H1 (FM-1b, FM-4a): a recorded folder stands where a git repo does; imported, not drawn
