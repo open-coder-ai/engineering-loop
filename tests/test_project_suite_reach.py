@@ -1,5 +1,5 @@
 """Tests that the approved test commands run in a fresh clone of the exact commit, with no route to a remote."""
-import json
+import base64
 import os
 import shutil
 import sys
@@ -17,7 +17,7 @@ import project_run  # noqa: E402
 TOKENS = {"GH_TOKEN": "gh-leak", "GITHUB_TOKEN": "github-leak", "SSH_AUTH_SOCK": "/agent.sock",
           "GIT_ASKPASS": "askpass-leak"}
 HELPER = "!f() { echo username=u; echo password=helper-leak; }; f"
-OBSERVE = r'''import json, os, subprocess, sys
+OBSERVE = r'''import os, subprocess, sys
 def git(*args, stdin=None):
     done = subprocess.run(["git", *args], input=stdin, capture_output=True, text=True)
     return done.returncode, done.stdout.strip()
@@ -26,7 +26,15 @@ found = {"origin": git("remote", "get-url", "origin")[1], "push_url": git("remot
          "common": os.path.abspath(git("rev-parse", "--git-common-dir")[1]), "head": git("rev-parse", "HEAD")[1],
          "fill": git("credential", "fill", stdin="protocol=https\nhost=example.com\n\n")[1],
          "env": sorted(name for name in %r if name in os.environ)}
-open(sys.argv[1], "w").write(json.dumps(found))
+forbidden, repo, head = %r, %r, %r
+wrong = [name for name, bad in (
+    ("a remote url", found["origin"] in forbidden or found["push_url"] in forbidden),
+    ("a plain git push succeeded", found["push"] == 0),
+    ("the production .git", found["common"].startswith(repo)),
+    ("a credential helper answered", "helper-leak" in found["fill"]),
+    ("a token in the environment", found["env"] != []),
+    ("not the commit checked", found["head"] != head)) if bad]
+sys.exit("the suite reached: " + ", ".join(wrong) if wrong else 0)
 '''
 
 
@@ -39,32 +47,24 @@ class Reach:
         self.addCleanup(shutil.rmtree, folder, True)
         return folder
 
-    def observe(self):
-        """Write the observer script; return (the suite command, the file it reports to)."""
-        folder = self.scratch()
-        script = write(folder, "observe.py", OBSERVE % (sorted(TOKENS),))
-        seen = os.path.join(folder, "seen.json")
-        return f"{sys.executable} {script} {seen}", seen
+    def observe(self, head):
+        """Return the suite command that checks, inside the checkout, that nothing outside it was reached and that it
+        stands at head (it exits 1 naming what was). It carries its code on the command line: the box hides a script
+        left in the real temp folder, and a file it wrote there would be stopped."""
+        forbidden = (self.bare, self.repo, self.git("remote", "get-url", "origin"))
+        code = OBSERVE % (sorted(TOKENS), forbidden, os.path.realpath(self.repo), head)
+        encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
+        return f"{sys.executable} -c \"import base64; exec(base64.b64decode('{encoded}'))\""
 
     def credentials(self):
         """Return the environment of a driver that holds tokens, an agent and a git credential helper."""
         config = write(self.scratch(), "gitconfig", f"[credential]\n\thelper = \"{HELPER}\"\n")
         return {**TOKENS, "GIT_CONFIG_GLOBAL": config}
 
-    def assert_cut_off(self, seen):
-        """Check the suite reached no remote, no production .git, and no credential."""
-        with open(seen, encoding="utf-8") as handle:
-            found = json.load(handle)
-        for url in (found["origin"], found["push_url"]):
-            self.assertNotIn(url, (self.bare, self.repo, self.git("remote", "get-url", "origin")))
-        self.assertNotEqual(found["push"], 0, "a plain git push from the suite's checkout succeeded")
+    def assert_nothing_pushed(self):
+        """Check the suite's push reached neither the bare remote nor the production repo."""
         for repo in (self.bare, self.repo):
             self.assertEqual(self.git("for-each-ref", "refs/heads/reached", repo=repo), "", repo)
-        self.assertFalse(found["common"].startswith(os.path.realpath(self.repo)), found["common"])
-        self.assertFalse(found["common"].startswith(self.repo), found["common"])
-        self.assertNotIn("helper-leak", found["fill"])
-        self.assertEqual(found["env"], [])
-        return found
 
 
 class ProjectBranchSuite(Reach, ItemRepo):
@@ -80,12 +80,10 @@ class ProjectBranchSuite(Reach, ItemRepo):
         self.status = {"branch": BASE, "items": {}}
 
     def test_the_project_branch_suite_reaches_no_remote_no_production_git_and_no_credential(self):
-        command, seen = self.observe()
-        self.ctx["cfg"]["suite"] = [command]
+        self.ctx["cfg"]["suite"] = [self.observe(self.project_tip)]
         with mock.patch.dict(os.environ, self.credentials()):
             self.assertIsNone(project_run.suite_state(self.ctx, self.status))
-        found = self.assert_cut_off(seen)
-        self.assertEqual(found["head"], self.project_tip)
+        self.assert_nothing_pushed()
         self.assertEqual(self.ctx["suite_tip"], self.project_tip)
         self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
 
@@ -111,16 +109,14 @@ class ItemSuite(Reach, DeliverCase):
     """deliver(): the suite on an item's tip (findings 1 and 2)."""
 
     def test_the_item_suite_reaches_no_remote_no_production_git_and_no_credential(self):
-        command, seen = self.observe()
-        self.ctx["cfg"]["suite"] = [command]
+        self.ctx["cfg"]["suite"] = [self.observe(self.tip)]
         with mock.patch.dict(os.environ, self.credentials()):
             self.assertIsNone(self.deliver())
-        self.assertEqual(self.assert_cut_off(seen)["head"], self.tip)
+        self.assert_nothing_pushed()
         self.assertEqual(self.project_head(), self.tip)
 
     def test_the_suite_runs_on_the_commit_checked_even_when_the_item_ref_moves_meanwhile(self):
-        command, seen = self.observe()
-        self.ctx["cfg"]["suite"] = [command]
+        self.ctx["cfg"]["suite"] = [self.observe(self.tip)]
         ref = f"refs/remotes/origin/loop/{os.path.basename(self.spec)}"
         moved = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "moved after the check")
         checked = project_run.lock_refusal
@@ -131,8 +127,7 @@ class ItemSuite(Reach, DeliverCase):
             return checked(*args)
         with mock.patch.object(project_run, "lock_refusal", move_then_check):
             self.assertIsNone(self.deliver())
-        with open(seen, encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle)["head"], self.tip)
+        self.assert_nothing_pushed()
         self.assertEqual(self.git("rev-parse", ref), moved)
         self.assertEqual(self.ctx["suite_green"][0], self.tip)
         self.assertEqual((self.status["delivered_tip"], self.project_head()), (self.tip, self.tip))

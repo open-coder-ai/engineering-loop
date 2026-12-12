@@ -70,7 +70,7 @@ ALLOWED = {
     ("project_run.py", "run_command_text"): "runs the project's own configured command (test, lint, build) in the "
                                             "feature's checkout or the production repo, as the person set it; "
                                             "never in a specs repo",
-    ("project_run.py", "run_suite"): "runs the project's own test suite in the feature's checkout (a clone of the "
+    ("suite_box.py", "passes"): "runs the project's own test suite in the feature's checkout (a clone of the "
                                      "production repo); never in a specs repo",
     ("project_run.py", "run_session"): "starts the agent in the production repo's feature checkout; the specs repo is "
                                        "reached only through the loop's scripts, which route their git",
