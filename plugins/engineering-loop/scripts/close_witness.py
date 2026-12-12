@@ -47,8 +47,9 @@ def begun(spec_dir):
 
 def note_begun(spec_dir, head):
     """Note that a close review of head was begun in this spec folder; only its entry under "begun" changes."""
-    record = held()
-    heads = record.setdefault(KEY, {}).setdefault(os.path.realpath(spec_dir), [])
-    if head not in heads:
-        heads.append(head)
-        person_step.write_file(path(), record, gate_records.ACCEPT_RECORD)
+    with loop_paths.exclusive(loop_paths.home(), "the accept record"):  # read, change and write under one lock
+        record = held()
+        heads = record.setdefault(KEY, {}).setdefault(os.path.realpath(spec_dir), [])
+        if head not in heads:
+            heads.append(head)
+            person_step.write_file(path(), record, gate_records.ACCEPT_RECORD)
