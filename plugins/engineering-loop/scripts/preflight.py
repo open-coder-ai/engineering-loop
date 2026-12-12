@@ -18,6 +18,7 @@ import loop_gate
 import loop_paths
 import project_run
 import select_checks
+import suite_box
 import suite_clone
 import verify_box
 from loop_md import console_replace, section, split_command
@@ -727,10 +728,7 @@ def check_commands(ctx):
             return "fail", f"{error}; a person must check the production clone"
         env = suite_clone.environment(tree=tree)
         for command in commands:
-            try:
-                code, why = run(suite_clone.command_argv(command, env), tree, ctx["timeout"], env=env)
-            except suite_clone.NoShell as error:
-                code, why = None, str(error)
+            code, why = suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
             if code is None:
                 failed.append(f"`{command}` could not run ({why})")
             elif code != 0:

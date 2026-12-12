@@ -61,6 +61,19 @@ def begin(args):
         return begin_locked(args)
 
 
+def note_close_review(args):
+    """Note a close security review's begin in the loop's home (close_witness), where the gate finds it if the run log
+    later loses the start; an unreadable record stops begin (exit 2) and leaves the file as it was."""
+    import close_witness  # here: it reads the gate's record names, which no other begin needs
+    if (args.agent, args.task) != (close_witness.AGENT, close_witness.TASK):
+        return
+    try:
+        close_witness.note_begun(args.spec_dir, args.head or "")
+    except (OSError, ValueError, TypeError) as error:
+        stop(f"begin: the close review's begin could not be noted in the loop's home ({error}); a person fixes or "
+             "removes close-review-accepted.json")
+
+
 def begin_locked(args):
     """Do begin's budget check and start record; the caller holds the budget lock."""
     over, shown = budget_state(args.spec_dir, args.runs, args.tokens, args.settings)
@@ -86,6 +99,7 @@ def begin_locked(args):
                     stop(f"begin: {given_as} is already named by an open start of {stage} {agent}"
                          f"{' ' + task if task else ''}; if that agent never returned, run: "
                          f"{cancel}{' --task ' + task if task else ''}")
+    note_close_review(args)
     add_event(args.spec_dir, "start", values)
     print(f"begin: {where(args)} recorded; budget pass ({shown})")
     return 0

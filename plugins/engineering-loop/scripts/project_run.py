@@ -47,6 +47,7 @@ import project_trust
 import project_unpark
 import project_verify
 import run_in_checkout
+import suite_box
 import suite_clone
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
@@ -1697,37 +1698,15 @@ def cut_origin(tree):
 def run_suite(ctx, tree, commands=None):
     """Run the approved test commands in a checkout; return the first command that fails or times out, else None.
 
-    A command no shell on this system can run raises Refused: it could not run, which is not a failing suite.
+    Each runs in the verify box where Linux has Landlock; elsewhere as before, with one line saying so (suite_box).
+    A command no shell on this system can run, or a box that would not start, raises Refused: the suite did not run.
     """
     commands = ctx["cfg"]["suite"] if commands is None else commands
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
-    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     env = suite_clone.environment(tree=tree)
     for command in commands:
-        try:
-            argv = suite_clone.command_argv(command, env)
-        except suite_clone.NoShell as error:
-            raise Refused(f"{error}; that is not a failing suite, and nothing was recorded against the code")
-        try:
-            process = subprocess.Popen(argv, cwd=tree, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                       encoding="utf-8", errors="replace", env=env, **flags)
-        except OSError:
-            return command
-        join_job(process)
-        try:
-            communicate(process, ctx["cfg"]["hours"] * 3600)
-        except subprocess.TimeoutExpired:
-            end_group(process)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.communicate(timeout=GRACE)
-            return command
-        except BaseException:
-            end_group(process)
-            raise
-        end_group(process, grace=False)
-        if process.returncode != 0:
+        if not suite_box.passes(ctx, command, env, tree, ctx["cfg"]["hours"] * 3600):
             return command
     return None
 

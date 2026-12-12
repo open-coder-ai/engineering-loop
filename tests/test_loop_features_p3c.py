@@ -10,6 +10,7 @@ from test_project_run_layout2 import Layout2Case
 
 sys.path.insert(0, SCRIPTS)
 import loop_features  # noqa: E402
+import loop_features_state  # noqa: E402
 import loop_paths  # noqa: E402
 
 
@@ -39,7 +40,7 @@ class LegacyState(Layout2Case):
     def test_a_live_run_of_the_legacy_token_is_running(self):
         """The run claim is keyed by the old token too."""
         paths, folder = self.make({"W002": {"state": "running"}})
-        with mock.patch.object(loop_features, "live_claim", side_effect=lambda status, name: name == "W002"):
+        with mock.patch.object(loop_features_state, "live_claim", side_effect=lambda status, name: name == "W002"):
             self.assertEqual(loop_features.state_of(paths, "release-1", "login", folder, unpushed=set()), "running")
 
 

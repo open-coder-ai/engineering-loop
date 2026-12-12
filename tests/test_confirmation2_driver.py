@@ -91,8 +91,8 @@ class InheritedGitDir(RepoCase):
     def test_the_suite_commands_get_no_inherited_git_variable(self):
         tree = suite_clone.checkout(self.repo, self.outside, self.base)
         suite_clone.cut(tree)
-        seen = os.path.join(self.outside, "seen.txt")
-        command = f"git remote get-url origin > {seen}"
+        seen = os.path.join(tree, "seen.txt")  # the box stops a write outside the checkout
+        command = "git remote get-url origin > seen.txt"
         with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(self.victim, ".git"), "GIT_WORK_TREE": self.victim}):
             self.assertIsNone(project_run.run_suite({"cfg": {"suite": [command], "hours": 1}}, tree))
         with open(seen, encoding="utf-8") as handle:
