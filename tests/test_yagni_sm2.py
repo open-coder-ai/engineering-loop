@@ -12,6 +12,8 @@ from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write
 sys.path.insert(0, SCRIPTS)
 
 import check_dependencies
+import check_dependencies_manifests
+import check_dependencies_toml
 
 
 class RunSummaryLineCounts(RepoCase):
@@ -230,7 +232,7 @@ class DependencyManifests(RepoCase):
         self.assertEqual(code, 2, output.getvalue())
         self.assertIn("CANNOT CHECK", output.getvalue())
         self.assertIn("RuntimeError: boom", output.getvalue())
-        with mock.patch.object(check_dependencies, "parse_dependencies", side_effect=KeyError("pnpm")):
+        with mock.patch.object(check_dependencies_manifests, "parse_dependencies", side_effect=KeyError("pnpm")):
             undeclared, cannot, checked, _notes = check_dependencies.check_manifests(
                 self.repo, self.base, None, ["package.json"])
         self.assertEqual((undeclared, checked), ([], []))
@@ -595,9 +597,9 @@ class DependencyManifests(RepoCase):
     def test_toml_without_tomllib_reports_not_checked_and_claims_no_package_set(self):
         import check_dependencies
         files = ["pyproject.toml", "Cargo.toml"]
-        with mock.patch.object(check_dependencies, "tomllib", None), \
-                mock.patch.object(check_dependencies, "bytes_at_revision", return_value=b""), \
-                mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=b"[project]\ndependencies=[]\n"):
+        with mock.patch.object(check_dependencies_toml, "tomllib", None), \
+                mock.patch.object(check_dependencies_manifests, "bytes_at_revision", return_value=b""), \
+                mock.patch.object(check_dependencies_manifests, "bytes_in_worktree", return_value=b"[project]\ndependencies=[]\n"):
             undeclared, cannot, checked, notes = check_dependencies.check_manifests(
                 "repo", "base", None, files)
         self.assertEqual((undeclared, cannot, checked), ([], [], []))
@@ -608,7 +610,6 @@ class DependencyManifests(RepoCase):
         import contextlib
         import io
 
-        import check_dependencies
         import select_checks
         self.plan_for("pyproject.toml")
         write(self.repo, "pyproject.toml", '[project]\ndependencies = ["other-package"]\n')
@@ -617,7 +618,7 @@ class DependencyManifests(RepoCase):
             "diff", "--base", self.base, "--repo", self.repo,
             "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01",
         ]
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(check_dependencies, "tomllib", None), \
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(check_dependencies_toml, "tomllib", None), \
                 contextlib.redirect_stdout(output):
             code = select_checks.main(argv)
         out = output.getvalue()
@@ -824,8 +825,8 @@ constraint-dependencies = ["uv-constraint"]
     def test_manifest_count_cap_marks_the_rest_without_failing(self):
         import check_dependencies
         files = [f"m{number:03}/package.json" for number in range(201)]
-        with mock.patch.object(check_dependencies, "bytes_at_revision", return_value=None), \
-                mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=b'{"dependencies":{}}\n'):
+        with mock.patch.object(check_dependencies_manifests, "bytes_at_revision", return_value=None), \
+                mock.patch.object(check_dependencies_manifests, "bytes_in_worktree", return_value=b'{"dependencies":{}}\n'):
             result = check_dependencies.check_manifests("repo", "base", None, files)
         undeclared, cannot, checked, notes = result
         self.assertEqual((undeclared, cannot), ([], []))
@@ -836,8 +837,8 @@ constraint-dependencies = ["uv-constraint"]
         import check_dependencies
         files = [f"m{number}/package.json" for number in range(10)]
         payload = b'{"dependencies":{}}' + b" " * 950000
-        with mock.patch.object(check_dependencies, "bytes_at_revision", return_value=None), \
-                mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=payload):
+        with mock.patch.object(check_dependencies_manifests, "bytes_at_revision", return_value=None), \
+                mock.patch.object(check_dependencies_manifests, "bytes_in_worktree", return_value=payload):
             result = check_dependencies.check_manifests("repo", "base", None, files)
         undeclared, cannot, checked, notes = result
         self.assertEqual((undeclared, cannot), ([], []))
