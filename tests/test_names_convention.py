@@ -66,7 +66,7 @@ class Subjects(unittest.TestCase):
         hard_coded = re.compile(r'"-m",\s*f?"')
         for path in glob.glob(os.path.join(SCRIPTS, "*.py")):
             name = os.path.basename(path)
-            if name.startswith("gate_") or name in ("check_tests_locked.py", "loop_gate.py"):
+            if name.startswith("gate_") or name in ("check_tests_locked.py", "check_tests_locked_history.py", "check_tests_locked_reach.py", "loop_gate.py"):
                 continue  # these read commit messages, they write none
             with open(path, encoding="utf-8") as handle:
                 self.assertIsNone(hard_coded.search(handle.read()), name)
