@@ -21,6 +21,7 @@ def load(*parts):
 
 
 LIBRARIES = (
+    "close_witness.py",  # imported by close_review.py (SEC-1d): the note of a close review begun, in the loop home
     # W2-41 (#465)
     "verify_record_summaries.py",
     # R1 scrub_content (#475)

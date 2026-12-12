@@ -74,6 +74,23 @@ class CloseCase(unittest.TestCase):
         """Return the accept record's path in the loop home."""
         return os.path.join(self.home, "close-review-accepted.json")
 
+    def accepted_bytes(self):
+        """Return the accept record's bytes, None when there is no file."""
+        if not os.path.exists(self.accepted_file()):
+            return None
+        with open(self.accepted_file(), "rb") as handle:
+            return handle.read()
+
+    def accepted_rows(self):
+        """Return the accepted rows in the record: everything in it but the begin notes of "begun", {} when none."""
+        raw = self.accepted_bytes()
+        return {} if raw is None else {key: rows for key, rows in json.loads(raw).items() if key != "begun"}
+
+    def assert_nothing_accepted(self, written):
+        """The record is byte-identical to what begin alone wrote (written), and holds no accepted row."""
+        self.assertEqual(self.accepted_bytes(), written)
+        self.assertEqual(self.accepted_rows(), {})
+
 
 def person_step_digest(row):
     """Return the digest check prints for a row."""
@@ -233,10 +250,11 @@ class Accept(CloseCase):
 
     def test_it_is_refused_in_an_agent_shell_without_a_grant(self):
         self.review(findings(ROW))
+        written = self.accepted_bytes()
         code, out = self.accept(env={**self.env, **AGENT})
         self.assertEqual(code, 1, out)
         self.assertIn("permission prompt", out)
-        self.assertFalse(os.path.exists(self.accepted_file()))
+        self.assert_nothing_accepted(written)
         self.assertEqual(self.check()[0], 1)
 
     def test_it_runs_in_an_agent_shell_on_the_prompts_grant_once(self):
@@ -253,18 +271,20 @@ class Accept(CloseCase):
 
     def test_it_is_refused_without_a_reason(self):
         self.review(findings(ROW))
+        written = self.accepted_bytes()
         for reason in (None, "", "   "):
             code, out = self.accept(reason=reason)
             self.assertEqual(code, 2, out)
-        self.assertFalse(os.path.exists(self.accepted_file()))
+        self.assert_nothing_accepted(written)
         self.assertEqual(self.check()[0], 1)
 
     def test_it_is_refused_for_a_row_that_is_not_open(self):
         self.review(findings(ROW, OTHER))
+        written = self.accepted_bytes()
         for digest in ("0" * 40, person_step_digest(OTHER)):  # an unknown row; a non-blocking row
             code, out = self.accept(digest=digest)
             self.assertEqual(code, 2, out)
-        self.assertFalse(os.path.exists(self.accepted_file()))
+        self.assert_nothing_accepted(written)
 
     def test_it_is_refused_for_a_head_with_no_review(self):
         self.review(findings(ROW))

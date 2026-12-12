@@ -14,6 +14,7 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
     "verify_record_summaries.py",
     # R1 scrub_content (#475)
