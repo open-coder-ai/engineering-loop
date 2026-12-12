@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+from ctl_patch import patch_locked
 
 from helpers import GIT_IDENTITY, SCRIPTS, RepoCase, fake_gh, run_script, write
 
@@ -641,9 +642,9 @@ class ItemRun(Layout2Base):
         found = self.check()
         self.assertTrue(found and any("not a project tests lock" in line for line in found), found)
         self.lock_split()
-        with mock.patch.object(check_tests_locked, "project_lock", side_effect=OSError("denied")):
+        with patch_locked("project_lock", side_effect=OSError("denied")):
             self.assertTrue(self.said("cannot check"), self.check())
-        with mock.patch.object(check_tests_locked, "project_lock_problems", side_effect=OSError("denied")):
+        with patch_locked("project_lock_problems", side_effect=OSError("denied")):
             self.assertTrue(self.said("cannot check"), self.check())
         with mock.patch.object(gate_layout2, "lock_untouched", side_effect=OSError("denied")):
             self.assertTrue(self.said("cannot check"), self.check())

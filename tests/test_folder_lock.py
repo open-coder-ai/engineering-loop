@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from ctl_patch import patch_locked
 
 from helpers import SCRIPTS, RepoCase, run_script, write
 
@@ -255,7 +256,7 @@ class Park(FolderCase):
         self.assertIn("not a lock", self.park(self.edit(NOTES, "x\n")))
 
     def test_the_lock_is_read_from_the_specs_folder_without_git(self):
-        with mock.patch.object(check_tests_locked, "committed_lock_bytes", side_effect=AssertionError("git read")):
+        with patch_locked("committed_lock_bytes", side_effect=AssertionError("git read")):
             self.item_lock(self.second, {TEST_A: V1})
             self.park(self.edit(NOTES, "x\n"))
 
