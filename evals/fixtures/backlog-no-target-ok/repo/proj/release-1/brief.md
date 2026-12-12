@@ -1,0 +1,27 @@
+# Brief: notes
+
+- Source: an idea · Date: 2026-12-01
+- Production repo: acme/notes · Project branch: project/release-1
+- Phase: single
+
+## Goal
+A small command line tool to add notes and find them again.
+
+## Users
+| Who | What they do with it |
+| --- | --- |
+| A person | adds and finds notes |
+
+## Goals
+| ID | Goal | Milestone |
+| --- | --- | --- |
+| G1 | A person can add and find notes | M1 |
+| G2 | Search is quick enough for a hundred notes | M1 |
+
+## Not doing
+- A web screen
+
+## Milestones
+| ID | Name | What it proves | After |
+| --- | --- | --- | --- |
+| M1 | Core | a person can add and find a note end to end | none |
