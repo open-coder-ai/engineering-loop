@@ -9,6 +9,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
+import loop_md_text  # noqa: E402
 import verify_record  # noqa: E402
 
 
@@ -132,15 +133,15 @@ class TableRows(unittest.TestCase):
     def test_lines_that_cannot_make_a_separator_have_no_cells_read(self):
         """Work is counted, not timed: a header's cells are read only when the next line could be its separator."""
         calls = []
-        real = loop_md.row_cells
-        loop_md.row_cells = lambda line: calls.append(line) or real(line)
+        real = loop_md_text.row_cells
+        loop_md_text.row_cells = lambda line: calls.append(line) or real(line)
         try:
             self.assertEqual(loop_md.table_rows(["<!-- x"] * 1000 + ["text"] * 1000), [])
             self.assertEqual(len(calls), 0)
             self.assertEqual(loop_md.table_rows(["| a | b |", "| --- | --- |", "| R1 | x |"]), [["R1", "x"]])
             self.assertEqual(len(calls), 3)  # header, separator, body row
         finally:
-            loop_md.row_cells = real
+            loop_md_text.row_cells = real
 
     def test_a_table_after_junk_and_a_second_table_are_both_read(self):
         lines = ["<!-- x"] * 50 + ["| a | b |", "|:-|-:|", "| R1 | x |", "", "c | d", "--|--", "R2 | y", "> quote", "R3 | z"]
