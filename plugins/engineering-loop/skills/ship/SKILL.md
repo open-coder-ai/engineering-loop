@@ -122,11 +122,10 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    `findings-format.md`. Give it the `save-findings` command and that file as build step 6 does (`-round2`, `-round3`
    for a later round, named at that round's `begin`), and on a later round also its earlier file; no other agent's
    findings. When it returns, run `end` with the same `--findings-file`, test each blocking finding as build step 6
-   does, and list every finding, blocking or not, in the pull request body. **Nothing stops ship on an open finding
-   yet:** no script refuses `check pr` or the hand over because of one. So you never hand over a pull request with a
-   blocking close finding that is neither fixed nor reported to the person: fix it with an implementer agent as step 4
-   does (at most three rounds, then verify, push and review the new whole diff), or stop and report it. A refusal in
-   code is later work.
+   does, and list every finding, blocking or not, in the pull request body. `check pr` (step 6) refuses while a blocking close finding is open for
+   the head: `close_review.py check` names each row. So you never hand over a pull request with one that is neither
+   fixed nor reported to the person: fix it with an implementer agent as step 4 does (at most three rounds, then
+   verify, push and review the new whole diff, and run a close review for the new head), or stop and report it.
 6. **Hand over.** Record `merge policy: pr-only (only a person merges into the default branch)` in progress.md's
    Merge policy field and in the run summary. Run `... loop_gate.py" check pr` once more, after the last push, and
    fix what it refuses: the pull request you hand over must carry a record for its current commit. Then leave the

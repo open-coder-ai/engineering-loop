@@ -70,7 +70,7 @@ ALLOWED = {
     ("project_run.py", "run_command_text"): "runs the project's own configured command (test, lint, build) in the "
                                             "feature's checkout or the production repo, as the person set it; "
                                             "never in a specs repo",
-    ("project_run.py", "run_suite"): "runs the project's own test suite in the feature's checkout (a clone of the "
+    ("suite_box.py", "passes"): "runs the project's own test suite in the feature's checkout (a clone of the "
                                      "production repo); never in a specs repo",
     ("project_run.py", "run_session"): "starts the agent in the production repo's feature checkout; the specs repo is "
                                        "reached only through the loop's scripts, which route their git",
@@ -80,14 +80,14 @@ ALLOWED = {
     ("check_backlog.py", "descended"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_backlog.py", "walk_pinned"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("loop_md.py", "read_text"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("run_trace.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("select_checks.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("run_trace_read.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("select_checks_read.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_skill_frontmatter.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_bounded"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("skill_eval.py", "read_transcript"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("loop_md.py", "read_env"): "config read through the hardened prefix and env: git rev-parse reads where the repo is, no program runs",
-    ("loop_md.py", "filters_off"): "config read through the hardened prefix and env: git config --list names the programs to switch off",
-    ("select_checks.py", "bounded_git"): "argv and env hardened by diff_text (loop_paths.harden) before this Popen reads the diff",
+    ("loop_md_gitenv.py", "read_env"): "config read through the hardened prefix and env: git rev-parse reads where the repo is, no program runs",
+    ("loop_md_gitenv.py", "filters_off"): "config read through the hardened prefix and env: git config --list names the programs to switch off",
+    ("select_checks_diff.py", "bounded_git"): "argv and env hardened by diff_text (loop_paths.harden) before this Popen reads the diff",
     ("run_in_checkout.py", "run_bounded"): "runs a command the person gave in a feature's work checkout with a cleaned environment; the work checkout is no specs repo",
     ("verify_box.py", "main"): "execs the command the person gave inside the verify box, in the feature's work checkout; the box confines it, no specs repo",
     ("skill_eval.py", "git"): "skill_eval's git in a fixture folder it built or a repository a session wrote, with SAFE_GIT; no specs repo",

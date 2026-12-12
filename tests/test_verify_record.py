@@ -531,6 +531,65 @@ class VerifyRecord(RepoCase):
         for line in ("2 pass, 1 fail", "1 passed, 1 failed/errored", "3 passed, 1 failed/errored", "1 passed, 1 errored"):
             self.assertIn("failure", verify_record.ran_verdict(line), line)
 
+    # Each runner's own full green output; the basis is the runner's docs or source, cited in the pull request.
+    NODE_GREEN = "\n".join(("\u2139 tests 3", "\u2139 suites 0", "\u2139 pass 3", "\u2139 fail 0", "\u2139 cancelled 0",
+                            "\u2139 skipped 0", "\u2139 todo 0", "\u2139 duration_ms 54.6"))
+    BUN_GREEN = "\n".join(("test/package.json:", "\u2713 test/package.json [0.88ms]", "", " 4 pass", " 0 fail",
+                           " 4 expect() calls", "Ran 4 tests across 1 file. [8.00ms]"))
+    GRADLE_GREEN = "\n".join(("> Task :app:compileJava", "> Task :app:compileTestJava", "> Task :app:testClasses",
+                              "> Task :app:test", "> Task :app:check", "", "BUILD SUCCESSFUL in 4s",
+                              "7 actionable tasks: 7 executed"))
+
+    def test_the_full_green_output_of_node_bun_and_gradle_is_evidence(self):
+        for output in (self.NODE_GREEN, self.NODE_GREEN.replace("\u2139", "#"), self.BUN_GREEN, self.GRADLE_GREEN):
+            self.assertIsNone(verify_record.ran_verdict(output), output)
+            self.ran(output.replace("\n", " "))
+            self.assertEqual(self.check("--merge")[0], 0, output)
+
+    def test_a_green_line_paired_with_a_failure_is_refused_in_the_node_bun_and_gradle_forms(self):
+        task = "> Task :app:test\n"
+        cells = (
+            task + "3 tests completed, 1 failed\nBUILD SUCCESSFUL",
+            task + "3 tests completed, 1 failed\n\nBUILD   SUCCESSFUL",
+            task + "3 TESTS COMPLETED, 1 FAILED\nbuild successful in 2s",
+            task + "AppTest > t() FAILED\nBUILD SUCCESSFUL",
+            "> Task :app:test FAILED\nBUILD SUCCESSFUL", task + "2 tests completed, 2 failed\nBUILD\tSUCCESSFUL",
+            task + "BUILD FAILED in 1s\nBUILD SUCCESSFUL in 3s", task + "BUILD SUCCESSFUL\n1 test failed",
+            task + "BUILD SUCCESSFUL\nfailed: 1", "\u2139 tests 3\n\u2139 pass 3\n\u2139 fail 2\n\u2139 cancelled 0",
+            "# tests 3\n# pass 1\n# fail 2\n# cancelled 0", "# tests 3\n# pass 3\n# fail 0\n# cancelled 1",
+            "#TESTS 3\n#PASS 3\n#FAIL 0\n#CANCELLED  1", "# pass 3\n#cancelled 0\n# fail   2",
+            "# pass 3\n# CANCELLED 0\n# FAIL 1", "# pass 3\n# fail 0\n# cancelled 0\n# cancelled 1",
+            "# pass 3\n# fail 0\n# cancelled 01", "# pass 3\n# fail 0\n# cancelled 0 # timed out 2",
+            " 3 pass\n 1 fail\nRan 4 tests across 1 file.", " 3 PASS\n 2  FAIL\nran 5 tests across 1 file.",
+            " 3 pass\n 0 fail\n 1 error\nRan 4 tests across 1 file.",
+            " 3 pass\n(fail) a [1ms]\n 0 fail\nRan 3 tests across 1 file.",
+            " 3 pass\n 0 fail\n 1 fail\nRan 3 tests across 1 file.",
+            "Ran 3 tests across 1 file.", " 3 pass\nRan 3 tests across 1 file.", "Ran 3 tests across 1 file. 0 fail",
+            "BUILD SUCCESSFUL", "BUILD SUCCESSFUL in 3s\n3 actionable tasks: 3 executed",
+            "> Task :app:test UP-TO-DATE\nBUILD SUCCESSFUL", "> Task :app:test NO-SOURCE\nBUILD SUCCESSFUL",
+            "> Task :app:testClasses\n> Task :app:compileTestJava\nBUILD SUCCESSFUL",
+            "> Task :app:latest\nBUILD SUCCESSFUL", "> Task :mytest\nBUILD SUCCESSFUL",
+            "> Task :app:integrationTest\nBUILD SUCCESSFUL", "> Task :app:test\n0 tests completed\nBUILD SUCCESSFUL",
+            "> Task :app:test\n0 TESTS COMPLETED\nBUILD SUCCESSFUL", "> Task :app:test\ntests: 0\nBUILD SUCCESSFUL",
+        )
+        for cell in cells:
+            self.assertIsNotNone(verify_record.ran_verdict(cell), repr(cell))
+
+    def test_two_hundred_ordinary_green_summaries_are_none_of_them_refused(self):
+        forms = ("{n} passed", "{n} passed in 0.{n}s", "Ran {n} tests in 0.0{n}s\n\nOK", "Tests: {n} passed, {n} total",
+                 "{n} pass\n 0 fail", "Tests run: {n}, Failures: 0, Errors: 0, Skipped: 0", "{n} examples, 0 failures",
+                 "test result: ok. {n} passed; 0 failed; 0 ignored", "ok  pkg/p{n} 0.{n}s",
+                 "\u2139 pass {n}\n\u2139 fail 0\n\u2139 cancelled 0", "{n} passed, 0 failed, 0 timed out",
+                 "Test Files  1 passed (1) Tests  {n} passed ({n})", "{n} tests, {n} passed, 0 failures",
+                 "{n} passed (1.{n}s)", "Ran {n} tests across 1 file. [8.00ms]\n {n} pass\n 0 fail")
+        cells = [form.format(n=n) for form in forms for n in range(1, 15)]
+        cells += [form.format(n=n) for n in (1, 2, 3, 4, 5, 6) for form in (self.NODE_GREEN, self.BUN_GREEN)]
+        cells += [self.GRADLE_GREEN, self.NODE_GREEN.replace("\u2139", "#")]
+        cells = cells[:200] if len(cells) > 200 else cells
+        self.assertEqual(len(cells), 200)
+        refused = [cell for cell in cells if verify_record.ran_verdict(cell)]
+        self.assertEqual(refused, [])
+
 
 if __name__ == "__main__":
     import unittest
