@@ -18,6 +18,7 @@ import check_backlog
 import check_tests_locked
 import dry_run_agent
 import dry_run_repeat
+import gate_unread
 import loop_gate
 import loop_paths
 import project_guard
@@ -123,6 +124,10 @@ def refuse_unproven(sandbox):
             token = json.load(handle).get("token")
     except (OSError, ValueError, AttributeError):
         token = None
+    if gate_unread.item_session():  # a dry run is cleaned by the person, never by a session in it
+        raise Stop("clean is refused in a loop item session: a person cleans a dry run; left alone")
+    if inside_a_sandbox(os.getcwd()):
+        raise Stop("clean is refused from a folder inside a dry-run sandbox: run it from outside; left alone")
     if inside_a_sandbox(person_home()):  # a session can write a loop home in a sandbox, and forge a record there
         raise Stop(f"the loop home {person_home()} is in a dry-run sandbox, so its record proves nothing: left alone")
     entry = person_record().get(sandbox)

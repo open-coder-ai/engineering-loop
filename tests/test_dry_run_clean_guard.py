@@ -121,6 +121,34 @@ class CleanGuard(Sandbox):
         self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
         self.assertTrue(os.path.isdir(self.sandbox))
 
+    def outside_victim(self):
+        """Return (a folder with a forged marker and the folders start builds, an outside loop home that holds a forged
+        record for it): all an item session can write, in places no sandbox holds."""
+        victim = self.folder_with(json.dumps({"token": "t"}))
+        for name in ("origin.git", "production", "specs"):
+            os.makedirs(os.path.join(victim, name))
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        write(home.name, "dry-run-sandboxes.json",
+              json.dumps({victim: {"token": "t", "parent": os.path.dirname(victim)}}))
+        return victim, os.path.realpath(home.name)
+
+    def test_clean_is_refused_in_a_loop_item_session_even_with_a_forged_record_in_an_outside_home(self):
+        victim, home = self.outside_victim()
+        env = {**self.person, "ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_ITEM_SESSION": "1"}
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=tempfile.gettempdir(), env=env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("loop item session", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+
+    def test_clean_is_refused_from_a_folder_inside_a_sandbox_even_with_a_forged_record_in_an_outside_home(self):
+        victim, home = self.outside_victim()
+        env = {**self.person, "ENGINEERING_LOOP_HOME": home}
+        code, _, err = run_script("dry_run.py", "clean", victim, cwd=self.production, env=env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("inside a dry-run sandbox", err)
+        self.assertTrue(os.path.exists(os.path.join(victim, "precious.txt")))
+
     def test_a_record_file_that_is_a_link_is_refused(self):
         victim = self.folder_with(json.dumps({"token": "t"}))
         for name in ("origin.git", "production", "specs"):
