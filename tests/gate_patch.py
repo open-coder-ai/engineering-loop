@@ -3,7 +3,8 @@ import contextlib
 import sys
 from unittest import mock
 
-GATE_MODULES = ("gate_base", "gate_ghwords", "gate_shell", "gate_shell_config", "gate_shell_env", "gate_shell_split",
+GATE_MODULES = ("gate_base", "gate_base_clock", "gate_base_consts", "gate_base_files", "gate_base_git",
+                "gate_ghwords", "gate_shell", "gate_shell_config", "gate_shell_env", "gate_shell_split",
                 "gate_shell_words", "gate_gitconfig", "gate_gitrepo", "gate_gitrefs",
                 "gate_gitrepo_known", "gate_gitrepo_attacks", "gate_gitrepo_scripts", "gate_gitrepo_commits",
                 "gate_gitrepo_paths", "gate_gitrepo_specs",

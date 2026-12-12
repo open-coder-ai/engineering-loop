@@ -23,6 +23,8 @@ def load(*parts):
 LIBRARIES = (
     # H5b gate_gitrefs split
     "gate_gitrefs_push.py",
+    # H5b gate_base split
+    "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
     # H5b gate_confread split
     "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
     # H5b gate_wrappers split
