@@ -21,11 +21,14 @@ HELPERS = {
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py", "dry_run_agent.py", "dry_run_repeat.py",
     "scrub_content_chars.py", "scrub_content_clock.py", "scrub_content_html.py", "scrub_content_links.py", "scrub_content_md.py",
+    "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
+    "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
+    "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI
     "check_tool_configs.py",  # TEMPORARY: run by check_task.py (W3-05); no skill names it until the P6 redo
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
     "verify_box.py",  # TEMPORARY (W2-02): not wired yet; W2-03 runs it from run_in_checkout.py
