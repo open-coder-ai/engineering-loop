@@ -12,6 +12,7 @@ test_final_round
 test_folder_mode_deliver
 test_folder_mode_finish
 test_folder_mode_outside
+test_folder_mode_project_e2e
 test_gate_layout2
 test_gate_project_active
 test_gate_records_env
