@@ -3,6 +3,7 @@ import json
 
 import check_tests_locked
 import close_review
+import gate_agents
 import gate_confread
 import gate_project_wire
 import loop_paths
@@ -102,6 +103,10 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
 
 
 def deny(reason):
-    """Print the refusal in the form Claude Code and Copilot read from a pre-tool hook."""
+    """Print the refusal in the form the agent reads from a pre-tool hook: Claude Code's unless another is named."""
+    gate_agents.STATE["denied"] = True
+    if gate_agents.named(gate_agents.STATE["agent"]):
+        print(gate_agents.refusal(gate_agents.STATE["agent"], reason))
+        return
     decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))

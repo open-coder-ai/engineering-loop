@@ -129,17 +129,19 @@ class QuickStartHookLine(unittest.TestCase):
     """W2-25: one sentence says only Claude Code (the one hook file) gets a pre-action hook; READMEs link to it."""
 
     PAGE = os.path.join(ROOT, "docs", "getting-started.md")
-    OPENING = "Only Claude Code gets a pre-action hook"
+    OPENING = "Claude Code is the only agent with a tested pre-action hook"
 
     def test_the_sentence_is_in_the_getting_started_page_once_and_claims_no_ci_check(self):
         text = re.sub(r"\s+", " ", section(read(self.PAGE), "Which agents get a hook"))
         sentence = re.search(re.escape(self.OPENING) + r".*?\.(?= |$)", text).group(0)
-        for needle in ("stops a command the loop's gate refuses before it runs", "every other agent has none",
+        for needle in ("stops a command the loop's gate refuses before it runs", "run in no agent yet",
                        "after the fact", "loop's git hooks", "`loop_gate.py check pr`", "`check merge`",
                        "no CI job runs them"):
             self.assertIn(needle, sentence)
         hooks = os.path.join(ROOT, "plugins", "engineering-loop", "hooks")
-        self.assertEqual(sorted(os.listdir(hooks)), ["claude-hooks.json"])
+        self.assertEqual(sorted(os.listdir(hooks)), [
+            "AGENTS-HOOKS.md", "claude-hooks.json", "codex-hooks.json", "copilot-hooks.json", "cursor-hooks.json",
+            "droid-hooks.json", "gemini-hooks.json", "kimi-hooks.toml", "opencode-gate.js"])
 
     def test_one_copy_only_and_both_readmes_link_to_it(self):
         pages = READMES + [os.path.join(ROOT, "docs", name) for name in sorted(os.listdir(os.path.join(ROOT, "docs")))

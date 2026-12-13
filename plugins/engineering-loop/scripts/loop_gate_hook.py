@@ -2,6 +2,7 @@
 split of loop_gate.py)."""
 import json
 
+import gate_agents
 import gate_confread
 import gate_lines
 import gate_readings
@@ -65,13 +66,28 @@ def hook_judged():
     set and cleared here, so none outlives the call, however it ends."""
     gate_trust.CACHE, loop_paths.GIT_CACHE = {}, {}
     try:
-        return hook_event_judged()
+        return hook_agent_judged() if gate_agents.named(gate_agents.STATE["agent"]) else hook_event_judged()
     finally:
         gate_trust.CACHE = loop_paths.GIT_CACHE = None
 
 
-def hook_event_judged():
-    """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
+def hook_agent_judged():
+    """Judge each tool call in another agent's hook input read from stdin as Claude Code's, up to the first refusal."""
+    try:
+        found = gate_agents.calls(gate_agents.STATE["agent"], json.loads(stdin_text()))
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        deny(UNREADABLE_INPUT)
+        return 0
+    for payload in found:
+        hook_event_judged(payload)
+        if gate_agents.STATE["denied"]:
+            break
+    return 0
+
+
+def hook_event_judged(payload=None):
+    """Judge the shell command in a pre-tool hook event (payload, else the one read from stdin); say nothing unless it
+    is refused.
 
     Input the gate cannot read (empty, malformed, no command for a Bash or PowerShell call) is refused, not allowed.
 
@@ -79,7 +95,7 @@ def hook_event_judged():
     PowerShell tool call is refused there, unread, because the gate reads only POSIX shell; elsewhere it passes.
     """
     try:
-        payload = json.loads(stdin_text())
+        payload = json.loads(stdin_text()) if payload is None else payload
         tool = payload.get("tool_name")
         repo = payload.get("cwd") or "."
         command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""

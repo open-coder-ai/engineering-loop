@@ -1,3 +1,6 @@
 test_figure
+test_folder_mode_catch_up
+test_folder_mode_deliver
+test_folder_mode_project_e2e
 test_project_folder
 test_skill_commands

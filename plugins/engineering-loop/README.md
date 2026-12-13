@@ -648,7 +648,14 @@ Known gaps in the ten untested agents:
   the hook too; that has not been seen. In every other agent the rules are checked only when the orchestrator
   agent runs `loop_gate.py`, as the skills tell it to.
 - **Guardrails.** `guardrails/setup_guardrails.py` is run by a person, never by an agent. It arms Chock for Claude
-  Code, Cursor and Copilot; the loop's own gate hook is wired for Claude Code only.
+  Code, Cursor and Copilot. The loop's gate hook ships for Claude Code and, as a hook file per agent, for the seven
+  agents in the Other agents section, none of them witnessed.
+
+**Other agents, 2026-12-13.** Three things were added for agents other than Claude Code: the gate as a pre-tool hook
+for Copilot, Cursor, Codex, OpenCode, Factory Droid, Kimi Code and Gemini CLI; a reader for the session files of six
+agents in `run_trace.py summary --file`; and one headless command, for Gemini CLI. Each is checked by unit tests, and
+none has run inside the agent it names, so none is witnessed. Per agent, what each has, its tier and what is not done
+are in [Other agents](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/compatibility.md#other-agents-2026-12-13).
 
 ## Install
 Claude Code (the other agents: see the table above):

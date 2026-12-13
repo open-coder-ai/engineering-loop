@@ -9,6 +9,8 @@ import unittest
 from helpers import SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
+import loop_paths
+import project_step_clone
 import run_in_checkout
 import verify_box
 import verify_checkout
@@ -28,8 +30,16 @@ class Session(unittest.TestCase):
         self.work, self.other = (os.path.join(base, name) for name in ("work", "other"))
         os.mkdir(self.work)
         os.mkdir(self.other)
-        self.env = {ITEM: "1", FEATURE: "feature-a", PROJECT: self.work,
+        self.home = os.path.join(base, "home")
+        os.mkdir(self.home)
+        self.record(self.work, "feature-a")  # the driver's record of the work checkout the session runs in
+        self.env = {ITEM: "1", FEATURE: "feature-a", PROJECT: self.work, loop_paths.ENV_HOME: self.home,
                     run_in_checkout.ALLOWED: json.dumps([f"{sys.executable} -c"])}
+
+    def record(self, folder, feature):
+        """Record a feature's work checkout the way the driver does (project_step_clone.record_work_checkout)."""
+        state = os.path.join(self.home, "project-run", "project-0123456789.state.json")
+        project_step_clone.record_work_checkout({"state": state}, feature, folder)
 
     def run_it(self, *words, cwd=None, **env):
         """Run the helper from the work checkout (or cwd); return (exit code, error text)."""
@@ -99,6 +109,53 @@ class Session(unittest.TestCase):
         target = os.path.join(self.other, "x")
         code, err = self.run_it(sys.executable, "-c", f"open({target!r}, 'w').close()")
         self.assertNotEqual(code, 0, err)
+        self.assertEqual(os.listdir(self.other), [])
+
+
+    def test_a_matching_recorded_work_checkout_runs_the_command(self):
+        code, err = self.run_it(sys.executable, "-c", "import sys; sys.exit(0)")
+        self.assertEqual(code, 0, err)
+
+    def test_another_features_folder_is_refused(self):
+        other_feature = os.path.join(self.other, "feature-b")
+        os.mkdir(other_feature)
+        self.record(other_feature, "feature-b")
+        code, err = self.run_it(sys.executable, "-c", "1", cwd=other_feature, **{PROJECT: other_feature})
+        self.assertEqual(code, 2, err)
+        self.assertIn("is not the recorded work checkout for feature-a", err)
+        self.assertIn(other_feature, err)
+        self.assertIn(self.work, err)
+
+    def test_the_production_folder_is_refused(self):
+        production = os.path.join(self.other, "production")
+        os.mkdir(production)
+        code, err = self.run_it(sys.executable, "-c", "1", cwd=production, **{PROJECT: production})
+        self.assertEqual(code, 2, err)
+        self.assertIn(f"CLAUDE_PROJECT_DIR {production} is not the recorded work checkout", err)
+        self.assertIn(self.work, err)
+        self.assertEqual(os.listdir(production), [])
+
+    def test_a_session_with_no_record_is_refused_and_never_falls_back_to_the_environment(self):
+        empty = os.path.join(self.other, "empty-home")
+        os.mkdir(empty)
+        code, err = self.run_it(sys.executable, "-c", "1", **{loop_paths.ENV_HOME: empty})
+        self.assertEqual(code, 2, err)
+        self.assertIn("no recorded work checkout for feature-a", err)
+
+    def test_a_symlink_that_resolves_to_the_recorded_folder_runs(self):
+        link = os.path.join(os.path.dirname(self.work), "link")
+        os.symlink(self.work, link)
+        code, err = self.run_it(sys.executable, "-c", "open('via-link.txt', 'w').close()",
+                                cwd=link, **{PROJECT: link})
+        self.assertEqual(code, 0, err)
+        self.assertTrue(os.path.isfile(os.path.join(self.work, "via-link.txt")))
+
+    def test_a_symlink_to_another_folder_is_refused(self):
+        link = os.path.join(os.path.dirname(self.work), "link-to-other")
+        os.symlink(self.other, link)
+        code, err = self.run_it(sys.executable, "-c", "1", cwd=link, **{PROJECT: link})
+        self.assertEqual(code, 2, err)
+        self.assertIn(f"CLAUDE_PROJECT_DIR {os.path.realpath(link)} is not the recorded work checkout", err)
         self.assertEqual(os.listdir(self.other), [])
 
 

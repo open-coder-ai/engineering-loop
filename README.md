@@ -65,10 +65,32 @@ What the figure does not draw:
 | A direct run, with no intake | `/engineering-loop:run [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
 | Ship, for a direct run | `/engineering-loop:ship` | implementer agent for CI fixes, then a fresh verifier agent; the close security reviewer agent once, after the last push | an open, verified pull request, with the close review's findings listed in its body; a person merges it (see "Merge policy" in the plugin README) |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
-| A folder with no git (folder mode, best-effort) | `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and asks which folder holds the loop's state files and runs `loop_paths.py set --folder [folder] --specs-folder [specs folder]` (the flag is required); then each script's folder form | the same agents | the scripts find a change when a snapshot is compared, and refuse no change to your own files when it is written (in the `--specs-folder` it names, the session hook does refuse a write to the loop's own state files there and a delete of the folder holding them, as in git mode; every guard that needs git is absent); ship writes a handoff folder for a person to read and apply. Setup only records the choice and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. Single-feature runs only: project mode has no folder form yet |
+| A folder with no git (folder mode, best-effort) | `/engineering-loop:setup` offers it for a folder that is not a git repository (git init is its recommended answer) and asks which folder holds the loop's state files and runs `loop_paths.py set --folder [folder] --specs-folder [specs folder]` (the flag is required); then each script's folder form | the same agents | the scripts find a change when a snapshot is compared, and refuse no change to your own files when it is written (in the `--specs-folder` it names, the session hook does refuse a write to the loop's own state files there and a delete of the folder holding them, as in git mode; every guard that needs git is absent); ship writes a handoff folder for a person to read and apply. Setup only records the choice and stops: the specs repo, the settings file and the git hooks are not set up for a plain folder yet. The scripted project driver has a folder form too: see [Folder mode: what is and is not guarded](#folder-mode-what-is-and-is-not-guarded) |
 | Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
 
 See [Architecture](docs/architecture.md) for each stage in detail.
+
+### Folder mode: what is and is not guarded
+
+Folder mode runs the stages on a plain production folder and a plain specs folder, with no git. The scripted project driver (`project_run.py`) has folder forms of its steps, and the hand-run stage skills (spec, plan, build, verify, ship) carry their own folder-mode paragraphs. Each folder-mode cell below was checked against the code at fc8de57, and folder mode has only been run in the tests, never in a real client. The word for it is "staging copy".
+
+| Guard | Git mode | Folder mode |
+| --- | --- | --- |
+| Changes outside the loop | A commit no driver delivered parks the item (`project_run.foreign_since`) | **Found at the next check.** A hand edit to the staging copy is recorded in `status.json` `outside`, parks the next delivery, and stops `finish` ("staging was changed outside the driver"). `project_run.py accept` takes it in. A change made and undone between two checks is not seen (`project_run_outside.record_outside`). |
+| The record of what the loop did | git's own commit history | **Kept** in a snapshot log that whoever can write the folder may be able to rewrite. It proves nothing unless the person keeps the anchor the loop prints (`folder_backend.py head`). `loop_paths.py folder-check` with no `--anchor` exits 2, and a wrong anchor is refused (`loop_paths.check_folder`). |
+| The driver's own history entries | Told apart from other commits by the ranges the driver recorded (`project_run.foreign_since`) | **Found at the next check** for an entry with another label, when a catch-up is claimed (`project_run_outside.foreign_since`). A person who writes an entry by hand with the driver's label is not caught. |
+| Where each feature started | The item's base commit is recorded in `status.json` | **Found at the next check**, and only against the anchor: a catch-up looks for chain entries after the base in `status.json`. A log rewritten with its base edited to match is seen only by `folder-check` with the anchor. |
+| What was delivered | The item's commits, with their authors and history | **Kept** as a snapshot the loop took at delivery (label `delivery`). It has no author, no per-commit history and no per-commit scan. |
+| Locked tests | The lock is committed and checked against git history | **Found at the next check** by file content: each snapshot's copy of the lock is read and every locked file is compared with its hash (`check_tests_locked_snapshot.folder_history`). A lock written by hand and snapshotted with the label "tests lock" passes. |
+| Two features changing the same file | A delivery onto a branch that moved parks the item ("project branch moved") | **Found at the next check.** The second delivery finds a path both sides changed and parks (`project_folder.apply`, result "moved"). Its catch-up starts from the staging copy with its earlier work laid over it, except files both changed, which it redoes (`project_run_folder.catch_up_copy`). |
+| Pull requests, merge rules, `auto` merges | A pull request, merged by a person; `Item merges: auto` is accepted | **Not available.** `Item merges: auto` is refused at preflight (`folder_context.check_merges`). |
+| CI | The repo's CI checks the pull request | **Not available.** The loop runs the test commands itself on a copy of the tree, and the record says "Local run, not CI" (`project_verify_folder.LOCAL_RUN`). |
+| Who changed what | The commit author, in git's log | **Not available.** A snapshot's log entry holds its number, files, label and time, not an author (`folder_backend.do_snapshot`). |
+| Guard scan of commits | The guard scan runs on each item's tip before its merge (`project_run.py`) | **Not available** as a scan of each delivery. `ship` scrubs the handoff diff for secret-named files and secret-shaped added values (`ship_folder.scrub`). The gate's folder check (`gate_snapshot.check_snapshot`) reads file types and unreadable files, never bytes. |
+| Off-machine copy | The git remote | **Not available.** The snapshot store stays in the state folder that `loop_paths.py set --folder` prints. |
+| Final delivery | A pull request a person merges | **Not available** as a pull request. Each delivery swaps the staging copy for the new tree (`project_folder.delivery_snapshot`). `ship` writes a handoff folder under the specs folder (`ship_folder.write`) for a person to read and apply by hand. |
+| Budget, time, stop file, approvals, plugin pin | The driver's checks before each item | **Same as git mode** for sessions the driver starts (`project_step_claim.claimed`; `project_run_folder.deliver` checks the plugin). |
+| Approvals | The approval's file hashes, checked before each item | **Kept.** The hash check stays (`check_backlog.py verify-approval`), but anyone who can write the specs folder can rewrite an approval and its files together. |
 
 ## Guardrails
 
@@ -172,8 +194,16 @@ Automated tests alone do not count. The table is generated from `tools/vendors.j
 | Factory Droid | not witnessed | none |
 | Kimi Code | not witnessed | none |
 | Goose | not witnessed | none |
+| Gemini CLI | not witnessed | none |
+| OpenCode | not witnessed | none |
+| GitHub Copilot | not witnessed | none |
 
 <!-- supported-agents:end -->
+
+On 2026-12-13, three things were added for other agents: the gate as a pre-tool hook (seven agents), a reader for six
+agents' session files in `run_trace.py summary --file`, and a headless command for Gemini CLI. Each is checked by unit
+tests; none has run inside the agent it names, so none is witnessed. The per-agent detail is in
+[Compatibility](docs/compatibility.md#other-agents-2026-12-13).
 
 ## Measured runs
 

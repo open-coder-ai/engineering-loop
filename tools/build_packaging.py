@@ -86,8 +86,8 @@ def expected():
     readme = between(read(os.path.join(ROOT, "README.md")), TABLE_BEGIN, TABLE_END, agents_table(vendors))
     files = {"README.md": between(readme, RUNS_BEGIN, RUNS_END, runs_paragraph(runs))}
     headless = {name: vendor["headless"] for name, vendor in vendors.items() if "headless" in vendor}
-    if headless:
-        files["plugins/engineering-loop/scripts/headless.json"] = as_json(headless)
+    headless.update(json.loads(read(os.path.join(ROOT, "tools", "headless_agents.json"))))  # beyond vendors.json
+    files["plugins/engineering-loop/scripts/headless.json"] = as_json(headless)
     for vendor in vendors.values():
         if vendor.get("build_only") or "manifest" not in vendor:
             continue
@@ -161,8 +161,7 @@ def merge_base(root, base):
 
 def version_check(root, base, explicit=False):
     """Return (status, message): frozen phase pins the version; open phase fails when it did not increase."""
-    missing = "fail" if explicit else "skip"
-    verb = "failed" if explicit else "skipped"
+    missing, verb = ("fail", "failed") if explicit else ("skip", "skipped")
     found = json.loads(read(os.path.join(root, "plugins", "engineering-loop", SOURCE)))["version"]
     try:
         release_phase, frozen = phase(root)
@@ -175,9 +174,8 @@ def version_check(root, base, explicit=False):
                             f"\"version\" in plugins/engineering-loop/{SOURCE} back to {frozen}, or to unfreeze set "
                             f"\"release_phase\" to \"open\" in {PHASE_FILE}, then run: python tools/build_packaging.py")
         if point is None:
-            if explicit:
-                return "fail", f"version check failed: no base ref {base} or no git here (shallow clone?)"
-            return "ok", f"version check ok (frozen at {frozen})"
+            gone = f"version check failed: no base ref {base} or no git here (shallow clone?)"
+            return ("fail", gone) if explicit else ("ok", f"version check ok (frozen at {frozen})")
         try:
             was_phase, was = parse_phase(git(root, "show", f"{point}:{PHASE_FILE}") or "")
         except ValueError:
@@ -235,9 +233,8 @@ def build(name, out):
     out = os.path.abspath(out)
     source = json.loads(read(os.path.join(PLUGIN, SOURCE)))
     if os.path.isdir(out) and os.listdir(out):
-        extra = set(os.listdir(out)) - set(vendor["copies"]) - {vendor["manifest"]}
-        ours = not extra and os.path.exists(os.path.join(out, "skills", "run", "SKILL.md"))
-        if not ours:
+        kept = {*vendor["copies"], vendor["manifest"], *(n.split("/")[0] for n in vendor.get("files", ()))}
+        if set(os.listdir(out)) - kept or not os.path.exists(os.path.join(out, "skills", "run", "SKILL.md")):
             print(f"error: {out} is not empty and is not an earlier build of this plugin", file=sys.stderr)
             return 2
     if out == PLUGIN or out.startswith(PLUGIN + os.sep) or PLUGIN.startswith(out + os.sep):
@@ -249,6 +246,9 @@ def build(name, out):
         if os.path.isdir(target):
             remove_tree(target)
         shutil.copytree(os.path.join(PLUGIN, folder), target, ignore=shutil.ignore_patterns("__pycache__"))
+    for at, src in vendor.get("files", {}).items():  # a plugin file placed under the name the agent reads
+        os.makedirs(os.path.dirname(os.path.join(out, at)), exist_ok=True)
+        shutil.copyfile(os.path.join(PLUGIN, src), os.path.join(out, at))
     if vendor["manifest"]:
         with open(os.path.join(out, vendor["manifest"]), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(as_json({key: source[key] for key in vendor["manifest_keys"]}))

@@ -1,3 +1,8 @@
+test_folder_mode_catch_up
+test_folder_mode_catch_up_base
+test_folder_mode_deliver
+test_folder_mode_outside
+test_folder_mode_project_e2e
 test_folder_mode_start
 test_project_run
 test_project_step

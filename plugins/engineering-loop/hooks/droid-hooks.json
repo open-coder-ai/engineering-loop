@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Execute|Create|Edit|ApplyPatch|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -E -s \"${DROID_PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent droid || py -3 -E -s \"${DROID_PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent droid || python -E -s \"${DROID_PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent droid || { echo 'Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.' >&2; exit 2; }",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

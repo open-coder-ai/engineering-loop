@@ -42,6 +42,39 @@ Two parts are Claude Code only today:
   `claude` only, which `project_step.py run` uses for each item. Another agent would need the older driver's
   `project_run.py --agent-command`, which has not been tried.
 
+## Other agents (2026-12-13)
+
+Three things were added today for agents other than Claude Code: the gate as a pre-tool hook (`loop_gate.py hook
+--agent NAME`, with a hook file per agent), a reader for other agents' session files (`run_trace.py summary --file`),
+and one headless command (Gemini CLI only). Each is checked by unit tests. None has run inside the agent it names, so
+no row below is Witnessed. The hook files' per-agent source, refusal shape and fail-closed rule are in
+[`plugins/engineering-loop/hooks/AGENTS-HOOKS.md`](../plugins/engineering-loop/hooks/AGENTS-HOOKS.md).
+
+The run_trace readers were each checked against one owner-run session sample (PR #543), not against a live run in
+this session. "Not evaluated" means no entry was tried, not that one was refused.
+
+| Agent | Gate hook | run_trace | Headless | Tier | Not done |
+| --- | --- | --- | --- | --- | --- |
+| GitHub Copilot (CLI and VS Code) | `copilot-hooks.json`, `preToolUse`. Input shape: VS Code from a recorded sample; CLI from docs | Reads `events.jsonl`; exit from `shellExecution.exitCode`. A compound command keeps its exit only in Copilot's `$LASTEXITCODE` guard form | None: no text read says a call that would prompt is refused under `-p` | Tested (hook and reader) | No hook fired live. The `powershell` command is unmeasured on Windows |
+| Cursor | `cursor-hooks.json`, `preToolUse`. Shape from a sibling repo's partial live run, not ours; the vendor page was unreachable | Reads the transcript. It records no result, so every shell exit is unknown | None: Cursor CLI docs unreachable from the session's network | Tested (hook and reader) | No hook fired live. Shell exits never known |
+| Codex | `codex-hooks.json`, `PreToolUse`. Schema from openai/codex source; docs only | Reads the rollout; exit from `CommandExecution.exit_code`, kept only when exactly one command ran and its text matches | None: `codex exec` documents no per-run tool or command restriction, and no text says an approval is refused in exec | Tested (hook and reader) | Hook is untrusted until approved in `/hooks`. No hook fired live |
+| OpenCode | `opencode-gate.js`, `tool.execute.before`. Written for the V1 plugin API; docs only | Reads the session export; exit from `state.metadata.exit` | None: rules live in a config file, not a flag | Tested (hook and reader) | V2 plugin API not built. No hook fired live |
+| Factory Droid | `droid-hooks.json`, `PreToolUse`. Docs only | None | Not evaluated | Tested (hook) | No hook fired live. No transcript reader |
+| Kimi Code | `kimi-hooks.toml`, `PreToolUse`. Docs only; hooks read only from `~/.kimi/config.toml` | None | Not evaluated | Tested (hook) | Fails open by vendor design: a crash or timeout lets the call through. No hook fired live |
+| Gemini CLI | `gemini-hooks.json`, `BeforeTool`. Docs only | None | The one entry: `strict` gives `--approval-mode default`, `auto` gives `auto_edit`, never `yolo`. Shell commands are not granted, only the file tools | Tested (rendered command and hook) | The command was never run. Deny-by-default for a tool with no policy rule is unmeasured. No per-session limit is documented, so a driver limit is refused |
+| Antigravity | None | Reads the transcript; exit only from the result header's `Command exited with code N.` line | Not evaluated | Tested (reader) | No hook. Its one sample is the only evidence |
+| Devin | None | Reads the session export. The sample ran no shell command, so a shell exit is unknown | Not evaluated | Tested (reader) | No hook. No shell exit seen in the sample |
+
+Not done, for all of them:
+
+- No hook has fired in a live session of any agent other than Claude Code.
+- The OpenCode V2 plugin API is not built.
+- Kimi hooks fail open by the vendor's design.
+- Codex needs its hook trusted in `/hooks` before it runs.
+- The Windows failure in `test_headless_rules` is being fixed separately, in [PR #546](https://github.com/open-coder-ai/engineering-loop/pull/546). Nothing here changes it.
+
+The "Two parts are Claude Code only today" list above still holds: no hook has run in a live session.
+
 ## Operating systems
 
 Linux is supported; macOS is untested; Windows is not supported yet, because its test

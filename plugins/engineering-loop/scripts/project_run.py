@@ -45,8 +45,10 @@ import loop_features
 import loop_paths
 import person_step
 import project_close
+import project_finish_folder
 import project_guard
 import project_run_folder
+import project_run_outside
 import project_trust
 import project_unpark
 import project_verify
@@ -57,7 +59,8 @@ import verify_folder
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
-    FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, layout2, now, read, sha256, spec_dir)
+    FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, item_prompt, layout2, now, read, sha256,
+    note_tip, spec_dir, stop_entry)
 from project_run_text import (
     BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
@@ -68,7 +71,7 @@ from project_run_usage import (
 from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
-    new_item, release_signals, reserve, session_folder, session_names, texts_of)
+    new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
@@ -186,7 +189,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
         with open(settings, "w", encoding="utf-8") as handle:
             json.dump({"permissions": {"allow": rules}}, handle, indent=2)
         template, rules = template + [word.replace("__SETTINGS__", settings) for word in entry["settings"]], []
-    allowed = entry["join"].join(list(entry.get("tools", [])) + rules)
+    allowed = entry["join"].join(list(entry.get("tools", [])) + ([] if entry.get("bash_rules") is False else rules))
     modes = entry.get("permission_modes") or {}
     if permissions not in modes and not override and any("__MODE__" in word for word in template):
         raise Refused(f"the agent {agent!r} has no permission mode {permissions!r}")
@@ -1081,13 +1084,6 @@ def check_plugin(status, ctx=None):
                                "then resume")
 
 
-def note_tip(status, tip):
-    """Record a project branch range the driver did not deliver (the final record names it) and say so."""
-    note = project_trust.note_outside(status, tip)
-    if note:
-        print(f"warning: {note}; the final record names the range until a person has read it")
-
-
 def check_pin(ctx):
     """Raise Stopped before a step that runs plugin code when the plugin is not the pinned one; nothing unpinned."""
     if ctx.get("plugin_sha256"):
@@ -1293,7 +1289,7 @@ def run_session(ctx, status, prompt, entry=None):
         asked = ctx["cfg"].get("permissions", "auto")
         limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused limits
         argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
-                            ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
+                            ctx["specs"], settings_path(stem), session_id, permissions=asked)
         mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
         os.makedirs(ctx["sessions_dir"], exist_ok=True)
         totals["sessions"] += 1
@@ -1697,6 +1693,8 @@ def deliver(ctx, status, item, result, spec):
 
     Return None when the item is delivered, else (state, reason): failed, or parked (branch moved, locked test changed).
     """
+    if ctx.get("folder_mode"):
+        return project_run_folder.deliver(ctx, status, item, result, spec)
     repo, branch, name = ctx["production"], status["branch"], os.path.basename(spec)
     if branch == ctx["cfg"]["default"]:
         raise Refused(f"the project branch {branch} is the default branch; the driver never pushes there")
@@ -1838,6 +1836,8 @@ def deliver_item(ctx, status, item, entry, result, spec):
 
 def reconcile_delivery(ctx, status):
     """Settle an item whose delivery was cut off: merged with its lock pending if the branch holds it, else redo it."""
+    if ctx.get("folder_mode"):
+        return project_run_outside.reconcile_delivery(ctx, status)
     for item, entry in status["items"].items():
         commit = entry.pop("delivering", None)
         if not commit:
@@ -2066,6 +2066,7 @@ def finish(ctx, status, checked=False):
 
     Return 0 when the project is complete and the record stands, 1 otherwise (the reason is in the status).
     """
+    if ctx.get("folder_mode"): return project_finish_folder.finish(ctx, status, checked)
     check_plugin(status, ctx)  # the record is built and judged by the plugin's scripts
     status["incomplete"] = any(item["state"] != "merged" for item in status["items"].values())
     tip = project_tip(ctx, status)
@@ -2150,11 +2151,6 @@ def loop(ctx, status, backlog, preflight=False):
             raise
 
 
-def stop_entry(stop):
-    """Return what status.json records for a stop: its reason and what is needed."""
-    return {"reason": stop.reason, "needs": stop.needs}
-
-
 def person_stop(ctx, status, doing):
     """Refuse to go past a stop a person made, in a step or in an agent's shell: the person lifts it.
 
@@ -2207,17 +2203,6 @@ def next_item(ctx, status, backlog, preflight=False):
         save(ctx, status)
         return None, True
     return ready["id"], item_prompt(status, ready["id"])
-
-
-def item_prompt(status, item):
-    """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
-    repair = status.get("repair") or {}
-    if repair.get("item") == item:
-        return repair["prompt"]
-    if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
-        catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
-        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
-    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
 
 
 def check_tip(ctx, status):
@@ -2462,6 +2447,8 @@ def accept(args):
                 print(f"changed since the last pin: {', '.join(changed) or 'nothing'}")
             else:
                 print("no earlier pin's files are recorded, so what changed cannot be shown")
+        if ctx.get("folder_mode"):
+            project_run_outside.accept_outside(ctx, status)
         names = changed_state(ctx)
         files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
         record_state(ctx, files, replace=True,  # an absent lock is recorded as absent

@@ -8,6 +8,7 @@
   "repository": "https://github.com/open-coder-ai/engineering-loop",
   "license": "Apache-2.0",
   "skills": "./skills/",
+  "hooks": "./hooks/cursor-hooks.json",
   "agents": [
     "./skills/build/agents/builder-agent.md",
     "./skills/build/agents/implementer-agent.md",

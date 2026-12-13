@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
+    "gate_agents.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split
@@ -77,7 +79,9 @@ LIBRARIES = (
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it, no CLI
     # H5 project_run split 1
     "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
-    "project_run_folder.py",
+    "project_run_folder.py", "project_run_outside.py",  # FM-4f2: imported by project_run.py, no CLI
+    "project_run_folder_help.py",  # FM-4j: the helpers moved out of project_run_folder.py, imported by it, no CLI
+    "project_finish_folder.py",  # FM-4g2: imported by project_run.py, no CLI
     "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
     "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",
@@ -105,6 +109,7 @@ LIBRARIES = (
     "project_trust_anchor.py", "project_trust_lock.py", "project_trust_sweep.py",
     # R1 project_verify (#481)
     "project_verify_base.py", "project_verify_packages.py", "project_verify_sections.py", "project_verify_judged.py",
+    "project_verify_branch.py", "project_verify_folder.py",  # FM-4g1: imported by project_verify.py, no CLI
     # R1 loop_features (#484)
     "loop_features_git.py", "loop_features_state.py", "loop_features_reserve.py",
     # R1 project_guard (#485)
@@ -124,6 +129,8 @@ LIBRARIES = (
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "run_trace.py",  # the retro skill runs it; it checks nothing, so it is not drawn
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # its split modules
+    "run_trace_agents.py", "run_trace_antigravity.py", "run_trace_codex.py", "run_trace_copilot.py", "run_trace_cursor.py",
+    "run_trace_devin.py", "run_trace_opencode.py",  # its readers of other agents' sessions
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
     "run_in_worktree.py",  # W2-30 Part 2b: runs the build's commands in its work checkout; checks nothing, not drawn
     "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",

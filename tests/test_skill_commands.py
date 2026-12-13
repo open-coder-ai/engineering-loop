@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
+    "gate_agents.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split
@@ -70,7 +72,9 @@ HELPERS = {
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it
     # H5 project_run split 1
     "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
-    "project_run_folder.py",
+    "project_run_folder.py", "project_run_outside.py",  # FM-4f2: imported by project_run.py, no CLI
+    "project_run_folder_help.py",  # FM-4j: the helpers moved out of project_run_folder.py, imported by it, no CLI
+    "project_finish_folder.py",  # FM-4g2: imported by project_run.py, no CLI
     "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
     "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",
@@ -98,6 +102,7 @@ HELPERS = {
     "project_trust_anchor.py", "project_trust_lock.py", "project_trust_sweep.py",
     # R1 project_verify (#481)
     "project_verify_base.py", "project_verify_packages.py", "project_verify_sections.py", "project_verify_judged.py",
+    "project_verify_branch.py", "project_verify_folder.py",  # FM-4g1: imported by project_verify.py, no CLI
     # R1 loop_features (#484)
     "loop_features_git.py", "loop_features_state.py", "loop_features_reserve.py",
     # R1 project_guard (#485)
@@ -118,6 +123,8 @@ HELPERS = {
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI
+    "run_trace_agents.py", "run_trace_antigravity.py", "run_trace_codex.py", "run_trace_copilot.py", "run_trace_cursor.py",
+    "run_trace_devin.py", "run_trace_opencode.py",  # run_trace.py readers of other agents' sessions
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI

@@ -217,7 +217,7 @@ def exact(unit, value):
 def script_rules(entry, roots, skills, scripts, subs):
     """Return the rules of the named scripts: through each skill's folder, then by the plain path of each."""
     rules = []
-    for where in roots:
+    for where in roots[:1] if "\\" in roots[0] else roots:  # Windows: skill folders by the root as given only
         for skill in skills:
             for name in scripts:
                 if skill not in entry.get("script_skills", {}).get(name, [skill]):

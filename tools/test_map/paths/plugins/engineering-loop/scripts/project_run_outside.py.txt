@@ -1,0 +1,4 @@
+test_folder_mode_catch_up
+test_folder_mode_deliver
+test_folder_mode_outside
+test_folder_mode_project_e2e

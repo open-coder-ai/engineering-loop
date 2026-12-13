@@ -325,7 +325,7 @@ class Surfaces(Repin):
             rules = project_run.driver_rules("claude", lead=lead)
             self.assertFalse([rule for rule in rules if "--approval" in rule], rules)
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
-            self.assertNotIn("--approval", handle.read())
+            self.assertNotIn("--approval", json.dumps(json.load(handle)["claude"]))  # gemini's own --approval-mode
 
     def test_an_agents_shell_without_the_persons_allow_cannot_repin(self):
         new = self.amend()
