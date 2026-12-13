@@ -17,13 +17,10 @@ so ordered tests could land in different processes):
      incomplete and writes no handoff, because beta is still parked
   05 folder-check with no anchor cannot check, a wrong anchor refuses, and the head from folder_backend.py passes
   06 a person reopens the split and resumes it, then beta's catch-up run starts its session: the staging chain
-     (project_run_outside.foreign_since) finds only the driver's own entries, so the catch-up is not refused
-
-STOP POINT (not worked around): beta's catch-up session runs, and its delivery parks again with "project branch
-moved" on shared.txt, the overlap with alpha's delivery. A folder-mode catch-up keeps the item's recorded base
-(project_run.open_item sets it once), and project_folder.apply measures the change against that old base, so the
-overlap is still a conflict. The delivery is not asserted here, so the catch-up never reaches a complete finish or the
-handoff folder, and the staging edit that a delivery reports rather than a finish is not reached.
+     (project_run_outside.foreign_since) finds only the driver's own entries, so the catch-up is not refused. The
+     catch-up's work folder is the tip plus beta's own change, and its delivery lands: the stand-in writes beta's
+     change again, so staging holds the tip's alpha.txt and beta's shared.txt. beta's base stays the start
+  07 finish, with every item merged, completes and writes the whole-run handoff folder under the check folder
 """
 import hashlib
 import json
@@ -151,7 +148,7 @@ class FolderProject(unittest.TestCase):
         write(cls.split, "preflight.md", PREFLIGHT)
         write(cls.split, "approval.json", json.dumps({
             "approved_by": "person:alice", "approved_at": "then",
-            "files": {key: sha(os.path.join(cls.split, key)) for key in ("brief.md", "preflight.md")}}))
+            "files": {key: sha(os.path.join(cls.split, key)) for key in ("brief.md", "preflight.md", "split.md")}}))
         content = loop_paths.approved_content(os.path.join(cls.split, "approval.json"))
         for name in FEATURES:
             path = write(cls.split, f"{name}/feature.md",
@@ -322,21 +319,44 @@ class Scenario(FolderProject):
         code, out, err = run_script(*check, "--anchor", self.head(), env=self.env)
         self.assertEqual((code, err), (0, ""), out)
 
-    def step_06_beta_catch_up_starts_once_a_person_reopens_and_resumes(self):
-        """A person reopens the split that finish closed, and resumes it. beta's catch-up is not refused for a commit no
-        driver delivered, and its session starts. Its delivery is not asserted (see the module docstring)."""
+    def step_06_beta_catch_up_delivers_its_change_over_the_tip(self):
+        """A person reopens and resumes the split. beta's catch-up starts its session (not refused for a commit no driver
+        delivered), and its delivery lands on the tip: staging keeps alpha's file and holds beta's shared.txt. beta's base
+        stays the start, and its work_base is the tip the catch-up was built on."""
         code, out = self.driver("reopen")
         self.assertEqual(code, 0, out)
         code, out = self.driver("resume")
         self.assertEqual(code, 0, out)
         code, out = self.driver("tip")
         self.assertEqual(code, 0, out)
+        tip = self.head()
+        start = self.status()["items"]["beta"]["base"]
         code, out = self.driver("run", "--feature", "beta")
         self.assertNotIn("Traceback", out)
         self.assertNotIn("no driver delivered", out)
         self.assertIn("beta: starting a catch-up session", out)
+        self.assertEqual(code, 0, out)
+        status = self.status()
+        self.assertEqual(status["items"]["beta"]["state"], "merged", out)
+        self.assertEqual(status["items"]["beta"]["base"], start)
+        self.assertNotEqual(start, tip)
+        self.assertEqual(status["items"]["beta"]["work_base"], tip, out)
+        self.assertEqual(self.staging()["shared.txt"], "beta\n")
+        self.assertEqual(self.staging()["alpha.txt"], "edited by hand\n")
+        self.assertEqual(status["delivered_tip"], self.head(), out)
 
-    def test_the_scenario_runs_from_start_to_the_kept_anchor_in_order(self):
+    def step_07_finish_with_every_item_merged_writes_the_handoff_folder(self):
+        """finish completes the run and writes the whole-run handoff folder under the check folder."""
+        code, out = self.driver("finish")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Traceback", out)
+        found = [row.split(": ", 1)[1] for row in out.splitlines() if row.startswith("handoff: ")]
+        self.assertEqual(len(found), 1, out)
+        self.assertTrue(os.path.isdir(found[0]), out)
+        self.assertTrue(found[0].startswith(self.specs), out)
+        self.assertIsNone(self.status()["stopped"], out)
+
+    def test_the_scenario_runs_from_start_to_the_handoff_in_order(self):
         """The steps share one project and must run in order in one process; the CI shards split tests by id, so
         the steps are methods of this one test and not tests of their own."""
         for step in (self.step_01_start_delivers_alpha_and_parks_beta_on_the_overlap,
@@ -344,7 +364,8 @@ class Scenario(FolderProject):
                      self.step_03_a_hand_edit_in_staging_stops_finish_and_accept_puts_it_in_the_chain,
                      self.step_04_finish_writes_the_record_at_the_chain_tip_and_says_local_run,
                      self.step_05_folder_check_needs_the_anchor_the_person_kept,
-                     self.step_06_beta_catch_up_starts_once_a_person_reopens_and_resumes):
+                     self.step_06_beta_catch_up_delivers_its_change_over_the_tip,
+                     self.step_07_finish_with_every_item_merged_writes_the_handoff_folder):
             with self.subTest(step=step.__name__):
                 step()
 

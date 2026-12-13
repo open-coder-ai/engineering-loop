@@ -8,7 +8,6 @@ staging (accept_outside); a cut-off delivery is settled by its delivering marker
 import argparse
 import contextlib
 import io
-import json
 import os
 import re
 import shutil
@@ -18,10 +17,10 @@ import folder_backend
 import loop_paths
 import project_folder
 import verify_folder
+from project_run_folder_help import cut_origin, forget_work, stamped, work_state_of
 
 TREE = re.compile(r"^checkout: (.+)$", re.MULTILINE)
 SNAPSHOT_HEX = re.compile(r"^[0-9a-f]{64}$")
-WORK_STATE = "work-state"  # the snapshot stores of the feature work folders: <loop home>/work-state/<project>/<feature>
 DELIVERY = "delivery"  # the label of a delivery's snapshot, in a work store and in the staging chain
 
 
@@ -86,57 +85,72 @@ def open_project(ctx, backlog):
 
 
 def make_work(ctx, status, feature):
-    """Copy the feature's base snapshot (its recorded base, else the tip) into its work folder, and record that folder
-    with its own snapshot store (the verify stamp and the delivery read it); return the folder."""
+    """Copy the feature's work folder: its base snapshot on a first run; on a catch-up, the staging tip with the
+    earlier delivery's change laid over it (catch_up_copy), so the feature's earlier work is kept. Record the folder
+    with its own snapshot store (kept on a catch-up) and the snapshot it was built on, work_base; return the folder."""
     import project_step_work as work
     with refusing():
         state = state_of(ctx)
-        base = status["items"][feature].get("base") or project_folder.tip_of(state)[0]
+        item = status["items"][feature]
         folder = work.work_folder(ctx, feature)
         work.clear_path(folder)
         work.settle_left(folder, ctx["production"])
-        copy = project_folder.work_copy(state, base, folder)
-        record_work(ctx, feature, folder)
-        return copy
+        earlier = earlier_delivery(ctx, feature) if item.get("catch_up") else None
+        if earlier:
+            item["work_base"] = catch_up_copy(ctx, status, feature, earlier, folder)
+        else:
+            item["work_base"] = item.get("base") or project_folder.tip_of(state)[0]
+            project_folder.work_copy(state, item["work_base"], folder)
+        record_work(ctx, feature, folder, keep=bool(earlier))
+        if ctx.get("status"):
+            import project_run as run
+            run.save(ctx, status)  # the work_base is kept before the session starts
+        return os.path.abspath(folder)
 
 
-def work_state_of(ctx, feature):
-    """Return the snapshot store of a feature's work folder."""
-    return os.path.join(loop_paths.home(), WORK_STATE, ctx["project"], feature)
+def earlier_delivery(ctx, feature):
+    """Return the newest delivery snapshot in the feature's work store, or None when the store holds none."""
+    store = work_state_of(ctx, feature)
+    if not os.path.exists(os.path.join(store, "log.jsonl")):
+        return None
+    found = [name for name, entry in project_folder.entries_of(store) if entry.get("label") == DELIVERY]
+    return found[-1] if found else None
 
 
-def record_work(ctx, feature, folder):
-    """Record a work folder in folder mode with its own snapshot store, emptied first; its notice is not printed."""
+def catch_up_copy(ctx, status, feature, delivery, folder):
+    """Build a catch-up's work folder at the staging tip, with the earlier delivery's change laid over it: the change
+    made against the work_base (or base) it was built on, except a path the tip also changed, which keeps the tip's
+    version (the session redoes that part, as a git catch-up resolves its merge). Return the tip it was built on."""
+    state = state_of(ctx)
+    tip, tip_entry = project_folder.tip_of(state)
+    old = status["items"][feature].get("work_base") or status["items"][feature]["base"]
+    parent = os.path.join(loop_paths.home(), "work", ctx["project"])
+    os.makedirs(parent, exist_ok=True)
+    copy = tempfile.mkdtemp(prefix=f"{feature}-earlier-", dir=parent)  # the delivery's snapshot, as a folder
+    try:
+        earlier = project_folder.work_copy(work_state_of(ctx, feature), delivery, os.path.join(copy, "work"))
+        changes = project_folder.change_set(state, old, earlier)
+        before = project_folder.files_of(state, project_folder.base_of(state, old)[1])
+        both = set(project_folder.moved_paths(before, project_folder.files_of(state, tip_entry), changes))
+        kept = {**changes, "removed": [rel for rel in changes["removed"] if rel not in both],
+                **{section: {rel: info for rel, info in changes[section].items() if rel not in both}
+                   for section in ("added", "modified")}}
+        project_folder.work_copy(state, tip, folder)
+        project_folder.overlay(folder, kept)
+    finally:
+        loop_paths.rmtree(copy, ignore_errors=True)
+    return tip
+
+
+def record_work(ctx, feature, folder, keep=False):
+    """Record a work folder in folder mode with its own snapshot store, emptied first unless kept (a catch-up keeps the
+    earlier deliveries); its notice is not printed."""
     specs = loop_paths.folder_records()[os.path.realpath(ctx["production"])]["specs"]
     store = work_state_of(ctx, feature)
-    loop_paths.rmtree(store, ignore_errors=True)
+    if not keep:
+        loop_paths.rmtree(store, ignore_errors=True)
     with contextlib.redirect_stdout(io.StringIO()):
         loop_paths.save_folder(argparse.Namespace(folder=folder, state=store, specs_folder=specs))
-
-
-def forget_work(ctx, feature):
-    """Remove a delivered feature's work folder, its folder-mode record and its snapshot store."""
-    import project_step_work as work
-    folder = work.work_folder(ctx, feature)
-    real = os.path.realpath(folder)
-    work.remove_work(folder)
-    saved = loop_paths.folder_records()
-    if saved.pop(real, None) is not None:
-        loop_paths.write_atomic(os.path.join(loop_paths.home(), loop_paths.FOLDER_MODE),
-                                json.dumps(saved, indent=2, sort_keys=True) + "\n")
-    loop_paths.rmtree(work_state_of(ctx, feature), ignore_errors=True)
-
-
-def stamped(spec, manifest):
-    """Say whether the spec's verify.md 'Snapshot verified:' line stamps the manifest."""
-    try:
-        with open(os.path.join(spec, "verify.md"), encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError:
-        return False
-    line = next((row for row in text.splitlines() if "Snapshot verified:" in row), "")
-    found = verify_folder.SNAPSHOT_LINE.search(line)
-    return bool(found and found.group(2) == manifest)
 
 
 def suite_checkout(ctx, folder, commit, steps=None):
@@ -151,10 +165,6 @@ def suite_checkout(ctx, folder, commit, steps=None):
     except verify_folder.Cannot as error:
         raise run.Refused(str(error))
     return TREE.search(out.getvalue()).group(1)
-
-
-def cut_origin(tree):
-    """A folder-mode copy has no remote to cut: nothing is pointed away, and the copy holds no git folder."""
 
 
 def deliver(ctx, status, item, result, spec):
@@ -197,7 +207,7 @@ def deliver(ctx, status, item, result, spec):
         copy = tempfile.mkdtemp(prefix=f"{item}-checked-", dir=parent)  # the snapshot the checks judged, as a folder
         try:
             checked = project_folder.work_copy(work_state_of(ctx, item), judged, os.path.join(copy, "work"))
-            changes = project_folder.change_set(state, base, checked)
+            changes = project_folder.change_set(state, status["items"][item].get("work_base") or base, checked)
             tip = run.project_tip(ctx, status)
             tree = tempfile.mkdtemp(prefix=f"{item}-tree-", dir=parent)
             try:
