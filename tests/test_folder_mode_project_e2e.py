@@ -6,7 +6,8 @@ tip, run --feature, finish) and accept (project_run.py) run as the driver's own 
 agent stood in for, as the folder-mode start test does. A dry-run agent does what a session's work is in this test: it
 writes the feature's change in its work folder, snapshots that folder, stamps verify.md and writes result.json.
 
-Each scenario step is one test, run in name order on one shared project:
+Each scenario step is a method, run in order by one test on one shared project (the CI shards split tests by id,
+so ordered tests could land in different processes):
   01 start, a green tip, then alpha's run while beta's session is in flight: alpha is delivered; beta parks
      "project branch moved" (beta opened from the start tip, so alpha's delivery is the move it finds)
   02 alpha's delivered tip, and its work folder, folder-mode record and work store are gone
@@ -229,9 +230,9 @@ class FolderProject(unittest.TestCase):
 
 
 class Scenario(FolderProject):
-    """The scenario, one step per test, in name order."""
+    """The scenario: each step is a method, run in order by one test."""
 
-    def test_01_start_delivers_alpha_and_parks_beta_on_the_overlap(self):
+    def step_01_start_delivers_alpha_and_parks_beta_on_the_overlap(self):
         """start, then each feature's run in order and tip: alpha is delivered into staging, beta parks because the
         branch moved."""
         code, out = self.driver("start")
@@ -256,7 +257,7 @@ class Scenario(FolderProject):
         self.assertEqual(self.staging()["alpha.txt"], "alpha\n")
         self.assertEqual(status["delivered_tip"], self.head(), out)
 
-    def test_02_alpha_is_delivered_and_its_work_copy_and_records_are_gone(self):
+    def step_02_alpha_is_delivered_and_its_work_copy_and_records_are_gone(self):
         """The delivered tip is the chain tip, and alpha's work folder, its folder-mode record and its work store are
         gone."""
         self.assertEqual(self.status()["delivered_tip"], self.head())
@@ -266,7 +267,7 @@ class Scenario(FolderProject):
         self.assertFalse(os.path.exists(os.path.join(self.home, "work-state", PROJECT, "alpha")))
         self.assertEqual(self.status()["items"]["alpha"]["state"], "merged")
 
-    def test_03_a_hand_edit_in_staging_stops_finish_and_accept_puts_it_in_the_chain(self):
+    def step_03_a_hand_edit_in_staging_stops_finish_and_accept_puts_it_in_the_chain(self):
         """A file edited in staging by hand is named by finish, which stops; accept snapshots it into the chain."""
         before = self.head()
         with open(os.path.join(self.folder, "alpha.txt"), "w", encoding="utf-8") as handle:
@@ -293,7 +294,7 @@ class Scenario(FolderProject):
         self.assertNotIn("Traceback", out)
         self.assertIsNone(self.status()["stopped"], out)
 
-    def test_04_finish_writes_the_record_at_the_chain_tip_and_says_local_run(self):
+    def step_04_finish_writes_the_record_at_the_chain_tip_and_says_local_run(self):
         """finish writes the record at the chain tip and says it is a local run. beta is still parked, so the project
         is stopped as incomplete and no handoff is written: the catch-up that would finish beta is blocked (see
         the module docstring)."""
@@ -309,7 +310,7 @@ class Scenario(FolderProject):
         self.assertIn("local run, not CI", out.splitlines()[-1])
         self.assertNotIn("gh pr create", out)
 
-    def test_05_folder_check_needs_the_anchor_the_person_kept(self):
+    def step_05_folder_check_needs_the_anchor_the_person_kept(self):
         """folder-check with no anchor cannot check; a wrong anchor refuses; the head from folder_backend.py passes."""
         check = ["loop_paths.py", "folder-check", "--folder", self.folder]
         code, out, err = run_script(*check, env=self.env)
@@ -321,6 +322,17 @@ class Scenario(FolderProject):
         self.assertNotIn("Traceback", err)
         code, out, err = run_script(*check, "--anchor", self.head(), env=self.env)
         self.assertEqual((code, err), (0, ""), out)
+
+    def test_the_scenario_runs_from_start_to_the_kept_anchor_in_order(self):
+        """The steps share one project and must run in order in one process; the CI shards split tests by id, so
+        the steps are methods of this one test and not tests of their own."""
+        for step in (self.step_01_start_delivers_alpha_and_parks_beta_on_the_overlap,
+                     self.step_02_alpha_is_delivered_and_its_work_copy_and_records_are_gone,
+                     self.step_03_a_hand_edit_in_staging_stops_finish_and_accept_puts_it_in_the_chain,
+                     self.step_04_finish_writes_the_record_at_the_chain_tip_and_says_local_run,
+                     self.step_05_folder_check_needs_the_anchor_the_person_kept):
+            with self.subTest(step=step.__name__):
+                step()
 
 if __name__ == "__main__":
     unittest.main()
