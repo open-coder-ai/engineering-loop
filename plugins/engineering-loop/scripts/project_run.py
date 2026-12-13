@@ -57,7 +57,8 @@ import verify_folder
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
-    FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, layout2, now, read, sha256, spec_dir)
+    FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, item_prompt, layout2, now, read, sha256,
+    spec_dir)
 from project_run_text import (
     BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
@@ -1697,6 +1698,8 @@ def deliver(ctx, status, item, result, spec):
 
     Return None when the item is delivered, else (state, reason): failed, or parked (branch moved, locked test changed).
     """
+    if ctx.get("folder_mode"):
+        return project_run_folder.deliver(ctx, status, item, result, spec)
     repo, branch, name = ctx["production"], status["branch"], os.path.basename(spec)
     if branch == ctx["cfg"]["default"]:
         raise Refused(f"the project branch {branch} is the default branch; the driver never pushes there")
@@ -2207,17 +2210,6 @@ def next_item(ctx, status, backlog, preflight=False):
         save(ctx, status)
         return None, True
     return ready["id"], item_prompt(status, ready["id"])
-
-
-def item_prompt(status, item):
-    """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
-    repair = status.get("repair") or {}
-    if repair.get("item") == item:
-        return repair["prompt"]
-    if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
-        catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
-        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
-    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
 
 
 def check_tip(ctx, status):

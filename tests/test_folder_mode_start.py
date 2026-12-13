@@ -144,6 +144,14 @@ class FolderStart(unittest.TestCase):
         self.assertEqual(anchor["items"]["alpha"][2], base)  # ITEM_FACTS: base sits beside the state
         self.assertEqual(anchor["delivered_tip"], base)
 
+    def test_a_snapshot_chain_left_by_an_earlier_start_refuses_a_new_start(self):
+        """A chain already in the state folder refuses a start before anything is written (FM-4f)."""
+        self.assertEqual(self.step("start")[0], 0)
+        os.remove(os.path.join(self.split, "status.json"))
+        code, out = self.step("start")
+        self.assertEqual(code, 2, out)
+        self.assertIn("a snapshot chain exists for", out)
+
     def test_a_plain_folder_start_refuses_a_second_start(self):
         """start is once: a second start refuses (a status file exists), as it does in git mode."""
         self.assertEqual(self.step("start")[0], 0)

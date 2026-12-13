@@ -277,6 +277,7 @@
   "test_eval_probes": 0.3,
   "test_dry_run_isolation": 61.1,
   "test_folder_specs": 2.3,
+  "test_folder_mode_deliver": 1.947,
   "test_folder_mode_start": 2.7
  },
  "tests": {
@@ -1520,6 +1521,15 @@
   "test_folder_backend.Verify.test_untouched_store_verifies": 0.419,
   "test_folder_backend.Verify.test_whole_log_rewritten_without_the_kept_anchor": 0.474,
   "test_folder_backend.Verify.test_without_an_anchor_the_limit_is_stated": 0.385,
+  "test_folder_mode_deliver.Delivered.test_success_builds_the_tip_plus_the_change_and_removes_the_work": 0.34,
+  "test_folder_mode_deliver.Refusals.test_a_change_to_the_same_path_parks_the_item": 0.273,
+  "test_folder_mode_deliver.Refusals.test_a_failing_suite_fails_the_item": 0.337,
+  "test_folder_mode_deliver.Refusals.test_base_entry_gone_from_the_chain_fails": 0.221,
+  "test_folder_mode_deliver.Refusals.test_result_without_a_snapshot_fails": 0.261,
+  "test_folder_mode_deliver.Refusals.test_staging_edited_by_hand_parks_the_delivery": 0.33,
+  "test_folder_mode_deliver.Refusals.test_verify_md_that_does_not_stamp_the_snapshot_fails": 0.2,
+  "test_folder_mode_deliver.Refusals.test_work_copy_changed_after_verify_fails": 0.21,
+  "test_folder_mode_start.FolderStart.test_a_snapshot_chain_left_by_an_earlier_start_refuses_a_new_start": 0.54,
   "test_folder_scripts.ChangeSet.test_a_changed_binary_file_assumes_the_content_signals": 0.379,
   "test_folder_scripts.ChangeSet.test_a_missing_snapshot_is_one_cannot_check_line": 0.242,
   "test_folder_scripts.ChangeSet.test_a_missing_store_is_one_cannot_check_line": 0.293,

@@ -69,3 +69,14 @@ def check_folder(ctx):
 
 
 WHERE = "--repo PATH [--split SPLIT]"  # literal placeholders; the next-command sub-agent writes the real words
+
+
+def item_prompt(status, item):
+    """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
+    repair = status.get("repair") or {}
+    if repair.get("item") == item:
+        return repair["prompt"]
+    if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
+        catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
+        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
+    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
