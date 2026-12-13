@@ -98,6 +98,7 @@ HELPERS = {
     "project_trust_anchor.py", "project_trust_lock.py", "project_trust_sweep.py",
     # R1 project_verify (#481)
     "project_verify_base.py", "project_verify_packages.py", "project_verify_sections.py", "project_verify_judged.py",
+    "project_verify_branch.py", "project_verify_folder.py",  # FM-4g1: imported by project_verify.py, no CLI
     # R1 loop_features (#484)
     "loop_features_git.py", "loop_features_state.py", "loop_features_reserve.py",
     # R1 project_guard (#485)

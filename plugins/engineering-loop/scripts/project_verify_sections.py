@@ -4,8 +4,9 @@ import re
 
 import approval_chain
 import check_backlog
+import project_verify_folder
 from loop_md import table_rows
-from project_verify_base import CannotCheck, approved_of, cell, folders, is_split, lock_hash, plain, read
+from project_verify_base import CannotCheck, approved_of, cell, folder_mode, folders, is_split, lock_hash, plain, read
 from project_verify_base import read_status, rows_of, table, tip
 from project_verify_packages import MAX_PACKAGE_ROWS
 
@@ -24,6 +25,8 @@ def stamp_lines(path, repo):
 
     A run approved more than once carries a third, the line listing every approval in order.
     """
+    if folder_mode(repo):  # a folder project stamps its staging snapshot (project_verify_folder)
+        return project_verify_folder.stamp_lines(path, repo)
     folder, inner = folders(path)
     status = read_status(folder)
     approval = approved_of(inner)

@@ -9,12 +9,14 @@ import check_backlog
 import hidden_text
 import project_guard
 import project_trust
+import project_verify_branch
+import project_verify_folder
 import verify_record
 from hidden_text import CODE_SPAN, COMMENT, HTML, TAG, UNESCAPED  # noqa: F401 (the names this module had)
 from loop_md import console_replace
-from project_verify_base import NOT_YET, CannotCheck, approved_of, cell, folders, git_out, is_committed  # noqa: F401
-from project_verify_base import is_split, lock_hash, plain, read, read_status, remote_tip, rows_of  # noqa: F401
-from project_verify_base import run_git, sha256, table, tip, visible  # noqa: F401
+from project_verify_base import NOT_YET, CannotCheck, approved_of, cell, folder_mode, folders, git_out  # noqa: F401
+from project_verify_base import is_committed, is_split, lock_hash, plain, read, read_status, remote_tip  # noqa: F401
+from project_verify_base import rows_of, run_git, sha256, table, tip, visible  # noqa: F401
 from project_verify_judged import backlog_problems, feature_problems, history_problems
 from project_verify_judged import human_problems, judged_problems, split_branch_problems, stub_problems
 from project_verify_packages import MAX_PACKAGE_ROWS, packages_added, tool_configs_changed  # noqa: F401
@@ -63,13 +65,23 @@ def build(path, repo, commands):
 
 def header_problems(text, status, repo, inner, head=None):
     """Return what is wrong with the stamp and the counts against the branch (at head), the approval and the lock."""
+    if folder_mode(repo):  # no branch: the staging snapshot is stamped (project_verify_folder)
+        return project_verify_folder.header_problems(text, status, repo, inner, head)
     found, head = [], head or tip(repo, status["branch"])
-    commit, approval, lock = (pattern.search(text) for pattern in (COMMIT, APPROVAL, LOCK))
-    commit, approval, lock = (match.group(1).lower() if match else None for match in (commit, approval, lock))
+    commit = COMMIT.search(text)
+    commit = commit.group(1).lower() if commit else None
     if not (commit and FULL.match(commit)):
         found.append("'Commit verified:' must be followed by the full 40-character hash of the project branch head.")
     elif commit != head:
         found.append(f"the record verified {commit[:12]}, but {status['branch']} is now at {head[:12]}. Verify again.")
+    return found + stamp_problems(text, status, inner)
+
+
+def stamp_problems(text, status, inner):
+    """Return what is wrong with the approval, the lock, the approvals line and the counts: both modes check these."""
+    found = []
+    approval, lock = (APPROVAL.search(text), LOCK.search(text))
+    approval, lock = (match.group(1).lower() if match else None for match in (approval, lock))
     if not (approval and HASH.match(approval)):
         found.append("'Approval: sha256' must be followed by the 64-character hash of approval.json.")
     elif approval != approved_of(inner) or approval != status.get("approval"):
@@ -120,21 +132,10 @@ def branch_order(repo, tip_):
     return {commit: at for at, commit in enumerate(out.split())}
 
 
-def line_problems(kept, order, repo, branch):
-    """Return a finding for each pair of delivered commits, adjacent in branch order, where neither holds the other.
-
-    Sorted parents first, the commits are in one line exactly when each holds the one before it, so this takes one
-    git call per item, not one per pair.
-    """
-    names = sorted(kept, key=lambda name: order[kept[name]], reverse=True)
-    return [f"item table: the commits of {one} and {other} are not in one line on {branch}; the driver "
-            "fast-forwards the branch, so each delivered tip contains the one before."
-            for one, other in zip(names, names[1:])
-            if run_git(repo, "merge-base", "--is-ancestor", kept[one], kept[other])[0] != 0]
-
-
 def delivery_problems(status, repo, head=None):
     """Return what is wrong with the merged commits: on the branch (at head), one per item, in the line it pushed."""
+    if folder_mode(repo):  # no commits: each merged item names a snapshot of the staging chain
+        return project_verify_folder.delivery_problems(status, repo)
     found, tip_, kept = [], head or tip(repo, status["branch"]), {}
     accept = "project_run.py accept --repo PATH [--split SPLIT]"
     on_branch = branch_order(repo, tip_)
@@ -150,7 +151,7 @@ def delivery_problems(status, repo, head=None):
                          "at a tip of its own.")
         else:
             kept[name] = commit
-    found += line_problems(kept, on_branch, repo, status["branch"])
+    found += project_verify_branch.line_problems(kept, on_branch, repo, status["branch"])
     moved = project_trust.tip_problem(status, tip_)
     if moved:
         found.append(f"{moved}: a commit no item delivered is on the branch. A person reads it, then sets "
@@ -182,7 +183,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
              "record there, so write it as plain Markdown (a tag or a marker in a `code span`)"
              for what in hidden_text.hiding(text)]
     raw, text = text, hidden_text.mask(text)  # sections are read as GitHub shows them: no comment, no fenced line
-    if saved:
+    if saved and (not folder_mode(repo) or project_verify_folder.in_git(folder)):  # no git: nothing to commit-check
         summaries = [(f"{name}'s run-summary.md", f"{item['spec']}/run-summary.md")
                      for name, item in status["items"].items() if item.get("guard_scan") and item.get("spec")]
         status_file = "status.json" if is_split(folder) else "project/status.json"
@@ -195,7 +196,10 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     except (ValueError, SystemExit) as error:
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
-    head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
+    if folder_mode(repo):  # no remote: the staging chain's newest entry is the head
+        head = project_verify_folder.chain_tip(repo)
+    else:
+        head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
     found += split_branch_problems(folder, status) + (feature_problems(folder, status) if is_split(folder) else [])
     found += history_problems(folder, status) if is_split(folder) else []
     found += header_problems(text, status, repo, inner, head) + item_problems(text, status, merged_under(inner, status))
