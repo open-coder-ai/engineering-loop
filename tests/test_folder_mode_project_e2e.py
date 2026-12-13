@@ -16,14 +16,14 @@ so ordered tests could land in different processes):
   04 finish writes the record at the chain tip and says "local run, not CI"; no gh command is suggested. It stops as
      incomplete and writes no handoff, because beta is still parked
   05 folder-check with no anchor cannot check, a wrong anchor refuses, and the head from folder_backend.py passes
+  06 a person reopens the split and resumes it, then beta's catch-up run starts its session: the staging chain
+     (project_run_outside.foreign_since) finds only the driver's own entries, so the catch-up is not refused
 
-DEFECT (not worked around, the scenario stops before it): once beta is parked for the move, its catch-up run is refused
-at project_step_claim.claim, "the project branch holds a commit no driver delivered since it started", with or without
-any staging edit. project_run.foreign_since() asks git (rev-list) about the project tip and the item's start, which in
-folder mode are snapshot hashes in a folder with no git: the command fails, foreign_since returns the tip, and every
-catch-up is refused. So beta never delivers, the project never completes, and the handoff folder that a complete
-finish writes is never reached. Steps after that point (the catch-up delivery, a finish with the handoff, and the
-staging edit reported by a delivery rather than a finish) are not asserted here.
+STOP POINT (not worked around): beta's catch-up session runs, and its delivery parks again with "project branch
+moved" on shared.txt, the overlap with alpha's delivery. A folder-mode catch-up keeps the item's recorded base
+(project_run.open_item sets it once), and project_folder.apply measures the change against that old base, so the
+overlap is still a conflict. The delivery is not asserted here, so the catch-up never reaches a complete finish or the
+handoff folder, and the staging edit that a delivery reports rather than a finish is not reached.
 """
 import hashlib
 import json
@@ -296,8 +296,7 @@ class Scenario(FolderProject):
 
     def step_04_finish_writes_the_record_at_the_chain_tip_and_says_local_run(self):
         """finish writes the record at the chain tip and says it is a local run. beta is still parked, so the project
-        is stopped as incomplete and no handoff is written: the catch-up that would finish beta is blocked (see
-        the module docstring)."""
+        is stopped as incomplete and no handoff is written; step 06 is beta's catch-up."""
         code, out = self.driver("finish")
         self.assertEqual(code, 1, out)
         status = self.status()
@@ -323,6 +322,20 @@ class Scenario(FolderProject):
         code, out, err = run_script(*check, "--anchor", self.head(), env=self.env)
         self.assertEqual((code, err), (0, ""), out)
 
+    def step_06_beta_catch_up_starts_once_a_person_reopens_and_resumes(self):
+        """A person reopens the split that finish closed, and resumes it. beta's catch-up is not refused for a commit no
+        driver delivered, and its session starts. Its delivery is not asserted (see the module docstring)."""
+        code, out = self.driver("reopen")
+        self.assertEqual(code, 0, out)
+        code, out = self.driver("resume")
+        self.assertEqual(code, 0, out)
+        code, out = self.driver("tip")
+        self.assertEqual(code, 0, out)
+        code, out = self.driver("run", "--feature", "beta")
+        self.assertNotIn("Traceback", out)
+        self.assertNotIn("no driver delivered", out)
+        self.assertIn("beta: starting a catch-up session", out)
+
     def test_the_scenario_runs_from_start_to_the_kept_anchor_in_order(self):
         """The steps share one project and must run in order in one process; the CI shards split tests by id, so
         the steps are methods of this one test and not tests of their own."""
@@ -330,7 +343,8 @@ class Scenario(FolderProject):
                      self.step_02_alpha_is_delivered_and_its_work_copy_and_records_are_gone,
                      self.step_03_a_hand_edit_in_staging_stops_finish_and_accept_puts_it_in_the_chain,
                      self.step_04_finish_writes_the_record_at_the_chain_tip_and_says_local_run,
-                     self.step_05_folder_check_needs_the_anchor_the_person_kept):
+                     self.step_05_folder_check_needs_the_anchor_the_person_kept,
+                     self.step_06_beta_catch_up_starts_once_a_person_reopens_and_resumes):
             with self.subTest(step=step.__name__):
                 step()
 

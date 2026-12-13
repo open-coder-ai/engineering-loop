@@ -8,10 +8,32 @@ import json
 import os
 
 import folder_backend
+import loop_paths
 import project_folder
-from project_run_folder import forget_work, refusing, state_of, work_state_of
+from project_run_folder import DELIVERY, forget_work, refusing, state_of, work_state_of
 
 OUTSIDE_PATHS = 50  # the most staging paths one outside record names
+ACCEPTED = "accepted outside change"  # the label of accept_outside's snapshot, in the staging chain
+
+
+def foreign_since(state, status, start, tip):
+    """Return the first staging chain entry after start, up to tip, that the driver did not write, else "live" when a
+    staging edit no person has accepted is in status["outside"], else None. A start or tip the chain does not hold is
+    not provably the driver's, so tip is returned, as the git reading returns. The driver writes the start entry, the
+    deliveries and the accepted edits; a hand edit is caught before the chain and named in status["outside"] instead.
+    """
+    with refusing():
+        found = project_folder.entries_of(state)
+    names = [name for name, _ in found]
+    if start not in names or tip not in names:
+        return tip
+    own = {loop_paths.subject("status", what="started"), DELIVERY, ACCEPTED}
+    for name, entry in found[names.index(start) + 1:names.index(tip) + 1]:
+        if entry.get("label") not in own:
+            return name
+    if any(isinstance(one, dict) and one.get("to") == "live" for one in status.get("outside") or []):
+        return "live"
+    return None
 
 
 def record_outside(ctx, status, tip):
@@ -42,7 +64,7 @@ def accept_outside(ctx, status):
         with project_folder.locked(state):
             project_folder.recover(state, ctx["production"])
             project_folder.quietly(folder_backend.do_snapshot, state=state, root=ctx["production"],
-                                   label="accepted outside change", max_file_bytes=folder_backend.MAX_FILE_BYTES,
+                                   label=ACCEPTED, max_file_bytes=folder_backend.MAX_FILE_BYTES,
                                    max_entries=folder_backend.MAX_ENTRIES)
             status["delivered_tip"] = project_folder.tip_of(state)[0]
     status["outside"] = []
