@@ -78,7 +78,7 @@ def reconcile_delivery(ctx, status):
     When the chain's newest entry is that delivery, the item is merged and its work folder goes. Otherwise the marker
     goes and the item is delivered again on the next pass. Staging is made to match the tip first, under the lock."""
     import project_run as run
-    changed = False
+    changed, recovered = False, []
     with refusing():
         state = state_of(ctx)
         with project_folder.locked(state):
@@ -92,5 +92,21 @@ def reconcile_delivery(ctx, status):
                     status["delivered_tip"] = project_folder.tip_of(state)[0]
                     entry.update(state="merged", commit=manifest)
                     forget_work(ctx, item)
+                    recovered.append((item, entry))
+    for item, entry in recovered:
+        finish_recovered(ctx, status, item, entry)
     if changed and ctx.get("status"):
         run.save(ctx, status)
+
+
+def finish_recovered(ctx, status, item, entry):
+    """End a recovered item as a normal delivery ends, as git mode's reconcile does: end_item with its spec folder when
+    one is recorded, else record_end and settle. Folder mode has no project tests lock, so no lock_pending is set."""
+    import project_run as run
+    name = entry.get("spec")
+    spec = run.spec_dir(ctx, name) if name else None
+    if spec and os.path.isdir(spec):
+        run.end_item(ctx, status, item, entry, spec)
+        return
+    run.record_end(ctx, status, item, "merged")
+    run.settle(status, ctx["backlog"])
