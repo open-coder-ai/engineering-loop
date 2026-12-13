@@ -164,5 +164,35 @@
         "python3 -B "
       ]
     ]
+  },
+  "gemini": {
+    "command": [
+      "gemini",
+      "-p",
+      "__PROMPT__",
+      "--approval-mode",
+      "__MODE__",
+      "--output-format",
+      "json",
+      "--allowed-tools",
+      "__ALLOWED__"
+    ],
+    "join": ",",
+    "permission_modes": {
+      "strict": "default",
+      "auto": "auto_edit"
+    },
+    "limits": {},
+    "tools": [
+      "read_file",
+      "glob",
+      "grep_search",
+      "list_directory",
+      "replace",
+      "write_file",
+      "activate_skill"
+    ],
+    "bash_rules": false,
+    "basis": "Gemini CLI docs and source, github.com/google-gemini/gemini-cli at main (package.json 0.75.0-nightly.20261208, commit 1ae374fd57f77d95d0860c506b7e0c235cc0e085), read 2026-12-13; not run: -p/--prompt 'forces non-interactive execution' (docs/cli/cli-reference.md, docs/reference/configuration.md); --approval-mode default 'prompts for approval on each tool call' and auto_edit approves the edit tools while prompting for the others, never yolo (configuration.md); a policy decision ask_user 'in non-interactive mode ... is treated as deny' (docs/reference/policy-engine.md), so under strict a call that would prompt is refused; --allowed-tools <comma list> names the tools that skip the confirmation dialog (configuration.md; the CLI reference marks it deprecated in favour of the policy engine, so it may go); tool names from docs/reference/tools.md; --output-format json returns the response and stats (docs/cli/headless.md); no per-session turn or usd flag is documented, so limits has none and a driver 'Per session' limit is refused; the project's allowed shell commands are not passed (bash_rules false): the shell rule syntax for --allowed-tools is not documented here, so the session gets only the file tools listed and a person sets a policy file for shell; --yolo and --approval-mode yolo are never used; whether the deny-by-default holds for a tool the policy engine has no rule for is unmeasured"
   }
 }

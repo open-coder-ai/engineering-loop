@@ -86,8 +86,8 @@ def expected():
     readme = between(read(os.path.join(ROOT, "README.md")), TABLE_BEGIN, TABLE_END, agents_table(vendors))
     files = {"README.md": between(readme, RUNS_BEGIN, RUNS_END, runs_paragraph(runs))}
     headless = {name: vendor["headless"] for name, vendor in vendors.items() if "headless" in vendor}
-    if headless:
-        files["plugins/engineering-loop/scripts/headless.json"] = as_json(headless)
+    headless.update(json.loads(read(os.path.join(ROOT, "tools", "headless_agents.json"))))  # beyond vendors.json
+    files["plugins/engineering-loop/scripts/headless.json"] = as_json(headless)
     for vendor in vendors.values():
         if vendor.get("build_only") or "manifest" not in vendor:
             continue

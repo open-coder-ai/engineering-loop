@@ -6788,6 +6788,19 @@
   "test_folder_specs.Stage.test_a_file_removed_since_the_snapshot_differs": 0.071,
   "test_folder_specs.Stage.test_a_new_file_differs_and_a_published_one_does_not": 0.077,
   "test_folder_specs.Switch.test_a_plain_specs_folder_is_answered_from_a_store_and_a_stranger_is_not": 0.065,
-  "test_folder_specs.Switch.test_the_store_lies_outside_the_specs_folder_and_the_project_folder": 0.06
+  "test_folder_specs.Switch.test_the_store_lies_outside_the_specs_folder_and_the_project_folder": 0.06,
+  "test_headless_agents.BasisAndSource.test_each_new_entry_basis_names_a_source_a_date_and_not_run": 0.0002,
+  "test_headless_agents.BasisAndSource.test_the_agents_without_an_entry_have_none_and_a_reason": 0.0002,
+  "test_headless_agents.BasisAndSource.test_the_extra_source_does_not_repeat_a_vendors_json_agent": 0.0001,
+  "test_headless_agents.DocumentedArgv.test_a_limit_the_vendor_has_no_flag_for_is_refused": 0.0004,
+  "test_headless_agents.DocumentedArgv.test_an_unknown_permission_is_refused": 0.0001,
+  "test_headless_agents.DocumentedArgv.test_each_entry_renders_the_documented_argv": 0.0002,
+  "test_headless_agents.DocumentedArgv.test_every_other_entry_has_an_expected_argv_in_both_modes": 0.0,
+  "test_headless_agents.DocumentedArgv.test_the_project_commands_are_not_passed_in_a_list_that_has_no_bash_form": 0.0001,
+  "test_headless_agents.StrictNeverApproves.test_a_rendered_strict_session_has_no_auto_approve_word": 0.0004,
+  "test_headless_agents.StrictNeverApproves.test_no_entry_carries_an_auto_approve_flag_in_its_command_or_limits": 0.0,
+  "test_headless_agents.StrictNeverApproves.test_strict_maps_to_no_auto_approve_mode_and_differs_from_auto": 0.0,
+  "test_headless_agents.StrictNeverApproves.test_the_auto_mode_of_a_new_entry_is_not_a_full_approve_either": 0.0,
+  "test_headless_agents.StrictNeverApproves.test_the_known_list_catches_a_flag_added_to_a_strict_command": 0.0001
  }
 }
