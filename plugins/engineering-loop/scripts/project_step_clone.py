@@ -132,6 +132,21 @@ def write_item(ctx, status, feature):
             run.run_git(ctx["specs"], "push")
 
 
+WORK = "work"  # in the driver's hash record: each feature's own work checkout, the folder its session runs in
+
+
+def record_work_checkout(ctx, feature, folder):
+    """Write a feature's work checkout into the driver's hash record, under the project lock: the one folder its item
+    session may run commands in (run_in_worktree.py). The session reads it and cannot write it (the gate refuses)."""
+    if not ctx.get("state"):
+        return
+    with run.synced(ctx):
+        state = run.read_json(ctx["state"]) or {}
+        kept = state.get(WORK) if isinstance(state.get(WORK), dict) else {}
+        state[WORK] = {**kept, feature: os.path.realpath(folder)}
+        run.write_record(ctx, state)
+
+
 def prepare_feature(ctx, status, feature):
     """Layout 2, before a feature's session: its item.json is committed, its own checkout is made, and a catch-up
     (a feature parked because the branch moved) is marked for the session's prompt."""
@@ -140,3 +155,4 @@ def prepare_feature(ctx, status, feature):
         with contextlib.suppress(FileNotFoundError):
             os.remove(os.path.join(run.spec_dir(ctx, feature), "result.json"))
     ctx["work"] = make_work(ctx, status, feature)
+    record_work_checkout(ctx, feature, ctx["work"])
