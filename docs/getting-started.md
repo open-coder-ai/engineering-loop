@@ -12,10 +12,12 @@ green there.
 
 ## Which agents get a hook
 
-Only Claude Code gets a pre-action hook (`plugins/engineering-loop/hooks/claude-hooks.json`), which stops a command
-the loop's gate refuses before it runs; every other agent has none, so there the same rules are checked only after
-the fact: at commit and push where a person installed the loop's git hooks, and when the skills call
-`loop_gate.py check pr` and `check merge`; no CI job runs them.
+Claude Code is the only agent with a tested pre-action hook (`plugins/engineering-loop/hooks/claude-hooks.json`), which
+stops a command the loop's gate refuses before it runs; hook files for Copilot, Cursor, Codex, OpenCode, Factory Droid,
+Kimi Code and Gemini CLI sit in the same folder, written from each vendor's documentation (`hooks/AGENTS-HOOKS.md` names
+the source) and run in no agent yet, so there the same rules are checked only after the fact: at commit and push where a
+person installed the loop's git hooks, and when the skills call `loop_gate.py check pr` and `check merge`; no CI job
+runs them.
 You can add one for the verify record yourself: [Run the verify record as a required check](verify-record-check.md).
 
 ## Two ways to start
