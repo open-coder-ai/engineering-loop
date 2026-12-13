@@ -159,8 +159,21 @@ def note_outside(status, tip):
 
 
 def outside_problems(status, accept="project_run.py accept --repo PATH (the production repo)"):
-    """Return the final record's finding for each project branch range that no item delivered; accept: the command."""
-    return [f"{status.get('branch')} holds commits no item delivered ({one.get('from', '')[:12]}.."
-            f"{one.get('to', '')[:12]}): none of the driver's checks ran on them. A person reads them, then removes "
-            f"the range from \"outside\" in status.json and runs {accept}."
-            for one in status.get("outside") or []]
+    """Return the final record's finding for each project branch range that no item delivered; accept: the command.
+
+    A folder-mode entry (to "live") names staging edits: accept snapshots them into the chain, so an entry is never
+    removed by hand.
+    """
+    found = []
+    for one in status.get("outside") or []:
+        if one.get("to") == "live":
+            paths = ", ".join(str(path) for path in (one.get("paths") or [])[:10])
+            found.append(f"{status.get('branch')} holds staging edits no item delivered ({paths}): none of the "
+                         "driver's checks ran on them. A person reads them, then runs "
+                         f"{accept}, which snapshots staging into the chain; do not remove the entry from "
+                         "\"outside\" by hand.")
+            continue
+        found.append(f"{status.get('branch')} holds commits no item delivered ({one.get('from', '')[:12]}.."
+                     f"{one.get('to', '')[:12]}): none of the driver's checks ran on them. A person reads them, "
+                     f"then removes the range from \"outside\" in status.json and runs {accept}.")
+    return found

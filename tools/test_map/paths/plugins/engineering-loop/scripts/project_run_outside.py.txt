@@ -1,0 +1,2 @@
+test_folder_mode_deliver
+test_folder_mode_outside
