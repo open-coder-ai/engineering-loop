@@ -78,6 +78,7 @@ LIBRARIES = (
     # H5 project_run split 1
     "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
     "project_run_folder.py", "project_run_outside.py",  # FM-4f2: imported by project_run.py, no CLI
+    "project_run_folder_help.py",  # FM-4j: the helpers moved out of project_run_folder.py, imported by it, no CLI
     "project_finish_folder.py",  # FM-4g2: imported by project_run.py, no CLI
     "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
