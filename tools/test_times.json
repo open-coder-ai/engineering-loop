@@ -108,6 +108,7 @@
   "test_guard_secret_shapes": 19.6,
   "test_guard_unscanned": 2.0,
   "test_headless_rules": 0.7,
+  "test_hook_no_python": 1.1,
   "test_hook_seen_count": 2.1,
   "test_hook_seen_env": 0.6,
   "test_import_spec_publish": 13.2,
@@ -275,7 +276,8 @@
   "test_gate_deny_count": 68.2,
   "test_eval_probes": 0.3,
   "test_dry_run_isolation": 61.1,
-  "test_folder_specs": 2.3
+  "test_folder_specs": 2.3,
+  "test_folder_mode_start": 2.7
  },
  "tests": {
   "test_check_file_lines.Counting.test_the_counting_rules": 0.005,
@@ -2493,6 +2495,10 @@
   "test_headless_rules.SpecsFolder.test_the_driver_passes_the_specs_repo_when_it_starts_a_session": 0.006,
   "test_headless_rules.WindowsPlainPaths.test_a_plugin_script_by_its_windows_path_is_allowed_quoted_and_unquoted": 0.068,
   "test_headless_rules.WindowsPlainPaths.test_a_posix_plugin_path_gets_no_backslash_rule": 0.001,
+  "test_hook_no_python.NoPythonBranches.test_a_gate_that_allows_leaves_the_exit_at_zero_on_every_branch": 0.887,
+  "test_hook_no_python.NoPythonBranches.test_a_gate_that_stops_refuses_on_every_branch": 0.071,
+  "test_hook_no_python.NoPythonBranches.test_a_loop_branch_is_refused_with_the_reason": 0.027,
+  "test_hook_no_python.NoPythonBranches.test_main_and_every_other_branch_is_let_through": 0.112,
   "test_hook_seen_count.HookSeenCount.test_B5_a_lock_one_holder_keeps_ten_seconds_is_left_alone_and_the_mark_not_counted_says_so": 0.593,
   "test_hook_seen_count.HookSeenCount.test_B5_a_queue_of_marks_longer_than_ten_seconds_counts_every_mark_while_the_lock_changes_hands": 1.036,
   "test_hook_seen_count.HookSeenCount.test_R3_14_a_held_lock_is_left_alone_and_the_call_not_counted_once_the_hooks_time_is_spent": 0.437,
@@ -6109,6 +6115,9 @@
   "test_example_verify_record.ExampleWorkflow.test_the_script_the_example_runs_exists_in_this_tree": 0.0,
   "test_example_verify_record.ExampleWorkflow.test_the_sha_placeholder_is_the_only_one": 0.0,
   "test_example_verify_record.ExampleWorkflow.test_the_specs_checkout_has_full_history": 0.0,
+  "test_folder_mode_start.FolderStart.test_a_plain_folder_start_refuses_a_second_start": 0.46,
+  "test_folder_mode_start.FolderStart.test_start_tip_and_a_feature_session_in_its_work_copy": 1.614,
+  "test_folder_mode_start.GitStartUnchanged.test_a_git_start_writes_the_status_git_mode_always_wrote": 0.602,
   "test_folder_mode_e2e.Detection.test_a_change_made_and_put_back_between_snapshots_is_not_seen": 0.869,
   "test_folder_mode_e2e.Detection.test_a_file_changed_after_build_is_reported_at_the_next_stage_end": 0.993,
   "test_folder_mode_e2e.Detection.test_a_file_changed_after_the_last_snapshot_is_found_when_the_live_folder_is_compared": 0.753,

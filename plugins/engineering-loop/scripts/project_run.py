@@ -17,7 +17,7 @@ if __name__ == "__main__":  # run only the plugin's source: no site, user site, 
 
 import argparse
 import contextlib
-import ctypes
+import ctypes  # noqa: F401  (test_project_children patches project_run.ctypes)
 import datetime
 import decimal
 import glob
@@ -46,12 +46,14 @@ import loop_paths
 import person_step
 import project_close
 import project_guard
+import project_run_folder
 import project_trust
 import project_unpark
 import project_verify
 import run_in_checkout
 import suite_box
 import suite_clone
+import verify_folder
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
@@ -63,7 +65,7 @@ from project_run_text import (
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
     transcript_usage, usage_of)
-from project_run_job import join_job
+from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
     new_item, release_signals, reserve, session_folder, session_names, texts_of)
@@ -409,19 +411,6 @@ def communicate(process, timeout):
             pipe.close()
         raise
     return texts_of(process, chunks)
-
-
-def end_job(process):
-    """End every process in the child's Job Object and close it; nothing when the child has none."""
-    held = getattr(process, "job", None)
-    if not held:
-        return
-    process.job = None
-    kernel, job = held
-    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
-        kernel.TerminateJobObject(ctypes.c_void_p(job), 1)
-    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
-        kernel.CloseHandle(ctypes.c_void_p(job))
 
 
 def end_group(process, grace=True):
@@ -1171,6 +1160,8 @@ def suite_of(ctx, status):
 
 def suite_checkout(ctx, folder, commit, steps=None):
     """Make the fresh clone the approved test commands run in (suite_clone.checkout); raise Refused when it fails."""
+    if ctx.get("folder_mode"):
+        return project_run_folder.suite_checkout(ctx, folder, commit, steps)
     try:
         return suite_clone.checkout(ctx["production"], folder, commit, steps)
     except suite_clone.Failed as error:
@@ -1179,6 +1170,8 @@ def suite_checkout(ctx, folder, commit, steps=None):
 
 def cut_origin(tree):
     """Cut the clone off from the production clone and its remote (suite_clone.cut); raise Refused when it fails."""
+    if verify_folder.registered(tree):  # a folder-mode copy has no remote to cut
+        return
     try:
         suite_clone.cut(tree)
     except suite_clone.Failed as error:
@@ -1203,6 +1196,8 @@ def run_suite(ctx, tree, commands=None):
 
 def project_tip(ctx, status):
     """Fetch, then return the commit the project branch is at (origin's when it has one)."""
+    if ctx.get("folder_mode"):
+        return project_run_folder.project_tip(ctx, status)
     repo, branch = ctx["production"], status["branch"]
     code, output = run_git(repo, "fetch", "--quiet", "origin")
     if code != 0 and run_git(repo, "remote", "get-url", "origin")[0] == 0:
@@ -2313,10 +2308,9 @@ def refuse_without_agent(ctx):
 
 
 def open_project(ctx, backlog):
-    """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
-
-    The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
-    """
+    """Pin the plugin, check the approval and preflight, create and publish the project branch; return status."""
+    if ctx.get("folder_mode"):
+        return project_run_folder.open_project(ctx, backlog)
     ctx["plugin_files"] = plugin_files_now()  # kept in the record: accept names what changed since
     pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
     if os.path.exists(ctx["status"]):

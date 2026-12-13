@@ -8,6 +8,7 @@ import tempfile
 import folder_specs
 import loop_paths
 import project_run as run
+import project_run_folder
 import suite_clone
 from project_step_work import clear_path, git_in, remove_work, settle_left, work_folder
 
@@ -92,6 +93,8 @@ def make_work(ctx, status, feature):
     (settle_left). A link at the path or above it is refused (clear_path). Nothing of the production clone's working
     tree is shared.
     """
+    if ctx.get("folder_mode"):
+        return project_run_folder.make_work(ctx, status, feature)
     code, url = run.run_git(ctx["production"], "remote", "get-url", "origin")
     if code != 0:
         raise run.Refused("the production repo has no origin: a feature runs in a checkout cloned from it")
