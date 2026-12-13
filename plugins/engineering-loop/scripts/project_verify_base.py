@@ -51,7 +51,12 @@ def is_split(folder):
 
 
 def folder_mode(repo):
-    """Say whether the production folder is a folder-mode project (a plain folder, no git) that loop_paths recorded."""
+    """Say whether the production folder is a folder-mode project (a plain folder, no git) that loop_paths recorded.
+
+    A folder inside a git work tree is never one: its records file is not read, so a corrupt one cannot break its check.
+    """
+    if git_out(repo, "rev-parse", "--is-inside-work-tree") == "true":
+        return False
     try:
         return os.path.realpath(os.path.expanduser(repo)) in loop_paths.folder_records()
     except loop_paths.CannotCheck as error:

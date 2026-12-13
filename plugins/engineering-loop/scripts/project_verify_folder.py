@@ -104,7 +104,10 @@ def delivery_problems(status, repo):
     if tip != delivered:
         found.append(f"a snapshot no item delivered is in the staging chain (it is at {tip[:12]}, the last delivery "
                      f"is {delivered[:12]}). A person reads it, then runs {ACCEPT}.")
-    return found + staging_problems(status, repo) + project_trust.outside_problems(status, ACCEPT) + [
+    # a parked staging edit is named once, by the outside record (project_trust); the staging check adds it only then
+    live = any(one.get("to") == "live" for one in status.get("outside") or [])
+    staging = [] if live else staging_problems(status, repo)
+    return found + staging + project_trust.outside_problems(status, ACCEPT) + [
         f"processes kept starting under the driver after a step ({one.get('at')}: {one.get('what')}); a person checks "
         f"they are gone, then removes the entry from \"orphans\" in status.json and runs {ACCEPT}."
         for one in status.get("orphans") or []]

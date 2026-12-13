@@ -45,6 +45,7 @@ import loop_features
 import loop_paths
 import person_step
 import project_close
+import project_finish_folder
 import project_guard
 import project_run_folder
 import project_run_outside
@@ -59,7 +60,7 @@ import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
     FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, item_prompt, layout2, now, read, sha256,
-    note_tip, spec_dir)
+    note_tip, spec_dir, stop_entry)
 from project_run_text import (
     BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
@@ -2065,6 +2066,7 @@ def finish(ctx, status, checked=False):
 
     Return 0 when the project is complete and the record stands, 1 otherwise (the reason is in the status).
     """
+    if ctx.get("folder_mode"): return project_finish_folder.finish(ctx, status, checked)
     check_plugin(status, ctx)  # the record is built and judged by the plugin's scripts
     status["incomplete"] = any(item["state"] != "merged" for item in status["items"].values())
     tip = project_tip(ctx, status)
@@ -2147,11 +2149,6 @@ def loop(ctx, status, backlog, preflight=False):
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
             save(ctx, status, force=True)
             raise
-
-
-def stop_entry(stop):
-    """Return what status.json records for a stop: its reason and what is needed."""
-    return {"reason": stop.reason, "needs": stop.needs}
 
 
 def person_stop(ctx, status, doing):

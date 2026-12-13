@@ -88,3 +88,8 @@ def note_tip(status, tip):
     note = project_trust.note_outside(status, tip)
     if note:
         print(f"warning: {note}; the final record names the range until a person has read it")
+
+
+def stop_entry(stop):
+    """Return what status.json records for a stop: its reason and what is needed."""
+    return {"reason": stop.reason, "needs": stop.needs}
