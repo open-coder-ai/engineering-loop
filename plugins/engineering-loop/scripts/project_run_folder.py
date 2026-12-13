@@ -22,6 +22,7 @@ import verify_folder
 TREE = re.compile(r"^checkout: (.+)$", re.MULTILINE)
 SNAPSHOT_HEX = re.compile(r"^[0-9a-f]{64}$")
 WORK_STATE = "work-state"  # the snapshot stores of the feature work folders: <loop home>/work-state/<project>/<feature>
+DELIVERY = "delivery"  # the label of a delivery's snapshot, in a work store and in the staging chain
 
 
 @contextlib.contextmanager
@@ -183,7 +184,7 @@ def deliver(ctx, status, item, result, spec):
         state = state_of(ctx)
         folder = work.work_folder(ctx, item)
         project_folder.quietly(folder_backend.do_snapshot, state=work_state_of(ctx, item), root=folder,
-                               label="delivery", max_file_bytes=folder_backend.MAX_FILE_BYTES,
+                               label=DELIVERY, max_file_bytes=folder_backend.MAX_FILE_BYTES,
                                max_entries=folder_backend.MAX_ENTRIES)
         judged, snapshot = project_folder.tip_of(work_state_of(ctx, item))
         if snapshot["manifest"] != manifest:
@@ -221,7 +222,7 @@ def deliver(ctx, status, item, result, spec):
                     run.save(ctx, status)
                 try:
                     made = project_folder.delivery_snapshot(state, ctx["production"], tree, expect_tip=tip,
-                                                            label="delivery")
+                                                            label=DELIVERY)
                 except project_folder.Refused as error:  # staging was edited outside the driver: parked for a person
                     entry.pop("delivering")
                     project_run_outside.record_outside(ctx, status, tip)

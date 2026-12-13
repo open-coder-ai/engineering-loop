@@ -6,6 +6,8 @@ import check_backlog
 import loop_paths
 import person_step
 import project_run as run
+import project_run_folder
+import project_run_outside
 import project_sync as sync
 from project_run import NotNow
 
@@ -77,6 +79,14 @@ def person_change(script, word, args, change, note):
     return 0
 
 
+def foreign(ctx, status, start):
+    """Return the first commit (git) or chain entry (folder mode) after start that no driver delivered, else None."""
+    tip = run.project_tip(ctx, status)
+    if ctx.get("folder_mode"):
+        return project_run_outside.foreign_since(project_run_folder.state_of(ctx), status, start, tip)
+    return run.foreign_since(ctx["production"], status, start, tip)
+
+
 def claimed(ctx, status, backlog, item):
     """Make the checks the driver's loop makes before an item, then mark it running as this process's run."""
     run.stop_requested(ctx, status)
@@ -91,7 +101,7 @@ def claimed(ctx, status, backlog, item):
     run.settle(status, backlog)
     catching = run.layout2(ctx) and catch_up(status, item)
     start = (status["items"].get(item) or {}).get("base")
-    if catching and start and run.foreign_since(ctx["production"], status, start, run.project_tip(ctx, status)):
+    if catching and start and foreign(ctx, status, start):
         raise NotNow(f"{item} is parked: the project branch holds a commit no driver delivered since it started; "
                      "a person reads it, removes the range from \"outside\" in status.json and runs accept")
     if item not in ready(status) and not catching:
