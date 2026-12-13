@@ -58,6 +58,7 @@
       "loop_git",
       "loop_paths",
       "run_in_checkout",
+      "run_in_worktree",
       "scrub_content",
       "select_checks",
       "verify_checkout",
@@ -69,6 +70,9 @@
       ],
       "run_in_checkout": [
         "verify"
+      ],
+      "run_in_worktree": [
+        "build"
       ]
     },
     "script_subs": {

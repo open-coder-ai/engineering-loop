@@ -589,7 +589,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   names it, and is judged by path only if the gate also has a path extractor for it (see "A tool the hook does not
   see").
 - The hook command refuses on every branch when the gate process stops with a non-zero exit (the gate exits 0 for
-  every verdict), and refuses on a loop branch only when no python is on PATH.
+  every verdict), and refuses on a loop or a project branch (`loop/*`, `project/*`) only, never on main or any
+  other branch, when no python is on PATH.
 - It reads Bash commands only as text. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
   syntax it cannot read (backtick escapes, the `&` call operator, other quoting). In a known production repo (any
   branch) or in a dry-run sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,
