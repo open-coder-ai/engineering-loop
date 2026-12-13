@@ -1,3 +1,4 @@
 test_figure
+test_folder_mode_deliver
 test_project_folder
 test_skill_commands
