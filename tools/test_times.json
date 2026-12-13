@@ -278,6 +278,7 @@
   "test_dry_run_isolation": 61.1,
   "test_folder_specs": 2.3,
   "test_folder_mode_deliver": 1.947,
+  "test_folder_mode_outside": 2.071,
   "test_folder_mode_start": 2.7
  },
  "tests": {
@@ -1529,6 +1530,13 @@
   "test_folder_mode_deliver.Refusals.test_staging_edited_by_hand_parks_the_delivery": 0.33,
   "test_folder_mode_deliver.Refusals.test_verify_md_that_does_not_stamp_the_snapshot_fails": 0.2,
   "test_folder_mode_deliver.Refusals.test_work_copy_changed_after_verify_fails": 0.21,
+  "test_folder_mode_outside.Accept.test_accept_snapshots_staging_moves_the_tip_and_clears_the_record": 0.403,
+  "test_folder_mode_outside.Accept.test_accept_without_a_record_changes_nothing": 0.124,
+  "test_folder_mode_outside.CutOff.test_a_marker_with_no_chain_entry_is_cleared_and_the_item_delivers_next": 0.284,
+  "test_folder_mode_outside.CutOff.test_a_work_edit_after_the_checks_does_not_reach_staging": 0.283,
+  "test_folder_mode_outside.CutOff.test_resume_after_a_crash_right_after_the_snapshot_finishes_the_delivery": 0.288,
+  "test_folder_mode_outside.Parks.test_a_second_park_with_the_same_range_does_not_duplicate_the_record": 0.407,
+  "test_folder_mode_outside.Parks.test_a_staging_edit_parks_and_names_the_outside_range": 0.282,
   "test_folder_mode_start.FolderStart.test_a_snapshot_chain_left_by_an_earlier_start_refuses_a_new_start": 0.54,
   "test_folder_scripts.ChangeSet.test_a_changed_binary_file_assumes_the_content_signals": 0.379,
   "test_folder_scripts.ChangeSet.test_a_missing_snapshot_is_one_cannot_check_line": 0.242,

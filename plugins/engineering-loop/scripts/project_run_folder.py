@@ -2,6 +2,8 @@
 
 Git mode keeps the driver's own functions. A folder-mode project (a plain folder recorded with
 loop_paths.py set --folder) reaches these bodies instead. Each body imports project_run lazily, as folder_specs does.
+Outside edits (FM-4f2): a parked delivery names the staging paths in status["outside"]; a person's accept snapshots
+staging (accept_outside); a cut-off delivery is settled by its delivering marker (reconcile_delivery).
 """
 import argparse
 import contextlib
@@ -158,10 +160,12 @@ def deliver(ctx, status, item, result, spec):
     """Deliver a merged folder-mode result: snapshot the work folder, check it against result.json and verify.md, build
     the project tip plus the work's change, run the suite on a copy, then snapshot the staging folder into the chain.
 
+    The change is taken from a checkout of the work snapshot the checks judged, never from the live work folder.
     Return None when delivered, else (state, reason), as project_run.deliver does. Git's own steps do not run here:
     loop_gate.py check merge, the tests-lock checks and the tool-config and package facts (they read commits).
     """
     import project_run as run
+    import project_run_outside
     import project_step_work as work
     name = os.path.basename(spec)
     manifest = str(result.get("snapshot") or "").lower()
@@ -181,44 +185,51 @@ def deliver(ctx, status, item, result, spec):
         project_folder.quietly(folder_backend.do_snapshot, state=work_state_of(ctx, item), root=folder,
                                label="delivery", max_file_bytes=folder_backend.MAX_FILE_BYTES,
                                max_entries=folder_backend.MAX_ENTRIES)
-        if project_folder.tip_of(work_state_of(ctx, item))[1]["manifest"] != manifest:
+        judged, snapshot = project_folder.tip_of(work_state_of(ctx, item))
+        if snapshot["manifest"] != manifest:
             return "failed", "the work copy changed after verify"
         base = status["items"][item].get("base")
         if base not in {known for known, _ in project_folder.entries_of(state)}:
             return "failed", "the item's base snapshot is not in the staging chain"
-        changes = project_folder.change_set(state, base, folder)
-        tip = run.project_tip(ctx, status)
         parent = os.path.join(loop_paths.home(), "work", ctx["project"])
         os.makedirs(parent, exist_ok=True)
-        tree = tempfile.mkdtemp(prefix=f"{item}-tree-", dir=parent)
+        copy = tempfile.mkdtemp(prefix=f"{item}-checked-", dir=parent)  # the snapshot the checks judged, as a folder
         try:
-            built = project_folder.apply(state, tip, changes, tree)
-            if built["result"] == "moved":
-                return "parked", "project branch moved"
-            check = tree + "-check"  # the suite runs on a copy: the tree it judged is the one delivered
-            shutil.copytree(tree, check)
+            checked = project_folder.work_copy(work_state_of(ctx, item), judged, os.path.join(copy, "work"))
+            changes = project_folder.change_set(state, base, checked)
+            tip = run.project_tip(ctx, status)
+            tree = tempfile.mkdtemp(prefix=f"{item}-tree-", dir=parent)
             try:
-                run.check_plugin(status, ctx)
-                cut_origin(check)
-                commands = run.suite_of(ctx, status)
-                failing = run.run_suite(ctx, check, commands) if commands else None
-                run.check_orphans(status)
+                built = project_folder.apply(state, tip, changes, tree)
+                if built["result"] == "moved":
+                    return "parked", "project branch moved"
+                check = tree + "-check"  # the suite runs on a copy: the tree it judged is the one delivered
+                shutil.copytree(tree, check)
+                try:
+                    run.check_plugin(status, ctx)
+                    cut_origin(check)
+                    commands = run.suite_of(ctx, status)
+                    failing = run.run_suite(ctx, check, commands) if commands else None
+                    run.check_orphans(status)
+                finally:
+                    loop_paths.rmtree(check, ignore_errors=True)
+                if failing:
+                    return "failed", f"the suite fails on the item tip: {failing}"
+                entry = status["items"][item]
+                entry.update(delivering=manifest, spec=name)
+                if ctx.get("status"):
+                    run.save(ctx, status)
+                try:
+                    made = project_folder.delivery_snapshot(state, ctx["production"], tree, expect_tip=tip,
+                                                            label="delivery")
+                except project_folder.Refused as error:  # staging was edited outside the driver: parked for a person
+                    entry.pop("delivering")
+                    project_run_outside.record_outside(ctx, status, tip)
+                    return "parked", str(error)
             finally:
-                loop_paths.rmtree(check, ignore_errors=True)
-            if failing:
-                return "failed", f"the suite fails on the item tip: {failing}"
-            entry = status["items"][item]
-            entry.update(delivering=manifest, spec=name)
-            if ctx.get("status"):
-                run.save(ctx, status)
-            try:
-                made = project_folder.delivery_snapshot(state, ctx["production"], tree, expect_tip=tip,
-                                                        label="delivery")
-            except project_folder.Refused as error:  # staging was edited outside the driver: parked for a person
-                entry.pop("delivering")
-                return "parked", str(error)
+                loop_paths.rmtree(tree, ignore_errors=True)
         finally:
-            loop_paths.rmtree(tree, ignore_errors=True)
+            loop_paths.rmtree(copy, ignore_errors=True)
         entry.pop("delivering")
         entry["commit"] = manifest  # the item's identity, as git mode keeps its commit
         status["delivered_tip"] = made["hash"]

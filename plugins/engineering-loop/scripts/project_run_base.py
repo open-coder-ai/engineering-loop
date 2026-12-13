@@ -4,6 +4,7 @@ import os
 import re
 
 import loop_paths
+import project_trust
 
 
 FULL = re.compile(r"^[0-9a-f]{40}$")
@@ -80,3 +81,10 @@ def item_prompt(status, item):
         catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
         return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
     return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
+
+
+def note_tip(status, tip):
+    """Record a project branch range the driver did not deliver (the final record names it) and say so."""
+    note = project_trust.note_outside(status, tip)
+    if note:
+        print(f"warning: {note}; the final record names the range until a person has read it")

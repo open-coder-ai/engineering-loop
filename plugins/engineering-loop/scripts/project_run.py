@@ -47,6 +47,7 @@ import person_step
 import project_close
 import project_guard
 import project_run_folder
+import project_run_outside
 import project_trust
 import project_unpark
 import project_verify
@@ -58,7 +59,7 @@ import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
     FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, item_prompt, layout2, now, read, sha256,
-    spec_dir)
+    note_tip, spec_dir)
 from project_run_text import (
     BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
@@ -1082,13 +1083,6 @@ def check_plugin(status, ctx=None):
                                "then resume")
 
 
-def note_tip(status, tip):
-    """Record a project branch range the driver did not deliver (the final record names it) and say so."""
-    note = project_trust.note_outside(status, tip)
-    if note:
-        print(f"warning: {note}; the final record names the range until a person has read it")
-
-
 def check_pin(ctx):
     """Raise Stopped before a step that runs plugin code when the plugin is not the pinned one; nothing unpinned."""
     if ctx.get("plugin_sha256"):
@@ -1841,6 +1835,8 @@ def deliver_item(ctx, status, item, entry, result, spec):
 
 def reconcile_delivery(ctx, status):
     """Settle an item whose delivery was cut off: merged with its lock pending if the branch holds it, else redo it."""
+    if ctx.get("folder_mode"):
+        return project_run_outside.reconcile_delivery(ctx, status)
     for item, entry in status["items"].items():
         commit = entry.pop("delivering", None)
         if not commit:
@@ -2454,6 +2450,8 @@ def accept(args):
                 print(f"changed since the last pin: {', '.join(changed) or 'nothing'}")
             else:
                 print("no earlier pin's files are recorded, so what changed cannot be shown")
+        if ctx.get("folder_mode"):
+            project_run_outside.accept_outside(ctx, status)
         names = changed_state(ctx)
         files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
         record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
