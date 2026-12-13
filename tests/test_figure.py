@@ -77,7 +77,7 @@ LIBRARIES = (
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it, no CLI
     # H5 project_run split 1
     "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
-    "project_run_folder.py",
+    "project_run_folder.py", "project_run_outside.py",  # FM-4f2: imported by project_run.py, no CLI
     "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
     "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",
