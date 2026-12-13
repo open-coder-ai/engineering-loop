@@ -121,6 +121,8 @@ HELPERS = {
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI
+    "run_trace_agents.py", "run_trace_antigravity.py", "run_trace_codex.py", "run_trace_copilot.py", "run_trace_cursor.py",
+    "run_trace_devin.py", "run_trace_opencode.py",  # run_trace.py readers of other agents' sessions
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py", "gate_layout2.py", "gate_snapshot.py",
     "check_dependencies.py",  # imported by select_checks.py; no command of its own
     "check_tool_configs_git.py", "check_tool_configs_match.py", "check_tool_configs_meaning.py", "check_tool_configs_parts.py",  # modules of check_tool_configs.py (R1 split): no CLI

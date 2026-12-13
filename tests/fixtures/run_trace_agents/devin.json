@@ -1,0 +1,160 @@
+{
+ "session": [
+  {
+   "id": "sample-session",
+   "working_directory": "C:\\Users\\user\\Work\\GITHUB\\engineering-loop",
+   "backend_type": "windsurf",
+   "model": "gemini-4-carbon-medium",
+   "agent_mode": "",
+   "created_at": 1795384102,
+   "last_activity_at": 1795528016,
+   "title": "[title 75 chars]",
+   "main_chain_id": 1019,
+   "shell_last_seen_index": 0,
+   "cogs_json": "[]",
+   "workspace_dirs": "[]",
+   "hidden": 0,
+   "metadata": "{\"total_credit_cost\": 0, \"total_acu_cost\": 0.0, \"client_meta\": {}}"
+  }
+ ],
+ "message_nodes": [
+  {
+   "row_id": 335920,
+   "session_id": "sample-session",
+   "node_id": 2,
+   "parent_node_id": 1,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000008\", \"role\": \"user\", \"content\": \"[text 420 chars]\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": true, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/acp-content-blocks\": [{\"type\": \"text\", \"text\": \"[text 336 chars]\"}, {\"type\": \"resource_link\", \"name\": \"hausclerk-design.md\", \"uri\": \"file:///c%3A/Users/user/OneDrive/Desktop/hausclerk-design.md\", \"_meta\": {\"cognition.ai/agent-host-uri\": \"file:///c%3A/Users/user/OneDrive/Desktop/hausclerk-design.md\", \"cognition.ai/scope-item-type\": \"file\"}}], \"chisel/client-message-id\": \"00000000-0000-4000-8000-000000000009\"}, \"created_at\": \"2026-11-22T21:48:22.947530200Z\", \"from_event_id\": \"00000000-0000-4000-8000-000000000010\", \"telemetry\": {\"source\": \"user\", \"operation\": \"unknown\"}}}",
+   "created_at": 1795384102,
+   "metadata": "null"
+  },
+  {
+   "row_id": 335956,
+   "session_id": "sample-session",
+   "node_id": 38,
+   "parent_node_id": 37,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000014\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_1\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 258 chars]\", \"signature\": \"[text 1296 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 239, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000015\", \"metrics\": {\"ttft_ms\": 5091, \"total_time_ms\": 6865, \"input_tokens\": 31784, \"output_tokens\": 239, \"cache_read_tokens\": null, \"cache_creation_tokens\": null, \"context_input_tokens\": 31784, \"tpot_ms\": 7.422594142259414, \"tokens_per_sec\": 134.72378804960542}, \"finish_reason\": \"tool_calls\", \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 31784.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 239.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 0.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:22.955420500Z\", \"created_at\": \"2026-11-22T21:48:29.821438400Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795384109,
+   "metadata": "null"
+  },
+  {
+   "row_id": 335957,
+   "session_id": "sample-session",
+   "node_id": 39,
+   "parent_node_id": 37,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000014\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_1\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 258 chars]\", \"signature\": \"[text 1296 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 239, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000015\", \"metrics\": {\"ttft_ms\": 5091, \"total_time_ms\": 6865, \"input_tokens\": 31784, \"output_tokens\": 239, \"cache_read_tokens\": null, \"cache_creation_tokens\": null, \"context_input_tokens\": 31784, \"tpot_ms\": 7.422594142259414, \"tokens_per_sec\": 134.72378804960542}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_13300134600300217384\": {\"toolCallId\": \"call_1\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design.md\"}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design.md\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 31784.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 239.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 0.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T21:48:22.955420500Z\", \"created_at\": \"2026-11-22T21:48:29.821438400Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795384110,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": 31784, \"is_system_prefix\": null}"
+  },
+  {
+   "row_id": 335958,
+   "session_id": "sample-session",
+   "node_id": 40,
+   "parent_node_id": 39,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000016\", \"role\": \"tool\", \"content\": \"[text 3025 chars]\", \"tool_call_id\": \"call_1\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/approved_by\": \"rule\", \"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T21:48:29.909483900Z\", \"finished_at\": \"2026-11-22T21:48:29.985970900Z\", \"duration_ms\": 76}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T21:48:30.052486100Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795384110,
+   "metadata": "null"
+  },
+  {
+   "row_id": 336010,
+   "session_id": "sample-session",
+   "node_id": 92,
+   "parent_node_id": 91,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000072\", \"role\": \"tool\", \"content\": \"[text 825 chars]\", \"tool_call_id\": \"call_28\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T22:00:47.560476100Z\", \"finished_at\": \"2026-11-22T22:00:47.561326Z\", \"duration_ms\": 0}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"other\"}, \"chisel/undo\": [{\"kind\": \"irreversible\", \"tool_name\": \"todo_write\", \"description\": \"[description 15 chars]\"}]}, \"created_at\": \"2026-11-22T22:00:47.561483700Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"todo_write\"}}}",
+   "created_at": 1795384847,
+   "metadata": "null"
+  },
+  {
+   "row_id": 336011,
+   "session_id": "sample-session",
+   "node_id": 93,
+   "parent_node_id": 92,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000073\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_29\", \"name\": \"write\", \"arguments\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design-review.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 1407 chars]\", \"signature\": \"[text 3024 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 18595, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000074\", \"metrics\": {\"ttft_ms\": 6550, \"total_time_ms\": 258661, \"input_tokens\": 2918, \"output_tokens\": 18595, \"cache_read_tokens\": 135140, \"cache_creation_tokens\": null, \"context_input_tokens\": 138058, \"tpot_ms\": 13.557999462221026, \"tokens_per_sec\": 73.75719425173833}, \"finish_reason\": \"tool_calls\", \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 2918.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 18595.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 135140.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:00:47.565608100Z\", \"created_at\": \"2026-11-22T22:05:06.229728Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795385106,
+   "metadata": "null"
+  },
+  {
+   "row_id": 336013,
+   "session_id": "sample-session",
+   "node_id": 95,
+   "parent_node_id": 92,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000073\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_29\", \"name\": \"write\", \"arguments\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design-review.md\"}, \"index\": 0, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 1407 chars]\", \"signature\": \"[text 3024 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 18595, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000074\", \"metrics\": {\"ttft_ms\": 6550, \"total_time_ms\": 258661, \"input_tokens\": 2918, \"output_tokens\": 18595, \"cache_read_tokens\": 135140, \"cache_creation_tokens\": null, \"context_input_tokens\": 138058, \"tpot_ms\": 13.557999462221026, \"tokens_per_sec\": 73.75719425173833}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_13907282692024090647\": {\"toolCallId\": \"call_29\", \"title\": \"[title 64 chars]\", \"status\": \"pending\", \"content\": [{\"type\": \"diff\", \"path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design-review.md\", \"newText\": \"[text 3025 chars]\", \"_meta\": {\"cognition.ai/linesAdded\": 419, \"cognition.ai/linesRemoved\": 0}}], \"kind\": \"edit\", \"rawInput\": {\"content\": \"[text 3025 chars]\", \"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design-review.md\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon Medium\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 2918.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 18595.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 135140.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T22:00:47.565608100Z\", \"created_at\": \"2026-11-22T22:05:06.229728Z\", \"generation_model\": \"gemini-4-carbon-medium\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795385194,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": 138058, \"is_system_prefix\": null}"
+  },
+  {
+   "row_id": 336255,
+   "session_id": "sample-session",
+   "node_id": 337,
+   "parent_node_id": 336,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000101\", \"role\": \"tool\", \"content\": \"[text 3024 chars]\", \"tool_call_id\": \"call_35\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T23:09:40.447655500Z\", \"finished_at\": \"2026-11-22T23:09:40.764088Z\", \"duration_ms\": 316}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"fetch\"}, \"chisel/web_search_results\": {\"num_results\": 3, \"result_urls\": [\"https://www.makeuseof.com/self-hosted-apps-useful-claude-read-them/\", \"[text 91 chars]\", \"[text 148 chars]\"]}}, \"created_at\": \"2026-11-22T23:09:40.895574400Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"web_search\"}}}",
+   "created_at": 1795388980,
+   "metadata": "null"
+  },
+  {
+   "row_id": 336256,
+   "session_id": "sample-session",
+   "node_id": 338,
+   "parent_node_id": 337,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000102\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_36\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\8de6de09\\\\content.txt\", \"limit\": 120, \"offset\": 180}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_37\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\84c32bc6\\\\content.txt\", \"limit\": 120, \"offset\": 180}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_38\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 69 chars]\"}, \"index\": 2, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 324 chars]\", \"signature\": \"[text 1396 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 420, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000103\", \"metrics\": {\"ttft_ms\": 6171, \"total_time_ms\": 8841, \"input_tokens\": 9816, \"output_tokens\": 420, \"cache_read_tokens\": 176511, \"cache_creation_tokens\": null, \"context_input_tokens\": 186327, \"tpot_ms\": 6.357142857142857, \"tokens_per_sec\": 157.30337078651684}, \"finish_reason\": \"tool_calls\", \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon High\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 9816.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 420.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 176511.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T23:09:40.906012900Z\", \"created_at\": \"2026-11-22T23:09:49.747716900Z\", \"generation_model\": \"gemini-4-carbon-high\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795388989,
+   "metadata": "null"
+  },
+  {
+   "row_id": 336257,
+   "session_id": "sample-session",
+   "node_id": 339,
+   "parent_node_id": 337,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000102\", \"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"id\": \"call_36\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\8de6de09\\\\content.txt\", \"limit\": 120, \"offset\": 180}, \"index\": 0, \"kind\": \"function\"}, {\"id\": \"call_37\", \"name\": \"read\", \"arguments\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\84c32bc6\\\\content.txt\", \"limit\": 120, \"offset\": 180}, \"index\": 1, \"kind\": \"function\"}, {\"id\": \"call_38\", \"name\": \"web_search\", \"arguments\": {\"num_results\": 5, \"query\": \"[query 69 chars]\"}, \"index\": 2, \"kind\": \"function\"}], \"thinking\": {\"thinking\": \"[text 324 chars]\", \"signature\": \"[text 1396 chars]\", \"signature_type\": \"gemini\"}, \"metadata\": {\"num_tokens\": 420, \"is_user_input\": null, \"request_id\": \"00000000-0000-4000-8000-000000000103\", \"metrics\": {\"ttft_ms\": 6171, \"total_time_ms\": 8841, \"input_tokens\": 9816, \"output_tokens\": 420, \"cache_read_tokens\": 176511, \"cache_creation_tokens\": null, \"context_input_tokens\": 186327, \"tpot_ms\": 6.357142857142857, \"tokens_per_sec\": 157.30337078651684}, \"finish_reason\": \"tool_calls\", \"extensions\": {\"chisel/tool_call_content\": {\"call_3299252377270578396\": {\"toolCallId\": \"call_36\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\8de6de09\\\\content.txt\", \"line\": 180, \"_meta\": {\"cognition.ai/endLine\": 299}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\8de6de09\\\\content.txt\", \"offset\": 180, \"limit\": 120}}, \"call_3299252377270577179\": {\"toolCallId\": \"call_37\", \"title\": \"Read file\", \"status\": \"pending\", \"locations\": [{\"path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\84c32bc6\\\\content.txt\", \"line\": 180, \"_meta\": {\"cognition.ai/endLine\": 299}}], \"kind\": \"read\", \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\84c32bc6\\\\content.txt\", \"offset\": 180, \"limit\": 120}}, \"call_3299252377270575962\": {\"toolCallId\": \"call_38\", \"title\": \"[title 86 chars]\", \"status\": \"pending\", \"kind\": \"fetch\", \"rawInput\": {\"num_results\": 5, \"query\": \"[query 69 chars]\"}}}}, \"response_dimensions\": [{\"uid\": \"agent_messages\", \"group_title\": \"Response Statistics\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Agent messages\", \"value\": 1.0, \"tail\": \" message\", \"plural_tail\": \" messages\", \"prefix\": \"\"}}}, {\"uid\": \"model\", \"group_title\": \"Response Statistics\", \"kind\": {\"Metric\": {\"label\": \"Model\", \"value\": \"Gemini 4 Carbon High\"}}}, {\"uid\": \"input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Input tokens\", \"value\": 9816.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"output_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Output tokens\", \"value\": 420.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}, {\"uid\": \"cached_input_tokens\", \"group_title\": \"Token Usage\", \"kind\": {\"CumulativeMetric\": {\"label\": \"Cached input tokens\", \"value\": 176511.0, \"tail\": \" token\", \"plural_tail\": \" tokens\", \"prefix\": \"\"}}}], \"started_generation_at\": \"2026-11-22T23:09:40.906012900Z\", \"created_at\": \"2026-11-22T23:09:49.747716900Z\", \"generation_model\": \"gemini-4-carbon-high\", \"telemetry\": {\"source\": \"assistant\", \"operation\": \"inference\"}}}",
+   "created_at": 1795388990,
+   "metadata": "{\"summarized_from\": null, \"num_tokens_preceding\": 186327, \"is_system_prefix\": null}"
+  },
+  {
+   "row_id": 336258,
+   "session_id": "sample-session",
+   "node_id": 340,
+   "parent_node_id": 339,
+   "chat_message": "{\"message_id\": \"00000000-0000-4000-8000-000000000104\", \"role\": \"tool\", \"content\": \"[text 3023 chars]\", \"tool_call_id\": \"call_36\", \"metadata\": {\"num_tokens\": null, \"is_user_input\": null, \"request_id\": null, \"metrics\": null, \"finish_reason\": null, \"extensions\": {\"chisel/tool_call_timing\": {\"started_at\": \"2026-11-22T23:09:49.753749500Z\", \"finished_at\": \"2026-11-22T23:09:49.760445100Z\", \"duration_ms\": 6}, \"chisel/tool_result_meta\": {\"success\": true, \"kind\": \"read\"}}, \"created_at\": \"2026-11-22T23:09:50.157512300Z\", \"telemetry\": {\"source\": \"tool_result\", \"operation\": \"read\"}}}",
+   "created_at": 1795388990,
+   "metadata": "null"
+  }
+ ],
+ "tool_call_state": [
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_1",
+   "tool_call_json": "{\"toolCallId\": \"call_1\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design.md\"}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design.md\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_1\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_29",
+   "tool_call_json": "{\"toolCallId\": \"call_29\", \"title\": \"[title 64 chars]\", \"kind\": \"edit\", \"content\": [{\"type\": \"diff\", \"path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design-review.md\", \"newText\": \"[text 3025 chars]\", \"_meta\": {\"cognition.ai/linesAdded\": 419, \"cognition.ai/linesRemoved\": 0}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\OneDrive\\\\Desktop\\\\hausclerk-design-review.md\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"write\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_29\", \"status\": \"failed\", \"content\": [{\"type\": \"content\", \"content\": {\"type\": \"text\", \"text\": \"Skipped due to interrupt before this tool call began execution.\"}}], \"_meta\": {\"cognition.ai/canceled\": true, \"cognition.ai/inferenceToolName\": \"write\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_38",
+   "tool_call_json": "{\"toolCallId\": \"call_38\", \"title\": \"[title 86 chars]\", \"kind\": \"fetch\", \"rawInput\": {\"query\": \"[query 69 chars]\"}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_38\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"web_search\", \"cognition.ai/numResults\": 5, \"cognition.ai/resultUrls\": [\"https://joinmilo.substack.com/p/hellogoodbye\", \"[text 82 chars]\", \"https://joinmilo.substack.com/p/on-villages-and-machines-37-tidbits\", \"https://dailynest.io/blog/milo-shut-down\", \"[text 157 chars]\"]}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_37",
+   "tool_call_json": "{\"toolCallId\": \"call_37\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\84c32bc6\\\\content.txt\", \"line\": 180, \"_meta\": {\"cognition.ai/endLine\": 299}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\84c32bc6\\\\content.txt\", \"offset\": 180, \"limit\": 120}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_37\", \"status\": \"failed\", \"content\": [{\"type\": \"content\", \"content\": {\"type\": \"text\", \"text\": \"Offset 180 is beyond file length 133\"}}], \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  },
+  {
+   "session_id": "sample-session",
+   "tool_call_id": "call_36",
+   "tool_call_json": "{\"toolCallId\": \"call_36\", \"title\": \"Read file\", \"kind\": \"read\", \"locations\": [{\"path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\8de6de09\\\\content.txt\", \"line\": 180, \"_meta\": {\"cognition.ai/endLine\": 299}}], \"rawInput\": {\"file_path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\Temp\\\\devin.exe-overflows\\\\8de6de09\\\\content.txt\", \"offset\": 180, \"limit\": 120}, \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "tool_call_update_json": "{\"toolCallId\": \"call_36\", \"status\": \"completed\", \"_meta\": {\"cognition.ai/inferenceToolName\": \"read\"}}",
+   "source_node_ids": null
+  }
+ ],
+ "subagent_heads": [],
+ "session_window_tools": []
+}

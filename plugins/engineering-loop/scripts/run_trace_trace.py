@@ -25,11 +25,11 @@ class Trace:
         self.repeats, self.tokens, self.seen, self.notes = {}, {}, set(), []
         self.shown, self.capped, self.stopped = {}, False, False
 
-    def add(self, path, agent, deadline):
-        """Read one transcript into the trace."""
+    def add(self, path, agent, deadline, rows=None):
+        """Read one transcript into the trace; `rows` are the (line, row) pairs of another agent's reader."""
         index = len(self.files)
         self.files.append(path)
-        for number, row in rows_of(path, deadline, self.skipped):
+        for number, row in rows_of(path, deadline, self.skipped) if rows is None else rows:
             stamp = when(row.get("timestamp"))
             if stamp is not None:
                 self.stamps.append(stamp)
@@ -86,6 +86,8 @@ class Trace:
             if at is not None:
                 row = shown[at] if at < len(shown) else WITHHELD if withheld else clean(lines[at], RESULT)
             note = f"{kind}: {clean(row, RESULT)}"
+        if getattr(part, "unknown", False):  # only a reader's own Result carries this, never a row read from a file
+            note = "exit unknown"
         if found is None:
             return
         record, key, name, text = found
