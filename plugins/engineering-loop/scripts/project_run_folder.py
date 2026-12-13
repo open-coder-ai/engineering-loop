@@ -102,6 +102,9 @@ def make_work(ctx, status, feature):
             item["work_base"] = item.get("base") or project_folder.tip_of(state)[0]
             project_folder.work_copy(state, item["work_base"], folder)
         record_work(ctx, feature, folder, keep=bool(earlier))
+        if ctx.get("status"):
+            import project_run as run
+            run.save(ctx, status)  # the work_base is kept before the session starts
         return os.path.abspath(folder)
 
 
