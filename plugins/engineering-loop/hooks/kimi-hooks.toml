@@ -1,0 +1,7 @@
+# Engineering loop gate for Kimi Code CLI. Kimi reads hooks only from ~/.kimi/config.toml, so append this
+# block there and replace PLUGIN_ROOT_ABSOLUTE_PATH with the absolute path of the plugin folder.
+[[hooks]]
+event = "PreToolUse"
+matcher = "Shell|WriteFile|StrReplaceFile"
+command = "python3 -E -s \"PLUGIN_ROOT_ABSOLUTE_PATH/scripts/loop_gate.py\" hook --agent kimi || py -3 -E -s \"PLUGIN_ROOT_ABSOLUTE_PATH/scripts/loop_gate.py\" hook --agent kimi || python -E -s \"PLUGIN_ROOT_ABSOLUTE_PATH/scripts/loop_gate.py\" hook --agent kimi || { echo 'Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.' >&2; exit 2; }"
+timeout = 60

@@ -20,6 +20,7 @@ import check_backlog
 import check_tests_locked
 import folder_context
 import gate_address
+import gate_agents
 import gate_commands
 import gate_confread
 import gate_config
@@ -135,7 +136,9 @@ def main(argv=None):
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
-    commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
+    pre = commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks it")
+    pre.add_argument("--agent", choices=gate_agents.AGENTS, default=None,
+                     help="the agent that sends the event, when it is not Claude Code (hooks/AGENTS-HOOKS.md)")
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
     chk.add_argument("event", choices=("commit", "pr", "merge", "push", "snapshot"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
@@ -156,6 +159,7 @@ def main(argv=None):
     hooks.add_argument("--repo", default=".", help="the production clone (default: current directory)")
     args = parser.parse_args(argv)
     if args.mode == "hook":
+        gate_agents.STATE["agent"] = args.agent
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)

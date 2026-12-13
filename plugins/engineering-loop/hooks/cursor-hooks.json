@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "python3 -E -s \"${CURSOR_PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent cursor || py -3 -E -s \"${CURSOR_PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent cursor || python -E -s \"${CURSOR_PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent cursor || { echo 'Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.' >&2; exit 2; }",
+        "timeout": 60,
+        "failClosed": true
+      }
+    ]
+  }
+}

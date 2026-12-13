@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "python3 -E -s \"${PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent copilot || py -3 -E -s \"${PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent copilot || python -E -s \"${PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent copilot || { echo 'Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.' >&2; exit 2; }",
+        "powershell": "python3 -E -s \"$env:PLUGIN_ROOT/scripts/loop_gate.py\" hook --agent copilot || py -3 -E -s \"$env:PLUGIN_ROOT/scripts/loop_gate.py\" hook --agent copilot || python -E -s \"$env:PLUGIN_ROOT/scripts/loop_gate.py\" hook --agent copilot || { [Console]::Error.WriteLine('Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.'); exit 2 }",
+        "timeoutSec": 60
+      }
+    ]
+  }
+}
