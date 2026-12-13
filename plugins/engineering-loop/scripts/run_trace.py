@@ -16,6 +16,7 @@ from collections import deque
 
 import project_run
 from loop_md import console_replace
+from run_trace_agents import reader_of
 from run_trace_labels import GATE  # noqa: F401
 from run_trace_read import MAX_SECONDS, Cannot, Notes, agent_of, rows_of  # noqa: F401
 from run_trace_text import clean, stripped  # noqa: F401
@@ -68,6 +69,13 @@ def collect(ids):
     return sorted(found.items()), missing
 
 
+def read_file(path, trace, deadline):
+    """Read one transcript file of any supported agent into the trace and return the report's label for it."""
+    reader = reader_of(path, deadline)
+    trace.add(path, reader.NAME, deadline, None if reader.rows is None else reader.rows(path, deadline, trace.skipped))
+    return f"{reader.NAME} transcript"
+
+
 def write_report(spec, session, text):
     """Write the report under the spec folder's .run/handoff/ and return its path."""
     folder = os.path.join(spec, ".run", "handoff")
@@ -98,28 +106,32 @@ def main(argv=None):
     what = summary.add_mutually_exclusive_group(required=True)
     what.add_argument("--session", help="the session id")
     what.add_argument("--item", help="the item, as status.json names it (W012)")
+    what.add_argument("--file", help="one transcript file of a supported agent (format judged from its first rows)")
     summary.add_argument("project", nargs="?", default=".", help="with --item: the project folder (default: here)")
     summary.add_argument("--agent", default="claude", help="the agent tool whose transcripts are read")
     summary.add_argument("--write", action="store_true", help="with --item: also write it under .run/handoff/")
     args = parser.parse_args(argv)
     try:
-        if args.agent != "claude":
+        if args.agent != "claude" and not args.file:
             raise Cannot(f"transcript layout unknown for {clean(args.agent, 40)}")
-        spec = None
-        if args.item:
-            if not ITEM.match(args.item):
-                raise Cannot("the item is not a plain id like W012")
-            ids, spec = item_sessions(args.project, args.item)
-            if not ids:
-                raise Cannot(f"status.json records no session for {args.item}")
-        else:
-            ids = [args.session]
+        spec, trace = None, Trace()
         deadline = time.monotonic() + MAX_SECONDS
-        trace = Trace()
-        found, trace.missing = collect(ids)
-        for path, agent in found:
-            trace.add(path, agent, deadline)
-        text = "\n".join(report(trace, args.item or args.session)) + "\n"
+        if args.file:
+            label = read_file(args.file, trace, deadline)
+        else:
+            if args.item:
+                if not ITEM.match(args.item):
+                    raise Cannot("the item is not a plain id like W012")
+                ids, spec = item_sessions(args.project, args.item)
+                if not ids:
+                    raise Cannot(f"status.json records no session for {args.item}")
+            else:
+                ids = [args.session]
+            found, trace.missing = collect(ids)
+            for path, agent in found:
+                trace.add(path, agent, deadline)
+            label = args.item or args.session
+        text = "\n".join(report(trace, label)) + "\n"
         if args.write:
             if not spec:
                 raise Cannot("--write needs --item (the spec folder is where the report goes)")
