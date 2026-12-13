@@ -10,14 +10,19 @@ import os
 import sys
 import unittest
 
+from unittest import mock
+
 from helpers import SCRIPTS, write
 from test_folder_mode_deliver import DeliverBase
+from test_project_final import FinalRepo
 from test_project_run import preflight
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
+import loop_paths  # noqa: E402
 import project_verify  # noqa: E402
 import project_verify_base  # noqa: E402
+import project_verify_folder  # noqa: E402
 
 RECORD = project_verify.RECORD
 SUITE = "python3 check.py"
@@ -181,3 +186,41 @@ def project_folder_tip(state):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StagingOnce(FolderProject):
+    """A staging edit is named once: by the outside record a parked delivery wrote, not also by the staging check."""
+
+    def edit_staging(self):
+        """Edit a.txt in the production folder by hand, so staging differs from the last delivery."""
+        with open(os.path.join(self.folder, "a.txt"), "w", encoding="utf-8") as handle:
+            handle.write("edited by hand\n")
+
+    def test_without_an_outside_record_the_staging_check_names_the_edit(self):
+        """No outside record: the staging check is the one finding that names the edit."""
+        self.edit_staging()
+        problems = project_verify_folder.delivery_problems(self.status, self.folder)
+        self.assertEqual(len([one for one in problems if "staging holds edits" in one]), 1)
+
+    def test_with_an_outside_record_the_edit_is_named_once(self):
+        """A live outside record names the edit; the staging check adds no second finding for it."""
+        self.edit_staging()
+        self.status["outside"] = [{"from": self.status["delivered_tip"], "to": "live", "paths": ["a.txt"]}]
+        problems = project_verify_folder.delivery_problems(self.status, self.folder)
+        self.assertEqual([one for one in problems if "staging holds edits" in one], [])
+        self.assertEqual(len([one for one in problems if "holds staging edits no item delivered" in one]), 1)
+
+
+class GitRecordCorruptRecords(FinalRepo):
+    """A git project's record check does not read the folder-mode records file: a corrupt one cannot break it."""
+
+    def test_a_corrupt_folder_mode_records_file_does_not_break_a_git_record_check(self):
+        """The findings of a git project are the same with a corrupt records file as without one."""
+        home = self.env["ENGINEERING_LOOP_HOME"]
+        with mock.patch.dict(os.environ, self.env):
+            clean = project_verify.findings(self.folder, self.repo)
+            write(home, loop_paths.FOLDER_MODE, "{not json")
+            self.assertEqual(project_verify.findings(self.folder, self.repo), clean)
+        self.assertEqual(clean, [])
+        self.assertEqual(self.check()[0], 0)
+

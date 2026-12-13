@@ -1,0 +1,5 @@
+test_figure
+test_folder_mode_finish
+test_project_close_finish
+test_project_final
+test_skill_commands

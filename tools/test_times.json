@@ -280,6 +280,7 @@
   "test_folder_specs": 2.3,
   "test_folder_mode_deliver": 1.947,
   "test_folder_mode_outside": 2.523,
+  "test_folder_mode_finish": 2.95,
   "test_folder_mode_start": 2.7
  },
  "tests": {
