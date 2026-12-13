@@ -475,6 +475,51 @@ class RulesInASettingsFile(unittest.TestCase):
         self.assertRegex(built.call_args[0][-1], r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 
+WINDOWS_HERE = "C:\\Users\\owner\\.claude\\plugins\\cache\\engineering-loop\\engineering-loop\\1.0.0\\scripts"
+
+
+class WindowsRootSpellings(unittest.TestCase):
+    """A Windows root (backslashes, a real path in another case) adds no skill-folder rule and keeps the file small."""
+
+    def build(self, real, call):
+        """Return call(), run as if the plugin were at WINDOWS_HERE on Windows and realpath gave real(path)."""
+        with mock.patch.object(project_run, "HERE", WINDOWS_HERE), \
+                mock.patch.object(project_run.os.path, "isdir", return_value=True), \
+                mock.patch.object(project_run.os.path, "dirname", ntpath.dirname), \
+                mock.patch.object(project_run.os.path, "realpath", side_effect=real):
+            return call()
+
+    def test_a_real_path_in_another_case_adds_no_skill_folder_rule_but_keeps_its_plain_rules(self):
+        rules = self.build(lambda value: value.replace("owner", "Owner"), lambda: project_run.driver_rules("claude"))
+        root = ntpath.dirname(WINDOWS_HERE)
+        folder = [rule for rule in rules if "/skills/" in rule and "/scripts/" in rule]
+        self.assertTrue(folder)
+        for rule in folder:
+            self.assertIn(root + "/skills/", rule)
+            self.assertNotIn("Owner", rule)
+        self.assertTrue([rule for rule in rules if "Owner" in rule and "/skills/" not in rule])
+        self.assertTrue([rule for rule in rules if "C:/Users/owner" in rule and "/skills/" not in rule])
+
+    def test_the_settings_file_for_a_windows_root_stays_under_the_cap(self):
+        path = os.path.join(tempfile.mkdtemp(), "session-0001.settings.json")
+        self.build(lambda value: value + "/r", lambda: project_run.session_argv(
+            "claude", "p", ["git status"], add_dir=SPECS, settings=path))
+        # 80,104 bytes measured before the fix for this Windows-shaped root on Linux (ntpath.dirname, a real path that
+        # is another folder); 44,624 after. The cap is the one RulesInASettingsFile holds.
+        self.assertLess(os.path.getsize(path), 50500)
+
+    def test_the_settings_path_the_driver_passes_has_forward_slashes_only(self):
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": None, "specs": SPECS,
+               "cfg": {"session_limits": {"turns": None, "usd": None}}, "sessions_dir": "/sessions"}
+        with mock.patch.object(project_run, "session_argv", side_effect=RuntimeError) as built, \
+                mock.patch.object(project_run, "budget_stop"), mock.patch.object(project_run, "check_plugin"), \
+                mock.patch.object(project_run.os.path, "join", ntpath.join), \
+                mock.patch.object(project_run.os, "sep", "\\"):
+            with self.assertRaises(RuntimeError):
+                project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
+        self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
+
+
 class SpecsFolder(unittest.TestCase):
     """The specs repo is outside the item session's folder, so the session is given it."""
 
