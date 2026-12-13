@@ -60,7 +60,7 @@ from project_run_base import (
     FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, layout2, now, read, sha256, spec_dir)
 from project_run_text import (
     BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
-    allowed_commands, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
+    allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
     script_rules, setting, stall_minutes, tool_rules, twinned)
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
@@ -180,7 +180,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     if override:
         launch_mode(agent, override, permissions)  # refused: a strict claim the command cannot carry
         entry["permission_modes"] = vendor_modes(agent)  # __MODE__ in a custom command gets the agent's word
-    rules = twinned(tool_rules(commands), entry) + driver_rules(agent, lead)
+    rules = twinned(tool_rules(boxed_only(commands, permissions)), entry) + driver_rules(agent, lead)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
         with open(settings, "w", encoding="utf-8") as handle:
