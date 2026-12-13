@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace",
+        "hooks": [
+          {
+            "name": "engineering-loop-gate",
+            "type": "command",
+            "command": "python3 -E -s \"${extensionPath}/scripts/loop_gate.py\" hook --agent gemini || py -3 -E -s \"${extensionPath}/scripts/loop_gate.py\" hook --agent gemini || python -E -s \"${extensionPath}/scripts/loop_gate.py\" hook --agent gemini || { echo 'Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.' >&2; exit 2; }",
+            "timeout": 60000
+          }
+        ]
+      }
+    ]
+  }
+}

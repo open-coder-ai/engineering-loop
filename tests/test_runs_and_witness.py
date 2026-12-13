@@ -145,9 +145,10 @@ class SupportedAgents(unittest.TestCase):
     def test_the_readme_table_lists_every_tool_and_is_current(self):
         readme = read("README.md")
         table = readme.split(packaging.TABLE_BEGIN)[1].split(packaging.TABLE_END)[0]
-        for name in ("Claude Code", "Cursor", "Codex", "Devin", "Factory Droid", "Kimi Code", "Goose", "Antigravity"):
+        for name in ("Claude Code", "Cursor", "Codex", "Devin", "Factory Droid", "Kimi Code", "Goose", "Antigravity",
+                     "Gemini CLI", "OpenCode", "GitHub Copilot"):
             self.assertRegex(table, rf"\| {name} \| ")
-        self.assertEqual(table.count("not witnessed"), 7)
+        self.assertEqual(table.count("not witnessed"), 10)
         self.assertEqual(packaging.expected()["README.md"], readme)
 
     def test_check_refuses_a_hand_edited_table_and_a_readme_without_the_markers(self):

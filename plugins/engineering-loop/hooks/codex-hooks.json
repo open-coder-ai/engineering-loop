@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -E -s \"${PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent codex || py -3 -E -s \"${PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent codex || python -E -s \"${PLUGIN_ROOT}/scripts/loop_gate.py\" hook --agent codex || { echo 'Engineering loop: refused. The gate could not run (no working python, or it stopped), so it cannot judge this call.' >&2; exit 2; }",
+            "timeout": 60,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
