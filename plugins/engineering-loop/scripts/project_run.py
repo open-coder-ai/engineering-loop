@@ -71,7 +71,7 @@ from project_run_usage import (
 from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
-    new_item, release_signals, reserve, session_folder, session_names, texts_of)
+    new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
@@ -1289,7 +1289,7 @@ def run_session(ctx, status, prompt, entry=None):
         asked = ctx["cfg"].get("permissions", "auto")
         limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused limits
         argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
-                            ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
+                            ctx["specs"], settings_path(stem), session_id, permissions=asked)
         mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
         os.makedirs(ctx["sessions_dir"], exist_ok=True)
         totals["sessions"] += 1

@@ -9,6 +9,11 @@ from project_run_base import layout2
 FEATURE_ENV = "ENGINEERING_LOOP_FEATURE"  # layout 2: the feature a session is run for (best-effort for the gate)
 
 
+def settings_path(stem):
+    """Return a session's settings file path with forward slashes only: the agent reads one, and Windows takes it."""
+    return (stem + ".settings.json").replace(os.sep, "/")
+
+
 def growth_mark(paths):
     """Return a value that changes whenever one of the files appears, grows or is written."""
     mark = []
