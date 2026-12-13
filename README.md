@@ -172,6 +172,9 @@ Automated tests alone do not count. The table is generated from `tools/vendors.j
 | Factory Droid | not witnessed | none |
 | Kimi Code | not witnessed | none |
 | Goose | not witnessed | none |
+| Gemini CLI | not witnessed | none |
+| OpenCode | not witnessed | none |
+| GitHub Copilot | not witnessed | none |
 
 <!-- supported-agents:end -->
 

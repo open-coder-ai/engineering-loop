@@ -182,20 +182,22 @@
     "witnessed": "not witnessed",
     "manifest": ".cursor-plugin/plugin.json",
     "fields": {
-      "skills": "./skills/"
+      "skills": "./skills/",
+      "hooks": "./hooks/cursor-hooks.json"
     },
     "lists_agents": true,
     "marketplace": ".cursor-plugin/marketplace.json",
-    "basis": "manifest path and skills declaration: agentseam packaging.json (verified 2026-08-29) and chock-cursor-plugins; agents field: cursor.com/docs/reference/plugins, read 2026-11-21; not installed"
+    "basis": "manifest path and skills declaration: agentseam packaging.json (verified 2026-08-29) and chock-cursor-plugins; agents field: cursor.com/docs/reference/plugins, read 2026-11-21; not installed; the hook file (preToolUse, failClosed, plugin manifest field hooks) is from open-coder-ai/chock-cursor-plugins @c6d2ae5, read 2026-12-13: cursor.com/docs was not reachable, so the field name is not confirmed on the vendor page"
   },
   "codex": {
     "display": "Codex",
     "witnessed": "not witnessed",
     "manifest": ".codex-plugin/plugin.json",
     "fields": {
-      "skills": "./skills"
+      "skills": "./skills",
+      "hooks": "./hooks/codex-hooks.json"
     },
-    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed"
+    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed; the hook file is read from openai/codex codex-rs/hooks and codex-rs/plugin/src/manifest.rs @ef5c017, read 2026-12-13 (manifest field hooks, PreToolUse, onFailure)"
   },
   "devin": {
     "display": "Devin",
@@ -231,10 +233,12 @@
       "version",
       "description"
     ],
-    "fields": {},
+    "fields": {
+      "hooks": "./hooks/droid-hooks.json"
+    },
     "marketplace": ".factory-plugin/marketplace.json",
     "marketplace_style": "claude",
-    "basis": "Chock's plugin store for Factory Droid (docs.factory.com/harness/plugins, read 2026-10-12): a .factory-plugin/ folder, a marketplace file read first at .factory-plugin/marketplace.json, skills at skills/<name>/SKILL.md; Droid reads no field of plugin.json; not installed"
+    "basis": "Chock's plugin store for Factory Droid (docs.factory.com/harness/plugins, read 2026-10-12): a .factory-plugin/ folder, a marketplace file read first at .factory-plugin/marketplace.json, skills at skills/<name>/SKILL.md; Droid reads no field of plugin.json; not installed; the hook file is read from Factory-AI/factory docs/reference/hooks-reference.mdx and docs/cli/configuration/plugins.mdx @ddd7d36, read 2026-12-13 (a plugin hooks field takes a custom path)"
   },
   "kimi": {
     "display": "Kimi Code",
@@ -261,5 +265,55 @@
       "guardrails"
     ],
     "basis": "Chock's plugin store and install record for goose (goose-docs.ai, read 2026-10-12): no manifest needed, skills at skills/<name>/SKILL.md, a folder under ~/.agents/plugins/ is discovered as a user plugin; goose plugin install takes a git URL only; not installed"
+  },
+  "gemini": {
+    "display": "Gemini CLI",
+    "witnessed": "not witnessed",
+    "build_only": true,
+    "manifest": "gemini-extension.json",
+    "manifest_keys": [
+      "name",
+      "version",
+      "description"
+    ],
+    "copies": [
+      "skills",
+      "scripts",
+      "guardrails"
+    ],
+    "files": {
+      "hooks/hooks.json": "hooks/gemini-hooks.json"
+    },
+    "basis": "google-gemini/gemini-cli docs/extensions/reference.md and docs/hooks/reference.md (main, read 2026-12-13): an extension is a folder with gemini-extension.json and hooks in hooks/hooks.json, not in the manifest; the build copies hooks/gemini-hooks.json to hooks/hooks.json; not installed"
+  },
+  "opencode": {
+    "display": "OpenCode",
+    "witnessed": "not witnessed",
+    "build_only": true,
+    "manifest": null,
+    "copies": [
+      "skills",
+      "scripts",
+      "guardrails"
+    ],
+    "files": {
+      "hooks/opencode-gate.js": "hooks/opencode-gate.js"
+    },
+    "basis": "anomalyco/opencode services/site/src/docs/content/build/plugins/migrate-v1.mdx @f80ae16 (read 2026-12-13): a V1 plugin file in .opencode/plugins/ exports tool.execute.before and throws to refuse; no manifest; the user symlinks hooks/opencode-gate.js there; V2 plugins not built; not installed"
+  },
+  "copilot": {
+    "display": "GitHub Copilot",
+    "witnessed": "not witnessed",
+    "build_only": true,
+    "manifest": null,
+    "copies": [
+      "skills",
+      "scripts",
+      "guardrails"
+    ],
+    "files": {
+      "hooks/hooks.json": "hooks/copilot-hooks.json"
+    },
+    "basis": "github/docs content/copilot/reference/hooks-reference.md @9fb6558 (read 2026-12-13): a plugin declares hooks in hooks.json or hooks/hooks.json in its folder; the build copies hooks/copilot-hooks.json to hooks/hooks.json; the manifest is not settled, so none is written; not installed"
   }
 }
