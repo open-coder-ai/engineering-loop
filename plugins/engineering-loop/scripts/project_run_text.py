@@ -3,11 +3,13 @@ import decimal
 import math
 import os
 import re
+import sys
 
 import check_backlog
 import loop_features
 import loop_paths
 import project_guard
+import verify_box
 from project_run_base import Refused
 
 
@@ -25,6 +27,8 @@ TOOLS = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch
          "notebookedit", "todowrite")
 BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 LATER = "after the skeleton item"
+PYTHON = re.compile(r"^(?:py(?:\.exe)?|python3?(?:\.\d+)?(?:\.exe)?|"
+                    r"\.venv[/\\](?:bin[/\\]python3?(?:\.\d+)?|Scripts[/\\]python(?:\.exe)?))$")
 
 
 def setting(text, name):
@@ -160,6 +164,24 @@ def tool_rules(commands):
             raise Refused(f"preflight.md allows {name!r} without a prompt, which is too broad: {broad}")
         rules.append(f"Bash({prefix} *)")
     return rules
+
+
+def boxed_only(commands, permissions):
+    """Return the commands without the python ones where strict runs python only through the verify box (W2-30).
+
+    In strict, with the box here, a python command the preflight allows gets no Bash rule: the session runs it through
+    run_in_checkout.py, which boxes it. Without the box the commands stay, and one line says why, as suite_box does.
+    auto is unchanged.
+    """
+    python = [name for name in commands if PYTHON.match(name.split(" ")[0])]
+    if permissions != "strict" or not python:
+        return commands
+    ready, reason = verify_box.available()
+    if not ready:
+        print(f"{verify_box.PREFIX}not available ({reason}); python commands run without it", file=sys.stderr,
+              flush=True)
+        return commands
+    return [name for name in commands if name not in python]
 
 
 def parse_backlog(text):

@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
+    "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split
     "gate_judge_core_names.py", "gate_judge_core_run.py", "gate_judge_core_hidden.py", "gate_judge_core_roots.py",
     "gate_judge_core_simple.py", "gate_judge_core_item.py",
@@ -68,6 +70,7 @@ HELPERS = {
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it
     # H5 project_run split 1
     "project_run_base.py", "project_run_text.py", "project_run_usage.py", "project_run_session.py",
+    "project_run_folder.py",
     "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
     "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",

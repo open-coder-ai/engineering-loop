@@ -122,7 +122,9 @@ def read_committed_lock(folder, spec):
     """
     top = git_run(folder, ["rev-parse", "--show-toplevel"], text=True, encoding="utf-8", errors="replace")
     if top.returncode != 0:
-        return None
+        import folder_specs  # a plain specs folder keeps no commit: its lock is the file it holds, never "none"
+
+        return folder_specs.lock_bytes(folder, spec)
     root = os.path.realpath(top.stdout.strip())
     relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, LOCK), root).replace(os.sep, "/")
     head = git_run(root, ["rev-parse", "--verify", "--quiet", "HEAD"])

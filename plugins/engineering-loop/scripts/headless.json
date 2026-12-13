@@ -50,6 +50,7 @@
       "check_coverage",
       "check_task",
       "check_tests_locked",
+      "close_review",
       "collect_run_summary",
       "guard_scan",
       "keep_run_log",
@@ -57,6 +58,7 @@
       "loop_git",
       "loop_paths",
       "run_in_checkout",
+      "run_in_worktree",
       "scrub_content",
       "select_checks",
       "verify_checkout",
@@ -68,9 +70,15 @@
       ],
       "run_in_checkout": [
         "verify"
+      ],
+      "run_in_worktree": [
+        "build"
       ]
     },
     "script_subs": {
+      "close_review": [
+        "check"
+      ],
       "check_backlog": [
         "check",
         "design"

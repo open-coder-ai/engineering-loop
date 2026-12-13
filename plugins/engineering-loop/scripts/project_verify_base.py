@@ -6,6 +6,7 @@ import re
 import subprocess
 import unicodedata
 
+import folder_specs_verify
 import loop_paths
 from loop_md import section, table_rows
 
@@ -170,6 +171,9 @@ def git_out(folder, *args):
 
 def is_committed(folder, relative):
     """Return True when the file on disk has the blob git holds at HEAD, however its line endings are checked out."""
+    plain = folder_specs_verify.committed(folder, relative)  # a plain specs folder: the newest snapshot, not git
+    if plain is not None:
+        return plain
     kept = git_out(folder, "rev-parse", f"HEAD:./{relative}")
     path = os.path.join(folder, relative)
     if kept is None or not os.path.isfile(path):

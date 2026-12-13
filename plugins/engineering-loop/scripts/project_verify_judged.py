@@ -5,6 +5,8 @@ import re
 
 import approval_chain
 import check_backlog
+import folder_lock
+import folder_specs_verify
 import loop_paths
 import verify_record
 from hidden_text import CODE_SPAN, COMMENT, HTML
@@ -171,6 +173,12 @@ def history_problems(folder, status):
         raise CannotCheck(str(error)) from error
     if len(entries) < 2:
         return []
+    try:
+        plain = folder_specs_verify.history_findings(folder, entries)  # a plain specs folder: its snapshots, not git
+    except folder_lock.Refused as error:
+        raise CannotCheck(str(error)) from error
+    if plain is not None:
+        return plain
     if git_out(folder, "rev-parse", "--is-shallow-repository") != "false":
         raise CannotCheck("the specs repo is a shallow clone (or its depth is unknown), so the approvals of an amended "
                           "run cannot be checked against its history; fetch the full history")

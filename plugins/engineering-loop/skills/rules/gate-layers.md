@@ -24,6 +24,8 @@ The verifier's runs through `run_in_checkout.py` run in the verify box on Linux 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
+- **Project python in an item session (W2-30).** In `strict`, with the verify box here, a preflight python command gets no Bash allow rule, so the item session runs it only through `run_in_checkout.py` on a recorded checkout; the build stage's own working tree is not one (before `run_in_worktree.py`, below, a build command there was refused: measured exit 2, "no marker"). Still open: `auto` is unchanged, so its preflight python rules run unboxed; where the box is not available the rules stay and one line says so; a `.venv/bin/python` the preflight allows is covered only through that script; a non-python command such as `pytest` is not covered by this rule.
+- **The build stage's runs in an item session (W2-30 Part 2b).** In `strict`, with the verify box here, the build stage runs its project commands through `run_in_worktree.py`: in the verify box, writes only to its work checkout and the temp folder, the preflight's allowed commands only, no folder argument. Still open: inside its work checkout a build command can write any file, its test files and the checkout's `.venv` included; the box does not stop that; `auto` is unchanged.
 - **Loop state and the plugin directory written by the session's own user.** The loop home, the specs files and the plugin directory are written by the same user that runs an item session, so a write the hooks do not see works; a plugin edit is caught at the next `check_pin`, after the edited code ran. `preflight.py check` reports, for the identity preflight itself runs as, the loop home's owner uid and mode and a real create-and-delete probe in the loop home, the project folder and the plugin directory, the last only while no run is live (`separation: separated | not separated | unmeasured`). It also starts one small probe child (never an agent) with the environment, folder and uid an item session is launched with, and reports its create-and-delete probes of the loop home and the plugin directory as `state probe from session launch` lines. Detection, not enforcement: that child is not the session, and its hooks and sandbox are not in it, and `separated` is no protection. Still holds: the pin, the hash records, the person's review of the merge.
 - **In a folder recorded with `loop_paths.py set --folder <folder>`, the hook judges the path-based rules only.** A
   PowerShell call is refused as in git mode. A write to a state file (`approval.json`, `status.json`,
@@ -587,7 +589,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   names it, and is judged by path only if the gate also has a path extractor for it (see "A tool the hook does not
   see").
 - The hook command refuses on every branch when the gate process stops with a non-zero exit (the gate exits 0 for
-  every verdict), and refuses on a loop branch only when no python is on PATH.
+  every verdict), and refuses on a loop or a project branch (`loop/*`, `project/*`) only, never on main or any
+  other branch, when no python is on PATH.
 - It reads Bash commands only as text. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
   syntax it cannot read (backtick escapes, the `&` call operator, other quoting). In a known production repo (any
   branch) or in a dry-run sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,

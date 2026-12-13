@@ -31,7 +31,7 @@ class SecretCheckOverARange(RepoCase):
 
 @POSIX_HOOK
 class GitHookScript(RepoCase):
-    """A2-14: the optional git hook refuses on a loop branch when no python is on PATH; elsewhere it passes.
+    """A2-14: the optional git hook refuses on a loop or project branch when no python is on PATH; elsewhere it passes.
 
     A missing gate file still passes on every branch: test_a_missing_gate_file_does_not_block_a_commit keeps that.
     """
@@ -57,6 +57,15 @@ class GitHookScript(RepoCase):
             self.git("checkout", "-q", "-B", branch)
             self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], 0, branch)
             self.assertEqual(self.run_hook(os.path.abspath(loop_gate.__file__), sh_only)[0], expected, branch)
+
+    def test_no_python_refuses_on_a_project_branch(self):
+        """W2-30 Part 3b: with no python, a project/ branch is refused as a loop branch is; a missing gate passes."""
+        sh_only = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, sh_only)
+        os.symlink(shutil.which("git"), os.path.join(sh_only, "git"))
+        self.git("checkout", "-q", "-B", "project/csv-export")
+        self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], 0)
+        self.assertEqual(self.run_hook(os.path.abspath(loop_gate.__file__), sh_only)[0], 1)
 
 
 if __name__ == "__main__":

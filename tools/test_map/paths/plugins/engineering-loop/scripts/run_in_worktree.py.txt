@@ -1,0 +1,3 @@
+test_python_boxed_only
+test_run_in_checkout
+test_run_in_worktree

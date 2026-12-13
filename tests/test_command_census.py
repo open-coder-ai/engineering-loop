@@ -1,5 +1,7 @@
 """Census: every shell command a skill or agent file tells an item session to run is allowed by its rules or listed."""
+import contextlib
 import glob
+import io
 import json
 import ntpath
 import os
@@ -132,14 +134,21 @@ def census(shape):
 
 
 def rules_for(shape):
-    """Return the Bash rules the driver builds for the built-in project case when the plugin sits at the shape's root."""
+    """Return the Bash rules the driver builds for the built-in project case when the plugin sits at the shape's root.
+
+    The verify box is taken as off: in strict with the box on, the project's python gets no Bash rule and runs only
+    through run_in_checkout.py (W2-30; test_python_boxed_only), which this census does not model. Its one line goes
+    to stderr, kept here.
+    """
     with open(CASE, encoding="utf-8") as handle:
         commands = project_run.allowed_commands(handle.read())
     where = os.path.join(tempfile.mkdtemp(), "s.json")
     with mock.patch.object(project_run, "HERE", shape["root"] + "/scripts"), \
             mock.patch.object(project_run.os.path, "isdir", return_value=True), \
             mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value), \
-            mock.patch.object(project_run.os.path, "dirname", side_effect=ntpath.dirname):
+            mock.patch.object(project_run.os.path, "dirname", side_effect=ntpath.dirname), \
+            mock.patch("verify_box.available", return_value=(False, "forced by the census")), \
+            contextlib.redirect_stderr(io.StringIO()):
         return rules_of(project_run.session_argv("claude", "p", commands, add_dir=shape["specs"], settings=where))
 
 

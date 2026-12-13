@@ -8,6 +8,7 @@ test_dry_run_project
 test_dry_run_strict
 test_figure
 test_folder_context
+test_folder_mode_start
 test_gate_git_calls
 test_gate_unread_item
 test_git_routing
@@ -36,6 +37,7 @@ test_project_stall
 test_project_step
 test_project_unpark
 test_project_verify_layout2
+test_python_boxed_only
 test_readme_contracts
 test_repeat_new_tests
 test_review3_checks
