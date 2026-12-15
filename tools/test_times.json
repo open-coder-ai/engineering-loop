@@ -296,7 +296,8 @@
   "test_save_findings_tidy": 2.5,
   "test_project_step_retry": 36.2,
   "test_toolchain": 0.5,
-  "test_gate_ff_pull": 2.8
+  "test_gate_ff_pull": 2.8,
+  "test_gate_poll": 10.6
  },
  "tests": {
   "test_agent_hooks.HookCommands.test_each_hook_command_fails_closed_with_no_python_or_no_plugin_root": 0.332,
@@ -7075,6 +7076,14 @@
   "test_gate_ff_pull.FastForwardPull.test_the_lead_pull_passes_on_a_main_that_is_not_clean_and_leaves_the_decision_to_the_skill": 0.55,
   "test_project_lead.AfterTheMerge.test_the_lead_pulls_only_with_ff_only_and_only_when_the_clone_is_on_main_and_clean": 0.0,
   "test_project_lead.AfterTheMerge.test_otherwise_it_runs_nothing_and_says_why_in_one_line": 0.0,
-  "test_project_lead.AfterTheMerge.test_the_intake_says_once_which_permission_mode_is_needed_and_why_and_never_switches_it": 0.0
+  "test_project_lead.AfterTheMerge.test_the_intake_says_once_which_permission_mode_is_needed_and_why_and_never_switches_it": 0.0,
+  "test_gate_poll.Poll.test_a_merge_an_approval_and_a_write_to_the_default_branch_stay_refused": 5.86,
+  "test_gate_poll.Poll.test_the_read_only_commands_pass": 2.24,
+  "test_gate_poll.Poll.test_every_command_the_skill_gives_for_the_pull_request_passes_the_hook": 1.31,
+  "test_gate_poll.Poll.test_the_other_writes_to_a_pull_request_are_not_the_gates_to_refuse_so_the_skill_forbids_them": 0.98,
+  "test_gate_poll.Poll.test_the_monitor_loop_has_no_command_substitution_which_the_gate_refuses": 0.22,
+  "test_project_lead.AfterTheMerge.test_the_lead_notices_the_merge_itself_with_one_read_only_command_and_never_waits_to_be_told": 0.0,
+  "test_project_lead.AfterTheMerge.test_merged_goes_on_as_if_told_closed_unmerged_stops_and_open_changes_nothing": 0.0,
+  "test_project_lead.AfterTheMerge.test_the_watch_never_writes_to_the_pull_request": 0.0
  }
 }

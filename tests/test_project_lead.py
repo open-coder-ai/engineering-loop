@@ -166,11 +166,44 @@ class AfterTheMerge(unittest.TestCase):
         self.intake = flat(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md"))
 
     def test_the_lead_pulls_only_with_ff_only_and_only_when_the_clone_is_on_main_and_clean(self):
-        self.assertIn("After the person tells you the final pull request merged into the production repo's main", self.text)
+        self.assertIn("After the final pull request merged into the production repo's main (step 5 saw `MERGED`, "
+                      "or the person tells you), bring their local clone up to date yourself, once and without "
+                      "asking.", self.text)
         self.assertIn("Only when the first prints `main` and the second prints nothing, run "
                       "`git -C [production repo] pull --ff-only`", self.text)
         pulls = re.findall(r"`(git [^`]*\bpull\b[^`]*)`", self.text)
         self.assertEqual(pulls, ["git lfs pull", "git -C [production repo] pull --ff-only"], pulls)
+
+    def test_the_lead_notices_the_merge_itself_with_one_read_only_command_and_never_waits_to_be_told(self):
+        """EL-POLL: in the trial the person had to say "I merged it" before the lead went on."""
+        self.assertIn("5. Notice the merge yourself; never wait to be told.", self.text)
+        for command in ("gh pr list --repo [owner/repo] --head [project branch] --state all --json number,state",
+                        "gh pr view [N] --repo [owner/repo] --json state,mergedAt",
+                        "gh api repos/[owner]/[repo]/pulls/[N]"):
+            self.assertIn(f"`{command}`", self.text)
+        self.assertIn("In Claude Code start the Monitor tool on `while ! gh pr view [N] --repo [owner/repo] --json "
+                      "state --jq .state | grep -qxE 'MERGED|CLOSED'; do sleep 240; done; gh pr view [N] --repo "
+                      "[owner/repo] --json state,mergedAt`", self.text)
+        self.assertIn("together with your status line (step 2)", self.text)
+
+    def test_merged_goes_on_as_if_told_closed_unmerged_stops_and_open_changes_nothing(self):
+        self.assertIn("`MERGED`: carry on as if the person had told you: step 6, then run `tip` as step 1 says.",
+                      self.text)
+        self.assertIn("`CLOSED` and `mergedAt` null: say in one line that it was closed without a merge, run nothing "
+                      "more and stop.", self.text)
+        self.assertIn("`OPEN`, or a command that fails: nothing changed; keep the status line going and read again.",
+                      self.text)
+
+    def test_the_watch_never_writes_to_the_pull_request(self):
+        self.assertIn("Nothing else touches the pull request: never merge it, approve it, comment on it, close it, "
+                      "edit it or call a `gh api` write (-X POST, PUT, PATCH or DELETE, or any -f or -F field).",
+                      self.text)
+        watching = self.text[self.text.index("5. Notice the merge yourself"):self.text.index("6. After the final")]
+        used = [command for command in re.findall(r"`(gh [^`]*)`", watching) if command != "gh api"]
+        self.assertEqual(len(used), 3, used)
+        for command in used:
+            self.assertRegex(command, r"^gh (pr (view|list) |api repos/\[owner\]/\[repo\]/pulls/\[N\]$)")
+            self.assertNotRegex(command, r"\b(merge|review|comment|close|edit)\b|-X|--method|-f\b|-F\b|--field")
 
     def test_otherwise_it_runs_nothing_and_says_why_in_one_line(self):
         self.assertIn("Otherwise run nothing and say in one line why", self.text)
