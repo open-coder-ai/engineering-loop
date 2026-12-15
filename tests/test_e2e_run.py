@@ -38,7 +38,7 @@ A signed-in caller can export a report as CSV.
 - Other formats
 
 ## Size
-normal · two tasks
+normal · three tasks
 """
 PLAN = """# Plan 001: Report export
 
@@ -53,11 +53,11 @@ PLAN = """# Plan 001: Report export
 | D2 | constant-time comparison | plain equality | timing | low | no |
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
-| --- | --- | --- | --- |
-| R1 | When a report has rows, export returns a header line and one line per row | src/reports/export.py | unit: two rows |
-| R2 | When a report is empty, export returns the header line only | src/reports/export.py | unit: no rows |
-| R3 | When the caller's token does not match, export is refused | src/auth/login.py | unit: wrong token |
+| ID | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- |
+| R1 | src/reports/export.py | unit: two rows |
+| R2 | src/reports/export.py | unit: no rows |
+| R3 | src/auth/login.py | unit: wrong token |
 
 ## Tasks
 ### T01: export rows
@@ -92,9 +92,9 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a report has rows, export returns a header line and one line per row | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
-| R2 | When a report is empty, export returns the header line only | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
-| R3 | When the caller's token does not match, export is refused | tests/test_login.py | 1 passed | src/auth/login.py | pass | |
+| R1 | - | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
+| R2 | - | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
+| R3 | - | tests/test_login.py | 1 passed | src/auth/login.py | pass | |
 """
 T01_TESTS = "from src.reports.export import export\n\nassert export([]) == 'id,name\\n'\n"
 T01_CODE = "def export(rows):\n    return 'id,name\\n' + ''.join(f'{a},{b}\\n' for a, b in rows)\n"
@@ -443,11 +443,12 @@ class WrongMoves(RepoCase):
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("spec first", answer["permissionDecisionReason"])
 
-    def test_a_plan_that_drops_a_requirement_or_changes_its_wording_fails_coverage(self):
+    def test_a_plan_that_drops_a_requirement_or_copies_its_wording_fails_coverage(self):
         run = self.run_to("spec")
         dropped = "\n".join(line for line in PLAN.splitlines() if not line.startswith("| R2 "))
         for text, says in ((dropped, "plan.md: R2 is missing"),
-                           (PLAN.replace("the header line only", "only the header"), "plan.md: R2 wording differs")):
+                           (PLAN.replace("| R2 | src/reports/export.py |", "| R2 | When a report is empty, export returns the header line only |"),
+                            "plan.md: R2 copies the spec's wording")):
             write(run.folder, "plan.md", text)
             self.refused(run, "check_coverage.py", run.folder, "--stage", "plan", says=says)
 

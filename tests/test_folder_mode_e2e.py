@@ -29,9 +29,9 @@ PLAN = """# Plan 001: Export
 | D1 | stream rows | buffer | memory | high | no |
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where | Tests to write |
-| --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | src/export.py | unit: normal |
+| ID | Where | Tests to write |
+| --- | --- | --- |
+| R1 | src/export.py | unit: normal |
 
 ## Tasks
 ### T01: export
@@ -49,7 +49,7 @@ TEST = ("import unittest\n\nfrom src import export\n\n\nclass Export(unittest.Te
 CODE = "def export():\n    return 'a,b'\n"
 TABLE = ("## Every requirement\n\n| ID | Requirement | Tests that prove it | Ran and passed | Evidence | Result | Reason |\n"
          "|---|---|---|---|---|---|---|\n")
-ROW = ("| R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | 1 passed | "
+ROW = ("| R1 | - | tests/test_export.py | 1 passed | "
        "src/export.py | pass | |\n")
 NOT_AN_ANCHOR = "1" * 64
 HANDOFF = ["change.diff", "plan.md", "run-log.jsonl", "run-summary.md", "spec.md", "verify.md"]

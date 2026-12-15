@@ -9,3 +9,4 @@ test_headless_rules
 test_no_git
 test_select_tests
 test_skill_commands
+test_el_size

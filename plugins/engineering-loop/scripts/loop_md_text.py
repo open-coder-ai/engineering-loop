@@ -77,6 +77,15 @@ def normalise(cell):
     return " ".join(cell.split())
 
 
+MIN_COPY = 24  # a spec wording at least this long, found in a plan or verify row, is a copy: name it by ID instead
+
+
+def copies_wording(wording, cells):
+    """Say whether a row's cells after its ID repeat the spec's wording, whole or by its first 40 characters."""
+    wording, row = normalise(wording), normalise(" ".join(cells[1:]))
+    return len(wording) >= MIN_COPY and (wording in row or (len(wording) >= 40 and wording[:40] in row))
+
+
 def requirement_rows(text, heading):
     """Return (id, wording) for each requirement row of the table under the heading."""
     return [

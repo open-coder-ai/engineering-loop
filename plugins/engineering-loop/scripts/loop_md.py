@@ -19,7 +19,7 @@ from loop_md_git import (BUILD_OUTPUT_FILE, LAZY_MISSING, MAX_GIT_BYTES, PLAIN_R
                          tracked_at, unborn_index, untracked)
 from loop_md_gitenv import (KEPT_LOCATION, KEPT_SETTINGS, NO_CONTENT, NO_SIGNING, PATCH_VERBS,
                             PROGRAM_KEY, READ, filters_off, inside, kept_setting, no_programs, read_env)
-from loop_md_text import (BLOCK_START, ID_LIKE, REQUIREMENT_ID, _CELL_SPLIT, _DASH_CELL,
+from loop_md_text import (BLOCK_START, ID_LIKE, REQUIREMENT_ID, _CELL_SPLIT, _DASH_CELL, copies_wording,
                           fence_marker, malformed_ids, normalise, requirement_rows, row_cells, section,
                           table_rows)
 

@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
+    "check_size.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
     "model_choice.py", "project_run_launch.py",
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI

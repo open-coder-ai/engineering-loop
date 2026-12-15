@@ -32,4 +32,7 @@
 - [Things that must stay as they are: public API, data format, supported versions, performance]
 
 ## Size
-[quick | normal] · [one line on why]
+[small | normal | large] · [n] tasks · [one line on why]
+<!-- n is the expected task count, a number or a range (5-6). The class comes from the counts: small is up to 3
+     requirements and 1 task, normal up to 20 requirements and 8 tasks, large more. `check_coverage.py --stage spec` refuses a line that
+     disagrees with the requirement table, and after the plan, with the plan's task count. -->

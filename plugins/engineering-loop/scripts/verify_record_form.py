@@ -5,7 +5,7 @@ import re
 
 import check_tests_locked
 import loop_paths
-from loop_md import requirement_rows, section, table_rows
+from loop_md import copies_wording, requirement_rows, section, table_rows
 from verify_record_base import COMMAND, FILE, MAX_ROWS, RESULTS, TEST_FOLDERS, TooManyRows, header, quoted, read
 from verify_record_git import tracked_index
 from verify_record_ran import ran_verdict
@@ -106,6 +106,9 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     found += [f"verify.md: {quoted(req_id)} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
     index = tracked_index(repo, rev) if repo else None
     locked = locked_names(spec_dir)
+    wording = dict(requirement_rows(spec, "Requirements"))
+    found += [f"verify.md: {quoted(cells[0])} copies the spec's wording; leave that cell '-' and name it by ID only"
+              for cells in table if cells[0] in wording and copies_wording(wording[cells[0]], cells[:2])]
     for cells in table:
         req_id, tests, result, reason = quoted(cells[0]), cells[2], cells[5].lower(), cells[6]
         if result not in RESULTS:

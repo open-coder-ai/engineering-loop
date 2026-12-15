@@ -36,10 +36,10 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py | 1 passed | src/export.py | pass | |
-| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |
+| R1 | - | tests/test_export.py | 1 passed | src/export.py | pass | |
+| R2 | - | tests/test_export.py | 1 passed | src/export.py | pass | |
 """
-R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |"
+R2 = "| R2 | - | tests/test_export.py | 1 passed | src/export.py | pass | |"
 
 
 class LoopGate(RepoCase):

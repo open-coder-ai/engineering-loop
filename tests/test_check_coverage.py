@@ -51,10 +51,10 @@ PLAN = """# Plan 001: Export
 | D1 | stream rows | buffer | memory | high | no |
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where | Tests to write |
-| --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | export.py | unit: normal |
-| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |
+| ID | Where | Tests to write |
+| --- | --- | --- |
+| R1 | export.py | unit: normal |
+| R2 | export.py | unit: empty |
 """
 VERIFY = """# Verify 001: Export
 
@@ -63,8 +63,8 @@ VERIFY = """# Verify 001: Export
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | 1 passed | src/export.py | pass | |
-| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |
+| R1 | - | tests/test_export.py | 1 passed | src/export.py | pass | |
+| R2 | - | tests/test_export.py | 1 passed | src/export.py | pass | |
 """
 TASKS = """
 ## Tasks
@@ -103,10 +103,10 @@ class CheckCoverage(unittest.TestCase):
         self.assertIn("plan.md: R3 is missing", out)
         ended = SPEC.replace("| R2 | When the report", "- a list item ends the table\n| R2 | When the report")
         self.assertIn("1 requirement(s)", cover(self.folder(spec=ended, plan=PLAN.replace(
-            "| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |\n", ""),
+            "| R2 | export.py | unit: empty |\n", ""),
             verify=None), "--stage", "plan")[1])
 
-    def test_padding_inside_a_cell_is_not_a_wording_change(self):
+    def test_a_plan_that_names_requirements_by_id_only_passes(self):
         self.assertEqual(cover(self.folder())[0], 0)
 
     def test_plan_stage_does_not_need_verify(self):
@@ -114,15 +114,24 @@ class CheckCoverage(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_missing_from_plan_fails(self):
-        plan = PLAN.replace("| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |\n", "")
+        plan = PLAN.replace("| R2 | export.py | unit: empty |\n", "")
         code, out, _ = cover(self.folder(plan=plan))
         self.assertEqual(code, 1)
         self.assertIn("plan.md: R2 is missing", out)
 
-    def test_changed_wording_in_plan_fails(self):
-        code, out, _ = cover(self.folder(plan=PLAN.replace("within 2 s", "within 5 s")))
-        self.assertEqual(code, 1)
-        self.assertIn("plan.md: R1 wording differs", out)
+    def test_a_plan_row_that_copies_the_spec_wording_is_refused(self):
+        wording = "When a user clicks Export, the system returns a CSV within 2 s"
+        for row in (f"| R1 | {wording} | export.py | unit: normal |",
+                    "| R1 | export.py | unit: normal: When a user clicks Export,   the system returns a CSV within 2 s |",
+                    "| R1 | export.py | unit: normal | When a user clicks Export, the system returns a CSV within 5 s"):
+            plan = PLAN.replace("| R1 | export.py | unit: normal |", row)
+            code, out, _ = cover(self.folder(plan=plan))
+            self.assertEqual(code, 1, row)
+            self.assertIn("plan.md: R1 copies the spec's wording; name a requirement by its ID only", out)
+
+    def test_a_short_citation_of_a_requirement_is_not_a_copy(self):
+        plan = PLAN.replace("| R1 | export.py | unit: normal |", "| R1 | export.py | unit: the 2 s limit, at 1.9 s and 2.1 s |")
+        self.assertEqual(cover(self.folder(plan=plan))[0], 0)
 
     def test_missing_from_verify_fails(self):
         verify = "\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R1"))
@@ -274,9 +283,9 @@ The header is fixed.
 Unrelated text that a task must not receive.
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where | Tests to write |
-| --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | export.py | unit: normal |
+| ID | Where | Tests to write |
+| --- | --- | --- |
+| R1 | export.py | unit: normal |
 | R2 | When the report is empty, the system returns a header row only | export.py | unit: empty |
 | R3 | Never shown to T01 | other.py | unit: x |
 

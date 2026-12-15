@@ -18,8 +18,8 @@ SPEC = """# Spec 001: Export
 | R1 | When a user clicks Export, the system returns a CSV | unit |
 | R2 | When the report is empty, the system returns a header row only | unit |
 """
-R1 = "| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py, csv | yes: 1 passed | e | pass | |"
-R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py, empty | 1 passed | e | pass | |"
+R1 = "| R1 | - | tests/test_export.py, csv | yes: 1 passed | e | pass | |"
+R2 = "| R2 | - | tests/test_export.py, empty | 1 passed | e | pass | |"
 TABLE = """
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
@@ -61,6 +61,13 @@ class VerifyRecord(RepoCase):
         code, out = self.check(*extra)
         self.assertEqual(code, 1, out)
         self.assertIn(says, out)
+
+    def test_a_row_that_copies_the_spec_wording_is_refused_and_an_ids_only_row_stands(self):
+        wording = "When a user clicks Export, the system returns a CSV"
+        self.record((R1.replace("| - |", f"| {wording} |"), R2))
+        self.refused("verify.md: R1 copies the spec's wording; leave that cell '-' and name it by ID only")
+        self.record((R1, R2))
+        self.assertEqual(self.check()[0], 0)
 
     def test_a_spec_row_without_a_leading_pipe_needs_its_own_verify_row(self):
         write(self.spec, "spec.md", SPEC + "R3 | When the user has no admin role, the system refuses the export | unit\n")

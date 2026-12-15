@@ -26,7 +26,7 @@ spec.md and read access to the repo (README, code, the settings file). For an it
 4. **Cold read.** Reading only the spec, list what you would have to guess to plan it: two readings of a sentence,
    missing numbers or units, failure and edge cases, existing data or users, what is in or out.
 5. **True to the code.** Each claim about current behaviour matches the code; cite file and line where it does not.
-6. **Too much or too little.** A requirement the item or the request does not ask for (spec step 2 says where it goes instead); empty "Not doing"; a "quick" size that is not quick.
+6. **Too much or too little.** A requirement the item or the request does not ask for (spec step 2 says where it goes instead); empty "Not doing"; a Size line whose reason does not fit its class (`check_coverage.py --stage spec` already checked the counts: do not recount).
 7. **Answers a plan cannot start without.** Each of these is blocking when the spec touches it and does not answer it:
    - who or what triggers each behaviour, and what they get back when it fails;
    - a number wherever the spec says large, many, fast or often (how many, how big, how quickly);

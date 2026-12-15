@@ -34,7 +34,7 @@ def plan_pin_files(spec_dir, task):
     pinned = set()
     for line in text.splitlines():
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if line.lstrip().startswith("|") and len(cells) >= 4 and re.fullmatch(r"R\d+", cells[0]) \
+        if line.lstrip().startswith("|") and len(cells) >= 3 and re.fullmatch(r"R\d+", cells[0]) \
                 and "pin:" in cells[-1]:
             pinned.add(cells[0])
     block = re.search(rf"^### {re.escape(task)}\b.*?(?=^#{{2,3}} |\Z)", text, re.M | re.S)

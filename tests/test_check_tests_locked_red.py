@@ -8,10 +8,10 @@ from helpers import RepoCase, run_script, write
 PLAN = """# Plan 001
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
-| --- | --- | --- | --- |
-| R1 | Export returns rows | src/export.py | unit: two rows |
-| R2 | Unchanged: the id stays | src/same.py | pin: written against the original code and passing |
+| ID | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- |
+| R1 | src/export.py | unit: two rows |
+| R2 | src/same.py | pin: written against the original code and passing |
 
 ## Tasks
 ### T01: export

@@ -34,8 +34,8 @@ A plan with no task under `## Tasks` (headed `### T01: title`, any case, ASCII d
    that spans 500 IDs or more, is a finding: it is not expanded. Every ID a task names is a row of the plan's
    `## Requirement coverage` table.
 2. **Coverage.** Every requirement of spec.md is named by some task. The coverage table holds each spec requirement
-   once, with the spec's wording (spaces inside a cell do not count), and no ID the spec does not have. A spec ID that
-   is missing, repeated, reworded or invented in the table is a finding.
+   once, by ID only, and no ID the spec does not have. A spec ID that is missing, repeated or invented in the table
+   is a finding, and so is a row that copies the spec's wording.
 3. **Entry shape.** A task is headed once: a second `### T01`, in any case or spacing, is a finding, and so is a line
    inside an entry that reads as a task heading (any line of the entry that is `#`s then `T` and digits, at any level or
    indent, or with no space after the `#`s). A field (`Requirements`, `Approach sections`, `After`, `Do`,

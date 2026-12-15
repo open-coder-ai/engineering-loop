@@ -143,12 +143,12 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
   GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
   report it to the planner as a PLAN GAP (the planner changes the path).
-- **Quick work**: a spec with three requirements or fewer and one small task skips the plan challenger agent; the plan reviewer agent checks the plan's existing files (a
-  created file's line says "not yet"); you check every untrue document has a task.
+- **Size class** (small, normal, large): the spec's Size line names it and `check_coverage.py` checks it (`--stage spec`, then `--stage plan`; the code is `check_size.py`) against the requirement and task counts (small: up to 3 requirements and 1 task; normal: up to 20 and 8; large: more). Small with its one task `→ small` and not high risk is quick work: it skips the plan challenger agent; the plan reviewer agent checks the plan's existing files (a
+  created file's line says "not yet"); you check every untrue document has a task. The class sets only the number of fix rounds in spec and plan (small 1, normal and large 2); it never skips the tests-first rule, red records, the security review when the plan or the diff names it, the plan reviewer or the verifier.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
 ## Limits
-- Fix rounds: three per task in build; two in spec and plan; three for CI failures in ship; two build↔verify cycles.
+- Fix rounds: three per task in build; in spec and plan two, or one for the small class; a round with no blocking finding is the last critic or challenger round; three for CI failures in ship; two build↔verify cycles.
   At most two PLAN GAPs per task; a third marks the task failed and its dependents blocked.
   At most one SPEC GAP (build) per run; a second marks its task failed, with the finding as the reason.
 - A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks

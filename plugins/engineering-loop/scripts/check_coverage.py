@@ -8,8 +8,10 @@ import sys
 
 import loop_folder
 import verify_record
+import check_size
 from check_sizing import task_id
-from loop_md import clean_text, console_replace, malformed_ids, read_text, requirement_rows, section, stop, table_rows
+from loop_md import (clean_text, console_replace, copies_wording, malformed_ids, read_text, requirement_rows, section,
+                     stop, table_rows)
 
 MAX_RANGE = 500  # a Requirements range wider than this is a finding, not expanded
 
@@ -24,23 +26,20 @@ def duplicates(rows):
     return repeated
 
 
-def compare(spec_rows, other_rows, name, same_wording):
-    """Return the findings for one file's requirement table against the spec's."""
+def compare(spec_rows, other_rows, name, other_cells=()):
+    """Return the findings for one file's requirement table against the spec's: IDs only, never the wording."""
     findings = [f"{name}: {req_id} appears more than once" for req_id in duplicates(other_rows)]
-    other = dict(other_rows)
+    other = {req_id for req_id, _ in other_rows}
     for req_id, wording in spec_rows:
         if req_id not in other:
             findings.append(f"{name}: {req_id} is missing")
-        elif same_wording and other[req_id] != wording:
-            findings.append(
-                f"{name}: {req_id} wording differs from the spec\n    spec: {wording}\n    {name}: {other[req_id]}"
-            )
     spec_ids = {req_id for req_id, _ in spec_rows}
-    for req_id in other:
-        if req_id not in spec_ids:
-            findings.append(f"{name}: {req_id} is not a requirement in the spec")
+    findings += [f"{name}: {req_id} is not a requirement in the spec" for req_id in dict.fromkeys(other)
+                 if req_id not in spec_ids]
+    spec_wording = dict(spec_rows)
+    findings += [f"{name}: {cells[0]} copies the spec's wording; name a requirement by its ID only"
+                 for cells in other_cells if cells[0] in spec_wording and copies_wording(spec_wording[cells[0]], cells)]
     return findings
-
 
 
 def entry_field(text, name):
@@ -123,8 +122,9 @@ def check(spec_dir, stage, repo=None):
     if not spec_rows:
         stop("spec.md has no requirement rows (R1, R2, ...) under '## Requirements'")
     findings = [f"spec.md: {req_id} appears more than once" for req_id in duplicates(spec_rows)]
-    plan_rows = requirement_rows(read_text(os.path.join(spec_dir, "plan.md")), "Requirement coverage")
-    findings += compare(spec_rows, plan_rows, "plan.md", same_wording=True)
+    plan_text = read_text(os.path.join(spec_dir, "plan.md"))
+    plan_rows = requirement_rows(plan_text, "Requirement coverage")
+    findings += compare(spec_rows, plan_rows, "plan.md", table_rows(section(plan_text, "Requirement coverage")))
     if stage == "verify":
         read_text(os.path.join(spec_dir, "verify.md"))
         findings += [finding for finding in verify_record.problems(spec_dir, repo) if not finding.startswith("spec.md")]
@@ -183,6 +183,13 @@ def review_findings(spec_dir, plan_text):
     return missing + said + liar
 
 
+def size_check(spec_dir, plan_text):
+    """Return (findings, class) of the Size line against the plan's task count; None when the spec has no Size."""
+    spec_text = read_text(os.path.join(spec_dir, "spec.md"))
+    found, name = check_size.findings(spec_text, plan_text)[:2]
+    return (found, name) if section(spec_text, "Size") else None
+
+
 def main(argv=None):
     """Run the check; exit 0 when covered, 1 when not, 2 when the files cannot be read."""
     console_replace()
@@ -190,9 +197,10 @@ def main(argv=None):
     parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument(
         "--stage",
-        choices=("plan", "verify"),
+        choices=("spec", "plan", "verify"),
         default="verify",
-        help="plan: spec.md against plan.md only; verify (default): verify.md as well",
+        help="spec: the Size line against spec.md only; plan: spec.md against plan.md only; verify (default): "
+             "verify.md as well",
     )
     parser.add_argument("--seal", action="store_true",
                         help="after the plan reviewer agent returns: bind its .run/plan-review.json to this plan.md")
@@ -201,6 +209,8 @@ def main(argv=None):
     if args.seal:
         seal(args.spec_dir)
         return 0
+    if args.stage == "spec":
+        return check_size.main([args.spec_dir, "--stage", "spec"])
     if args.stage == "verify" and loop_folder.mode(args.repo):
         stop(f"--repo {args.repo} is in folder mode: the verify record is not checked in folder mode yet, "
              "so the evidence was not checked; use --stage plan")
@@ -215,7 +225,8 @@ def main(argv=None):
     plan_path = os.path.join(args.spec_dir, "plan.md")
     if args.stage == "plan" and os.path.exists(plan_path):
         plan_text = read_text(plan_path)
-        findings += task_findings(plan_text) + review_findings(args.spec_dir, plan_text)
+        sized = size_check(args.spec_dir, plan_text)
+        findings += task_findings(plan_text) + review_findings(args.spec_dir, plan_text) + (sized[0] if sized else [])
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
     if findings:
         print(f"coverage: fail ({len(findings)} finding(s), {count} requirement(s) in spec.md)")
@@ -225,6 +236,9 @@ def main(argv=None):
     print(f"coverage: pass ({count} requirement(s) in spec.md, all in {files})")
     if args.stage == "plan":
         print("plan tasks: pass (requirement IDs and test-file owners)")
+        print("size: not checked (spec.md has no Size section)" if sized is None else f"size: pass ({sized[1]})")
+        if sized:
+            print(*check_size.report(sized[1], plan_text), sep="\n")
     return 0
 
 
