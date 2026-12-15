@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 import test_headless_rules as headless
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import MODELS, SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -70,7 +70,7 @@ class StrictRules(unittest.TestCase):
                 mock.patch.object(project_run, "session_argv", return_value=["x"]), \
                 mock.patch.object(project_run.subprocess, "Popen", side_effect=OSError(2, "no")) as popen:
             with self.assertRaises(project_run.Refused):
-                project_run.run_session(ctx, {"totals": {"sessions": 0}}, "p")
+                project_run.run_session(ctx, {"totals": {"sessions": 0}, "models": MODELS}, "p")
         env = popen.call_args[1]["env"]
         self.assertEqual(json.loads(env[run_in_checkout.ALLOWED]), ["python -m unittest"])
 

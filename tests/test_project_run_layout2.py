@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, write
+from helpers import MODELS, SCRIPTS, RepoCase, write
 from test_check_backlog import PREFLIGHT
 
 sys.path.insert(0, SCRIPTS)
@@ -571,7 +571,8 @@ class SplitState(Layout2Case):
                      {"feature.md": check_backlog.sha256(os.path.join(self.folder, "beta", "feature.md"))})
         backlog = project_run.parse_features(self.folder)
         self.assertEqual([item["id"] for item in backlog], ["alpha", "beta"])
-        status = {**self.status(), "session": None, "approval": "x", "plugin_sha256": "p", "totals": {}}
+        status = {**self.status(), "session": None, "approval": "x", "plugin_sha256": "p", "totals": {},
+                  "models": MODELS}
         with mock.patch.multiple(project_run, load_status=mock.DEFAULT, check_plugin=mock.DEFAULT,
                                  record_lock=mock.DEFAULT, person_stop=mock.DEFAULT, refuse_live=mock.DEFAULT,
                                  publish_branch=mock.DEFAULT, save=mock.DEFAULT) as stand, \

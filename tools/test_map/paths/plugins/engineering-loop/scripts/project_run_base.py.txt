@@ -20,6 +20,7 @@ test_git_routing
 test_guard_packs_choice
 test_headless_rules
 test_lazy_fetch_direct
+test_model_choice
 test_person_step
 test_preflight
 test_project_accept
