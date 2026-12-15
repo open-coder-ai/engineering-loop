@@ -7027,6 +7027,11 @@
   "test_el_size.SkillText.test_the_plan_template_is_the_format_and_the_planner_is_told_to_read_it_not_the_scripts": 0.001,
   "test_el_size.SkillText.test_plan_and_verify_name_requirements_by_id": 0.001,
   "test_el_size.SkillText.test_no_critic_or_challenger_round_follows_a_round_with_no_blocking_finding": 0.001,
-  "test_el_size.SkillText.test_the_size_class_never_removes_a_safety_check": 0.001
+  "test_el_size.SkillText.test_the_size_class_never_removes_a_safety_check": 0.001,
+  "test_check_coverage.CheckCoverage.test_a_plan_that_names_requirements_by_id_only_passes": 0.3,
+  "test_check_coverage.CheckCoverage.test_a_plan_row_that_copies_the_spec_wording_is_refused": 0.9,
+  "test_check_coverage.CheckCoverage.test_a_short_citation_of_a_requirement_is_not_a_copy": 0.3,
+  "test_e2e_run.WrongMoves.test_a_plan_that_drops_a_requirement_or_copies_its_wording_fails_coverage": 0.9,
+  "test_verify_record.VerifyRecord.test_a_row_that_copies_the_spec_wording_is_refused_and_an_ids_only_row_stands": 0.9
  }
 }
