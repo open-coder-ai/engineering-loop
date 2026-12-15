@@ -9,6 +9,7 @@ import project_run as run
 import project_run_folder
 import project_run_outside
 import project_sync as sync
+from project_step_stale import clear_stale
 from project_run import NotNow
 
 
@@ -111,6 +112,8 @@ def claimed(ctx, status, backlog, item):
         green = status.get("tip_green") or [None, None]
         if green != [run.project_tip(ctx, status), run.suite_of(ctx, status)]:
             raise NotNow("the project branch tip has not been checked green since it moved: project_step.py tip")
+    if run.layout2(ctx):
+        clear_stale(ctx, status, item)  # an earlier attempt's result.json: cleared when committed, else named
     ctx["before"] = {key: copy.deepcopy(value) for key, value in status["items"][item].items()
                      if key in ("state", "reason", "moved", "catch_up")}
     sync.claim(status, item)

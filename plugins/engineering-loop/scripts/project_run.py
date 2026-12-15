@@ -49,6 +49,7 @@ import project_finish_folder
 import project_guard
 import project_run_folder
 import project_run_outside
+import project_status_rebuild
 import project_trust
 import project_unpark
 import project_verify
@@ -664,9 +665,10 @@ def render(status):
     lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
               "| --- | --- | --- | --- | --- | --- |"]
     for name, item in status["items"].items():
-        cells = [name, item["state"], item["spec"], item["commit"], item["agent_runs"], item["reason"]]
+        cells = [name, project_status_rebuild.state_cell(item), item["spec"], item["commit"], item["agent_runs"],
+                 item["reason"]]
         lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
-    lines += project_guard.section_lines(status)
+    lines += project_status_rebuild.section_lines(status) + project_guard.section_lines(status)
     return "\n".join(lines) + "\n"
 
 
@@ -797,6 +799,7 @@ def save(ctx, status, force=False):
         if names:
             stop = state_stop(ctx, names, keep_changed(ctx, names))
             status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+        project_status_rebuild.rebuild(ctx, status)  # the counts and specs the records say, before they are written
         totals = status["totals"]
         totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
         totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
@@ -884,6 +887,25 @@ def highest_spec(ctx):
     if layout2(ctx):
         return 0
     return max([number for number, _ in loop_paths.numbered(ctx["folder"])] or [0])
+
+
+def resume_floor(ctx, item):
+    """Return the spec floor for an item that has no floor yet (layout 1): the highest spec number, so a new session
+    reserves a folder of its own, unless an earlier attempt left a committed folder that names the item and holds
+    progress (a restart after the status was deleted): then the number below it, so the session resumes that folder.
+
+    Several folders naming the item, one of them with progress, are not guessed between: the refusal names them.
+    """
+    top = highest_spec(ctx)
+    mine = [(number, name) for number, name in loop_paths.numbered(ctx["folder"]) if committed_item(ctx, name) == item]
+    worked = [number for number, name in mine if progressed(ctx, os.path.join(ctx["folder"], name))]
+    if not worked:
+        return top
+    if len(mine) > 1:
+        raise Refused(f"{len(mine)} spec folders name {item} ({', '.join(name for _, name in mine)}) and one holds "
+                      "progress: a person keeps the folder to resume and removes the others from the specs repo "
+                      f"(git rm -r, commit), then runs {item} again")
+    return worked[0] - 1
 
 
 @folder_specs.form
@@ -1987,7 +2009,7 @@ def open_item(ctx, status, item):
     if layout2(ctx):
         mark_feature(ctx, status, item, entry)
     if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx)
+        entry["floor"] = highest_spec(ctx) if layout2(ctx) else resume_floor(ctx, item)
     if entry.get("base") is None:
         entry["base"] = project_tip(ctx, status)
     save(ctx, status)
