@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 
 from loop_md import console_replace
@@ -10,6 +11,13 @@ from loop_md import console_replace
 LIST = "files.sha256"
 SKIP = {"__pycache__"}
 NAMED = 3  # file names a mismatch line gives
+
+
+def numbers(version):
+    """Return a version's three dotted numbers as a tuple that compares; ValueError when it is not x.y.z."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(f"the version {version!r} is not three dotted numbers (x.y.z): 0.3.0-rc.1 sorts below 0.3.0")
+    return tuple(int(part) for part in version.split("."))
 
 
 def digest_bytes(data):
@@ -38,9 +46,14 @@ def listing(plugin_dir):
     return found
 
 
-def hash_text(plugin_dir):
-    """Return the text of the hash list: one `sha256  path` line per file, sorted by path."""
-    return "".join(f"{value}  {rel}\n" for rel, value in sorted(listing(plugin_dir).items()))
+def hash_text(plugin_dir, generated=None):
+    """Return the text of the hash list: one `sha256  path` line per file, sorted by path. `generated` is {repo path:
+    text} of files not yet written as they will be, so the list can be made before them."""
+    found, prefix = listing(plugin_dir), "plugins/engineering-loop/"
+    for path, text in (generated or {}).items():
+        if path.startswith(prefix) and path[len(prefix):] != LIST:
+            found[path[len(prefix):]] = digest_bytes(text.encode("utf-8"))
+    return "".join(f"{value}  {rel}\n" for rel, value in sorted(found.items()))
 
 
 def kept(plugin_dir):

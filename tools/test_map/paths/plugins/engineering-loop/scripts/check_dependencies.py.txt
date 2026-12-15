@@ -1,3 +1,4 @@
+test_dependency_gaps
 test_figure
 test_project_review_at_merge
 test_select_checks

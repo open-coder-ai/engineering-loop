@@ -174,6 +174,31 @@ class CleanGuard(Sandbox):
         self.assertFalse(os.path.exists(target))
         self.assertEqual(os.listdir(home), [])
 
+    def test_a_sandbox_in_the_temp_folder_is_cleaned_when_home_is_under_the_temp_folder(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        base = os.path.realpath(holder.name)
+        home = os.path.join(base, "home")
+        os.makedirs(home)
+        env = {**self.person, "HOME": home, "USERPROFILE": home, "ENGINEERING_LOOP_HOME": os.path.join(home, "loop")}
+        target = os.path.join(base, "sandbox")
+        code, out, err = run_script("dry_run.py", "start", "--dir", target, cwd=base, env=env)
+        self.assertEqual(code, 0, out + err)
+        code, out, err = run_script("dry_run.py", "clean", target, cwd=base, env=env)
+        self.assertEqual(code, 0, out + err)
+        self.assertFalse(os.path.exists(target))
+
+    def test_a_refusal_names_the_place_that_fired_and_only_that_one(self):
+        fake_home = tempfile.TemporaryDirectory()
+        self.addCleanup(fake_home.cleanup)
+        home = os.path.realpath(fake_home.name)
+        env = {**self.person, "HOME": home, "USERPROFILE": home}
+        code, _, err = run_script("dry_run.py", "start", "--dir", os.path.join(home, "sbh"), cwd=home, env=env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("a direct child of your home", err)
+        self.assertNotIn("git repository", err)
+        self.assertNotIn("holds your home", err)
+
     def test_start_still_works_in_a_new_folder_and_clean_removes_it(self):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
