@@ -16,6 +16,8 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
+    "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split
