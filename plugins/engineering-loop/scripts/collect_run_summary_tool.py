@@ -8,7 +8,8 @@ import re
 from collect_run_summary_ci import with_ci_line
 from collect_run_summary_gate import LINE as GATE_LINE, gate_line
 from collect_run_summary_log import PLUGIN_DIR, add_event, load, load_or_empty, log_path
-from collect_run_summary_record import FAILURE_LINE
+from collect_run_summary_record import FAILURE_LINE, open_runs
+from collect_run_summary_rows import DEFAULT_RESULT, fill_rows, unfilled
 from collect_run_summary_spend import LINE as SPEND_LINE, fill_stage_spend, spend_line
 from loop_md import MAX_BYTES, read, read_text, shown, stdin_text, stop, write_atomic
 
@@ -103,6 +104,17 @@ def stopped_result(text, kind, reason, events):
     return "\n".join(lines) + "\n"
 
 
+LEFT_OPEN = re.compile(r"(Left open \(non-blocking\): ).*$")
+
+
+def with_left_open(text, left_open):
+    """Return the text with the Left open list set to the caller's, when one is given."""
+    if not left_open:
+        return text
+    return "\n".join(LEFT_OPEN.sub(lambda found: found.group(1) + shown(left_open)[:300], line)
+                     for line in text.splitlines()) + "\n"
+
+
 def without_model(events):
     """Return the agent runs recorded without a model."""
     return [event for event in events if event["kind"] == "agent" and "model" not in event]
@@ -117,6 +129,12 @@ def write(args):
     events = load_or_empty(args.spec_dir) if kind else load(args.spec_dir)
     if not events and not kind:
         stop(f"{log_path(args.spec_dir)} has no events")
+    held = [f"{stage} {agent}{' ' + task if task else ''}" for (stage, agent), runs in open_runs(events).items()
+            for task, _ in runs]
+    if held and not kind:
+        print(f"run summary: REFUSED, {len(held)} agent start(s) have no return: {', '.join(held)}; record each "
+              "with `end` (or `record ... cancelled` for one that did not run), then write again")
+        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     if not kind and not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
         print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
@@ -130,13 +148,19 @@ def write(args):
         print("run summary: the existing file carries no 'Started' time to match to this log; kept as written")
     # the file is the summary sub-agent's text; the template stands in when none was written
     text = read_text(path if os.path.exists(path) else TEMPLATE)
+    result = getattr(args, "result", None)
+    text = fill_rows(text, events, args.spec_dir, None if result == DEFAULT_RESULT else result)
     if kind:
         text = stopped_result(text, kind, args.failed if kind == "failed" else args.parked, events)
     text = with_ci_line(text, getattr(args, "ci_state", None), getattr(args, "ci_detail", None))
     spend = spend_line(args.session_result)
     extra = [gate_line(args.repo)] + ([spend] if spend else [])
     text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)
-    write_atomic(path, with_tool_line(text, args.plugin_dir, extra))
+    text = with_left_open(with_tool_line(text, args.plugin_dir, extra), getattr(args, "left_open", None))
+    write_atomic(path, text)
+    todo = unfilled(text, read_text(TEMPLATE))
+    if todo:
+        print(f"run summary: still to fill before the run ends: {', '.join(todo)}")
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")

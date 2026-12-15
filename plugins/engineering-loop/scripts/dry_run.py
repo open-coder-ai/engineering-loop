@@ -58,7 +58,7 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 - Template for new projects: none
 - Paths the loop must not change: none
 - Sensitive paths: [none]
-- Models: explore [inherit] · write [inherit] · review [inherit]
+- Models: __MODELS__
 - Commit subjects: [conventional]
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens
@@ -69,6 +69,13 @@ PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
 SCRIPT_SECONDS = 900  # the longest one loop script or one case test command may run (project_run.COMMAND_SECONDS)
 PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
+
+
+def models_line(args):
+    """Return the Models line value: all four groups, each the person's answer on the command line, else `unset`
+    (the dry-run skill asks for the answers and passes them; a run never starts on an unset group)."""
+    named = model_choice.clean(model_choice.from_args(args))
+    return " · ".join(f"{group} [{named.get(group, 'unset')}]" for group in model_choice.ALL)
 
 
 def git(repo, *args):
@@ -274,6 +281,7 @@ def build(args, sandbox, token, case, layout, lead):
         write_layout(paths["folder"])
         paths = loop_paths.resolve(production)
     settings = SETTINGS.replace("__NAME__", case["name"]).replace("__TESTS__", case["tests_shown"])
+    settings = settings.replace("__MODELS__", models_line(args))
     with open(paths["settings"], "w", encoding="utf-8", newline="\n") as handle:
         handle.write(settings)
     scrubbed, removed = scrubbed_use_case(case, layout)
@@ -1107,6 +1115,7 @@ def main(argv=None):
     sta.add_argument("--dir", help="where to build the sandbox: a new or empty folder (default: the temp folder)")
     sta.add_argument("--case", default="word-count",
                      help=f"the use case to deliver (default: word-count; one of: {', '.join(case_names())})")
+    model_choice.add_flags(sta)
     sta.add_argument("--permissions", choices=project_run.PERMISSIONS,
                      help="a project case only: the mode its item sessions run in (default: the case's own)")
     sta.add_argument("--layout", type=int, choices=(1, 2), help="the layout of the sandbox's project folder: 1, or "
