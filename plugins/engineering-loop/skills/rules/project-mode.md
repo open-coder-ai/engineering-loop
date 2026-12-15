@@ -10,7 +10,8 @@ gets a checkout of its own, which is this session's working folder. Never reserv
 branch, never cut from the default branch, and never touch another feature's folder or checkout: the gate refuses
 it. Without `--feature` the run is a single run on the default branch. An item opens no pull
 request and merges nothing: it pushes its own `loop/[feature]` branch, and the driver delivers it to the project branch by
-fast-forward after its own checks. When the project branch moved while it ran, the driver parks the
+fast-forward after its own checks. When the project branch moved while it ran, the driver merges it in itself when
+git finds no conflict and its checks pass on the result (no session). On a conflict, or a red result, it parks the
 feature and its next run is a **catch-up**: merge `origin/[project branch]` into `loop/[feature]`, resolve, run verify again, and
 change nothing else. As its last act, in every outcome, an item run writes `[spec-folder]/result.json`:
 `{"feature": "csv-export", "state": "merged | failed | parked", "commit": "[full hash of the pushed, verified tip]", "reason": null}`

@@ -78,7 +78,17 @@ class Section(unittest.TestCase):
         self.assertIn(heading, text)
         self.assertIn("- W001: `tests/t.py:4` (commit abc123) (the merge is its approval)", text.split(heading)[1])
         self.assertIn("- none", "\n".join(project_guard.section_lines(status_of({**RECORD, "fixture_markers": []}))))
-        self.assertIn("status.json is the hash-protected source of truth", text)
+        self.assertNotIn("status.json is the hash-protected source of truth", text)  # status.md points to the record
+        self.assertIn("(project-verify.md)", text)
+        self.assertIn("status.json is the hash-protected source of truth", "\n".join(project_guard.section_lines(
+            status_of())))  # the project record still holds the explanation, whole
+
+    def test_status_text_leaves_out_the_marker_list_when_no_marker_was_used_and_the_record_keeps_it(self):
+        none = status_of({**RECORD, "fixture_markers": []})
+        text = project_run.render(none)
+        self.assertIn("- W001: guard scan: enforce, fail;", text)
+        self.assertNotIn("### Fixture markers used", text)
+        self.assertIn("### Fixture markers used", "\n".join(project_guard.section_lines(none)))
 
     def test_the_record_must_carry_exactly_the_lines_status_json_makes(self):
         status = status_of()

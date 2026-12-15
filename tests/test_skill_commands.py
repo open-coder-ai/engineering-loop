@@ -28,6 +28,7 @@ HELPERS = {
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
     # EL-GATE-HOOKS: the unlinked-repo and PowerShell path checks of the pre-tool hook; imported by loop_gate_hook.py
     "gate_unlinked.py",

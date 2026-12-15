@@ -236,7 +236,7 @@ class StatusFromRecords(StepLayout2):
         with open(os.path.join(self.project, self.SPLIT, "status.md"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertRegex(text, r"\| beta \| \w+ \(verified 22/22\) \| beta \|")
-        self.assertIn("- beta: 2 agent runs, 2h00m in the run log, 3500 tokens the agents reported", text)
+        self.assertIn("- beta: 2h00m in the run log, 3500 tokens the agents reported", text)
 
     def test_a_blocked_feature_with_records_shows_what_the_records_say(self):
         """Blocked by the backlog's rules, yet verified on disk: the state cell says both, the spec cell is filled."""

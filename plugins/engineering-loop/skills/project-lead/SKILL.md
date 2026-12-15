@@ -87,7 +87,7 @@ output and `status.json`:
   feature and its reason (quote the last 20 lines of the `.err` file its failure line names), run `tip`, and take the next ready item; the items after the failed one stay blocked. In a
   split, start every other ready feature first, then put a failed or parked feature back with
   `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" retry --feature [feature]` and run it again; never edit `status.json` or a feature's state by hand. retry refuses once the feature has been retried twice: report it and stop that feature. A feature counts once toward "Stop after" however often it fails, and a retried feature counts for nothing.
-- exit 1 with the feature parked because the project branch moved (a split): this stops nothing, and `tip` names it
+- exit 1 with the feature parked because the project branch moved (a split; a conflict or a merge failing the checks): this stops nothing, and `tip` names it
   under "parked for a catch-up" (no `resume` first): run the same run --feature again yourself, without asking; the driver then starts a catch-up session that only merges `origin/project/[split]` into
   `loop/[feature]`, resolves and runs verify again. It counts in the split budget and the feature's attempts. Never do
   the merge yourself.

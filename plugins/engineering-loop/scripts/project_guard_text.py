@@ -10,6 +10,7 @@ SOURCE = ("status.json is the hash-protected source of truth: this section and e
           "equal the lines the driver writes from it, and the person who merges this pull request reads them. Findings "
           "and file names are shown as code, with ` < > [ ] written as \\x escapes.")
 INTRO = f"{ALL_SCANNED} {SOURCE}"
+BRIEF = "What was scanned and where the truth is kept is stated once, in the project record (project-verify.md)."
 NO_PACKS = "no packs chosen"  # the reason of an `off` record whose preflight says `Packs: none`
 SCANNED = ("pass", "fail")  # the outcomes of a scan that ran on every commit of the item
 ESCAPES = {"`": "\\x60", "<": "\\x3c", ">": "\\x3e", "[": "\\x5b", "]": "\\x5d"}
@@ -82,20 +83,23 @@ def marker_text(item):
     return f"{place_text(item)} (the merge is its approval)"
 
 
-def section_lines(status):
+def section_lines(status, brief=False):
     """Return the `## Guard scan` section for status.md and the project record; nothing when no item was scanned.
 
     The approval list at the end names every fixture marker, however many there are: the merge approves each one.
+    brief (status.md) leaves out the claim, which the project record holds once, and the list when no marker was used.
     """
     items = [(name, item["guard_scan"]) for name, item in status["items"].items() if item.get("guard_scan")]
     if not items:
         return []
-    out = ["", "## Guard scan", intro([record for _, record in items])]
+    out = ["", "## Guard scan", BRIEF if brief else intro([record for _, record in items])]
     for name, record in items:
         first, *rest = lines(record)
         out += [f"- {name}: {first}", *(f"  {line}" for line in rest)]
     marks = [f"- {name}: {marker_text(item)}" for name, record in items
              for item in record.get("fixture_markers") or []]
+    if brief and not marks:
+        return out
     return out + ["", "### Fixture markers used (approved by the merge of this pull request)", *(marks or ["- none"])]
 
 

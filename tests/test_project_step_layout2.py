@@ -117,6 +117,11 @@ class TwoSessions(StepLayout2):
             self.assertEqual(sorted(name for name, one in status["runs"].items() if one.get("session")),
                              ["alpha", "beta"], status)
             self.assertEqual(len({one["session"]["pid"] for one in status["runs"].values()}), 2)
+            with open(os.path.join(self.project, self.SPLIT, "status.md"), encoding="utf-8") as handle:
+                shown = handle.read()  # status.md shows each live session, with its process and its feature
+            self.assertEqual(shown.count("Session running"), 2, shown)
+            for name, one in status["runs"].items():
+                self.assertIn(f"({name}): process {one['session']['pid']} since", shown)
             self.assertEqual(status["totals"]["sessions"], 2)
             self.assertEqual(len(os.listdir(os.path.join(self.home, "work", "demo"))), 2)
             open(os.path.join(self.tmp, "go"), "w").close()
@@ -124,19 +129,21 @@ class TwoSessions(StepLayout2):
         finally:
             for process in (first, second):
                 process.kill()
-        # alpha delivered first; beta was cut from the branch before that, so its delivery finds the branch moved
-        self.assertEqual(sorted([first.returncode, second.returncode]), [0, 1], outputs)
+        # alpha delivered first; beta was cut from the branch before that, so its delivery finds the branch moved: the
+        # driver merges it in itself (the two share no file), so both end merged, with no catch-up session
+        self.assertEqual([first.returncode, second.returncode], [0, 0], outputs)
         status = self.status()
         states = {name: (status["items"][name]["state"], status["items"][name]["reason"]) for name in ("alpha", "beta")}
-        self.assertEqual(sorted(states.values(), key=str), [("merged", None), ("parked", "project branch moved")])
+        self.assertEqual(sorted(states.values(), key=str), [("merged", None), ("merged", None)])
         self.assertEqual(status["totals"]["sessions"], 2)
         self.assertIsNone(status["session"])
         self.assertEqual(status["runs"], {})
 
     def test_a_feature_parked_because_the_branch_moved_runs_a_catch_up_session_and_is_delivered(self):
-        """run --feature on it starts a session that merges the branch in; every delivery check runs on the new tip."""
+        """When git cannot merge the branch in (both features edit one file), run --feature on the parked feature
+        starts a session that merges it; every delivery check runs on the new tip."""
         self.started()
-        self.plan(alpha="hang_until", beta="hang_until")
+        self.plan(alpha="hang_until_clash", beta="hang_until_clash")
         first, second = (self.start_process("run", "--feature", name, split=False) for name in ("alpha", "beta"))
         self.wait_for(("alpha", "beta"))
         open(os.path.join(self.tmp, "go"), "w").close()

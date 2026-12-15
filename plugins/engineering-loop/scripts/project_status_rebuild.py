@@ -14,6 +14,7 @@ import loop_paths
 from project_run_base import layout2, read, spec_dir
 
 VERIFY_COUNTS = re.compile(r"Requirements:\s*(\d+)\s*·\s*Pass:\s*(\d+)\s*·\s*Fail:\s*(\d+)")
+RETRIES = 2  # the most times one item may be retried (project_step.py retry)
 RECORDED = ("verified", "on_branch", "logged_seconds", "logged_tokens")
 
 
@@ -120,10 +121,10 @@ def seconds_text(seconds):
 
 
 def section_lines(status):
-    """Return the lines of what the records say per item (logged time and tokens, agent runs), blank when none do."""
+    """Return the lines of what the records say per item (logged time and tokens), blank when none do."""
     rows = []
     for name, entry in status["items"].items():
-        said = [f"{entry['agent_runs']} agent runs"] if entry.get("agent_runs") else []
+        said = []  # the agent runs are in the table's own column
         if entry.get("logged_seconds"):
             said.append(f"{seconds_text(entry['logged_seconds'])} in the run log")
         if entry.get("logged_tokens"):
@@ -131,3 +132,32 @@ def section_lines(status):
         if said:
             rows.append(f"- {name}: " + ", ".join(said))
     return ["", "From the records (run log and verify record, rebuilt on every write):", *rows] if rows else []
+
+
+def session_lines(status):
+    """Return the 'Session running' lines of status.md: one for each live session (parallel features each have one,
+    kept on their run), else the one the status holds. A single session's line has no feature name."""
+    found = [(name, one["session"]) for name, one in sorted((status.get("runs") or {}).items())
+             if isinstance(one, dict) and isinstance(one.get("session"), dict)]
+    held = status.get("session")
+    if isinstance(held, dict):  # the status's own copy is the fresher one for its process
+        found = [(name, held if held.get("pid") == one.get("pid") else one) for name, one in found]
+        found += [(None, held)] * all(held.get("pid") != one.get("pid") for _, one in found)
+    lines = []
+    for name, one in found:
+        who = f" ({name})" if name and len(found) > 1 else ""
+        lines += ["", f"Session running ({one.get('permissions', 'strict')}){who}: process {one.get('pid')} since "
+                     f"{one.get('started_at')}, last heartbeat {one.get('heartbeat_at') or 'none yet'}, "
+                     f"last progress {one.get('progress_at') or 'none yet'}"]
+    return lines
+
+
+def reason_cell(entry):
+    """Return the Reason cell: the item's reason, and for a retried item 'retry N/2' with the failures it came from."""
+    count = entry.get("retries") or 0
+    if not count:
+        return entry["reason"]
+    earlier = entry.get("failures") or ([entry["last_failure"]] if entry.get("last_failure") else [])
+    shown = " / ".join(str(one)[:160] for one in earlier)
+    note = f"retry {count}/{RETRIES}" + (f": earlier {shown}" if shown else "")
+    return f"{note}; now: {entry['reason']}" if entry["reason"] else note

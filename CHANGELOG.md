@@ -9,7 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.9.
+Version 0.3.10.
+
+- Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
+  ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
+  a catch-up session starts only on a conflict or when the merged tree fails a check. `status.md` shows every live
+  session (one line each), keeps the guard scan's explanation to the project record, drops the fixture-marker list
+  when no marker was used and the agent-run count it repeated, and shows `retry N/2` with the earlier failures. A
+  session's output files are cut to their last 1 MiB past 64 MiB and removed when the split ships.
 
 - The gate judges `GIT`, `Git`, `GH`, `git.EXE` and `gh.exe` exactly as `git` and `gh`, on every platform: a case-insensitive
   file system (Windows, the default macOS) runs them as git and gh, and the program name was compared case-sensitively,

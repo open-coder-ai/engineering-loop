@@ -6,8 +6,8 @@ from project_run import NotNow
 from project_step_stale import left_checkout
 from project_step_steps import load
 
-RETRIES = 2  # the most times one item may be retried: a third failure is for a person to read
-CLEARED = ("moved", "catch_up", "own_spec", "session_ids", "delivering", "guard_scan")
+RETRIES = project_status_rebuild.RETRIES  # the most times one item may be retried: a third failure is a person's
+CLEARED = ("moved", "catch_up", "own_spec", "session_ids", "delivering", "guard_scan", "driver_merge")
 
 
 def retry(ctx, backlog, args):
@@ -39,7 +39,7 @@ def retry(ctx, backlog, args):
             status["streak"] = max(0, status["streak"] - (1 if entry.pop("in_streak", None) else 0))
             entry["floor"] = run.highest_spec(ctx)  # the next session reserves its own folder, not the old result
         entry.update(state="waiting", reason=None, attempts=0, elapsed=0.0, retries=entry.get("retries", 0) + 1,
-                     last_failure=failure)
+                     last_failure=failure, failures=[*(entry.get("failures") or []), *([failure] if failure else [])])
         for name in CLEARED:
             entry.pop(name, None)
         (status.get("runs") or {}).pop(item, None)  # a claim whose process is gone
