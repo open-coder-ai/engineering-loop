@@ -144,8 +144,8 @@ def main(argv=None):
     chk.add_argument("event", choices=("commit", "pr", "merge", "push", "snapshot"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--base", help="with pr or merge in project mode: the branch the pull request goes into")
-    chk.add_argument("--branch", help="with pr or merge: judge this loop/[name] branch as origin has it, after a "
-                     "fetch, not the branch checked out")
+    chk.add_argument("--branch", help="judge this loop/[name] branch as origin has it, after a fetch, not the branch "
+                     "checked out (check pr and check merge only)")
     chk.add_argument("--tests", action="store_true",
                      help="with commit and no tests lock: this is a '[nnn] T[nn] tests: ...' commit")
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
