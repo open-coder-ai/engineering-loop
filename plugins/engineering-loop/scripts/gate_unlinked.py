@@ -17,8 +17,11 @@ UNLINKED_REFUSAL = ("Engineering loop: refused. This repo is on {branch}, a bran
 
 def on_loop_or_project_branch(repo):
     """Return the checked-out branch when it is under loop/ or project/ (names only the loop makes), else ''."""
-    branch = head_branch(repo)
-    return branch if loop_branch(repo) is not None or branch.startswith("project/") else ""
+    try:
+        branch = head_branch(repo)
+        return branch if loop_branch(repo) is not None or branch.startswith("project/") else ""
+    except Exception:  # noqa: BLE001 - no git or no repo here: the other checks answer, this one adds nothing
+        return ""
 
 
 def runs_git_or_gh(command, repo):

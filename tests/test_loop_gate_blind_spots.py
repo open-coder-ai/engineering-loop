@@ -72,7 +72,8 @@ class Blind(RepoCase):
         self.assertIsNone(self.hook(command, cwd=self.tools), command)
         self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
         if says == UNREADABLE:
-            self.assertIsNone(self.hook(command, env=self.unknown()), command)
+            said = self.hook(command, env=self.unknown())  # no link: never the unreadable refusal; a git or gh call
+            self.assertTrue(said is None or "no link record" in said, command)  # gets the link message instead
 
 
 class BuiltAtRunTime(Blind):
