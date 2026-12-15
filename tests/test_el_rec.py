@@ -227,17 +227,6 @@ class PluginSkew(unittest.TestCase):
             handle.write(plugin_skew.hash_text(target))
         return target
 
-    def test_the_hash_list_in_the_source_is_current(self):
-        """Fails when a plugin file changed and `python tools/plugin_hashes.py` was not run (git add first). It reads
-        the committed content, not the working tree, which a test running at the same time may be editing."""
-        listed = subprocess.run(["git", "ls-files", "-z", "--", "."], cwd=PLUGIN, capture_output=True, check=True)
-        found = {}
-        for rel in filter(None, listed.stdout.decode("utf-8").split("\0")):
-            if rel != plugin_skew.LIST and not rel.endswith(".pyc") and "__pycache__" not in rel:
-                blob = subprocess.run(["git", "show", f":./{rel}"], cwd=PLUGIN, capture_output=True, check=True)
-                found[rel] = plugin_skew.digest_bytes(blob.stdout)
-        self.assertEqual(found, plugin_skew.kept(PLUGIN))
-
     def test_an_install_that_matches_is_none(self):
         code, line = plugin_skew.check(self.copy())
         self.assertEqual((code, line.startswith("plugin skew: none (all ")), (0, True), line)

@@ -1,4 +1,7 @@
-"""Write plugins/engineering-loop/files.sha256, the hash list the installed plugin is checked against at intake."""
+"""Write plugins/engineering-loop/files.sha256, the hash list the installed plugin is checked against at intake.
+
+Run it when a release is prepared, with the other generated files: between releases the list in the source may lag the
+files (parallel pull requests change them), and no test requires it current."""
 import argparse
 import os
 import sys
