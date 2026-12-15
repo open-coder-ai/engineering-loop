@@ -57,6 +57,7 @@ import project_verify
 import run_in_checkout
 import suite_box
 import suite_clone
+import toolchain
 import verify_folder
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
@@ -1263,7 +1264,8 @@ def session_environment(agent, named=(), env=None, override=None):
 def launch_environment(ctx, feature):
     """Return the whole environment an item session is launched with: the allowlisted variables, then the loop's own."""
     named = ctx["cfg"].get("session_env", [])
-    return {**session_environment(ctx["agent"], named, override=ctx["agent_command"]),
+    env = session_environment(ctx["agent"], named, override=ctx["agent_command"])
+    return {**env, **toolchain.overlay(env, ctx.get("production")),  # venv first
             loop_paths.ENV_SPECS: ctx["specs"], run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
             gate_unread.ITEM_SESSION: "1", **session_names(ctx, feature)}
 

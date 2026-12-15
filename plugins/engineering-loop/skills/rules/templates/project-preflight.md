@@ -41,7 +41,9 @@
   `scripts/session_env.json` (PATH, HOME, locale, proxy, CA, git and ssh names, `ENGINEERING_LOOP_HOME`, and the login
   names of your agent). Every other variable of the shell that started the driver (tokens, cloud credentials) is
   withheld. Name here a login variable your agent needs that the list lacks. Names only, never values. Leave the line
-  out for none.
+  out for none. A python project also gets its own venv, which preflight makes under `<loop home>/venvs` (never in
+  the repo): its program folder is first on PATH and `VIRTUAL_ENV` names it. Other languages (Java, Node, Go, .NET)
+  are named "not provisioned" with the no-admin fix; the table is `scripts/toolchains.json`.
 - Guard scan: [report]
   Optional: `report`, `enforce` or `off`. The driver scans every commit of an item before it merges the item. Report
   records the findings and refuses nothing. Enforce parks the item on a blocking finding, on a file or submodule the

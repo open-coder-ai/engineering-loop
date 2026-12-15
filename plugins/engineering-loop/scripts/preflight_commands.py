@@ -6,9 +6,11 @@ import loop_paths
 import project_run
 import suite_box
 import suite_clone
+import toolchain
 from preflight_base import no_gh, no_origin, plain, raw, run, unnamed
 from preflight_repo import remote_heads
 from preflight_runner import probe_runner
+from preflight_toolchain import prepare
 
 COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
             "Rule tests")
@@ -35,7 +37,12 @@ def check_commands(ctx):
     if unrunnable:
         return "fail", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
                                                 "correct preflight.md")
-    runner, line = probe_runner(ctx, commands + [item for item in later if item not in COMMANDS])
+    every = commands + [item for item in later if item not in COMMANDS]
+    provided, text = prepare(ctx, every)  # the venv comes first: the runner is probed inside it
+    if provided == "fail":
+        return "fail", text
+    waiting += f"; {text}" if text else ""
+    runner, line = probe_runner(ctx, every)
     if runner == "fail":
         return "fail", line
     waiting += "" if runner == "skipped" else f"; {line}"
@@ -66,7 +73,7 @@ def check_commands(ctx):
             suite_clone.cut(tree)
         except suite_clone.Failed as error:
             return "fail", f"{error}; a person must check the production clone"
-        env = suite_clone.environment(tree=tree)
+        env = toolchain.with_venv(suite_clone.environment(tree=tree), ctx["root"])
         for command in commands:
             code, why = suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
             if code is None:
