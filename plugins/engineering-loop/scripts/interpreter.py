@@ -30,6 +30,3 @@ def command():
     """Return words() as text, for a message or a command line a person or agent runs."""
     return " ".join(words())
 
-
-if __name__ == "__main__":
-    print(command())
