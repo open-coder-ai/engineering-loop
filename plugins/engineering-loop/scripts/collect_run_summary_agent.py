@@ -23,7 +23,7 @@ from collect_run_summary_log import (
     log_path,
 )
 from collect_run_summary_close import close_saved
-from collect_run_summary_record import open_runs
+from collect_run_summary_record import open_runs, refuse_second_start
 from collect_run_summary_reply import reply_text
 from loop_md import read_text, shown, stop, write_atomic
 
@@ -84,6 +84,7 @@ def begin_locked(args):
         print(f"begin: REFUSED, budget REACHED ({'; '.join(over)}); start no agent and record no start")
         print(f"- {shown}")
         return 1
+    refuse_second_start(args, where(args))
     values = given(args)
     values["tokens"] = None
     if args.stage == "plan":

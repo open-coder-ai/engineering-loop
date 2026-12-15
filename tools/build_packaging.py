@@ -2,7 +2,6 @@
 import argparse
 import json
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -10,6 +9,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
+sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+from plugin_skew import LIST as HASH_LIST, hash_text, numbers  # noqa: E402  (as the installed check hashes)
 SOURCE = ".claude-plugin/plugin.json"
 SOURCE_MARKETPLACE = ".claude-plugin/marketplace.json"
 PHASE_FILE = "tools/release_phase.json"
@@ -109,6 +110,7 @@ def expected():
                     "plugins": index["plugins"],
                 }
             )
+    files[f"plugins/engineering-loop/{HASH_LIST}"] = hash_text(PLUGIN, files)
     return files
 
 
@@ -120,11 +122,6 @@ def git(root, *args):
     except OSError:
         return None
     return result.stdout if result.returncode == 0 else None
-
-
-def numbers(version):
-    """Return a version's dotted numbers as a tuple that compares."""
-    return tuple(int(part) for part in re.findall(r"\d+", version))
 
 
 def parse_phase(text):
@@ -193,8 +190,11 @@ def version_check(root, base, explicit=False):
     if not changed or old is None:
         return "ok", "version check ok"
     current = json.loads(old)["version"]
-    if numbers(found) > numbers(current):
-        return "ok", "version check ok"
+    try:
+        if numbers(found) > numbers(current):
+            return "ok", "version check ok"
+    except ValueError as error:
+        return "fail", f"plugins/engineering-loop/{SOURCE}: {error}"
     return "fail", (f"{changed[0]} changed against {base} ({len(changed)} file(s) under plugins/engineering-loop) "
                     f"but the version did not increase: {base} has {current}, found {found}; bump \"version\" in "
                     f"plugins/engineering-loop/{SOURCE}, then run: python tools/build_packaging.py")

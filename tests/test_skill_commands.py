@@ -18,6 +18,7 @@ HELPERS = {
     "check_size.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
     "model_choice.py", "project_run_launch.py",
+    "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by collect_run_summary_tool.py
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     # EL-ENV: preflight's runner probe and CI reading; imported by preflight_commands.py, preflight_repo.py, no CLI
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
@@ -25,6 +26,9 @@ HELPERS = {
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
+    # EL-GATE-HOOKS: the unlinked-repo and PowerShell path checks of the pre-tool hook; imported by loop_gate_hook.py
+    "gate_unlinked.py",
     # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
     "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
@@ -73,7 +77,7 @@ HELPERS = {
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",
@@ -91,7 +95,7 @@ HELPERS = {
     "project_run_folder.py", "project_run_outside.py",  # FM-4f2: imported by project_run.py, no CLI
     "project_run_folder_help.py",  # FM-4j: the helpers moved out of project_run_folder.py, imported by it, no CLI
     "project_finish_folder.py",  # FM-4g2: imported by project_run.py, no CLI
-    "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
+    "project_run_stop.py", "project_run_recover.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
     "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",
     "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py
@@ -492,15 +496,15 @@ class SpecsRepoAndBudget(unittest.TestCase):
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")
-        self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget refuses the call: start nothing")
+        self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget, a call with no `model`, or an unreadable run log refuses it: start nothing")
         self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
         self.assertIn("record no `start`", rules)
         self.assertIn("record `cancelled` for it", rules)
         build = self.text("build")
         self.assertIn("RUN-LOG line with `stage=build task=T[nn]`, as the rules say (Run log;", build)
         verify = self.text("verify")
-        self.assertIn("`begin`", verify)
-        self.assertIn("Run log; `--stage verify", verify)
+        self.assertIn("`stage=verify agent=verifier-agent`", verify)
+        self.assertIn("(a RUN-LOG line, `stage=verify", " ".join(verify.split()))
 
     def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
         rules = " ".join(self.text("rules").split())
@@ -656,11 +660,11 @@ class StepOneFixes(unittest.TestCase):
         build = self.text("build")
         rules = self.text("rules")
         by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
-        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model, or inherit]", by_hand)
+        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model]", by_hand)
         self.assertIn("the small path and quick work included", rules)
         self.assertIn("the small path's builder and reviewer agents included", " ".join(build.split()))
         self.assertIn("`stage=build task=T[nn]`", build)
-        self.assertIn("`--stage verify --agent verifier-agent`", self.text("verify"))
+        self.assertIn("`stage=verify agent=verifier-agent`", self.text("verify"))
 
     def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
         verify = self.text("verify")

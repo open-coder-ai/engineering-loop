@@ -146,7 +146,9 @@ on_project_branch() {
   return 1
 }
 if [ ! -f "$GATE" ]; then
-  echo "engineering-loop: $GATE is missing; run loop_gate.py git-hooks install again" >&2
+  echo "engineering-loop: $GATE is missing (the plugin moved or was updated)" >&2
+  echo "engineering-loop: run loop_gate.py git-hooks install again from the plugin's current folder" >&2
+  if on_loop_branch || on_project_branch; then exit 1; fi
   exit 0
 fi
 for PY in python3 python; do

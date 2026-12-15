@@ -1,3 +1,4 @@
+test_dry_run_layout2
 test_dry_run_project
 test_git_routing
 test_guard_budget
@@ -9,6 +10,7 @@ test_guard_marker_evasion
 test_guard_packs_choice
 test_guard_safety
 test_guard_scan
+test_guard_scan_skills
 test_guard_secret_shapes
 test_guard_unscanned
 test_project_guard

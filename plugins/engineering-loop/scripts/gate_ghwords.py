@@ -22,7 +22,7 @@ def gh_repo(tokens):
 
 
 def api_path(token):
-    """Return a gh api path argument tidied for matching: percent-decoding undone, no host, no doubled slashes."""
+    """Return a gh api path tidied for matching: decoded, no host or doubled slash, repositories/N as repos/_/N."""
     head, mark, tail = token.partition("?")
     if token.startswith("-") or "=" in head:
         return token
@@ -32,7 +32,8 @@ def api_path(token):
             break
         head = decoded
     head = re.sub(r"^https?://[^/]+/(?:api/v3/)?", "", head)
-    return re.sub(r"/{2,}", "/", head).strip("/") + mark + tail
+    head = re.sub(r"^repositories/(\d+)(?=/|$)", r"repos/_/\1", re.sub(r"/{2,}", "/", head).strip("/"), flags=re.I)
+    return head + mark + tail
 
 
 def api_method(args):

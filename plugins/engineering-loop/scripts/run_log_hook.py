@@ -59,7 +59,7 @@ def arguments(call, fields):
     model = tool.get("model") if isinstance(tool.get("model"), str) and tool.get("model") else None
     return SimpleNamespace(
         spec_dir=fields["spec"], stage=fields["stage"], agent=fields["agent"], task=fields.get("task"),
-        model=model or fields.get("model") or "inherit", head=fields.get("head"),
+        model=model or fields.get("model") or "inherit", head=fields.get("head"), from_hook=True,
         findings_file=fields.get("findings"), runs=None, tokens=None, settings=None, wrong_report=False,
         amend=False, blocking=None, non_blocking=None)
 
@@ -89,10 +89,55 @@ def quiet(function, args):
     return code, [line for line in out.getvalue().splitlines() if line.strip()]
 
 
+def model_group(name):
+    """Return the model group (explore, write or review) a shipped agent belongs to, or None for any other name."""
+    import collect_run_summary_log as log
+    return next((group for group, names in log.MODEL_GROUPS.items() if name in names), None)
+
+
+def model_refusal(args):
+    """Return why the call is refused for want of a model, or '' when it names one (the person's answer for the
+    agent's group: never `inherit`, never an omitted parameter) or when the agent belongs to no group."""
+    import model_choice
+    group = model_group(args.agent)
+    if group is None or str(args.model).strip().lower() not in model_choice.UNANSWERED:
+        return ""
+    return (f"no model chosen for the {group} group: the person must name one (the settings file's Models line, "
+            f"or --model-{group}); start {short(args.agent)} again with its model parameter set")
+
+
+def log_refusal(args):
+    """Return why the call is refused because the run log cannot be read, or ''. A log that `load` refuses blocks
+    every later record, so the budget cannot be counted: nothing starts until `repair` or a person's edit."""
+    import collect_run_summary_log as log
+    def read(_):
+        """Read the log; the result is the exit code."""
+        log.load_or_empty(args.spec_dir)
+        return 0
+
+    code, lines = quiet(read, args)
+    if code == 0:
+        return ""
+    return f"{'; '.join(lines) or 'the run log cannot be read'}; run collect_run_summary.py repair {args.spec_dir}"
+
+
+def launched_in_background(call):
+    """Say whether the Agent call only launched the agent: it has not run yet, so its return is not this call's."""
+    tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    reply = call.get("tool_response")
+    if isinstance(reply, dict) and whole(reply.get("totalDurationMs")) is not None:
+        return False
+    text = json.dumps(reply).lower() if reply is not None else ""
+    return tool.get("run_in_background") is True or "async_launched" in text or "async agent launched" in text
+
+
 def pre(args):
-    """Record the start. Return (message, exit code): exit 2 only when the budget is reached; any other refusal
-    prints a line and lets the call through."""
+    """Record the start. Return (message, exit code): exit 2 when the call names no model, the run log cannot be
+    read, or the budget is reached; any other refusal prints a line and lets the call through."""
     import collect_run_summary_agent as agent
+    refused = model_refusal(args) or log_refusal(args)
+    if refused:
+        return refused, 2
     code, lines = quiet(agent.begin, args)
     if code == 0:
         return "started" + (f" (model {args.model})" if args.model != "inherit" else ""), 0
@@ -110,6 +155,11 @@ def post(call, args):
     import collect_run_summary_log as log
     import collect_run_summary_record as record
     events = log.load_or_empty(args.spec_dir)
+    if launched_in_background(call):
+        return (f"launched in the background; its start stays open until it finishes: when its completion notice "
+                f"arrives, run collect_run_summary.py end {args.spec_dir} --stage {args.stage} --agent {args.agent}"
+                f"{f' --task {args.task}' if args.task else ''}"
+                f"{f' --findings-file {args.findings_file}' if args.findings_file else ''}"), 0
     ran = duration(call, args, events)
     took = f" {taken(ran)}" if ran is not None else ""
     reply = call.get("tool_response") if isinstance(call.get("tool_response"), dict) else {}
@@ -137,7 +187,8 @@ def notice(text, code=0):
 
 
 def main(argv=None, stdin=None):
-    """Run the hook for the event in argv[0] (pre or post); exit 0 always, 2 only for a reached budget."""
+    """Run the hook for the event in argv[0] (pre or post); exit 0, or 2 for a reached budget, a missing model or an
+    unreadable run log."""
     event = (argv if argv is not None else sys.argv[1:])[:1]
     call = read_call((stdin or sys.stdin).read())
     tool = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}

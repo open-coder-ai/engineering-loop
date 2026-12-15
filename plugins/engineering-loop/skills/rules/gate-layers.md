@@ -618,8 +618,26 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   other branch, when no python is on PATH.
 - It reads Bash commands only as text. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
   syntax it cannot read (backtick escapes, the `&` call operator, other quoting). In a known production repo (any
-  branch) or in a dry-run sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,
-  so ordinary Windows work is untouched. A payload with no `tool_name` is judged as Bash.
+  branch) or in a dry-run sandbox it refuses such a call unread and says to run the command with the Bash tool. Anywhere
+  else it reads the call's words as paths (a word with a separator, a `~`, a drive or `.`/`..`, resolved against the
+  call's folder; a variable or an expression is not read, best effort) and refuses it unread when one of them is in a
+  repo the loop knows, a dry-run sandbox or a folder-mode project (`git -C <repo> push --force`, `Set-Location <repo>`),
+  or is one of the loop's own state files (the file-tool rule); a call that names no such path stays silent, so
+  ordinary Windows work is untouched. Known limit: inside a known repo every PowerShell call is refused, a harmless
+  `Get-Date` too, because the gate cannot read PowerShell to tell it from a push. A payload with no `tool_name` is
+  judged as Bash.
+- A patch is read the same way for every agent: the `*** Add File:`, `*** Update File:`, `*** Delete File:` and
+  `*** Move to:` lines (a leading space or tab, or quotes round the path, are read) and a unified diff's `+++`, `---` and
+  `diff --git` lines name the files it writes, and each is judged as a file-tool write. This covers every tool whose name
+  holds `patch` (Codex `apply_patch`, Droid `ApplyPatch`, Copilot `apply_patch`, Cursor `ApplyPatch`, OpenCode `patch`
+  and `apply_patch`), whatever key holds the patch text, and a shell command that names `apply_patch` (a heredoc or an
+  argument) in any agent. Cursor `Delete` is judged as a write and `EditNotebook` as a notebook edit. A patch that names
+  no file passes. Unmeasured: each vendor's real input shape (`hooks/AGENTS-HOOKS.md`), and whether a vendor's own
+  patch tool accepts an indented header.
+- On a `loop/*` branch (not `project/*`, a name any repo may use), in a repo the gate has no link record for (the loop home's `repos.json` is
+  missing, or the loop home is not the one `loop_paths.py set` wrote), a git or gh command, wrappers followed, is refused
+  with a message naming the repair; any other command, and any other branch, is untouched. A corrupt `repos.json` is
+  refused as before.
 - On Windows the gate reads a Bash command twice: as it reads a Windows path (a backslash in a path stays in the word)
   and as Git Bash runs it (a backslash escapes the next character, `~` is `$HOME`, where Python takes `USERPROFILE`),
   and refuses the command if either reading is refused, so `rm .git/hoo\ks/pre-commit` is judged as the hooks file it
@@ -924,12 +942,23 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `minimizeComment`, `deleteIssue`, `transferIssue`, `markPullRequestReadyForReview`, `updatePullRequestBranch`,
     `lockLockable`, `unlockLockable`, `createIssue`, `updateIssue`, `pinIssue`, `unpinIssue`, `createLabel`,
     `updateLabel`, `deleteLabel`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `createMilestone`,
-    `updateMilestone` or `deleteMilestone`.
+    `updateMilestone` or `deleteMilestone`; and, so that a name missing from that list is not a gap, every other
+    GraphQL mutation: the gate reads each mutation's root fields (strings and comments left out, an alias, a name, a
+    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; a folder it knows nothing of is left
+    alone), refuses any but `createPullRequest`, a fragment spread at the root
+    included, a document whose string does not close included. The loop makes no mutation, so the list of allowed
+    root fields has one entry. A `createPullRequest` is judged as `POST pulls` is (the rules for opening a pull
+    request); its `headRefName` and `baseRefName` must each be written out as a string in the document, and one given
+    by a variable or an `input: $x` object is refused unread.
 
   Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
-  and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo` and a `gh api` write to an endpoint
-  not listed above. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
+  and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo`, `gh workflow run` and `disable`,
+  `gh secret set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
+  (the modern branch-protection control), `code-scanning`, `dependabot` and `secret-scanning` alerts (dismissing one is
+  owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `releases`, `hooks`, `keys`,
+  `collaborators`, `actions/permissions`, `deployments`, `git/tags` and `commits/<sha>/comments`; making a tag and
+  pushing one are not refused either. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
   so none has an exception; a test lists the loop's own gh calls and each passes.
 - The Monitor tool runs a shell command, so the gate reads a Monitor call's `command` as it reads a Bash command: a
   command refused through Bash is refused through Monitor with the same words. A Monitor call that opens a WebSocket
@@ -942,11 +971,17 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
   `-X` or `--method` wins. `gh api`'s words are read once, as gh's flag parser reads them (`-X PUT`, `-XPUT`,
   `-X=PUT`, `--method=PUT`, a bundle such as `-iXPUT`, `-F key=v`, `-Fkey=v`, `--field=key=v`, `--input=file`),
-  and every rule reads that one form; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
+  and every rule reads that one form; `repositories/<id>` (GitHub's numeric alias of `repos/OWNER/NAME`) is read as
+  `repos/_/<id>`, so every rule that judges `repos/OWNER/NAME` judges it, a force-update of the default branch, a
+  contents write and an issue comment included; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
   and `{branch}` in the endpoint and in `-F` values are filled as gh fills them (from `GH_REPO` or origin, and the
   branch checked out); one the gate cannot fill counts as a value it cannot read. A GraphQL call, or a write
   to an endpoint these rules judge, whose `--input` or `@file` the gate cannot read now (stdin, a missing file, or a
-  file named earlier in the same command, which may write it first) is refused unread where the loop judges. In a
+  file named earlier in the same command, which may write it first) is refused unread where the loop judges, as is
+  a call whose method (`-X "$M"`), GraphQL text (`-f query="$Q"`) or, when the method is not GET, endpoint (`"$EP"`) is
+  a variable or a substitution: the three words that decide which rule applies. A `$name` in a GraphQL document that
+  the document declares (`query($o: String!) ...`) is its own variable and passes, and so does a variable in the
+  endpoint of a GET or in a `-f` value (`gh api repos/$O/$R/pulls`). In a
   known repo a `gh api` write that rewrites branches on the remote is refused: a `git/refs` PATCH with `force=true`
   (any branch), `branches/<b>/rename`, a DELETE of `branches/<b>/protection`, a repo PATCH that sets
   `default_branch`, and `merge-upstream` into the default branch.
@@ -956,9 +991,18 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 - Git hooks, which a person may install (`loop_gate.py git-hooks install`), judge what is actually committed, merged
   and pushed, by any program. A hook runs the gate with the first of `python3` and `python` that starts (a name on
   `PATH` that cannot run Python, such as the Windows Store alias, is skipped); with none, it says so;
-  on a loop branch it then refuses the commit, and off one it lets the commit through. `--no-verify`, deleting them and setting another hooks
+  on a loop or project branch it then refuses the commit, and off one it lets the commit through. The hook names the
+  gate script by an absolute path, and a plugin update or move that changes that path makes it missing: the hook then
+  says to run `git-hooks install` again, refuses on a `loop/*` or `project/*` branch (hook version 4) and lets other
+  branches through; a reinstall from the plugin's current folder writes the new path. A hook written before version 4
+  fails open there until it is installed again (`git-hooks status` says so). `--no-verify`, deleting them and setting another hooks
   path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.
+- Code the gate does not read, listed so it is not mistaken for covered: a write to `.husky/`, `.githooks/` or
+  `.pre-commit-config.yaml` (it runs at commit once a person has set the hooks path), to `.git/info/attributes` and, with
+  a file tool, to `.git/objects/info/alternates` (a shell write of that file is refused). A program named `GIT` is not
+  git to the gate; on a case-insensitive file system or on Windows it runs git (unmeasured there; `git.exe` is read as
+  git), so `GIT push -f` is not refused there.
 - The `check` calls, which you run every time, and the person who merges a `pr-only` pull request.
 
 What the gate does not do: it is a check in this session, on this machine. Nothing on GitHub enforces the

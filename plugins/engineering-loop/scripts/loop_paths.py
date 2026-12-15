@@ -28,6 +28,9 @@ from loop_paths_files import (
     NotSet, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
     plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types,
 )
+from loop_paths_notice import (
+    REPORTED, CREDENTIAL_ROUTE, NOTICE_HOURS, NOT_PASSED, notice_stamp, printed_lately, report_dropped, need_dir_fd,
+)
 from loop_paths_layout import (
     SPEC_FOLDER, ITEM, ITEM_ID, PROJECT_BRANCH, APPROVAL, LAYOUT, LAYOUT_LINE, APPROVAL_FILE, FEATURE_FILE,
     SPLIT_FILE, SPLIT_NAME, SPLIT_KIND, RESERVED, parse_item, read_item, approval_hash, numbered, spec_folders,
@@ -355,15 +358,9 @@ ACCOUNT_KEYS = re.compile(
 SIGNING = re.compile(r"^(?:user\.signingkey|commit\.gpgsign|tag\.gpgsign|gpg\..+)$", re.IGNORECASE)
 UNSIGNED = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]  # a specs commit or tag is never signed
 ACCOUNT = {}  # (top, HOME, XDG_CONFIG_HOME) -> the -c options of the account's identity, one process's answer
-REPORTED = set()  # the names of the account's settings reported as not passed, once for the process
 CREDENTIAL_KEY = re.compile(r"^credential\.(?:.+\.)?helper$", re.IGNORECASE)
 CREDENTIAL_HELPERS = frozenset({"store", "cache", "osxkeychain", "manager", "manager-core", "libsecret", ""})
 GH_HELPERS = ("!gh auth git-credential", "!gh auth git-credential ")  # what `gh auth setup-git` writes
-NOT_PASSED = ("loop: the account's git setting {name} is not passed to git in the specs repo (a credential helper is "
-              "passed by the name of a built-in one or as `gh auth git-credential`; url.*, http.* and the rest are not "
-              "passed): use ssh or a built-in helper for the specs repo's remote.")
-
-
 def account_args(top):
     """Return the leading git arguments (-c key=value pairs) that carry the account's identity, ACCOUNT_KEYS settings
     and credential helpers into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
@@ -401,10 +398,7 @@ def account_args(top):
                 values[name.lower()] = value  # the last one wins, as in git
             elif not ACCOUNT_KEYS.match(name) and not SIGNING.match(name):
                 dropped.append(name)
-        for name in dict.fromkeys(dropped):
-            if name.lower() not in REPORTED:
-                REPORTED.add(name.lower())
-                print(NOT_PASSED.format(name=name), file=sys.stderr)
+        report_dropped(top, dropped, remote=any(re.fullmatch(r"remote\..+\.url", name) for name in local))
         ACCOUNT[key] = [word for name, value in values.items() for word in ("-c", f"{name}={value}")] \
             + [word for pair in helpers for word in pair]
     return ACCOUNT[key]
@@ -769,7 +763,12 @@ def take_lock(real, word, read_only=False):
     driver processes then write one after the other, as git's own `index.lock` makes them, instead of one finding at the
     end that the other changed what it was to write. Readers take none. Returns the open descriptor (None for a reader
     or where there is no flock); waits within the call's deadline."""
-    if fcntl is None or word in READERS or read_only:
+    if word in READERS or read_only:
+        return None
+    if fcntl is None:
+        if not printed_lately("no-lock"):
+            sys.stderr.write("loop: this system has no file lock (Windows), so two git commands that change the same "
+                              "repository are not made to wait for each other: run one at a time\n")
         return None
     folder = os.path.join(home(), "git-locks")
     try:
@@ -887,6 +886,7 @@ class Snapshot:
 
     def fill(self):
         """Copy what git needs into the private folder and remember each file as it was."""
+        need_dir_fd()
         if self.word in MOVERS:
             self.remember_modes()
         root = os.open(self.folder, OPEN_DIR)

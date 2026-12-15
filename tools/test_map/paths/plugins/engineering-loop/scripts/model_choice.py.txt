@@ -1,0 +1,4 @@
+test_dry_run
+test_figure
+test_model_choice
+test_skill_commands
