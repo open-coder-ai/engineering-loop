@@ -172,9 +172,8 @@ def end(args):
 def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
-    reply, refusal = reply_text("save-findings", args)
-    if refusal:
-        print(refusal)
+    reply = reply_text("save-findings", args)
+    if reply is None:
         return 1
     text, notes = tidy_findings(reply.rstrip() + "\n")
     rel, named = findings_rel(args.spec_dir, target), given_paths(args.spec_dir)
@@ -226,9 +225,8 @@ def save_evidence(args):
         """Return a line with control characters and a comment opener escaped."""
         return shown(line).replace("<!--", "\\x3c!--")
     items, notes, noted = [], [], False
-    reply, refusal = reply_text("save-evidence", args)
-    if refusal:
-        print(refusal)
+    reply = reply_text("save-evidence", args)
+    if reply is None:
         return 1
     for line in file_lines(reply):
         line = line.strip()

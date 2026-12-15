@@ -2,13 +2,14 @@
 from collect_run_summary_log import add_event, load_or_empty
 from collect_run_summary_record import open_runs
 
-SHELLLESS = ("spec-critic-agent", "plan-challenger-agent", "plan-reviewer-agent",  # no Bash: the hook sees no save
-             "reviewer-agent", "security-reviewer-agent", "close-security-reviewer-agent")  # read-only: no file of their own
+# no Bash (the hook sees no save), or read-only with no file of their own: the orchestrator saves their reply
+SHELLLESS = ("spec-critic-agent", "plan-challenger-agent", "plan-reviewer-agent", "reviewer-agent",
+             "security-reviewer-agent", "close-security-reviewer-agent")
 
 
 def close_saved(spec_dir, rel, counts):
-    """Record the return of the agent (one of those above) whose open start names the saved findings file; return the line to
-    print, or '' when no such start is open (the hook, or an `end` by hand, closed it, or the file is another's)."""
+    """Record the return of the agent (one of those above) whose open start names the saved findings file; return
+    the line to print, or '' when no such start is open (an `end` by hand closed it, or the file is another's)."""
     events = load_or_empty(spec_dir)
     for (stage, agent), runs in open_runs(events).items():
         for task, file in runs:

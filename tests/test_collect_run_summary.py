@@ -973,15 +973,18 @@ class BeginEndAndSaveFindings(unittest.TestCase):
                     self.file("findings-review.md"))
         self.assertNotIn("findings_file", self.events()[1])
 
-    def test_save_findings_writes_the_reply_unchanged_and_prints_one_line_and_records_nothing(self):
+    def test_save_findings_writes_the_reply_unchanged_and_closes_the_readonly_reviewers_end(self):
         self.given("findings-review.md")
         code, out = self.script("save-findings", self.file("findings-review.md"), stdin=self.REPLY)
         self.assertEqual(code, 0, out)
-        self.assertEqual(out.strip().splitlines(), [
-            f"save-findings: saved {self.file('findings-review.md')}: findings: 1 blocking, 1 non-blocking"])
+        lines = out.strip().splitlines()
+        self.assertEqual(lines[0],
+                         f"save-findings: saved {self.file('findings-review.md')}: findings: 1 blocking, 1 non-blocking")
+        self.assertIn("closed by the save", lines[1])
+        self.assertEqual(len(lines), 2, out)
         with open(self.file("findings-review.md"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), self.REPLY)
-        self.assertEqual([event["kind"] for event in self.events()], ["start"])
+        self.assertEqual([event["kind"] for event in self.events()], ["start", "agent"])
 
     def test_save_findings_takes_no_agent_stage_task_or_report_options(self):
         self.given("findings-review.md")

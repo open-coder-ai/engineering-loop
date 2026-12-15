@@ -53,7 +53,8 @@ class SaveFindingsTidy(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("save-findings: dropped 1 'none:' line(s) beside the finding rows", out)
         self.assertEqual(self.saved_text(), ROWS + "findings: 1 blocking, 1 non-blocking\n")
-        self.assertIn("findings: 1 blocking, 1 non-blocking", out.strip().splitlines()[-1])
+        self.assertIn("saved", out)
+        self.assertIn("findings: 1 blocking, 1 non-blocking", out)
 
     def test_rows_with_no_count_line_save_with_the_count_computed_and_appended(self):
         code, out = self.save(ROWS + "non-blocking: src/b.py:1 no docstring\n")
@@ -137,16 +138,15 @@ class SaveFindingsTidy(unittest.TestCase):
             with self.subTest(reply=reply):
                 code, out = self.save(reply)
                 self.assertEqual(code, 0, out)
-                self.assertEqual(out.strip().splitlines(), [f"save-findings: saved {self.target}: findings: {summary}"])
+                self.assertEqual(out.strip().splitlines()[0], f"save-findings: saved {self.target}: findings: {summary}")
                 with open(self.target, "rb") as handle:
                     self.assertEqual(handle.read(), (reply.rstrip() + "\n").encode("utf-8"))
                 os.remove(self.target)
 
-    def test_a_tidied_reply_still_passes_the_end_check_and_records_its_counts(self):
-        self.assertEqual(self.save(ROWS + "non-blocking: src/b.py:1 no docstring\n")[0], 0)
-        code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
-                                "--findings-file", self.target)
+    def test_a_tidied_reply_is_recorded_with_its_counts_when_the_save_closes_the_end(self):
+        code, out = self.save(ROWS + "non-blocking: src/b.py:1 no docstring\n")
         self.assertEqual(code, 0, out)
+        self.assertIn("build reviewer-agent T01 recorded (its return, closed by the save)", out)
         end = self.saved_end_record()
         self.assertEqual((end["blocking"], end["non_blocking"]), (1, 2))
 
