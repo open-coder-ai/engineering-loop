@@ -67,12 +67,11 @@ from project_run_text import (
     script_rules, setting, stall_minutes, tool_rules, twinned)
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
-    transcript_usage, usage_of)
+    transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
-    Progress, add_elapsed, new_item, release_signals, reserve, session_folder, session_names, settings_path,
-    subagent_left, texts_of)
+    Progress, add_elapsed, new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
@@ -1382,9 +1381,7 @@ def run_session(ctx, status, prompt, entry=None):
     session_mark(ctx, held)
     status["session"] = None
     add_elapsed(entry, before, begun)
-    count_session(totals, stem + ".out", session_id, started)
-    if entry is not None and finished and subagent_left(output_of(stem + ".out")):
-        entry["subagent_ended"] = entry.get("subagent_ended", 0) + 1  # the reason says so if no result comes
+    count_session(totals, stem + ".out", session_id, started, entry if finished else None)
     reserve(status, held, None)  # after the count: the session is in flight until it is counted, never unreported
     check_orphans(status)
     check_state(ctx)  # whatever the session did to the status files is found before the driver reads or rewrites them
@@ -1460,9 +1457,9 @@ def marked_runs(ctx):
     return found
 
 
-def count_session(totals, output_path, session_id, started):
+def count_session(totals, output_path, session_id, started, entry=None):
     """Count a session in the totals: from its output, or, when that holds no usage, from its transcripts."""
-    output = output_of(output_path)
+    output = subagent_seen(entry, output_of(output_path))
     add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
 
 
@@ -1946,10 +1943,6 @@ def own_result(ctx, entry, spec, item):
     return result_of(spec, item, layout2(ctx))
 
 
-SUBAGENT_REASON = ("a session ended while a subagent was running, and the item has no result: in print mode a "
-                   "subagent runs in the foreground, and a turn never ends while one is live")
-
-
 def drive_item(ctx, status, item, prompt):
     """Run sessions for one item until it has a result or has ended twice without one; set its state.
 
@@ -2021,7 +2014,7 @@ def mark_feature(ctx, status, item, entry):
 def attempt_check(ctx, entry, spec):
     """Return (why the item fails before another session, else None; its spec folder, None when that one is dead)."""
     if entry["attempts"] >= 2:
-        return SUBAGENT_REASON if entry.get("subagent_ended") else "ended twice without a result", spec
+        return ended_reason(entry), spec
     if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
         return f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up", spec
     if entry["attempts"] and spec and not layout2(ctx) and not progressed(ctx, spec):

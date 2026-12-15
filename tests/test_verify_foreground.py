@@ -12,7 +12,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import project_run
-import project_run_session
+import project_run_usage
 
 PLUGIN = os.path.dirname(SCRIPTS)
 VERIFY = os.path.join(PLUGIN, "skills", "verify")
@@ -54,18 +54,18 @@ class Reason(unittest.TestCase):
     """The failure reason names a session that ended with a subagent running."""
 
     def test_a_background_subagent_that_never_reported_is_left(self):
-        self.assertTrue(project_run_session.subagent_left(stream(LAUNCH)))
-        self.assertTrue(project_run_session.subagent_left(stream(LAUNCH, STARTED)))
+        self.assertTrue(project_run_usage.subagent_left(stream(LAUNCH)))
+        self.assertTrue(project_run_usage.subagent_left(stream(LAUNCH, STARTED)))
 
     def test_a_finished_or_foreground_subagent_is_not_left(self):
-        self.assertFalse(project_run_session.subagent_left(stream(LAUNCH, STARTED, DONE)))
-        self.assertFalse(project_run_session.subagent_left(stream(FOREGROUND)))
-        self.assertFalse(project_run_session.subagent_left("not json\n[1]\n"))
-        self.assertFalse(project_run_session.subagent_left(""))
+        self.assertFalse(project_run_usage.subagent_left(stream(LAUNCH, STARTED, DONE)))
+        self.assertFalse(project_run_usage.subagent_left(stream(FOREGROUND)))
+        self.assertFalse(project_run_usage.subagent_left("not json\n[1]\n"))
+        self.assertFalse(project_run_usage.subagent_left(""))
 
     def test_a_shell_task_is_not_a_subagent(self):
         shell = {**STARTED, "task_type": "local_bash"}
-        self.assertFalse(project_run_session.subagent_left(stream(shell)))
+        self.assertFalse(project_run_usage.subagent_left(stream(shell)))
 
     def test_the_reason_says_so_instead_of_ended_without_a_result(self):
         ctx = {"cfg": {"hours": 1.0}}
