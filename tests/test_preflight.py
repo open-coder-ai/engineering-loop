@@ -377,14 +377,38 @@ class RequiresChecks(RepoCase):
 
 
 class Ci(Case):
-    """Check 5: GitHub's own answer about required checks, never a refusal."""
+    """Check 5: GitHub's own answer about required checks and the latest CI run; a pass needs a confirmed green run."""
 
-    def asked(self, answer):
-        """Return check_ci's (status, message) when GitHub answers with (enforced, why)."""
-        return preflight.check_ci({"root": self.repo, "pre": preflight_text(), "rules": lambda key, branch: answer})
+    def asked(self, answer, run=None):
+        """Return check_ci's (status, message) when GitHub answers with (enforced, why) and the run state is `run`."""
+        found = {"root": self.repo, "pre": preflight_text(), "rules": lambda key, branch: answer}
+        if run is not None:
+            found["ci_runs"] = lambda key, branch: run
+        return preflight.check_ci(found)
 
-    def test_passes_when_github_requires_a_status_check(self):
-        self.assertEqual(self.asked((True, None)), ("pass", "GitHub requires a status check on main"))
+    def test_passes_only_when_a_required_check_and_a_green_run_are_both_confirmed(self):
+        status, message = self.asked((True, None), ("success", "ci passed on main (abc)"))
+        self.assertEqual(status, "pass")
+        self.assertIn("GitHub requires a status check on main; ci passed on main", message)
+
+    def test_a_required_check_alone_is_never_a_pass(self):
+        for run in (None, ("unknown", "the latest run is still queued")):
+            with self.subTest(run=run):
+                status, message = self.asked((True, None), run)
+                self.assertEqual(status, "skipped")
+                self.assertIn("CI unknown, not confirmed passing", message)
+
+    def test_a_red_run_fails_the_check_and_says_why(self):
+        status, message = self.asked((True, None), ("failure", "ci failure on main (abc)"))
+        self.assertEqual(status, "fail")
+        self.assertIn("ci failure on main (abc)", message)
+
+    def test_ci_that_does_not_run_is_one_prominent_line_that_never_stops_and_never_passes(self):
+        for run in (("blocked", "ci did not run: a billing block"), ("none", "no CI run found on main")):
+            with self.subTest(run=run):
+                status, message = self.asked((True, None), run)
+                self.assertEqual(status, "skipped")
+                self.assertIn(f"CI: not running ({run[1]}); verification relies on local checks only", message)
 
     def test_skips_and_prints_the_fact_when_github_requires_none_or_cannot_say(self):
         for why in ("GitHub requires no status check on main", "no gh: the gh command is not on PATH"):
@@ -395,7 +419,7 @@ class Ci(Case):
 
     def test_a_workflow_file_is_not_read(self):
         shutil.rmtree(os.path.join(self.repo, ".github"))
-        self.assertEqual(self.asked((True, None))[0], "pass")
+        self.assertEqual(self.asked((True, None), ("success", "ci passed"))[0], "pass")
 
 
 class Commands(Case):
@@ -436,7 +460,7 @@ class Commands(Case):
         self.assertEqual(self.status(preflight.check_commands)[0], "skipped")
 
     def test_skips_a_command_marked_for_after_the_skeleton_item(self):
-        self.set_preflight(**{"Unit tests": "`python3 -m pytest` (after the skeleton item)"})
+        self.set_preflight(**{"Unit tests": "`python3 -m unittest` (after the skeleton item)"})
         status, message = self.status(preflight.check_commands)
         self.assertEqual((status, "skeleton" in message), ("skipped", True))
 

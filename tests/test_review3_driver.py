@@ -129,11 +129,12 @@ class Saved(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 project_run.count_probes(self.ctx, self.status)
         saved = project_run.load_status(self.fresh())
-        self.assertEqual((saved["totals"]["sessions"], saved["totals"]["usd"]), (1, 0.42))
+        self.assertEqual((saved["totals"]["probe_sessions"], saved["totals"]["usd"]), (1, 0.42))
+        self.assertEqual(saved["totals"]["sessions"], 0)  # a probe never uses the item-session budget
         self.assertEqual(saved["probes_counted"], ["preflight-probe-1.out"])
-        self.assertEqual(project_run.probe_totals(self.ctx, saved)["sessions"], 1)  # not counted twice
+        self.assertEqual(project_run.probe_totals(self.ctx, saved)["probe_sessions"], 1)  # not counted twice
         project_run.count_probes(self.fresh(), saved)  # resume: only renamed
-        self.assertEqual((saved["totals"]["sessions"], saved["totals"]["usd"]), (1, 0.42))
+        self.assertEqual((saved["totals"]["probe_sessions"], saved["totals"]["usd"]), (1, 0.42))
         self.assertEqual(os.listdir(self.ctx["sessions_dir"]), ["preflight-probe-1.counted"])
 
     def test_a_crash_between_the_two_status_files_completes_on_resume(self):
