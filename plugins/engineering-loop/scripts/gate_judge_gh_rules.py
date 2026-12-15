@@ -134,7 +134,7 @@ class JudgeGhRules:
                 return [f"default-merge: gh api {moved}, which rewrites branches on the remote. Only a person does "
                         "that."]
             refused = api_refusal(after, graph, blob) or (self.graphql_writes(after, folder, text, cwd, repo)
-                                                          if graph else [])
+                                                          if graph and self.guarded(folder) else [])
             endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
                          REVIEW_ENDPOINT)
             judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints

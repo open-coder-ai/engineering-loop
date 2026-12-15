@@ -101,13 +101,23 @@ class NumericRepositoryWrites(Hooked):
 class EveryOtherMutationIsRefused(Hooked):
     """gate 3: any GraphQL mutation not on the allow list (one: a readable createPullRequest) is refused."""
 
-    def test_each_mutation_is_refused_in_a_loop_repo_and_anywhere_else_and_says_a_person_does_it(self):
+    def test_each_mutation_is_refused_in_a_loop_repo_and_says_a_person_does_it(self):
         for name in MUTATIONS:
-            for cwd in (self.repo, self.plain):
-                with self.subTest(name=name, cwd=os.path.basename(cwd)):
-                    found = self.shell(graphql(mutation(name)), cwd=cwd)
-                    self.assertIn("Engineering loop: refused", found)
-                    self.assertIn("A person does that", found)
+            with self.subTest(name=name):
+                found = self.shell(graphql(mutation(name)))
+                self.assertIn("Engineering loop: refused", found)
+                self.assertIn("A person does that", found)
+
+    def test_a_folder_the_loop_does_not_judge_is_left_alone_as_before(self):
+        """The plugin is installed for all of a person's work: a mutation in a repo the loop never touched passes."""
+        for name in MUTATIONS:
+            if name == "deleteIssueComment":  # on the older list of names, refused in every folder as before
+                continue
+            with self.subTest(name=name):
+                self.assertEqual(self.shell(graphql(mutation(name)), cwd=self.plain), "")
+        self.assertEqual(self.shell(graphql(mutation("addStar")), cwd=self.plain), "")
+        self.assertEqual(self.shell(graphql(OPEN % "feature"), cwd=self.plain), "")
+        self.assertIn("Engineering loop: refused", self.shell(graphql(mutation("deleteIssueComment")), cwd=self.plain))
 
     def test_a_mutation_is_refused_in_every_spelling_that_hides_it(self):
         close = mutation("deleteRepository")[len("mutation "):]
@@ -121,9 +131,8 @@ class EveryOtherMutationIsRefused(Hooked):
                      "createRelease(input: {}) { clientMutationId } }",
                      "mutation { createRelease(input: {body: \"a } \\\" b\"}) { clientMutationId } }",
                      "mutation { createRelease(input: {}) { clientMutationId } } # query { viewer { login } }"):
-            for cwd in (self.repo, self.plain):
-                with self.subTest(text=text, cwd=os.path.basename(cwd)):
-                    self.assertIn("Engineering loop: refused", self.shell(graphql(text), cwd=cwd))
+            with self.subTest(text=text):
+                self.assertIn("Engineering loop: refused", self.shell(graphql(text)))
 
     def test_the_document_may_come_by_any_flag_or_a_json_body(self):
         for command in ("gh api graphql --raw-field query='%s'" % mutation("createRelease"),
@@ -158,13 +167,11 @@ class EveryOtherMutationIsRefused(Hooked):
 class CreatePullRequestGoesThroughThePrOpenRules(Hooked):
     """gate 3: createPullRequest is judged as POST pulls is; a head or base the gate cannot read is refused."""
 
-    def test_it_gets_the_verdict_its_rest_twin_gets_on_a_loop_branch_and_elsewhere(self):
+    def test_it_gets_the_verdict_its_rest_twin_gets_on_a_loop_branch(self):
         rest = "gh api repos/o/r/pulls -f title=t -f head=%s -f base=main"
         for head in ("loop/001-export", "loop/009-other", "feature", "o:loop/001-export", "project/demo"):
-            for cwd in (self.repo, self.plain):
-                with self.subTest(head=head, cwd=os.path.basename(cwd)):
-                    self.assertEqual(bool(self.shell(graphql(OPEN % head), cwd=cwd)),
-                                     bool(self.shell(rest % head, cwd=cwd)))
+            with self.subTest(head=head):
+                self.assertEqual(bool(self.shell(graphql(OPEN % head))), bool(self.shell(rest % head)))
 
     def test_the_branch_checked_out_opens_a_pull_request_by_graphql_as_it_does_by_rest(self):
         self.assertEqual(self.shell(graphql(OPEN % "loop/001-export")), "")

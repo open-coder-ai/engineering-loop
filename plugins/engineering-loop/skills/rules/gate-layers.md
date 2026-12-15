@@ -919,7 +919,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `updateLabel`, `deleteLabel`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `createMilestone`,
     `updateMilestone` or `deleteMilestone`; and, so that a name missing from that list is not a gap, every other
     GraphQL mutation: the gate reads each mutation's root fields (strings and comments left out, an alias, a name, a
-    variable list or a directive passed over) and refuses any but `createPullRequest`, a fragment spread at the root
+    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; a folder it knows nothing of is left
+    alone), refuses any but `createPullRequest`, a fragment spread at the root
     included, a document whose string does not close included. The loop makes no mutation, so the list of allowed
     root fields has one entry. A `createPullRequest` is judged as `POST pulls` is (the rules for opening a pull
     request); its `headRefName` and `baseRefName` must each be written out as a string in the document, and one given

@@ -175,11 +175,7 @@ class ChecksAndStatuses(Gate):
               "gh api graphql -f query='mutation { createCheckRun(input: {name: \"x\"}) { x } }'")
 
     def test_the_writes_are_refused_in_a_known_repo_and_silent_elsewhere(self):
-        rest = tuple(command for command in self.WRITES if "graphql" not in command)
-        self.refused(rest, "no agent does that")
-        for command in set(self.WRITES) - set(rest):  # EL-GATE-GH: a GraphQL mutation is refused in every folder
-            self.assertIn("no agent does that", self.said(command), command)
-            self.assertIn("graphql mutation", self.said(command, cwd=self.plain, env=self.unknown()), command)
+        self.refused(self.WRITES, "no agent does that")
 
     def test_reads_pass(self):
         self.silent(("gh api repos/o/r/commits/abc/status", "gh api repos/o/r/commits/abc/check-runs", "gh api repos/o/r/check-runs/9",
@@ -288,9 +284,9 @@ class ApiPaths(Gate):
                     f"\"o/r\", branchName: \"{branch}\"}}, message: {{headline: \"m\"}}, expectedHeadOid: \"abc\"}}) {{ x }} }}'")
         for branch in ("main", "master", "refs/heads/main"):
             self.assertIn("default-merge", self.said(mutation(branch)), branch)
-        # EL-GATE-GH: any other branch, and any folder, is refused too: every GraphQL mutation is
+        # EL-GATE-GH: any other branch is refused too where the loop judges: every GraphQL mutation is
         self.assertIn("graphql mutation", self.said(mutation("topic")))
-        self.assertIn("graphql mutation", self.said(mutation("main"), cwd=self.plain, env=self.unknown()))
+        self.assertIsNone(self.hook(mutation("main"), cwd=self.plain, env=self.unknown()))
 
     def test_encoded_and_slashed_paths_are_matched_like_the_plain_ones(self):
         refused = ("gh api -X PATCH repos/o/r/git/refs/heads%2Fmain -f sha=a", "gh api -X PATCH repos/o/r/git/refs/heads%2fmain -f sha=a",
