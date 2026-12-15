@@ -126,7 +126,7 @@ class NamedBranch(Harness):
         self.refused_named("base: origin/main has moved past this branch", base=False)
 
     def test_a_name_that_is_not_a_loop_branch_cannot_be_checked(self):
-        for name in ("main", "loop/../main", "loop/", "loop/a b", "loop/-x"):
+        for name in ("main", "loop/../main", "loop/", "loop/a b", "loop/x.lock", "refs/heads/loop/x"):
             code, _, err = self.named("merge", name)
             self.assertEqual(code, 2, name + err)
             self.assertIn("not a loop/[name] branch", err)

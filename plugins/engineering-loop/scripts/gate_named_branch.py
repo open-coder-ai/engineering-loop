@@ -10,7 +10,6 @@ import loop_paths
 from gate_base import BRANCH, CannotCheck
 
 NOT_PUSHED = "remote: the branch has no upstream. Push the branch first; a pull request holds what is pushed."
-NAME = re.compile(r"loop/[A-Za-z0-9][A-Za-z0-9._/-]*\Z")
 
 
 def fetch(repo, *refspecs):
@@ -28,7 +27,7 @@ def resolve(repo, branch, base=None):
 
     The branch must be a loop/ branch by name; origin is fetched first, the branch and the base branch by name too.
     """
-    if not NAME.match(branch or "") or not BRANCH.match(branch) or ".." in branch:
+    if not BRANCH.match(branch or "") or loop_paths.run_git(repo, "check-ref-format", f"refs/heads/{branch}")[0] != 0:
         raise CannotCheck(f"--branch {branch!r} is not a loop/[name] branch")
     failed = fetch(repo, f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
     if failed:
