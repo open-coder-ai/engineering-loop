@@ -10,6 +10,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
+sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+import plugin_skew  # noqa: E402  (the one function that hashes the plugin, shared with the installed check)
+
 SOURCE = ".claude-plugin/plugin.json"
 SOURCE_MARKETPLACE = ".claude-plugin/marketplace.json"
 PHASE_FILE = "tools/release_phase.json"
@@ -109,7 +112,18 @@ def expected():
                     "plugins": index["plugins"],
                 }
             )
+    files[f"plugins/engineering-loop/{plugin_skew.LIST}"] = hash_list(files)
     return files
+
+
+def hash_list(files):
+    """Return the text of files.sha256: the plugin's files as they are, a generated one as it will be written."""
+    found = plugin_skew.listing(PLUGIN)
+    prefix = "plugins/engineering-loop/"
+    for path, text in files.items():
+        if path.startswith(prefix) and path != prefix + plugin_skew.LIST:
+            found[path[len(prefix):]] = plugin_skew.digest_bytes(text.encode("utf-8"))
+    return "".join(f"{value}  {rel}\n" for rel, value in sorted(found.items()))
 
 
 def git(root, *args):
@@ -123,8 +137,11 @@ def git(root, *args):
 
 
 def numbers(version):
-    """Return a version's dotted numbers as a tuple that compares."""
-    return tuple(int(part) for part in re.findall(r"\d+", version))
+    """Return a version's three dotted numbers as a tuple that compares; ValueError when it is not x.y.z."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(f"the version {version!r} is not three dotted numbers (x.y.z): a pre-release such as "
+                         "0.3.0-rc.1 sorts below 0.3.0 and a bare 0.3 is not a patch step")
+    return tuple(int(part) for part in version.split("."))
 
 
 def parse_phase(text):
@@ -193,8 +210,11 @@ def version_check(root, base, explicit=False):
     if not changed or old is None:
         return "ok", "version check ok"
     current = json.loads(old)["version"]
-    if numbers(found) > numbers(current):
-        return "ok", "version check ok"
+    try:
+        if numbers(found) > numbers(current):
+            return "ok", "version check ok"
+    except ValueError as error:
+        return "fail", f"plugins/engineering-loop/{SOURCE}: {error}"
     return "fail", (f"{changed[0]} changed against {base} ({len(changed)} file(s) under plugins/engineering-loop) "
                     f"but the version did not increase: {base} has {current}, found {found}; bump \"version\" in "
                     f"plugins/engineering-loop/{SOURCE}, then run: python tools/build_packaging.py")

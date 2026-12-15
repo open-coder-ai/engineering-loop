@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The plugin is pre-release. Its version is 0.2.0, and every change under `plugins/engineering-loop/` raises it
+The plugin is pre-release. Every change under `plugins/engineering-loop/` raises its version
 (`tools/release_phase.json` is open); no version has been released, and the one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent took over. It is installed from this
 repository's default branch, so only the latest commit on `main` gets security fixes, and a fix to the plugin lands there with
 a higher version. The plugin's `version` is in
@@ -10,7 +10,7 @@ a higher version. The plugin's `version` is in
 
 | Version | Supported |
 |---|---|
-| latest commit on `main` (version 0.2.0, pre-release) | yes |
+| latest commit on `main` (pre-release) | yes |
 | an older commit, a fork or a copy | no |
 
 ## Reporting a vulnerability

@@ -1,15 +1,14 @@
 """Write plugins/engineering-loop/files.sha256, the hash list the installed plugin is checked against at intake.
 
-Run it when a release is prepared, with the other generated files: between releases the list in the source may lag the
-files (parallel pull requests change them), and no test requires it current."""
+tools/build_packaging.py writes the same file with the manifests, and CI's `build_packaging.py --check` and a unit test
+fail when it is stale; this tool writes or checks only that one file."""
 import argparse
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
-sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
-import plugin_skew
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_packaging  # noqa: E402
+from build_packaging import PLUGIN, plugin_skew  # noqa: E402
 
 
 def main(argv=None):
@@ -17,14 +16,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 if the list is out of date")
     args = parser.parse_args(argv)
-    path, text = os.path.join(PLUGIN, plugin_skew.LIST), plugin_skew.hash_text(PLUGIN)
+    path = os.path.join(PLUGIN, plugin_skew.LIST)
+    text = build_packaging.expected()[f"plugins/engineering-loop/{plugin_skew.LIST}"]
     try:
         with open(path, encoding="utf-8", newline="") as handle:
             current = handle.read()
     except OSError:
         current = None
     if args.check:
-        print("plugin hashes: " + ("current" if current == text else "out of date: run python tools/plugin_hashes.py"))
+        print("plugin hashes: " + ("current" if current == text else "out of date: run tools/build_packaging.py"))
         return 0 if current == text else 1
     if current != text:
         with open(path, "w", encoding="utf-8", newline="\n") as handle:

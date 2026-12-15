@@ -1,5 +1,6 @@
 """Run one shard of the test suite: every test (module.Class.method) is in exactly one of the COUNT shards.
 
+python3 tools/test_shards.py --drift prints how far tools/test_times.json is from the tests found.
 A shard runs its tests in one process for each CPU. Every process has its own HOME and temporary folder, so tests that
 write there cannot meet the tests of another process.
 """
@@ -70,6 +71,19 @@ def test_ids(names=None, tests=TESTS):
 def test_id(key):
     """Return the test id of a key from test_ids()."""
     return key.split("#")[0]
+
+
+def drift(keys=None, times=None, per_module=None, names=None):
+    """Return how far the stored times are from the tests found: (untimed keys, timed ids that no longer exist,
+    modules with no seconds). A test with no time counts as the median, so a share of them unbalances the shards."""
+    keys = test_ids(names) if keys is None else keys
+    times = load_test_times() if times is None else times
+    per_module = load_times() if per_module is None else per_module
+    ids = {test_id(key) for key in keys}
+    untimed = sorted(key for key in keys if key not in times and test_id(key) not in times)
+    gone = sorted(name for name in times if test_id(name) not in ids)
+    bare = sorted(name for name in modules() if name not in per_module)
+    return untimed, gone, bare
 
 
 def split(ids, count, times):
@@ -191,6 +205,11 @@ def main(argv):
     if argv[:1] == ["--worker"]:
         with open(argv[1], encoding="utf-8") as handle:
             return work(json.load(handle), argv[2])
+    if argv[:1] == ["--drift"]:
+        untimed, gone, bare = drift()
+        print(f"times drift: {len(untimed)} tests have no time, {len(gone)} timed tests no longer exist, "
+              f"{len(bare)} modules have no module seconds")
+        return 0
     if argv[:1] == ["--times-from"]:
         logs = []
         for path in argv[1:]:
