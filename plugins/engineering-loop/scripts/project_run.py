@@ -986,7 +986,7 @@ def check_run(ctx, argv, label, timeout, env=None, cwd=None):
 
 
 def run_preflight(ctx, reason=None, status=None):
-    """Run the preflight; with a status, count every probe session it (or an earlier one) started, pass or fail.
+    """Run the preflight; with a status, count the spend of every probe session it (or an earlier one) started.
 
     The probe's dollar cap is what is left of the project's, as for an item session. The probe records its attempt
     before it runs, so one that fails, or is cut off, is still counted (with no report, at an unknown cost). With
@@ -1017,13 +1017,28 @@ def probe_totals(ctx, status):
     counted = set((status or {}).get("probes_counted") or [])
     for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
         if os.path.basename(path) not in counted:
-            totals["sessions"] += 1
-            add_usage(totals, output_of(path))
+            add_probe(totals, output_of(path))
     return totals
 
 
+def add_probe(totals, output):
+    """Add a probe session's tokens and cost to the totals, not to the item-session count the budget limits.
+
+    A probe is the preflight's own check, not work on an item, so it never uses up the project's session budget
+    (and never makes a measured or costed item session look unreported); what it spent still counts toward the
+    token and usd budgets, and `probe_sessions` says how many ran.
+    """
+    scratch = {"sessions_measured": 0, "tokens": None}
+    add_usage(scratch, output)
+    totals["probe_sessions"] = totals.get("probe_sessions", 0) + 1
+    totals["tokens"] = None if scratch["tokens"] is None and totals["tokens"] is None else (
+        (totals["tokens"] or 0) + (scratch["tokens"] or 0))
+    totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + scratch.get("cache_read_tokens", 0)
+    totals["usd"] = totals.get("usd", 0.0) + scratch.get("usd", 0.0)
+
+
 def count_probes(ctx, status):
-    """Count each probe session the preflight recorded, in the totals like any other session, once each.
+    """Count each probe session the preflight recorded, in the totals (spend only, not the session budget), once each.
 
     A record's name is kept in status["probes_counted"] with its debit, and the status holding both is saved before
     the record is renamed: a crash at any point leaves a record that is counted on resume, or one the saved status
@@ -1033,8 +1048,7 @@ def count_probes(ctx, status):
     found = sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB)))
     fresh = [path for path in found if os.path.basename(path) not in counted]
     for path in fresh:
-        status["totals"]["sessions"] += 1
-        add_usage(status["totals"], output_of(path))  # an empty record: no report, so the totals are a lower bound
+        add_probe(status["totals"], output_of(path))  # an empty record: no report, so the totals are a lower bound
         counted.append(os.path.basename(path))
     if fresh and ctx.get("status"):
         save(ctx, status)  # the debit and the record's name together, before the record is renamed

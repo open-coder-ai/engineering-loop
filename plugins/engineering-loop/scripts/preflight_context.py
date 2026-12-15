@@ -7,6 +7,7 @@ import folder_context
 import loop_paths
 from loop_md import split_command
 from preflight_base import CouldNot, read
+from preflight_ci import latest_run
 from preflight_rules import requires_checks
 
 
@@ -34,6 +35,7 @@ def build_context(args, words):
     return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
             "folder_mode": loop_paths.production_root(root) is None,
             "agent_command": args.agent_command, "timeout": args.timeout, "rules": requires_checks,
+            "ci_runs": latest_run,
             "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS),
             "run_settings": os.path.join(folder, check_backlog.SETTINGS) if split else None}
 

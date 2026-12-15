@@ -127,13 +127,20 @@ def check_default_branch(ctx):
 
 
 def check_ci(ctx):
-    """Check 5: ask GitHub whether the default branch requires a status check; a fact, never a refusal."""
+    """Check 5: what GitHub requires on the default branch and how its latest CI run ended; never a pass unconfirmed."""
     default = plain(raw(ctx["pre"], "Default branch")) or "main"
-    enforced, why = ctx["rules"](loop_paths.project_key(ctx["root"]), default)
-    if enforced:
-        return "pass", f"GitHub requires a status check on {default}"
-    return "skipped", (f"{why}; whether a CI workflow runs on pull requests into {default} is for the agent to read in "
-                    ".github/workflows and tell the person (idea-to-pr step 7)")
+    key = loop_paths.project_key(ctx["root"])
+    enforced, why = ctx["rules"](key, default)
+    state, detail = ctx["ci_runs"](key, default) if ctx.get("ci_runs") else ("unknown", "CI runs were not asked")
+    required = f"GitHub requires a status check on {default}" if enforced else why
+    if state in ("failure", "blocked"):
+        return "fail", f"CI failed: {detail}; {required}; a person must get CI running and green on {default}"
+    if state == "success" and enforced:
+        return "pass", f"{required}; {detail}"
+    if state == "success":
+        return "skipped", f"{why}; {detail}; whether CI runs on pull requests into {default} is for the agent to read"
+    return "skipped", (f"CI unknown, not confirmed passing: {detail}; {required}; the agent reads .github/workflows "
+                       "and tells the person (idea-to-pr step 7)")
 
 
 def check_hooks(ctx):
