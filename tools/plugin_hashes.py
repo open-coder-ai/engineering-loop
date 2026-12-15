@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_packaging  # noqa: E402
-from build_packaging import PLUGIN, plugin_skew  # noqa: E402
+from build_packaging import PLUGIN, HASH_LIST  # noqa: E402
 
 
 def main(argv=None):
@@ -16,8 +16,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 if the list is out of date")
     args = parser.parse_args(argv)
-    path = os.path.join(PLUGIN, plugin_skew.LIST)
-    text = build_packaging.expected()[f"plugins/engineering-loop/{plugin_skew.LIST}"]
+    path = os.path.join(PLUGIN, HASH_LIST)
+    text = build_packaging.expected()[f"plugins/engineering-loop/{HASH_LIST}"]
     try:
         with open(path, encoding="utf-8", newline="") as handle:
             current = handle.read()
@@ -29,7 +29,7 @@ def main(argv=None):
     if current != text:
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
-    print(f"plugin hashes: wrote {plugin_skew.LIST}" if current != text else "plugin hashes: already current")
+    print(f"plugin hashes: wrote {HASH_LIST}" if current != text else "plugin hashes: already current")
     return 0
 
 

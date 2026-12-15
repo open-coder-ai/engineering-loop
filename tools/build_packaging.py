@@ -2,7 +2,6 @@
 import argparse
 import json
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -11,8 +10,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
-import plugin_skew  # noqa: E402  (the one function that hashes the plugin, shared with the installed check)
-
+from plugin_skew import LIST as HASH_LIST, hash_text, numbers  # noqa: E402  (as the installed check hashes)
 SOURCE = ".claude-plugin/plugin.json"
 SOURCE_MARKETPLACE = ".claude-plugin/marketplace.json"
 PHASE_FILE = "tools/release_phase.json"
@@ -112,18 +110,8 @@ def expected():
                     "plugins": index["plugins"],
                 }
             )
-    files[f"plugins/engineering-loop/{plugin_skew.LIST}"] = hash_list(files)
+    files[f"plugins/engineering-loop/{HASH_LIST}"] = hash_text(PLUGIN, files)
     return files
-
-
-def hash_list(files):
-    """Return the text of files.sha256: the plugin's files as they are, a generated one as it will be written."""
-    found = plugin_skew.listing(PLUGIN)
-    prefix = "plugins/engineering-loop/"
-    for path, text in files.items():
-        if path.startswith(prefix) and path != prefix + plugin_skew.LIST:
-            found[path[len(prefix):]] = plugin_skew.digest_bytes(text.encode("utf-8"))
-    return "".join(f"{value}  {rel}\n" for rel, value in sorted(found.items()))
 
 
 def git(root, *args):
@@ -134,14 +122,6 @@ def git(root, *args):
     except OSError:
         return None
     return result.stdout if result.returncode == 0 else None
-
-
-def numbers(version):
-    """Return a version's three dotted numbers as a tuple that compares; ValueError when it is not x.y.z."""
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise ValueError(f"the version {version!r} is not three dotted numbers (x.y.z): a pre-release such as "
-                         "0.3.0-rc.1 sorts below 0.3.0 and a bare 0.3 is not a patch step")
-    return tuple(int(part) for part in version.split("."))
 
 
 def parse_phase(text):

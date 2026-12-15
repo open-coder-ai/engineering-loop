@@ -186,7 +186,8 @@ class DraftTier(unittest.TestCase):
         self.assertLessEqual(set(result["modules"]), set(EVERYTHING))
 
     def test_the_shard_count_follows_the_estimated_seconds_and_never_exceeds_the_modules(self):
-        small = plan(changed=[SCRIPT])
+        fast = {**MAPPING, "paths": {SCRIPT: ["test_agent_packaging"]}}  # one fast module: its own times decide, not the map's
+        small = plan(changed=[SCRIPT], mapping=fast)
         self.assertEqual(small["count"], 1)
         slow = {**MAPPING, "paths": {SCRIPT: ["test_project_run", "test_dry_run_project", "test_dry_run_agent"]}}
         result = plan(changed=[SCRIPT], mapping=slow)

@@ -173,7 +173,7 @@ Version 0.3.1.
   discovered tests have no time; the version rule refuses a version that is not `x.y.z` (`0.3.0-rc.1` sorted below
   `0.3.0`); the README and SECURITY.md no longer state a number the manifest outgrows; `dry_run.py clean` no longer
   refuses a sandbox only because home sits under the temp folder, and names the place that fired; `dry_run.py` stops a
-  hung script or test after 900 seconds; the notice about git settings the loop does not pass prints only for
+  hung script or test after 900 seconds; the 233 s gate work-checkout test runs as four parts and test discovery is cached; the notice about git settings the loop does not pass prints only for
   credential routes in a specs repo with a remote, once per run; no file lock (Windows) and no dir_fd (Windows
   snapshot) are said in one line; `tools/vendors.json` has no tabs.
 - `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
