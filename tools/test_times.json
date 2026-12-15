@@ -1408,7 +1408,6 @@
   "test_e2e_run.WrongMoves.test_a_record_left_uncommitted_in_the_specs_repo_is_refused_at_merge": 2.051,
   "test_e2e_run.WrongMoves.test_a_requirement_missing_from_verify_fails_coverage_and_is_refused_at_merge": 2.597,
   "test_e2e_run.WrongMoves.test_a_requirement_nobody_could_prove_opens_a_pull_request_but_is_not_merged_by_the_loop": 2.218,
-  "test_e2e_run.WrongMoves.test_a_reviewer_saves_its_own_findings_and_the_orchestrator_ends_the_run_from_the_file": 0.98,
   "test_e2e_run.WrongMoves.test_a_run_that_has_used_its_agent_runs_is_stopped_by_the_budget": 1.111,
   "test_e2e_run.WrongMoves.test_a_sign_in_check_in_a_task_that_declared_no_security_area_is_reported": 0.768,
   "test_e2e_run.WrongMoves.test_a_small_task_that_changes_more_files_than_it_declared_exceeds_its_sizing": 0.805,
@@ -6979,6 +6978,7 @@
   "test_el_rec.SavedReplyClosesItsEnd.test_an_agent_that_is_not_one_of_those_is_never_closed_by_a_save": 0.15,
   "test_collect_run_summary.BeginEndAndSaveFindings.test_save_findings_writes_the_reply_unchanged_and_closes_the_readonly_reviewers_end": 0.169,
   "test_evidence_answers.AcceptedByTheScripts.test_the_list_numbers_each_item_and_the_answers_as_written_are_saved_and_ended_by_the_save": 0.414,
-  "test_save_findings_tidy.SaveFindingsTidy.test_a_tidied_reply_is_recorded_with_its_counts_when_the_save_closes_the_end": 0.227
+  "test_save_findings_tidy.SaveFindingsTidy.test_a_tidied_reply_is_recorded_with_its_counts_when_the_save_closes_the_end": 0.227,
+  "test_e2e_run.WrongMoves.test_the_orchestrator_saves_a_reviewers_findings_and_the_save_ends_the_run": 0.98
  }
 }

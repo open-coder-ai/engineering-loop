@@ -589,7 +589,7 @@ class WrongMoves(RepoCase):
         self.refused(run, "collect_run_summary.py", "budget", run.folder,
                      says="budget: REACHED (2 agent runs, limit 2)")
 
-    def test_a_reviewer_saves_its_own_findings_and_the_orchestrator_ends_the_run_from_the_file(self):
+    def test_the_orchestrator_saves_a_reviewers_findings_and_the_save_ends_the_run(self):
         run = self.run_to("spec")
         where = ["--stage", "build", "--agent", "reviewer-agent", "--task", "T01"]
         saved = os.path.join(run.folder, ".run", "handoff", "T01", "findings-review.md")
@@ -601,7 +601,7 @@ class WrongMoves(RepoCase):
         run.ok("collect_run_summary.py", "begin", run.folder, *where, "--findings-file", saved)
         code, out = run.script("collect_run_summary.py", "save-findings", run.folder, saved, stdin=reply)
         self.assertEqual(code, 0, out)
-        self.assertIn("read ", run.ok("collect_run_summary.py", "end", run.folder, *where, "--findings-file", saved))
+        self.assertIn("closed by the save", out)
         run.ok("collect_run_summary.py", "write", run.folder)
 
     def test_working_files_are_never_staged_in_the_specs_repo(self):

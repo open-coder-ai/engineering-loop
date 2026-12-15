@@ -18,6 +18,7 @@ def close_saved(spec_dir, rel, counts):
                     event.get(name) == value for name, value in (("stage", stage), ("agent", agent), ("task", task))))
                 values = {"stage": stage, "agent": agent, "task": task, "model": start.get("model"), "read": rel,
                           "blocking": counts[0], "non_blocking": counts[1]}
+                values.update({"head": start["head"]} if start.get("head") else {})  # close_review.py reads it
                 add_event(spec_dir, "agent", values)
                 return f"end: {stage} {agent}{' ' + task if task else ''} recorded (its return, closed by the save)"
     return ""
