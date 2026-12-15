@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.8.
+Version 0.3.9.
 
 - The gate judges `GIT`, `Git`, `GH`, `git.EXE` and `gh.exe` exactly as `git` and `gh`, on every platform: a case-insensitive
   file system (Windows, the default macOS) runs them as git and gh, and the program name was compared case-sensitively,
@@ -38,6 +38,14 @@ Version 0.3.8.
   branch with no link record is refused with the repair named; a PowerShell call is judged by the paths it names as
   well as its folder; `setup_guardrails.py` detects `Dockerfile.dev`, `*.Dockerfile` and nested workflow folders,
   takes `--agents`, and stops with one line when `chock init` fails.
+- Skill prose an agent can follow, at lower cost (F-EL-SKILLS): ship waits for CI in the background (Monitor, or a short
+  poll) and again after every push, never in one 30-minute foreground command; a refusal points at the gate file's one
+  entry, not the 112 KB file; folder mode, migration, the split folder and amendments, and the run log's build and ship
+  records are in files read only where used; `run_in_worktree.py` and `run_in_checkout.py` take `--log FILE`, so a test
+  log is kept by the script and only its last 40 lines are read; `check_settings.py` checks the settings file for every
+  line a run needs at step 0 and after setup; the lead's allow rules carry `loop_features.py list` and the Monitor tool;
+  the project lead's background limit is the item's own time limit (at most 2 hours); the README lists the folders and
+  commands to pre-approve; `idea-to-pr` and `project-lead` no longer send the reader to each other for the same step.
 - The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
   (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
   `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command

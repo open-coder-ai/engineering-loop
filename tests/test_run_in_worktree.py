@@ -102,6 +102,21 @@ class Session(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.work, "made.txt")))
 
     @unittest.skipUnless(BOXED, f"the verify box is not available here: {WHY}")
+    def test_log_keeps_the_whole_output_in_the_spec_folders_run_handoff_and_prints_its_end(self):
+        log = os.path.join(self.other, ".run", "handoff", "T01", "tests.log")
+        code, out, err = run_script("run_in_worktree.py", "--log", log, sys.executable, "-c",
+                                    "for n in range(100): print('row', n)\nraise SystemExit(4)", cwd=self.work,
+                                    env=self.env)
+        self.assertEqual(code, 4, err)
+        self.assertIn("row 99", out)
+        self.assertNotIn("row 10\n", out)
+        with open(log, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().count("row "), 100)
+        code, _, err = run_script("run_in_worktree.py", "--log", os.path.join(self.work, ".run", "handoff", "x.log"),
+                                  sys.executable, "-c", "1", cwd=self.work, env=self.env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("inside the checkout", err)
+
     def test_a_write_outside_the_work_checkout_fails_in_the_box(self):
         inside = os.path.join(self.work, "x")
         code, err = self.run_it(sys.executable, "-c", f"open({inside!r}, 'w').close()")
