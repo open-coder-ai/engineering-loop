@@ -1,7 +1,10 @@
 """Small helpers for starting and watching one item session."""
 import contextlib
+import json
 import os
+import re
 import signal
+import time
 
 from project_run_base import layout2
 
@@ -126,3 +129,104 @@ def release_signals(noted, act=True):
             signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
     if act and noted["came"]:
         signal.raise_signal(noted["came"][0])
+
+
+def add_elapsed(entry, before, begun):
+    """Set an item's elapsed seconds to what its earlier sessions took plus this one's so far (no item: no entry)."""
+    if entry is not None:
+        entry["elapsed"] = before + time.monotonic() - begun
+
+
+def span(seconds):
+    """Return a length of time as 45s, 4m30s or 1h02m03s."""
+    hours, rest = divmod(max(0, int(seconds)), 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}h{minutes:02d}m{secs:02d}s" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"
+
+
+NAME = re.compile(r"[A-Za-z0-9_.:-]{1,40}")  # a tool's or an item's name
+PATH = re.compile(r"[\w./\\:@+~ -]{1,200}")  # no "=", quote, comma or bracket: `password=abc` is never a path
+
+
+class Progress:
+    """Print one line when a session starts, one a minute while it runs and one when it ends.
+
+    A line holds names, sizes and times only: never what a command printed, a file held or a tool was given beyond
+    the tool's name and one path, and a path with anything but plain name characters in it is left out.
+    """
+
+    EVERY = 2  # heartbeats between lines: the driver wakes every 30 s, so a line a minute
+    TAIL = 65536  # bytes read from the end of the session's output to find its last tool call
+    CUT = 80
+
+    def __init__(self, stem, item, mode, begun, deadline):
+        self.output, self.begun, self.beats = stem + ".out", begun, 0
+        self.label = f"[{item if isinstance(item, str) and NAME.fullmatch(item) else 'session'}]"
+        self.mode, self.limit = mode, deadline - begun
+
+    def say(self, text):
+        """Print a line now, flushed: a person watching a long run sees it as it comes."""
+        with contextlib.suppress(OSError, ValueError):  # a closed or broken stdout never ends a session
+            print(f"{self.label} {text}", flush=True)
+
+    def start(self):
+        """Say that the session started, with its mode and time limit."""
+        self.say(f"session started, mode {self.mode}, time limit {span(self.limit)}")
+        return self
+
+    def tick(self, last_progress, mark=()):
+        """Count a heartbeat; on every second one say how long the session has run and how much it has written."""
+        self.beats += 1
+        if self.beats % self.EVERY:
+            return
+        now = time.monotonic()
+        size = sum(item[1] for item in mark) or self.size_of(self.output)
+        step = self.last_step()
+        self.say(f"session running {span(now - self.begun)}, last activity {span(now - last_progress)} ago, "
+                 f"transcript {size // 1024} KB" + (f", last step: {step}" if step else ""))
+
+    def end(self, process, finished):
+        """Say that the session ended, with its exit code, or that the driver ended it, and how long it ran."""
+        code = getattr(process, "returncode", None)
+        how = f"exit {code}" if finished and isinstance(code, int) else "ended by the driver" if not finished \
+            else "exit unknown"
+        self.say(f"session ended, {how}, elapsed {span(time.monotonic() - self.begun)}")
+
+    @staticmethod
+    def size_of(path):
+        """Return a file's size in bytes, 0 when it is not there."""
+        with contextlib.suppress(OSError):
+            return os.path.getsize(path)
+        return 0
+
+    def last_step(self):
+        """Return 'Tool path' for the last tool call in the session's output, cut short; '' when none can be read."""
+        try:
+            with open(self.output, "rb") as handle:
+                size = handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, size - self.TAIL))
+                lines = handle.read().decode("utf-8", "replace").splitlines()[1 if size > self.TAIL else 0:]
+        except OSError:
+            return ""
+        for line in reversed(lines):
+            for call in reversed(self.calls(line)):
+                return call[:self.CUT]
+        return ""
+
+    def calls(self, line):
+        """Return the 'Tool path' texts of the tool calls in one line of stream output; none for any other line."""
+        try:
+            row = json.loads(line)
+        except ValueError:
+            return []
+        message = row.get("message") if isinstance(row, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        found = []
+        for part in content if isinstance(content, list) else []:
+            name = part.get("name") if isinstance(part, dict) and part.get("type") == "tool_use" else None
+            if not isinstance(name, str) or not NAME.fullmatch(name):
+                continue
+            given = part.get("input") if isinstance(part.get("input"), dict) else {}
+            path = next((given[key] for key in ("file_path", "path", "notebook_path") if key in given), None)
+            found.append(f"{name} {path}" if isinstance(path, str) and PATH.fullmatch(path) else name)
+        return found

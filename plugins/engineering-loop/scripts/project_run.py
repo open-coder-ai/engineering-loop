@@ -71,7 +71,7 @@ from project_run_usage import (
 from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
-    new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
+    Progress, add_elapsed, new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
@@ -1323,8 +1323,7 @@ def run_session(ctx, status, prompt, entry=None):
             session_mark(ctx, held)
             status["session"] = None
             reserve(status, held, None)
-            if entry is not None:
-                entry["elapsed"] = before + time.monotonic() - begun
+            add_elapsed(entry, before, begun)
             with contextlib.suppress(Exception):
                 count_session(totals, stem + ".out", session_id, started)
             with contextlib.suppress(Exception):
@@ -1349,6 +1348,7 @@ def run_session(ctx, status, prompt, entry=None):
     try:
         release_signals(noted)  # one that came from the launch to the lock's release is raised here: ended() acts
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))
+        note = Progress(stem, held, mode, begun, deadline).start()
         while True:
             try:
                 wait_leader(process, max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
@@ -1370,17 +1370,17 @@ def run_session(ctx, status, prompt, entry=None):
                         if entry is not None:
                             entry["stalled"] = stall
                         break
+                note.tick(last_progress, mark)
                 status["session"]["heartbeat_at"] = now()
-                if entry is not None:
-                    entry["elapsed"] = before + time.monotonic() - begun
+                add_elapsed(entry, before, begun)
                 save(ctx, status)
     except BaseException:
         ended()
         raise
+    note.end(process, finished)
     session_mark(ctx, held)
     status["session"] = None
-    if entry is not None:
-        entry["elapsed"] = before + time.monotonic() - begun
+    add_elapsed(entry, before, begun)
     count_session(totals, stem + ".out", session_id, started)
     reserve(status, held, None)  # after the count: the session is in flight until it is counted, never unreported
     check_orphans(status)
