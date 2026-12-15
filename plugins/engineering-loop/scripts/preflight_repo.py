@@ -3,6 +3,7 @@ import os
 import re
 
 import check_backlog
+import interpreter
 import loop_gate
 import loop_paths
 from preflight_base import HERE, approve_hint, no_gh, no_origin, plain, raw, read, run
@@ -150,4 +151,4 @@ def check_hooks(ctx):
     if loop_gate.hooks_installed(ctx["root"]):
         return "pass", "the loop's git hooks are installed in this clone"
     gate = os.path.join(HERE, "loop_gate.py")
-    return "fail", f"the loop's git hooks are not installed here; a person must run: python3 {gate} git-hooks install"
+    return "fail", f"the loop's git hooks are not installed here; a person must run: {interpreter.command()} {gate} git-hooks install"
