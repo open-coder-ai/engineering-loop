@@ -8,12 +8,14 @@ import time
 
 import loop_paths
 from gate_base_clock import (  # noqa: F401
-    CannotCheck, OutOfTime, DryRun, CLOCK, check_clock, CHECK_EVERY, WORK, tick, TickingText,
+    CannotCheck, OutOfTime, DryRun, CLOCK, SPENT, check_clock, CHECK_EVERY, WORK, tick, TickingText, phase, spent_in,
+    spent_line,
 )
 from gate_base_consts import (  # noqa: F401
     LOOP_FILE, UNREAD_REF, BUILT, ENV_SET, COMMAND_ENV, UNPARSED, STDIN_PUSH, STDIN_CONFIG, STDIN_GIT, POSITIONAL,
     CARRIED, XARGS_SHELL, STEP_ENV, SCRIPT, EXPANSION, GITWORD, WRAPPED, BRACES, CURRENT, PUSH_LIKE, PR_LINK,
     HOOKS_REFUSAL, ZEROS, COMMIT_VALUES, SCRIPT_DEPTH, ALIAS_DEPTH, HOOK_VERSION, UNREADABLE, SHELLS, GIT_VALUE_FLAGS,
+    WRITE_OUT,
     WINDOWS, REDIRECTED, BARE_REFUSAL, UNREAD_WORD, EVAL_WORD, NETWORK_WORDS, UNREADABLE_INPUT, WRITE_VALUES,
     COMMIT_LONG_VALUES, SPECS_FILES, STATE_FILES, SPEC_STATE_FILES, STATE_REFUSAL, HOOK_SECONDS,
     GH_VALUE_FLAGS, EDIT_VALUE_FLAGS, MERGE_VALUE_FLAGS,
@@ -87,7 +89,7 @@ def run_in_time(*args, **kwargs):
     if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
         made = set(loop_paths.SNAPSHOTS)
         try:  # the wait for the lock and the snapshot count against the time this call has
-            with loop_paths.within_deadline(kwargs.get("timeout") or 3600):
+            with phase("private git folder and lock"), loop_paths.within_deadline(kwargs.get("timeout") or 3600):
                 argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"), snapshot=True)
         except subprocess.TimeoutExpired:
             CLOCK["expired"] = True
@@ -95,7 +97,8 @@ def run_in_time(*args, **kwargs):
         end = loop_paths.ender(made)
         args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:
-        done = RUN_PROCESS(*args, **kwargs)
+        with phase("git and other programs"):
+            done = RUN_PROCESS(*args, **kwargs)
     except BaseException as error:
         end(False)
         if isinstance(error, subprocess.TimeoutExpired):
@@ -116,6 +119,7 @@ class within:
         """Start the clock and put the bounded runner in place of subprocess.run."""
         self.before = subprocess.run
         CLOCK.update(deadline=time.monotonic() + self.seconds, expired=False)
+        SPENT.clear()
         loop_paths.DEADLINE.append(CLOCK["deadline"])  # the lock waits and snapshots of the questions count too
         loop_paths.ON_EXPIRY.append(self.mark)
         subprocess.run = run_in_time
