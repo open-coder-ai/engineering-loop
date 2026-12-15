@@ -8,7 +8,6 @@ import uuid
 import check_backlog
 import gate_seen
 import gate_unread
-import interpreter
 import loop_paths
 import project_run
 from guard_checks.report import esc
@@ -82,7 +81,7 @@ def lead_prompt(folder, production, splits=None, request=None, features=None):
     a template for the request part (REQUESTS has today's); the skill's name and the sandbox's facts stay fixed.
     features (layout 2): the sentence naming the features to run; read from the splits' folders under `folder` if
     None."""
-    preflight = f'{interpreter.command()} "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
+    preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
     values = {"FOLDER": folder, "PRODUCTION": production, "SPLITS": ", ".join(splits or []), "STEP": STEP,
               "PREFLIGHT": preflight,
               "FEATURES": features_sentence(folder, splits) if features is None else features}
