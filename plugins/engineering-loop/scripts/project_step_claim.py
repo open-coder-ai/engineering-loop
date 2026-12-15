@@ -12,6 +12,20 @@ import project_sync as sync
 from project_step_stale import clear_stale
 from project_run import NotNow
 
+DEFAULT_PARALLEL = 3  # features of a split that run at once; `run --max-parallel` sets another number
+
+
+def check_parallel(ctx, status, item):
+    """Refuse a feature's run while as many other features run as the cap allows (layout 2): the run waits, it is
+    not failed. Each live run may spend its session cap, so the project budget check after this one still holds."""
+    cap = ctx.get("max_parallel", DEFAULT_PARALLEL)
+    if cap < 1:
+        raise run.Refused(f"--max-parallel must be 1 or more, not {cap}")
+    live = [name for name in run.live_runs(status, ctx) if name != item]
+    if len(live) >= cap:
+        raise NotNow(f"{cap} features are running ({', '.join(live)}), the most that run at once; start {item} once "
+                     "one has ended, or run with a larger --max-parallel")
+
 
 def ready(status):
     """Return the items a run may start now: ready or running, the repair item alone while there is one."""
@@ -93,6 +107,8 @@ def claimed(ctx, status, backlog, item):
     run.stop_requested(ctx, status)
     if item in run.live_runs(status, ctx):
         raise NotNow(f"{item} is already running in another project_step.py run")
+    if run.layout2(ctx):
+        check_parallel(ctx, status, item)
     run.check_project(ctx, status["approval"])
     run.reconcile_delivery(ctx, status)
     run.retry_locks(ctx, status)

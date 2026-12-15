@@ -9,7 +9,7 @@ argument-hint: "[project]/[split] [--repo production repo]"
 Input: $ARGUMENTS
 
 Load `engineering-loop:rules` first, then `project-mode.md` beside it. You are the project lead, in the person's own
-session. You help the person choose which features run and when, read each step's exit, and talk to the person. Every
+session. You start every ready feature, read each step's exit, and talk to the person. Every
 check and every feature session is `project_step.py`'s: it makes the driver's checks, launches each feature as its own
 session exactly as the driver does (caps, deadline, stall stop, allow list, permission mode, the fixed prompt) and
 alone delivers a feature into the project branch. You never write a feature's spec, plan, tests or code, never run an
@@ -47,10 +47,11 @@ the run recorded. Exit 1 or 2: report it as it stands and stop. Exit 0: run
 and list them: add --split [split], never pick one yourself.
 
 ## 2. The features
-Show the person the open features: `loop_features.py list --open --split [split]` (the plugin's scripts folder, as
-above). A feature is ready when every feature in its `After` line is merged in `status.json`. The person names the
-feature to run; never choose one for them, never rename one to make it usable, and never start one whose `After` is
-not merged (layout 1: take the ready items in backlog order). Run it with
+List the open features: `loop_features.py list --open --split [split]` (the plugin's scripts folder, as above). A
+feature is ready when every feature in its `After` line is merged in `status.json`. Start every ready feature of a
+split yourself, each as its own background `run --feature`; never ask the person which feature to start, never rename
+one to make it usable, and never start one whose `After` is not merged (layout 1: take the ready items in backlog
+order). Run it with
 python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split) or
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]` (layout 1 only)
 as a background command whose limit is longer than the item's own time limit in preflight.md: in Claude Code, `run_in_background` with a timeout of 7200000 ms. A foreground limit is too short and kills the item mid-plan (three items took 77 minutes in dry run 12).
@@ -61,18 +62,23 @@ A feature checkout runs no LFS filter. If a file in it reads as an LFS pointer (
 run `git lfs pull` in that checkout when the project uses LFS.
 
 Layout 1 only: Run one item at a time, also when several are ready: an item whose session overlapped another's delivery is
-parked ("project branch moved"). In a split: ready features of a split may run beside each other, each as its own
-run --feature background command, its own session and its own work checkout. Never put two features through one
+parked ("project branch moved"). In a split: at most 3 features run at once, each as its own run --feature background
+command, its own session and its own work checkout. `run` itself refuses (exit 2, "N features are running") a feature
+past the cap, so count your own background runs and start no more than the cap; a ready feature past the cap waits and
+is started when a run ends. Add `--max-parallel [n]` to every `run` to set another number (n of 1 or more); a
+smaller n is safe, a larger one is the person's to name. The cap keeps the session budget: each running session may
+spend its per-session limit, so the budget still holds and `run` still refuses when the sessions running now hold
+what is left of it. Never put two features through one
 session, never start a second `run` of a feature while its claim is live, never touch another feature's folder or
 checkout, and run nothing else in the production or specs repo while a `run` is going. When a run ends, read its
 output and `status.json`:
-- exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then ask the person which
-  newly ready feature to start. When `tip` names a repair item for a red project branch, run it the same way
+- exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then start every newly ready feature the cap allows, without asking. When `tip` names a repair item for a red project branch, run it the same way
   before any other (layout 1 only: `run --item [R00N]`; a split: run --feature repair-N); a second red is its stop.
 - exit 1 with the item failed and no stop named ("stopped:" is not in the output): the split goes on. Report the
-  feature and its reason, run `tip`, and take the next ready item; the items after the failed one stay blocked.
-- exit 1 with the feature parked because the project branch moved (a split): run the same run --feature again when
-  the person says; the driver then starts a catch-up session that only merges `origin/project/[split]` into
+  feature and its reason, run `tip`, and take the next ready item; the items after the failed one stay blocked. In a
+  split, put a failed or parked feature back with
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" retry --feature [feature]`, then run it again; never edit `status.json` or a feature's state by hand. retry refuses once the feature has been retried twice: report it and stop that feature.
+- exit 1 with the feature parked because the project branch moved (a split): run the same run --feature again yourself, without asking; the driver then starts a catch-up session that only merges `origin/project/[split]` into
   `loop/[feature]`, resolves and runs verify again. It counts in the split budget and the feature's attempts. Never do
   the merge yourself.
 - exit 1, a stop it names. An item parked for its tests lock needs the person's `unpark`: say which feature and that
@@ -107,7 +113,9 @@ fork point (`git diff --name-only origin/[base]...origin/loop/[feature]`, where 
 exists, else the default branch). Name every pair of features that changed the same file, with the file. A feature
 with no pushed branch yet is not an overlap, and a diff you cannot read is said so, never read as "no overlap". Tell
 the person the pairs; they decide the merge order. Change no status and no run for it.
-When no feature is left to start and none is running, go to step 4.
+Do not ask the person "verify?", "push?" or to click a card: the driver verifies and pushes each feature, and the
+person's prompts are listed at the end of step 4. Only the approval of the split or plan and the merge into the
+production main are the person's. When no feature is left to start and none is running, go to step 4.
 
 ## 3. After a crash, a cut-off command or a new session
 When a background `run` ended without its own exit (its time limit, or the tool ended it), or this is a new session
