@@ -6,6 +6,7 @@ import re
 
 import toolchain
 
+MODULE = "-m"  # the python flag that runs a module
 STAMP = ".loop-toolchain.json"
 REQUIREMENTS = ("requirements.txt", "requirements-dev.txt", "requirements-test.txt",
                 os.path.join("requirements", "test.txt"), os.path.join("requirements", "dev.txt"))
@@ -75,7 +76,7 @@ def last_line(output):
 def pip(run, venv, args, seconds, where):
     """Run pip in the venv from `where` (never the repo); return (exit code, output)."""
     env = {**os.environ, **PIP_ENV}
-    return run([toolchain.python_in(venv), "-m", "pip", "install", "--quiet", *args], where, seconds, env=env)
+    return run([toolchain.python_in(venv), MODULE, "pip", "install", "--quiet", *args], where, seconds, env=env)
 
 
 def interpreter_version(run, interpreter, where):
@@ -102,7 +103,7 @@ def provision(root, interpreter, runners, run, seconds=300):
         return "pass", f"python venv reused at {venv} (still current)"
     made = not os.path.isfile(toolchain.python_in(venv))
     if made:
-        code, out = run([interpreter, "-m", "venv", venv], where, seconds)
+        code, out = run([interpreter, MODULE, "venv", venv], where, seconds)
         if code != 0:
             return "fail", (f"python venv not created ({last_line(out)}); install the python venv module (Debian: "
                             "python3-venv) or name a user-owned python in preflight.md")
