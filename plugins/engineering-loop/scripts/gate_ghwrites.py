@@ -8,21 +8,24 @@ from gate_shell import subcommand
 PERSON = "Only a person does that: say it in your report and the person posts it."
 
 PR_REFUSED = {
-    "review": "gh pr review (any form: comment, request-changes, approve): no agent reviews a pull request. " + PERSON,
-    "comment": "gh pr comment: no agent comments on a pull request this way. " + PERSON,
-    "close": "gh pr close: no agent closes a pull request. A person closes it; say why in your report.",
-    "reopen": "gh pr reopen: no agent reopens a pull request. A person reopens it; say why in your report.",
+    "review": "A gh pr review in any form (comment, request-changes, approve) is refused: no agent reviews a pull "
+              "request. " + PERSON,
+    "comment": "A gh pr comment is refused: no agent comments on a pull request this way. " + PERSON,
+    "close": "A gh pr close is refused: no agent closes a pull request. A person closes it; say why in your report.",
+    "reopen": "A gh pr reopen is refused: no agent reopens a pull request. A person reopens it; say why in your "
+              "report.",
 }
 ISSUE_REFUSED = {
-    "comment": "gh issue comment: no agent comments on an issue. " + PERSON,
+    "comment": "A gh issue comment is refused: no agent comments on an issue. " + PERSON,
 }
-EDIT_OTHER = ("gh pr edit with an option other than --title, --body or --body-file: no agent changes a pull "
-              "request's base, reviewers, labels or state. A person does that; to update the report on the pull "
+EDIT_OTHER = ("A gh pr edit with an option other than --title, --body or --body-file is refused: no agent changes a "
+              "pull request's base, reviewers, labels or state. A person does that; to update the report on the pull "
               "request, edit its title or body.")
-API_WRITE = ("gh api {method} to {what}: no agent writes pull requests, issues, comments, reviews, merges or git "
-             "refs through the API. A person does that; say what is needed in your report. Reading (GET) is fine.")
-GRAPHQL_WRITE = ("gh api graphql {name}: no agent comments on, closes or reopens a pull request or an issue through "
-                 "GraphQL. A person does that; say what is needed in your report.")
+API_WRITE = ("A gh api {method} to {what} is refused: no agent writes pull requests, issues, comments, reviews, "
+             "merges or git refs through the API. A person does that; say what is needed in your report. Reading (GET) "
+             "is fine.")
+GRAPHQL_WRITE = ("A gh api graphql {name} is refused: no agent comments on, closes or reopens a pull request or an "
+                 "issue through GraphQL. A person does that; say what is needed in your report.")
 
 EDIT_ALLOWED = {"--title": True, "-t": True, "--body": True, "-b": True, "--body-file": True, "-F": True,
                 "--repo": True, "-R": True}
