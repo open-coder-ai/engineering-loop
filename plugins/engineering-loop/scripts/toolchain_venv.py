@@ -35,7 +35,7 @@ def pyproject_dependencies(root, extras):
     for name in extras:
         found += list((project.get("optional-dependencies") or {}).get(name) or [])
         found += [item for item in (data.get("dependency-groups") or {}).get(name) or [] if isinstance(item, str)]
-    return [item for item in found if isinstance(item, str) and item.strip() and not item.lstrip().startswith("-")]
+    return [item for item in found if isinstance(item, str) and item.strip()]
 
 
 def wanted(root, runners, entry):
@@ -48,6 +48,46 @@ def wanted(root, runners, entry):
             own += " " + handle.read().lower()
     has = re.search(r"(^|[^a-z0-9_-])" + entry["runner"] + r"\b", own)
     return files, deps, [] if has else named or [entry["runner"]]
+
+
+def pip_option(root, files, deps, seen=None):
+    """Return "<file>:<line> uses pip option <opt>" for the first pip option line, or None; `-r` of a repo file is read.
+
+    An editable install can write build output into the repo and an index option can redirect downloads, so a
+    requirements line that starts with "-" is never installed, whole or in part. `-r` naming a file inside `root`
+    is followed; any other `-` line, `-c` included, is refused.
+    """
+    seen = set() if seen is None else seen
+    for entry in deps:
+        if entry.lstrip().startswith("-"):
+            return f"pyproject.toml:dependencies uses pip option {entry.split()[0]}"
+    for path in files:
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
+        name = os.path.relpath(path, root)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                lines = handle.read().splitlines()
+        except OSError:
+            continue
+        for number, line in enumerate(lines, 1):
+            word = line.split("#")[0].strip()
+            if not word.startswith("-"):
+                continue
+            option, _, joined = word.split()[0].partition("=")
+            words = word.split()
+            target = (joined or (words[1] if len(words) > 1 else "")) if option in ("-r", "--requirement") else ""
+            nested = os.path.join(os.path.dirname(path), target) if target else ""
+            top = os.path.realpath(root) + os.sep
+            if nested and os.path.isfile(nested) and os.path.realpath(nested).startswith(top):
+                found = pip_option(root, [nested], [], seen)
+                if found:
+                    return found
+                continue
+            return f"{name}:{number} uses pip option {option}"
+    return None
 
 
 def stamp_of(root, interpreter, version, files, deps, runners):
@@ -98,6 +138,9 @@ def provision(root, interpreter, runners, run, seconds=300):
     if version is None:
         return "fail", f"python venv not provisioned: the interpreter `{interpreter}` does not run; name one that does"
     files, deps, add = wanted(root, runners, entry)
+    refused = pip_option(root, files, deps)
+    if refused:
+        return "fail", f"python venv not provisioned: {refused}; install it yourself or remove it"
     stamp = stamp_of(root, interpreter, version, files, deps, add)
     if os.path.isfile(toolchain.python_in(venv)) and read_stamp(venv) == stamp:
         return "pass", f"python venv reused at {venv} (still current)"

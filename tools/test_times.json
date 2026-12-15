@@ -6997,6 +6997,11 @@
   "test_collect_run_summary.BeginEndAndSaveFindings.test_save_findings_writes_the_reply_unchanged_and_closes_the_readonly_reviewers_end": 0.169,
   "test_evidence_answers.AcceptedByTheScripts.test_the_list_numbers_each_item_and_the_answers_as_written_are_saved_and_ended_by_the_save": 0.414,
   "test_save_findings_tidy.SaveFindingsTidy.test_a_tidied_reply_is_recorded_with_its_counts_when_the_save_closes_the_end": 0.227,
-  "test_e2e_run.WrongMoves.test_the_orchestrator_saves_a_reviewers_findings_and_the_save_ends_the_run": 0.98
+  "test_e2e_run.WrongMoves.test_the_orchestrator_saves_a_reviewers_findings_and_the_save_ends_the_run": 0.98,
+  "test_toolchain.Venv.test_plain_lines_comments_and_hashes_install_as_before": 0.003,
+  "test_toolchain.Venv.test_a_pyproject_dependency_that_is_an_option_is_refused_not_dropped": 0.005,
+  "test_toolchain.Venv.test_an_r_line_naming_a_file_in_the_repo_is_followed_and_one_outside_is_refused": 0.004,
+  "test_toolchain.Venv.test_an_editable_line_is_refused_and_named_and_nothing_is_installed": 0.002,
+  "test_toolchain.Venv.test_index_find_links_trusted_host_and_constraint_options_are_refused_too": 0.004
  }
 }

@@ -123,6 +123,46 @@ class Venv(Home):
         self.assertEqual(status, "fail")
         self.assertIn("`nopython`", line)
 
+    def refused(self, text, name="requirements.txt"):
+        """Provision with `text` as a requirements file; return (status, line, the stub)."""
+        write(self.repo, name, text)
+        stub = Stub()
+        status, line = toolchain_venv.provision(self.repo, "python3", ["pytest"], stub)
+        return status, line, stub
+
+    def test_an_editable_line_is_refused_and_named_and_nothing_is_installed(self):
+        status, line, stub = self.refused("flask\n-e .\n")
+        self.assertEqual(status, "fail")
+        self.assertIn("not provisioned: requirements.txt:2 uses pip option -e; install it yourself or remove it", line)
+        self.assertEqual((stub.pips(), [c for c in stub.calls if c[0][2:3] == ["venv"]]), ([], []))
+
+    def test_index_find_links_trusted_host_and_constraint_options_are_refused_too(self):
+        for text, option in (("--index-url https://x/simple\n", "--index-url"), ("--extra-index-url=https://x\n",
+                             "--extra-index-url"), ("-f ./wheels\n", "-f"), ("--find-links x\n", "--find-links"),
+                             ("--trusted-host x\n", "--trusted-host"), ("-c cons.txt\n", "-c")):
+            status, line, _ = self.refused("flask\n" + text)
+            self.assertEqual(status, "fail", text)
+            self.assertIn(f"requirements.txt:2 uses pip option {option};", line)
+
+    def test_an_r_line_naming_a_file_in_the_repo_is_followed_and_one_outside_is_refused(self):
+        write(self.repo, "base.txt", "flask\n-e .\n")
+        _, line, _ = self.refused("-r base.txt\n")
+        self.assertIn("base.txt:2 uses pip option -e", line)
+        write(self.repo, "base.txt", "flask\n")
+        self.assertEqual(self.refused("-r base.txt\n")[0], "pass")
+        self.assertIn("-r", self.refused("-r ../outside.txt\n")[1])
+
+    def test_plain_lines_comments_and_hashes_install_as_before(self):
+        status, _, stub = self.refused("flask==3.0 --hash=sha256:abc  # pinned\n# -e . is a comment\n\nrequests\n")
+        self.assertEqual(status, "pass")
+        self.assertEqual(stub.pips()[0][:1], ["-r"])
+
+    def test_a_pyproject_dependency_that_is_an_option_is_refused_not_dropped(self):
+        write(self.repo, "pyproject.toml", '[project]\nname = "d"\ndependencies = ["-e ."]\n')
+        status, line = toolchain_venv.provision(self.repo, "python3", ["pytest"], Stub())
+        self.assertEqual(status, "fail")
+        self.assertIn("pyproject.toml:dependencies uses pip option -e", line)
+
 
 class Environment(Home):
     """The item session's environment has the venv's program folder first on PATH and VIRTUAL_ENV, never an activation."""
