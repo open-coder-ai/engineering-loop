@@ -439,7 +439,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 upstream; with `--branch loop/[name]` they fetch origin and read `origin/loop/[name]` against the base branch's
 remote-tracking ref instead, so the answer does not depend on what the clone has checked out (a failed fetch is exit 2,
 a branch origin lacks is refused, every other refusal stands). The gate runs in three layers, and each has a limit:
-- In Claude Code the plugin runs the gate as a hook before every Bash, PowerShell, Write, Edit, MultiEdit and
+- In Claude Code the plugin runs the gate as a hook before every Bash, PowerShell, Monitor, Write, Edit, MultiEdit and
   NotebookEdit call, and refuses a shell command that breaks a rule (`git commit`, the other commands that make a
   commit, `gh pr create`, `gh pr merge`, and the writes below). It reads the command's text before it runs, so it
   stops the ordinary wrong commands early and refuses some it cannot read. It judges the tree as it was before the
@@ -903,9 +903,9 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   holds those back.
 - The Monitor tool runs a shell command, so the gate reads a Monitor call's `command` as it reads a Bash command: a
   command refused through Bash is refused through Monitor with the same words. A Monitor call that opens a WebSocket
-  (a `ws` object and no `command`) runs no shell and passes; one with neither is refused unread. The gate sees only a
-  call the hook matcher in `hooks/claude-hooks.json` sends it, and the matcher must name `Monitor` for that: a tool
-  the matcher does not name is never judged (see "A tool the hook does not see").
+  (a `ws` object and no `command`) runs no shell and passes; one with neither is refused unread. The hook matcher in
+  `hooks/claude-hooks.json` names `Monitor`, so Claude Code sends these calls to the gate; a tool the matcher does not
+  name is never judged (see "A tool the hook does not see").
 - A gh command is judged against the production repo it names (`-R`, a pull request URL or a `repos/OWNER/NAME` path),
   whatever folder it runs from, when the loop knows that repo. In a known repo it refuses any GraphQL merge, a
   non-GET `gh api` write to `statuses/`, `check-runs` or `check-suites`, and resolving a review thread. `gh api` paths
