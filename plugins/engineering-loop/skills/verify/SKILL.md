@@ -39,7 +39,10 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
    branch] --section Verify` (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
    `begin` (the rules, Run log; `--stage verify --agent verifier-agent`). Then start
-   `engineering-loop:verifier-agent`
+   `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
+   session) never `run_in_background`, never end your turn while it or any other subagent or background command is
+   live, because print mode stops background work after 10 minutes of idle waiting and drops its result, and a verify
+   run takes 14 to 29 minutes. Wait for its reply, then go on. Start it
    with the spec folder's path (it writes `[spec-folder]/verify.md` there, never into the checkout), spec.md,
    plan.md's coverage table, the branch, the checkout folder, the settings file, the Verify
    sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
@@ -86,8 +89,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `end` that return (`--wrong-report` as above).
 5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (`begin` before and `end` after,
    `--stage verify`, no findings file, `end --blocking 0 --non-blocking 0`; Run log, `run-log.md`) with the commit where the branch left the default branch,
-   the head commit and the checkout folder. Give its reply on stdin (a here-document with a quoted marker) to
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder]`, which renumbers and
+   the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder] --file [that path]`, which renumbers and
    escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
    missing or unreadable is saved as an empty one (`0 items listed`) and noted in the run summary, and an item the
    lister left out is not refused. With `0 items listed` go on to step 6. Otherwise start a

@@ -135,6 +135,14 @@ class SkillsSayWriteThenFile(unittest.TestCase):
         self.assertIn("never a heredoc", rule)
         self.assertNotIn("the reply as a whole on stdin", rule)
 
+    def test_verify_step_5a_saves_the_evidence_through_a_written_file(self):
+        with open(os.path.join(SKILLS, "verify", "SKILL.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        step = text[text.index("5a. **Diff evidence.**"):text.index("With `0 items listed`")]
+        self.assertIn("with the Write tool", step)
+        self.assertIn("save-evidence [spec-folder] --file", step)
+        self.assertNotIn("here-document", step)
+
 
 if __name__ == "__main__":
     unittest.main()

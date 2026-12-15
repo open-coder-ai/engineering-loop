@@ -224,7 +224,9 @@ each with a limit (`gate-layers.md`). Never use `--no-verify`, delete a git hook
 file or `core.hooksPath` is changed only by a person. When the hook refuses a command it cannot read, it says to
 write git and gh out in full: do that, never route round it.
 On a branch that is not `loop/[feature]`, `check pr` and `check merge` answer "not on a loop branch: nothing was
-checked" (exit 2): that is not a pass. A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
+checked" (exit 2): that is not a pass. From any checkout, `check pr --branch loop/[feature]` and
+`check merge --branch loop/[feature]` fetch origin and judge that branch as origin holds it (never a pass for a branch
+origin lacks). A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
 by fixing the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These five
 are not Chock policies and need no Chock. The gate is a check in this session, on this machine. Nothing on GitHub
 enforces the verification record yet: that is why a person's merge is the control.

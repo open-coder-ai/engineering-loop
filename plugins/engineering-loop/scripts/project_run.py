@@ -48,7 +48,9 @@ import project_close
 import project_finish_folder
 import project_guard
 import project_run_folder
+import project_run_floor
 import project_run_outside
+import project_status_rebuild
 import project_trust
 import project_unpark
 import project_verify
@@ -67,7 +69,7 @@ from project_run_text import (
     script_rules, setting, stall_minutes, tool_rules, twinned)
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
-    transcript_usage, usage_of)
+    transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
@@ -664,9 +666,10 @@ def render(status):
     lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
               "| --- | --- | --- | --- | --- | --- |"]
     for name, item in status["items"].items():
-        cells = [name, item["state"], item["spec"], item["commit"], item["agent_runs"], item["reason"]]
+        cells = [name, project_status_rebuild.state_cell(item), item["spec"], item["commit"], item["agent_runs"],
+                 item["reason"]]
         lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
-    lines += project_guard.section_lines(status)
+    lines += project_status_rebuild.section_lines(status) + project_guard.section_lines(status)
     return "\n".join(lines) + "\n"
 
 
@@ -797,6 +800,7 @@ def save(ctx, status, force=False):
         if names:
             stop = state_stop(ctx, names, keep_changed(ctx, names))
             status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+        project_status_rebuild.rebuild(ctx, status)  # the counts and specs the records say, before they are written
         totals = status["totals"]
         totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
         totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
@@ -924,13 +928,7 @@ def result_of(spec, item, feature=False):
     return data if named == {item} else None  # it may say item or feature, but a result naming two things refuses
 
 
-def agent_runs(spec):
-    """Return how many agent runs the spec folder's run log says (self-reported: shown, never a limit)."""
-    total = 0
-    for line in ((read(os.path.join(spec, ".run", "run-log.jsonl")) if spec else "") or "").splitlines():
-        with contextlib.suppress(ValueError, AttributeError):
-            total += json.loads(line).get("kind") == "agent"
-    return total
+agent_runs = project_status_rebuild.agent_runs  # self-reported: shown, never a limit
 
 
 def check_project(ctx, expected, preflight=False):
@@ -1381,7 +1379,7 @@ def run_session(ctx, status, prompt, entry=None):
     session_mark(ctx, held)
     status["session"] = None
     add_elapsed(entry, before, begun)
-    count_session(totals, stem + ".out", session_id, started)
+    count_session(totals, stem + ".out", session_id, started, entry if finished else None)
     reserve(status, held, None)  # after the count: the session is in flight until it is counted, never unreported
     check_orphans(status)
     check_state(ctx)  # whatever the session did to the status files is found before the driver reads or rewrites them
@@ -1457,9 +1455,9 @@ def marked_runs(ctx):
     return found
 
 
-def count_session(totals, output_path, session_id, started):
+def count_session(totals, output_path, session_id, started, entry=None):
     """Count a session in the totals: from its output, or, when that holds no usage, from its transcripts."""
-    output = output_of(output_path)
+    output = subagent_seen(entry, output_of(output_path), output_of(output_path[:-4] + ".err"))
     add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
 
 
@@ -1987,7 +1985,7 @@ def open_item(ctx, status, item):
     if layout2(ctx):
         mark_feature(ctx, status, item, entry)
     if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx)
+        entry["floor"] = highest_spec(ctx) if layout2(ctx) else project_run_floor.resume_floor(ctx, status, item)
     if entry.get("base") is None:
         entry["base"] = project_tip(ctx, status)
     save(ctx, status)
@@ -2014,7 +2012,7 @@ def mark_feature(ctx, status, item, entry):
 def attempt_check(ctx, entry, spec):
     """Return (why the item fails before another session, else None; its spec folder, None when that one is dead)."""
     if entry["attempts"] >= 2:
-        return "ended twice without a result", spec
+        return ended_reason(entry), spec
     if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
         return f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up", spec
     if entry["attempts"] and spec and not layout2(ctx) and not progressed(ctx, spec):
