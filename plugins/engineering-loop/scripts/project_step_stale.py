@@ -1,6 +1,7 @@
 """A record an earlier attempt left in a feature's folder: cleared when the specs repo holds it, else named."""
 import os
 
+import loop_paths
 import project_run as run
 from project_run import NotNow
 from project_step_work import work_folder
@@ -36,8 +37,9 @@ def clear_stale(ctx, status, feature):
         os.remove(path)
         names = [os.path.relpath(path, ctx["specs"])]
         if run.stage(ctx["specs"], names, "the removal of a stale result.json"):
-            code, output = run.run_git_waiting(ctx["specs"], "commit", "-m",
-                                               f"status: {feature} earlier attempt's result.json cleared", "--", *names)
+            code, output = run.run_git_waiting(
+                ctx["specs"], "commit", "-m",
+                loop_paths.subject("status", what=f"{feature} earlier attempt's result.json cleared"), "--", *names)
             if code != 0:
                 raise run.Refused(f"cannot commit the removal of {path} to the specs repo: {output}")
         print(f"{feature}: cleared the result.json an earlier attempt left (the specs repo's history keeps it)")

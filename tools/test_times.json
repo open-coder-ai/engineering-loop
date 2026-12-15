@@ -284,7 +284,8 @@
   "test_folder_mode_catch_up": 0.019,
   "test_folder_mode_outside": 2.523,
   "test_folder_mode_finish": 2.95,
-  "test_folder_mode_start": 2.7
+  "test_folder_mode_start": 2.7,
+  "test_project_step_retry": 36.2
  },
  "tests": {
   "test_agent_hooks.HookCommands.test_each_hook_command_fails_closed_with_no_python_or_no_plugin_root": 0.332,
@@ -6124,12 +6125,11 @@
   "test_import_spec_safety.Whole.test_a_fault_on_a_feature_file_removes_the_feature_folders_it_made": 0.137,
   "test_import_spec_safety.Whole.test_a_fault_on_the_third_file_takes_back_the_files_already_written": 0.157,
   "test_import_spec_safety.Whole.test_a_fault_while_a_new_folder_is_staged_leaves_no_files_and_no_folder": 0.01,
-  "test_dependency_gaps.CellValues.test_an_ordinary_value_is_unchanged": 0.0,
+  "test_dependency_gaps.CellValues.test_an_ordinary_value_is_unchanged": 0.05,
   "test_dependency_gaps.CellValues.test_special_values_are_inert": 0.0,
   "test_dependency_gaps.CallSites.test_the_check_accepts_the_driver_rows_and_refuses_a_raw_copy": 0.05,
   "test_dependency_gaps.CallSites.test_the_package_table_shows_every_hostile_name_inert": 0.05,
   "test_dependency_gaps.CellValues.test_a_hidden_character_is_shown_not_deleted": 0.05,
-  "test_dependency_gaps.CellValues.test_an_ordinary_value_is_unchanged": 0.05,
   "test_dependency_gaps.CellValues.test_each_hostile_value_is_inert": 0.05,
   "test_dependency_gaps.PriorityCut.test_a_cut_of_plain_additions_is_worded_as_before": 0.05,
   "test_dependency_gaps.PriorityCut.test_a_cut_of_swap_rows_says_so": 0.05,
@@ -6139,8 +6139,6 @@
   "test_dependency_gaps.LockfileNames.test_a_lockfile_listed_in_the_data_gives_no_row": 0.33,
   "test_dependency_gaps.LockfileNames.test_a_manifest_that_is_not_a_lockfile_still_gives_a_row": 0.036,
   "test_dependency_gaps.LockfileNames.test_the_lockfile_list_is_data": 0.012,
-  "test_dependency_gaps.PriorityCut.test_a_cut_of_plain_additions_is_worded_as_before": 0.05,
-  "test_dependency_gaps.PriorityCut.test_a_cut_of_swap_rows_says_so": 0.05,
   "test_dependency_gaps.RecordText.test_the_text_does_not_claim_what_is_now_listed": 0.0,
   "test_dependency_gaps.RowCap.test_rows_at_the_cap_are_all_shown": 0.048,
   "test_dependency_gaps.RowCap.test_rows_over_the_cap_end_with_one_row_saying_how_many_are_not_shown": 0.04,
@@ -6814,6 +6812,21 @@
   "test_headless_agents.StrictNeverApproves.test_no_entry_carries_an_auto_approve_flag_in_its_command_or_limits": 0.0,
   "test_headless_agents.StrictNeverApproves.test_strict_maps_to_no_auto_approve_mode_and_differs_from_auto": 0.0,
   "test_headless_agents.StrictNeverApproves.test_the_auto_mode_of_a_new_entry_is_not_a_full_approve_either": 0.0,
-  "test_headless_agents.StrictNeverApproves.test_the_known_list_catches_a_flag_added_to_a_strict_command": 0.0001
+  "test_headless_agents.StrictNeverApproves.test_the_known_list_catches_a_flag_added_to_a_strict_command": 0.0001,
+  "test_project_step_retry.RetryAParked.test_the_park_names_retry_and_a_retry_runs_the_feature_again": 6.06,
+  "test_project_step_retry.Retry.test_retry_names_the_checkout_an_earlier_attempt_left": 4.92,
+  "test_project_step_retry.Retry.test_a_failed_feature_is_retried_without_editing_status_json_and_is_then_delivered": 4.72,
+  "test_project_step_retry.Retry.test_only_a_failed_feature_is_retried_and_a_third_retry_is_refused": 4.15,
+  "test_project_step_retry.RestartFloor.test_an_earlier_folder_with_progress_is_resumed_not_rejected_by_the_floor": 3.89,
+  "test_project_step_retry.StaleSpecFolder.test_a_committed_leftover_is_cleared_and_the_run_goes_on": 3.89,
+  "test_project_step_retry.StatusFromRecords.test_a_feature_with_a_spec_folder_and_a_verify_record_is_never_shown_as_blocked_with_no_spec": 2.17,
+  "test_project_step_retry.Retry.test_a_retry_is_refused_while_the_claim_is_live": 1.81,
+  "test_project_step_retry.RestartFloor.test_two_folders_naming_the_item_with_progress_are_named_in_the_refusal": 1.69,
+  "test_project_step_retry.StaleSpecFolder.test_an_uncommitted_leftover_is_named_and_nothing_runs": 1.55,
+  "test_project_step_retry.StatusFromRecords.test_an_item_with_no_run_record_is_left_as_it_is": 1.27,
+  "test_project_step_retry.StatusFromRecords.test_a_blocked_feature_with_records_shows_what_the_records_say": 0.09,
+  "test_project_step_retry.Tokens.test_the_results_model_usage_gives_the_session_total_with_its_subagents": 0.0,
+  "test_project_step_retry.Tokens.test_every_message_is_summed_once_and_the_last_call_alone_is_not_the_total": 0.0,
+  "test_project_step_retry.Tokens.test_a_result_with_only_its_own_usage_reads_as_before": 0.0
  }
 }

@@ -14,6 +14,8 @@ def resume_floor(ctx, item):
     """
     import project_run as run
     top = run.highest_spec(ctx)
+    if not ctx.get("folder"):
+        return top  # no project folder to look in
     mine = [(number, name) for number, name in loop_paths.numbered(ctx["folder"])
             if run.committed_item(ctx, name) == item]
     worked = [number for number, name in mine if run.progressed(ctx, os.path.join(ctx["folder"], name))]
