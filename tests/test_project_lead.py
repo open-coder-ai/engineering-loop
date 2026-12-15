@@ -120,7 +120,7 @@ class ProjectLead(unittest.TestCase):
         self.assertIn("exit 1 with the item failed and no stop named", self.text)
         self.assertIn("take the next ready item; the items after the failed one stay blocked", self.text)
         with open(os.path.join(PLUGIN, "scripts", "project_run.py"), encoding="utf-8") as handle:
-            self.assertIn('return "parked", "project branch moved"', handle.read())
+            self.assertIn('return "parked", MOVED', handle.read())  # MOVED is "project branch moved"
 
     def test_the_park_step_is_named_as_the_figures_name_it(self):
         self.assertIn("lift a park (the prompt)", self.text)

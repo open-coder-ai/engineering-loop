@@ -50,6 +50,8 @@ import project_finish_folder
 import project_guard
 import project_run_folder
 import project_run_floor
+import project_run_merge
+import project_run_transcripts
 import project_run_outside
 import project_status_rebuild
 import project_run_stall
@@ -73,6 +75,7 @@ from project_run_text import (
 from project_run_usage import (
     MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left,
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
+from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
 from project_run_probe import add_probe
 from project_run_job import end_job, join_job
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
@@ -444,7 +447,7 @@ def end_group(process, grace=True):
 def output_of(path):
     """Return a session's captured output, or an empty text when it is missing or larger than the limit."""
     try:
-        if os.path.getsize(path) > MAX_OUTPUT:
+        if os.path.getsize(path) > MAX_OUTPUT or project_run_transcripts.was_cut(path):
             return ""
         with open(path, encoding="utf-8", errors="replace") as handle:
             return handle.read()
@@ -633,11 +636,7 @@ def render(status):
              f"{least + str(totals['tokens']) if totals['tokens'] is not None else 'unmeasured'} (cache reads "
              f"{totals.get('cache_read_tokens', 0)}){usd}{modes} · agent runs "
              f"{totals['agent_runs']} (self-reported, never a limit)"]
-    if status.get("session"):
-        held = status["session"]
-        lines += ["", f"Session running ({held.get('permissions', 'strict')}): process {held.get('pid')} since "
-                      f"{held.get('started_at')}, last heartbeat {held.get('heartbeat_at') or 'none yet'}, "
-                      f"last progress {held.get('progress_at') or 'none yet'}"]
+    lines += project_status_rebuild.session_lines(status)  # one line for each live session
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("probe_note"):
@@ -652,10 +651,10 @@ def render(status):
     lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
               "| --- | --- | --- | --- | --- | --- |"]
     for name, item in status["items"].items():
-        cells = [name, project_status_rebuild.state_cell(item), item["spec"], item["commit"], item["agent_runs"],
-                 item["reason"]]
+        cells = [name, project_status_rebuild.state_cell(item), item["spec"], item["commit"], item["agent_runs"] or "",
+                 project_status_rebuild.reason_cell(item)]
         lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
-    lines += project_status_rebuild.section_lines(status) + project_guard.section_lines(status)
+    lines += project_status_rebuild.section_lines(status) + project_guard.section_lines(status, brief=True)
     return "\n".join(lines) + "\n"
 
 
@@ -1290,7 +1289,7 @@ def run_session(ctx, status, prompt, entry=None, attempt=False):
         session_mark(ctx, held, launching=True, session_id=session_id)  # this trace, session started or not
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
-            with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
+            with open(stem + ".out", "ab") as out, open(stem + ".err", "ab") as err:  # append: it can be cut
                 process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
                                            stderr=err, env=launch_environment(ctx, held), **flags)
         except BaseException as error:
@@ -1359,6 +1358,7 @@ def run_session(ctx, status, prompt, entry=None, attempt=False):
                         if entry is not None:
                             entry["stalled"] = stall
                         break
+                project_run_transcripts.cap_output(stem)
                 note.tick(last_progress, mark)
                 status["session"]["heartbeat_at"] = now()
                 add_elapsed(entry, before, begun)
@@ -1719,8 +1719,12 @@ def deliver(ctx, status, item, result, spec):
     if start and is_ancestor(repo, start, commit) and not is_ancestor(repo, start, tip):  # a branch only moves forward
         return "parked", (f"the project branch was at {start} when the item started and is at {tip} now, which does "
                           "not contain it: the base ref moved by something other than a delivery")
-    if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
-        return "parked", "project branch moved"
+    behind = not is_ancestor(repo, tip, commit)
+    alone = behind and layout2(ctx) and not (start and foreign_since(repo, status, start, tip))  # no foreign commit
+    merged = project_run_merge.merge(repo, commit, tip, branch, name) if alone else None
+    if (start and not is_ancestor(repo, start, commit)) or (behind and not merged):  # a conflict: a catch-up session
+        return "parked", MOVED
+    commit = merged or commit  # a clean merge by the driver is checked and delivered as the item's tip
     ctx.pop("test_changes", None)  # set by tests_lock_park below for this delivery only
     verified = spec_lock(spec)  # the item lock the checks below read; only this one is promoted
     broken = lock_refusal(ctx, spec, commit)
@@ -1748,7 +1752,8 @@ def deliver(ctx, status, item, result, spec):
         if gate == 2:
             raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
-            return "failed", f"loop_gate.py check merge refuses the item tip{finding_lines(said)}"
+            return ("parked", MOVED) if merged else ("failed", f"loop_gate.py check merge refuses the item tip"
+                                                                f"{finding_lines(said)}")
         refused = project_guard.at_merge(ctx["cfg"], item, status["items"][item], tree, tip, commit, spec,
                                          delivered=own)
         if refused:
@@ -1758,7 +1763,7 @@ def deliver(ctx, status, item, result, spec):
         failing = run_suite(ctx, tree, commands) if commands else None
         check_orphans(status)
         if failing:
-            return "failed", f"the suite fails on the item tip: {failing}"
+            return ("parked", MOVED) if merged else ("failed", f"the suite fails on the item tip: {failing}")
     if spec_lock(spec) != verified:
         return "parked", "the item's tests-lock.json changed while its delivery checks ran; a person must check it"
     foreign = foreign_since(repo, status, start, tip) if start and tip != start else None
@@ -1777,6 +1782,9 @@ def deliver(ctx, status, item, result, spec):
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
     status["delivered_tip"] = commit  # the next delivery and the final record compare the branch with this
+    if merged:  # the commit on the branch is the driver's merge of the item with the branch: it is the item's commit
+        entry.update(commit=merged, driver_merge=result["commit"])  # driver_merge: the tip the session verified
+        print(f"{item}: the project branch had moved on; the driver merged it in with no conflict ({merged[:12]})")
     listed = ctx.pop("test_changes", None)
     entry.pop("test_changes", None)
     if listed and listed[0] == item and listed[1]:
@@ -1833,8 +1841,8 @@ def reconcile_delivery(ctx, status):
             continue
         if is_ancestor(ctx["production"], commit, project_tip(ctx, status)):
             status["delivered_tip"] = commit  # a tip past it was moved by someone else: the loop's check says so
-            entry.update(state="merged", lock_pending=True, reason="on the project branch; its tests lock update is "
-                         "pending: the driver stopped while delivering; resume retries it")
+            entry.update(state="merged", lock_pending=True, commit=commit, reason="on the project branch; its tests "
+                         "lock update is pending: the driver stopped while delivering; resume retries it")
             name = entry.get("spec")
             spec = spec_dir(ctx, name) if name else None
             if spec and os.path.isdir(spec):
@@ -2031,21 +2039,6 @@ def judge_result(ctx, status, item, entry, spec):
     else:
         check_item(ctx, status, item, entry)  # the approval as the session left it, before anything is delivered
         deliver_item(ctx, status, item, entry, result, spec)
-
-
-def leave_on_project_branch(ctx, status, tip):
-    """Check the project branch out in the production clone, so a record is committed where the gate allows it."""
-    repo, branch = ctx["production"], status["branch"]
-    if run_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1] == branch and run_git(repo, "rev-parse", "HEAD")[1] == tip:
-        return
-    local = run_git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
-    if local[0] == 0 and not is_ancestor(repo, local[1], tip):
-        print(f"warning: the local {branch} is not behind the project branch head; the clone is left where it is",
-              file=sys.stderr)
-        return
-    code, output = run_git(repo, "checkout", "--quiet", "-B", branch, tip)
-    if code != 0:
-        print(f"warning: the production clone could not be left on {branch}: {output}", file=sys.stderr)
 
 
 def finish(ctx, status, checked=False):
@@ -2523,7 +2516,8 @@ def reopen(args):
 
 def ship(args):
     """Record, as a person, that the split's final pull request merged: the split takes no feature or run again."""
-    return change_split(args, "ship", lambda ctx, status: ship_split(status), "split shipped, its pull request merged")
+    return change_split(args, "ship", lambda ctx, status: (ship_split(status), project_run_transcripts.drop_transcripts(
+        ctx)), "split shipped, its pull request merged")
 
 
 def lift_stop(args):

@@ -19,7 +19,7 @@ class ForeignRange(StepLayout2):
                               env=self.env, check=False, timeout=300)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
-    def test_a_feature_another_real_driver_delivered_first_is_caught_up_with_no_person_step(self):
+    def test_a_feature_another_real_driver_delivered_first_is_merged_by_the_driver_with_no_person_step(self):
         self.started()
         self.plan(alpha="hang_until", beta="merge")
         first = self.start_process("run", "--feature", "alpha", split=False)
@@ -33,14 +33,11 @@ class ForeignRange(StepLayout2):
             first.communicate(timeout=120)
         finally:
             first.kill()
-        self.assertEqual(self.status()["items"]["alpha"]["reason"], "project branch moved")
-        self.plan()
-        self.ok("resume")
-        self.ok("tip")
-        self.ok("run", "--feature", "alpha", split=False)
-        status = self.status()
+        status = self.status()  # alpha's branch moved, and the driver merged it in itself: no catch-up, no person
         self.assertEqual((status["items"]["alpha"]["state"], status["items"]["beta"]["state"]), ("merged", "merged"))
         self.assertEqual(status.get("outside") or [], [])
+        self.assertEqual(status["totals"]["sessions"], 2)
+        self.assertNotIn("catch=1", self.events_text())
 
     def test_a_raw_commit_parks_the_catch_up_and_a_persons_accept_lets_the_rerun_deliver(self):
         self.started()

@@ -9,7 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.5.
+Version 0.3.6.
+
+- Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
+  ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
+  a catch-up session starts only on a conflict or when the merged tree fails a check. `status.md` shows every live
+  session (one line each), keeps the guard scan's explanation to the project record, drops the fixture-marker list
+  when no marker was used and the agent-run count it repeated, and shows `retry N/2` with the earlier failures. A
+  session's output files are cut to their last 1 MiB past 64 MiB and removed when the split ships.
 
 - Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
   features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,

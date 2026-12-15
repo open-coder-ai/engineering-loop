@@ -53,11 +53,15 @@ if how == "crash_then_moved":  # the first session ends with no result; the next
 spec = os.path.join(world["split"], feature)
 if how.startswith("hang"):
     open(os.path.join(world["tmp"], "started-" + feature), "w").write(str(os.getpid()))
-    if how == "hang_until":  # wait for the other session to be on record, then carry on
+    if how.startswith("hang_until"):  # wait for the other session to be on record, then carry on
         while not os.path.exists(os.path.join(world["tmp"], "go")):
             time.sleep(0.1)
     else:
         time.sleep(120)
+# "moved" and its kin have both sides edit one file, so git cannot merge them alone and the catch-up session is needed;
+# "clean_moved" is "moved" with no shared file: the driver merges the branch in itself
+clash = how in ("moved", "moved_always", "crash_then_moved", "clash_moved", "hang_until_clash")
+how = "moved" if how in ("clash_moved", "clean_moved") else how
 if how == "crash":
     sys.exit(1)
 if how == "forge_moved":  # a session that writes its own park, with the text of the driver's
@@ -66,9 +70,11 @@ if how == "forge_moved":  # a session that writes its own park, with the text of
     sys.exit(0)
 if catch:
     git("fetch", "-q", "origin")
-    git("merge", "-q", "--no-edit", "origin/" + base)
+    git("merge", "-q", "--no-edit", *(["-X", "ours"] if clash else []), "origin/" + base)
 else:
     open(os.path.join(cwd, feature + ".txt"), "w").write(feature)
+    if clash:
+        open(os.path.join(cwd, "clash.txt"), "w").write(feature)
     git("add", "-A")
     git("commit", "-q", "-m", feature)
 tip = git("rev-parse", "HEAD")
@@ -80,6 +86,8 @@ if how in ("moved", "raw_moved") and not catch:  # another feature reaches the p
     subprocess.run(["git", "clone", "-q", world["origin"], other], check=True, capture_output=True)
     git("checkout", "-q", base, where=other)
     open(os.path.join(other, "OUTSIDE-%d.txt" % os.getpid()), "w").write("x")
+    if clash:
+        open(os.path.join(other, "clash.txt"), "w").write("the other feature")
     git("add", "-A", where=other)
     moved_from = git("rev-parse", "HEAD", where=other)
     git("commit", "-q", "-m", "outside", where=other)
