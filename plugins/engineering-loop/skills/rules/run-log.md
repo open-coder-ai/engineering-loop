@@ -1,8 +1,33 @@
-# Run log: record kinds and saving a reply
+# Run log: agent calls, record kinds and saving a reply
 
-Read in the stages that save an agent's reply or record anything beyond `begin` and `end` (spec, plan, build, ship).
-`begin` and `end` are in the rules core, Run log.
+Read in the stages that save an agent's reply or record anything beyond the hook's `begin` and `end` (spec, plan,
+build, ship). The hook is in the rules core, Run log.
 
+- **Agent calls.** A hook on the Agent tool, `scripts/run_log_hook.py` (`hooks/claude-hooks.json`, Pre and Post), writes
+  each agent's `begin` before the call and its `end` when it returns. It knows which agent it is from one line in the
+  call's `prompt`, anywhere in it:
+  `RUN-LOG: spec=[spec-folder] stage=[stage] agent=[name] [task=T[nn]] [findings=[file]] [head=[commit]]`
+  Words are `key=value`, separated by spaces (quote a value that holds one). `spec`, `stage` (spec, plan, build,
+  verify or ship) and `agent` (a shipped agent name, as `begin` takes) are required; `task`, `findings` (the one
+  findings file the agent may save, as `begin --findings-file`) and `head` (the commit a close review reads) are the
+  options `begin` and `end` always had. The model is the Agent call's own `model` (`inherit` when it has none), never a
+  RUN-LOG word. A prompt with no RUN-LOG line is not a loop agent's: the hook records and prints nothing.
+  - Before the call it does what `begin` does: checks the budget and records the `start`. **A reached budget refuses the
+    call** (exit 2, the reason on stderr): that is the one thing the hook blocks, so start nothing.
+  - After the return it does what `end` does, with the tokens and the run time the tool reported (a number the tool
+    did not report is "unmeasured", never an estimate; the time falls back to the `start` record's). With `findings=` it
+    records the return only when that file is saved and its count holds; a shell-less agent's reply (spec critic, plan
+    challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), then run
+    `end --findings-file` yourself. It records a return only when its `start` was recorded.
+  - It prints one line each time, which the person sees: `[plan] planner started (model sonnet)` (the model only when
+    the call names one) and `[plan] planner done 12m30s`.
+  - **It fails open.** A crash, a bad RUN-LOG line, a missing settings file, an unknown agent or a findings file that
+    exists already prints one line (`... start not recorded (...)`, `... run-log hook failed (...)`) and lets the call
+    through; the Python missing from PATH does the same. Read that line: what it did not record you record by hand.
+- **Recording by hand.** The `begin` and `end` commands remain, for a record the hook did not make:
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage [stage] --agent [name]
+  --task T[nn] --model [model, or inherit] [--findings-file [file]]` (exit 1: the budget is reached) and `end` with
+  the same words and `[--tokens [n]]`. The record schema is the same either way.
 - **Amending a return.** If your own check later shows that return wrong, `python
   "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name]
   --task T[nn] --amend --wrong-report`.
@@ -49,7 +74,7 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   that is not a security finding goes back, once, to the reviewer that raised it. Record the send before the run:
   `collect_run_summary.py send-back [spec-folder] --task T[nn] --findings [the original file] --row [n]` (repeat
   `--row`; a security finding or a row already sent back is refused). Then a run of the reviewer agent with its own
-  `begin` and `end` that names a new file `findings-review-recheck.md` (`-round2` for a later task round), told the
+  RUN-LOG line (the hook's `begin` and `end`) that names a new file `findings-review-recheck.md` (`-round2` for a later task round), told the
   finding line and what you tried. It is read-only as always and saves its reply with `save-findings`; the run is not a
   fix round and records no `fix-round`. The reply follows `findings-format.md`, Withdrawing. Then run
   `collect_run_summary.py recheck [spec-folder] --task T[nn] --findings [the original file] --reply [the reply file]`.
@@ -82,8 +107,8 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   was cut short, counts as the named file. A return for a task that has no start of its own closes a start that named no file; when every open start of that stage and agent named a file, it is not recorded. The rule does not apply to `end --amend`.
   Check this before you run `end` or `record agent`; if the agent never returned, record `cancelled`.
 - **Close security review.** The close-time agent (`close-security-reviewer-agent`, stage `ship`, task `close`) is
-  run like any reviewer: `begin` and `end` with `--findings-file` (`.run/handoff/close/findings-close-security.md`,
-  `-round2` for a later round), and with `--head [the commit it reviews]` on both. A new head needs a new review.
+  run like any reviewer: a RUN-LOG line with `findings=` (`.run/handoff/close/findings-close-security.md`,
+  `-round2` for a later round) and `head=[the commit it reviews]`, which the hook gives to both its `begin` and `end`. A new head needs a new review.
   `close_review.py check [spec-folder] --head [commit]` (in the scripts folder, run like `collect_run_summary.py`)
   reads the latest round recorded for that head: exit 1 names each blocking row still open (and when no review is recorded for the head
   or the file no longer matches the count `end` recorded), exit 0 when none is open, exit 2 when it cannot read the
