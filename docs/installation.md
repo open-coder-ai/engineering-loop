@@ -46,9 +46,9 @@ python tools/build_packaging.py --build goose --out <folder>
 
 ## Update
 
-While the version is frozen, an installed copy does not pick up new commits by itself. Claude Code's plugin cache
-is keyed by version (`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`), and the plugin's version stays
-`0.1.0` until the maintainer starts release preparation (`tools/release_phase.json`). To pick up changes, in a
+An installed copy does not pick up new commits by itself. Claude Code's plugin cache
+is keyed by version (`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`), and every change to the plugin
+raises its version (`tools/release_phase.json` is open), so a new version installs into a new folder. To pick up changes, in a
 terminal (these subcommands are in `claude plugin --help` and `claude plugin marketplace --help` of the Claude Code
 that CI pins):
 
@@ -59,7 +59,7 @@ claude plugin install engineering-loop@engineering-loop
 ```
 
 The first command refreshes the marketplace's copy of this repository, the second removes the installed plugin, the
-third installs the refreshed one. If a run still behaves like old code, delete the `0.1.0` folder in the cache path
+third installs the refreshed one. If a run still behaves like old code, delete the old version's folder in the cache path
 above and install again. That the cache is keyed by version is what this repository's checks and notes assume; it was
 not verified on a real install for this page.
 
