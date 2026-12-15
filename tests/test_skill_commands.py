@@ -466,7 +466,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
-        self.assertIn("delete `.run/` from disk", self.text("ship"))
+        self.assertIn("delete `.run/` with `python", self.text("ship"))
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")

@@ -3,6 +3,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -89,6 +91,34 @@ def keep(spec_dir):
     return len(rows)
 
 
+def committed(spec_dir):
+    """Say whether the kept log is saved: a specs repo holds it unchanged, or the folder is not in a git repo."""
+    kept = os.path.join(spec_dir, "run-log.jsonl")
+    try:
+        done = subprocess.run(["git", "-C", spec_dir, "status", "--porcelain", "--", "run-log.jsonl"],
+                              capture_output=True, text=True, check=False)
+        tracked = subprocess.run(["git", "-C", spec_dir, "ls-files", "--error-unmatch", "run-log.jsonl"],
+                                 capture_output=True, text=True, check=False)
+    except OSError:
+        return os.path.isfile(kept)  # no git program: the file's presence is all there is to check
+    if done.returncode != 0:
+        return os.path.isfile(kept)  # not a git work tree (folder mode)
+    return tracked.returncode == 0 and not done.stdout.strip()
+
+
+def remove_run(spec_dir):
+    """Delete [spec-folder]/.run/ once the kept log is saved; the gate refuses `rm -rf .run`, this script is allowed."""
+    run = os.path.join(spec_dir, ".run")
+    if not os.path.isfile(os.path.join(spec_dir, "run-log.jsonl")):
+        stop("there is no kept run-log.jsonl beside the spec; .run/ was not removed. Run keep_run_log.py first")
+    if not committed(spec_dir):
+        stop("run-log.jsonl is not committed in the specs repo; .run/ was not removed. Commit the kept log first")
+    if os.path.islink(run) or not os.path.isdir(run):
+        stop(".run/ is not a folder of this spec (absent or a link); nothing was removed")
+    shutil.rmtree(run)
+    return run
+
+
 def main(argv):
     """Keep the log of the spec folder named on the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -96,7 +126,15 @@ def main(argv):
     parser.add_argument("--folder", help="folder mode (no git): also write the handoff folder for this project folder")
     parser.add_argument("--anchor", help="with --folder: the head hash you kept (folder_backend.py head)")
     parser.add_argument("--base", help="with --folder: the baseline snapshot number the handoff diff starts from")
+    parser.add_argument("--remove-run", action="store_true",
+                        help="only after the kept log is committed: delete the spec folder's .run/ (keeps nothing)")
     args = parser.parse_args(argv)
+    if args.remove_run and (args.folder or args.anchor or args.base):
+        parser.error("--remove-run stands alone")
+    if args.remove_run:
+        remove_run(args.spec_dir)
+        print(f"removed: {os.path.join(args.spec_dir, '.run')}")
+        return 0
     if args.folder and not (args.anchor and args.base):
         parser.error("--folder needs --anchor and --base")
     if not args.folder and (args.anchor or args.base):
