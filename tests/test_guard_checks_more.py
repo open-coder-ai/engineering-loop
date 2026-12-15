@@ -135,7 +135,7 @@ class SkipScan(unittest.TestCase):
         flags = conditional_lines(lines, self.BLOCKS)
         self.assertEqual([flags[i] for i in (4, 5, 10, 12, 15)], [True, False, True, False, False])
 
-    def test_twenty_thousand_skip_lines_are_scanned_in_linear_time_not_the_quadratic_walk_the_old_code_took(self):
+    def test_twenty_thousand_skip_lines_are_scanned_in_well_under_the_time_the_quadratic_walk_took(self):
         def text(count):
             return "class T(unittest.TestCase):\n    def test_a(self):\n" + "        self.skipTest('x')\n" * count
 

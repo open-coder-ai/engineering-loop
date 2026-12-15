@@ -74,7 +74,7 @@ class PassClause(unittest.TestCase):
             with self.subTest(cell=cell):
                 self.assertEqual(verify_record.strip_pass_clauses(cell), OLD_PASS_CLAUSE.sub(" ", cell))
 
-    def test_the_quadratic_input_scales_linearly(self):
+    def test_the_quadratic_input_finishes_quickly(self):
         assert_linear(self, lambda n: verify_record.ran_verdict("ran 1 test ok " + "1 a b, " * n + "x"), 1_000)
 
     def test_adversarial_reading_scales_linearly(self):
