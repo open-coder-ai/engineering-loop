@@ -9,7 +9,8 @@ from gate_ghwords import api_method, api_path, api_values, is_graphql
 from gate_gitrefs import named_branches
 from gate_gitrepo import default_names, known
 from gate_project_names import Unread
-from gate_judge_gh_names import REVIEW_ENDPOINT, GRAPHQL_REVIEW, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT
+from gate_judge_gh_names import (
+    REVIEW_ENDPOINT, GRAPHQL_REVIEW, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, MERGE_ENDPOINT)
 
 GRAPHQL_ANY = ("A gh api graphql mutation ({name}) is refused: no skill or script of the loop makes one, and the gate "
                "cannot tell what most of them write. A person does that; say what is needed in your report. Reading "
@@ -219,7 +220,7 @@ class JudgeGhApi:
         elif is_graphql(args) and any(gate_graphql_read.shell_expansion(query) for query in api_values(
                 args, [], "query")):
             word = "its GraphQL text"
-        elif written and operands and EXPANSION.search(operands[0]):
+        elif written and operands and EXPANSION.search(operands[0]) and not MERGE_ENDPOINT.search(operands[0]):
             word = "its endpoint"
         else:
             return []

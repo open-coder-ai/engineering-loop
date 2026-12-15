@@ -25,6 +25,7 @@ HELPERS = {
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
     # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
     "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
