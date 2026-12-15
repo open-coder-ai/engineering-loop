@@ -49,6 +49,11 @@ orchestrator agent. No sub-agents are needed here.
     Say that folder mode is recorded and that the specs repo, the settings file and the git hooks are not set up for
     a plain folder yet. Run none of them and do not work round the refusal.
   A git repository is not asked this: git mode stays the default and nothing here changes for it.
+- **A production repo with no commit yet** (`git rev-parse --verify HEAD` fails: a `git init` or an empty `--new`
+  repo): run `python "${CLAUDE_SKILL_DIR}/../../scripts/ignore_build_output.py" --repo <production repo>` and say what
+  it printed. It appends the language's build-output lines (Python: `__pycache__/`, `*.pyc`) to `.gitignore` when they
+  are missing, and nothing else. This is ordinary build-output hygiene, not loop content, so "nothing of the loop is
+  written into the production repo" (step 2, step 6) still holds. Include `.gitignore` in the repo's first commit.
 
 ## 2. Where the specs go
 Nothing of the loop is written into the production repo. Specs, plans, verify records, run summaries, working files
@@ -164,6 +169,6 @@ On exit 1 ("git identity: REFUSED") commit nothing, in either clone, and report 
 setup is run again. Never set them yourself, never commit with an identity passed on the command line.
 
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
-Nothing is committed to the production repo.
+Nothing of the loop is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
 they were asked, whether git hooks were installed, and the block for the level they chose.

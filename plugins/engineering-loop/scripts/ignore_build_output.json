@@ -1,0 +1,8 @@
+{
+  "languages": {
+    "python": {
+      "markers": ["pyproject.toml", "setup.py", "setup.cfg", "requirements*.txt", "Pipfile", "tox.ini", "*.py"],
+      "patterns": ["__pycache__/", "*.pyc"]
+    }
+  }
+}
