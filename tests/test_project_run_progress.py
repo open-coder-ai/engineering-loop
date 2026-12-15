@@ -122,15 +122,26 @@ class Unit(unittest.TestCase):
             self.assertEqual(note.last_step(), "", text)
 
 
+SID = "6c10ec8f-4129-47da-a649-f3909c399a4a"
+TRANSCRIPT = [json.dumps({"type": "user", "sessionId": SID, "message": {"content": "x" * 3000}}),
+              call("Bash", command=f"curl -H 'token: {SECRET}' http://x"),
+              json.dumps({"type": "assistant", "sessionId": SID, "message": {"content": [
+                  {"type": "text", "text": SECRET}, {"type": "tool_use", "name": "Edit", "input": {
+                      "file_path": "src/tally.py", "old_string": SECRET, "new_string": SECRET}}]}})]
+
+
 class Session(unittest.TestCase):
     """Fake sessions through run_session(), with a short heartbeat."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        patch = mock.patch.object(project_run, "HEARTBEAT", 0.1)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.root = os.path.join(self.tmp, "projects")
+        for target, name, value in ((project_run, "HEARTBEAT", 0.1), (project_run, "projects_root", lambda: self.root),
+                                    (project_run.uuid, "uuid4", lambda: SID)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.agent = os.path.join(self.tmp, "agent.py")
         with open(self.agent, "w", encoding="utf-8") as handle:
             handle.write(AGENT)
@@ -187,6 +198,23 @@ class Session(unittest.TestCase):
         self.assertNotIn("abc", "\n".join(lines))
         for line in lines:
             self.assertRegex(line, r"^\[session\] session (started|ended|running)\b")
+
+    def test_a_claude_transcript_gives_the_size_and_the_last_step_and_never_the_secret(self):
+        path = os.path.join(self.root, "C--work-demo", SID + ".jsonl")
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in TRANSCRIPT))
+        lines, _, _ = self.session(0.6)  # the agent prints nothing: the step can only come from the transcript
+        running = [line for line in lines if " running " in line]
+        self.assertTrue(running and all(line.endswith("transcript 3 KB, last step: Edit src/tally.py")
+                                        for line in running), lines)
+        self.assertNotIn("password", "\n".join(lines))
+        with open(path, "a", encoding="utf-8") as handle:  # a Bash call last: the word only, never the command
+            handle.write(TRANSCRIPT[1] + "\n{broken\n")
+        lines, _, _ = self.session(0.6)
+        self.assertTrue(any(line.endswith("last step: Bash") for line in lines), lines)
+        self.assertNotIn("curl", "\n".join(lines))
+        self.assertNotIn("password", "\n".join(lines))
 
     def test_a_secret_in_a_command_a_file_or_a_path_is_not_printed_but_the_tool_name_is(self):
         lines, _, _ = self.session(0.6, STREAM[:4])  # the last tool call is the Write of src/notes.txt

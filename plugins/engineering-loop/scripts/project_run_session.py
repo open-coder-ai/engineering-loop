@@ -139,7 +139,7 @@ def add_elapsed(entry, before, begun):
 
 def span(seconds):
     """Return a length of time as 45s, 4m30s or 1h02m03s."""
-    hours, rest = divmod(max(0, int(seconds)), 3600)
+    hours, rest = divmod(max(0, int(seconds + 0.5)), 3600)
     minutes, secs = divmod(rest, 60)
     return f"{hours}h{minutes:02d}m{secs:02d}s" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"
 
@@ -181,7 +181,7 @@ class Progress:
             return
         now = time.monotonic()
         size = sum(item[1] for item in mark) or self.size_of(self.output)
-        step = self.last_step()
+        step = self.last_step(mark)
         self.say(f"session running {span(now - self.begun)}, last activity {span(now - last_progress)} ago, "
                  f"transcript {size // 1024} KB" + (f", last step: {step}" if step else ""))
 
@@ -199,19 +199,25 @@ class Progress:
             return os.path.getsize(path)
         return 0
 
-    def last_step(self):
-        """Return 'Tool path' for the last tool call in the session's output, cut short; '' when none can be read."""
+    def last_step(self, mark=()):
+        """Return 'Tool path' for the last tool call in the watched transcripts (newest first), else in the
+        session's output; cut short, '' when none can be read."""
+        newest = [item[0] for item in sorted(mark, key=lambda item: item[2], reverse=True)[:3]]
+        for path in newest + [self.output]:
+            for line in reversed(self.tail_of(path)):
+                for call in reversed(self.calls(line)):
+                    return call[:self.CUT]
+        return ""
+
+    def tail_of(self, path):
+        """Return the lines of the last TAIL bytes of a file, without the first, which may be cut; [] if unreadable."""
         try:
-            with open(self.output, "rb") as handle:
+            with open(path, "rb") as handle:
                 size = handle.seek(0, os.SEEK_END)
                 handle.seek(max(0, size - self.TAIL))
-                lines = handle.read().decode("utf-8", "replace").splitlines()[1 if size > self.TAIL else 0:]
+                return handle.read().decode("utf-8", "replace").splitlines()[1 if size > self.TAIL else 0:]
         except OSError:
-            return ""
-        for line in reversed(lines):
-            for call in reversed(self.calls(line)):
-                return call[:self.CUT]
-        return ""
+            return []
 
     def calls(self, line):
         """Return the 'Tool path' texts of the tool calls in one line of stream output; none for any other line."""
@@ -227,6 +233,7 @@ class Progress:
             if not isinstance(name, str) or not NAME.fullmatch(name):
                 continue
             given = part.get("input") if isinstance(part.get("input"), dict) else {}
-            path = next((given[key] for key in ("file_path", "path", "notebook_path") if key in given), None)
+            keys = () if name == "Bash" else ("file_path", "path", "notebook_path", "pattern")  # a command: never
+            path = next((given[key] for key in keys if key in given), None)
             found.append(f"{name} {path}" if isinstance(path, str) and PATH.fullmatch(path) else name)
         return found
