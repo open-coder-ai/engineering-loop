@@ -1,7 +1,7 @@
 # Plan [feature]: [title]
 <!-- template: rollback-line -->
 <!-- FORMAT, what the scripts check; this is the whole contract, so never read scripts/*.py to learn it:
-     - Headings exactly: `## Requirement coverage`, `## Tasks`, one `### T01: title` per task (T and ASCII digits, once each).
+     - Headings exactly: `## Requirement coverage`, `## Tasks`, one `### T` + digits + `: title` heading per task, each once.
      - Name a requirement by its ID (R1) in every table and line; never write the spec's wording (a copy is refused).
      - Coverage table: one row per spec ID, no other ID, columns ID | Where | Tests to write.
      - Each task: `Requirements:` (R1, R2 or R1-R3, each in the table), `Test files:` (a file belongs to one task only),

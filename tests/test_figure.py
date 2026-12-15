@@ -21,6 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
+    # EL-SIZE: the Size line check, run by check_coverage.py (--stage spec and --stage plan), drawn as that check
+    "check_size.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
