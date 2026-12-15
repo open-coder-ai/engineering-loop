@@ -15,11 +15,15 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # EL-ENV: preflight's runner probe and CI reading; imported by preflight_commands.py, preflight_repo.py, no CLI
-    "preflight_runner.py", "preflight_ci.py",
+    "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
+    "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
+    # EL-STAT: imported by project_run.py and project_step.py, no skill runs them
+    "project_status_rebuild.py", "project_run_floor.py", "project_step_retry.py", "project_step_stale.py",
     # H5b gate_judge_core split
     "gate_judge_core_names.py", "gate_judge_core_run.py", "gate_judge_core_hidden.py", "gate_judge_core_roots.py",
     "gate_judge_core_simple.py", "gate_judge_core_item.py",
@@ -71,6 +75,7 @@ HELPERS = {
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
+    "check_tests_locked_red.py",
     # H5 loop_gate split
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it
     # H5 project_run split 1
@@ -468,7 +473,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
-        self.assertIn("delete `.run/` from disk", self.text("ship"))
+        self.assertIn("delete `.run/` with `python", self.text("ship"))
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")

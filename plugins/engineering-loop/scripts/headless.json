@@ -113,6 +113,7 @@
         "tip",
         "run",
         "resume",
+        "retry",
         "finish"
       ],
       "project_verify": [

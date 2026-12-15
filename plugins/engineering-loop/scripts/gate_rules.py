@@ -93,12 +93,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     if item:
         findings += rule_item_base(item, target() if callable(target) else target, event)
         findings += [gate_project_wire.ITEM_PR.format(base=item["base"])] if agent and event == "pr" else []
-    findings += rule_verified(repo, folder, changed, merge=event == "merge")
+    findings += rule_verified(repo, folder, changed, merge=event == "merge", rev=head)
     if event == "pr" and not item and changed and folder:  # a standalone run's close security review
         findings += close_review.pr_findings(folder, git(repo, "rev-parse", head).strip().lower())
-    findings += rule_pushed(repo, changed)
+    findings += rule_pushed(repo, changed, head, f"loop/{name}" if branch is not None else None)
     if event == "merge":
-        findings += rule_base(repo, paths, changed, item) + rule_specs_recorded(paths, folder)
+        findings += rule_base(repo, paths, changed, item, head) + rule_specs_recorded(paths, folder)
     return findings
 
 
