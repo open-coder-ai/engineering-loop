@@ -101,7 +101,12 @@ class NoPythonBranches(unittest.TestCase):
     def test_a_gate_that_allows_leaves_the_exit_at_zero_on_every_branch(self):
         for branch in self.LOOP + ("project/demo", "main"):
             for interpreters in ({"python3": gate_stub(0)}, {"python": gate_stub(0)}, {"python3": None}):
-                self.assertEqual(self.on(branch, interpreters)[:2], (0, ""), (branch, list(interpreters)))
+                code, out = self.on(branch, interpreters)[:2]
+                if interpreters == {"python3": None} and branch != "main":  # the real gate: no link for this repo
+                    self.assertEqual(code, 0)
+                    self.assertIn("no link record", out, branch)
+                else:
+                    self.assertEqual((code, out), (0, ""), (branch, list(interpreters)))
 
     @POSIX_ONLY
     def test_a_gate_that_stops_refuses_on_every_branch(self):

@@ -925,8 +925,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `gh secret set`, `gh repo sync --force`, and a `gh api` write to an endpoint not listed above, among them `rulesets`
   (the modern branch-protection control), `code-scanning`, `dependabot` and `secret-scanning` alerts (dismissing one is
   owner-only in the org's rules), `PATCH repos/<o>/<r>` (`allow_auto_merge`), `releases`, `hooks`, `keys`,
-  `collaborators`, `actions/permissions`, `deployments`, `git/tags` and `commits/<sha>/comments`; `git tag` and
-  `git push origin <tag>` are not refused either. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
+  `collaborators`, `actions/permissions`, `deployments`, `git/tags` and `commits/<sha>/comments`; making a tag and
+  pushing one are not refused either. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
   so none has an exception; a test lists the loop's own gh calls and each passes.
 - The Monitor tool runs a shell command, so the gate reads a Monitor call's `command` as it reads a Bash command: a
   command refused through Bash is refused through Monitor with the same words. A Monitor call that opens a WebSocket

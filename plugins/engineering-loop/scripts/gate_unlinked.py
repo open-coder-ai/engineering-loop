@@ -3,7 +3,7 @@ for the repo, and the paths a PowerShell call names (the gate reads only POSIX s
 import os
 import re
 
-from gate_base import WINDOWS, head_branch
+from gate_base import WINDOWS, head_branch, loop_branch
 from gate_gitrepo import nearest_folder, program_name, programs, watching
 
 
@@ -18,7 +18,7 @@ UNLINKED_REFUSAL = ("Engineering loop: refused. This repo is on {branch}, a bran
 def on_loop_or_project_branch(repo):
     """Return the checked-out branch when it is under loop/ or project/ (names only the loop makes), else ''."""
     branch = head_branch(repo)
-    return branch if branch.startswith(("loop/", "project/")) else ""
+    return branch if loop_branch(repo) is not None or branch.startswith("project/") else ""
 
 
 def runs_git_or_gh(command, repo):
