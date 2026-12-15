@@ -408,8 +408,8 @@ class FindingsFiles(unittest.TestCase):
         for stage in ("spec", "plan", "build"):
             text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
             if stage == "build":
-                self.assertRegex(text, r"collect_run_summary\.py\" save-findings \[spec-folder\] "
-                                       r"\[spec-folder\]/\.run/handoff/\S*findings-", stage)
+                self.assertIn("`save-findings --file`", text, stage)
+                self.assertIn("findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md", text, stage)
             self.assertIn("-round2", text, stage)
             self.assertIn("`run-log.md`", text, stage)
         self.assertIn("the count, not the wording", " ".join(read(os.path.join(SKILLS, "build", "SKILL.md")).split()))
@@ -422,17 +422,22 @@ class FindingsFiles(unittest.TestCase):
         self.assertIn("never retype, rewrite, shorten or reorder", rules.lower())
         self.assertIn("never overwrite an earlier round's file", rules)
 
-    def test_the_two_reviewers_write_their_own_findings_file_and_reply_with_one_line(self):
-        for name in ("reviewer-agent", "security-reviewer-agent"):
-            text = " ".join(read(os.path.join(SKILLS, "build", "agents", name + ".md")).split())
-            self.assertIn("tools: Read, Grep, Glob, Bash", text, name)
-            self.assertIn("except through the `save-findings` command", text, name)
-            self.assertIn("Your reply is only the one line it prints", text, name)
+    def test_the_reviewers_stay_read_only_and_return_their_findings_as_the_reply(self):
+        for path in ("build/agents/reviewer-agent", "build/agents/security-reviewer-agent",
+                     "ship/agents/close-security-reviewer-agent"):
+            text = " ".join(read(os.path.join(SKILLS, path + ".md")).split())
+            self.assertIn("tools: Read, Grep, Glob, Bash model", text, path)
+            self.assertIn("your whole reply is the findings, in the findings format; the orchestrator agent saves it (you have no Write tool)", text, path)
+            self.assertIn("Your whole reply is the findings", text, path)
+            self.assertIn("with `save-findings --file`", text, path)
+            self.assertNotIn("here-document", text, path)
+            self.assertNotIn("on stdin", text, path)
         build = " ".join(read(os.path.join(SKILLS, "build", "SKILL.md")).split())
-        self.assertIn("you never retype a reply", build)
-        self.assertIn("RUN-LOG line", build)
-        self.assertIn("the hook checks the count again and records the return", build)
-        self.assertIn("Read the file only when blocking is more than 0", build)
+        self.assertIn("Both are read-only and return their findings as their reply", build)
+        self.assertIn("Write it with the Write tool to a file of its own in `.run`", build)
+        self.assertIn("never retyped", build)
+        self.assertIn("the count, not the wording", build)
+        self.assertIn("after a `## Verdicts` line", build)
 
     def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
         shared = " ".join(read(os.path.join(SKILLS, "rules", "findings-format.md")).split())
@@ -447,7 +452,7 @@ class FindingsFiles(unittest.TestCase):
     def test_every_save_findings_invocation_is_accepted_by_the_script(self):
         shown = [(path, words) for path, script, words in invocations()
                  if script == "collect_run_summary.py" and words[:1] == ["save-findings"]]
-        self.assertGreaterEqual(len(shown), 3)
+        self.assertGreaterEqual(len(shown), 2)
         for path, words in shown:
             self.assertEqual(problems("collect_run_summary.py", words), [], path)
 

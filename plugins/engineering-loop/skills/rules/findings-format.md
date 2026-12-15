@@ -4,13 +4,13 @@ Every agent that returns findings follows this file; its claims carry the marks 
 The orchestrator agent gives you the full path of both.
 
 ## Branch review (branch reviewer agent)
-Two outputs, never mixed. Your findings on the branch diff are saved with `save-findings` to
-`.run/handoff/branch/findings-review.md`, as under Findings below. Your reply is the verdicts on the roll-up of
-non-blocking lines, not the line `save-findings` prints (with no roll-up lines, that printed line is the reply).
+Two outputs, never mixed. Your reply holds your findings on the branch diff, as under Findings below, which the
+orchestrator agent saves to `.run/handoff/branch/findings-review.md`, and, after the count line, a line `## Verdicts` and
+the verdicts on the roll-up of non-blocking lines. With no roll-up lines, your reply is the findings alone.
 
-## Verdicts (the branch review's reply)
-Your whole reply is one line per roll-up line, in its order: `fix before merge: [the line]` or `leave: [the line]`,
-and nothing else; the text after the colon is the roll-up line itself, unchanged and at the same position. The orchestrator agent saves it to `.run/handoff/branch/triage.md`; `triage` in `run-log.md` checks it.
+## Verdicts (the branch review's reply, after the `## Verdicts` line)
+The lines after that heading are one line per roll-up line, in its order: `fix before merge: [the line]` or `leave: [the line]`,
+and nothing else; the text after the colon is the roll-up line itself, unchanged and at the same position. The orchestrator agent saves those lines, not the heading, to `.run/handoff/branch/triage.md`; `triage` in `run-log.md` checks it.
 
 ## Findings (spec critic, plan challenger, reviewer and security reviewer agents)
 - One line per finding, starting with `blocking:` or `non-blocking:`, then what your agent file says it carries. A
@@ -46,7 +46,7 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   Nothing else counts; a line you do not answer stays routed. The count line counts the `blocking:` rows only. Only
   findings in the general reviewer's `findings-review*.md` can be withdrawn; every other file, the security
   reviewer's included, and any finding that mentions security, is refused by the command.
-- Last line of what is saved (your whole reply, or for the two reviewer agents the findings you save), exactly one and
+- Last line of what is saved (your whole reply, or for the branch review the part before `## Verdicts`), exactly one and
   nothing after it, plain text with no backticks or other markup around it: findings: N blocking, M non-blocking
   (findings: 0 blocking, 0 non-blocking when there are none). The orchestrator agent, or the command, checks the saved
   file against it.

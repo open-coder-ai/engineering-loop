@@ -131,13 +131,13 @@ builder and reviewer agents included).
    of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
    --section Code --section Review --only security,dependencies`), and the path of `findings-format.md` →
    `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
-   neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
-   reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
-   save-findings [spec-folder] [spec-folder]/.run/handoff/T[nn]/findings-review.md` (`findings-security.md` for the
-   security reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten; name it at
-   that round's RUN-LOG line), and tell it to give the findings on stdin and reply with only the line that prints. The
-   script refuses any other file, checks every line and the count, writes nothing on a refusal (the agent runs it
-   again) and records nothing. When each returns the hook checks the count again and records the return. Read the file
+   neither reviewer the other's findings. Both are read-only and return their findings as their reply: name the findings file on the RUN-LOG
+   line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`, `findings-security.md` for the security
+   reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
+   save its reply unchanged and in full, never retyped: Write it with the Write tool to a file of its own in `.run` and run
+   `save-findings --file` (`run-log.md`, Saving a reply), then `end` with the same `--findings-file`. The script refuses any
+   other file, checks every line and the count, writes nothing on a refusal (send the reply back to the reviewer to
+   correct) and records nothing. Read the file
    only when blocking is more than 0, and confirm each finding's file and line exist. It proves the count, not the wording. Then test each
    blocking finding (`run-log.md`, Testing a blocking finding): run the test or command it cites, or read the cited
    line. Reproduced: route it as below and record it. Not reproduced: send it once to the reviewer that raised it, with
@@ -205,7 +205,7 @@ outside spec step 6, and never build against it as written.
 - Collect every `non-blocking:` line of the run's findings files, except a `non-blocking: [removed]` line of the plan
   stage (it stays in `findings-plan.md`; the branch reviewer is not given it, so it never becomes `fix before merge:`), into
   `[spec-folder]/.run/handoff/branch/non-blocking.md` and give it to the branch reviewer below; with one task there is no branch
-  review and each task review has already read its own. The reviewer gives a verdict on each line (`findings-format.md`, Verdicts); you save its reply unchanged to
+  review and each task review has already read its own. The reviewer gives a verdict on each line (`findings-format.md`, Verdicts); you save the lines of its reply after `## Verdicts` unchanged to
   `[spec-folder]/.run/handoff/branch/triage.md` and run `triage` (`run-log.md`).
   A roll-up nobody reads is a silent discard: route each `fix before merge:` one as a fix round.
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
@@ -213,7 +213,8 @@ outside spec step 6, and never build against it as written.
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
   branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
-  Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
-  alongside it), through `save-findings` and `end --findings-file`, as above; the branch reviewer's reply is then its
-  verdicts (`findings-format.md`, Branch review).
+  Each returns its findings as its reply, which you save to `[spec-folder]/.run/handoff/branch/findings-review.md` (the
+  security reviewer's alongside it), through `save-findings --file` and `end --findings-file`, as above; the branch
+  reviewer's reply ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review): save the lines
+  after it, not the heading, as the triage file below.
 - The full suite runs at the start of verify. Continue to verify. If any task is failed, stop and report.

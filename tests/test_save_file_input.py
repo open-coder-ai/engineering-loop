@@ -1,4 +1,5 @@
 """save-findings and save-evidence take the reply from --file PATH as well as stdin, with the same result."""
+import json
 import os
 import tempfile
 import unittest
@@ -83,6 +84,30 @@ class SaveFromFile(unittest.TestCase):
         self.assertEqual(code, 1, said)
         self.assertIn("is not a regular file", said)
         self.assertFalse(os.path.exists(target))
+
+    def test_a_reviewer_reply_through_write_and_file_ends_with_the_same_record_as_stdin(self):
+        """begin, save the reply, end: the file and the recorded return match the old stdin path (the hook's job)."""
+        ends = []
+        for use_file in (False, True):
+            spec, target = self.folder()
+            draft = os.path.join(spec, ".run", "reply-T01-findings-review.md")
+            if use_file:
+                with open(draft, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(ROWS)
+                code, said = self.run_save(spec, target, "--file", draft)
+            else:
+                code, said = self.run_save(spec, target, stdin=ROWS)
+            self.assertEqual(code, 0, said)
+            code, out, err = run_script("collect_run_summary.py", "end", spec, "--stage", "build", "--agent",
+                                        "reviewer-agent", "--task", "T01", "--findings-file", target)
+            self.assertEqual(code, 0, out + err)
+            with open(target, "rb") as handle:
+                saved = handle.read()
+            with open(os.path.join(spec, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+                last = json.loads([line for line in handle if line.strip()][-1])
+            last = {key: value for key, value in last.items() if key not in ("t", "ts", "time", "at")}
+            ends.append((saved, out.replace(spec, "SPEC"), json.dumps(last, sort_keys=True).replace(spec, "SPEC")))
+        self.assertEqual(ends[0], ends[1])
 
     def test_stdin_still_works_with_no_file_option(self):
         spec, target = self.folder()

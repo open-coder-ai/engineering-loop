@@ -121,9 +121,9 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    (`git diff [merge base]..HEAD`; it reads it, you never paste it), the spec's requirements and constraints, the Code
    and Review sections of the security pack and of the dependencies pack when a dependency changed
    (`... select_checks.py" diff ... --section Code --section Review --only security,dependencies`) and the path of
-   `findings-format.md`. Give it the `save-findings` command and that file as build step 6 does (`-round2`, `-round3`
+   `findings-format.md`. It returns its findings as its reply and you save it as build step 6 does (`save-findings --file`, then `end` with the same `--findings-file`; `-round2`, `-round3`
    for a later round, named on that round's RUN-LOG line), and on a later round also its earlier file; no other agent's
-   findings. When it returns the hook records it (a return that was not recorded: `end` with the same `--findings-file`); test each blocking finding as build step 6
+   findings. test each blocking finding as build step 6
    does, and list every finding, blocking or not, in the pull request body. `check pr` (step 6) refuses while a blocking close finding is open for
    the head: `close_review.py check` names each row. So you never hand over a pull request with one that is neither
    fixed nor reported to the person: fix it with an implementer agent as step 4 does (at most three rounds, then

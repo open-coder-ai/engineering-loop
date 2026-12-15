@@ -52,19 +52,19 @@ build, ship). The hook is in the rules core, Run log.
   failure instead of the test failing (ImportError, ModuleNotFoundError, SyntaxError, NameError, "collected 0 items",
   "no tests ran", "Ran 0 tests"). A red line proves that test went red; it skips the verifier agent's mutation only
   for a test in the task's tests lock (verify, step 5).
-- **Saving a reply.** An agent with no shell (the spec critic and plan challenger agents) cannot write
-  files: before acting on its reply, save it, unchanged and in full. Write the reply as a whole with the Write tool to
-  `[spec-folder]/.run/handoff/reply-[agent]-[round].md` (a file of its own, never the findings file), then run one
-  call that names it, never a heredoc: `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
-  save-findings [spec-folder] [the file named at its begin] --file [spec-folder]/.run/handoff/reply-[agent]-[round].md`.
-  The file must be inside `[spec-folder]/.run`; a missing file is refused by name. Never retype, rewrite, shorten or
-  reorder the reply, and never overwrite an earlier round's file (name the
+- **Saving a reply.** The agents that return findings (the spec critic, plan challenger, reviewer, security reviewer
+  and close security reviewer agents) have no way to write a file, and the reviewers stay read-only: you save the reply
+  unchanged and in full, before acting on it. Write the reply as a whole with the Write tool to a file of its own in
+  `[spec-folder]/.run`, named `reply-` and the findings file's name (`reply-findings-review.md`; a task's
+  `reply-T[nn]-findings-review.md`), never the findings file itself, then run one call that names it, never a heredoc:
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder] [the file named at its
+  begin] --file [that reply file]`. The file must be inside `[spec-folder]/.run`; a missing file is refused by name.
+  Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
   rounds `-round2`, `-round3`, each at its `begin`). `save-findings` checks every line and the count and writes the
-  file; a refusal wrote nothing: save the reply again, in full. It records nothing and proves the count, not the
-  wording. Then `end` with `--findings-file`. The two reviewer agents have a shell, no Write tool, and save their own
-  file with the same command, the findings on stdin (build stage). `--file` gives the same result as stdin, byte for
-  byte; a long heredoc is the command shape that timed out in the trial, so use `--file` wherever the agent can
-  Write. The explorer agent's reply is not findings: `plan` saves it with one plain write.
+  file; a refusal wrote nothing: send the reply back to the agent to correct, or save the reply again, in full, if you
+  mistyped it. It records nothing and proves the count, not the wording. Then `end` with `--findings-file` (the hook
+  prints "reply not saved yet" when the agent returns, until you have). `--file` gives the same result as stdin, byte
+  for byte, which stays accepted. The explorer agent's reply is not findings: `plan` saves it with one plain write.
 - **Branch triage.** The verdicts are saved in `.run/handoff/branch/triage.md` (format: `findings-format.md`,
   Verdicts). Before you run `collect_run_summary.py triage [spec-folder]`, check them against `non-blocking.md`: one line
   for each roll-up line, in order, each `fix before merge:` or `leave:` and then the roll-up line unchanged (a reason may
@@ -80,7 +80,7 @@ build, ship). The hook is in the rules core, Run log.
   `collect_run_summary.py send-back [spec-folder] --task T[nn] --findings [the original file] --row [n]` (repeat
   `--row`; a security finding or a row already sent back is refused). Then a run of the reviewer agent with its own
   RUN-LOG line (the hook's `begin` and `end`) that names a new file `findings-review-recheck.md` (`-round2` for a later task round), told the
-  finding line and what you tried. It is read-only as always and saves its reply with `save-findings`; the run is not a
+  finding line and what you tried. It is read-only as always and returns its reply, which you save as above; the run is not a
   fix round and records no `fix-round`. The reply follows `findings-format.md`, Withdrawing. Then run
   `collect_run_summary.py recheck [spec-folder] --task T[nn] --findings [the original file] --reply [the reply file]`.
   It refuses unless both files are `findings-review*.md`, the run log holds a `begin` and an `end` of the reviewer
