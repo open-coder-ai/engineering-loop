@@ -905,7 +905,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
   and so not covered: other gh writes such as `gh label`, `gh release`, `gh repo` and a `gh api` write to an endpoint
   not listed above. Only a person holds those back. No skill or script of the loop makes any of the refused calls,
-  so none has an exception; the loop's own gh calls are listed in `tests/test_gate_gh_writes.py` and each passes.
+  so none has an exception; a test lists the loop's own gh calls and each passes.
 - The Monitor tool runs a shell command, so the gate reads a Monitor call's `command` as it reads a Bash command: a
   command refused through Bash is refused through Monitor with the same words. A Monitor call that opens a WebSocket
   (a `ws` object and no `command`) runs no shell and passes; one with neither is refused unread. The hook matcher in
