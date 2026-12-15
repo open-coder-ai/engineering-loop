@@ -220,7 +220,9 @@ class PluginSkew(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         target = os.path.join(folder.name, "engineering-loop")
-        shutil.copytree(PLUGIN, target, ignore=shutil.ignore_patterns("__pycache__"))
+        for rel in [*plugin_skew.kept(PLUGIN), plugin_skew.LIST]:  # the files an install holds, never a stray one
+            os.makedirs(os.path.dirname(os.path.join(target, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(PLUGIN, rel), os.path.join(target, rel))
         return target
 
     def test_the_hash_list_in_the_source_is_current(self):
@@ -252,7 +254,8 @@ class PluginSkew(unittest.TestCase):
             data = handle.read()
         with open(path, "wb") as handle:
             handle.write(data.replace(b"\n", b"\r\n"))
-        self.assertEqual(plugin_skew.check(target)[0], 0)
+        code, line = plugin_skew.check(target)
+        self.assertEqual(code, 0, line)
 
     def test_an_install_with_no_list_is_unmeasured_not_ok(self):
         target = self.copy()
