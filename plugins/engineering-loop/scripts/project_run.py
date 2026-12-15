@@ -52,6 +52,7 @@ import project_run_folder
 import project_run_floor
 import project_run_outside
 import project_status_rebuild
+import project_run_stall
 import project_trust
 import project_unpark
 import project_verify
@@ -1941,9 +1942,9 @@ def drive_item(ctx, status, item, prompt):
         spec = spec_for(ctx, item, entry["floor"])
         record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
         stalled = entry.pop("stalled", None)
-        if stalled:
-            entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "
-                         "preflight.md if this project's commands or replies run longer")
+        why = stalled and project_run_stall.after_stall(entry, item, stalled)
+        if why:
+            entry.update(state="failed", reason=why)
             break
         save(ctx, status)
     else:

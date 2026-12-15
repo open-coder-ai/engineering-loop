@@ -337,29 +337,61 @@ class Watchdog(Layout):
 
 
 class Item(unittest.TestCase):
-    """A stalled session ends its item failed, with its reason, and no second attempt."""
+    """A stalled session is retried once by itself; a second stall fails the item with a named reason."""
 
-    def test_a_stalled_session_fails_the_item_with_the_reason(self):
-        entry = {"state": "ready", "attempts": 0, "elapsed": 0.0, "floor": 0, "base": "b", "agent_runs": 0,
+    def drive(self, stalls, attempts=0, ended=None):
+        """Run drive_item with sessions that stall the given number of times, then end; return (entry, calls, said)."""
+        entry = {"state": "ready", "attempts": attempts, "elapsed": 0.0, "floor": 0, "base": "b", "agent_runs": 0,
                  "reason": None, "spec": None, "commit": None}
         status = {"items": {"W001": entry}, "streak": 0, "approval": "a"}
         ctx = {"cfg": {"hours": 1.0}, "backlog": []}
+        left = [stalls]
+        done = []
 
-        def stall(_ctx, _status, _prompt, held):
-            """Stand in for a session that the watchdog ended."""
-            held["stalled"] = 20
+        def session(_ctx, _status, _prompt, held):
+            """Stand in for a session: the watchdog ends it while stalls are left."""
+            if left[0]:
+                left[0] -= 1
+                held["stalled"] = 20
+            else:
+                done.append(True)
 
         with mock.patch.multiple(project_run, check_project=mock.DEFAULT, save=mock.DEFAULT, spec_for=mock.DEFAULT,
-                                 run_session=mock.DEFAULT, end_item=mock.DEFAULT, result_of=mock.DEFAULT) as fakes:
+                                 run_session=mock.DEFAULT, end_item=mock.DEFAULT, result_of=mock.DEFAULT,
+                                 own_result=mock.DEFAULT, judge_result=mock.DEFAULT, synced=mock.DEFAULT,
+                                 record_item_lock=mock.DEFAULT, open_item=mock.DEFAULT, check_item=mock.DEFAULT,
+                                 layout2=mock.DEFAULT) as fakes:
+            fakes["open_item"].return_value = (entry, None)
             fakes["spec_for"].return_value = None
-            fakes["result_of"].return_value = None
-            fakes["run_session"].side_effect = stall
-            project_run.drive_item(ctx, status, "W001", "prompt")
-        self.assertEqual((entry["state"], entry["reason"]), ("failed", "stalled: no progress for 20 minutes; raise `Stall after:` in preflight.md if "
-                          "this project's commands or replies run longer"))
-        self.assertEqual(fakes["run_session"].call_count, 1)
+            fakes["layout2"].return_value = False
+            fakes["own_result"].side_effect = lambda *_: bool(ended and done)
+            fakes["run_session"].side_effect = session
+            with mock.patch("builtins.print") as said:
+                project_run.drive_item(ctx, status, "W001", "prompt")
+        return entry, fakes["run_session"].call_count, [call.args[0] for call in said.call_args_list]
+
+    def test_a_first_stall_retries_the_item_once_and_prints_a_line_naming_it(self):
+        entry, calls, said = self.drive(1, ended=[True])
+        self.assertEqual(calls, 2)
+        self.assertEqual(entry["attempts"], 2)  # the retry counts against the item's attempts
+        self.assertNotEqual(entry["state"], "failed")
+        self.assertIn("W001: stalled, no progress for 20 minutes; the session was ended and the item is retried "
+                      "once (attempt 2 of 2)", said)
+
+    def test_a_second_stall_fails_the_item_with_a_named_reason(self):
+        entry, calls, said = self.drive(2)
+        self.assertEqual(calls, 2)
+        self.assertEqual(entry["state"], "failed")
+        self.assertEqual(entry["reason"], "stalled: no progress for 20 minutes in each of 2 sessions; raise `Stall "
+                         "after:` in preflight.md if this project's commands or replies run longer")
+        self.assertTrue(any("stalled again" in line for line in said))
+
+    def test_a_stall_with_no_attempt_left_fails_without_a_third_session(self):
+        entry, calls, _ = self.drive(1, attempts=1)
+        self.assertEqual(calls, 1)  # attempt 2 is this session; it stalled, and there is no attempt 3
+        self.assertEqual(entry["state"], "failed")
+        self.assertTrue(entry["reason"].startswith("stalled: no progress for 20 minutes"))
         self.assertNotIn("stalled", entry)
-        fakes["end_item"].assert_called_once()
 
 
 if __name__ == "__main__":
