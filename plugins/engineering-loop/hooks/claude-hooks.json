@@ -10,6 +10,28 @@
             "timeout": 60
           }
         ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for p in python3 python; do if command -v \"$p\" >/dev/null 2>&1 && \"$p\" -c \"\" >/dev/null 2>&1; then \"$p\" \"${CLAUDE_PLUGIN_ROOT}/scripts/run_log_hook.py\" pre; s=$?; [ \"$s\" -eq 2 ] && exit 2; exit 0; fi; done; echo '{\"systemMessage\":\"Engineering loop: no python, so this agent run was not recorded.\"}'; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for p in python3 python; do if command -v \"$p\" >/dev/null 2>&1 && \"$p\" -c \"\" >/dev/null 2>&1; then \"$p\" \"${CLAUDE_PLUGIN_ROOT}/scripts/run_log_hook.py\" post; s=$?; [ \"$s\" -eq 2 ] && exit 2; exit 0; fi; done; echo '{\"systemMessage\":\"Engineering loop: no python, so this agent run was not recorded.\"}'; exit 0",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }
