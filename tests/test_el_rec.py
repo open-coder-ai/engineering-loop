@@ -198,11 +198,12 @@ class SessionSpend(Case):
         lines = self.summary().splitlines()
         self.assertIn("- Spend (session result): 1,163 tokens · $1.50 (1 session result(s))", lines)
         self.assertNotIn("unmeasured |", self.summary())
-        self.assertIn("| build | builder-agent ×1 | | | 0 | 0 | in the session total (Spend line) |", lines)
+        self.assertIn("| build | builder-agent ×1 | | builder-agent 0 / 0 | 0 | 0 | in the session total (Spend line) |", lines)
 
     def test_a_result_with_neither_figure_says_unmeasured_and_changes_no_cell(self):
         self.spec_md()
-        self.run_summary("record", self.spec, "stage", "--stage", "ship")
+        self.run_summary("begin", self.spec, "--stage", "ship", "--agent", "reviewer-agent")
+        self.run_summary("end", self.spec, "--stage", "ship", "--agent", "reviewer-agent")
         with open(os.path.join(self.spec, "run-summary.md"), "w", encoding="utf-8") as handle:
             handle.write("- Result: [x] · Started [t] · Finished [t]\n| ship | none | | | 0 | 0 | unmeasured |\n")
         path = self.write_result({"type": "result"})

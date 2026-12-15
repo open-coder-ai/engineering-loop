@@ -9,8 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.3.
+Version 0.3.4.
 
+- Run log (F-EL-RUNLOG): the Agent hook refuses a loop agent's call that names no model (or `inherit`), naming the
+  group, and refuses one when the run log cannot be read; a background launch records no return until its completion
+  notice, so run times are real; a record after a killed append drops the cut line first; a by-hand `begin` for an agent
+  the hook already started is refused; `collect_run_summary.py write` refuses a start with no return and fills the
+  stage rows, Models, Questions and Decisions, and the counted lines itself (no agent counts them, so the summary is
+  never left as the template); `dry_run.py start` takes the four model flags and writes all four groups.
 - No fail-open path in the git hooks, the patch tools or the folder checks (review R-EL1 findings 4, 5, 6, 8, 12, 15):
   a git hook whose gate script moved (a plugin update) now refuses on a `loop/*` or `project/*` branch instead of
   exiting 0, and a reinstall re-links it (hook version 4); one reader finds the files of a patch in every agent's patch

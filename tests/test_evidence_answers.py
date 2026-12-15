@@ -44,8 +44,8 @@ class VerifyStep(unittest.TestCase):
         self.assertIn("With `0 items listed` go on to step 6.", self.text())
 
     def test_the_reviewer_is_started_with_the_list_and_a_findings_file(self):
-        self.assertIn("Otherwise start a second `engineering-loop:reviewer-agent` (`begin` before and `end` after, `--stage "
-                      "verify`, `--findings-file .run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) "
+        self.assertIn("Otherwise start a second `engineering-loop:reviewer-agent` (a RUN-LOG line, `stage=verify "
+                      "findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) "
                       "with that file and the branch diff command.", self.text())
 
     def test_every_item_needs_one_answer_fix_or_keep_with_a_reason(self):

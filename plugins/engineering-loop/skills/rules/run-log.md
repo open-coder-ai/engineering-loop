@@ -1,7 +1,7 @@
 # Run log: agent calls, record kinds and saving a reply
 
 Read in the stages that save an agent's reply or record anything beyond the hook's `begin` and `end` (spec, plan,
-build, ship). The hook is in the rules core, Run log.
+build, verify, ship). The hook is in the rules core, Run log.
 
 - **Agent calls.** A hook on the Agent tool, `scripts/run_log_hook.py` (`hooks/claude-hooks.json`, Pre and Post), writes
   each agent's `begin` before the call and its `end` when it returns. It knows which agent it is from one line in the
@@ -10,23 +10,30 @@ build, ship). The hook is in the rules core, Run log.
   Words are `key=value`, separated by spaces (quote a value that holds one). `spec`, `stage` (spec, plan, build,
   verify or ship) and `agent` (a shipped agent name, as `begin` takes) are required; `task`, `findings` (the one
   findings file the agent may save, as `begin --findings-file`) and `head` (the commit a close review reads) are the
-  options `begin` and `end` always had. The model is the Agent call's own `model` (`inherit` when it has none), never a
-  RUN-LOG word. A prompt with no RUN-LOG line is not a loop agent's: the hook records and prints nothing.
-  - Before the call it does what `begin` does: checks the budget and records the `start`. **A reached budget refuses the
-    call** (exit 2, the reason on stderr): that is the one thing the hook blocks, so start nothing.
+  options `begin` and `end` always had. The model is the Agent call's own `model` (a `model=` word on the line is the fallback); a call
+  with neither, or with `inherit`, is refused, never recorded. A prompt with no RUN-LOG line is not a loop agent's: the hook records and prints nothing.
+  - Before the call it does what `begin` does: checks the budget and records the `start`. **Three things refuse the
+    call** (exit 2, the reason on stderr), so start nothing: a reached budget; a call that names no model (the line says
+    which group, and the settings file's Models line or `--model-[group]` is where the person names it); a run log it
+    cannot read (run `collect_run_summary.py repair [spec-folder]`; a bad line that is not the last one a person
+    edits). An agent that belongs to no model group is let through.
   - After the return it does what `end` does, with the tokens and the run time the tool reported (a number the tool
     did not report is "unmeasured", never an estimate; the time falls back to the `start` record's). With `findings=` it
     records the return only when that file is saved and its count holds; a shell-less agent's reply (spec critic, plan
     challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), and
-    `save-findings` records the return itself. It records a return only when its `start` was recorded.
+    `save-findings` records the return itself. It records a return only when its `start` was recorded. **A call run in
+    the background** (`run_in_background`, or a reply that says the agent was launched) has not run yet: the hook
+    records no return and prints the `end` command to run when its completion notice arrives, so the run time is the
+    time the agent ran, not zero.
   - It prints one line each time, which the person sees: `[plan] planner started (model sonnet)` (the model only when
     the call names one) and `[plan] planner done 12m30s`.
-  - **It fails open.** A crash, a bad RUN-LOG line, a missing settings file, an unknown agent or a findings file that
+  - **It fails open on its own faults.** A crash, a bad RUN-LOG line, a missing settings file, an unknown agent or a findings file that
     exists already prints one line (`... start not recorded (...)`, `... run-log hook failed (...)`) and lets the call
     through; the Python missing from PATH does the same. Read that line: what it did not record you record by hand.
-- **Recording by hand.** The `begin` and `end` commands remain, for a record the hook did not make:
+- **Recording by hand.** The `begin` and `end` commands remain, for a record the hook did not make (a `begin` for an agent that already has a start
+  with no return is refused):
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage [stage] --agent [name]
-  --task T[nn] --model [model, or inherit] [--findings-file [file]]` (exit 1: the budget is reached) and `end` with
+  --task T[nn] --model [model] [--findings-file [file]]` (exit 1: the budget is reached) and `end` with
   the same words and `[--tokens [n]]`. The record schema is the same either way.
 - **Amending a return.** If your own check later shows that return wrong, `python
   "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name]
@@ -111,8 +118,11 @@ build, ship). The hook is in the rules core, Run log.
   `files.sha256` (written by the repo tool tools/plugin_hashes at release preparation) and prints one line; exit 1 names a
   mismatch. No stage runs it: between releases the list lags the source, so it would fire on a correct install.
   Real skew detection is follow-up EL-SKEW.
-- **Before `write`.** `write` writes the summary and no longer checks the log. Check it yourself first and fix a gap
-  with `record`: for every stage and agent the `start` records equal the `agent` plus `cancelled` records; every task
+- **Before `write`.** `write` refuses (exit 1, naming each) while a `start` has no `agent` or `cancelled`
+  record (a run written with `--failed` or `--parked` is the exception: it is written from whatever the log holds). It
+  fills the stage rows, the Questions and Decisions line, and the Models, Guardrails, Non-blocking, Blocking tested,
+  PLAN GAPs and Run log repairs lines from the log, so no agent counts them. Check the rest yourself and fix a gap
+  with `record`: every task
   with a `task` record has a build-stage `agent` record for that task (a build agent record with no task covers the run's
   only task, not two); a committed `verify.md` has a `verifier-agent` run; every findings file a `start` named was read
   by an `end` with `--findings-file`, or that start was `cancelled`. `write` still refuses when `spec.md` is missing or the
