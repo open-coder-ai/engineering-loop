@@ -6,6 +6,11 @@ test_gate_confread
 test_gate_git_calls
 test_gate_plugin_reach
 test_gate_plugin_root
+test_gate_plugin_script_run
+test_gate_plugin_subcommand
+test_gate_positional_holes
+test_gate_positional_writes
 test_gate_review_round2
+test_gate_trial_refusals
 test_skill_commands
 test_special_git_files

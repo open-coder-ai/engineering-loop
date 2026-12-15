@@ -25,6 +25,8 @@ HELPERS = {
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    # EL-GATE-HOOKS: the unlinked-repo and PowerShell path checks of the pre-tool hook; imported by loop_gate_hook.py
+    "gate_unlinked.py",
     # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
     "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
@@ -73,7 +75,7 @@ HELPERS = {
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",

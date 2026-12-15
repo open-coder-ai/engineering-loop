@@ -43,6 +43,7 @@ test_project_publish_lock
 test_project_review_at_merge
 test_project_run
 test_project_run_layout2
+test_project_run_progress
 test_project_stall
 test_project_step
 test_project_step_record

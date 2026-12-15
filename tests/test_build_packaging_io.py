@@ -3,6 +3,7 @@ import importlib.util
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -113,6 +114,32 @@ class ReadOnlyRebuild(unittest.TestCase):
                 self.assertEqual(packaging.build("goose", out), 0)
             self.assertTrue(refused)
             self.assertTrue(os.stat(locked).st_mode & stat.S_IWUSR)
+
+
+class GeneratedFilesAreCurrent(unittest.TestCase):
+    """Every generated file, the hash list included, is what the generator writes now."""
+
+    def test_no_generated_file_is_stale_so_a_red_shard_shows_it_with_the_other_failures(self):
+        stale = [path for path, text in packaging.expected().items()
+                 if packaging.read(os.path.join(ROOT, path)) != text]
+        self.assertEqual(stale, [], "run: python tools/build_packaging.py")
+
+    def test_the_hash_list_names_each_file_by_its_generated_content_and_skips_itself(self):
+        listed = dict(line.split("  ", 1)[::-1] for line in
+                      packaging.expected()["plugins/engineering-loop/files.sha256"].splitlines())
+        self.assertNotIn("files.sha256", listed)
+        self.assertIn("scripts/headless.json", listed)
+        self.assertIn(".claude-plugin/plugin.json", listed)
+
+    def test_the_hash_tool_agrees_with_the_generator(self):
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "plugin_hashes.py"), "--check"],
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_the_docs_do_not_state_a_plugin_version_that_the_manifest_can_outgrow(self):
+        for name in ("README.md", "SECURITY.md"):
+            with self.subTest(name=name):
+                self.assertNotRegex(packaging.read(os.path.join(ROOT, name)), r"(?i)\bversion \d+\.\d+\.\d+")
 
 
 if __name__ == "__main__":

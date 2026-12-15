@@ -22,10 +22,11 @@ def websocket_monitor(payload):
 
 
 def path_key(key):
-    """Return how a file-tool input key names paths: "many" for one ending in paths, "one" for one ending in path or
-    file, or target (any case), else ""."""
+    """Return how a file-tool input key names paths: "many" for one ending in paths, "one" for one ending in path, file
+    or notebook, or target (any case), else ""."""
     name = key.lower() if isinstance(key, str) else ""
-    return "many" if name.endswith("paths") else "one" if name.endswith(("path", "file")) or name == "target" else ""
+    one = name.endswith(("path", "file", "notebook")) or name == "target"
+    return "many" if name.endswith("paths") else "one" if one else ""
 
 
 def path_values(found, kind=""):
@@ -60,7 +61,8 @@ def file_judged(tool, path, repo):
 
 
 POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bash commands, not PowerShell, so it "
-                      "cannot judge this one. Run it with the Bash tool.")
+                      "cannot judge a call that runs in, or names a path in, a repo it watches. Run it with the Bash "
+                      "tool.")
 
 
 # The read-back runs before every shell command (make and npm run git); the person's step that records the settings is

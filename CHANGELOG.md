@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.2.
+Version 0.3.4.
 
 - Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
   features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,
@@ -17,6 +17,13 @@ Version 0.3.2.
   a moved-branch park stops only that feature; a CRLF save of `status.md` is no tampering; a deleted `status.json` is
   restored by `accept`; a bad feature name is refused before the session; failures name the session's `.err` file.
 
+- No fail-open path in the git hooks, the patch tools or the folder checks (review R-EL1 findings 4, 5, 6, 8, 12, 15):
+  a git hook whose gate script moved (a plugin update) now refuses on a `loop/*` or `project/*` branch instead of
+  exiting 0, and a reinstall re-links it (hook version 4); one reader finds the files of a patch in every agent's patch
+  tool and in a patch given to a shell (indented headers, quoted paths, unified diffs); a git or gh command on a `loop/*`
+  branch with no link record is refused with the repair named; a PowerShell call is judged by the paths it names as
+  well as its folder; `setup_guardrails.py` detects `Dockerfile.dev`, `*.Dockerfile` and nested workflow folders,
+  takes `--agents`, and stops with one line when `chock init` fails.
 - The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
   (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
   `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
@@ -177,6 +184,15 @@ Version 0.3.2.
   `retro` eval suite. The deny counters and the agent-marker rule stay.
 
 ### Fixed
+- Packaging, CI health and noise (F-EL-PKG): `files.sha256` is written by `tools/build_packaging.py` with the manifests,
+  so the plugin skew check no longer reports skew on a correct install and `--check` and a unit test fail when it is
+  stale; `tools/test_times.json` is refreshed from a measured run and a test fails when more than a tenth of the
+  discovered tests have no time; the version rule refuses a version that is not `x.y.z` (`0.3.0-rc.1` sorted below
+  `0.3.0`); the README and SECURITY.md no longer state a number the manifest outgrows; `dry_run.py clean` no longer
+  refuses a sandbox only because home sits under the temp folder, and names the place that fired; `dry_run.py` stops a
+  hung script or test after 900 seconds; the 233 s gate work-checkout test runs as four parts and test discovery is cached; the notice about git settings the loop does not pass prints only for
+  credential routes in a specs repo with a remote, once per run; no file lock (Windows) and no dir_fd (Windows
+  snapshot) are said in one line; `tools/vendors.json` has no tabs.
 - `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
   other accepts: a minus sign on a value before a unit (`- [5] sessions`, `-[5] usd`) and `project [none] sessions` are
   refused by both, a stray `-` elsewhere on the line refused by neither, and each refusal names the token.

@@ -265,6 +265,7 @@ class AccountConfig(RepoCase):
         import io
         self.account_config("[credential]\n\thelper = /secret/path/helper\n[http]\n\tproxy = http://user:pw@x.invalid\n"
                             "[url \"ssh://x/\"]\n\tinsteadOf = https://x/\n")
+        self.git("remote", "add", "origin", "https://x.invalid/specs.git", repo=self.specs)
         for _ in range(2):
             loop_paths.ACCOUNT.clear()
             seen = io.StringIO()
@@ -278,6 +279,60 @@ class AccountConfig(RepoCase):
                 self.assertNotIn("pw", text)
             else:
                 self.assertEqual(text, "")  # once for the process
+
+    def notice(self):
+        """Return what account_args prints on stderr for the specs repo, as a fresh process would."""
+        import io
+        loop_paths.ACCOUNT.clear()
+        loop_paths.REPORTED.clear()
+        seen = io.StringIO()
+        with mock.patch.object(sys, "stderr", seen):
+            loop_paths.account_args(loop_paths.specs_top(self.specs))
+        return seen.getvalue()
+
+    def test_ordinary_settings_print_no_notice_even_with_a_remote(self):
+        self.account_config("[http]\n\tproxyauthmethod = basic\n[core]\n\tcheckstat = minimal\n\ttrustctime = false\n"
+                            "[push]\n\tnegotiate = true\n")
+        self.git("remote", "add", "origin", "https://x.invalid/specs.git", repo=self.specs)
+        self.assertEqual(self.notice(), "")
+
+    def test_a_credential_route_prints_no_notice_when_the_specs_repo_has_no_remote(self):
+        self.account_config("[credential]\n\thelper = /secret/path/helper\n")
+        self.assertEqual(self.notice(), "")
+
+    def test_a_credential_route_is_named_once_for_a_run_across_processes(self):
+        self.account_config("[credential]\n\thelper = /secret/path/helper\n")
+        self.git("remote", "add", "origin", "https://x.invalid/specs.git", repo=self.specs)
+        self.addCleanup(lambda: os.path.exists(self.stamp()) and os.remove(self.stamp()))
+        self.assertIn("credential.helper", self.notice())
+        self.assertEqual(self.notice(), "")  # a second process of the same run
+
+    def stamp(self):
+        """Return the stamp file of the credential.helper notice for the specs repo."""
+        top = os.path.realpath(loop_paths.specs_top(self.specs))
+        return loop_paths.notice_stamp("dropped", top, "credential.helper")
+
+    def test_a_system_with_no_dir_fd_stops_the_snapshot_with_one_line_and_this_one_still_runs(self):
+        with mock.patch.object(os, "supports_dir_fd", set()):
+            with self.assertRaises(loop_paths.NotSet) as stopped:
+                loop_paths.need_dir_fd()
+        self.assertIn("Windows", str(stopped.exception))
+        loop_paths.need_dir_fd()  # here dir_fd works: nothing is raised
+        with mock.patch.object(os, "open", lambda *args, **kwargs: None):  # a wrapped os.open is not a missing dir_fd
+            loop_paths.need_dir_fd()
+
+    def test_no_file_lock_prints_one_line_once_per_run_and_a_lock_prints_nothing(self):
+        import io
+        seen = io.StringIO()
+        stamp = loop_paths.notice_stamp("no-lock")
+        if os.path.exists(stamp):
+            os.remove(stamp)
+        self.addCleanup(lambda: os.path.exists(stamp) and os.remove(stamp))
+        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(sys, "stderr", seen):
+            self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
+            self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
+            self.assertIsNone(loop_paths.take_lock(self.specs, "status"))
+        self.assertEqual(seen.getvalue().count("no file lock"), 1, seen.getvalue())
 
 
 if __name__ == "__main__":

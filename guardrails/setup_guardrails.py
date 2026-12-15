@@ -7,6 +7,7 @@ Chock refuses these commands from an agent's shell by design: only a person chan
     python setup_guardrails.py            core set, plus whatever fits the stack it finds
     python setup_guardrails.py --strict   also the policies that need lists you curate
     python setup_guardrails.py --dry-run  print what it would do
+    python setup_guardrails.py --agents claude codex   the agents `chock init` sets up (default: claude cursor copilot)
 """
 from __future__ import annotations
 
@@ -28,15 +29,16 @@ STRICT = [
     "verify-dependency-exists", "block-unapproved-egress", "limit-diff-size",
     "guard-deletion", "scan-suppression-markers",
 ]
-# (policies, file-name suffixes, exact file names, path prefixes)
+# (policies, file-name suffixes, exact file names, path prefixes); a name ending in "." is a base-name prefix
+# (Dockerfile.dev), and a path prefix matches below any folder (a monorepo's packages/api/.github/workflows/)
 STACK = [
     (["java-security"], (".java", ".kt", ".gradle", ".gradle.kts"), ("pom.xml",), ()),
     (["block-unsafe-code-execution"], (".py", ".js", ".ts", ".tsx", ".jsx"), (), ()),
     (["lockfile-integrity", "compromised-package-ioc", "package-lifecycle-scripts"], (),
      ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "poetry.lock", "uv.lock",
       "Pipfile.lock", "Cargo.lock", "go.sum", "Gemfile.lock", "composer.lock"), ()),
-    (["dockerfile-compose-security"], (), ("Dockerfile", "docker-compose.yml", "docker-compose.yaml",
-                                            "compose.yml", "compose.yaml"), ()),
+    (["dockerfile-compose-security"], (".Dockerfile",), ("Dockerfile", "Dockerfile.", "docker-compose.yml",
+                                                         "docker-compose.yaml", "compose.yml", "compose.yaml"), ()),
     (["ci-github-actions-security"], (), (), (".github/workflows/",)),
     (["block-wildcard-iam"], (".tf", ".tfvars"), ("cdk.json", "serverless.yml", "serverless.yaml"), ()),
     (["agentic-code-security", "block-unpinned-agent-components"], (), (".mcp.json", "mcp.json"), ()),
@@ -45,9 +47,24 @@ STACK = [
 AGENT_MARKERS = ("CLAUDECODE",)  # Chock itself refuses the other agents' shells
 
 
+DEFAULT_AGENTS = ["claude", "cursor", "copilot"]
+
+
 def run(cmd: list[str], check: bool = True) -> int:
     print("$ " + " ".join(cmd))
-    return subprocess.run(cmd, check=check).returncode
+    code = subprocess.run(cmd, check=False).returncode
+    if check and code != 0:
+        print(f"`{' '.join(cmd)}` failed with exit {code}; fix what it printed above and run this again.",
+              file=sys.stderr)
+        raise SystemExit(1)
+    return code
+
+
+def matches(path: str, suffixes: tuple, names: tuple, prefixes: tuple) -> bool:
+    base = path.rsplit("/", 1)[-1]
+    return bool((suffixes and path.endswith(suffixes)) or base in names
+                or any(n.endswith(".") and base.startswith(n) for n in names)
+                or any(("/" + path).find("/" + prefix) >= 0 for prefix in prefixes))
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -59,11 +76,8 @@ def tracked_files(root: Path) -> list[str]:
 def stack_policies(files: list[str]) -> list[str]:
     found: list[str] = []
     for policies, suffixes, names, prefixes in STACK:
-        for f in files:
-            base = f.rsplit("/", 1)[-1]
-            if (suffixes and f.endswith(suffixes)) or base in names or (prefixes and f.startswith(prefixes)):
-                found += [p for p in policies if p not in found]
-                break
+        if any(matches(f, suffixes, names, prefixes) for f in files):
+            found += [p for p in policies if p not in found]
     return found
 
 
@@ -71,6 +85,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--strict", action="store_true", help="also add the policies that need curated lists")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
+    parser.add_argument("--agents", nargs="+", default=DEFAULT_AGENTS, metavar="AGENT",
+                        help="the agents chock init sets up when the repo has no .chock yet (default: %(default)s)")
     args = parser.parse_args()
 
     marker = next((m for m in AGENT_MARKERS if os.environ.get(m)), None)
@@ -95,7 +111,7 @@ def main() -> int:
         return 0
 
     if not (root / ".chock").is_dir():
-        run(["chock", "init", ".", "--agents", "claude", "cursor", "copilot"])
+        run(["chock", "init", ".", "--agents", *args.agents])
     failed = [p for p in todo if run(["chock", "add", p, "--skip-compile"], check=False) != 0]
     run(["chock", "sync", "--repo", ".", "--ci"])
     checked = run(["chock", "check"], check=False)

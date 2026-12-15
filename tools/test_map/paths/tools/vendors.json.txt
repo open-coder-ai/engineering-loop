@@ -1,1 +1,3 @@
+test_agent_packaging
+test_headless_agents
 test_runs_and_witness

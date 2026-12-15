@@ -55,16 +55,16 @@ class GitHookScript(RepoCase):
         os.symlink(git, os.path.join(sh_only, "git"))
         for branch, expected in (("loop/001-x", 1), ("main", 0)):
             self.git("checkout", "-q", "-B", branch)
-            self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], 0, branch)
+            self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], expected, branch)
             self.assertEqual(self.run_hook(os.path.abspath(loop_gate.__file__), sh_only)[0], expected, branch)
 
     def test_no_python_refuses_on_a_project_branch(self):
-        """W2-30 Part 3b: with no python, a project/ branch is refused as a loop branch is; a missing gate passes."""
+        """W2-30 Part 3b: with no python, a project/ branch is refused as a loop branch is; a missing gate refuses there too."""
         sh_only = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, sh_only)
         os.symlink(shutil.which("git"), os.path.join(sh_only, "git"))
         self.git("checkout", "-q", "-B", "project/csv-export")
-        self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], 0)
+        self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], 1)
         self.assertEqual(self.run_hook(os.path.abspath(loop_gate.__file__), sh_only)[0], 1)
 
 

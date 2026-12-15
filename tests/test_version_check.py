@@ -103,6 +103,18 @@ class OpenPhase(Repo):
         self.commit("change")
         self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "ok")
 
+    def test_a_pre_release_or_a_short_version_is_refused_and_a_plain_patch_step_passes(self):
+        for version in ("1.0.1-rc.1", "1.0.1rc1", "1.1", "v1.0.1", "1.0.1.0", ""):
+            with self.subTest(version=version):
+                self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "%s"}\n' % version)
+                self.commit("change " + version)
+                status, message = packaging.version_check(self.root, "origin/main")
+                self.assertEqual(status, "fail")
+                self.assertIn("three dotted numbers", message)
+        self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "1.0.1"}\n')
+        self.commit("plain")
+        self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "ok")
+
     def test_no_git_skips_by_default_and_fails_when_explicit(self):
         original = packaging.subprocess.run
         self.addCleanup(setattr, packaging.subprocess, "run", original)
@@ -214,6 +226,15 @@ class TheRepoPhase(unittest.TestCase):
             manifest = os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json")
             with open(manifest, encoding="utf-8") as handle:
                 self.assertEqual(json.load(handle)["version"], frozen)
+
+    def test_while_open_the_frozen_version_is_a_plain_number_not_above_the_manifest(self):
+        phase, frozen = packaging.phase(ROOT)
+        if phase != "open":
+            self.skipTest("the phase is frozen: the test above holds the version to it")
+        manifest = os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json")
+        with open(manifest, encoding="utf-8") as handle:
+            version = json.load(handle)["version"]
+        self.assertLessEqual(packaging.numbers(frozen), packaging.numbers(version), "frozen_version is stale or ahead")
 
     def test_the_phase_is_open_so_a_plugin_change_must_raise_the_version(self):
         phase, _ = packaging.phase(ROOT)
