@@ -84,9 +84,13 @@ def main(argv=None):
             "its count is checked and recorded"))
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
+    sav.add_argument("--file", dest="source", metavar="PATH", help=(
+        "the reply as a file in [spec-folder]/.run (write it with the file-writing tool); default: stdin"))
     sav.set_defaults(run=save_findings)
     evi = commands.add_parser("save-evidence", help="save a diff evidence listing read from stdin as yagni-evidence.md")
     evi.add_argument("spec_dir", help="the spec folder in the specs repo")
+    evi.add_argument("--file", dest="source", metavar="PATH", help=(
+        "the listing as a file in [spec-folder]/.run (write it with the file-writing tool); default: stdin"))
     evi.set_defaults(run=save_evidence)
     rpr = commands.add_parser("repair", help="drop a cut last line of the run log; say which")
     rpr.add_argument("spec_dir", help="the spec folder in the specs repo")

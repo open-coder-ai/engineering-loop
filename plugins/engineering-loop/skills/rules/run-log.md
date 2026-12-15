@@ -53,13 +53,18 @@ build, ship). The hook is in the rules core, Run log.
   "no tests ran", "Ran 0 tests"). A red line proves that test went red; it skips the verifier agent's mutation only
   for a test in the task's tests lock (verify, step 5).
 - **Saving a reply.** An agent with no shell (the spec critic and plan challenger agents) cannot write
-  files: before acting on its reply, save it, unchanged and in full, with one call, the reply as a whole on stdin:
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder] [the file named at its
-  begin]`. Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
+  files: before acting on its reply, save it, unchanged and in full. Write the reply as a whole with the Write tool to
+  `[spec-folder]/.run/handoff/reply-[agent]-[round].md` (a file of its own, never the findings file), then run one
+  call that names it, never a heredoc: `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
+  save-findings [spec-folder] [the file named at its begin] --file [spec-folder]/.run/handoff/reply-[agent]-[round].md`.
+  The file must be inside `[spec-folder]/.run`; a missing file is refused by name. Never retype, rewrite, shorten or
+  reorder the reply, and never overwrite an earlier round's file (name the
   rounds `-round2`, `-round3`, each at its `begin`). `save-findings` checks every line and the count and writes the
   file; a refusal wrote nothing: save the reply again, in full. It records nothing and proves the count, not the
-  wording. Then `end` with `--findings-file`. The two reviewer agents have a shell and save their own file with the
-  same command (build stage). The explorer agent's reply is not findings: `plan` saves it with one plain write.
+  wording. Then `end` with `--findings-file`. The two reviewer agents have a shell, no Write tool, and save their own
+  file with the same command, the findings on stdin (build stage). `--file` gives the same result as stdin, byte for
+  byte; a long heredoc is the command shape that timed out in the trial, so use `--file` wherever the agent can
+  Write. The explorer agent's reply is not findings: `plan` saves it with one plain write.
 - **Branch triage.** The verdicts are saved in `.run/handoff/branch/triage.md` (format: `findings-format.md`,
   Verdicts). Before you run `collect_run_summary.py triage [spec-folder]`, check them against `non-blocking.md`: one line
   for each roll-up line, in order, each `fix before merge:` or `leave:` and then the roll-up line unchanged (a reason may
