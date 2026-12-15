@@ -304,7 +304,7 @@ the hook's folder or `$CLAUDE_PROJECT_DIR`. `sed -i`, `perl -i`, `dd of=` and `>
 repo are not scoped: they make no commit.
 
 `scripts/loop_gate.py` does the checking. The orchestrator agent runs it before each commit, pull request and merge
-in every tool. In Claude Code it also runs as a plugin hook before every Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit
+in every tool. In Claude Code it also runs as a plugin hook before every Bash, PowerShell, Monitor, Write, Edit, MultiEdit and NotebookEdit
 call, and refuses a `git commit`, `gh pr create` or `gh pr merge` that breaks a rule (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330; the
 changes below were tested but not seen in a real session).
 It is a hook in the agent, not a commit or CI gate: it judges the shell commands the agent runs, in the repo the
@@ -313,7 +313,7 @@ remote as last fetched, so someone else's push since then is not seen. It checks
 filled, not that what they say is true.
 
 ### The hook
-`hooks/claude-hooks.json` runs one shell command before every Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit
+`hooks/claude-hooks.json` runs one shell command before every Bash, PowerShell, Monitor, Write, Edit, MultiEdit and NotebookEdit
 tool call, with a 60 second timeout:
 - It picks `python3`, or `python` when there is no working `python3`, and runs the gate once (no `exec`), so the tool
   call's text is read once and a second interpreter can never run it again after the first has failed. Only exit 2
