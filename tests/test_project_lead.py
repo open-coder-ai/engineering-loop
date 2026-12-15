@@ -147,6 +147,15 @@ class ProjectLead(unittest.TestCase):
         self.assertIsNone(re.search(r"project_step\.py\"? \w+ [^`]*--(?:gate-check|preflight|backlog-check)",
                                     self.text))
 
+    def test_it_ends_with_the_four_never_rules_of_the_split_runs(self):
+        """EL-DRIFT: dry run 003 started a feature from a desktop task, merged three items into one spec, ran past
+        its approved 2 h and let an output style write TODO(human) into a spec."""
+        self.assertTrue(self.text.endswith(
+            "## Never - Never start a feature through a desktop task, `start_session` or any session other than the "
+            "driver's `project_step.py run`. - Never merge several items into one spec. - Never run past an approved "
+            "time limit without a new approval from the person. - Never let an output style write `TODO(human)` or a "
+            "similar placeholder into an approved spec."), self.text[-600:])
+
 
 if __name__ == "__main__":
     unittest.main()
