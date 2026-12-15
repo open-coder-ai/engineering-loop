@@ -57,6 +57,99 @@ class CollectRunSummary(unittest.TestCase):
         line = next(line for line in text.splitlines() if line.startswith(f"| {first_cell} |"))
         return [cell.strip() for cell in line.strip("|").split("|")]
 
+    def log_text(self):
+        """Return the run log's text."""
+        with open(os.path.join(self.spec_dir, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_a_record_after_a_cut_last_line_drops_it_first_and_the_log_stays_readable(self):
+        self.record("stage", "--stage", "spec")
+        with open(os.path.join(self.spec_dir, ".run", "run-log.jsonl"), "a", encoding="utf-8") as handle:
+            handle.write('{"kind": "start", "stage": "pl')
+        self.record("stage", "--stage", "plan")
+        self.record("stage", "--stage", "build")
+        lines = self.log_text().splitlines()
+        self.assertEqual([json.loads(line)["kind"] for line in lines], ["stage", "repair", "stage", "stage"])
+        self.assertEqual(run_script("collect_run_summary.py", "repair", self.spec_dir)[0], 0)
+
+    def test_a_whole_last_event_with_no_line_end_only_gets_one(self):
+        self.record("stage", "--stage", "spec")
+        path = os.path.join(self.spec_dir, ".run", "run-log.jsonl")
+        with open(path, "rb+") as handle:
+            handle.seek(-1, os.SEEK_END)
+            handle.truncate()
+        self.record("stage", "--stage", "plan")
+        self.assertEqual([json.loads(line)["kind"] for line in self.log_text().splitlines()], ["stage", "stage"])
+
+    def test_a_log_ending_in_a_line_end_is_not_touched_by_a_record(self):
+        self.record("stage", "--stage", "spec")
+        self.record("stage", "--stage", "plan")
+        self.assertEqual(len(self.log_text().splitlines()), 2)
+
+    def test_write_refuses_a_start_with_no_return_and_names_it(self):
+        self.record("start", "--stage", "build", "--agent", "builder-agent", "--task", "T01")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("build builder-agent T01", out)
+        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+        self.record("cancelled", "--stage", "build", "--agent", "builder-agent", "--task", "T01")
+        self.assertEqual(run_script("collect_run_summary.py", "write", self.spec_dir)[0], 0)
+
+    def test_a_failed_run_is_written_with_a_start_still_open(self):
+        self.record("start", "--stage", "build", "--agent", "builder-agent", "--task", "T01")
+        self.summary("--failed", "the builder never returned")
+
+    def test_write_fills_every_row_that_is_a_count_so_no_template_row_is_left_empty(self):
+        self.record("question", "--count", "2")
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--blocking", "1", "--non-blocking", "2",
+                 "--tokens", "1200", "--model", "opus")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01", "--model", "sonnet")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T02", "--model", "sonnet",
+                 "--wrong-report")
+        self.record("fix-round", "--stage", "build")
+        self.record("plan-gap", "--task", "T01", "--why", "x")
+        self.record("stage", "--stage", "ship")
+        text = self.summary()
+        self.assertEqual(self.row(text, "spec")[1:], ["spec-critic-agent ×1", "", "spec-critic-agent 1 / 2", "0", "0",
+                                                     "1,200 tokens"])
+        self.assertEqual(self.row(text, "build")[1], "builder-agent ×2")
+        self.assertEqual(self.row(text, "build")[3:6], ["builder-agent 0 / 0", "1", "1"])
+        self.assertEqual(self.row(text, "build")[6], "unmeasured")
+        self.assertEqual(self.row(text, "ship")[1], "none")
+        self.assertEqual(self.row(text, "plan")[1:], [""] * 6)
+        self.assertIn("- Questions asked of the user: 2 · Decisions made:", text)
+        self.assertIn("- Models: explore not recorded · write sonnet · review opus", text)
+        self.assertIn("- PLAN GAPs: T01 ×1", text)
+        for line in ("- Run log repairs: none recorded", "- Blocking findings tested: none recorded",
+                     "- Non-blocking findings: 2 returned · branch review verdicts: none recorded"):
+            self.assertIn(line, text)
+        for placeholder in ("[n]", "[x]", "[y]", "[z]", "[title]", "[feature]", "[time]"):
+            self.assertNotIn(placeholder, text)
+        self.assertRegex(text, r"- Result: .* · Started 20\d\d-.* · Finished 20\d\d-")
+
+    def test_write_takes_the_result_and_the_left_open_list_and_a_second_write_keeps_the_counts(self):
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--model", "opus")
+        self.summary()
+        text = self.summary("--result", "PR open #7", "--ci-state", "passed", "--left-open", "none")
+        self.assertIn("- Result: PR open #7 · Started 20", text)
+        self.assertIn("Left open (non-blocking): none", text)
+        self.assertEqual(self.row(text, "spec")[1], "spec-critic-agent ×1")
+
+    def test_a_second_begin_by_hand_for_an_agent_with_an_open_start_is_refused_not_counted_twice(self):
+        args = ("begin", self.spec_dir, "--stage", "verify", "--agent", "verifier-agent", "--model", "opus")
+        self.assertEqual(run_script("collect_run_summary.py", *args)[0], 0)
+        code, _out, err = run_script("collect_run_summary.py", *args)
+        self.assertEqual(code, 2)
+        self.assertIn("already has a start with no return", err)
+        self.assertEqual(self.log_text().count('"kind": "start"'), 1)
+
+    def test_a_begin_for_another_task_or_after_a_return_is_not_refused(self):
+        base = ("begin", self.spec_dir, "--stage", "build", "--agent", "builder-agent", "--model", "sonnet")
+        self.assertEqual(run_script("collect_run_summary.py", *base, "--task", "T01")[0], 0)
+        self.assertEqual(run_script("collect_run_summary.py", *base, "--task", "T02")[0], 0)
+        self.record("agent", "--stage", "build", "--agent", "builder-agent", "--task", "T01")
+        self.assertEqual(run_script("collect_run_summary.py", *base, "--task", "T01")[0], 0)
+
     def test_model_is_accepted_on_agent_and_start(self):
         self.record("start", "--stage", "build", "--agent", "builder-agent", "--model", "sonnet")
         self.record("agent", "--stage", "build", "--agent", "builder-agent", "--model", "sonnet")

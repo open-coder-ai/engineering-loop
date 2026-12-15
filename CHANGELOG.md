@@ -9,8 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.0.
+Version 0.3.1.
 
+- Run log (F-EL-RUNLOG): the Agent hook refuses a loop agent's call that names no model (or `inherit`), naming the
+  group, and refuses one when the run log cannot be read; a background launch records no return until its completion
+  notice, so run times are real; a record after a killed append drops the cut line first; a by-hand `begin` for an agent
+  the hook already started is refused; `collect_run_summary.py write` refuses a start with no return and fills the
+  stage rows, Models, Questions and Decisions, and the counted lines itself (no agent counts them, so the summary is
+  never left as the template); `dry_run.py start` takes the four model flags and writes all four groups.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.

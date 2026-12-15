@@ -114,16 +114,16 @@ folder of the `SKILL.md` you are reading.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
 - **Run log.** Around every agent run, a fix round, a resumed agent, the small path and quick work included, a hook on
-  the Agent tool (`run_log_hook.py`) writes the agent's `begin` and `end`; you run neither. A stage skill that still
-  names `begin` and `end` by hand (verify) gets nothing from the hook: run those as it says.
+  the Agent tool (`run_log_hook.py`) writes the agent's `begin` and `end`; you run neither (a second `begin` by hand
+  for an agent the hook recorded is refused, so the start is never counted twice).
   Put one line in the agent's prompt, `RUN-LOG: spec=[spec-folder] stage=[stage] agent=[name] [task=T[nn]]
   [findings=[file]] [head=[commit]]` (`run-log.md`, Agent calls), and give the call its `model`. Before the agent
-  starts the hook checks the budget and records the `start` (a reached budget refuses the call: start nothing); when it
-  returns it records the `agent` return with the tokens the tool reported (none reported: "unmeasured"; never
+  starts the hook checks the budget and records the `start` (a reached budget, a call with no `model`, or an
+  unreadable run log refuses it: start nothing); when it returns it records the `agent` return with the tokens the tool reported (none reported: "unmeasured"; never
   estimate). It prints one line each time, `[plan] planner started` and `[plan] planner done 12m30s`. A line that says
   a record was not made means you record it by hand, with the same flags (`run-log.md`, Recording by hand). Your own
-  check of a return that shows it wrong: `end --amend --wrong-report`. Before `write`, check that every `start` has
-  its `agent` or `cancelled` record and every committed task a build agent run (`run-log.md`, Before `write`). The
+  check of a return that shows it wrong: `end --amend --wrong-report`. `write` refuses while a `start` has no `agent` or
+  `cancelled` record; check that every committed task has a build agent run (`run-log.md`, Before `write`). The
   other record kinds and `save-findings` are in `run-log.md`, read where a stage names it.
 - **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
   spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
