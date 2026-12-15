@@ -778,5 +778,24 @@ class SpecGap(unittest.TestCase):
         self.assertIn("## Questions for the plan", self.flat("rules", "templates", "spec.md"))
 
 
+class SaveFromFileText(unittest.TestCase):
+    """The skills say Write, then --file, for a reply that goes through save-findings or save-evidence."""
+
+    def test_the_saving_a_reply_rule_names_the_write_tool_and_the_file_option(self):
+        rule = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
+        rule = rule[rule.index("**Saving a reply.**"):rule.index("**Branch triage.**")]
+        self.assertIn("Write the reply as a whole with the Write tool", rule)
+        self.assertIn("save-findings [spec-folder] [the file named at its begin] --file", rule)
+        self.assertIn("never a heredoc", rule)
+        self.assertNotIn("the reply as a whole on stdin", rule)
+
+    def test_verify_step_5a_saves_the_evidence_through_a_written_file(self):
+        text = " ".join(read(os.path.join(SKILLS, "verify", "SKILL.md")).split())
+        step = text[text.index("5a. **Diff evidence.**"):text.index("With `0 items listed`")]
+        self.assertIn("with the Write tool", step)
+        self.assertIn("save-evidence [spec-folder] --file", step)
+        self.assertNotIn("here-document", step)
+
+
 if __name__ == "__main__":
     unittest.main()

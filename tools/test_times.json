@@ -6924,7 +6924,6 @@
   "test_save_file_input.SaveFromFile.test_a_folder_is_refused_by_name": 0.109,
   "test_save_file_input.SaveFromFile.test_stdin_still_works_with_no_file_option": 0.103,
   "test_save_file_input.SaveFromFile.test_a_missing_file_is_refused_by_name_and_writes_nothing": 0.097,
-  "test_save_file_input.SkillsSayWriteThenFile.test_the_saving_a_reply_rule_names_the_write_tool_and_the_file_option": 0.0,
   "test_project_step_retry.RetryAParked.test_the_park_names_retry_and_a_retry_runs_the_feature_again": 6.06,
   "test_project_step_retry.Retry.test_retry_names_the_checkout_an_earlier_attempt_left": 4.92,
   "test_project_step_retry.Retry.test_a_failed_feature_is_retried_without_editing_status_json_and_is_then_delivered": 4.72,
@@ -6940,6 +6939,7 @@
   "test_project_step_retry.Tokens.test_the_results_model_usage_gives_the_session_total_with_its_subagents": 0.0,
   "test_project_step_retry.Tokens.test_every_message_is_summed_once_and_the_last_call_alone_is_not_the_total": 0.0,
   "test_project_step_retry.Tokens.test_a_result_with_only_its_own_usage_reads_as_before": 0.0,
-  "test_save_file_input.SkillsSayWriteThenFile.test_verify_step_5a_saves_the_evidence_through_a_written_file": 0.0
+  "test_skill_commands.SaveFromFileText.test_the_saving_a_reply_rule_names_the_write_tool_and_the_file_option": 0.0,
+  "test_skill_commands.SaveFromFileText.test_verify_step_5a_saves_the_evidence_through_a_written_file": 0.0
  }
 }

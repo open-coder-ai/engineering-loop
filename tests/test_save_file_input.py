@@ -11,7 +11,6 @@ ROWS = ("blocking: src/a.py:3 [other] the loop never ends\n"
         "findings: 1 blocking, 1 non-blocking\n")
 EVIDENCE = "2 items listed\n1. a.py:3 [dead code, tier B] never called\n2. b.py:8 [one-use helper, tier B] used once\n"
 EVIDENCE += "## Not checked\n- vendor/\n"
-SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "engineering-loop", "skills")
 
 
 class SaveFromFile(unittest.TestCase):
@@ -120,28 +119,6 @@ class SaveFromFile(unittest.TestCase):
         self.assertEqual(code, 1, out + err)
         self.assertIn(missing, out)
         self.assertFalse(os.path.exists(os.path.join(spec, ".run", "handoff", "branch", "yagni-evidence.md")))
-
-
-class SkillsSayWriteThenFile(unittest.TestCase):
-    """The rule for a shell-less agent's reply says Write, then --file, and no heredoc."""
-
-    def test_the_saving_a_reply_rule_names_the_write_tool_and_the_file_option(self):
-        with open(os.path.join(SKILLS, "rules", "run-log.md"), encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
-        start = text.index("**Saving a reply.**")
-        rule = text[start:text.index("**Branch triage.**")]
-        self.assertIn("Write the reply as a whole with the Write tool", rule)
-        self.assertIn("save-findings [spec-folder] [the file named at its begin] --file", rule)
-        self.assertIn("never a heredoc", rule)
-        self.assertNotIn("the reply as a whole on stdin", rule)
-
-    def test_verify_step_5a_saves_the_evidence_through_a_written_file(self):
-        with open(os.path.join(SKILLS, "verify", "SKILL.md"), encoding="utf-8") as handle:
-            text = " ".join(handle.read().split())
-        step = text[text.index("5a. **Diff evidence.**"):text.index("With `0 items listed`")]
-        self.assertIn("with the Write tool", step)
-        self.assertIn("save-evidence [spec-folder] --file", step)
-        self.assertNotIn("here-document", step)
 
 
 if __name__ == "__main__":
