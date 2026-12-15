@@ -62,7 +62,7 @@ class Lead(unittest.TestCase):
     def test_the_ready_list_has_a_source_the_lead_can_run_and_a_headless_lead_has_its_wait(self):
         text = flat("project-lead")
         self.assertIn("the `items ready:` line `tip` prints names the ready ones too", text)
-        self.assertIn("A headless lead (print mode, `claude -p`) waits the same way with the Monitor tool", text)
+        self.assertIn("A headless lead (print mode) waits the same way with the Monitor tool", text)
         self.assertIn("(unmeasured for a lead", text)
 
     def test_the_long_preflight_steps_are_run_in_the_background(self):

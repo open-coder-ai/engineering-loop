@@ -62,7 +62,7 @@ most 7200000 (the tool's maximum): in Claude Code, `run_in_background` with that
 A time limit above 2 hours is longer than the tool's: it ends the command at 2 hours while the item still runs, so treat
 that end as a cut-off command (step 3) and run the feature again.
 While it runs, watch its output: in Claude Code the Monitor tool on the background command's output, otherwise a
-check every few minutes. A headless lead (print mode, `claude -p`) waits the same way with the Monitor tool its allow
+check every few minutes. A headless lead (print mode) waits the same way with the Monitor tool its allow
 list carries, and never ends its turn while a `run` it started is live: print mode stops background work after 10
 minutes of idle waiting and drops its result (unmeasured for a lead; the dry run's notes record whether a run was
 dropped). Tell the person one short status line at least every 5 minutes: the item, how long it has
