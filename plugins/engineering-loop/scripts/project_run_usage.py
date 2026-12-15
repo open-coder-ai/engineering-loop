@@ -3,6 +3,7 @@ import contextlib
 import datetime
 import json
 import math
+import re
 
 import loop_paths
 
@@ -168,18 +169,33 @@ def subagent_left(text):
     return bool(started - finished) if started else launched > len(finished)
 
 
-SUBAGENT_REASON = ("a session ended while a subagent was running, and the item has no result: in print mode a "
-                   "subagent runs in the foreground, and a turn never ends while one is live")
+STILL_RUNNING = re.compile(r"Background tasks still running \d+m after the last turn \((.{1,400}?)\); stopping them")
+SUBAGENT_NAME = re.compile(r'subagent "([^"\r\n]{1,120})"')
 
 
-def subagent_seen(entry, output):
-    """Count on the item a finished session whose output ends with a subagent still running; return the output."""
-    if entry is not None and subagent_left(output):
+def stopped_subagents(err):
+    """Return the names of the subagents print mode stopped, from the line it writes to a session's stderr."""
+    return [name for line in err.splitlines() for found in STILL_RUNNING.finditer(line)
+            for name in SUBAGENT_NAME.findall(found.group(1))]
+
+
+def subagent_seen(entry, output, err=""):
+    """Note on the item a finished session that ended with a subagent running (stderr first, then stream rows).
+
+    Print mode says on stderr which subagents it stopped; a stream-json run is also read for subagents that
+    never reported. The output is returned.
+    """
+    names = stopped_subagents(err)
+    if entry is not None and (names or subagent_left(output)):
         entry["subagent_ended"] = entry.get("subagent_ended", 0) + 1  # the reason says so if no result comes
+        entry["subagent_names"] = [*entry.get("subagent_names", []), *names][-3:]
     return output
 
 
 def ended_reason(entry):
     """Return why an item that has used its two sessions has no result."""
-    return SUBAGENT_REASON if entry.get("subagent_ended") else "ended twice without a result"
-
+    if not entry.get("subagent_ended"):
+        return "ended twice without a result"
+    named = ", ".join(f'"{name}"' for name in entry.get("subagent_names") or [])
+    return ("a session ended while a subagent was running" + (f" ({named})" if named else "") + ", and the item has "
+            "no result: in print mode a subagent runs in the foreground, and a turn never ends while one is live")

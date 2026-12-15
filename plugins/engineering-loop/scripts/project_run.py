@@ -1459,7 +1459,7 @@ def marked_runs(ctx):
 
 def count_session(totals, output_path, session_id, started, entry=None):
     """Count a session in the totals: from its output, or, when that holds no usage, from its transcripts."""
-    output = subagent_seen(entry, output_of(output_path))
+    output = subagent_seen(entry, output_of(output_path), output_of(output_path[:-4] + ".err"))
     add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
 
 
