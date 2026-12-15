@@ -2,7 +2,6 @@
 the session result, and the installed plugin checked against its own hash list."""
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -216,13 +215,18 @@ class PluginSkew(unittest.TestCase):
     """The installed plugin's files are checked against the hash list it carries."""
 
     def copy(self):
-        """Return a copy of the shipped plugin, as an install would have it."""
+        """Return a small plugin of its own, as an install would have it, with its hash list; never the live source,
+        which another test running at the same time may be editing."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         target = os.path.join(folder.name, "engineering-loop")
-        for rel in [*plugin_skew.kept(PLUGIN), plugin_skew.LIST]:  # the files an install holds, never a stray one
+        for rel, text in (("scripts/a.py", "x = 1\n"), ("scripts/b.py", "y = 2\n"), ("skills/run/SKILL.md", "# run\n"),
+                          (".claude-plugin/plugin.json", '{"version": "0.1.0"}\n')):
             os.makedirs(os.path.dirname(os.path.join(target, rel)), exist_ok=True)
-            shutil.copyfile(os.path.join(PLUGIN, rel), os.path.join(target, rel))
+            with open(os.path.join(target, rel), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        with open(os.path.join(target, plugin_skew.LIST), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(plugin_skew.hash_text(target))
         return target
 
     def test_the_hash_list_in_the_source_is_current(self):
@@ -235,21 +239,21 @@ class PluginSkew(unittest.TestCase):
 
     def test_a_changed_a_missing_and_an_extra_file_are_named_in_one_line(self):
         target = self.copy()
-        with open(os.path.join(target, "scripts", "plugin_skew.py"), "a", encoding="utf-8") as handle:
+        with open(os.path.join(target, "scripts", "a.py"), "a", encoding="utf-8") as handle:
             handle.write("# edited\n")
-        os.remove(os.path.join(target, "scripts", "collect_run_summary_gate.py"))
+        os.remove(os.path.join(target, "scripts", "b.py"))
         with open(os.path.join(target, "scripts", "stray.py"), "w", encoding="utf-8") as handle:
             handle.write("x = 1\n")
         code, line = plugin_skew.check(target)
         self.assertEqual(code, 1)
         self.assertNotIn("\n", line)
-        for part in ("1 changed (scripts/plugin_skew.py)", "1 missing (scripts/collect_run_summary_gate.py)",
+        for part in ("1 changed (scripts/a.py)", "1 missing (scripts/b.py)",
                      "1 extra (scripts/stray.py)", "version 0.1.0"):
             self.assertIn(part, line)
 
     def test_a_crlf_checkout_is_not_a_mismatch(self):
         target = self.copy()
-        path = os.path.join(target, "scripts", "plugin_skew.py")
+        path = os.path.join(target, "scripts", "a.py")
         with open(path, "rb") as handle:
             data = handle.read()
         with open(path, "wb") as handle:
