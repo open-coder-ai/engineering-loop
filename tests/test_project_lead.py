@@ -66,8 +66,8 @@ class ProjectLead(unittest.TestCase):
                 handle.write("kind: project\n")
             prompt = dry_run_agent.lead_prompt(folder, "/prod", ["tally"])
             self.assertTrue(prompt.endswith(
-                " Start every ready feature of each split yourself, at most 3 at once, and never ask the person which "
-                "to run. The features, in an order their After lines allow: split tally: zeta, alpha."), prompt[-250:])
+                " Start every ready feature of each split yourself, at most 3 at once and never ask which to run. "
+                "Features in After order: split tally: zeta, alpha."), prompt[-250:])
             self.assertNotIn("__FEATURES__", prompt)
             self.assertNotIn("names every feature", prompt)
             self.assertNotIn("Start every ready", dry_run_agent.lead_prompt(folder, "/prod"))

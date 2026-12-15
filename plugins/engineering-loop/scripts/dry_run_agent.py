@@ -70,9 +70,8 @@ def features_sentence(folder, splits):
     named = [(split, names) for split, names in named if names]
     if not named:
         return ""
-    return (" Start every ready feature of each split yourself, at most 3 at once, and never ask the person which to "
-            "run. The features, in an order their After lines allow: "
-            + "; ".join(f"split {split}: {', '.join(names)}" for split, names in named) + ".")
+    return (" Start every ready feature of each split yourself, at most 3 at once and never ask which to run. Features "
+            "in After order: " + "; ".join(f"split {sp}: {', '.join(nm)}" for sp, nm in named) + ".")
 
 
 def lead_prompt(folder, production, splits=None, request=None, features=None):

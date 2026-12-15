@@ -86,8 +86,8 @@ class Repeat(unittest.TestCase):
             return json.load(handle)
 
 
-NAMES_LEAD = (" Start every ready feature of each split yourself, at most 3 at once, and never ask the person which to "
-              "run. The features, in an order their After lines allow: split tally: ")
+NAMES_LEAD = (" Start every ready feature of each split yourself, at most 3 at once and never ask which to run. "
+              "Features in After order: split tally: ")
 NAMED = {CASE: NAMES_LEAD + "count-lines, count-words, print-version.", TWO: NAMES_LEAD + "count-lines, line-report."}
 
 
