@@ -458,7 +458,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
 - Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every git and gh refusal there names the unreadable repo, git's reason and that a person repairs it (the cause and steps come from the sub-agent in `guardrails.md`, as advice only; non-git refusals in that folder no longer carry a note), and writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project. A repo git can open, a bare one included, is not stuck. `check commit`, `check push` by hand exit 2 there.
-- Unread constructs (`gate_unread.py`, `gate_reads.py`). In a known production repo or a dry-run sandbox, on every
+- Unread constructs (`gate_unread.py`, `gate_reads.py`, `gate_reads_uses.py`, `gate_reads_forms.py`). In a known production repo or a dry-run sandbox, on every
   branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
   substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double
   quotes, or in the body of a heredoc whose delimiter is not quoted) that it does not read, whatever the program
@@ -501,7 +501,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     landing rule applies; `date` with no argument, `nproc`, and `wc -l`, `-c` or `-w` at the end of a pipe print a
     fixed shape (letters, digits, spaces, colons) and are read as a placeholder of it anywhere, `eval` text included;
     `date` with one `+FORMAT` of conversions and separators only (no literal letter but `T`), with `-u` or `-d STRING`
-    (`git log --since="$(date -d yesterday +%F)"`, `git checkout -b "loop/$(date +%s)"`), and `mktemp` in its
+    (a `--since="$(date -d yesterday +%F)"` of a log, a `-b "loop/$(date +%s)"` branch name), and `mktemp` in its
     allowed forms print a fixed shape (digits, names, separators, a path under the temporary folder) and are read as
     a placeholder of it anywhere, so `d=$(mktemp -d)` passes;
     `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS

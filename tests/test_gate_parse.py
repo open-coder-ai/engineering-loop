@@ -16,7 +16,9 @@ from test_state_integrity import StateGateBase
 
 sys.path.insert(0, SCRIPTS)
 import gate_base  # noqa: E402
+import gate_base_clock  # noqa: E402
 import gate_reads  # noqa: E402
+import gate_reads_forms  # noqa: E402
 import gate_unread  # noqa: E402
 import loop_gate  # noqa: E402
 
@@ -30,7 +32,7 @@ class ManySubstitutions(base.Blind):
     """Gate 1: no quadratic path, and a command over the gate's reach is refused in one line, at once."""
 
     def test_more_than_the_limit_is_refused_with_a_clear_line_not_left_to_the_clients_timeout(self):
-        limit = gate_unread.MAX_SUBSTITUTIONS
+        limit = gate_reads_forms.MAX_SUBSTITUTIONS
         for filler in ("$(echo a) ", "$(cat x) ", "`date` "):
             said = self.hook("echo " + filler * (limit + 1)) or ""
             self.assertIn("refused", said, filler)
@@ -45,12 +47,12 @@ class ManySubstitutions(base.Blind):
         self.assertLess(time.monotonic() - started, 5)
 
     def test_the_limit_itself_still_passes(self):
-        limit = gate_unread.MAX_SUBSTITUTIONS
+        limit = gate_reads_forms.MAX_SUBSTITUTIONS
         for filler in ("$(echo a) ", "$(cat x) ", "$(date) "):
             self.assertIsNone(self.hook("echo " + filler * limit), filler)
 
     def test_a_quoted_heredoc_or_a_single_quoted_text_is_not_counted(self):
-        text = "$(x) " * (gate_unread.MAX_SUBSTITUTIONS * 2)
+        text = "$(x) " * (gate_reads_forms.MAX_SUBSTITUTIONS * 2)
         self.assertIsNone(self.hook(f"cat <<'EOF'\n{text}\nEOF"))
         self.assertIsNone(self.hook(f"echo '{text}'"))
 
@@ -68,7 +70,7 @@ class ManySubstitutions(base.Blind):
     def test_a_long_prefix_ticks_the_hooks_clock(self):
         looks = []
         text = "echo " + "word " * 100_000 + "$(cat x)"
-        with mock.patch.object(gate_reads.gate_base_clock, "check_clock", lambda: looks.append(1)):
+        with mock.patch.object(gate_base_clock, "check_clock", lambda: looks.append(1)):
             gate_reads.before_word(text, len(text) - 8, len(text), False, [-1])
         self.assertGreaterEqual(len(looks), 500_000 // gate_base.CHECK_EVERY - 1)
 

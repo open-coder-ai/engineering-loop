@@ -1,13 +1,12 @@
 """Gate: the commands a substitution may run, the values the gate computes itself, and where a reader's output lands."""
 import os
-import bisect
 import posixpath
 import re
 import shlex
 import subprocess
 
-import gate_base_clock
 import loop_paths
+from gate_reads_forms import command_end, command_start, date_value, dates, filter_reads, temp_template, ticking_split
 
 PUNCTUATION = ";&|<>()"
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:[^\s;&|()<>'\"\\]|\\.|'[^']*'|\"[^\"]*\")+)")
@@ -24,25 +23,6 @@ VALUES = (("pwd",), ("nproc",), ("git", "rev-parse", "--show-toplevel"), ("git",
           ("git", "rev-parse", "--git-dir"), ("git", "rev-parse", "--show-prefix"), ("git", "branch", "--show-current"),
           ("git", "symbolic-ref", "--short", "HEAD"))
 LITERAL = re.compile(r"^[A-Za-z0-9_./:@+,%=~-]+$")
-# date's format, as a value the gate may stand in for anywhere: conversions and separators, no literal letter (a
-# literal could spell a program's name), and no option but -u and -d STRING.
-DATE_FORMAT = re.compile(r"^\+(?:%[-_0^#]?[A-Za-z%]|[-:_./ ,T0-9])+$")
-TEXT_FILTERS = ("cut", "tr", "grep")  # read their input and write to stdout, whatever the options
-ORDERERS = ("sort", "uniq")  # the same, without -o, --output, --compress-program and uniq's output file
-MKTEMP_TEMPLATE = re.compile(r"^(?:/tmp/|/var/tmp/)?[A-Za-z0-9_.-]*X{3,}[A-Za-z0-9_.-]*$")
-STAND_IN_TEMP = "/tmp/tmp.XXXXXXXXXX"
-# What a variable that holds a reader's output may not reach: a command, a shell, a wrapper or a git or gh word.
-RUNNERS = ("git", "gh", "eval", "source", ".", "sh", "bash", "dash", "zsh", "ksh", "env", "command", "exec", "nohup",
-           "sudo", "xargs", "find", "parallel", "nice", "time", "timeout", "trap", "unshare", "setsid", "builtin")
-KEPT = ("do", "then", "else", "if", "while", "until", "!", "{", "(")
-ASSIGNED_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-GIT_PATH_USERS = ("diff", "log", "show", "blame", "status", "ls-files", "rm", "restore", "checkout", "reset")
-GH_VIEWS = (("pr", "view"), ("pr", "checks"), ("pr", "diff"), ("issue", "view"), ("run", "view"), ("run", "watch"))
-GH_LISTS = (("pr", "list"), ("issue", "list"), ("run", "list"))
-LANDS = ("echo", "printf")  # a reader's output may be a whole argument of these, or a commit or tag message
-MESSAGE = ("-m", "--message")
-GH_TEXT = ("--body", "-b", "--title", "-t")  # the text of a gh pull request or issue, or of a comment on one
-GH_WRITES = (["pr", "create"], ["pr", "edit"], ["pr", "comment"], ["issue", "create"], ["issue", "comment"])
 LEADS = ("--message=", "--body=", "--title=", "-m", "-b", "-t")
 HEX = "0" * 40
 # What, in the same command, can change what a name runs or how a word splits: then no substitution is read.
@@ -57,19 +37,6 @@ UNSAFE_OPTION = ("--output", "--ext-diff", "--textconv", "-O", "--open-files-in-
 RUNS_VARIABLE = r"(?:^|[;&|\n(!{{}}]|\b(?:do|then|else)\b)\s*(?:(?:env|command|exec|nohup|sudo|xargs|nice|time|" \
                 r"timeout\s+\S+)\s+)*[\"']?\$\{{?{name}\b"
 ECHOED = re.compile(r"(?:[A-Za-z0-9_./:@+,%=~-]|\$\w+|\$\{\w+\})+")
-LAUNCHERS = ("unshare", "strace", "ltrace", "sudo", "env", "nice", "nohup", "setsid", "setpriv", "runuser", "chroot",
-             "exec", "command", "time", "stdbuf", "ionice", "prlimit", "nsenter")
-
-
-def command_start(breaks, start):
-    """Return the last break before start. breaks is sorted: scan adds each one as it reads on, in order."""
-    return breaks[bisect.bisect_left(breaks, start) - 1]
-
-
-def command_end(breaks, end, length):
-    """Return the first break at or after end, else length."""
-    index = bisect.bisect_left(breaks, end)
-    return breaks[index] if index < len(breaks) else length
 
 
 def reads(words):
@@ -80,13 +47,9 @@ def reads(words):
     if name in PLAIN:
         return name != "date" or dates(rest)
     if name == "mktemp":
-        return bool(temp_template(rest) is not None)
-    if name in TEXT_FILTERS:
-        return True
-    if name in ORDERERS:
-        return not any(word.startswith(("--output", "--compress")) or word == "--" or (
-            word.startswith("-") and not word.startswith("--") and "o" in word) for word in rest) and (
-                name == "sort" or len([word for word in rest if not word.startswith("-")]) <= 1)
+        return temp_template(rest) is not None
+    if filter_reads(name, rest) is not None:
+        return filter_reads(name, rest)
     if name != "git" or not rest or rest[0] not in GIT_READS:
         return False
     word, args = rest[0], rest[1:]
@@ -95,40 +58,6 @@ def reads(words):
     if word in ("branch", "config"):
         return args == ["--show-current"] if word == "branch" else args[:1] == ["--get"] and len(args) == 2
     return word != "symbolic-ref" or len([arg for arg in args if not arg.startswith("-")]) <= 1
-
-
-def dates(rest):
-    """Say whether the words after date only name a time to show: -u, -d STRING, and format words starting with +."""
-    index = 0
-    while index < len(rest):
-        word = rest[index]
-        if word in ("-d", "--date"):
-            index += 1
-            if index >= len(rest):
-                return False
-        elif not (word in ("-u", "--utc") or word.startswith(("+", "--date="))):
-            return False
-        index += 1
-    return True
-
-
-def date_value(rest):
-    """Return the stand-in for a date that prints one formatted time (digits, names and separators), else None."""
-    formats = [word for word in rest if word.startswith("+")]
-    return "1" if dates(rest) and len(formats) == 1 and DATE_FORMAT.match(formats[0]) else None
-
-
-def temp_template(rest):
-    """Return the path mktemp makes when it is made under the temporary folder (the stand-in for it), else None."""
-    flags = [word for word in rest if word.startswith("-")]
-    named = [word for word in rest if not word.startswith("-")]
-    if not set(flags) <= {"-d", "-t"} or len(named) > 1:
-        return None
-    if not named:
-        return STAND_IN_TEMP
-    if not MKTEMP_TEMPLATE.match(named[0]) or ".." in named[0]:
-        return None
-    return named[0] if named[0].startswith("/") else f"/tmp/{named[0]}" if "-t" in flags else None
 
 
 def pipeline(inner):
@@ -193,13 +122,6 @@ def value(inner, folder, quoted):
     return found if LITERAL.match(found) else f"'{found}'" if "'" not in found else None
 
 
-def ticking_split(text):
-    """Return shlex.split(text), counting each character read against the hook's clock (OutOfTime when it is spent)."""
-    lexer = shlex.shlex(gate_base_clock.TickingText(text), posix=True)
-    lexer.whitespace_split, lexer.commenters = True, ""
-    return list(lexer)
-
-
 def before_word(text, start, end, quoted, breaks):
     """Return (the words before a whole word at text[start:end] in its command, its --flag= lead), else None."""
     if quoted:
@@ -229,69 +151,6 @@ def sent_on(text, start, end, quoted, breaks):
     except ValueError:
         return True
     return any(">" in word for word in rest)
-
-
-def lands(text, start, end, quoted, breaks):
-    """Say whether a reader's output at text[start:end] is a whole argument of echo or printf whose output goes
-    nowhere else, a commit or tag message, a gh pull request's or issue's text, or a for loop's list."""
-    found = before_word(text, start, end, quoted, breaks)
-    if found is None or sent_on(text, start, end, quoted, breaks):
-        return False
-    before, lead = found
-    if not before or any(">" in word or "<" in word for word in before):  # a redirect's file is no argument
-        return False
-    if before[0] in LANDS and not lead:
-        return not (before[0] == "printf" and any(word.startswith("-v") for word in before))
-    if before[0] == "gh" and before[1:3] in GH_WRITES:
-        return lead in ("--body=", "--title=", "-b", "-t") or not lead and before[-1] in GH_TEXT
-    return before[0] == "git" and bool({"commit", "tag"} & set(before)) and (
-        lead in ("--message=", "-m") or not lead and before[-1] in MESSAGE)
-
-
-def assigned_to(text, start, end, quoted, breaks):
-    """Return the name of the variable a substitution is the whole value of, in a plain assignment (name=$(...)) that
-    sends its output nowhere else and whose variable no later word of the command runs, passes to a shell, a wrapper,
-    git or gh, or sends on; else None. A lowercase name only: git and the shell read their own names (GIT_*, PATH)."""
-    begin = command_start(breaks, start) + 1
-    found = re.fullmatch(r"\s*(?:(?:do|then|else|\{|!)\s+)*([a-z][a-z0-9_]*)=\"?", text[begin:start])
-    stop = command_end(breaks, end + quoted, len(text))
-    if not found or text[end + quoted:stop].strip() or sent_on(text, start, end, quoted, breaks):
-        return None
-    name = found.group(1)
-    if not ASSIGNED_NAME.match(name) or name.endswith("proxy") or bool(quoted) != text[start - 1:start].endswith('"'):
-        return None
-    for use in re.finditer(r"\$\{?" + re.escape(name) + r"\b", text):
-        if begin <= use.start() < stop:
-            continue
-        spot = command_start(breaks, use.start())
-        words = [word for word in text[spot + 1:use.start()].split() if word not in KEPT]
-        while words and re.match(r"^\w+=", words[0]):
-            words.pop(0)
-        within = text[use.start() - 1:use.start()] == '"' and text[use.end():use.end() + 1] == '"'
-        if not words or os.path.basename(words[0].lstrip("'\"")) in RUNNERS \
-                or sent_on(text, use.start(), use.end(), within, breaks):
-            return None
-    return name
-
-
-def argument_value(text, sub, breaks):
-    """Return the word a substitution stands for when it is a whole argument of an ordinary git or gh command and its
-    output cannot start an option or name a place: git's path listing after git add (or after -- of a command that
-    takes paths), a gh list of pull requests, issues or runs after a gh command that only shows one; else None."""
-    found = before_word(text, sub["start"], sub["end"], sub["quoted"], breaks)
-    if found is None or found[1] or sent_on(text, sub["start"], sub["end"], sub["quoted"], breaks):
-        return None
-    before, inner = found[0], sub["inner"]
-    if len(before) < 2 or any(">" in word or "<" in word for word in before):
-        return None
-    if before[0] == "git" and lists_paths(inner) and (before[1] == "add" or before[1] in GIT_PATH_USERS
-                                                      and "--" in before[2:]):
-        return "x"
-    commands = pipeline(inner)
-    if before[0] == "gh" and tuple(before[1:3]) in GH_VIEWS and commands and len(commands) == 1 and \
-            commands[0][:1] == ["gh"] and tuple(commands[0][1:3]) in GH_LISTS:
-        return "1"
-    return None
 
 
 def lists_paths(inner):
@@ -363,8 +222,3 @@ def same_words(inner):
     return None
 
 
-def program_word(text, start, end, quoted, breaks):
-    """Say whether a whole word is the program its command runs: the first word, or the first after a launcher."""
-    found = before_word(text, start, end, quoted, breaks)
-    return found is not None and not found[1] and (not found[0] or found[0][0] in LAUNCHERS and all(
-        word.startswith("-") or word == found[0][0] for word in found[0]))
