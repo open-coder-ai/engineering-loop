@@ -446,7 +446,7 @@ class Parsing(base.Blind):
         table = {"git": "git", "git.exe": "git", "GIT.EXE": "git", "Git.Exe": "git", "git.cmd": "git",
                  "gh.bat": "gh", "C:\\Program Files\\Git\\cmd\\git.exe": "git", "/usr/bin/git": "git",
                  "..\\bin\\gh.cmd": "gh", "./git": "git", "bash.exe": "bash", "C:/Git/usr/bin/RM.EXE": "rm",
-                 "git.sh": "git.sh", "mygit": "mygit", "Git": "Git", "{": "{"}
+                 "git.sh": "git.sh", "mygit": "mygit", "Git": "git", "GH": "gh", "Make": "Make", "{": "{"}
         for word, name in table.items():
             self.assertEqual(loop_gate.program_name(word), name, word)
 

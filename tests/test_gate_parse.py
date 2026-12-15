@@ -183,6 +183,35 @@ class FixedShapeReaders(base.Blind):
             self.assertIsNone(self.hook(command), command)
 
 
+class ProgramCase(base.Blind):
+    """The orchestrator's addition: GIT, Git, GH and git.EXE run git and gh on a case-insensitive file system, so they
+    are judged exactly as the lowercase form, on every platform."""
+
+    PAIRS = (("git push -f origin main", ("GIT push -f origin main", "Git push --force origin main",
+                                          "git.EXE push -f origin main", "GIT.exe push -f origin main",
+                                          "/usr/bin/GIT push -f origin main", "env GIT push -f origin main",
+                                          "bash -c 'GIT push -f origin main'", "GIT -C . push --force origin main")),
+             ("gh pr merge 1", ("GH pr merge 1", "Gh pr merge 1", "gh.exe pr merge 1", "GH.EXE pr merge 1")),
+             ("gh api repos/o/r/pulls/1/merge -X PUT", ("Gh api repos/o/r/pulls/1/merge -X PUT",)),
+             ("git status", ("GIT status", "Git log -1", "git.EXE status")),
+             ("gh pr view 1", ("GH pr view 1", "gh.exe pr view 1")))
+
+    def test_each_spelling_is_judged_as_the_lowercase_form(self):
+        for lower, spellings in self.PAIRS:
+            first = self.hook(lower)
+            for spelling in spellings:
+                said = self.hook(spelling)
+                self.assertEqual(bool(said), bool(first or self.hook(spelling.lower())), spelling)
+                if first and spelling.lower().startswith(("git ", "gh ")):
+                    self.assertTrue(said, spelling)
+
+    def test_a_refused_form_is_refused_in_every_case_and_a_passing_one_passes(self):
+        self.assertTrue(self.hook("GIT push -f origin main"))
+        self.assertTrue(self.hook("GH pr merge 1"))
+        self.assertIsNone(self.hook("GIT status"))
+        self.assertIsNone(self.hook("GH pr view 1"))
+
+
 class SecretNames(base.Blind):
     """Gate 11: the secret names git commits refuse cover the common credential files, not a correct placeholder."""
 

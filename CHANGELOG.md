@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.9.
+Version 0.3.10.
 
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
@@ -18,6 +18,9 @@ Version 0.3.9.
   when no marker was used and the agent-run count it repeated, and shows `retry N/2` with the earlier failures. A
   session's output files are cut to their last 1 MiB past 64 MiB and removed when the split ships.
 
+- The gate judges `GIT`, `Git`, `GH`, `git.EXE` and `gh.exe` exactly as `git` and `gh`, on every platform: a case-insensitive
+  file system (Windows, the default macOS) runs them as git and gh, and the program name was compared case-sensitively,
+  so `GIT push -f` skipped every git rule.
 - Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
   features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,
   and only the person's `resume` lifts it and says so); `resume` reconciles dead runs and `tip` leaves live ones out;
