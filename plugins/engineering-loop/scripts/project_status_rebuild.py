@@ -17,6 +17,11 @@ VERIFY_COUNTS = re.compile(r"Requirements:\s*(\d+)\s*·\s*Pass:\s*(\d+)\s*·\s*F
 RECORDED = ("verified", "on_branch", "logged_seconds", "logged_tokens")
 
 
+def agent_runs(spec):
+    """Return how many agent runs the spec folder's run log says (self-reported: shown, never a limit)."""
+    return sum(event.get("kind") == "agent" for event in events_of(spec)) if spec else 0
+
+
 def folder_of(ctx, name, entry):
     """Return the item's spec folder when its records are there: the entry's own, a layout-2 feature's, a numbered one
     whose item.json names the item (the last), else None."""

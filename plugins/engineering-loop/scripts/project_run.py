@@ -48,6 +48,7 @@ import project_close
 import project_finish_folder
 import project_guard
 import project_run_folder
+import project_run_floor
 import project_run_outside
 import project_status_rebuild
 import project_trust
@@ -889,25 +890,6 @@ def highest_spec(ctx):
     return max([number for number, _ in loop_paths.numbered(ctx["folder"])] or [0])
 
 
-def resume_floor(ctx, item):
-    """Return the spec floor for an item that has no floor yet (layout 1): the highest spec number, so a new session
-    reserves a folder of its own, unless an earlier attempt left a committed folder that names the item and holds
-    progress (a restart after the status was deleted): then the number below it, so the session resumes that folder.
-
-    Several folders naming the item, one of them with progress, are not guessed between: the refusal names them.
-    """
-    top = highest_spec(ctx)
-    mine = [(number, name) for number, name in loop_paths.numbered(ctx["folder"]) if committed_item(ctx, name) == item]
-    worked = [number for number, name in mine if progressed(ctx, os.path.join(ctx["folder"], name))]
-    if not worked:
-        return top
-    if len(mine) > 1:
-        raise Refused(f"{len(mine)} spec folders name {item} ({', '.join(name for _, name in mine)}) and one holds "
-                      "progress: a person keeps the folder to resume and removes the others from the specs repo "
-                      f"(git rm -r, commit), then runs {item} again")
-    return worked[0] - 1
-
-
 @folder_specs.form
 def committed_item(ctx, name):
     """Return the item named in a spec folder's item.json as committed in the specs repo's HEAD, or None."""
@@ -946,13 +928,7 @@ def result_of(spec, item, feature=False):
     return data if named == {item} else None  # it may say item or feature, but a result naming two things refuses
 
 
-def agent_runs(spec):
-    """Return how many agent runs the spec folder's run log says (self-reported: shown, never a limit)."""
-    total = 0
-    for line in ((read(os.path.join(spec, ".run", "run-log.jsonl")) if spec else "") or "").splitlines():
-        with contextlib.suppress(ValueError, AttributeError):
-            total += json.loads(line).get("kind") == "agent"
-    return total
+agent_runs = project_status_rebuild.agent_runs  # self-reported: shown, never a limit
 
 
 def check_project(ctx, expected, preflight=False):
@@ -2009,7 +1985,7 @@ def open_item(ctx, status, item):
     if layout2(ctx):
         mark_feature(ctx, status, item, entry)
     if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx) if layout2(ctx) else resume_floor(ctx, item)
+        entry["floor"] = highest_spec(ctx) if layout2(ctx) else project_run_floor.resume_floor(ctx, item)
     if entry.get("base") is None:
         entry["base"] = project_tip(ctx, status)
     save(ctx, status)
