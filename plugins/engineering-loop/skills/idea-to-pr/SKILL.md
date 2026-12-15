@@ -158,7 +158,7 @@ and the challenger judge the finished folder.
      an edited split document stops `resume` because the approved content changed after the run began; approving again
      does not clear that for a started split: the route is `project_run.py amend`, the edit, `approve`, then `resume --approval HASH`,
      or `amend --cancel` to abandon it, each a person's step, see `## Amend`), the split
-     budget reached, the "Stop after" run of failed or parked features, a red project branch after a repair run, a
+     budget reached, the "Stop after" run of failed or parked features (each feature counts once; retrying one lifts the stop), a red project branch after a repair run, a
      stop request;
    - that each feature reaches the project branch by fast-forward through the driver, with no pull request;
    - that nothing merges into the default branch;

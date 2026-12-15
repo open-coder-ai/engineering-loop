@@ -104,6 +104,9 @@ def foreign(ctx, status, start):
 
 def claimed(ctx, status, backlog, item):
     """Make the checks the driver's loop makes before an item, then mark it running as this process's run."""
+    if run.layout2(ctx) and not loop_paths.FEATURE_NAME.match(item):  # before any paid session, not after it
+        raise NotNow(f"{item!r} is not a feature name (3 to 48 characters: lowercase letters, digits and single "
+                     "hyphens): it is renamed in the approved split, not run")
     run.stop_requested(ctx, status)
     if item in run.live_runs(status, ctx):
         raise NotNow(f"{item} is already running in another project_step.py run")
@@ -113,8 +116,7 @@ def claimed(ctx, status, backlog, item):
     run.reconcile_delivery(ctx, status)
     run.retry_locks(ctx, status)
     run.budget_stop(ctx, status)
-    if status["streak"] >= ctx["cfg"]["stop_after"]:
-        raise run.Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
+    run.streak_stop(ctx, status)
     run.settle(status, backlog)
     catching = run.layout2(ctx) and catch_up(status, item)
     start = (status["items"].get(item) or {}).get("base")

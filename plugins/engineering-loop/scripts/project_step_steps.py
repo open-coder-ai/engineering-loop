@@ -31,11 +31,14 @@ def guarded(ctx, status, step):
         raise
 
 
-def load(ctx, backlog):
-    """Load the status through resume's checks (hash record, anchor, plugin pin, backlog); refuse a stopped one."""
+def load(ctx, backlog, streak_ok=False):
+    """Load the status through resume's checks (hash record, anchor, plugin pin, backlog); refuse a stopped one.
+
+    With streak_ok a stop that only says "N items in a row are failed or parked" loads: retry is how that stop ends.
+    """
     status = run.reopen_project(ctx, backlog, one_session=False)
     ctx["sync_base"] = copy.deepcopy(status)
-    if status.get("stopped"):
+    if status.get("stopped") and not (streak_ok and run.STREAK_WORDS in status["stopped"]["reason"]):
         raise NotNow(f"the project is stopped ({status['stopped']['reason']}); needed: "
                      f"{status['stopped']['needs']}; then project_step.py resume")
     return status
@@ -48,6 +51,7 @@ def resumed(ctx, status):
     run.retry_locks(ctx, status)
     run.budget_stop(ctx, status)  # before the preflight: its probe is a paid session
     run.run_preflight(ctx, status=status)
+    run.streak_stop(ctx, status)  # the stop stands while the failed or parked items are still counted: say so
     run.save(ctx, status)
     print("resumed: the checks and the preflight passed; next: project_step.py tip")
     return 0
@@ -68,5 +72,10 @@ def tipped(ctx, status, backlog):
     tip_box.green(ctx, status, ctx["tip_checked"], run.suite_of(ctx, status))  # the commit the suite ran on
     run.settle(status, backlog)  # as run does before an item: waiting, ready and blocked as the backlog has them
     run.save(ctx, status)
-    print(f"tip: green at {status['tip_green'][0][:12]}; items ready: {', '.join(ready(status)) or 'none'}")
+    live = set(run.live_runs(status, ctx))  # a feature with a live run or session is running, not ready
+    waiting = [name for name in ready(status) if name not in live]
+    caught = [name for name, entry in status["items"].items() if entry.get("state") == "parked" and entry.get("moved")]
+    print(f"tip: green at {status['tip_green'][0][:12]}; items ready: {', '.join(waiting) or 'none'}"
+          + (f"; running now: {', '.join(sorted(live))}" if live else "")
+          + (f"; parked for a catch-up (run them again): {', '.join(caught)}" if caught else ""))
     return 0

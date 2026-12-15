@@ -17,7 +17,7 @@ def retry(ctx, backlog, args):
         raise run.Refused("name the feature with --feature in a split, the item with --item in a layout-1 project")
     sync.install(ctx, own=[item])
     with run.synced(ctx):
-        status = load(ctx, backlog)
+        status = load(ctx, backlog, streak_ok=True)
         entry = status["items"].get(item)
         if entry is None:
             raise run.Refused(f"{item} is not an item of this project")
@@ -31,11 +31,21 @@ def retry(ctx, backlog, args):
         if entry.get("retries", 0) >= RETRIES:
             raise NotNow(f"{item} has been retried {RETRIES} times already: a person reads why it fails")
         failure = entry.get("reason")
+        if run.layout2(ctx):  # the retried feature no longer counts toward `Stop after` (an ending of its own says so)
+            status.setdefault("ended", []).append({"feature": item, "state": "retried", "ended_at": run.ended_now()})
+            status["ended"].sort(key=run.project_trust.ended_key)
+            status["streak"] = run.project_trust.derived_streak(status["ended"])
+        else:  # layout 1 keeps a counter, and the item's folder holds the failed attempt's result.json
+            status["streak"] = max(0, status["streak"] - (1 if entry.pop("in_streak", None) else 0))
+            entry["floor"] = run.highest_spec(ctx)  # the next session reserves its own folder, not the old result
         entry.update(state="waiting", reason=None, attempts=0, elapsed=0.0, retries=entry.get("retries", 0) + 1,
                      last_failure=failure)
         for name in CLEARED:
             entry.pop(name, None)
         (status.get("runs") or {}).pop(item, None)  # a claim whose process is gone
+        if status.get("stopped") and status["streak"] < ctx["cfg"]["stop_after"] and \
+                run.STREAK_WORDS in status["stopped"]["reason"]:
+            status["stopped"] = None  # the stop the retry ends
         run.settle(status, backlog)
         project_status_rebuild.rebuild(ctx, status)
         run.save(ctx, status)

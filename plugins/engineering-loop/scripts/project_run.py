@@ -65,7 +65,7 @@ import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
 from project_run_base import (
     FULL, NotNow, Refused, StateChanged, Stopped, WHERE, check_folder, item_prompt, layout2, now, read, sha256,
-    note_tip, spec_dir, stop_entry)
+    sha256_lf, note_tip, spec_dir, stop_entry)
 from project_run_text import (
     BRANCH, ENV_NAME, LATER, PERMISSIONS, PREFIX, SETTING, STALL, STALL_MINUTES, SUITE, TOOLS, WORK_ID,
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
@@ -82,7 +82,7 @@ from project_run_session import (
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
-    stop_requested, unpark_accepts)
+    STREAK_WORDS, stop_requested, streak_stop, unpark_accepts)
 from project_run_amend import (
     AMEND_RULE, amend_skeleton, amendment_block, block_field, cancel_findings, cancel_texts, changed_names,
     files_changed, read_exact, shown_name)
@@ -149,7 +149,16 @@ def alive(pid):
         return False
     except PermissionError:
         return True
-    return True
+    return not zombie(pid)
+
+
+def zombie(pid):
+    """Say whether a process has ended and only waits to be reaped (Linux; else False): it is no live session."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            return handle.read().rpartition(")")[2].split()[0] == "Z"
+    except (OSError, IndexError):
+        return False
 
 
 def headless_entry(agent):
@@ -675,9 +684,27 @@ def changed_state(ctx):
         found.append(RECORD)
     for name, path in tracked(ctx):
         accepted = kept.get(name)
-        if isinstance(accepted, list) and accepted and sha256(path) not in accepted:
+        if isinstance(accepted, list) and accepted and sha256(path) not in accepted and not (
+                name in ("status.md", "status.json") and sha256_lf(path) in accepted):  # CRLF alone is no edit
             found.append(name)
     return found
+
+
+def committed_status(ctx):
+    """Return status.json as the specs repo's last commit holds it, or None (no git there, or never committed)."""
+    if not ctx.get("specs") or ctx.get("folder_mode"):
+        return None
+    rel = os.path.relpath(ctx["status"], ctx["specs"]).replace(os.sep, "/")
+    code, text = run_git(ctx["specs"], "show", "HEAD:" + rel)
+    return text + "\n" if code == 0 and text.strip() else None
+
+
+def missing_status_way(ctx):
+    """Return how to go on without status.json: accept restores the committed copy, else start again."""
+    if committed_status(ctx):
+        return (f"status.json is missing; the specs repo holds its last copy: a person runs project_run.py accept "
+                f"{WHERE}, which restores it, then project_step.py resume")
+    return "status.json is missing and the specs repo holds no copy: start the project again with start"
 
 
 def state_stop(ctx, names, kept):
@@ -694,7 +721,8 @@ def state_stop(ctx, names, kept):
     if RECORD in names:
         reason = f"{RECORD} is missing or was changed outside the driver" + "".join(
             f"; {name} changed outside the driver" for name in names if name != RECORD)
-    return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}")
+    way = f"; {missing_status_way(ctx)}" if not os.path.exists(ctx["status"]) else ""
+    return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}{way}")
 
 
 def check_state(ctx, keep=True):
@@ -850,7 +878,8 @@ def load_status(ctx, guard=True):
         check_state(ctx, keep=False)
     status = read_json(ctx["status"])
     if status is None:
-        raise Refused(f"no status file at {ctx['status']}; use start")
+        raise Refused(f"no status file at {ctx['status']}; " + (
+            missing_status_way(ctx) if committed_status(ctx) else "use start"))
     if guard and not status.get("plugin_sha256"):
         raise StateChanged("status.json holds no plugin pin, so the plugin the driver runs cannot be checked",
                            "a person to check the plugin folder; after updating the plugin on purpose, run "
@@ -1252,7 +1281,7 @@ def launch_environment(ctx, feature):
             gate_unread.ITEM_SESSION: "1", **session_names(ctx, feature)}
 
 
-def run_session(ctx, status, prompt, entry=None):
+def run_session(ctx, status, prompt, entry=None, attempt=False):
     """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
     The project budget is checked first, so no launch, a retry included, goes past it. The seconds the session
@@ -1275,10 +1304,12 @@ def run_session(ctx, status, prompt, entry=None):
         mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
         os.makedirs(ctx["sessions_dir"], exist_ok=True)
         totals["sessions"] += 1
+        if attempt and entry is not None:
+            entry["attempts"] += 1  # counted with the session, once the launch is certain: a refusal before it is none
         totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
         flags = {"start_new_session": True} if os.name != "nt" else {
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-        if ctx.get("sync"):
+        if ctx.get("sync") or attempt:
             save(ctx, status)  # the count is on disk before the launch: a run killed from here on is still counted
         session_mark(ctx, held, launching=True, session_id=session_id)  # this trace, session started or not
         noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
@@ -1875,6 +1906,11 @@ def record_end(ctx, status, item, state):
     """
     if not layout2(ctx):
         status["streak"] = 0 if state == "merged" else status["streak"] + 1
+        for entry in status["items"].values():  # which items the streak holds: a retry takes its own back out
+            if state == "merged":
+                entry.pop("in_streak", None)
+        if state != "merged":
+            status["items"][item]["in_streak"] = True
         return
     if (status["items"].get(item) or {}).get("moved"):
         return  # a branch that moved is ordinary work, not a failure: it counts in no streak (and ends nothing)
@@ -1896,6 +1932,10 @@ def end_item(ctx, status, item, entry, spec):
     extra = [path for path in (result, project_guard.summary_path(spec, entry)) if path and os.path.isfile(path)]
     publish(ctx, f"{item} {entry['state']}", extra)
     print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
+    last = ctx.get("last_session") or {}
+    if entry["state"] == "failed" and last.get("item") == item and ctx.get("sessions_dir"):
+        stem = os.path.join(ctx["sessions_dir"], f"session-{last['number']:04d}")
+        print(f"{item}: the last session's own text is in {stem}.err and {stem}.out (read the end of .err first)")
 
 
 def progressed(ctx, spec):
@@ -1940,11 +1980,9 @@ def drive_item(ctx, status, item, prompt):
             entry.update(state="failed", reason=why)
             break
         check_item(ctx, status, item, entry)  # the agent does not check at step 0
-        catching = layout2(ctx) and entry.pop("catch_up", None)  # marks the prompt only; the count is below
-        entry["attempts"] += 1
-        save(ctx, status)
-        print(f"{item}: starting a " + ("catch-up " if catching else "") + f"session (attempt {entry['attempts']})")
-        run_session(ctx, status, prompt, entry)
+        catching = layout2(ctx) and entry.pop("catch_up", None)  # marks the prompt only; the count is in run_session
+        print(f"{item}: starting a " + ("catch-up " if catching else "") + f"session (attempt {entry['attempts'] + 1})")
+        run_session(ctx, status, prompt, entry, attempt=True)
         spec = spec_for(ctx, item, entry["floor"])
         record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
         stalled = entry.pop("stalled", None)
@@ -2171,8 +2209,7 @@ def next_item(ctx, status, backlog, preflight=False):
     if preflight:
         run_preflight(ctx, status=status)
         save(ctx, status)
-    if status["streak"] >= ctx["cfg"]["stop_after"]:
-        raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
+    streak_stop(ctx, status)
     repair = status.get("repair")
     if repair and status["items"][repair["item"]]["state"] == "running":
         return repair["item"], repair["prompt"]
@@ -2354,13 +2391,16 @@ def reopen_project(ctx, backlog, one_session=True):
     record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
     session = status.get("session") or {}
     if one_session and project_trust.same_process(session.get("pid"), session.get("start"), alive):
-        raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
-                      "process is not a session of this project (the id was reused), set \"session\" in "
-                      f"status.json to null, run project_run.py accept {WHERE}, then resume")
+        raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running: wait for it "
+                      "or end that process, then resume (project_run.py clear-session closes the launch of a "
+                      "session that was killed; never edit status.json)")
     person_stop(ctx, status, "resume" if one_session else "this step")  # each step, the driver's resume
     if one_session:
         refuse_live(ctx, status, "resume")  # project_step's runs beside each other: every one of them, not one slot
         status["session"] = None
+        reaped = reap_dead_runs(status)
+        if reaped:
+            print(f"resume: {', '.join(sorted(reaped))}: the run ended without finishing, so the item is ready again")
     unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
     if unknown and layout2(ctx):  # a feature approved after the split started: it gets its own entry, never a guess
         refuse_closed(status, f"adding {', '.join(unknown)}")
@@ -2413,10 +2453,15 @@ def accept(args):
     """
     person_check("accept", args)
     ctx = context(args)
-    if not os.path.exists(ctx["status"]):
-        raise Refused(f"no status file at {ctx['status']}; nothing to accept")
+    restored = None if os.path.exists(ctx["status"]) else committed_status(ctx)
+    if not os.path.exists(ctx["status"]) and restored is None:
+        raise Refused(f"no status file at {ctx['status']} and the specs repo holds no copy; nothing to accept: "
+                      "start the project again with start")
     take_lock(ctx)
     try:
+        if restored is not None:  # a person's step: the last committed copy comes back, then it is accepted as it is
+            write_atomic(ctx["status"], restored)
+            print(f"restored {ctx['status']} from the specs repo's last commit")
         status = read_json(ctx["status"])
         if not isinstance(status, dict):
             raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
@@ -2871,15 +2916,51 @@ def live_runs(status, ctx=None):
     return found
 
 
+def reap_dead_runs(status):
+    """Drop the claim of each run whose processes have ended and put its running item back to ready; return the names.
+
+    A killed run leaves its claim and the item `running` in status.json until something touches it: `run` already
+    takes such an item over, so the record is brought in line (a live run is never touched).
+    """
+    reaped = []
+    for name, one in list((status.get("runs") or {}).items()):
+        one = one if isinstance(one, dict) else {}
+        if any(project_trust.same_process(proc.get("pid"), proc.get("start"), alive)
+               for proc in (one, one.get("session") or {}) if isinstance(proc, dict)):
+            continue
+        status["runs"].pop(name)
+        reaped.append(name)
+    for name in reaped:
+        entry = (status.get("items") or {}).get(name)
+        if isinstance(entry, dict) and entry.get("state") == "running":
+            entry["state"] = "ready"
+    for name, entry in (status.get("items") or {}).items():  # a running item with no claim at all: no run holds it
+        if entry.get("state") == "running" and name not in (status.get("runs") or {}) and name not in reaped \
+                and not (status.get("repair") or {}).get("item") == name:
+            entry["state"] = "ready"
+            reaped.append(name)
+    return reaped
+
+
 def refuse_live(ctx, status, doing):
     """Raise Refused while any item's run or session lives: nothing is launched or closed beside it."""
     live = live_runs(status, ctx)
     if live:
-        raise Refused(f"items are still running ({', '.join(live)}): {doing} once their runs have ended; if a run "
-                      f"was killed while it launched its session, a person runs project_run.py clear-session "
-                      f"{item_words(ctx, live[0])} {WHERE}, "
-                      f"which closes the launch on record (the hash record and the item's {MARK} file) once its "
-                      "process has ended, then resumes")
+        sure = [name for name in live if name in running_now(status)]
+        if sure:
+            raise Refused(f"{len(sure)} run(s) are live ({', '.join(sure)}): {doing} once they have ended, or end "
+                          "their processes; nothing is edited by hand")
+        raise Refused(f"the session launch of {', '.join(live)} was left by a run that was killed while it launched, "
+                      f"so a session may still run: {doing} after a person runs project_run.py clear-session "
+                      f"{item_words(ctx, live[0])} {WHERE} (it closes the launch on record once the process has "
+                      f"ended; the hash record and the item's {MARK} file), then resumes")
+
+
+def running_now(status):
+    """Return the items whose run or session process is alive according to status.json's claims."""
+    return [name for name, one in ((status or {}).get("runs") or {}).items() if isinstance(one, dict)
+            and any(project_trust.same_process(proc.get("pid"), proc.get("start"), alive)
+                    for proc in (one, one.get("session") or {}) if isinstance(proc, dict))]
 
 
 def final(args):

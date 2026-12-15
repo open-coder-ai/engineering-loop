@@ -53,17 +53,37 @@ def stop_at_park(ctx, status, item):
     if entry["state"] != "parked":
         ctx.pop("lock_park", None)
         return
+    if entry.get("moved"):  # the project branch moved on: ordinary work, this feature alone waits for its catch-up
+        print(f"{item} is parked: the project branch moved on; next: project_step.py run {item_words(ctx, item)} "
+              "(a catch-up session merges the branch in)")
+        return
     needs = "a person to read the reason"
     if unpark_accepts(ctx, item, entry):
         needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
                   f"{WHERE}, then project_run.py resume {WHERE}")
-    if not entry.get("moved"):
-        print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
-              f"retry {item_words(ctx, item)}")
+    print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
+          f"retry {item_words(ctx, item)}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
     if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
         reason += f"; {status['streak']} items in a row are failed or parked"
     raise Stopped(reason, needs)
+
+
+STREAK_WORDS = "items in a row are failed or parked"  # the words of the `Stop after` stop, whoever raises it
+
+
+def streak_stop(ctx, status):
+    """Raise Stopped when the failed or parked items in a row reach `Stop after`: name them and the way on.
+
+    A retried item no longer counts, so `project_step.py retry` on one of them is the way on (it lifts this stop).
+    """
+    if status["streak"] < ctx["cfg"]["stop_after"]:
+        return
+    names = [name for name, entry in status["items"].items() if entry["state"] in ("failed", "parked")]
+    first = item_words(ctx, names[0]) if names else "--item NAME"
+    raise Stopped(f"{status['streak']} {STREAK_WORDS} ({', '.join(names)})",
+                  f"a person to read the reasons; then project_step.py retry {first} puts one back (a retried item "
+                  "no longer counts; each is retried twice at most)")
 
 
 def split_state(status):

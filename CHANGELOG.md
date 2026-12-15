@@ -9,7 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.0.
+Version 0.3.1.
+
+- Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
+  features, not attempts, and a retry lifts it; `resume` reconciles dead runs and `tip` leaves live ones out; a moved-branch
+  park stops only that feature; a CRLF save of `status.md` is no tampering; a deleted `status.json` is restored by
+  `accept`; a bad feature name is refused before the session; failures name the session's `.err` file.
 
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the

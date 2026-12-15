@@ -128,9 +128,11 @@ if how.startswith("also_forge:"):
     _, target, forged_state = how.split(":")
     forge, how = (target, forged_state), "merge"
 spec = None
+fresh = how.startswith("new:")  # a retried item's session reserves a spec folder of its own
+how = how[4:] if fresh else how
 for name in sorted(os.listdir(world["folder"])):
     path = os.path.join(world["folder"], name, "item.json")
-    if os.path.exists(path) and json.load(open(path))["item"] == item and not name.endswith("-forged"):
+    if not fresh and os.path.exists(path) and json.load(open(path))["item"] == item and not name.endswith("-forged"):
         spec = os.path.join(world["folder"], name)
 if spec is None:
     spec = new_spec(item.lower(), item, base, commit=how != "uncommitted")
