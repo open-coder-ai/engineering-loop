@@ -164,6 +164,10 @@ and the challenger judge the finished folder.
    - that nothing merges into the default branch;
    - that at the end `finish` prints the final pull request command, and only the person opens and merges that pull
      request.
+   - the permission mode, once: this session needs Claude Code's auto mode, which the person sets (Shift+Tab, or the
+     app's mode menu) before approving. In the default mode every command of the lead asks the person, so a run stops
+     at each one; in auto mode a classifier decides and the gate still applies. The loop never switches the mode: it is
+     the person's security choice.
    Then ask the person to read the split documents and every feature file named in the approval command, and tell them
    the next command asks them at the app's permission prompt: their Allow is their approval, Deny stops it. Approval has
    two levels: the split documents, then each feature. Run `approve` yourself with the Bash tool, one

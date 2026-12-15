@@ -66,10 +66,11 @@ class ProjectLead(unittest.TestCase):
                 handle.write("kind: project\n")
             prompt = dry_run_agent.lead_prompt(folder, "/prod", ["tally"])
             self.assertTrue(prompt.endswith(
-                " The person names every feature of each split to run, listed by name in an order their After lines "
-                "allow: split tally: zeta, alpha."), prompt[-200:])
+                " Start every ready feature of each split yourself, at most 3 at once, and never ask the person which "
+                "to run. The features, in an order their After lines allow: split tally: zeta, alpha."), prompt[-250:])
             self.assertNotIn("__FEATURES__", prompt)
-            self.assertNotIn("The person names", dry_run_agent.lead_prompt(folder, "/prod"))
+            self.assertNotIn("names every feature", prompt)
+            self.assertNotIn("Start every ready", dry_run_agent.lead_prompt(folder, "/prod"))
 
     def test_the_tip_is_checked_before_the_first_item_after_each_delivery_and_after_a_resume(self):
         first_run = self.text.index(STEP + "run --item [W00N]")
@@ -153,6 +154,33 @@ class ProjectLead(unittest.TestCase):
             "driver's `project_step.py run`. - Never merge several items into one spec. - Never run past an approved "
             "time limit without a new approval from the person. - Never let an output style write `TODO(human)` or a "
             "similar placeholder into an approved spec."), self.text[-600:])
+
+
+
+class AfterTheMerge(unittest.TestCase):
+    """EL-AUTO2: the lead updates the person's clone with a fast-forward pull, only when it is on main and clean."""
+
+    def setUp(self):
+        """Read the lead skill and the intake skill once."""
+        self.text = flat(SKILL)
+        self.intake = flat(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md"))
+
+    def test_the_lead_pulls_only_with_ff_only_and_only_when_the_clone_is_on_main_and_clean(self):
+        self.assertIn("After the person tells you the final pull request merged into the production repo's main", self.text)
+        self.assertIn("Only when the first prints `main` and the second prints nothing, run "
+                      "`git -C [production repo] pull --ff-only`", self.text)
+        pulls = re.findall(r"`(git [^`]*\bpull\b[^`]*)`", self.text)
+        self.assertEqual(pulls, ["git lfs pull", "git -C [production repo] pull --ff-only"], pulls)
+
+    def test_otherwise_it_runs_nothing_and_says_why_in_one_line(self):
+        self.assertIn("Otherwise run nothing and say in one line why", self.text)
+        self.assertIn("Never another form of `pull`, never `--rebase`, `checkout`, `stash` or `reset` to make it "
+                      "possible, and never on any other branch or repo.", self.text)
+
+    def test_the_intake_says_once_which_permission_mode_is_needed_and_why_and_never_switches_it(self):
+        self.assertIn("this session needs Claude Code's auto mode, which the person sets", self.intake)
+        self.assertIn("The loop never switches the mode: it is the person's security choice.", self.intake)
+        self.assertEqual(self.intake.count("this session needs Claude Code's auto mode"), 1)
 
 
 if __name__ == "__main__":
