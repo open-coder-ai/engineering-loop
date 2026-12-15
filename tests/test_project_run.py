@@ -668,21 +668,21 @@ class Unit(unittest.TestCase):
                 time.sleep(0.1)
             self.assertFalse(project_run.alive(pids[0]))
 
-    def test_an_attempt_is_counted_and_saved_when_its_session_starts(self):
+    def test_an_attempt_is_counted_by_the_session_that_launches_not_by_the_announcement(self):
         ctx = {"backlog": [], "cfg": {"hours": 1.0}}
         status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
-        seen = []
         with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
                                  project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
                                  check_project=mock.DEFAULT) as fakes:
             fakes["result_of"].return_value = None
             fakes["spec_for"].return_value = "/spec"
-            fakes["save"].side_effect = lambda c, st: seen.append(st["items"]["W001"]["attempts"])
             fakes["run_session"].side_effect = KeyboardInterrupt
             with self.assertRaises(KeyboardInterrupt):
                 project_run.drive_item(ctx, status, "W001", "prompt")
-        self.assertEqual(status["items"]["W001"]["attempts"], 1)
-        self.assertIn(1, seen)
+        # the attempt is counted inside run_session as the session launches (see test_project_recovery), so a session
+        # that never launches counts none: drive_item only asks for it
+        self.assertTrue(fakes["run_session"].call_args.kwargs["attempt"])
+        self.assertEqual(status["items"]["W001"]["attempts"], 0)
 
     def test_a_driver_that_died_after_two_started_sessions_does_not_start_a_third(self):
         ctx = {"backlog": [], "cfg": {"hours": 1.0}}

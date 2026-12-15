@@ -299,7 +299,8 @@
   "test_project_step_retry": 36.2,
   "test_toolchain": 0.5,
   "test_gate_ff_pull": 2.8,
-  "test_gate_poll": 10.6
+  "test_gate_poll": 10.6,
+  "test_project_recovery": 53.0
  },
  "tests": {
   "test_agent_hooks.HookCommands.test_each_hook_command_fails_closed_with_no_python_or_no_plugin_root": 0.332,
@@ -7137,6 +7138,18 @@
   "test_gate_poll.Poll.test_the_monitor_loop_has_no_command_substitution_which_the_gate_refuses": 0.22,
   "test_project_lead.AfterTheMerge.test_the_lead_notices_the_merge_itself_with_one_read_only_command_and_never_waits_to_be_told": 0.0,
   "test_project_lead.AfterTheMerge.test_merged_goes_on_as_if_told_closed_unmerged_stops_and_open_changes_nothing": 0.0,
-  "test_project_lead.AfterTheMerge.test_the_watch_never_writes_to_the_pull_request": 0.0
+  "test_project_lead.AfterTheMerge.test_the_watch_never_writes_to_the_pull_request": 0.0,
+  "test_project_recovery.Layout2.test_a_feature_parked_because_the_branch_moved_stops_nothing_and_runs_again_at_once": 10.88,
+  "test_project_recovery.Layout1.test_retry_starts_a_new_session_and_the_item_can_merge": 8.08,
+  "test_project_recovery.Layout2.test_one_failing_feature_never_trips_the_stop_however_often_it_is_retried": 7.1,
+  "test_project_recovery.Layout1.test_a_retried_item_leaves_the_streak_and_a_failure_after_it_counts_once": 5.19,
+  "test_project_recovery.Layout2.test_a_resume_after_a_crash_puts_the_dead_runs_back_to_ready_and_says_which": 5.09,
+  "test_project_recovery.Layout2.test_three_different_features_stop_the_split_and_only_resume_lifts_it": 4.63,
+  "test_project_recovery.Layout1.test_a_deleted_status_json_names_the_way_back_and_accept_restores_it": 3.15,
+  "test_project_recovery.Layout2.test_resume_with_no_stop_standing_lifts_nothing": 2.59,
+  "test_project_recovery.Layout2.test_a_failed_feature_names_where_the_sessions_own_text_is": 2.36,
+  "test_project_recovery.Layout2.test_a_launch_cut_off_before_the_session_counts_no_attempt": 2.15,
+  "test_project_recovery.Layout1.test_a_status_md_saved_with_crlf_line_ends_is_no_tampering": 1.52,
+  "test_project_recovery.Layout2.test_a_feature_name_the_rule_refuses_is_refused_before_any_session": 0.31
  }
 }
