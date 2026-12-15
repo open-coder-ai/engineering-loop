@@ -17,8 +17,8 @@ build, ship). The hook is in the rules core, Run log.
   - After the return it does what `end` does, with the tokens and the run time the tool reported (a number the tool
     did not report is "unmeasured", never an estimate; the time falls back to the `start` record's). With `findings=` it
     records the return only when that file is saved and its count holds; a shell-less agent's reply (spec critic, plan
-    challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), then run
-    `end --findings-file` yourself. It records a return only when its `start` was recorded.
+    challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), and
+    `save-findings` records the return itself. It records a return only when its `start` was recorded.
   - It prints one line each time, which the person sees: `[plan] planner started (model sonnet)` (the model only when
     the call names one) and `[plan] planner done 12m30s`.
   - **It fails open.** A crash, a bad RUN-LOG line, a missing settings file, an unknown agent or a findings file that
@@ -62,9 +62,10 @@ build, ship). The hook is in the rules core, Run log.
   Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
   rounds `-round2`, `-round3`, each at its `begin`). `save-findings` checks every line and the count and writes the
   file; a refusal wrote nothing: send the reply back to the agent to correct, or save the reply again, in full, if you
-  mistyped it. It records nothing and proves the count, not the wording. Then `end` with `--findings-file` (the hook
-  prints "reply not saved yet" when the agent returns, until you have). `--file` gives the same result as stdin, byte
-  for byte, which stays accepted. The explorer agent's reply is not findings: `plan` saves it with one plain write.
+  mistyped it. It proves the count, not the wording. For every agent above (the reviewers included) it also closes the
+  run-log `end` of the open `start` that named that file (the line it prints says so); run `end` with `--findings-file`
+  yourself only when it prints no such line. `--file` gives the same result as stdin, byte for byte, which stays
+  accepted. The explorer agent's reply is not findings: `plan` saves it with one plain write.
 - **Branch triage.** The verdicts are saved in `.run/handoff/branch/triage.md` (format: `findings-format.md`,
   Verdicts). Before you run `collect_run_summary.py triage [spec-folder]`, check them against `non-blocking.md`: one line
   for each roll-up line, in order, each `fix before merge:` or `leave:` and then the roll-up line unchanged (a reason may
@@ -99,6 +100,17 @@ build, ship). The hook is in the rules core, Run log.
   finding needs no test, write the reason in the fix-round note and close it; a row a security reviewer's return carried
   is never closed that way. Known limit: a `red` record is a line in the log. It does not show the test is new or uses
   the input the finding names (the reviewer's re-review checks that).
+- **A failed or parked run.** A run that stops without a pull request still writes its summary:
+  `collect_run_summary.py write [spec-folder] --failed "[why]"` (or `--parked "[why]"`) needs no `spec.md` and no events,
+  and puts `stopped: failed: [why]` in the Result line. Run it before the run is left, from the production repo.
+- **Refusals and spend.** `write` counts refusals from the gate's own record (`hook-seen.json`, by rule id, `timeout`
+  among them), never from `record refusal`, which the gate cannot see and an agent may forget; the line says
+  `unmeasured` when the gate kept no record. When an Agent result carried no usage, give `write` the item session's JSON
+  result with `--session-result [file]`: its `modelUsage` or `total_cost_usd` fills the Spend line, never an estimate.
+- **Skew check (manual).** `plugin_skew.py --plugin-dir [plugin folder]` (in the scripts folder, run by a person) compares an installed plugin's files with its own
+  `files.sha256` (written by the repo tool tools/plugin_hashes at release preparation) and prints one line; exit 1 names a
+  mismatch. No stage runs it: between releases the list lags the source, so it would fire on a correct install.
+  Real skew detection is follow-up EL-SKEW.
 - **Before `write`.** `write` writes the summary and no longer checks the log. Check it yourself first and fix a gap
   with `record`: for every stage and agent the `start` records equal the `agent` plus `cancelled` records; every task
   with a `task` record has a build-stage `agent` record for that task (a build agent record with no task covers the run's

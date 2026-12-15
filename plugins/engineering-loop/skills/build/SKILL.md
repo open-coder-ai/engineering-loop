@@ -135,7 +135,7 @@ builder and reviewer agents included).
    line (`findings=[spec-folder]/.run/handoff/T[nn]/findings-review.md`, `findings-security.md` for the security
    reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten). When each returns,
    save its reply unchanged and in full, never retyped: Write it with the Write tool to a file of its own in `.run` and run
-   `save-findings --file` (`run-log.md`, Saving a reply), then `end` with the same `--findings-file`. The script refuses any
+   `save-findings --file` (`run-log.md`, Saving a reply), which also records its `end`. The script refuses any
    other file, checks every line and the count, writes nothing on a refusal (send the reply back to the reviewer to
    correct) and records nothing. Read the file
    only when blocking is more than 0, and confirm each finding's file and line exist. It proves the count, not the wording. Then test each
@@ -214,7 +214,7 @@ outside spec step 6, and never build against it as written.
   branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each returns its findings as its reply, which you save to `[spec-folder]/.run/handoff/branch/findings-review.md` (the
-  security reviewer's alongside it), through `save-findings --file` and `end --findings-file`, as above; the branch
+  security reviewer's alongside it), through `save-findings --file`, as above; the branch
   reviewer's reply ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review): save the lines
   after it, not the heading, as the triage file below.
 - The full suite runs at the start of verify. Continue to verify. If any task is failed, stop and report.

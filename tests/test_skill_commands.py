@@ -128,7 +128,9 @@ HELPERS = {
     "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
-    "collect_run_summary_review.py", "collect_run_summary_tool.py", "collect_run_summary_reply.py",  # collect_run_summary.py split (R1)
+    "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
+    "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
+    "collect_run_summary_ci.py", "collect_run_summary_reply.py",
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "run_trace_text.py", "run_trace_labels.py", "run_trace_read.py", "run_trace_trace.py",  # run_trace.py split: no CLI
     "run_trace_agents.py", "run_trace_antigravity.py", "run_trace_codex.py", "run_trace_copilot.py", "run_trace_cursor.py",

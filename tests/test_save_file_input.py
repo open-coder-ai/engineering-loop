@@ -86,7 +86,7 @@ class SaveFromFile(unittest.TestCase):
         self.assertFalse(os.path.exists(target))
 
     def test_a_reviewer_reply_through_write_and_file_ends_with_the_same_record_as_stdin(self):
-        """begin, save the reply, end: the file and the recorded return match the old stdin path (the hook's job)."""
+        """begin, save the reply (it closes the end): the file and the recorded return match the old stdin path (the hook's job)."""
         ends = []
         for use_file in (False, True):
             spec, target = self.folder()
@@ -98,9 +98,7 @@ class SaveFromFile(unittest.TestCase):
             else:
                 code, said = self.run_save(spec, target, stdin=ROWS)
             self.assertEqual(code, 0, said)
-            code, out, err = run_script("collect_run_summary.py", "end", spec, "--stage", "build", "--agent",
-                                        "reviewer-agent", "--task", "T01", "--findings-file", target)
-            self.assertEqual(code, 0, out + err)
+            out = said  # the save closes the reviewer's end itself
             with open(target, "rb") as handle:
                 saved = handle.read()
             with open(os.path.join(spec, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
