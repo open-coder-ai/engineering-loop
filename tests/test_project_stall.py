@@ -348,8 +348,9 @@ class Item(unittest.TestCase):
         left = [stalls]
         done = []
 
-        def session(_ctx, _status, _prompt, held):
+        def session(_ctx, _status, _prompt, held, attempt=False):
             """Stand in for a session: the watchdog ends it while stalls are left."""
+            held["attempts"] += attempt  # run_session counts the attempt as it launches
             if left[0]:
                 left[0] -= 1
                 held["stalled"] = 20

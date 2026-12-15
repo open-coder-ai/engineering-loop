@@ -54,6 +54,15 @@ def sha256(path):
         return None
 
 
+def sha256_lf(path):
+    """Return the SHA-256 of a file with CRLF line ends read as LF (a Windows editor's save), None when unreadable."""
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError:
+        return None
+
+
 def layout2(ctx):
     """Say whether the context is of a layout-2 split."""
     return ctx.get("layout") == 2

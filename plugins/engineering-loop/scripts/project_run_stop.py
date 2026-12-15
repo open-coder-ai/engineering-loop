@@ -2,6 +2,7 @@
 import contextlib
 import os
 
+import loop_paths
 import project_trust
 import project_unpark
 from project_run_base import FULL, Refused, Stopped, WHERE, layout2, now, read, spec_dir
@@ -53,17 +54,57 @@ def stop_at_park(ctx, status, item):
     if entry["state"] != "parked":
         ctx.pop("lock_park", None)
         return
+    if entry.get("moved"):  # the project branch moved on: ordinary work, this feature alone waits for its catch-up
+        print(f"{item} is parked: the project branch moved on; next: project_step.py run {item_words(ctx, item)} "
+              "(a catch-up session merges the branch in)")
+        return
     needs = "a person to read the reason"
     if unpark_accepts(ctx, item, entry):
         needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
                   f"{WHERE}, then project_run.py resume {WHERE}")
-    if not entry.get("moved"):
-        print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
-              f"retry {item_words(ctx, item)}")
+    print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
+          f"retry {item_words(ctx, item)}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
     if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
         reason += f"; {status['streak']} items in a row are failed or parked"
     raise Stopped(reason, needs)
+
+
+STREAK_WORDS = "the run stopped after"  # the words of the `Stop after` stop, whoever raises it
+
+
+def streak_stop(ctx, status):
+    """Raise Stopped when the failed or parked items in a row reach `Stop after`: name them and the way on.
+
+    The stop is a person's brake: only the person's `project_step.py resume` lifts it (lift_streak).
+    """
+    if status["streak"] < ctx["cfg"]["stop_after"]:
+        return
+    raise Stopped(f"{STREAK_WORDS} {status['streak']} failed or parked features ({', '.join(counted(status))})",
+                  "a person to read the reasons, then run project_step.py resume to go on")
+
+
+def counted(status):
+    """Return the names of the failed or parked items, in the order status.json lists them."""
+    return [name for name, entry in status["items"].items() if entry["state"] in ("failed", "parked")]
+
+
+def lift_streak(status):
+    """Lift the `Stop after` stop (a resume): the items now failed or parked no longer count; return their names.
+
+    Layout 2 appends a `lifted` ending for each (the streak is derived from the endings); layout 1 clears its counter.
+    """
+    names = counted(status)
+    if status.get("ended") is not None:
+        for name in names:
+            status["ended"].append({"feature": name, "state": "lifted", "ended_at": loop_paths.utc_now(fraction=True)})
+        status["ended"].sort(key=project_trust.ended_key)
+        status["streak"] = project_trust.derived_streak(status["ended"])
+    else:
+        status["streak"] = 0
+        for entry in status["items"].values():
+            entry.pop("in_streak", None)
+    return names
 
 
 def split_state(status):

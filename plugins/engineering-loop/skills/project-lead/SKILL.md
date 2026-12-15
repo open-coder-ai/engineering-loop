@@ -75,10 +75,11 @@ output and `status.json`:
 - exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then start every newly ready feature the cap allows, without asking. When `tip` names a repair item for a red project branch, run it the same way
   before any other (layout 1 only: `run --item [R00N]`; a split: run --feature repair-N); a second red is its stop.
 - exit 1 with the item failed and no stop named ("stopped:" is not in the output): the split goes on. Report the
-  feature and its reason, run `tip`, and take the next ready item; the items after the failed one stay blocked. In a
-  split, put a failed or parked feature back with
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" retry --feature [feature]`, then run it again; never edit `status.json` or a feature's state by hand. retry refuses once the feature has been retried twice: report it and stop that feature.
-- exit 1 with the feature parked because the project branch moved (a split): run the same run --feature again yourself, without asking; the driver then starts a catch-up session that only merges `origin/project/[split]` into
+  feature and its reason (quote the last 20 lines of the `.err` file its failure line names), run `tip`, and take the next ready item; the items after the failed one stay blocked. In a
+  split, start every other ready feature first, then put a failed or parked feature back with
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" retry --feature [feature]` and run it again; never edit `status.json` or a feature's state by hand. retry refuses once the feature has been retried twice: report it and stop that feature. A feature counts once toward "Stop after" however often it fails, and a retried feature counts for nothing.
+- exit 1 with the feature parked because the project branch moved (a split): this stops nothing, and `tip` names it
+  under "parked for a catch-up" (no `resume` first): run the same run --feature again yourself, without asking; the driver then starts a catch-up session that only merges `origin/project/[split]` into
   `loop/[feature]`, resolves and runs verify again. It counts in the split budget and the feature's attempts. Never do
   the merge yourself.
 - exit 1, a stop it names. An item parked for its tests lock needs the person's `unpark`: say which feature and that
@@ -86,8 +87,9 @@ output and `status.json`:
   `python [plugin scripts path]/project_run.py unpark --item [W00N] --repo [production repo]` (layout 1 only; for a
   split `--feature [feature]` in place of `--item [W00N]`) yourself, every word written out as idea-to-pr step 10 says for
   `approve`, so the person allows it at the prompt; then `resume` (below) and `run` that feature again. A grant is for
-  that exact command line only: never reuse it for another feature or split, and never change its words. Any other stop
-  (budget, the "Stop after" streak, a stop request, a red branch after a repair) is the person's to settle: let each
+  that exact command line only: never reuse it for another feature or split, and never change its words. The "Stop after" stop ("the run stopped after N failed or parked features") is the person's brake: report it and
+  end; `retry` refuses while it stands, and only the person's `resume` lifts it. Any other stop
+  (budget, a stop request, a red branch after a repair) is the person's to settle: let each
   `run` still going end, start no new one, report it, and go to step 4 only when they say so. A stop the person made
   themselves (`project_run.py stop`) is lifted only by the person: every step, `resume` and `finish` too, refuses
   until they have run `python [plugin scripts path]/project_run.py resume --lift-stop --repo [production repo]`, in
@@ -120,8 +122,8 @@ production main are the person's. When no feature is left to start and none is r
 ## 3. After a crash, a cut-off command or a new session
 When a background `run` ended without its own exit (its time limit, or the tool ended it), or this is a new session
 on a started split, run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" resume`. It reconciles
-`status.json` with git, refuses while an earlier feature session still runs (wait for it, then run `resume` again) and
-names what is left. Then run `tip` and carry on at step 2 from `status.json`; every step refuses out of order, so a
+`status.json` with git (a feature whose run died is put back to ready and named), refuses while an earlier feature session still runs (wait for it, then run `resume` again) and
+names what is left. If `status.json` was deleted, the stop names `project_run.py accept`, which restores the specs repo's last copy: a person's step, passed on as below. Then run `tip` and carry on at step 2 from `status.json`; every step refuses out of order, so a
 refusal tells you the state, not a fault to work around. A refusal that names `clear-session` means a killed `run`
 left a session launch on record, and only the person clears it: say which feature, then run
 `python [plugin scripts path]/project_run.py clear-session --item [W00N] --repo [production repo]` (layout 1 only;
