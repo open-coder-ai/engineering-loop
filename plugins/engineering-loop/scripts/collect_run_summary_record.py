@@ -186,3 +186,15 @@ def open_starts(args):
         if event.get("stage") == args.stage and event.get("agent") == args.agent:
             held += {"start": 1, "agent": -1, "cancelled": -1}.get(event["kind"], 0)
     return held
+
+
+def refuse_second_start(args, name):
+    """Stop a by-hand `begin` (not the hook's) for an agent with no findings file that already has an open start of
+    the same stage, agent and task: the hook already records it, so it would count twice."""
+    if getattr(args, "from_hook", False) or args.findings_file:
+        return
+    held = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
+    if any(task == args.task and file is None for task, file in held):
+        stop(f"begin: {name} already has a start with no return; the hook records every start of an agent whose "
+             "prompt has a RUN-LOG line, so a second one would count it twice. Record nothing, or, if that run "
+             "never returned, record it cancelled first")

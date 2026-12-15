@@ -1,5 +1,7 @@
 """Constants, run-log reading and writing, and repair of collect_run_summary."""
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -58,6 +60,26 @@ def log_path(spec_dir):
     return os.path.join(spec_dir, ".run", "run-log.jsonl")
 
 
+def mend_cut_line(spec_dir):
+    """Repair a log whose last line has no line end (a killed append) before a new event is joined to it: a whole
+    event gets its line end, a cut one is dropped and the drop recorded, as `repair` does; stop when it cannot."""
+    path = log_path(spec_dir)
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                return
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) == b"\n":
+                return
+    except FileNotFoundError:
+        return
+    args = type("Args", (), {"spec_dir": spec_dir})
+    with contextlib.redirect_stdout(io.StringIO()):
+        if repair(args) != 0:
+            stop(f"{path} ends in a cut line and another line is bad too; a person edits the file, then run 'repair'")
+
+
 def add_event(spec_dir, kind, values):
     """Append one event of a kind to the run log, refusing it when a field the kind needs is missing."""
     missing = [name for name in REQUIRED[kind] if values.get(name) is None]
@@ -67,6 +89,8 @@ def add_event(spec_dir, kind, values):
     event.update({name: values[name] for name in FIELDS
                   if values.get(name) is not None and values[name] is not False and values[name] != []})
     os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
+    if kind != "repair":
+        mend_cut_line(spec_dir)
     with open(log_path(spec_dir), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(event, sort_keys=True) + "\n")
     return event
