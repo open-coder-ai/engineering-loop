@@ -77,6 +77,7 @@ LIBRARIES = (
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
+    "check_tests_locked_red.py",
     # H5 loop_gate split
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it, no CLI
     # H5 project_run split 1
@@ -121,6 +122,7 @@ LIBRARIES = (
     "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
+    "project_status_rebuild.py", "project_run_floor.py", "project_step_retry.py", "project_step_stale.py",  # EL-STAT: read by project_run and project_step; not drawn
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn

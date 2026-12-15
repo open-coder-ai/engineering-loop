@@ -248,6 +248,8 @@ class Run:
         self.check("loop_gate.py", "check", "commit")
         self.silent('git add -A && git commit -m "[001] T01 tests: export rows"')
         self.t01_lock = self.case.commit("[001] T01 tests: export rows")
+        self.ok("collect_run_summary.py", "record", self.folder, "red", "--task", "T01",
+                "--test", "tests/test_export.py::test_export_rows", "--output", "FAIL tests/test_export.py::test_export_rows")
         self.ok("check_tests_locked.py", "lock", self.folder, "--task", "T01", "--commit", self.t01_lock)
 
     def t01_code(self, text=T01_CODE):
@@ -285,6 +287,8 @@ class Run:
         write(self.repo, "tests/test_login.py", T02_TESTS)
         recorded = self.ok("check_tests_locked.py", "record", "--manifest", self.manifest)
         self.case.assertIn("recorded 1 file(s)", recorded)
+        self.ok("collect_run_summary.py", "record", self.folder, "red", "--task", "T02",
+                "--test", "tests/test_login.py::test_login_refused", "--output", "FAIL tests/test_login.py::test_login_refused")
         self.ok("check_tests_locked.py", "lock", self.folder, "--task", "T02", "--manifest", self.manifest)
 
     def t02_code(self):

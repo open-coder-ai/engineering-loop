@@ -20,23 +20,65 @@ def result_of_output(output):
     return next((item for item in reversed(data if isinstance(data, list) else [data]) if isinstance(item, dict)), None)
 
 
+def counted(usage, keys):
+    """Return the counts of a usage dict for keys (a missing or invalid one is 0), or None when it is no dict."""
+    if not isinstance(usage, dict):
+        return None
+    return [usage.get(key) if type(usage.get(key)) is int and usage.get(key) >= 0 else 0 for key in keys]
+
+
+def last_call_usage(rows):
+    """Return (all tokens, cache reads) of the last row that reports input and output tokens: one call, or a result
+    that holds the session's total (the old reading)."""
+    for item in reversed(rows):
+        usage = item.get("usage") if isinstance(item, dict) else None
+        counts = [usage.get(key) for key in ("input_tokens", "output_tokens")] if isinstance(usage, dict) else [None]
+        if all(type(number) is int and number >= 0 for number in counts):
+            extra = counted(usage, ("cache_creation_input_tokens", "cache_read_input_tokens"))
+            return sum(counts) + sum(extra), extra[1]
+    return None
+
+
+def model_usage_total(rows):
+    """Return (all tokens, cache reads) from the result's modelUsage, summed over its models (sub-agents included)."""
+    for item in reversed(rows):
+        models = item.get("modelUsage") if isinstance(item, dict) else None
+        if isinstance(models, dict) and models:
+            each = [counted(one, ("inputTokens", "outputTokens", "cacheCreationInputTokens", "cacheReadInputTokens"))
+                    for one in models.values()]
+            if all(one is not None for one in each):
+                return sum(sum(one) for one in each), sum(one[3] for one in each)
+    return None
+
+
+def messages_total(rows):
+    """Return (all tokens, cache reads) of every API message the rows hold, each counted once (one message appears in
+    several rows with the same id), or None when no row is a message with an id and usage."""
+    seen = {}
+    for item in rows:
+        message = item.get("message") if isinstance(item, dict) else None
+        usage = message.get("usage") if isinstance(message, dict) else None
+        counts = counted(usage, ("input_tokens", "output_tokens", "cache_creation_input_tokens",
+                                 "cache_read_input_tokens"))
+        if counts is not None and isinstance(message.get("id"), str):
+            seen[message["id"]] = counts
+    return (sum(sum(one) for one in seen.values()), sum(one[3] for one in seen.values())) if seen else None
+
+
 def usage_of(output):
     """Return (all tokens, cache-read tokens) a session's JSON output reports, or None when it reports none.
 
-    All tokens are input, output, cache-creation and cache-read: every one of them counts against the budget.
+    All tokens are input, output, cache-creation and cache-read: every one of them counts against the budget. The
+    session's total is the largest of what its readings give: its last call's usage, the sum of its result's
+    modelUsage, and the sum of every API message in its rows, each once (the last call alone misses the rest).
     """
     try:
         data = json.loads(output)
     except ValueError:
         return None
-    for item in reversed(data if isinstance(data, list) else [data]):
-        usage = item.get("usage") if isinstance(item, dict) else None
-        counts = [usage.get(key) for key in ("input_tokens", "output_tokens")] if isinstance(usage, dict) else [None]
-        if all(type(number) is int and number >= 0 for number in counts):
-            extra = [usage.get(key) for key in ("cache_creation_input_tokens", "cache_read_input_tokens")]
-            extra = [number if type(number) is int and number >= 0 else 0 for number in extra]
-            return sum(counts) + sum(extra), extra[1]
-    return None
+    rows = data if isinstance(data, list) else [data]
+    found = [one for one in (last_call_usage(rows), model_usage_total(rows), messages_total(rows)) if one]
+    return max(found) if found else None
 
 
 def cost_of(output):
