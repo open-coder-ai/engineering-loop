@@ -4,11 +4,10 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 import unittest.mock
 
-from helpers import SCRIPTS, can_symlink, run_script, write
+from helpers import SCRIPTS, assert_linear, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -731,9 +730,17 @@ class Approval(Folder):
         head = "- Budget: per item [80] agent runs \u00b7 "  # no value before the repeats, so every one is looked at
         for unit, count in (("usd,", 40000), ("sessions", 20000), ("5usd", 20000), ("1,", 100000), ("]usd", 50000),
                             ("tokens", 20000), ("hoursusd", 10000), ("turns", 20000)):
-            start = time.monotonic()
-            check_backlog.budget_findings(head + unit * count + "\n- Per session: " + unit * count + "\n")
-            self.assertLess(time.monotonic() - start, 1.0, unit)
+            assert_linear(self, lambda n, unit=unit: check_backlog.budget_findings(
+                head + unit * n + "\n- Per session: " + unit * n + "\n"), count // 4, unit)
+
+    def test_the_growth_check_fails_a_quadratic_stand_in_and_passes_a_linear_one(self):
+        def quadratic(n):  # reads every earlier unit again for each unit, as a backtracking pattern would
+            return sum(1 for i in range(n) for j in range(i) if (i + j) % 7 == 0)
+
+        with self.assertRaises(AssertionError) as caught:
+            assert_linear(self, quadratic, 700, "quadratic stand-in")
+        self.assertIn("quadratic stand-in", str(caught.exception))
+        assert_linear(self, lambda n: sum(1 for i in range(n) if i % 7 == 0), 100000, "linear stand-in")
 
     def test_the_first_well_formed_value_of_a_unit_is_the_one_read_and_prose_after_it_is_not_judged(self):
         lines = ("- Budget: [3] agent runs \u00b7 [5] sessions \u00b7 [100000] tokens \u00b7 [2] hours \u00b7 note: 5 sessions max",
@@ -762,19 +769,22 @@ class Approval(Folder):
         self.assertEqual(check_backlog.budget_findings(colon), [])
 
     def test_a_long_unbroken_word_in_a_budget_line_is_read_in_linear_time(self):
-        for word in ("a" * 20000, "9" * 20000, "]" * 20000, "[" * 20000):
-            start = time.monotonic()
-            found = check_backlog.budget_findings(
-                f"- Budget: per item [80] agent runs \u00b7 project {word} sessions \u00b7 {word} tokens \u00b7 none hours"
-                f"\n- Per session: {word} turns \u00b7 {word} usd\n")
-            self.assertLess(time.monotonic() - start, 1.0, word[:3])
-            self.assertTrue(found, word[:3])
-        for shape in ("-1" + " " * 200000, "-" + " " * 200000 + "[1", "-[ " + "1" * 200000, "-" * 200000):
-            start = time.monotonic()
-            found = check_backlog.budget_findings(
-                f"- Budget: per item [80] agent runs \u00b7 project 5 sessions \u00b7 {shape} tokens \u00b7 none hours\n")
-            self.assertLess(time.monotonic() - start, 1.0, shape[:5])
-            self.assertTrue(found, shape[:5])
+        def words(word):
+            return lambda n: check_backlog.budget_findings(
+                f"- Budget: per item [80] agent runs \u00b7 project {word * n} sessions \u00b7 {word * n} tokens \u00b7 none hours"
+                f"\n- Per session: {word * n} turns \u00b7 {word * n} usd\n")
+
+        for word in ("a", "9", "]", "["):
+            assert_linear(self, words(word), 10000, word)
+            self.assertTrue(words(word)(40000), word)
+        shapes = (lambda n: "-1" + " " * n, lambda n: "-" + " " * n + "[1", lambda n: "-[ " + "1" * n, lambda n: "-" * n)
+        for shape in shapes:
+            def read(n, shape=shape):
+                return check_backlog.budget_findings(
+                    f"- Budget: per item [80] agent runs \u00b7 project 5 sessions \u00b7 {shape(n)} tokens \u00b7 none hours\n")
+
+            assert_linear(self, read, 100000, shape(3)[:5])
+            self.assertTrue(read(400000), shape(3)[:5])
 
     def test_a_number_approve_accepts_is_the_number_project_run_reads(self):
         for unit in ("sessions", "tokens", "hours", "usd", "turns"):

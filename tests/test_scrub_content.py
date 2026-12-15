@@ -10,7 +10,7 @@ import unicodedata
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, assert_linear
 
 SCRIPT = os.path.join(SCRIPTS, "scrub_content.py")
 
@@ -50,6 +50,15 @@ def patched(name, value):
             if hasattr(holder, name):
                 stack.enter_context(mock.patch.object(holder, name, value))
         yield
+
+
+def scrubbed_in_process(text):
+    """Run the script's own scrub on text, ending quietly where the script itself ends a run with a refusal."""
+    module = scrub_module()
+    try:
+        module.scrub(text)
+    except module.Refused:
+        pass
 
 
 def cleaned(data):
@@ -393,9 +402,8 @@ class FailClosed(unittest.TestCase):
         for name, unit in patterns.items():
             data = (unit * (cap // len(unit) + 1)).encode("utf-8")[:cap]
             with self.subTest(pattern=name):
-                started = time.monotonic()
+                assert_linear(self, lambda n, unit=unit: scrubbed_in_process(unit * n), cap // len(unit) // 16, name, runs=2)
                 code, out, _ = scrub(data)
-                self.assertLess(time.monotonic() - started, 10)
                 self.assertIn(code, (0, 2))
                 if code == 2:
                     self.assertEqual(out, b"")
@@ -543,23 +551,25 @@ class FailClosed(unittest.TestCase):
         self.assertIn(done.returncode, (0, 2))
 
     def test_comment_openers_beside_declarations_finish_within_the_time_limit(self):
-        started = time.monotonic()
-        code, out, _ = scrub(b"<!>" * ((1 << 20) // 3))
-        self.assertLess(time.monotonic() - started, 8)
-        self.assertEqual(code, 0)
+        assert_linear(self, lambda n: scrubbed_in_process("<!>" * n), (1 << 20) // 3 // 4, "comment openers")
+        self.assertEqual(scrub(b"<!>" * ((1 << 20) // 3))[0], 0)
 
     def test_backtick_runs_of_growing_length_finish_within_the_time_limit(self):
-        started = time.monotonic()
-        code, _, _ = scrub("".join("`" * size + "a" for size in range(1, 1400)))
-        self.assertLess(time.monotonic() - started, 8)
-        self.assertEqual(code, 0)
+        def runs(count):
+            return "".join("`" * size + "a" for size in range(1, count))
+
+        # n characters of runs 1, 2, 3, ... long: the count of runs grows as the square root of n
+        assert_linear(self, lambda n: scrubbed_in_process(runs(int((2 * n) ** 0.5))), 250_000, "backtick runs")
+        self.assertEqual(scrub(runs(1400))[0], 0)
 
     def test_repeated_unclosed_css_comment_openers_in_a_style_finish_in_bounded_time(self):
         unit = "display:none /*"
-        data = ('<p style="' + unit * ((1 << 20) // len(unit) - 4) + '">x</p>').encode("utf-8")
-        started = time.monotonic()
-        code, out, _ = scrub(data)
-        self.assertLess(time.monotonic() - started, 10)
+
+        def styled(count):
+            return '<p style="' + unit * count + '">x</p>'
+
+        assert_linear(self, lambda n: scrubbed_in_process(styled(n)), ((1 << 20) // len(unit) - 4) // 4, "css openers")
+        code, out, _ = scrub(styled((1 << 20) // len(unit) - 4).encode("utf-8"))
         self.assertIn(code, (0, 2))
         self.assertNotIn(b"x", out)
 
@@ -573,9 +583,8 @@ class FailClosed(unittest.TestCase):
         self.assertTrue(out.startswith(b"keep "))
 
     def test_image_alt_text_is_removed_for_many_images_in_linear_time(self):
-        started = time.monotonic()
+        assert_linear(self, lambda n: scrubbed_in_process("![alt text](u) " * n), 12500, "images")
         text = cleaned("![alt text](u) " * 50000)
-        self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(text, "![](u) " * 0 + "![](u) " * 50000)
 
     def test_reference_lines_scale_linearly(self):

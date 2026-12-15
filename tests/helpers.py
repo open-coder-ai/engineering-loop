@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -149,6 +150,31 @@ def write(root, name, text):
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     return path
+
+
+LINEAR_LIMIT = 8  # a 4-times input takes about 4 times as long if linear, 16 times if quadratic: 8 splits them
+
+
+def growth(work, size, clock=time.process_time, runs=3):
+    """Return how many times longer work(4 * size) takes than work(size), each the best of `runs` (a floor of 2 ms on
+    the small one keeps a timer's grain from making the ratio huge). CPU time by default, so a busy runner does not
+    stretch it; pass time.perf_counter for work that runs in a child process."""
+    def best(n):
+        taken = []
+        for _ in range(runs):
+            started = clock()
+            work(n)
+            taken.append(clock() - started)
+        return min(taken)
+
+    return best(4 * size) / max(best(size), 0.002)
+
+
+def assert_linear(case, work, size, label=None, **options):
+    """Fail `case` when work(n) grows faster than linearly in n between `size` and 4 * size (never a wall-clock cap)."""
+    ratio = growth(work, size, **options)
+    case.assertLess(ratio, LINEAR_LIMIT, f"{label}: 4x input took {ratio:.1f}x as long (linear is about 4, "
+                                         f"quadratic about 16)")
 
 
 class RepoCase(unittest.TestCase):
