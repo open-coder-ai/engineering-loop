@@ -6,6 +6,8 @@ import os
 import re
 import sys
 
+from loop_md import console_replace
+
 TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ignore_build_output.json")
 SKIP = {"node_modules", "__pycache__"}
 DEPTH = 2  # folders below the repo root that are looked through for a language's marker files
@@ -64,6 +66,7 @@ def add(repo, languages, table):
 
 def main(argv=None):
     """Run the command; print what was added or "nothing to add"; return 0."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".", help="the production repo's folder")
     parser.add_argument("--language", action="append", default=[], help="a language as the data file names it")
