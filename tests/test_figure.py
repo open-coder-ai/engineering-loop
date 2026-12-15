@@ -29,6 +29,8 @@ LIBRARIES = (
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
+    # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
+    "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split

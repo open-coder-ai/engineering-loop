@@ -1,0 +1,49 @@
+{
+  "about": "The languages the loop knows: the marker files that name a project's language, the toolchain the loop provides, and the build and test runner check. Only python is provisioned; the others are detected and reported as not provisioned, with the fix a person can make without admin rights. Nothing here is downloaded.",
+  "python": {
+    "markers": ["pyproject.toml", "requirements.txt", "requirements-dev.txt", "requirements-test.txt", "setup.py",
+                "setup.cfg", "Pipfile", "tox.ini"],
+    "provisioned": true,
+    "toolchain": "a venv under <loop home>/venvs/<project>, outside every repo; its bin (Scripts on Windows) is first on PATH and VIRTUAL_ENV names it",
+    "check": "the project's test runner imports inside the venv, under the environment an item session gets",
+    "runner": "pytest",
+    "extras": ["test", "tests", "testing", "dev"]
+  },
+  "java": {
+    "markers": ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "mvnw",
+                "gradlew"],
+    "provisioned": false,
+    "tools": ["java"],
+    "env": ["JAVA_HOME"],
+    "wrappers": ["mvnw", "gradlew"],
+    "check": ["java", "-version"],
+    "fix": "install a user-owned JDK, set JAVA_HOME to it, and use the project's ./mvnw or ./gradlew; dependencies go to ~/.m2 or ~/.gradle"
+  },
+  "node": {
+    "markers": ["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"],
+    "provisioned": false,
+    "tools": ["node", "npm"],
+    "env": [],
+    "wrappers": [],
+    "check": ["node", "--version"],
+    "fix": "install a user-level node (a version manager or an unpacked archive in your home folder), then run npm ci in the checkout; node_modules is already git-ignored"
+  },
+  "go": {
+    "markers": ["go.mod", "go.sum"],
+    "provisioned": false,
+    "tools": ["go"],
+    "env": [],
+    "wrappers": [],
+    "check": ["go", "version"],
+    "fix": "install go into your home folder; its module cache (GOMODCACHE) is already user-owned"
+  },
+  "dotnet": {
+    "markers": ["*.sln", "*.csproj", "*.fsproj", "global.json"],
+    "provisioned": false,
+    "tools": ["dotnet"],
+    "env": [],
+    "wrappers": [],
+    "check": ["dotnet", "--version"],
+    "fix": "install the .NET SDK with its user-level script into your home folder; the NuGet cache (~/.nuget) is already user-owned"
+  }
+}

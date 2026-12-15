@@ -292,7 +292,8 @@
   "test_folder_mode_finish": 2.95,
   "test_folder_mode_start": 2.7,
   "test_save_findings_tidy": 2.5,
-  "test_project_step_retry": 36.2
+  "test_project_step_retry": 36.2,
+  "test_toolchain": 0.5
  },
  "tests": {
   "test_agent_hooks.HookCommands.test_each_hook_command_fails_closed_with_no_python_or_no_plugin_root": 0.332,
@@ -6978,6 +6979,23 @@
   "test_project_step_retry.Tokens.test_the_results_model_usage_gives_the_session_total_with_its_subagents": 0.0,
   "test_project_step_retry.Tokens.test_every_message_is_summed_once_and_the_last_call_alone_is_not_the_total": 0.0,
   "test_project_step_retry.Tokens.test_a_result_with_only_its_own_usage_reads_as_before": 0.0,
+  "test_toolchain.Environment.test_a_posix_venv_is_not_seen_by_a_windows_lookup_and_no_venv_adds_nothing": 0.002,
+  "test_toolchain.Environment.test_windows_uses_scripts_and_a_semicolon_and_keeps_the_names_case": 0.002,
+  "test_toolchain.Others.test_node_go_and_dotnet_say_not_provisioned_with_their_own_fix": 0.005,
+  "test_toolchain.Venv.test_a_network_failure_is_one_clear_line_a_fail_and_is_tried_again_next_time": 0.003,
+  "test_toolchain.Venv.test_nothing_is_written_into_the_repo_and_pip_never_runs_there": 0.003,
+  "test_toolchain.Environment.test_no_session_variable_needs_the_allow_list_changed_and_nothing_activates_a_script": 0.002,
+  "test_toolchain.Others.test_a_java_project_gets_a_not_provisioned_line_and_no_venv": 0.004,
+  "test_toolchain.Preflight.test_a_venv_that_cannot_be_provisioned_fails_check_6_with_its_one_line": 0.252,
+  "test_toolchain.Venv.test_a_venv_is_created_outside_the_repo_then_reused_without_installing_again": 0.004,
+  "test_toolchain.Environment.test_the_item_session_launch_has_the_venv_first_and_drops_the_drivers_own_virtual_env": 0.005,
+  "test_toolchain.Others.test_a_tool_that_is_present_is_still_not_provisioned_by_the_loop": 0.003,
+  "test_toolchain.Preflight.test_the_runner_probe_runs_with_the_venv_first_on_path_and_the_line_says_the_venv": 0.242,
+  "test_toolchain.Venv.test_an_interpreter_that_does_not_run_is_a_fail_naming_it": 0.003,
+  "test_toolchain.Environment.test_the_venv_is_first_on_path_on_posix_and_virtual_env_names_it": 0.003,
+  "test_toolchain.Others.test_each_language_is_detected_by_its_markers": 0.004,
+  "test_toolchain.Venv.test_a_changed_dependency_list_installs_again_in_the_same_venv": 0.003,
+  "test_toolchain.Venv.test_no_dependency_file_installs_the_named_runner_alone": 0.002,
   "test_skill_commands.SaveFromFileText.test_the_saving_a_reply_rule_names_the_write_tool_and_the_file_option": 0.0,
   "test_skill_commands.SaveFromFileText.test_verify_step_5a_saves_the_evidence_through_a_written_file": 0.0,
   "test_skill_commands.FindingsFiles.test_the_reviewers_stay_read_only_and_return_their_findings_as_the_reply": 0.0,
@@ -7007,6 +7025,13 @@
   "test_collect_run_summary.BeginEndAndSaveFindings.test_save_findings_writes_the_reply_unchanged_and_closes_the_readonly_reviewers_end": 0.169,
   "test_evidence_answers.AcceptedByTheScripts.test_the_list_numbers_each_item_and_the_answers_as_written_are_saved_and_ended_by_the_save": 0.414,
   "test_save_findings_tidy.SaveFindingsTidy.test_a_tidied_reply_is_recorded_with_its_counts_when_the_save_closes_the_end": 0.227,
-  "test_e2e_run.WrongMoves.test_the_orchestrator_saves_a_reviewers_findings_and_the_save_ends_the_run": 0.98
+  "test_e2e_run.WrongMoves.test_the_orchestrator_saves_a_reviewers_findings_and_the_save_ends_the_run": 0.98,
+  "test_toolchain.Venv.test_plain_lines_comments_and_hashes_install_as_before": 0.003,
+  "test_toolchain.Venv.test_a_pyproject_dependency_that_is_an_option_is_refused_not_dropped": 0.005,
+  "test_toolchain.Venv.test_an_r_line_naming_a_file_in_the_repo_is_followed_and_one_outside_is_refused": 0.004,
+  "test_toolchain.Venv.test_an_editable_line_is_refused_and_named_and_nothing_is_installed": 0.002,
+  "test_toolchain.Venv.test_index_find_links_trusted_host_and_constraint_options_are_refused_too": 0.004,
+  "test_toolchain.Venv.test_a_local_path_line_is_refused_and_named_a_remote_url_installs": 0.006,
+  "test_toolchain.Venv.test_a_pyproject_local_path_dependency_is_refused": 0.003
  }
 }
