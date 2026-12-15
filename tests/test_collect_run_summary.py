@@ -102,9 +102,9 @@ class CollectRunSummary(unittest.TestCase):
     def test_write_fills_every_row_that_is_a_count_so_no_template_row_is_left_empty(self):
         self.record("question", "--count", "2")
         self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--blocking", "1", "--non-blocking", "2",
-                 "--tokens", "1200", "--model", "opus")
-        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01", "--model", "sonnet")
-        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T02", "--model", "sonnet",
+                 "--tokens", "1200", "--model", "model-c")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01", "--model", "model-b")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T02", "--model", "model-b",
                  "--wrong-report")
         self.record("fix-round", "--stage", "build")
         self.record("plan-gap", "--task", "T01", "--why", "x")
@@ -118,7 +118,7 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.row(text, "ship")[1], "none")
         self.assertEqual(self.row(text, "plan")[1:], [""] * 6)
         self.assertIn("- Questions asked of the user: 2 · Decisions made:", text)
-        self.assertIn("- Models: explore not recorded · write sonnet · review opus", text)
+        self.assertIn("- Models: explore not recorded · write model-b · review model-c", text)
         self.assertIn("- PLAN GAPs: T01 ×1", text)
         for line in ("- Run log repairs: none recorded", "- Blocking findings tested: none recorded",
                      "- Non-blocking findings: 2 returned · branch review verdicts: none recorded"):
@@ -128,7 +128,7 @@ class CollectRunSummary(unittest.TestCase):
         self.assertRegex(text, r"- Result: .* · Started 20\d\d-.* · Finished 20\d\d-")
 
     def test_write_takes_the_result_and_the_left_open_list_and_a_second_write_keeps_the_counts(self):
-        self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--model", "opus")
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--model", "model-c")
         self.summary()
         text = self.summary("--result", "PR open #7", "--ci-state", "passed", "--left-open", "none")
         self.assertIn("- Result: PR open #7 · Started 20", text)
@@ -136,7 +136,7 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.row(text, "spec")[1], "spec-critic-agent ×1")
 
     def test_a_second_begin_by_hand_for_an_agent_with_an_open_start_is_refused_not_counted_twice(self):
-        args = ("begin", self.spec_dir, "--stage", "verify", "--agent", "verifier-agent", "--model", "opus")
+        args = ("begin", self.spec_dir, "--stage", "verify", "--agent", "verifier-agent", "--model", "model-c")
         self.assertEqual(run_script("collect_run_summary.py", *args)[0], 0)
         code, _out, err = run_script("collect_run_summary.py", *args)
         self.assertEqual(code, 2)
@@ -144,7 +144,7 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.log_text().count('"kind": "start"'), 1)
 
     def test_a_begin_for_another_task_or_after_a_return_is_not_refused(self):
-        base = ("begin", self.spec_dir, "--stage", "build", "--agent", "builder-agent", "--model", "sonnet")
+        base = ("begin", self.spec_dir, "--stage", "build", "--agent", "builder-agent", "--model", "model-b")
         self.assertEqual(run_script("collect_run_summary.py", *base, "--task", "T01")[0], 0)
         self.assertEqual(run_script("collect_run_summary.py", *base, "--task", "T02")[0], 0)
         self.record("agent", "--stage", "build", "--agent", "builder-agent", "--task", "T01")

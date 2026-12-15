@@ -93,11 +93,11 @@ class BeginAndEnd(Case):
             self.assertIn(f"no model chosen for the {group} group", err)
 
     def test_a_call_that_names_a_model_passes_and_a_run_log_model_word_counts_too(self):
-        code, out, err = self.run_hook("pre", self.call(model="opus"))
-        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model opus)"), err)
+        code, out, err = self.run_hook("pre", self.call(model="model-c"))
+        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model model-c)"), err)
         shutil.rmtree(os.path.join(self.spec, ".run"))
-        code, out, err = self.run_hook("pre", self.call(model=None, extra=" model=sonnet"))
-        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model sonnet)"), err)
+        code, out, err = self.run_hook("pre", self.call(model=None, extra=" model=model-b"))
+        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model model-b)"), err)
 
     def test_an_agent_that_is_in_no_model_group_is_not_refused_for_a_model(self):
         code, out, _err = self.run_hook("pre", self.call("plan", "progress-agent", None, model=None))
@@ -114,7 +114,7 @@ class BeginAndEnd(Case):
     def test_a_healthy_log_and_an_absent_one_are_not_refused(self):
         self.assertEqual(self.run_hook("pre", self.call())[0], 0)
         self.run_hook("post", self.call(reply={"totalDurationMs": 1000}))
-        self.assertEqual(self.run_hook("pre", self.call("plan", "plan-reviewer-agent", None, model="opus"))[0], 0)
+        self.assertEqual(self.run_hook("pre", self.call("plan", "plan-reviewer-agent", None, model="model-c"))[0], 0)
 
     def test_a_background_launch_records_no_return_and_prints_the_end_command(self):
         self.run_hook("pre", self.call())
