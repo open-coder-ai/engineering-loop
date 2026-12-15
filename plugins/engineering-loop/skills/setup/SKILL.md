@@ -164,6 +164,12 @@ On exit 1 ("git identity: REFUSED") commit nothing, in either clone, and report 
 setup is run again. Never set them yourself, never commit with an identity passed on the command line.
 
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
-Nothing is committed to the production repo.
+Nothing of the loop is committed to the production repo.
+
+**A production repo with no commit yet** (`git rev-parse --verify HEAD` fails: a `git init` or an empty `--new` repo):
+run `python "${CLAUDE_SKILL_DIR}/../../scripts/ignore_build_output.py" --repo <production repo>` first, and say what it
+printed. It appends the language's build-output lines (Python: `__pycache__/`, `*.pyc`) to `.gitignore` when they are
+missing, and nothing else. This is ordinary build-output hygiene, not loop content, so the rule above still holds.
+Include `.gitignore` in the repo's first commit.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
 they were asked, whether git hooks were installed, and the block for the level they chose.
