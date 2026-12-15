@@ -43,9 +43,10 @@ def retry(ctx, backlog, args):
         for name in CLEARED:
             entry.pop(name, None)
         (status.get("runs") or {}).pop(item, None)  # a claim whose process is gone
-        if status.get("stopped") and status["streak"] < ctx["cfg"]["stop_after"] and \
-                run.STREAK_WORDS in status["stopped"]["reason"]:
-            status["stopped"] = None  # the stop the retry ends
+        if status.get("stopped") and run.STREAK_WORDS in status["stopped"]["reason"]:
+            run.check_project(ctx, status["approval"])  # reads preflight.md: the `Stop after` number
+            if status["streak"] < ctx["cfg"]["stop_after"]:
+                status["stopped"] = None  # the stop the retry ends
         run.settle(status, backlog)
         project_status_rebuild.rebuild(ctx, status)
         run.save(ctx, status)

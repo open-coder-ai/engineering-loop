@@ -118,7 +118,7 @@ class LeadKilledDuringARun(ReviewHarness):
         code, out = self.shell(AGENT_SHELL, "clear-session", "--item", "W002")
         self.assertEqual(code, 2, out)  # a person's step stays a person's
         self.assertIn("resumed:", self.ok("resume"))  # no record edited by hand, no person needed
-        self.assertEqual(self.states()["W002"], "running")  # still the item's state: a run may start it again
+        self.assertEqual(self.states()["W002"], "ready")  # resume reconciles the dead run: ready, a run may start it
         self.assertIn("items ready: W002, W003", self.ok("tip"))
         self.ok("run", "--item", "W002")
         self.assertEqual(self.states()["W002"], "merged")

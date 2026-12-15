@@ -1909,7 +1909,7 @@ def record_end(ctx, status, item, state):
         for entry in status["items"].values():  # which items the streak holds: a retry takes its own back out
             if state == "merged":
                 entry.pop("in_streak", None)
-        if state != "merged":
+        if state != "merged" and item in status["items"]:
             status["items"][item]["in_streak"] = True
         return
     if (status["items"].get(item) or {}).get("moved"):
@@ -2948,12 +2948,12 @@ def refuse_live(ctx, status, doing):
     if live:
         sure = [name for name in live if name in running_now(status)]
         if sure:
-            raise Refused(f"{len(sure)} run(s) are live ({', '.join(sure)}): {doing} once they have ended, or end "
+            raise Refused(f"items are still running ({', '.join(sure)}): {doing} once their runs have ended, or end "
                           "their processes; nothing is edited by hand")
-        raise Refused(f"the session launch of {', '.join(live)} was left by a run that was killed while it launched, "
-                      f"so a session may still run: {doing} after a person runs project_run.py clear-session "
-                      f"{item_words(ctx, live[0])} {WHERE} (it closes the launch on record once the process has "
-                      f"ended; the hash record and the item's {MARK} file), then resumes")
+        raise Refused(f"items are still running ({', '.join(live)}): the session launch was left by a run that was "
+                      f"killed while it launched, so a session may still run: {doing} after a person runs "
+                      f"project_run.py clear-session {item_words(ctx, live[0])} {WHERE} (it closes the launch on "
+                      f"record once the process has ended; the hash record and the item's {MARK} file), then resumes")
 
 
 def running_now(status):
