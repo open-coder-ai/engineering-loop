@@ -37,7 +37,8 @@ def stage_row(stage, events):
         f"{sum(e.get('non_blocking', 0) for e in runs if e['agent'] == name)}" for name in names)
     wrong = str(sum(1 for event in runs if event.get("wrong_report"))) if runs else ""
     rounds = str(sum(1 for event in mine if event["kind"] == "fix-round")) if mine else ""
-    return f"| {stage} | {ran} | {skipped} | {found} | {wrong} | {rounds} | {tokens_text(runs)} |"
+    cells = [stage, ran, skipped, found, wrong, rounds, tokens_text(runs)]
+    return "|" + "".join(f" {cell} |" if cell else " |" for cell in cells)
 
 
 def models_line(events):
@@ -114,7 +115,7 @@ def fill_rows(text, events, spec_dir, result):
     first, last = (events[0]["time"], events[-1]["time"]) if events else ("unmeasured", "unmeasured")
     counted = {"- Models:": models_line(events), "- Guardrails:": guardrails_line(events)}
     counted.update({line.split(":")[0] + ":": line for line in counted_lines(events)})
-    out, replaced = [], set()
+    out = []
     try:
         title = HEADING.search(read_text(os.path.join(spec_dir, "spec.md")))
     except (OSError, SystemExit):
@@ -125,7 +126,7 @@ def fill_rows(text, events, spec_dir, result):
         if stage:
             line = stage_row(stage.group(1), events)
         elif key:
-            line, _ = counted[key], replaced.add(key)
+            line = counted[key]
         elif line.startswith("- Result:"):
             held = re.match(r"- Result: (.*?) · Started ", line)
             kept = held.group(1) if held and not held.group(1).startswith("[") else None
@@ -133,9 +134,9 @@ def fill_rows(text, events, spec_dir, result):
         elif line.startswith("- Questions asked of the user:") and decisions is not None:
             line = f"- Questions asked of the user: {count} · Decisions made: {decisions}"
         elif line.startswith("# Run summary") and "[" in line:
-            line = f"# Run summary {title.group(1).strip() if title else os.path.basename(spec_dir.rstrip('/\\'))}"
+            name = title.group(1).strip() if title else os.path.basename(spec_dir.rstrip("/" + os.sep))
+            line = f"# Run summary {name}"
         out.append(line)
-    out += [counted[mark] for mark in counted if mark not in replaced]
     return "\n".join(out) + "\n"
 
 
