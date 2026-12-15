@@ -59,6 +59,10 @@
         "--model",
         "__MODEL__"
       ],
+      "lean": [
+        "--strict-mcp-config",
+        "--exclude-dynamic-system-prompt-sections"
+      ],
       "scripts": [
         "check_author",
         "check_backlog",
