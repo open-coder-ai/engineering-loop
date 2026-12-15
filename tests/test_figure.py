@@ -34,6 +34,8 @@ LIBRARIES = (
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
     "interpreter.py",  # F-EL-PY: names the python that starts here; imported by preflight, no CLI
+    "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
+    "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
     # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI

@@ -1,0 +1,5 @@
+test_check_settings
+test_command_census
+test_figure
+test_headless_rules
+test_skills_followable

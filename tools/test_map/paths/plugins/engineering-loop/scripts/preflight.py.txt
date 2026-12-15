@@ -67,6 +67,7 @@ test_run_in_worktree
 test_select_checks_layout2
 test_session_environment
 test_skill_commands
+test_skills_followable
 test_special_git_files
 test_specs_routing
 test_suite_clone

@@ -277,7 +277,7 @@
       "new": "No pull request, no merge, no CI watch."
      },
      {
-      "file": "skills/rules/project-mode.md",
+      "file": "skills/rules/project-split.md",
       "old": "Only the person's own terminal and the final pull request a person merges are the control.",
       "new": "Only the person's own terminal is the control."
      },
@@ -297,7 +297,7 @@
       "new": "The final pull request stays the control."
      },
      {
-      "file": "skills/rules/project-mode.md",
+      "file": "skills/rules/project-split.md",
       "old": "the control is the final pull request to the default branch, opened and merged by a person.",
       "new": "the control is the final pull request."
      },

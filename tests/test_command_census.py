@@ -58,7 +58,9 @@ DENIED_ON_PURPOSE = {
     "gh pr list --head loop/001-export --state all --json number,state,isCrossRepository,headRepositoryOwner,"
     "headRepository": "ship step 3 is skipped in project mode: the driver delivers the item (project-mode.md)",
     "gh pr create": "ship step 3 is skipped in project mode: only a person merges, the driver delivers",
-    "timeout 1800 gh pr checks --watch": "ship step 4 is skipped in project mode: no pull request, no CI watch",
+    'python "<scripts>/check_settings.py" check': "run step 0 of a standalone run only: a project item is checked by the "
+                                                  "project's own preflight and approval, so the skill skips it there",
+    "gh pr checks value": "ship step 4 is skipped in project mode: no pull request, no CI watch",
     "gh pr edit": "ship step 5 is skipped in project mode: no pull request",
     "gh run rerun --failed": "ship step 5 is skipped in project mode: no pull request, no CI run",
     "gh issue list --json number,title": "spec step 1 by issue: a project item comes from the backlog",
