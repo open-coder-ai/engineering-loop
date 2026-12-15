@@ -62,7 +62,9 @@ class PluginScriptRun(TrustBase):
                 'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/collect_run_summary.py" ' + save + REPLY,
                 'printf %s "move the link" | python "{skill}/../../scripts/collect_run_summary.py" ' + save,
                 "python3 -u {scripts}/collect_run_summary.py " + save + REPLY,
-                "cd {spec} && python3 {scripts}/collect_run_summary.py " + save + REPLY)
+                "cd {spec} && python3 {scripts}/collect_run_summary.py " + save + REPLY,
+                'py -3 "{skill}/../../scripts/collect_run_summary.py" ' + save + REPLY,
+                'py -3 "${{CLAUDE_SKILL_DIR}}/../../scripts/collect_run_summary.py" ' + save + REPLY)
 
     def test_every_prescribed_form_with_its_reply_on_stdin_is_allowed_with_the_variable_set_or_unset(self):
         for command in self.forms():

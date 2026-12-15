@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.1.
+Version 0.3.2.
 
 - Run log (F-EL-RUNLOG): the Agent hook refuses a loop agent's call that names no model (or `inherit`), naming the
   group, and refuses one when the run log cannot be read; a background launch records no return until its completion
@@ -17,6 +17,10 @@ Version 0.3.1.
   the hook already started is refused; `collect_run_summary.py write` refuses a start with no return and fills the
   stage rows, Models, Questions and Decisions, and the counted lines itself (no agent counts them, so the summary is
   never left as the template); `dry_run.py start` takes the four model flags and writes all four groups.
+- The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
+  (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
+  `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
+  name the interpreter that starts here.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.
