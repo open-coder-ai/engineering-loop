@@ -182,7 +182,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short. A lead
     session (lead) is also allowed the steps its skill runs. With models (the person's recorded answers) the session
-    starts on the write group's model through the entry's model flag, or a custom command's __MODEL__.
+    starts on the lead model through the entry's model flag, or a custom command's __MODEL__.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
@@ -205,7 +205,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     if session_id and not override:
         argv += [word.replace("__SESSION__", session_id) for word in entry.get("session_id", [])]
-    argv = model_choice.launch(argv, entry, models, override)  # the write model, as the entry's flag or __MODEL__
+    argv = model_choice.launch(argv, entry, models, override)  # the lead model, as the entry's flag or __MODEL__
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:

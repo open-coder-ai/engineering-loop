@@ -138,8 +138,8 @@ def seal(spec_dir):
         raise AssertionError(f"seal exited {code}: {out}{err}")
 
 
-MODELS = {"explore": "sonnet", "write": "sonnet", "review": "sonnet"}  # the same answer, as status.json records it
-MODEL_FLAGS = ["--model-agents", "sonnet"]  # the person's answer a test driver passes: no run starts without one
+MODELS = {"explore": "sonnet", "write": "sonnet", "review": "sonnet", "lead": "sonnet"}  # the same answer, as status.json records it
+MODEL_FLAGS = ["--model-agents", "sonnet", "--model-lead", "sonnet"]  # the person's answer a test driver passes: no run starts without one
 
 
 def write(root, name, text):

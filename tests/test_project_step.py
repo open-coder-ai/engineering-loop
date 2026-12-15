@@ -118,7 +118,8 @@ class SameAsTheDriver(StepHarness):
 class ModelChoice(StepHarness):
     """The person's model answers are mandatory: refused when missing, recorded, carried into every session."""
 
-    ANSWER = ["--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus"]
+    ANSWER = ["--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus",
+              "--model-lead", "fable"]
 
     def setUp(self):
         """Build the sandbox, with a session command that logs the prompt it is started with."""
@@ -142,30 +143,36 @@ class ModelChoice(StepHarness):
     def test_start_with_no_answer_is_refused_in_one_line_and_creates_nothing(self):
         code, out, err = self.step("start", models=[])
         self.assertEqual(code, 2, out + err)
-        self.assertRegex(err, r"^error: no model chosen for the explore, write, review groups")
+        self.assertRegex(err, r"^error: no model chosen for the explore, write, review, lead groups")
         self.assertEqual(err.strip().count("\n"), 0)
         self.assertFalse(os.path.exists(os.path.join(self.project, "status.json")))
 
     def test_start_with_two_of_three_answers_is_refused(self):
         code, _, err = self.step("start", "--model-explore", "haiku", "--model-write", "sonnet", models=[])
         self.assertEqual(code, 2)
-        self.assertIn("review group", err)
+        self.assertIn("review, lead groups", err)
+
+    def test_the_agents_shortcut_does_not_set_the_lead_and_start_is_refused(self):
+        code, _, err = self.step("start", "--model-agents", "sonnet", models=[])
+        self.assertEqual(code, 2)
+        self.assertIn("no model chosen for the lead group", err)
 
     def test_the_answers_are_recorded_and_every_session_prompt_carries_them(self):
         self.ok("start", models=self.ANSWER)
-        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "opus"})
+        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "opus", "lead": "fable"})
         self.ok("tip", models=[])
         self.ok("run", "--item", "W001", models=[])
         with open(self.prompts, encoding="utf-8") as handle:
             sessions = handle.read().splitlines()
         self.assertTrue(sessions)
         for prompt in sessions:
-            self.assertTrue(prompt.endswith("--model-explore haiku --model-write sonnet --model-review opus"), prompt)
+            self.assertTrue(prompt.endswith(
+                "--model-explore haiku --model-write sonnet --model-review opus --model-lead fable"), prompt)
 
     def test_resume_with_no_flags_uses_the_recorded_answers(self):
         self.ok("start", models=self.ANSWER)
         self.ok("resume", models=[])
-        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "opus"})
+        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "opus", "lead": "fable"})
         self.ok("tip", models=[])
         self.ok("run", "--item", "W001", models=[])
         with open(self.prompts, encoding="utf-8") as handle:
@@ -174,7 +181,7 @@ class ModelChoice(StepHarness):
     def test_resume_with_a_flag_replaces_that_group_in_the_record(self):
         self.ok("start", models=self.ANSWER)
         self.ok("resume", "--model-review", "sonnet", models=[])
-        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "sonnet"})
+        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "sonnet", "lead": "fable"})
 
 
 class Refusals(StepHarness):

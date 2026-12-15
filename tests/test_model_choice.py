@@ -12,7 +12,7 @@ import model_choice  # noqa: E402
 import project_run  # noqa: E402
 import project_run_base  # noqa: E402
 
-CHOSEN = {"explore": "haiku", "write": "sonnet", "review": "opus"}
+CHOSEN = {"explore": "haiku", "write": "sonnet", "review": "opus", "lead": "fable"}
 SPECS = os.path.join(os.sep, "specs-repo")
 
 
@@ -31,13 +31,20 @@ class Refusal(unittest.TestCase):
             model_choice.require(model_choice.from_args(parsed()))
         text = str(caught.exception)
         self.assertEqual(text.count("\n"), 0)
-        for group in model_choice.GROUPS:
+        for group in model_choice.ALL:
             self.assertIn(group, text)
 
     def test_one_missing_group_is_refused_and_named(self):
         with self.assertRaises(project_run_base.Refused) as caught:
             model_choice.require(model_choice.from_args(parsed("--model-explore", "haiku", "--model-write", "sonnet")))
-        self.assertIn("review group", str(caught.exception))
+        self.assertIn("review, lead groups", str(caught.exception))
+
+    def test_the_agents_shortcut_never_sets_the_lead(self):
+        named = model_choice.from_args(parsed("--model-agents", "sonnet"))
+        self.assertNotIn("lead", named)
+        with self.assertRaises(project_run_base.Refused) as caught:
+            model_choice.require(named)
+        self.assertIn("no model chosen for the lead group", str(caught.exception))
 
     def test_inherit_and_unset_are_no_answer(self):
         for value in ("inherit", "unset", "", "none"):
@@ -49,7 +56,7 @@ class Refusal(unittest.TestCase):
             model_choice.require({**CHOSEN, "review": "opus; rm x"})
 
     def test_all_three_groups_named_pass_through_unchecked_against_a_list(self):
-        named = {"explore": "claude-haiku-5-5", "write": "my-own-model", "review": "opus[1m]"}
+        named = {"explore": "claude-haiku-5-5", "write": "my-own-model", "review": "opus[1m]", "lead": "x.y_z:1"}
         self.assertEqual(model_choice.require(named), named)
 
 
@@ -57,7 +64,8 @@ class Flags(unittest.TestCase):
     """The existing flags are the person's explicit answer."""
 
     def test_the_group_flags_are_the_answer(self):
-        args = parsed("--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus")
+        args = parsed("--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus",
+                      "--model-lead", "fable")
         self.assertEqual(model_choice.require(model_choice.from_args(args)), CHOSEN)
 
     def test_agents_flag_sets_all_three_and_a_group_flag_beats_it(self):
@@ -91,9 +99,9 @@ class HeadlessLaunch(unittest.TestCase):
         return project_run.session_argv("claude", "PROMPT", ["git status"], None, None, SPECS, None, "sid",
                                         models=models, **more)
 
-    def test_the_session_is_launched_with_the_write_model(self):
+    def test_the_session_is_launched_with_the_lead_model(self):
         argv = self.argv(CHOSEN)
-        self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+        self.assertEqual(argv[argv.index("--model") + 1], "fable")
 
     def test_no_choice_adds_no_model_flag(self):
         self.assertNotIn("--model", self.argv(None))
@@ -101,7 +109,7 @@ class HeadlessLaunch(unittest.TestCase):
     def test_a_custom_command_carries_the_model_only_where_it_writes_it(self):
         words = project_run.session_argv("claude", "PROMPT", [], "tool run __PROMPT__ --m __MODEL__", None, None,
                                          None, None, permissions="auto", models=CHOSEN)
-        self.assertEqual(words, ["tool", "run", "PROMPT", "--m", "sonnet"])
+        self.assertEqual(words, ["tool", "run", "PROMPT", "--m", "fable"])
         plain = project_run.session_argv("claude", "PROMPT", [], "tool run __PROMPT__", None, None, None, None,
                                          permissions="auto", models=CHOSEN)
         self.assertEqual(plain, ["tool", "run", "PROMPT"])
@@ -112,12 +120,13 @@ class HeadlessLaunch(unittest.TestCase):
         for group, model in CHOSEN.items():
             self.assertIn(f"--model-{group} {model}", prompt)
         layout2 = project_run_base.item_prompt({**status, "ended": []}, "alpha")
-        self.assertTrue(layout2.endswith("--model-review opus"), layout2)
+        self.assertTrue(layout2.endswith("--model-review opus --model-lead fable"), layout2)
 
     def test_a_repair_prompt_carries_them_too(self):
         status = {"branch": "b", "items": {}, "models": CHOSEN, "repair": {"item": "R001", "prompt": "/x --no-questions"}}
         self.assertEqual(project_run_base.item_prompt(status, "R001"),
-                         "/x --no-questions --model-explore haiku --model-write sonnet --model-review opus")
+                         "/x --no-questions --model-explore haiku --model-write sonnet --model-review opus "
+                         "--model-lead fable")
 
     def test_a_session_with_no_recorded_answer_does_not_start(self):
         ctx = {"agent": "claude", "commands": [], "agent_command": None, "specs": SPECS, "sessions_dir": "/s",
@@ -131,10 +140,11 @@ class DryRunLead(unittest.TestCase):
     """The dry run's lead session is told the person's answers to pass to project_step.py start."""
 
     def test_the_lead_request_carries_the_answers_and_none_adds_nothing(self):
-        flags = parsed("--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus")
+        flags = parsed("--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus",
+                       "--model-lead", "fable")
         for layout in (1, 2):
             request = dry_run.lead_request(flags, {"layout": layout})
-            self.assertIn("`--model-explore haiku --model-write sonnet --model-review opus`", request)
+            self.assertIn("`--model-explore haiku --model-write sonnet --model-review opus --model-lead fable`", request)
         self.assertIsNone(dry_run.lead_request(parsed(), {"layout": 2}))
 
 
@@ -148,8 +158,9 @@ class Skills(unittest.TestCase):
             return handle.read()
 
     def test_models_rule_makes_the_choice_mandatory(self):
-        text = self.read("rules", "models.md")
+        text = " ".join(self.read("rules", "models.md").split())
         self.assertIn("The choice is mandatory", text)
+        self.assertIn("four groups", text)
         self.assertIn("never apply it without the person's answer", text)
         self.assertNotIn("else `inherit`", text)
 

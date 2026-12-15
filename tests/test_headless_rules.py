@@ -20,7 +20,7 @@ ROOT = os.path.dirname(SCRIPTS)
 CASE = os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder", "preflight.md")
 TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight.md")
 SPECS = os.path.join(os.sep, "specs-repo")
-MODELS = {"explore": "haiku", "write": "sonnet", "review": "opus"}  # the person's recorded answer
+MODELS = {"explore": "haiku", "write": "sonnet", "review": "opus", "lead": "fable"}  # the person's recorded answer
 
 # Run by a person, never by an item session: the driver adds no rule for them.
 PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py"}

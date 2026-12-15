@@ -10,7 +10,7 @@ a later entry can supersede an earlier one.
 | 2026-11-22 to 2026-11-25 | Only a person merges into the default branch | The loop's own checks cannot fully stop an agent with file access; a person's merge is the control | `loop_gate.py`, [Governance](../GOVERNANCE.md) |
 | undated | Nothing of the loop goes into the production repo | The production repo gets code and tests; the gate refuses loop files in it; specs and records live in a specs repo | Plugin README, "Two repos" |
 | undated | No agents named after job titles | The review behind it found that naming a profession changed the length of output and not its correctness, in the studies read. Its figures are vendor numbers and mostly abstract-level reads | Plugin README, "Check packs" |
-| undated | The plugin dictates no model; every agent file says `model: inherit` | You choose the model per group of sub-agents, or per run with a flag | [Reference](reference.md), `skills/rules/models.md` |
+| undated | The plugin dictates no model; every agent file says `model: inherit` | You must choose the model for each of four groups (explore, write, review, lead), by a flag or at intake; there is no default | [Reference](reference.md), `skills/rules/models.md` |
 | undated | The loop's five own rules ship in the plugin and need no Chock | They mean nothing outside the loop, so no Chock policy could already cover them | [Chock integration](chock-integration.md) |
 | undated | Chock is optional and chosen by a person; the loop never installs it | Chock refuses an agent changing what it enforces, by design | [Chock integration](chock-integration.md) |
 | undated | Scripts use the Python standard library only | Nothing to install beyond Python | `AGENTS.md`, [Standards](STANDARDS.md) |

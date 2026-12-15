@@ -76,7 +76,7 @@ def item_prompt(status, item):
     """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
     repair = status.get("repair") or {}
     models = status.get("models")
-    words = "".join(f" --model-{group} {models[group]}" for group in ("explore", "write", "review")
+    words = "".join(f" --model-{group} {models[group]}" for group in ("explore", "write", "review", "lead")
                     if group in models) if isinstance(models, dict) else ""  # the person's recorded choice
     if repair.get("item") == item:
         return repair["prompt"] + words

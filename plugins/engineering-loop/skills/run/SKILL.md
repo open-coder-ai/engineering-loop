@@ -1,7 +1,7 @@
 ---
 name: run
 description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request for a person to merge. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
-argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-specs-repo] [--no-questions] [--feature [feature] --base [project branch] | --item W[nnn] --base [project branch] (layout 1)] [--pr-only] [--model-explore model] [--model-write model] [--model-review model] [--model-agents model]"
+argument-hint: "[idea in a sentence | #issue-number] [--specs folder-of-the-specs-repo] [--no-questions] [--feature [feature] --base [project branch] | --item W[nnn] --base [project branch] (layout 1)] [--pr-only] [--model-explore model] [--model-write model] [--model-review model] [--model-lead model] [--model-agents model]"
 ---
 
 # Engineering loop: run everything
@@ -17,7 +17,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    the branch, every stage and the end of the run.
 0b. **Models chosen?** Read `models.md` in the rules skill. Take each group's model from the flags, then the settings
    file's "Models" line, then the run's recorded answer. A group with none (`unset`, `inherit` or empty is none): ask the
-   person once for all missing groups (`AskUserQuestion`; the recommendation may be shown, never applied unasked), record
+   person once for all missing groups, the lead included (`AskUserQuestion`; the recommendation may be shown, never applied unasked), record
    the answers on the settings file's "Models" line, and only then go on. With `--no-questions` and a group missing, stop
    with one line: no model chosen for the [group] group. Every agent start of this run passes its group's model.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
@@ -51,8 +51,8 @@ then say exactly what is needed to continue, and leave `progress.md` so the run 
 
 Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
 stops there: `merge-policy.md` says who merges.
-`--model-explore <model>`, `--model-write <model>` and `--model-review <model>` are the person's answers: the model the sub-agents of that
-group are started with for this run, and `--model-agents <model>` sets all three; `models.md` in the rules skill gives
+`--model-explore <model>`, `--model-write <model>`, `--model-review <model>` and `--model-lead <model>` are the person's answers: the model the sub-agents of that
+group (the lead: every feature session) are started with for this run, and `--model-agents <model>` sets the first three, never the lead; `models.md` in the rules skill gives
 the groups, the precedence and the orchestrator agent's own model.
 
 Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (a layout-1 project;
