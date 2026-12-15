@@ -9,8 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.2.0.
+Version 0.3.0.
 
+- The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
+  `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
+  equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.
 - The plugin version is raised to 0.2.0 and the release phase is open: a desktop app caches the plugin by version, so
   a version that never changed left an installed copy on old files.
 
