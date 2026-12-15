@@ -67,6 +67,30 @@ def setting_refusals(pairs):
     return [item for item in found if item]
 
 
+# Names git does not act on: a locale, a time zone, a colour switch, the author and committer it records, and its own
+# tracing switched on or off (a trace given a file name writes to that file, so only a switch counts).
+LOCALE_ENV = re.compile(r"^(?:LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|NO_COLOR|CLICOLOR|FORCE_COLOR)$")
+RECORDED_ENV = re.compile(r"^GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE)$")
+SWITCH_ENV = re.compile(r"^GIT_(?:TRACE\w*|CURL_VERBOSE)$")
+LOCALE_VALUE = re.compile(r"^[A-Za-z0-9_.@-]*$")  # a locale name: with a slash it would name a folder of locale files
+ZONE_VALUE = re.compile(r"^(?!.*\.\.)[\w.@:/+-]*$")  # a zone name: America/New_York, UTC, Etc/GMT+1
+SWITCH_VALUE = ("", "0", "1", "2", "true", "false", "yes", "no", "on", "off")
+PASSED_ENV = ("GIT_TERMINAL_PROMPT",)
+
+
+def passed(name, value):
+    """Say whether a VAR=value before a git command is one the gate lets through: GIT_TERMINAL_PROMPT, a locale or
+    time zone, NO_COLOR, the author and committer git records, or a git trace or curl switch set to a plain on or off.
+    GIT_SSH*, GIT_DIR, GIT_CONFIG_*, HOME, PATH, a trace given a file name and anything else that selects a program, a
+    repo or a config file stays refused."""
+    if name in PASSED_ENV or quiet(name, value) or RECORDED_ENV.match(name):
+        return True
+    text = (value or "").strip().lower()
+    if LOCALE_ENV.match(name):
+        return bool((ZONE_VALUE if name == "TZ" else LOCALE_VALUE).match(value or ""))
+    return bool(SWITCH_ENV.match(name)) and text in SWITCH_VALUE
+
+
 def quiet(name, value):
     """Say whether an environment variable names an editor or pager that runs nothing (true, :, cat or empty)."""
     return name in QUIET_ENV and value is not None and value.strip() in INERT

@@ -1,6 +1,7 @@
 test_dry_run_agent
 test_figure
 test_gate_named_records
+test_gate_parse
 test_gate_plain_corpus
 test_gate_plain_work
 test_gate_trial_refusals
