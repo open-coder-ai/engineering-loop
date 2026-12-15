@@ -1,4 +1,8 @@
 test_amend_text
+test_close_record_lock
 test_close_review
 test_figure
 test_gate_close_review
+test_headless_rules
+test_project_close_finish
+test_skill_commands

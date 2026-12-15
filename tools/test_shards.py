@@ -1,5 +1,6 @@
 """Run one shard of the test suite: every test (module.Class.method) is in exactly one of the COUNT shards.
 
+python3 tools/test_times_drift.py prints how far tools/test_times.json is from the tests found.
 A shard runs its tests in one process for each CPU. Every process has its own HOME and temporary folder, so tests that
 write there cannot meet the tests of another process.
 """
@@ -52,7 +53,18 @@ def flatten(suite_):
     return found
 
 
+FOUND = {}  # (module names, tests folder) -> keys found: discovery imports every module; it does not change
+
+
 def test_ids(names=None, tests=TESTS):
+    """Return the key of every test of the named modules (default all); see found_ids, which this caches."""
+    at = (tuple(names) if names is not None else None, tests)
+    if at not in FOUND:
+        FOUND[at] = found_ids(names, tests)
+    return list(FOUND[at])
+
+
+def found_ids(names=None, tests=TESTS):
     """Return the key of every test of the named modules (default all), found the way `unittest discover` finds them.
 
     The key is the test's id. A class a module imports from another is found in both, so its tests are found twice and

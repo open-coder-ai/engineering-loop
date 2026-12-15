@@ -20,7 +20,7 @@ First run, in your project (to try the loop first without touching any repo of y
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
 
-**Status: pre-release.** Version 0.2.0; every change to the plugin raises it. The plugin installs from `main`.
+**Status: pre-release.** Every change to the plugin raises its version (`plugins/engineering-loop/.claude-plugin/plugin.json`). The plugin installs from `main`.
 One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own
 loop. No release will be made until the first real project has run on the agent-led loop.
 
