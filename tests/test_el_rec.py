@@ -10,8 +10,6 @@ import unittest
 from helpers import SCRIPTS, run_script
 
 sys.path.insert(0, SCRIPTS)
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
-import plugin_hashes
 import plugin_skew
 
 PLUGIN = os.path.dirname(SCRIPTS)
@@ -220,7 +218,7 @@ class PluginSkew(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         target = os.path.join(folder.name, "engineering-loop")
-        for rel, text in (("scripts/a.py", "x = 1\n"), ("scripts/b.py", "y = 2\n"), ("skills/run/SKILL.md", "# run\n"),
+        for rel, text in (("scripts/a.py", "x = 1\n"), ("scripts/b.py", "y = 2\n"), ("skills/run/guide.md", "# run\n"),
                           (".claude-plugin/plugin.json", '{"version": "0.1.0"}\n')):
             os.makedirs(os.path.dirname(os.path.join(target, rel)), exist_ok=True)
             with open(os.path.join(target, rel), "w", encoding="utf-8", newline="\n") as handle:
@@ -230,8 +228,15 @@ class PluginSkew(unittest.TestCase):
         return target
 
     def test_the_hash_list_in_the_source_is_current(self):
-        """Fails when a plugin file changed and `python tools/plugin_hashes.py` was not run."""
-        self.assertEqual(plugin_hashes.main(["--check"]), 0)
+        """Fails when a plugin file changed and `python tools/plugin_hashes.py` was not run (git add first). It reads
+        the committed content, not the working tree, which a test running at the same time may be editing."""
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "."], cwd=PLUGIN, capture_output=True, check=True)
+        found = {}
+        for rel in filter(None, listed.stdout.decode("utf-8").split("\0")):
+            if rel != plugin_skew.LIST and not rel.endswith(".pyc") and "__pycache__" not in rel:
+                blob = subprocess.run(["git", "show", f":./{rel}"], cwd=PLUGIN, capture_output=True, check=True)
+                found[rel] = plugin_skew.digest_bytes(blob.stdout)
+        self.assertEqual(found, plugin_skew.kept(PLUGIN))
 
     def test_an_install_that_matches_is_none(self):
         code, line = plugin_skew.check(self.copy())

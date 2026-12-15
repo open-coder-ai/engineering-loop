@@ -10,13 +10,17 @@ SKIP = {"__pycache__"}
 NAMED = 3  # file names a mismatch line gives
 
 
-def digest(path):
-    """Return the sha256 of a file, a CRLF read as LF so a checkout with Windows line ends hashes as the source."""
-    with open(path, "rb") as handle:
-        data = handle.read()
+def digest_bytes(data):
+    """Return the sha256 of file content, a CRLF read as LF so a checkout with Windows line ends hashes as the source."""
     if b"\0" not in data:
         data = data.replace(b"\r\n", b"\n")
     return hashlib.sha256(data).hexdigest()
+
+
+def digest(path):
+    """Return the sha256 of a file (see digest_bytes)."""
+    with open(path, "rb") as handle:
+        return digest_bytes(handle.read())
 
 
 def listing(plugin_dir):
