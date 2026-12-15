@@ -879,9 +879,33 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
   person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the loop's rules;
   in an item session a commit on the default branch is refused and its secret files and `--no-verify` are checked.
-- Everywhere, because no agent approves or reviews a pull request, it refuses `gh pr review --approve` (or `-a`), a
-  `gh api` write to `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
-  `submitPullRequestReview`. Replying to a review comment (`pulls/comments/{id}/replies`) or an issue comment passes.
+- Everywhere, because no agent approves, reviews, comments on, closes or reopens a pull request, it refuses exactly
+  these gh writes, each with a message that says a person does it:
+  - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none), a `gh api` write to
+    `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
+    `submitPullRequestReview`;
+  - `gh pr close`, `gh pr reopen`, `gh pr comment` and `gh issue comment`;
+  - `gh pr edit` with any option other than `--title`/`-t`, `--body`/`-b`, `--body-file`/`-F` and `-R`/`--repo` (so
+    `--base`, `--add-reviewer`, labels, assignees and milestones are refused; ship step 4 updates the body and
+    passes);
+  - a `gh api` call whose method is POST, PUT, PATCH or DELETE (`-X`, `--method`, or `-f`/`-F`/`--input`, which gh
+    reads as POST) to `repos/O/R/pulls...`, `issues...` (issue and pull request comments included), `comments...`,
+    `git/refs...` or `merges`, replies to a review comment included. Two writes keep their own rules: opening a pull
+    request (`POST pulls`) and a merge (`PUT pulls/N/merge`);
+  - a GraphQL `addComment`, `closePullRequest`, `reopenPullRequest`, `closeIssue`, `reopenIssue`,
+    `updateIssueComment`, `deleteIssueComment`, `addPullRequestReviewComment`, `addPullRequestReviewThreadReply`,
+    `minimizeComment`, `deleteIssue` or `transferIssue`.
+
+  Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
+  `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
+  and so not covered: other gh writes such as `gh pr ready`, `gh pr lock`, `gh pr update-branch`, `gh issue close`,
+  `edit` or `create`, `gh label`, `gh release` and a `gh api` write to an endpoint not listed above. Only a person
+  holds those back.
+- The Monitor tool runs a shell command, so the gate reads a Monitor call's `command` as it reads a Bash command: a
+  command refused through Bash is refused through Monitor with the same words. A Monitor call that opens a WebSocket
+  (a `ws` object and no `command`) runs no shell and passes; one with neither is refused unread. The gate sees only a
+  call the hook matcher in `hooks/claude-hooks.json` sends it, and the matcher must name `Monitor` for that: a tool
+  the matcher does not name is never judged (see "A tool the hook does not see").
 - A gh command is judged against the production repo it names (`-R`, a pull request URL or a `repos/OWNER/NAME` path),
   whatever folder it runs from, when the loop knows that repo. In a known repo it refuses any GraphQL merge, a
   non-GET `gh api` write to `statuses/`, `check-runs` or `check-suites`, and resolving a review thread. `gh api` paths

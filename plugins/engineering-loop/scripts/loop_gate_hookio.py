@@ -13,6 +13,14 @@ from loop_gate_judge import Judge
 FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
+def websocket_monitor(payload):
+    """Say whether a Monitor call opens a WebSocket (a ws object, no command): it runs no shell, so there is nothing to
+    judge. A Monitor call with neither a command nor a ws object is not this, and the hook refuses it unread."""
+    given = payload.get("tool_input")
+    return payload.get("tool_name") == "Monitor" and isinstance(given, dict) and "command" not in given \
+        and isinstance(given.get("ws"), dict)
+
+
 def path_key(key):
     """Return how a file-tool input key names paths: "many" for one ending in paths, "one" for one ending in path or
     file, or target (any case), else ""."""

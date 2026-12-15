@@ -15,7 +15,7 @@ from gate_gitrepo import judges, known, watching, watching_command
 from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
 from loop_gate_hookio import (
-    ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, file_judged, path_values, person_step_answer,
+    ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, file_judged, path_values, person_step_answer, websocket_monitor,
 )
 from loop_gate_judge import Judge
 from loop_md import stdin_text
@@ -109,7 +109,8 @@ def hook_event_judged(payload=None):
         payload = json.loads(stdin_text()) if payload is None else payload
         tool = payload.get("tool_name")
         repo = payload.get("cwd") or "."
-        command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
+        command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell", "Monitor") \
+            and not websocket_monitor(payload) else ""
         if tool in FILE_TOOLS and not isinstance(payload["tool_input"], dict):
             raise TypeError("the tool input is not an object")
         targets = path_values(payload["tool_input"]) if tool in FILE_TOOLS else []
@@ -130,7 +131,7 @@ def hook_event_judged(payload=None):
                 refuse(moved, repo, payload, ["moved-top"])
                 return 0
             with phase("reading git's settings"):
-                changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
+                changed = [] if tool not in (None, "Bash", "Monitor") or ACCEPT_CONFIG.match(command) \
                     else gate_confread.findings(repo, known)
             if changed:  # a protected git setting differs from what the gate first read (gate_confread)
                 refuse("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed), repo, payload,
