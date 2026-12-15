@@ -5,7 +5,7 @@ import sys
 import time
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, assert_linear
 
 sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
@@ -17,26 +17,12 @@ class CasePasses(unittest.TestCase):
     """A 'path::name passed' line is counted in linear time, as the old pattern counted it."""
 
     def test_a_long_cell_is_judged_in_bounded_time(self):
-        for cell in (":" * 2_000_000, "a::" * 600_000, "x" * 2_000_000 + " passed"):
-            with self.subTest(cell=cell[:6]):
-                started = time.monotonic()
-                verify_record.ran_verdict(cell)
-                self.assertLess(time.monotonic() - started, 2)
+        for make in (lambda n: ":" * n, lambda n: "a::" * (n // 3), lambda n: "x" * n + " passed"):
+            with self.subTest(cell=make(6)):
+                assert_linear(self, lambda n, make=make: verify_record.ran_verdict(make(n)), 500_000)
 
     def test_a_long_cell_reading_scales_linearly(self):
-        def timed(size):
-            cell = "x" * size + " passed"
-            best = None
-            for _ in range(2):
-                started = time.monotonic()
-                verify_record.ran_verdict(cell)
-                taken = time.monotonic() - started
-                best = taken if best is None else min(best, taken)
-            return best
-
-        one = timed(2_000_000)
-        four = timed(8_000_000)
-        self.assertLess(four, one * 8)
+        assert_linear(self, lambda n: verify_record.ran_verdict("x" * n + " passed"), 2_000_000, runs=2)
 
     def test_case_lines_still_count_as_passes(self):
         self.assertIsNone(verify_record.ran_verdict("tests/test_a.py::test_one PASSED"))
@@ -89,14 +75,7 @@ class PassClause(unittest.TestCase):
                 self.assertEqual(verify_record.strip_pass_clauses(cell), OLD_PASS_CLAUSE.sub(" ", cell))
 
     def test_the_quadratic_input_finishes_quickly(self):
-        cell = "ran 1 test ok " + "1 a b, " * 4_000 + "x"
-        best = None
-        for _ in range(2):
-            started = time.monotonic()
-            verify_record.ran_verdict(cell)
-            taken = time.monotonic() - started
-            best = taken if best is None else min(best, taken)
-        self.assertLess(best, 0.2)
+        assert_linear(self, lambda n: verify_record.ran_verdict("ran 1 test ok " + "1 a b, " * n + "x"), 1_000)
 
     def test_adversarial_reading_scales_linearly(self):
         shapes = (lambda n: "ran 1 test ok " + "1 a b, " * n + "x", lambda n: "ran 1 test ok " + "1\ta,\t" * n + "x",

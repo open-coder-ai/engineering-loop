@@ -1,10 +1,10 @@
 """Tests for the fixture marker's scope, package.json edge cases, the uses: key in every YAML shape, and the skip scan's size."""
 import json
 import sys
-import time
 import unittest
 
 from guard_fixtures import TEST_URL, added, edited, hits
+from helpers import assert_linear
 
 sys.path.insert(0, __import__("helpers").SCRIPTS)
 from guard_checks.text_checks import conditional_lines  # noqa: E402
@@ -136,11 +136,12 @@ class SkipScan(unittest.TestCase):
         self.assertEqual([flags[i] for i in (4, 5, 10, 12, 15)], [True, False, True, False, False])
 
     def test_twenty_thousand_skip_lines_are_scanned_in_well_under_the_time_the_quadratic_walk_took(self):
-        text = "class T(unittest.TestCase):\n    def test_a(self):\n" + "        self.skipTest('x')\n" * 20_000
-        start = time.monotonic()
-        found = hits("tests/unconditional-skip", added("tests/test_big.py", text))
-        self.assertEqual(len(found), 20_000)
-        self.assertLess(time.monotonic() - start, 5, "the old walk took 22 s at this size")
+        def text(count):
+            return "class T(unittest.TestCase):\n    def test_a(self):\n" + "        self.skipTest('x')\n" * count
+
+        assert_linear(self, lambda n: hits("tests/unconditional-skip", added("tests/test_big.py", text(n))), 2_500,
+                      runs=2)
+        self.assertEqual(len(hits("tests/unconditional-skip", added("tests/test_big.py", text(20_000)))), 20_000)
 
 
 if __name__ == "__main__":
