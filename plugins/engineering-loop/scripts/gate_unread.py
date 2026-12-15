@@ -9,9 +9,10 @@ import gate_reads
 ITEM_SESSION = "ENGINEERING_LOOP_ITEM_SESSION"
 SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
 REFUSAL = ("the gate cannot read this command: {what} runs a command the gate does not see, or puts a reader's output "
-           "where the gate's rules look (gate-layers.md lists what is read). Write the command out without it (a "
-           "commit message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
-           "git commit -F - <<'EOF').")
+           "where the gate's rules look (gate-layers.md lists what is read). Write the command out without it: run "
+           "the inner command first, as its own call, and put its output into this one as plain text; a commit "
+           "message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
+           "git commit -F - <<'EOF'; text for a file goes in with the Write tool.")
 POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given arguments after its script, which the "
                       "script reads as $0, $1 or \"$@\" and the gate does not see. Write the command out instead.")
 NAMES = {"$(": "a command substitution $(...)", "`": "a backtick command substitution",

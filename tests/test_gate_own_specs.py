@@ -68,6 +68,10 @@ class OwnSpecsRepo(StateGateBase):
         write(self.repo, "tests/test_export.py", "import unittest\n")
         self.commit("[001] T01 tests: export")
         tests = self.git("rev-parse", "HEAD").strip()
+        os.remove(os.path.join(self.spec, ".run", "run-log.jsonl"))  # the fixture's placeholder is not a run log
+        code, out, err = run_script("collect_run_summary.py", "record", self.spec, "red", "--task", "T01",
+                                    "--test", "tests/test_export.py::test_export", "--output", "FAIL test_export")
+        self.assertEqual(code, 0, out + err)
         lock = os.path.join(self.spec, "tests-lock.json")
         for command in (f'python "{slash(LOCK_SCRIPT)}" lock {slash(self.spec)} --task T01 --commit {tests}',
                         f"git -C {slash(self.specs)} add -- {slash(os.path.join(self.spec, 'spec.md'))} {slash(lock)}",

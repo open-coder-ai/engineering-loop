@@ -81,7 +81,8 @@
       "ANTHROPIC_VERTEX_PROJECT_ID": "Vertex project (claude's own docs, as the author recalls them; unmeasured)",
       "CLOUD_ML_REGION": "Vertex region (claude's own docs, as the author recalls them; unmeasured)",
       "ANTHROPIC_VERTEX_BASE_URL": "Vertex gateway (claude's own docs, as the author recalls them; unmeasured)",
-      "GOOGLE_APPLICATION_CREDENTIALS": "Vertex login: a path to a credentials file (claude's own docs, as the author recalls them; unmeasured)"
+      "GOOGLE_APPLICATION_CREDENTIALS": "Vertex login: a path to a credentials file (claude's own docs, as the author recalls them; unmeasured)",
+      "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "how long claude -p waits idle for background subagents after its final turn before it stops them and drops their result; default 600000 (10 minutes), 0 waits without a limit (read in code.claude.com/docs/en/env-vars and /headless, which say it needs Claude Code 2.1.182 or later; the variable name is also in claude 2.1.347)"
     },
     "codex": {
       "OPENAI_API_KEY": "API-key login (unmeasured: named from the vendor's public docs as the author recalls them, not re-read or run here)",

@@ -33,6 +33,7 @@ from project_step_claim import catch_up, claimed, person_change, ready, split_to
 from project_step_clone import (  # noqa: F401
     LOCATION_NAMES, clone_environment, make_work, origin_url, plain_clone, prepare_feature, write_item,
 )
+from project_step_retry import retry
 from project_step_steps import guarded, load, resumed, tipped  # noqa: F401
 from project_step_work import (  # noqa: F401
     GIT_FILES, GIT_PATHS, KEPT, LOCAL_REFS, SHAS, cache_file, clear_path, git_dir_unexpected, git_in, held_by_origin,
@@ -159,6 +160,8 @@ def main(argv=None):
                            "and make resume's checks and preflight again"),
         ("tip", tip, "run the suite on the project branch tip; a red tip registers one repair item"),
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
+        ("retry", retry, "put a failed item (--item) or feature (--feature) back to ready, as its own run: same "
+                         "lock and claim checks, at most 2 retries each; the project's stop rules still count"),
         ("finish", finish, "write the final record and print the pull request command; it starts no session"),
         ("reopen", reopen, "a person's step: reverse a finish of a layout-2 split so it takes runs again"),
     ):
@@ -168,7 +171,7 @@ def main(argv=None):
         model_choice.add_flags(sub)  # start names them; resume, tip and run use the recorded answer unless given again
         sub.add_argument("--split", help="layout 2: the split to drive (start and reopen name it; a run finds it from "
                                          "the feature; tip, resume and finish take the only started one)")
-        if name == "run":
+        if name in ("run", "retry"):
             which = sub.add_mutually_exclusive_group(required=True)
             which.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")
             which.add_argument("--feature", help="layout 2: the feature, as status.json names it")

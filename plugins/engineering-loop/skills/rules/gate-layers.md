@@ -435,7 +435,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
 ## The three layers
 
 Read this when a gate call refuses, or when installing git hooks (setup). `loop_gate.py check commit`, `check pr` and
-`check merge` are run every time, as the rules say. The gate runs in three layers, and each has a limit:
+`check merge` are run every time, as the rules say. `check pr` and `check merge` read the checked-out branch and its
+upstream; with `--branch loop/[name]` they fetch origin and read `origin/loop/[name]` against the base branch's
+remote-tracking ref instead, so the answer does not depend on what the clone has checked out (a failed fetch is exit 2,
+a branch origin lacks is refused, every other refusal stands). The gate runs in three layers, and each has a limit:
 - In Claude Code the plugin runs the gate as a hook before every Bash, PowerShell, Write, Edit, MultiEdit and
   NotebookEdit call, and refuses a shell command that breaks a rule (`git commit`, the other commands that make a
   commit, `gh pr create`, `gh pr merge`, and the writes below). It reads the command's text before it runs, so it

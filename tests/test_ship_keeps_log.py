@@ -42,7 +42,7 @@ class ShipText(unittest.TestCase):
     def test_the_script_runs_then_the_specs_repo_is_committed_then_run_is_deleted_then_push(self):
         call = self.step7.index("scripts/keep_run_log.py\" [spec-folder]")
         commit = self.step7.index("commit the specs repo with the kept log")
-        delete = self.step7.index("delete `.run/` from disk")
+        delete = self.step7.index("delete `.run/` with `python")
         push = self.step7.index("and push")
         self.assertLess(call, commit)
         self.assertLess(commit, delete)
@@ -52,6 +52,19 @@ class ShipText(unittest.TestCase):
         before_commit = self.step7.split("commit the specs repo with the kept log")[0]
         self.assertNotIn("delete `.run/`", before_commit)
         self.assertNotIn("rm -rf", self.step7)
+        self.assertIn("--remove-run", self.step7)
+
+    def test_the_push_comes_before_check_pr_and_the_push_command_is_named(self):
+        ship = self.ship
+        push = ship.index("2. **Push** the branch and set its upstream: `git push -u origin [branch]`")
+        check = ship.index("3. **Pull request.** Only after the step 2 push has succeeded, run `python")
+        self.assertLess(push, check)
+        self.assertIn("check pr` refuses a branch with no upstream", ship)
+
+    def test_ci_that_never_ran_is_reported_as_not_run_never_passing(self):
+        step4 = self.ship.split("4. **Watch CI**")[1].split("**While the pull request is open**")[0]
+        self.assertIn("When CI never ran (no workflow, a billing block, no check reported)", step4)
+        self.assertIn("`CI: not run`, never passing or green", step4)
 
     def test_an_exit_2_commits_nothing_and_keeps_run(self):
         self.assertIn("if it exits 2 commit nothing, keep `.run/` and tell the person", self.step7)
@@ -134,3 +147,51 @@ class SampleLog(GitCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RemoveRun(GitCase):
+    """keep_run_log.py --remove-run is how ship deletes .run/: the gate refuses a shell delete, a script is allowed."""
+
+    def setUp(self):
+        """Make a spec folder inside the repository with a run log to keep."""
+        super().setUp()
+        self.spec = os.path.join(self.repo, "001-x")
+        os.makedirs(os.path.join(self.spec, ".run", "handoff"))
+        with open(os.path.join(self.spec, ".run", "run-log.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "stage", "time": "2026-12-09T01:02:00Z", "stage": "ship"}) + "\n")
+        self.run_dir = os.path.join(self.spec, ".run")
+
+    def test_the_run_folder_is_removed_once_the_kept_log_is_committed(self):
+        self.assertEqual(run_script("keep_run_log.py", self.spec)[0], 0)
+        self.git("add", "--", "001-x/run-log.jsonl")
+        self.git("commit", "-q", "-m", "keep the log")
+        code, out, err = run_script("keep_run_log.py", self.spec, "--remove-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("removed:", out)
+        self.assertFalse(os.path.exists(self.run_dir))
+        self.assertTrue(os.path.isfile(os.path.join(self.spec, "run-log.jsonl")))
+
+    def test_it_refuses_while_the_kept_log_is_not_committed_and_removes_nothing(self):
+        self.assertEqual(run_script("keep_run_log.py", self.spec)[0], 0)
+        code, _, err = run_script("keep_run_log.py", self.spec, "--remove-run")
+        self.assertEqual(code, 2, err)
+        self.assertIn("not committed", err)
+        self.assertTrue(os.path.isdir(self.run_dir))
+
+    def test_it_refuses_when_no_log_was_kept(self):
+        code, _, err = run_script("keep_run_log.py", self.spec, "--remove-run")
+        self.assertEqual(code, 2, err)
+        self.assertTrue(os.path.isdir(self.run_dir))
+
+    def test_it_refuses_a_changed_kept_log(self):
+        self.assertEqual(run_script("keep_run_log.py", self.spec)[0], 0)
+        self.git("add", "--", "001-x/run-log.jsonl")
+        self.git("commit", "-q", "-m", "keep the log")
+        with open(os.path.join(self.spec, "run-log.jsonl"), "a", encoding="utf-8") as handle:
+            handle.write("\n")
+        self.assertEqual(run_script("keep_run_log.py", self.spec, "--remove-run")[0], 2)
+        self.assertTrue(os.path.isdir(self.run_dir))
+
+    def test_it_stands_alone(self):
+        self.assertEqual(run_script("keep_run_log.py", self.spec, "--remove-run", "--folder", self.repo)[0], 2)
+        self.assertTrue(os.path.isdir(self.run_dir))

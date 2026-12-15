@@ -25,6 +25,9 @@ LIBRARIES = (
     "model_choice.py", "project_run_launch.py",
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
+    "gate_named_branch.py",
+    # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
+    "run_log_hook.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split
@@ -77,6 +80,7 @@ LIBRARIES = (
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
+    "check_tests_locked_red.py",
     # H5 loop_gate split
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it, no CLI
     # H5 project_run split 1
@@ -121,6 +125,7 @@ LIBRARIES = (
     "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py", "suite_box.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "person_step_lock.py", "person_step_text.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
+    "project_status_rebuild.py", "project_run_floor.py", "project_step_retry.py", "project_step_stale.py",  # EL-STAT: read by project_run and project_step; not drawn
     "loop_features.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P1 added the script)
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
@@ -140,7 +145,7 @@ LIBRARIES = (
     "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py and gate_judge_core.py: no CLI
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI
     "gate_layout2.py",  # the gate's layout-2 and grant-folder rules: read by the gate, no CLI; not drawn
     "gate_snapshot.py",  # the gate's folder-mode stage-end check (SC-3g): run as loop_gate.py check snapshot; not drawn

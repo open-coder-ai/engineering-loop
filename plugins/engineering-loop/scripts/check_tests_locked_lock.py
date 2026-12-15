@@ -6,6 +6,7 @@ from loop_md import git, is_build_output, stop, tracked_at, unborn_index, write_
 from check_tests_locked_approved import drop_entries
 from check_tests_locked_files import handed_over, present, refuse_build_output
 from check_tests_locked_git import REGULAR_MODES, digest_at, digests, mode_and_blob_at
+from check_tests_locked_red import refuse_missing_red
 from check_tests_locked_parse import (InvalidLock, approver, item_of, load_manifest, lock_path, locked_files, load_lock,
                                       names_a_person, parse_lock, plain_path, project_dir_of)
 from check_tests_locked_snapshot import folder_lock_path, folder_no_project, folder_setup, lock_snapshot, refuse_gone
@@ -112,6 +113,9 @@ def lock(args):
     if item_of(args.spec_dir):
         known = {**locked_files(load_lock(project_dir_of(args.spec_dir))), **known}
     moved = sorted(name for name, value in files.items() if name in known and known[name] != value)
+    refused = refuse_missing_red(args.spec_dir, args.task, files, args.pin, known)
+    if refused:
+        return refused
     if moved:
         if not (args.reason and args.approved_by):
             print(f"tests locked: REFUSED ({len(moved)} file(s) are already locked with other content)")
@@ -140,6 +144,7 @@ def lock(args):
     changed = f", {len(moved)} changed with approval" if moved else ""
     dropped = f", {len(args.drop)} dropped" if args.drop else ""
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
+    left_out += f"; pin (no red record needed): {', '.join(sorted(args.pin))}" if args.pin else ""
     where = lock_path(args.spec_dir)
     print(f"tests locked: {args.task} holds {len(files)} file(s) in {where}{changed}{dropped}{left_out}")
     if args.folder:

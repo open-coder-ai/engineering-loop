@@ -187,6 +187,43 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 0, out)
         self.assertIn("checks (diff): none", out)
 
+    def checks_plan(self, line):
+        """Write a plan whose only task T02 has a plain sizing block and the given `Checks:` line."""
+        text = PLAN.replace("→ [small]\n", "→ [small]\n" + (f"- {line}\n" if line else ""))
+        return write(self.project, "001-export/checks-plan.md", text)
+
+    def test_a_plan_that_names_security_keeps_it_when_the_diff_selector_says_no(self):
+        write(self.repo, "src/reports/rows.py", "def rows():\n    return [1, 2]\n")
+        code, out, _ = self.diff("--plan", self.checks_plan("Checks: security"), "--task", "T02")
+        self.assertEqual(code, 0, out)
+        self.assertIn("checks (diff): security", out)
+        self.assertIn("security reviewer agent: yes (security)", out)
+        self.assertIn("kept security: the plan for T02 names it (declared in Checks:); the diff selector did not", out)
+
+    def test_a_plan_and_a_diff_that_name_nothing_select_no_security(self):
+        write(self.repo, "src/reports/rows.py", "def rows():\n    return [1, 2]\n")
+        code, out, _ = self.diff("--plan", self.checks_plan("Checks: none"), "--task", "T02")
+        self.assertEqual(code, 0, out)
+        self.assertIn("checks (diff): none", out)
+        self.assertIn("security reviewer agent: no", out)
+        self.assertNotIn("kept ", out)
+
+    def test_a_diff_that_names_security_selects_it_though_the_plan_does_not(self):
+        write(self.repo, "src/reports/rows.py", "import os\nos.system('ls ' + name)\n")
+        code, out, _ = self.diff("--plan", self.checks_plan("Checks: none"), "--task", "T02")
+        self.assertEqual(code, 1, out)
+        self.assertIn("security reviewer agent: yes (security)", out)
+        self.assertIn("UNDECLARED by the plan for T02: security", out)
+        self.assertNotIn("kept ", out)
+
+    def test_the_union_keeps_each_plan_area_and_adds_each_diff_area(self):
+        write(self.repo, "web/components/Table.tsx", "export {}\n")
+        _, out, _ = self.diff("--plan", self.checks_plan("Checks: security, dependencies"), "--task", "T02")
+        self.assertIn("checks (diff): dependencies, security, ui", out)
+        self.assertIn("security reviewer agent: yes (dependencies, security)", out)
+        self.assertIn("kept dependencies:", out)
+        self.assertNotIn("kept ui", out)
+
     def test_diff_picks_areas_from_changed_paths(self):
         write(self.repo, "migrations/0002_add.sql", "select 1;\n")
         write(self.repo, "web/components/Table.tsx", "export {}\n")

@@ -30,9 +30,9 @@ Independence comes from the critic agent. Finding or creating `[spec-folder]` wh
 2. **Draft `spec.md`** from `templates/spec.md`: goal, requirements with IDs (trigger, behaviour, number or pass/fail,
    how each is tested), a request budget when the feature adds network requests per page or flow, not doing, constraints, size. No design in the spec. Never write a requirement that the backlog item or the person's request does not ask for, however needed it seems: put it under its own heading, `## Questions for the plan`, as a question, never as an R row. A precision the request already implies (an exit code or output format it gives in prose) is not an addition: state it. Put a `Read:` line directly under the title (above every `##` section, never in Size) listing each repo file you opened in step 1.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed". With `item.json`: no questions; follow "Stages in item mode" in `project-mode.md` (inputs, parking).
-4. **Critic.** `begin` with `--findings-file [spec-folder]/.run/handoff/findings-spec.md` (the rules, Run log), then
-   start `engineering-loop:spec-critic-agent` with spec.md, the repo (not your notes or the conversation) and the path
-   of `findings-format.md`. Save its reply (Saving a reply, `run-log.md`), then `end` with the same `--findings-file`.
+4. **Critic.** Start `engineering-loop:spec-critic-agent` with spec.md, the repo (not your notes or the conversation),
+   the path of `findings-format.md` and a RUN-LOG line with `findings=[spec-folder]/.run/handoff/findings-spec.md`
+   (the rules, Run log). Save its reply (Saving a reply, `run-log.md`), then `end` with the same `--findings-file`.
    Later rounds: `findings-spec-round2.md`.
 5. **Check it yourself.** Every claim about current behaviour names a file you opened; every requirement has a way to
    test it that this repo can actually run; each finding points at a real line of the spec.

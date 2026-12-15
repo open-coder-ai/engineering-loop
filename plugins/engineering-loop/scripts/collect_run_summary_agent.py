@@ -12,6 +12,7 @@ from collect_run_summary_findings import (
     given_paths,
     recovers,
     recovery,
+    tidy_findings,
 )
 from collect_run_summary_log import (
     MODEL_GROUPS,
@@ -169,7 +170,7 @@ def end(args):
 def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
-    text = stdin_text().rstrip() + "\n"
+    text, notes = tidy_findings(stdin_text().rstrip() + "\n")
     rel, named = findings_rel(args.spec_dir, target), given_paths(args.spec_dir)
     if rel not in named and not recovers(args.spec_dir, rel, named, "save"):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
@@ -178,8 +179,14 @@ def save_findings(args):
     counts, message = check_findings(text, args.file)
     if counts is None:
         print(message)
+        if notes:
+            print("save-findings: the line number above is in the reply after these changes:")
+            for note in notes:
+                print(note)
         print("save-findings: REFUSED, nothing written; correct the line it names or the count line, then run it again")
         return 1
+    for note in notes:
+        print(note)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     try:
         with open(target, "x", encoding="utf-8", newline="\n") as handle:

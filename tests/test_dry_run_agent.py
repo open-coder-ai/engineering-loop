@@ -774,7 +774,7 @@ class LeadArgv(unittest.TestCase):
         for name in ("project_run.py", "import_spec", "person_step"):  # a person's steps, and nothing by the way
             self.assertEqual([rule for rule in added if name in rule], [], name)
         for rule in added:  # each lead rule names a script and one of its subcommands: none allows a whole script
-            self.assertRegex(rule, r'\.py"? (start|tip|run|resume|finish|verify-approval|check|preflight) \*\)$')
+            self.assertRegex(rule, r'\.py"? (start|tip|run|resume|retry|finish|verify-approval|check|preflight) \*\)$')
 
     def test_every_step_the_lead_skill_runs_has_a_lead_rule(self):
         with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md"),

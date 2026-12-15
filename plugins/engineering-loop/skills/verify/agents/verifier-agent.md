@@ -26,6 +26,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 - Run `git -C`, a git diff or a git status on a folder other than the one you were started in: to see the checkout's
   or the specs repo's status or a diff, run the script loop_git.py from the path you were given, with `status`, `diff-stat` or
   `diff`, then the folder, then the base and head commits for the two diffs
+- Start a background command or subagent, or end your reply while one is still running: you run in the foreground, and
+  print mode drops the result of background work it stops
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git rev-parse HEAD` run in the checkout folder, as you run its tests, before you start, and stop if they differ)
 

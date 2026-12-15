@@ -1,4 +1,5 @@
 """The loop gate's errors and the hook's clock."""
+import contextlib
 import io
 import time
 
@@ -16,6 +17,34 @@ class DryRun(str):
 
 
 CLOCK = {"deadline": None, "expired": False}
+
+
+SPENT = {}  # what the hook's seconds went on, by phase name: [seconds, calls]; "git" counts the processes it started
+
+
+@contextlib.contextmanager
+def phase(name):
+    """Count the seconds a block takes under a name, for the line a timeout refusal carries."""
+    began = time.perf_counter()  # not the deadline's clock: counting a phase never moves the budget
+    try:
+        yield
+    finally:
+        spent_in(name, time.perf_counter() - began)
+
+
+def spent_in(name, seconds):
+    """Add seconds, and one call, to a phase."""
+    held = SPENT.setdefault(name, [0.0, 0])
+    held[0] += seconds
+    held[1] += 1
+
+
+def spent_line():
+    """Return where the hook's time went, the longest first (for example "git 12.3 s in 14 calls, reading 0.2 s"), or an
+    empty text when nothing was counted."""
+    parts = sorted(SPENT.items(), key=lambda item: -item[1][0])
+    return ", ".join(f"{name} {seconds:.1f} s" + (f" in {calls} calls" if calls > 1 else "")
+                     for name, (seconds, calls) in parts if seconds >= 0.05)
 
 
 def check_clock():

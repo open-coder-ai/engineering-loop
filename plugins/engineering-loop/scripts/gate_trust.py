@@ -6,6 +6,7 @@ import subprocess
 
 import gate_config
 import gate_folders
+import gate_sed
 import loop_paths
 from gate_trust_tar import tar_places
 
@@ -448,12 +449,12 @@ TREE_WRITERS = ("checkout", "restore", "reset", "stash", "clean", "apply", "am",
 
 def reads_only(program, args, git_word=None):
     """Say whether a command only reads its words: a program on the read-only list, find with no action that
-    writes or runs, or git log, show, diff, status and the other git reads."""
+    writes or runs, a sed that only prints lines, or git log, show, diff, status and the other git reads."""
     if program == "git":
         return git_word in GIT_READS
     if program == "find":
         return not set(FIND_WRITES) & set(args)
-    return program in READ_ONLY
+    return program in READ_ONLY or program == "sed" and gate_sed.prints_only(args)
 
 
 @functools.lru_cache(maxsize=None)

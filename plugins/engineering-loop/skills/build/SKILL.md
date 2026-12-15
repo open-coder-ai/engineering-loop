@@ -29,8 +29,8 @@ send it to an agent as a regression of a task; a test red later that is not in `
 progress.md that the baseline was red; verify still needs the suite green.
 
 ## For each task whose "After" tasks are done
-`begin` before every agent and `end` after each return and your own check of it, as the rules say (Run log;
-`--stage build --task T[nn]`; the small path's builder and reviewer agents included).
+Every agent here carries a RUN-LOG line with `stage=build task=T[nn]`, as the rules say (Run log; the small path's
+builder and reviewer agents included).
 1. **Check the task against the plan.** Write `[spec-folder]/.run/task-T[nn].md`: the task's entry from plan.md word for
    word (from its `### T[nn]` heading to the next one), each Approach section it cites with its sub-sections, the coverage
    rows of the requirements it names, and the check pack paths of its `Checks:` line. List under a last heading `Missing`
@@ -65,6 +65,9 @@ progress.md that the baseline was red; verify still needs the suite green.
      [spec-folder]/.run/handoff/T[nn]/handover.json`.
    - On both paths add `--also [file]` for each fixture the tests read and for the test runner's configuration, so
      a later change to what decides the outcome is caught too.
+   - A pin test has no red run: add `--pin [file]` for it. Lock refuses a `--pin` the plan does not back (the file in
+     the task's `Test files:` and a `pin:` coverage row of its requirements), and refuses any other new test with no
+     `red` record of the task.
    - Commit the specs repo: the lock file is part of the record.
    - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
      changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate refuses a
@@ -117,8 +120,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    round. `none:` adds nothing. A scan error (exit 2, `guardrails: not run`, an unknown or data-only pack id such as
    `prevent`, or output you cannot read) is reported in the run summary with its text and is never counted as a clean
    result. The driver's scan at merge stays the enforcement; this step is advisory and only finds it earlier.
-6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
-   `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
+6. **Review.** Start `engineering-loop:reviewer-agent`, its RUN-LOG line's `findings=` naming the one file it may save
+   (below), with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
    the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
    of `findings-format.md`, the real output line of your run of the task's tests in
@@ -132,12 +135,10 @@ progress.md that the baseline was red; verify still needs the suite green.
    reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
    save-findings [spec-folder] [spec-folder]/.run/handoff/T[nn]/findings-review.md` (`findings-security.md` for the
    security reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten; name it at
-   that round's `begin`), and tell it to give the findings on stdin and reply with only the line that prints. The
+   that round's RUN-LOG line), and tell it to give the findings on stdin and reply with only the line that prints. The
    script refuses any other file, checks every line and the count, writes nothing on a refusal (the agent runs it
-   again) and records nothing: the return is yours, below. When each returns, run `... collect_run_summary.py" end
-   [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit] --findings-file [that file]`
-   (add `--tokens`): it checks the count again and prints whether to read the file. Read it only when blocking is more
-   than 0, and confirm each finding's file and line exist. It proves the count, not the wording. Then test each
+   again) and records nothing. When each returns the hook checks the count again and records the return. Read the file
+   only when blocking is more than 0, and confirm each finding's file and line exist. It proves the count, not the wording. Then test each
    blocking finding (`run-log.md`, Testing a blocking finding): run the test or command it cites, or read the cited
    line. Reproduced: route it as below and record it. Not reproduced: send it once to the reviewer that raised it, with
    what you tried; only that reviewer's own withdrawal removes it, you never drop one. A security finding, or one

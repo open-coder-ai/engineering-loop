@@ -38,6 +38,7 @@ import gate_records
 import gate_seen
 import gate_session
 import gate_step_env
+import gate_named_branch
 import gate_push
 import gate_trust
 import gate_unread
@@ -143,6 +144,8 @@ def main(argv=None):
     chk.add_argument("event", choices=("commit", "pr", "merge", "push", "snapshot"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--base", help="with pr or merge in project mode: the branch the pull request goes into")
+    chk.add_argument("--branch", help="judge this loop/[name] branch as origin has it, after a fetch, not the branch "
+                     "checked out (check pr and check merge only)")
     chk.add_argument("--tests", action="store_true",
                      help="with commit and no tests lock: this is a '[nnn] T[nn] tests: ...' commit")
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
@@ -180,12 +183,20 @@ def main(argv=None):
         print(f"error: cannot check: {one_line}", file=sys.stderr)
         return 2
     try:
-        if args.git_hook and args.event == "push":
+        if args.branch and args.event not in ("pr", "merge"):
+            raise CannotCheck("--branch goes with check pr or check merge")
+        named = {}
+        if args.branch:
+            head, gone = gate_named_branch.resolve(args.repo, args.branch, args.base)
+            named = {"branch": args.branch, "head": head}
+        if args.branch and gone:
+            findings = gone
+        elif args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
         else:
             message = commit_message(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
-                             message_known=not args.before_message, target=args.base)
+                             message_known=not args.before_message, target=args.base, **named)
             if args.event == "commit":
                 findings += rule_commit_attribution(message)
     except Exception as error:  # an unexpected failure is "could not check" (2), never "refused" (1)

@@ -18,8 +18,12 @@ HELPERS = {
     "model_choice.py", "project_run_launch.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
+    "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
+    # EL-STAT: imported by project_run.py and project_step.py, no skill runs them
+    "project_status_rebuild.py", "project_run_floor.py", "project_step_retry.py", "project_step_stale.py",
     # H5b gate_judge_core split
     "gate_judge_core_names.py", "gate_judge_core_run.py", "gate_judge_core_hidden.py", "gate_judge_core_roots.py",
     "gate_judge_core_simple.py", "gate_judge_core_item.py",
@@ -46,6 +50,7 @@ HELPERS = {
     "check_tests_locked_git.py", "check_tests_locked_history.py", "check_tests_locked_lock.py",
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
     # H5 loop_gate split 2
+    "run_log_hook.py",  # EL-LOGVIS: the Agent tool's hook (hooks/claude-hooks.json); reads hook input, no CLI
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
@@ -70,6 +75,7 @@ HELPERS = {
     # H5 check_tests_locked split
     "check_tests_locked_approved.py", "check_tests_locked_files.py",
     "check_tests_locked_parse.py", "check_tests_locked_project.py", "check_tests_locked_snapshot.py",
+    "check_tests_locked_red.py",
     # H5 loop_gate split
     "loop_gate_names.py", "loop_gate_judge.py", "loop_gate_hookio.py", "loop_gate_push.py",  # moved out of loop_gate.py: imported by it
     # H5 project_run split 1
@@ -119,7 +125,7 @@ HELPERS = {
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
@@ -424,8 +430,9 @@ class FindingsFiles(unittest.TestCase):
             self.assertIn("Your reply is only the one line it prints", text, name)
         build = " ".join(read(os.path.join(SKILLS, "build", "SKILL.md")).split())
         self.assertIn("you never retype a reply", build)
-        self.assertIn("--findings-file [that file]", build)
-        self.assertIn("Read it only when blocking is more than 0", build)
+        self.assertIn("RUN-LOG line", build)
+        self.assertIn("the hook checks the count again and records the return", build)
+        self.assertIn("Read the file only when blocking is more than 0", build)
 
     def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
         shared = " ".join(read(os.path.join(SKILLS, "rules", "findings-format.md")).split())
@@ -466,18 +473,19 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
-        self.assertIn("delete `.run/` from disk", self.text("ship"))
+        self.assertIn("delete `.run/` with `python", self.text("ship"))
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")
-        self.assertRegex(rules, r"checks the budget and records the `start` in one call \(exit 1: start nothing")
+        self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget refuses the call: start nothing")
         self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
         self.assertIn("record no `start`", rules)
         self.assertIn("record `cancelled` for it", rules)
-        for stage in ("build", "verify"):
-            text = self.text(stage)
-            self.assertIn("`begin`", text, stage)
-            self.assertIn("Run log; `--stage " + stage, text, stage)
+        build = self.text("build")
+        self.assertIn("RUN-LOG line with `stage=build task=T[nn]`, as the rules say (Run log;", build)
+        verify = self.text("verify")
+        self.assertIn("`begin`", verify)
+        self.assertIn("Run log; `--stage verify", verify)
 
     def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
         rules = " ".join(self.text("rules").split())
@@ -632,9 +640,11 @@ class StepOneFixes(unittest.TestCase):
     def test_build_and_verify_record_the_model_of_every_agent_and_the_small_path_too(self):
         build = self.text("build")
         rules = self.text("rules")
-        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model, or inherit]", rules)
+        by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
+        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model, or inherit]", by_hand)
         self.assertIn("the small path and quick work included", rules)
-        self.assertIn("`--stage build --task T[nn]`; the small path's builder and reviewer agents included", build)
+        self.assertIn("the small path's builder and reviewer agents included", " ".join(build.split()))
+        self.assertIn("`stage=build task=T[nn]`", build)
         self.assertIn("`--stage verify --agent verifier-agent`", self.text("verify"))
 
     def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
