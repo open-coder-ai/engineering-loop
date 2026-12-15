@@ -35,6 +35,7 @@ test_gate_folder_mode
 test_gate_gh_writes
 test_gate_git_calls
 test_gate_git_options
+test_gate_hooks_failopen
 test_gate_judging_time
 test_gate_layout2
 test_gate_lazy_fetch

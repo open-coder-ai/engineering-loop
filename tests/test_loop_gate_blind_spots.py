@@ -72,7 +72,8 @@ class Blind(RepoCase):
         self.assertIsNone(self.hook(command, cwd=self.tools), command)
         self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
         if says == UNREADABLE:
-            self.assertIsNone(self.hook(command, env=self.unknown()), command)
+            said = self.hook(command, env=self.unknown())  # no link: never the unreadable refusal; a git or gh call
+            self.assertTrue(said is None or "no link record" in said, command)  # gets the link message instead
 
 
 class BuiltAtRunTime(Blind):
@@ -504,7 +505,7 @@ class GitHooks(Blind):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("loop files", bad.stderr)
 
-    def test_a_missing_gate_file_does_not_block_a_commit(self):
+    def test_a_missing_gate_file_blocks_a_commit_on_a_loop_branch(self):
         self.install("install")
         path = os.path.join(self.hooks(), "pre-commit")
         with open(path, encoding="utf-8") as handle:
@@ -514,7 +515,8 @@ class GitHooks(Blind):
         write(self.repo, "src/other.py", "x = 1\n")
         self.git("add", "-A")
         code, text = self.commit_with_hooks("[001] T02: other", "--allow-empty")
-        self.assertEqual(code, 0)
+        self.assertNotEqual(code, 0)
+        self.assertIn("git-hooks install", text)
 
 
 if __name__ == "__main__":
