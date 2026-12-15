@@ -13,7 +13,7 @@ NAMED = 3  # file names a mismatch line gives
 
 
 def digest_bytes(data):
-    """Return the sha256 of file content, a CRLF read as LF so a checkout with Windows line ends hashes as the source."""
+    """Return the sha256 of file content, a CRLF read as LF so a Windows checkout hashes as the source."""
     if b"\0" not in data:
         data = data.replace(b"\r\n", b"\n")
     return hashlib.sha256(data).hexdigest()
