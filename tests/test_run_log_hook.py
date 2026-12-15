@@ -314,7 +314,7 @@ class HookFile(unittest.TestCase):
     def test_the_gate_entry_is_still_first_and_unchanged_in_what_it_matches(self):
         with open(HOOKS_JSON, encoding="utf-8") as handle:
             first = json.load(handle)["hooks"]["PreToolUse"][0]
-        self.assertEqual(first["matcher"], "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit")
+        self.assertEqual(first["matcher"], "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit")
         self.assertIn("scripts/loop_gate.py", first["hooks"][0]["command"])
 
 
