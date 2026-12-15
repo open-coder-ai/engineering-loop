@@ -4,7 +4,7 @@ import gate_unread
 import gate_wrappers
 import os
 import shlex
-from gate_base import EXPANSION, GIT_VALUE_FLAGS, SCRIPT_DEPTH, UNREADABLE
+from gate_base import EXPANSION, GIT_VALUE_FLAGS, SCRIPT_DEPTH, UNREADABLE, WRITE_OUT
 from gate_ghwords import allowed_ansi
 from gate_gitrepo import dry_run_sandbox, judges, known, refusable
 from gate_judge_core_names import HIDDEN_PUSH, REF_WRITERS
@@ -49,7 +49,7 @@ class JudgeCoreHidden:
         if name in gate_wrappers.FOLDER_PROGRAMS:
             moved = gate_wrappers.working_folder(name, tokens[1:at])
             if moved is None or moved and EXPANSION.search(moved):
-                return [f"{UNREADABLE} ({name} runs the command in a folder the gate cannot tell)."] \
+                return [f"{UNREADABLE} ({name} runs the command in a folder the gate cannot tell).{WRITE_OUT}"] \
                     if self.guarded(folder) else []
             folder = os.path.join(folder, drive_path(os.path.expanduser(moved))) if moved else folder
         if kind == "wrapper":
@@ -79,5 +79,5 @@ class JudgeCoreHidden:
         watched = self.guarded(folder) if program == "gh" else refusable(folder) or (
             known(folder) and word in REF_WRITERS)
         if watched or dry_run_sandbox(folder) is not None:
-            return [f"{UNREADABLE} (ANSI-C $'...' and locale $\"...\" quoting is not read)."]
+            return [f"{UNREADABLE} (ANSI-C $'...' and locale $\"...\" quoting is not read).{WRITE_OUT}"]
         return []

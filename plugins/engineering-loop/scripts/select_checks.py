@@ -111,12 +111,17 @@ def diff(args):
     sensitive = sensitive_paths(args.repo, args.settings)
     chosen = only(args, areas)
     found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
-    report("checks (diff)", found, areas, args.section, chosen)
     if not (args.plan and args.task):
+        report("checks (diff)", found, areas, args.section, chosen)
         return 0
     plan_text = read_text(args.plan, explicit=True)
     declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
+    kept = sorted(set(declared) - set(found))
+    union = {**found, **{name: f"kept from the plan ({declared[name]})" for name in kept}}
+    report("checks (diff)", union, areas, args.section, chosen)
+    for name in kept:
+        print(f"kept {name}: the plan for {args.task} names it ({declared[name]}); the diff selector did not pick it")
     files = changed_files(args.repo, args.base, args.head)
     if loop_folder.mode(args.repo):
         packages, checked, notes = [], [], []

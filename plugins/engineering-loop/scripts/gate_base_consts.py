@@ -88,6 +88,8 @@ HOOK_VERSION = 3
 
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
+WRITE_OUT = (" Instead: run the inner command first, as its own call, and write what it printed into this one "
+             "(a commit message goes in a file: git commit -F <file>).")
 
 
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")

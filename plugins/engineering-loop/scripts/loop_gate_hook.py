@@ -10,7 +10,7 @@ import gate_seen
 import gate_trust
 import gate_unread
 import loop_paths
-from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, within
+from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, phase, spent_line, within
 from gate_gitrepo import judges, known, watching, watching_command
 from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
@@ -19,6 +19,17 @@ from loop_gate_hookio import (
 )
 from loop_gate_judge import Judge
 from loop_md import stdin_text
+
+
+TIMEOUT_ADVICE = ("Do not send this command again: the same command takes the same time. Write the text it carries "
+                  "(a heredoc body or a long argument) to a file with the Write tool and pass the file (a path, or "
+                  "stdin from it with <), or split the command into shorter ones.")
+
+
+def spent_note():
+    """Return the words that say where the hook's time went, for a timeout refusal (empty when nothing was counted)."""
+    line = spent_line()
+    return f" Where the hook's {HOOK_BUDGET} s went: {line}." if line else ""
 
 
 def judge(command, cwd):
@@ -108,16 +119,19 @@ def hook_event_judged(payload=None):
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         deny(UNREADABLE_INPUT)
         return 0
-    reason = ""
+    reason, timed_out = "", False
     try:
         with within(HOOK_BUDGET):
-            mark_hook_seen(repo, payload.get("session_id"))
-            moved = gate_trust.moved_top(repo, known)
+            with phase("counting the call"):
+                mark_hook_seen(repo, payload.get("session_id"))
+            with phase("checking the repo's place"):
+                moved = gate_trust.moved_top(repo, known)
             if moved:
                 refuse(moved, repo, payload, ["moved-top"])
                 return 0
-            changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
-                else gate_confread.findings(repo, known)
+            with phase("reading git's settings"):
+                changed = [] if tool not in (None, "Bash") or ACCEPT_CONFIG.match(command) \
+                    else gate_confread.findings(repo, known)
             if changed:  # a protected git setting differs from what the gate first read (gate_confread)
                 refuse("Engineering loop: refused.\n" + "\n".join(f"- {line}" for line in changed), repo, payload,
                        ["config-changed"])
@@ -128,24 +142,29 @@ def hook_event_judged(payload=None):
                     refuse(POWERSHELL_REFUSAL, repo, payload, ["powershell"])
                 return 0
             try:
-                reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
-                    if tool in FILE_TOOLS else judged(command, repo)
+                with phase("judging the command"):
+                    reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
+                        if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
                 if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
                                                    or watching_command(command, repo)):
                     return 0
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
-                          "it refuses; run it again, or ask a person.")
+                          "it refuses. " + (TIMEOUT_ADVICE + spent_note() if CLOCK["expired"] else
+                                            "Run it again, or ask a person."))
+                timed_out = bool(CLOCK["expired"])
             if not reason and tool in (None, "Bash"):
-                reason = person_step_answer(payload, command, repo)
+                with phase("checking a person's step"):
+                    reason = person_step_answer(payload, command, repo)
             if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on
                 reason = ("Engineering loop: refused. The gate ran out of time while it checked this command. Where "
-                          "the loop judges commits, what it cannot check it refuses; run it again, or ask a person.")
+                          "the loop judges commits, what it cannot check it refuses. " + TIMEOUT_ADVICE + spent_note())
+                timed_out = True
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
-        refuse(reason, repo, payload, gate_seen.rule_ids(reason) or ["gate-refusal"])
+        refuse(reason, repo, payload, ["timeout"] if timed_out else gate_seen.rule_ids(reason) or ["gate-refusal"])
     return 0
 
 

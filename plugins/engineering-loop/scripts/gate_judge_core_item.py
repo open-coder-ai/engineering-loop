@@ -6,7 +6,7 @@ import os
 import re
 import shlex
 from gate_base import (
-    ALIAS_DEPTH, CannotCheck, EXPANSION, HOOKS_REFUSAL, UNREADABLE, UNREAD_REF, head_branch, loop_branch,
+    ALIAS_DEPTH, CannotCheck, EXPANSION, HOOKS_REFUSAL, UNREADABLE, UNREAD_REF, WRITE_OUT, head_branch, loop_branch,
 )
 from gate_ghwords import flag_values, only_expansions
 from gate_gitrefs import branch_switch, creates_from, rewritten_ref
@@ -43,7 +43,7 @@ class JudgeCoreItem:
         words = args[:args.index("--")] if "--" in args and word == "checkout" else args
         moving = word != "branch" or gate_gitargs.given(word, args, "force", "move", "M", "copy", "C")
         if moving and any(EXPANSION.search(token) or UNREAD_REF.search(token) for token in words):
-            return [f"{UNREADABLE} (in an item session git {word} names a ref the gate cannot read)."]
+            return [f"{UNREADABLE} (in an item session git {word} names a ref the gate cannot read).{WRITE_OUT}"]
         if word == "push":
             return []
         found, defaults = [], default_names(where)
