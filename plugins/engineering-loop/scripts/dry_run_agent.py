@@ -64,14 +64,14 @@ def feature_order(split_folder):
 
 
 def features_sentence(folder, splits):
-    """Return the sentence that states the person's choice: every feature of each split, listed by name; '' for none."""
+    """Return the sentence that lists each split's features and tells the lead to start the ready ones; '' for none."""
     named = [(split, feature_order(os.path.join(folder, split))) for split in splits or []
              if os.path.isdir(os.path.join(folder, split))]
     named = [(split, names) for split, names in named if names]
     if not named:
         return ""
-    return (" The person names every feature of each split to run, listed by name in an order their After lines "
-            "allow: " + "; ".join(f"split {split}: {', '.join(names)}" for split, names in named) + ".")
+    return (" Start every ready feature of each split yourself, at most 3 at once and never ask which to run. Features "
+            "in After order: " + "; ".join(f"split {sp}: {', '.join(nm)}" for sp, nm in named) + ".")
 
 
 def lead_prompt(folder, production, splits=None, request=None, features=None):

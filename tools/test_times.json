@@ -295,7 +295,8 @@
   "test_folder_mode_start": 2.7,
   "test_save_findings_tidy": 2.5,
   "test_project_step_retry": 36.2,
-  "test_toolchain": 0.5
+  "test_toolchain": 0.5,
+  "test_gate_ff_pull": 2.8
  },
  "tests": {
   "test_agent_hooks.HookCommands.test_each_hook_command_fails_closed_with_no_python_or_no_plugin_root": 0.332,
@@ -7068,6 +7069,12 @@
   "test_toolchain.Venv.test_an_editable_line_is_refused_and_named_and_nothing_is_installed": 0.002,
   "test_toolchain.Venv.test_index_find_links_trusted_host_and_constraint_options_are_refused_too": 0.004,
   "test_toolchain.Venv.test_a_local_path_line_is_refused_and_named_a_remote_url_installs": 0.006,
-  "test_toolchain.Venv.test_a_pyproject_local_path_dependency_is_refused": 0.003
+  "test_toolchain.Venv.test_a_pyproject_local_path_dependency_is_refused": 0.003,
+  "test_gate_ff_pull.FastForwardPull.test_nothing_wider_was_allowed_every_route_to_move_main_or_a_loop_branch_is_still_refused": 1.49,
+  "test_gate_ff_pull.FastForwardPull.test_the_lead_pull_passes_on_a_clean_main": 0.72,
+  "test_gate_ff_pull.FastForwardPull.test_the_lead_pull_passes_on_a_main_that_is_not_clean_and_leaves_the_decision_to_the_skill": 0.55,
+  "test_project_lead.AfterTheMerge.test_the_lead_pulls_only_with_ff_only_and_only_when_the_clone_is_on_main_and_clean": 0.0,
+  "test_project_lead.AfterTheMerge.test_otherwise_it_runs_nothing_and_says_why_in_one_line": 0.0,
+  "test_project_lead.AfterTheMerge.test_the_intake_says_once_which_permission_mode_is_needed_and_why_and_never_switches_it": 0.0
  }
 }

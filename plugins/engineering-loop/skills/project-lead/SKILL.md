@@ -153,6 +153,12 @@ session is still alive; never delete a file in the loop's home to get past it. T
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]
    --repo [production repo] opens a finished split again; python [plugin scripts path]/loop_features.py ship [split]
    --repo [production repo], after the final pull request merged, ends the split.
+5. After the person tells you the final pull request merged into the production repo's main, bring their local clone up
+   to date yourself, once and without asking. Run `git -C [production repo] branch --show-current` and
+   `git -C [production repo] status --porcelain`. Only when the first prints `main` and the second prints nothing, run
+   `git -C [production repo] pull --ff-only`. Otherwise run nothing and say in one line why: the clone is on [branch] or
+   holds uncommitted changes. If the pull is refused, say that in one line too. Never another form of `pull`, never
+   `--rebase`, `checkout`, `stash` or `reset` to make it possible, and never on any other branch or repo.
 
 The person's steps are the ones `person_step.py` lists: approve the split and its features (the prompt), lift a park
 (the prompt), and open and merge the final pull request. Others exist only for a fault: `accept`, lifting a stop the person
