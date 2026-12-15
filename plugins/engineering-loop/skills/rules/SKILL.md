@@ -16,7 +16,7 @@ the core every stage follows.
 
 ## The interpreter
 Every `python` command in a skill means the python on this machine, which may be named `python3` or, on Windows,
-`py -3`. At step 0, before the first script, find it once: the first of `python3`, `python`, `py -3` for which
+py -3. At step 0, before the first script, find it once: the first of `python3`, `python`, py -3 for which
 `<name> -c "import sys; sys.exit(sys.version_info < (3, 9))"` exits 0 (3.9 is the floor). Use that name in place of
 `python` in every command, in every sub-agent prompt too. None found: stop and tell the person to install python 3.9 or later.
 

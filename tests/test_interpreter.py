@@ -68,7 +68,7 @@ class Resolution(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 text = handle.read()
             if re.search(r"`python[3]? \"\$\{CLAUDE_(SKILL_DIR|PLUGIN_ROOT)", text) and "/rules/" not in path:
-                self.assertTrue("engineering-loop:rules" in text or "`py -3`" in text, path)
+                self.assertTrue("engineering-loop:rules" in text or "py -3" in text, path)
 
 
 class Floor(unittest.TestCase):
