@@ -17,6 +17,7 @@ test_gate_project_wired
 test_gate_records_env
 test_git_routing
 test_loop_features_p3c
+test_model_choice
 test_person_step
 test_project_base_moved
 test_project_desktop_run
