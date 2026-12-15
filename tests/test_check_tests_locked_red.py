@@ -5,7 +5,20 @@ import unittest
 
 from helpers import RepoCase, run_script, write
 
-RED = "FAIL: test_export 0 != 1"
+PLAN = """# Plan 001
+
+## Requirement coverage
+| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- | --- |
+| R1 | Export returns rows | src/export.py | unit: two rows |
+| R2 | Unchanged: the id stays | src/same.py | pin: written against the original code and passing |
+
+## Tasks
+### T01: export
+- Requirements: R1, R2 · Approach sections: 2.1 · After: none
+- Test files: tests/test_export.py, tests/test_import.py, tests/test_pin.py · Interfaces: none
+- Risk: normal · Checks: none
+"""
 
 
 class LockNeedsRedRecords(RepoCase):
@@ -20,6 +33,7 @@ class LockNeedsRedRecords(RepoCase):
         write(self.repo, "tests/test_import.py", "assert load() == 1\n")
         write(self.repo, "tests/test_pin.py", "assert same() == 1\n")
         self.tests = self.commit("[001] T01 tests")
+        write(self.spec, "plan.md", PLAN)
         code, out, err = run_script("collect_run_summary.py", "record", self.spec, "red", "--task", "T09",
                                     "--test", "tests/test_other.py::test_other", "--output", "FAIL test_other")
         self.assertEqual(code, 0, out + err)
@@ -75,7 +89,7 @@ class LockNeedsRedRecords(RepoCase):
     def test_a_red_record_of_another_task_does_not_count(self):
         self.record_all_red()
         code, out, _ = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task", "T02",
-                                  "--commit", self.tests, "--pin", "tests/test_pin.py")
+                                  "--commit", self.tests)
         self.assertEqual(code, 1)
         self.assertIn("- tests/test_export.py", out)
 
@@ -84,6 +98,39 @@ class LockNeedsRedRecords(RepoCase):
                    "--test", "tests/test_export.py::test_export", "--output", "FAIL tests/test_export.py::test_export")
         run_script("collect_run_summary.py", "record", self.spec, "red", "--task", "T01",
                    "--test", "tests/test_import.py_old: test_import", "--output", "FAIL: test_import 0 != 1")
+        code, out, _ = self.lock("--pin", "tests/test_pin.py")
+        self.assertEqual(code, 1)
+        self.assertIn("- tests/test_import.py", out)
+
+    def test_a_pin_the_plan_does_not_back_is_refused_and_named(self):
+        self.record_all_red()
+        write(self.spec, "plan.md", PLAN.replace("pin: written", "unit: written"))
+        code, out, _ = self.lock("--pin", "tests/test_pin.py")
+        self.assertEqual(code, 1)
+        self.assertIn("does not back", out)
+        self.assertIn("tests/test_pin.py", out)
+        self.assertEqual(self.locked(), [])
+
+    def test_a_pin_missing_from_the_tasks_test_files_is_refused(self):
+        self.record_all_red()
+        write(self.spec, "plan.md", PLAN.replace(", tests/test_pin.py", ""))
+        code, out, _ = self.lock("--pin", "tests/test_pin.py")
+        self.assertEqual(code, 1)
+        self.assertIn("tests/test_pin.py", out)
+
+    def test_a_pin_of_a_task_with_no_pin_requirement_is_refused(self):
+        self.record_all_red()
+        write(self.spec, "plan.md", PLAN.replace("Requirements: R1, R2", "Requirements: R1"))
+        self.assertEqual(self.lock("--pin", "tests/test_pin.py")[0], 1)
+
+    def test_a_pin_with_no_plan_is_refused(self):
+        self.record_all_red()
+        os.remove(os.path.join(self.spec, "plan.md"))
+        self.assertEqual(self.lock("--pin", "tests/test_pin.py")[0], 1)
+
+    def test_a_pin_backed_by_a_plan_cannot_hide_a_test_that_has_no_red_record(self):
+        run_script("collect_run_summary.py", "record", self.spec, "red", "--task", "T01",
+                   "--test", "tests/test_export.py::test_export", "--output", "FAIL tests/test_export.py::test_export")
         code, out, _ = self.lock("--pin", "tests/test_pin.py")
         self.assertEqual(code, 1)
         self.assertIn("- tests/test_import.py", out)

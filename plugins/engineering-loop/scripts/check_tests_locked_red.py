@@ -23,6 +23,30 @@ def missing_red(spec_dir, task, files, pins):
     return sorted(name for name in files if name not in pins and not any(names_file(test, name) for test in reds))
 
 
+def plan_pin_files(spec_dir, task):
+    """Return the test files the plan backs as pin tests for the task: its Test files, when one of its requirements
+    has a coverage row whose tests column holds a `pin:` case. No plan.md, or no such task, backs nothing."""
+    try:
+        with open(os.path.join(spec_dir, "plan.md"), encoding="utf-8") as handle:
+            text = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return set()
+    pinned = set()
+    for line in text.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if line.lstrip().startswith("|") and len(cells) >= 4 and re.fullmatch(r"R\d+", cells[0]) \
+                and "pin:" in cells[-1]:
+            pinned.add(cells[0])
+    block = re.search(rf"^### {re.escape(task)}\b.*?(?=^#{{2,3}} |\Z)", text, re.M | re.S)
+    if not block:
+        return set()
+    wanted = re.search(r"^- Requirements:([^\n·]*)", block.group(0), re.M)
+    if not wanted or not pinned & set(re.findall(r"R\d+", wanted.group(1))):
+        return set()
+    listed = re.search(r"^- Test files:([^\n·]*)", block.group(0), re.M)
+    return {name.strip(" `[]") for name in listed.group(1).split(",")} if listed else set()
+
+
 def refuse_missing_red(spec_dir, task, files, pins, known):
     """Return 1 after printing the files with no red record, or None when every locked file has one or is a pin.
 
@@ -33,6 +57,13 @@ def refuse_missing_red(spec_dir, task, files, pins, known):
     stray = sorted(set(pins) - set(files))
     if stray:
         print(f"tests locked: REFUSED (--pin names file(s) this lock does not hold: {', '.join(stray)})")
+        return 1
+    unbacked = sorted(set(pins) - plan_pin_files(spec_dir, task))
+    if unbacked:
+        print(f"tests locked: REFUSED (--pin names file(s) the plan does not back as pin tests of {task}: "
+              f"{', '.join(unbacked)})")
+        print("A pin test is a file in the task's `Test files:` line, with a `pin:` case in the coverage row of one "
+              "of the task's requirements (plan.md); fix the plan, or record a red run for the test.")
         return 1
     fresh = [name for name in files if name not in known]
     missing = missing_red(spec_dir, task, fresh, set(pins))

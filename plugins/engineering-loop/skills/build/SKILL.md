@@ -65,6 +65,9 @@ progress.md that the baseline was red; verify still needs the suite green.
      [spec-folder]/.run/handoff/T[nn]/handover.json`.
    - On both paths add `--also [file]` for each fixture the tests read and for the test runner's configuration, so
      a later change to what decides the outcome is caught too.
+   - A pin test has no red run: add `--pin [file]` for it. Lock refuses a `--pin` the plan does not back (the file in
+     the task's `Test files:` and a `pin:` coverage row of its requirements), and refuses any other new test with no
+     `red` record of the task.
    - Commit the specs repo: the lock file is part of the record.
    - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
      changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate refuses a
