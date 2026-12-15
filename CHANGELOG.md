@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.5.
+Version 0.3.6.
 
 - Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
   features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,
@@ -17,6 +17,11 @@ Version 0.3.5.
   a moved-branch park stops only that feature; a CRLF save of `status.md` is no tampering; a deleted `status.json` is
   restored by `accept`; a bad feature name is refused before the session; failures name the session's `.err` file.
 
+- The gate judges every GitHub write path alike. `gh api repositories/<id>/...` (the numeric alias) is read as
+  `repos/OWNER/NAME/...`, so the pull request, issue, ref, contents and merge rules refuse it as they refuse the named
+  form. Every GraphQL mutation but a `createPullRequest` is refused where the loop judges, not only the ones on a list of names, and a
+  `createPullRequest` goes through the rules for opening a pull request. Where the loop judges, a `gh api` call whose
+  method, GraphQL text or (for a write) endpoint is left to a variable is refused, as git refuses one.
 - Run log (F-EL-RUNLOG): the Agent hook refuses a loop agent's call that names no model (or `inherit`), naming the
   group, and refuses one when the run log cannot be read; a background launch records no return until its completion
   notice, so run times are real; a record after a killed append drops the cut line first; a by-hand `begin` for an agent
