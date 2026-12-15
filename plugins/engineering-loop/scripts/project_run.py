@@ -1985,7 +1985,7 @@ def open_item(ctx, status, item):
     if layout2(ctx):
         mark_feature(ctx, status, item, entry)
     if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx) if layout2(ctx) else project_run_floor.resume_floor(ctx, item)
+        entry["floor"] = highest_spec(ctx) if layout2(ctx) else project_run_floor.resume_floor(ctx, status, item)
     if entry.get("base") is None:
         entry["base"] = project_tip(ctx, status)
     save(ctx, status)
