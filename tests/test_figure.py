@@ -32,6 +32,7 @@ LIBRARIES = (
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
+    "interpreter.py",  # F-EL-PY: names the python that starts here; imported by preflight, no CLI
     # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
@@ -76,7 +77,7 @@ LIBRARIES = (
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",
@@ -165,7 +166,7 @@ LIBRARIES = (
     "check_tool_configs.py",  # TEMPORARY: the fourth check of check_task.py (W3-05); drawn when the P6 redo names it
     "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step; not drawn until then
     "keep_run_log.py",  # the ship skill runs it; it copies a projection of the run log and judges no change
-    "plugin_skew.py",  # EL-REC: intake prints its one line (installed plugin against files.sha256); judges no change
+    "plugin_skew.py",  # a person runs it on an installed plugin (against files.sha256); no stage runs it; judges no change
     "verify_box.py",  # TEMPORARY (W2-02): the verify box's launcher, not wired yet; W2-03 runs it from run_in_checkout
     "verify_box_ns.py", "verify_box_scan.py", "verify_box_sys.py",  # the modules verify_box.py was split into (R1): no CLI
     "loop_folder.py",  # TEMPORARY (SC-3c): library of the folder-mode hooks in four scripts; not drawn

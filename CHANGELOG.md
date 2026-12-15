@@ -9,13 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.1.
+Version 0.3.3.
 
 - The gate judges every GitHub write path alike. `gh api repositories/<id>/...` (the numeric alias) is read as
   `repos/OWNER/NAME/...`, so the pull request, issue, ref, contents and merge rules refuse it as they refuse the named
   form. Every GraphQL mutation but a `createPullRequest` is refused, not only the ones on a list of names, and a
   `createPullRequest` goes through the rules for opening a pull request. Where the loop judges, a `gh api` call whose
   method, GraphQL text or (for a write) endpoint is left to a variable is refused, as git refuses one.
+- The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
+  (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
+  `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
+  name the interpreter that starts here.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.
@@ -172,6 +176,15 @@ Version 0.3.1.
   `retro` eval suite. The deny counters and the agent-marker rule stay.
 
 ### Fixed
+- Packaging, CI health and noise (F-EL-PKG): `files.sha256` is written by `tools/build_packaging.py` with the manifests,
+  so the plugin skew check no longer reports skew on a correct install and `--check` and a unit test fail when it is
+  stale; `tools/test_times.json` is refreshed from a measured run and a test fails when more than a tenth of the
+  discovered tests have no time; the version rule refuses a version that is not `x.y.z` (`0.3.0-rc.1` sorted below
+  `0.3.0`); the README and SECURITY.md no longer state a number the manifest outgrows; `dry_run.py clean` no longer
+  refuses a sandbox only because home sits under the temp folder, and names the place that fired; `dry_run.py` stops a
+  hung script or test after 900 seconds; the 233 s gate work-checkout test runs as four parts and test discovery is cached; the notice about git settings the loop does not pass prints only for
+  credential routes in a specs repo with a remote, once per run; no file lock (Windows) and no dir_fd (Windows
+  snapshot) are said in one line; `tools/vendors.json` has no tabs.
 - `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
   other accepts: a minus sign on a value before a unit (`- [5] sessions`, `-[5] usd`) and `project [none] sessions` are
   refused by both, a stray `-` elsewhere on the line refused by neither, and each refusal names the token.

@@ -59,6 +59,7 @@ HELPERS = {
     "check_tests_locked_lockread.py", "check_tests_locked_reach.py", "check_tests_locked_verify.py",
     # H5 loop_gate split 2
     "run_log_hook.py",  # EL-LOGVIS: the Agent tool's hook (hooks/claude-hooks.json); reads hook input, no CLI
+    "interpreter.py",  # F-EL-PY: the interpreter name for messages; imported by preflight, no CLI
     "loop_gate_hook.py",  # moved out of loop_gate.py: imported by it
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
@@ -73,7 +74,7 @@ HELPERS = {
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",

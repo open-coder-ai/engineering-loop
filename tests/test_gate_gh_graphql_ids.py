@@ -196,7 +196,6 @@ class VariablesInTheWordsThatDecideTheRule(Hooked):
         'gh api "$EP" -X PUT',
         'gh api $EP --method POST -f a=b',
         'gh api "$EP" -f a=b',
-        'gh api repos/o/r/pulls/$N/merge -X PUT',
         'gh api repos/o/r/issues/1 -X "$M"',
         'gh api repos/o/r/issues/1/comments -X $M -f body=x',
         'gh api repos/o/r/pulls/1/merge --method="$M"',
@@ -222,6 +221,11 @@ class VariablesInTheWordsThatDecideTheRule(Hooked):
                 found = self.shell(command)
                 self.assertIn("Engineering loop: refused", found)
                 self.assertIn("the gate cannot read this command", found)
+
+    def test_a_merge_endpoint_with_a_variable_is_left_to_the_merge_rules_which_refuse_it(self):
+        found = self.shell("gh api repos/o/r/pulls/$N/merge -X PUT")
+        self.assertIn("Engineering loop: refused", found)
+        self.assertIn("could not find which branch", found)
 
     def test_the_same_commands_are_refused_through_monitor(self):
         for command in self.REFUSED:

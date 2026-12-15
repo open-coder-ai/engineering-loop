@@ -1,5 +1,6 @@
 test_build_inputs
 test_check_coverage_rollback
+test_interpreter
 test_plan_pack_lines
 test_readme_contracts
 test_smallest_change_rule
