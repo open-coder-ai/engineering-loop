@@ -1,0 +1,167 @@
+"""EL-GATE: the refusals the first real run met that were wrong or unhelpful, each pinned.
+
+A line-range sed print of a plugin file is a read; any other sed on it is still a write. A refusal for time says not to
+send the command again, and where the hook's time went. A $(...) refusal says what to write instead.
+"""
+import io
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+import test_gate_plugin_reach as reach
+from gate_patch import patch_gate
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import gate_base  # noqa: E402
+import gate_base_clock  # noqa: E402
+import gate_trust  # noqa: E402
+import gate_unread  # noqa: E402
+import loop_gate  # noqa: E402
+import loop_gate_hook  # noqa: E402
+
+
+class SedPrintsOfThePlugin(reach.PluginReach):
+    """A sed that only prints a line range of a plugin file reads it; every other sed on it writes or may write.
+
+    The checkout and plugin root are the ones test_gate_plugin_reach builds; its own tests are not run again here."""
+
+    def test_a_line_range_print_of_a_plugin_file_is_a_read(self):
+        for command in (f"sed -n '1,40p' {self.root}/skills/rules/findings-format.md",
+                        f"sed -n 5p {self.script}", f"sed -n '10,$p' {self.script}", f"sed --quiet 1,3p {self.script}",
+                        f"sed -n -n 1p {self.script}", f"sed 1,3p {self.script}",
+                        f"sed -n '1,40p' {self.script} | head -3"):
+            self.assertFalse(self.refused(command), command)
+
+    def test_every_other_sed_on_a_plugin_file_is_still_refused(self):
+        for command in (f"sed -i s/gate/x/ {self.script}", f"sed -n -i 1p {self.script}", f"sed -ni 1p {self.script}",
+                        f"sed --in-place 1p {self.script}", f"sed --in-place=.bak -n 1p {self.script}",
+                        f"sed -n '1w out.txt' {self.script}", f"sed -n '1,3p;w out.txt' {self.script}",
+                        f"sed -n -e 1p {self.script}", f"sed -f {self.script} README.md", f"sed -s 1p {self.script}",
+                        f"sed -n '1e touch x' {self.script}", f"sed s/a/b/w {self.script}",
+                        f"sed -n 1p -- {self.script} --in-place", f"sed -n 1p {self.script} -i",
+                        f"sed -n '$!p' {self.script}", f"sed -n p {self.script}",
+                        f"sed -n 1,3p {self.script} > {self.script}", f"sed -n 1p README.md > {self.script}"):
+            self.assertTrue(self.refused(command), command)
+
+    def test_the_print_shape_is_exact(self):
+        self.assertTrue(gate_trust.sed_prints_only(["-n", "1,40p", "a.md"]))
+        self.assertTrue(gate_trust.sed_prints_only(["--silent", "$p", "a.md", "b.md"]))
+        for args in ([], ["-n"], ["-n", "1,40p", "-i", "a.md"], ["-n", "-e", "1p", "a.md"], ["-i", "1p", "a.md"],
+                     ["-n", "1,40pw", "a.md"], ["-n", "1,40p;1d", "a.md"], ["-n", "/x/p", "a.md"],
+                     ["-n", "1~2p", "a.md"], ["-nE", "1p", "a.md"]):
+            self.assertFalse(gate_trust.sed_prints_only(args), args)
+
+
+for _name in [name for name in dir(reach.PluginReach) if name.startswith("test_")]:
+    setattr(SedPrintsOfThePlugin, _name, None)  # the base class's tests run in its own module, not again here
+
+def refusal_of(command, cwd, clock=None, **env):
+    """Return the hook's refusal text (empty when it said nothing) and the answer's deny ids for a Bash command."""
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd,
+                          "tool_input": {"command": command}})
+    out, ids = io.StringIO(), []
+    with patch_gate("stdin_text", return_value=payload), redirect_stdout(out), \
+            mock.patch.object(loop_gate_hook, "mark_hook_seen", lambda *a, denied=None, **k: ids.extend(denied or [])), \
+            mock.patch.dict(os.environ, {gate_unread.ITEM_SESSION: "1", **env}):
+        loop_gate.hook()
+    said = out.getvalue()
+    return (json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"] if said else ""), ids
+
+
+class TimeoutRefusal(unittest.TestCase):
+    """A refusal for time tells the agent what to do instead, says where the time went, and is counted as a timeout."""
+
+    def setUp(self):
+        """A scratch folder on a loop branch, so the gate judges there."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = os.path.realpath(folder.name)
+        for args in (("init", "-q", "-b", "loop/001-x"), ("-c", "user.name=a", "-c", "user.email=a@b", "commit",
+                                                          "-q", "--allow-empty", "-m", "i")):
+            os.system(f"git -C '{self.repo}' {' '.join(args)}")
+
+    def test_the_text_says_not_to_resend_and_to_pass_a_file(self):
+        self.assertIn("Do not send this command again", loop_gate_hook.TIMEOUT_ADVICE)
+        self.assertIn("Write tool", loop_gate_hook.TIMEOUT_ADVICE)
+
+    def test_a_command_that_runs_out_of_the_hooks_time_is_counted_as_a_timeout_and_names_the_phase(self):
+        def slow(command, folder):
+            """Spend the hook's clock the way a stuck git call does, then fail as the clock does."""
+            with gate_base_clock.phase("git and other programs"):
+                gate_base.CLOCK["deadline"] = time.monotonic() - 1
+                time.sleep(0.06)
+            gate_base.CLOCK["expired"] = True
+            raise gate_base.OutOfTime("the hook's time is used up")
+
+        with mock.patch.object(loop_gate_hook, "judged", slow), mock.patch.object(loop_gate_hook, "watching",
+                                                                                  lambda folder: True):
+            said, ids = refusal_of("python3 x.py <<'EOF'\nhello\nEOF", self.repo)
+        self.assertIn("could not finish checking", said)
+        self.assertIn("Do not send this command again", said)
+        self.assertIn("git and other programs 0.", said)
+        self.assertEqual(ids, ["timeout"])
+
+    def test_a_clock_spent_before_the_answer_gives_the_same_advice(self):
+        def spent(command, folder):
+            """Return no findings but mark the clock spent, as a swallowed TimeoutExpired does."""
+            gate_base.CLOCK["expired"] = True
+            return ""
+
+        with mock.patch.object(loop_gate_hook, "judged", spent):
+            said, ids = refusal_of("git status", self.repo)
+        self.assertIn("ran out of time", said)
+        self.assertIn("Do not send this command again", said)
+        self.assertEqual(ids, ["timeout"])
+
+    def test_the_hooks_seconds_are_one_deadline_so_a_late_cheap_call_gets_what_is_left(self):
+        """The 0.033 s of the trial was the time left, not the time a call took: say so in the text's numbers."""
+        with gate_base.within(40):
+            gate_base.CLOCK["deadline"] = time.monotonic() + 0.033
+            with self.assertRaises(Exception) as caught:
+                gate_base.run_in_time(["python3", "-c", "import time; time.sleep(2)"])
+            self.assertTrue(gate_base.CLOCK["expired"], caught.exception)
+
+
+class LongCommandsAreDecidedFast(unittest.TestCase):
+    """A 4,000-character save-findings heredoc is decided in well under a second, and allowed."""
+
+    def test_a_long_quoted_heredoc_is_allowed_in_well_under_a_second(self):
+        folder = tempfile.mkdtemp()
+        body = "\n".join(f"- finding {n}: it's `x` in a/b.py:{n}, \"quoted\" and {{braced}}" for n in range(80))
+        command = (f"python3 \"{SCRIPTS}/collect_run_summary.py\" save-findings spec "
+                   f"spec/.run/handoff/T01/findings-review.md <<'EOF'\n{body}\nEOF")
+        self.assertGreater(len(command), 4000)
+        began = time.monotonic()
+        said, ids = refusal_of(command, folder)
+        self.assertLess(time.monotonic() - began, 1.0)
+        self.assertEqual((said, ids), ("", []))
+        os.rmdir(folder)
+
+
+class SubstitutionAdvice(unittest.TestCase):
+    """The $(...) refusals stay, and each says what to write instead."""
+
+    def test_a_command_substitution_is_still_refused_and_names_the_substitute(self):
+        folder = tempfile.mkdtemp()
+        said, _ = refusal_of('git commit -m "$(cat msg.txt)"', folder)
+        self.assertIn("refused", said)
+        self.assertIn("run the inner command first", said)
+        self.assertIn("git commit -F", said)
+        said, _ = refusal_of("cat <(ls)", folder)
+        self.assertIn("run the inner command first", said)
+        os.rmdir(folder)
+
+    def test_every_unreadable_command_reason_carries_the_instead_line(self):
+        self.assertIn("run the inner command first", gate_unread.REFUSAL)
+        self.assertIn("run the inner command first", gate_base.WRITE_OUT)
+        self.assertIn("git commit -F", gate_base.WRITE_OUT)
+
+
+if __name__ == "__main__":
+    unittest.main()
