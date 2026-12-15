@@ -165,7 +165,7 @@ class RunInCheckoutRow(unittest.TestCase):
         import loop_md
         import project_run
         source = read(os.path.join(SCRIPTS, "run_in_checkout.py"))
-        self.assertIn("run_bounded(words, checkout, project_run.COMMAND_SECONDS)", source)
+        self.assertIn("run_bounded(words, checkout, project_run.COMMAND_SECONDS, args.log)", source)
         self.assertIn("project_run.end_group(process)\n        stop(", source)
         row = self.row()
         self.assertIn(f"It gives the command {project_run.COMMAND_SECONDS} s (`project_run.COMMAND_SECONDS`)", row)

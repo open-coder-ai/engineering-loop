@@ -106,10 +106,9 @@ class ProjectLead(unittest.TestCase):
 
     def test_each_item_runs_as_a_background_step_not_as_a_sub_agent(self):
         flat = " ".join(self.text.split())
-        self.assertIn("as a background command whose limit is longer than the item's own time limit in preflight.md",
-                      flat)
-        self.assertIn("in Claude Code, `run_in_background` with a timeout of 7200000 ms. "
-                      "A foreground limit is too short", flat)
+        self.assertIn("as a background command whose limit is the item's own time limit in preflight.md", flat)
+        self.assertIn("in milliseconds and at most 7200000 (the tool's maximum): in Claude Code, `run_in_background` "
+                      "with that timeout. A foreground limit is too short", flat)
         self.assertNotIn("the longest timeout your tool allows", self.text)
         self.assertNotIn("item-worker", self.text)
         self.assertFalse(os.path.exists(os.path.join(PLUGIN, "agents")))

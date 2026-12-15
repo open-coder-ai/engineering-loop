@@ -62,6 +62,8 @@ def main(argv=None):
     """Check the session, the folder and the command, then run it in the work checkout; exit with its exit code."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--log", metavar="FILE", help="write the command's whole output to FILE, in the spec folder's "
+                        ".run/handoff, and print only its last lines")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
     checkout, words = session_folder(), args.command
@@ -78,7 +80,7 @@ def main(argv=None):
     if run_in_checkout.VENV.match(words[0]):
         words = [os.path.join(checkout, words[0]), *words[1:]]  # the work checkout's own interpreter
     import project_run
-    return run_in_checkout.run_bounded(words, checkout, project_run.COMMAND_SECONDS)
+    return run_in_checkout.run_bounded(words, checkout, project_run.COMMAND_SECONDS, args.log)
 
 
 if __name__ == "__main__":

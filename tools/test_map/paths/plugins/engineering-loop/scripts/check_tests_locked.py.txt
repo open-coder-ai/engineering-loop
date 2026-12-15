@@ -31,6 +31,7 @@ test_loop_md_bounded
 test_loop_md_no_lazy_fetch
 test_manifest_strict
 test_names_convention
+test_on_demand_rules
 test_project_deliver
 test_project_deliver_locks
 test_project_driver_recover

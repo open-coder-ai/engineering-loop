@@ -13,6 +13,10 @@ PLUGIN = os.path.dirname(SCRIPTS)
 POLL = ("while ! gh pr view 5 --repo o/r --json state --jq .state | grep -qxE 'MERGED|CLOSED'; do sleep 240; done; "
         "echo merged")
 
+# Ship step 4's CI watch: a background command that prints once, when no check is pending.
+CI_POLL = ("while gh pr checks 5 --json bucket --jq '.[].bucket' | grep -qx pending; do sleep 60; done; "
+           "gh pr checks 5")
+
 # Every gh call the skills and scripts make, with their placeholders filled: each must pass.
 SKILL_CALLS = [
     "gh pr view 5 --repo o/r --json state,mergedAt",
@@ -31,6 +35,8 @@ SKILL_CALLS = [
     'gh api "repos/o/r" --jq .full_name',
     "timeout 1800 gh pr checks --watch",
     "gh pr checks 5",
+    "gh pr checks 5 --json bucket --jq '.[].bucket'",
+    CI_POLL,
     "gh run rerun --failed",
     "gh run view 9 --log-failed",
     "gh run list --branch loop/001-export",
@@ -220,6 +226,10 @@ class MonitorIsJudged(Hooked):
     def test_the_poll_loop_of_el_poll_still_passes_through_monitor_and_bash(self):
         self.assertEqual(self.shell(POLL, "Monitor"), "")
         self.assertEqual(self.shell(POLL, "Bash"), "")
+
+    def test_the_ci_watch_of_ship_step_4_passes_through_monitor_and_bash(self):
+        self.assertEqual(self.shell(CI_POLL, "Monitor"), "")
+        self.assertEqual(self.shell(CI_POLL, "Bash"), "")
 
     def test_a_read_only_loop_with_a_refused_command_inside_is_refused_through_monitor(self):
         looped = "while true; do gh pr comment 5 --body still-waiting; sleep 60; done"

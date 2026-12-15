@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 
+import command_log
 import suite_clone
 import verify_box
 import verify_checkout
@@ -133,22 +134,36 @@ def wait_for(process, command, seconds):
     return process.returncode
 
 
-def run_bounded(words, checkout, seconds):
+def run_bounded(words, checkout, seconds, log=None):
     """Run the command in its own process group, for at most seconds; return its exit code.
 
     The command runs in the verify box where Linux has Landlock (see boxed). The output and the error stream are the
-    caller's own. A run past the limit has its whole group ended and stops (cannot check). After a normal exit the
-    group is swept too: a child that outlived the command held the caller's pipe open, and the caller waits for it to
-    close. In the box this helper is also the child subreaper, and every process the command left behind, in its group
-    or out of it (a build tool's daemon), is ended before this returns: nothing a verify run starts outlives it.
+    caller's own, or with log (a path from --log) go to that file, whose last lines are printed after the command
+    ends, whatever its exit. A run past the limit has its whole group ended and stops (cannot check). After a normal
+    exit the group is swept too: a child that outlived the command held the caller's pipe open, and the caller waits
+    for it to close. In the box this helper is also the child subreaper, and every process the command left behind, in
+    its group or out of it (a build tool's daemon), is ended before this returns: nothing a verify run starts
+    outlives it.
     """
+    if log is None:
+        return run_group(words, checkout, seconds, {})
+    handle = command_log.open_log(log, checkout)
+    try:
+        return run_group(words, checkout, seconds, {"stdout": handle, "stderr": subprocess.STDOUT})
+    finally:
+        handle.close()
+        print(command_log.tail(log), flush=True)
+
+
+def run_group(words, checkout, seconds, streams):
+    """Start the command in its own group (streams: the Popen output arguments), wait for it, and sweep its group."""
     import project_trust
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     env = clean_env(checkout)
     command, words = words, boxed(words, checkout, env)
     adopted = words is not command and project_trust.adopt_orphans()
     try:
-        process = subprocess.Popen(words, cwd=checkout, env=env, stdin=subprocess.DEVNULL, **flags)
+        process = subprocess.Popen(words, cwd=checkout, env=env, stdin=subprocess.DEVNULL, **flags, **streams)
     except OSError as error:
         project_trust.release_orphans()
         stop(f"{words[0]} could not start: {error.strerror}")
@@ -168,6 +183,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-unix-sockets", action="store_true",
                         help="refused for now: it needs a preflight line a person approved, which does not exist yet")
+    parser.add_argument("--log", metavar="FILE", help="write the command's whole output to FILE, in the spec folder's "
+                        ".run/handoff, and print only its last lines")
     parser.add_argument("folder", help="a checkout verify_checkout.py prepare made and recorded")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
@@ -195,7 +212,7 @@ def main(argv=None):
     if VENV.match(words[0]):
         words = [os.path.join(os.path.abspath(checkout), words[0]), *words[1:]]  # the checkout's own, on any system
     import project_run
-    return run_bounded(words, checkout, project_run.COMMAND_SECONDS)
+    return run_bounded(words, checkout, project_run.COMMAND_SECONDS, args.log)
 
 
 if __name__ == "__main__":

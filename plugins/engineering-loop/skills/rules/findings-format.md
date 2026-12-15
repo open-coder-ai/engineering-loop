@@ -31,7 +31,7 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   documents and anything else no test can show: `blocking: [behaviour] [file]:[line] ...`. A row with no mark is not
   held to the test rule below, so mark every blocking row, exactly as `[behaviour]` or `[other]`. The mark is part of the row, so a sent-back or withdrawn
   row repeats it. `non-blocking:` rows carry no mark. A `[behaviour]` row is reported until a new test is recorded
-  red after the return that raised it (`run-log.md`, Behaviour findings); you check that, nothing reports it.
+  red after the return that raised it (`run-log-build.md`, Behaviour findings); you check that, nothing reports it.
 - If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
   "No findings" alone is not a report. A `counted:` line says what was counted (forms tried and held, or N of M refused) and the result, or "unmeasured"; it is not a finding, and goes before the count line, with or without finding rows. "N of M refused" with N above 0 needs a blocking `[behaviour]` row; the command refuses the reply without one.
 - `save-findings` drops a plain `none:` line that sits beside finding rows, and appends the count line when it is

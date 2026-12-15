@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -106,6 +107,57 @@ class Helper(RepoCase):
             found = json.load(handle)
         ours = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_TERMINAL_PROMPT"]  # the reset
         self.assertEqual((os.path.realpath(found["cwd"]), found["vars"]), (os.path.realpath(self.checkout), ours))
+
+    def run_logged(self, log, *words):
+        """Run the helper with --log; return (exit code, output text, error text)."""
+        return run_script("run_in_checkout.py", "--log", log, self.checkout, *words, env=self.env)
+
+    def spec_log(self, name="T01/test.log"):
+        """Return a log path under a .run/handoff folder of a spec folder of its own, outside the checkout."""
+        spec = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spec, True)
+        return os.path.join(spec, ".run", "handoff", name)
+
+    def test_log_keeps_the_whole_output_in_the_file_and_prints_only_its_end(self):
+        log = self.spec_log()
+        code, out, err = self.run_logged(log, sys.executable, "-c",
+                                         "import sys\nfor n in range(200): print('line', n)\nprint('oops', file=sys.stderr)")
+        self.assertEqual(code, 0, err)
+        with open(log, encoding="utf-8") as handle:
+            kept = handle.read()
+        self.assertEqual(len(re.findall(r"^line \d+$", kept, re.MULTILINE)), 200)
+        self.assertIn("oops", kept)
+        self.assertIn("line 199", out)
+        self.assertNotIn("line 100", out)
+        self.assertIn(f"in {log}", out)
+
+    def test_log_keeps_the_commands_exit_code_and_prints_the_end_of_a_failing_run(self):
+        log = self.spec_log("T02/fail.log")
+        code, out, _ = self.run_logged(log, sys.executable, "-c", "print('boom'); raise SystemExit(3)")
+        self.assertEqual(code, 3)
+        self.assertIn("boom", out)
+
+    def test_log_refuses_a_file_outside_run_handoff_or_inside_the_checkout_and_runs_nothing(self):
+        spec = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spec, True)
+        for bad in (os.path.join(spec, "test.log"), os.path.join(spec, ".run", "other", "test.log"),
+                    os.path.join(self.checkout, ".run", "handoff", "test.log")):
+            code, _, err = self.run_logged(bad, sys.executable, "-c", f"open({self.seen!r}, 'w').close()")
+            self.assertEqual(code, 2, bad)
+            self.assertIn("--log", err)
+            self.assertFalse(os.path.exists(self.seen), bad)
+
+    def test_log_refuses_a_link_in_place_of_the_file(self):
+        log = self.spec_log()
+        os.makedirs(os.path.dirname(log))
+        target = os.path.join(os.path.dirname(log), "elsewhere.txt")
+        write(os.path.dirname(log), "elsewhere.txt", "keep\n")
+        os.symlink(target, log)
+        code, _, err = self.run_logged(log, sys.executable, "-c", "print('x')")
+        self.assertEqual(code, 2)
+        self.assertIn("a link", err)
+        with open(target, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "keep\n")
 
     def test_the_exit_code_is_the_commands(self):
         self.assertEqual(self.run_it(self.checkout, sys.executable, "-c", "raise SystemExit(3)")[0], 3)

@@ -28,6 +28,7 @@ SKILLS = os.path.join(PLUGIN, "skills")
 IDEA = os.path.join(SKILLS, "idea-to-pr", "SKILL.md")
 CHALLENGER = os.path.join(SKILLS, "idea-to-pr", "agents", "backlog-challenger-agent.md")
 MODE = os.path.join(SKILLS, "rules", "project-mode.md")
+SPLIT = os.path.join(SKILLS, "rules", "project-split.md")  # the amendment section moved here: item sessions never read it
 GATE_LAYERS = os.path.join(SKILLS, "rules", "gate-layers.md")
 LEAD = os.path.join(SKILLS, "project-lead", "SKILL.md")
 SECURITY = os.path.join(ROOT, "SECURITY.md")
@@ -188,10 +189,10 @@ class ProjectMode(unittest.TestCase):
         text = read(MODE)
         self.assertIn("The limit, stated plainly: an agent with write access to the specs repo can still rewrite", text)
         self.assertIn("nothing in the loop can stop that", text)
-        self.assertIsNotNone(section(text, "Changing an approved project"))
+        self.assertIsNotNone(section(read(SPLIT), "Changing an approved project"))
 
     def test_it_states_the_limits(self):
-        text = " ".join(section(read(MODE), "Changing an approved project").split())
+        text = " ".join(section(read(SPLIT), "Changing an approved project").split())
         for words in ("a speed bump, not a lock", "an item run that proposes or makes an amendment parks",
                       "To abandon it, a person runs `project_run.py amend --cancel --split S --repo R`",
                       "the way on is `approve` and then a person's `resume --approval HASH`",
