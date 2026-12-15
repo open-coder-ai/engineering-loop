@@ -2,6 +2,7 @@
 import contextlib
 import os
 
+import loop_paths
 import project_trust
 import project_unpark
 from project_run_base import FULL, Refused, Stopped, WHERE, layout2, now, read, spec_dir
@@ -69,21 +70,41 @@ def stop_at_park(ctx, status, item):
     raise Stopped(reason, needs)
 
 
-STREAK_WORDS = "items in a row are failed or parked"  # the words of the `Stop after` stop, whoever raises it
+STREAK_WORDS = "the run stopped after"  # the words of the `Stop after` stop, whoever raises it
 
 
 def streak_stop(ctx, status):
     """Raise Stopped when the failed or parked items in a row reach `Stop after`: name them and the way on.
 
-    A retried item no longer counts, so `project_step.py retry` on one of them is the way on (it lifts this stop).
+    The stop is a person's brake: only the person's `project_step.py resume` lifts it (lift_streak).
     """
     if status["streak"] < ctx["cfg"]["stop_after"]:
         return
-    names = [name for name, entry in status["items"].items() if entry["state"] in ("failed", "parked")]
-    first = item_words(ctx, names[0]) if names else "--item NAME"
-    raise Stopped(f"{status['streak']} {STREAK_WORDS} ({', '.join(names)})",
-                  f"a person to read the reasons; then project_step.py retry {first} puts one back (a retried item "
-                  "no longer counts; each is retried twice at most)")
+    raise Stopped(f"{STREAK_WORDS} {status['streak']} failed or parked features ({', '.join(counted(status))})",
+                  "a person to read the reasons, then run project_step.py resume to go on")
+
+
+def counted(status):
+    """Return the names of the failed or parked items, in the order status.json lists them."""
+    return [name for name, entry in status["items"].items() if entry["state"] in ("failed", "parked")]
+
+
+def lift_streak(status):
+    """Lift the `Stop after` stop (a resume): the items now failed or parked no longer count; return their names.
+
+    Layout 2 appends a `lifted` ending for each (the streak is derived from the endings); layout 1 clears its counter.
+    """
+    names = counted(status)
+    if status.get("ended") is not None:
+        for name in names:
+            status["ended"].append({"feature": name, "state": "lifted", "ended_at": loop_paths.utc_now(fraction=True)})
+        status["ended"].sort(key=project_trust.ended_key)
+        status["streak"] = project_trust.derived_streak(status["ended"])
+    else:
+        status["streak"] = 0
+        for entry in status["items"].values():
+            entry.pop("in_streak", None)
+    return names
 
 
 def split_state(status):

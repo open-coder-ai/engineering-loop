@@ -110,22 +110,31 @@ class Layout2(StepLayout2):
         self.ok("run", "--feature", "beta", split=False)
         self.assertEqual(self.status()["streak"], 0)
 
-    def test_three_different_features_stop_the_split_with_a_named_way_out_that_retry_takes(self):
-        """The stop names the three; resume says it stands; retry on one lifts it; the others stay counted."""
+    def test_three_different_features_stop_the_split_and_only_resume_lifts_it(self):
+        """The stop names the three; retry and run refuse in one line; resume lifts it and says so; work goes on."""
         self.started()
         self.plan(alpha="crash", beta="crash", gamma="crash")
         for name in ("alpha", "beta", "gamma"):
             self.ok("run", "--feature", name, split=False, code=1)
-        out = self.ok("resume", code=1)
-        self.assertIn("3 items in a row are failed or parked (alpha, beta, gamma)", out)
+        got, out, err = self.step("retry", "--feature", "alpha", split=False)
+        self.assertEqual(got, 2, out + err)
+        self.assertEqual(err.count("\n"), 1, err)
+        self.assertIn("the run stopped after 3 failed or parked features (alpha, beta, gamma)", err)
+        self.assertIn("a person runs project_step.py resume", err)
+        self.ok("run", "--feature", "alpha", split=False, code=2)  # the stop holds for a run too
+        out = self.ok("resume")
+        self.assertIn("the Stop after stop is lifted: alpha, beta, gamma no longer count", out)
         status = self.status()
-        self.assertIn("alpha, beta, gamma", status["stopped"]["reason"])
-        self.assertEqual(status["streak"], 3)
-        self.assertIn("project_step.py retry --feature", out)
+        self.assertEqual((status["streak"], status["stopped"]), (0, None))
         self.ok("retry", "--feature", "alpha", split=False)
-        status = self.status()
-        self.assertEqual((status["streak"], status["stopped"]), (2, None))
-        self.assertEqual(status["items"]["alpha"]["state"], "ready")
+        self.assertEqual(self.status()["items"]["alpha"]["state"], "ready")
+
+    def test_resume_with_no_stop_standing_lifts_nothing(self):
+        """The correct form: one failed feature, no stop, resume says nothing about lifting."""
+        self.started()
+        self.plan(alpha="crash")
+        self.ok("run", "--feature", "alpha", split=False, code=1)
+        self.assertNotIn("lifted", self.ok("resume"))
 
     def test_a_resume_after_a_crash_puts_the_dead_runs_back_to_ready_and_says_which(self):
         """Dead claims are dropped and their features read ready; a live session still refuses, never by hand edit."""

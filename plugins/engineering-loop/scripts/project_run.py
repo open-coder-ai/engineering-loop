@@ -84,7 +84,7 @@ from project_run_recover import (
 from project_run_stop import (
     PERSON, PERSON_STOP, check_orphans, close_split, item_words, named_item, next_repair, plugin_files_now,
     refuse_amending, refuse_closed, registered_repair, reopen_split, ship_split, split_state, stop_at_park,
-    STREAK_WORDS, stop_requested, streak_stop, unpark_accepts)
+    STREAK_WORDS, lift_streak, stop_requested, streak_stop, unpark_accepts)
 from project_run_amend import (
     AMEND_RULE, amend_skeleton, amendment_block, block_field, cancel_findings, cancel_texts, changed_names,
     files_changed, read_exact, shown_name)

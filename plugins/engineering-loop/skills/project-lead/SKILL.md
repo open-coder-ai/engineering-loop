@@ -87,8 +87,8 @@ output and `status.json`:
   `python [plugin scripts path]/project_run.py unpark --item [W00N] --repo [production repo]` (layout 1 only; for a
   split `--feature [feature]` in place of `--item [W00N]`) yourself, every word written out as idea-to-pr step 10 says for
   `approve`, so the person allows it at the prompt; then `resume` (below) and `run` that feature again. A grant is for
-  that exact command line only: never reuse it for another feature or split, and never change its words. The "Stop after" stop names the failed or parked features; the person reads their reasons, then
-  `retry --feature [one of them]` lifts it (`resume` says the stop stands until then). Any other stop
+  that exact command line only: never reuse it for another feature or split, and never change its words. The "Stop after" stop ("the run stopped after N failed or parked features") is the person's brake: report it and
+  end; `retry` refuses while it stands, and only the person's `resume` lifts it. Any other stop
   (budget, a stop request, a red branch after a repair) is the person's to settle: let each
   `run` still going end, start no new one, report it, and go to step 4 only when they say so. A stop the person made
   themselves (`project_run.py stop`) is lifted only by the person: every step, `resume` and `finish` too, refuses

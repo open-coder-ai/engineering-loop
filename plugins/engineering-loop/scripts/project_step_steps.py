@@ -31,16 +31,21 @@ def guarded(ctx, status, step):
         raise
 
 
-def load(ctx, backlog, streak_ok=False):
-    """Load the status through resume's checks (hash record, anchor, plugin pin, backlog); refuse a stopped one.
-
-    With streak_ok a stop that only says "N items in a row are failed or parked" loads: retry is how that stop ends.
-    """
+def load(ctx, backlog):
+    """Load the status through resume's checks (hash record, anchor, plugin pin, backlog); refuse a stopped one."""
     status = run.reopen_project(ctx, backlog, one_session=False)
     ctx["sync_base"] = copy.deepcopy(status)
-    if status.get("stopped") and not (streak_ok and run.STREAK_WORDS in status["stopped"]["reason"]):
+    if status.get("stopped"):
+        if status["stopped"]["reason"].startswith(run.STREAK_WORDS):  # the person's brake, one line
+            raise NotNow(f"{status['stopped']['reason']}; a person runs project_step.py resume to go on")
         raise NotNow(f"the project is stopped ({status['stopped']['reason']}); needed: "
                      f"{status['stopped']['needs']}; then project_step.py resume")
+    if status["streak"]:  # the brake holds before any step records it: one line, whoever asks
+        run.check_project(ctx, status["approval"])  # reads preflight.md: the `Stop after` number
+        try:
+            run.streak_stop(ctx, status)
+        except run.Stopped as halt:
+            raise NotNow(f"{halt.reason}; a person runs project_step.py resume to go on")
     return status
 
 
@@ -51,7 +56,8 @@ def resumed(ctx, status):
     run.retry_locks(ctx, status)
     run.budget_stop(ctx, status)  # before the preflight: its probe is a paid session
     run.run_preflight(ctx, status=status)
-    run.streak_stop(ctx, status)  # the stop stands while the failed or parked items are still counted: say so
+    if status["streak"] >= ctx["cfg"]["stop_after"]:  # the person's resume lifts the Stop after stop, and says so
+        print(f"resume: the Stop after stop is lifted: {', '.join(run.lift_streak(status))} no longer count")
     run.save(ctx, status)
     print("resumed: the checks and the preflight passed; next: project_step.py tip")
     return 0

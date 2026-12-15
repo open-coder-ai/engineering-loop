@@ -17,7 +17,7 @@ def retry(ctx, backlog, args):
         raise run.Refused("name the feature with --feature in a split, the item with --item in a layout-1 project")
     sync.install(ctx, own=[item])
     with run.synced(ctx):
-        status = load(ctx, backlog, streak_ok=True)
+        status = load(ctx, backlog)
         entry = status["items"].get(item)
         if entry is None:
             raise run.Refused(f"{item} is not an item of this project")
@@ -43,10 +43,6 @@ def retry(ctx, backlog, args):
         for name in CLEARED:
             entry.pop(name, None)
         (status.get("runs") or {}).pop(item, None)  # a claim whose process is gone
-        if status.get("stopped") and run.STREAK_WORDS in status["stopped"]["reason"]:
-            run.check_project(ctx, status["approval"])  # reads preflight.md: the `Stop after` number
-            if status["streak"] < ctx["cfg"]["stop_after"]:
-                status["stopped"] = None  # the stop the retry ends
         run.settle(status, backlog)
         project_status_rebuild.rebuild(ctx, status)
         run.save(ctx, status)

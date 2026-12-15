@@ -24,13 +24,13 @@ def derived_streak(ended):
     """Return how many different features, among the most recently ended, all failed or parked; 0 for a merge last.
 
     A feature counts once however many times it failed (its retries are attempts, not items), and a feature a later
-    `retried` entry put back to ready counts for nothing. The order is by end time, then name and state, so two
+    `retried` (or a resume's `lifted`) entry counts for nothing. The order is by end time, then name and state, so two
     processes that merge one list in either order read one streak.
     """
     counted, retried = set(), set()
     for one in sorted(ended, key=ended_key, reverse=True):
         name = one["feature"]
-        if one["state"] == "retried":
+        if one["state"] in ("retried", "lifted"):
             if name not in counted:
                 retried.add(name)
         elif one["state"] not in ("failed", "parked"):
