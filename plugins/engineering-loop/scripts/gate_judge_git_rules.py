@@ -32,6 +32,9 @@ from gate_judge_git_names import (
 )
 
 
+STAND_IN_REV = "a revision written by a command substitution, which the gate cannot resolve"
+
+
 class JudgeGitRules:
     """The git rules of the loop gate's judge: the git command."""
 
@@ -146,7 +149,8 @@ class JudgeGitRules:
                              "not read. Fetch without it, or name each refspec.")
             foreign = foreign_tree(word, args, where) if loop_branch(where) is not None else None
             if foreign:
-                found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
+                shown = re.sub(r"^0{40}\b", STAND_IN_REV, foreign)
+                found.append(f"git {word} takes the tree of {shown} onto a loop branch, which is neither HEAD nor "
                              "behind it: the gate judges only commits made on the branch itself.")
             found += fetched_onto(word, args, where) if word in ("fetch", "pull") else []
             if (word in ("fetch", "pull") or word == "remote" and args[:1] == ["update"]) and any(
