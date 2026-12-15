@@ -144,6 +144,39 @@ def span(seconds):
     return f"{hours}h{minutes:02d}m{secs:02d}s" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"
 
 
+AGENT_TOOLS = ("Agent", "Task")  # the tool calls that start a subagent
+
+
+def subagent_left(text):
+    """Return whether a session's stream output ends with a subagent that had not reported back (best-effort).
+
+    Print mode stops background work after its idle ceiling and drops the partial result, so a session whose
+    orchestrator ended its turn while the verifier ran leaves no result. The rows read: a `task_started` system row
+    opens a task, a `task_notification` row closes it; when a stream carries no task rows, a subagent call made with
+    `run_in_background` that no notification answers counts. Anything unreadable counts as none.
+    """
+    started, finished, launched = set(), set(), 0
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") == "system" and row.get("subtype") in ("task_started", "task_notification"):
+            kind, task = str(row.get("task_type") or "agent"), row.get("task_id")
+            if "agent" in kind and isinstance(task, str):
+                (started if row["subtype"] == "task_started" else finished).add(task)
+            continue
+        message = row.get("message")
+        for part in message.get("content") if isinstance(message, dict) and isinstance(message.get("content"), list) \
+                else []:
+            if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") in AGENT_TOOLS \
+                    and isinstance(part.get("input"), dict) and part["input"].get("run_in_background") is True:
+                launched += 1
+    return bool(started - finished) if started else launched > len(finished)
+
+
 NAME = re.compile(r"[A-Za-z0-9_.:-]{1,40}")  # a tool's or an item's name
 PATH = re.compile(r"[\w./\\:@+~ -]{1,200}")  # no "=", quote, comma or bracket: `password=abc` is never a path
 
