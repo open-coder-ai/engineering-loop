@@ -131,7 +131,7 @@ LIBRARIES = (
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
-    "collect_run_summary_ci.py",
+    "collect_run_summary_ci.py", "collect_run_summary_reply.py",
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "ignore_build_output.py",  # EL-G1: setup runs it once for a new repo; it checks nothing, so it is not drawn

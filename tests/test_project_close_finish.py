@@ -42,7 +42,7 @@ class FinishCloseReview(Layout2Case):
         path = os.path.join(self.folder, ".run", "handoff", "close", f"findings-close-security{suffix}.md")
         common = [self.folder, "--stage", "ship", "--agent", AGENT, "--task", "close", "--head", head]
         for step, args in (("begin", common + ["--findings-file", path, "--settings", self.settings]),
-                           ("save-findings", [self.folder, path]), ("end", common + ["--findings-file", path])):
+                           ("save-findings", [self.folder, path])):
             code, out, err = run_script("collect_run_summary.py", step, *args,
                                         stdin=text if step == "save-findings" else None)
             self.assertEqual(code, 0, out + err)

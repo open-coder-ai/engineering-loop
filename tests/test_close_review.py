@@ -47,11 +47,11 @@ class CloseCase(unittest.TestCase):
         return os.path.join(self.spec, ".run", "handoff", "close", f"findings-close-security{suffix}.md")
 
     def review(self, text, head=HEAD, round_=1):
-        """Run begin, save-findings and end for one close review of a head; return the findings file's path."""
+        """Run begin and save-findings (the save records the end) for a close review of a head; return the path."""
         path = self.file(round_)
         common = [self.spec, "--stage", "ship", "--agent", AGENT_NAME, "--task", "close", "--head", head]
         for step, extra, stdin in (("begin", ["--findings-file", path, "--settings", self.settings], None),
-                                   ("save-findings", None, text), ("end", ["--findings-file", path], None)):
+                                   ("save-findings", None, text)):  # the save records the end
             args = [self.spec, path] if step == "save-findings" else common + extra
             code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env, stdin=stdin)
             self.assertEqual(code, 0, out + err)
@@ -206,7 +206,7 @@ class Check(CloseCase):
         path = os.path.join(self.spec, ".run", "handoff", "findings-review.md")
         common = [self.spec, "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--head", HEAD]
         for step, extra, stdin in (("begin", ["--findings-file", path, "--settings", self.settings], None),
-                                   ("save-findings", None, findings(OTHER)), ("end", ["--findings-file", path], None)):
+                                   ("save-findings", None, findings(OTHER))):
             args = [self.spec, path] if step == "save-findings" else common + extra
             code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env, stdin=stdin)
             self.assertEqual(code, 0, out + err)

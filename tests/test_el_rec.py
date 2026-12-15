@@ -133,9 +133,17 @@ class SavedReplyClosesItsEnd(Case):
         self.assertEqual(code, 2, out)  # refused: the start the file names is closed already
         self.assertEqual(len(self.events()), before)
 
-    def test_an_agent_with_a_shell_is_never_closed_by_a_save(self):
+    def test_a_read_only_reviewer_is_closed_by_the_save_the_orchestrator_makes(self):
         target = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
         self.run_summary("begin", self.spec, "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
+                         "--findings-file", target)
+        code, out = self.run_summary("save-findings", self.spec, target, stdin=CLEAN)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([event["kind"] for event in self.events()], ["start", "agent"])
+
+    def test_an_agent_that_is_not_one_of_those_is_never_closed_by_a_save(self):
+        target = os.path.join(self.spec, ".run", "handoff", "T01", "findings-review.md")
+        self.run_summary("begin", self.spec, "--stage", "build", "--agent", "builder-agent", "--task", "T01",
                          "--findings-file", target)
         self.run_summary("save-findings", self.spec, target, stdin=CLEAN)
         self.assertEqual([event["kind"] for event in self.events()], ["start"])

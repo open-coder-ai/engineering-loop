@@ -24,7 +24,8 @@ from collect_run_summary_log import (
 )
 from collect_run_summary_close import close_saved
 from collect_run_summary_record import open_runs
-from loop_md import read_text, shown, stdin_text, stop, write_atomic
+from collect_run_summary_reply import reply_text
+from loop_md import read_text, shown, stop, write_atomic
 
 
 def where(args):
@@ -171,7 +172,10 @@ def end(args):
 def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
-    text, notes = tidy_findings(stdin_text().rstrip() + "\n")
+    reply = reply_text("save-findings", args)
+    if reply is None:
+        return 1
+    text, notes = tidy_findings(reply.rstrip() + "\n")
     rel, named = findings_rel(args.spec_dir, target), given_paths(args.spec_dir)
     if rel not in named and not recovers(args.spec_dir, rel, named, "save"):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
@@ -221,7 +225,10 @@ def save_evidence(args):
         """Return a line with control characters and a comment opener escaped."""
         return shown(line).replace("<!--", "\\x3c!--")
     items, notes, noted = [], [], False
-    for line in file_lines(stdin_text()):
+    reply = reply_text("save-evidence", args)
+    if reply is None:
+        return 1
+    for line in file_lines(reply):
         line = line.strip()
         noted = noted or line.startswith("## Not checked")
         if noted and line.startswith("- "):

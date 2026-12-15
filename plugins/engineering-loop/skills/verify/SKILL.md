@@ -89,8 +89,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `end` that return (`--wrong-report` as above).
 5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (`begin` before and `end` after,
    `--stage verify`, no findings file, `end --blocking 0 --non-blocking 0`; Run log, `run-log.md`) with the commit where the branch left the default branch,
-   the head commit and the checkout folder. Give its reply on stdin (a here-document with a quoted marker) to
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder]`, which renumbers and
+   the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder] --file [that path]`, which renumbers and
    escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
    missing or unreadable is saved as an empty one (`0 items listed`) and noted in the run summary, and an item the
    lister left out is not refused. With `0 items listed` go on to step 6. Otherwise start a
