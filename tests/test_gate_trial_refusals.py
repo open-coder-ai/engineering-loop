@@ -20,6 +20,7 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import gate_base  # noqa: E402
 import gate_base_clock  # noqa: E402
+import gate_sed  # noqa: E402
 import gate_trust  # noqa: E402
 import gate_unread  # noqa: E402
 import loop_gate  # noqa: E402
@@ -50,12 +51,12 @@ class SedPrintsOfThePlugin(reach.PluginReach):
             self.assertTrue(self.refused(command), command)
 
     def test_the_print_shape_is_exact(self):
-        self.assertTrue(gate_trust.sed_prints_only(["-n", "1,40p", "a.md"]))
-        self.assertTrue(gate_trust.sed_prints_only(["--silent", "$p", "a.md", "b.md"]))
+        self.assertTrue(gate_sed.prints_only(["-n", "1,40p", "a.md"]))
+        self.assertTrue(gate_sed.prints_only(["--silent", "$p", "a.md", "b.md"]))
         for args in ([], ["-n"], ["-n", "1,40p", "-i", "a.md"], ["-n", "-e", "1p", "a.md"], ["-i", "1p", "a.md"],
                      ["-n", "1,40pw", "a.md"], ["-n", "1,40p;1d", "a.md"], ["-n", "/x/p", "a.md"],
                      ["-n", "1~2p", "a.md"], ["-nE", "1p", "a.md"]):
-            self.assertFalse(gate_trust.sed_prints_only(args), args)
+            self.assertFalse(gate_sed.prints_only(args), args)
 
 
 for _name in [name for name in dir(reach.PluginReach) if name.startswith("test_")]:

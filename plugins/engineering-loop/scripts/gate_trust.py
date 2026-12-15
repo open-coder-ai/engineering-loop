@@ -6,6 +6,7 @@ import subprocess
 
 import gate_config
 import gate_folders
+import gate_sed
 import loop_paths
 from gate_trust_tar import tar_places
 
@@ -446,30 +447,14 @@ TREE_WRITERS = ("checkout", "restore", "reset", "stash", "clean", "apply", "am",
                 "cherry-pick", "revert", "switch", "rm", "mv")
 
 
-SED_QUIET = ("-n", "--quiet", "--silent")
-SED_PRINT = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")  # 1,40p  5p  10,$p  $p: a line range printed, nothing else
-
-
-def sed_prints_only(args):
-    """Say whether a sed command is exactly a line-range print: only -n, --quiet or --silent as options, one script of
-    the form N,Mp (no w, e, r, s or y command, no -i, -f, -e, -s or combined flags), then the files it reads."""
-    words = list(args)
-    while words and words[0] in SED_QUIET:
-        words.pop(0)
-    return len(words) >= 1 and bool(SED_PRINT.fullmatch(words[0])) and not any(
-        word.startswith("-") and word != "-" for word in words[1:])
-
-
 def reads_only(program, args, git_word=None):
     """Say whether a command only reads its words: a program on the read-only list, find with no action that
-    writes or runs, sed with only a line-range print script, or git log, show, diff, status and the other git reads."""
+    writes or runs, a sed that only prints lines, or git log, show, diff, status and the other git reads."""
     if program == "git":
         return git_word in GIT_READS
     if program == "find":
         return not set(FIND_WRITES) & set(args)
-    if program == "sed":
-        return sed_prints_only(args)
-    return program in READ_ONLY
+    return program in READ_ONLY or program == "sed" and gate_sed.prints_only(args)
 
 
 @functools.lru_cache(maxsize=None)
