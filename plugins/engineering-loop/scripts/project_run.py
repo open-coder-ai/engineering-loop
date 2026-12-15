@@ -66,8 +66,8 @@ from project_run_text import (
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
     script_rules, setting, stall_minutes, tool_rules, twinned)
 from project_run_usage import (
-    MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
-    transcript_usage, usage_of)
+    MAX_COST, MAX_TOKENS, add_probe, add_usage, capped_usd, cost_of, first_session, project_seconds_left,
+    result_of_output, transcript_usage, usage_of)
 from project_run_job import end_job, join_job
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
@@ -1019,22 +1019,6 @@ def probe_totals(ctx, status):
         if os.path.basename(path) not in counted:
             add_probe(totals, output_of(path))
     return totals
-
-
-def add_probe(totals, output):
-    """Add a probe session's tokens and cost to the totals, not to the item-session count the budget limits.
-
-    A probe is the preflight's own check, not work on an item, so it never uses up the project's session budget
-    (and never makes a measured or costed item session look unreported); what it spent still counts toward the
-    token and usd budgets, and `probe_sessions` says how many ran.
-    """
-    scratch = {"sessions_measured": 0, "tokens": None}
-    add_usage(scratch, output)
-    totals["probe_sessions"] = totals.get("probe_sessions", 0) + 1
-    totals["tokens"] = None if scratch["tokens"] is None and totals["tokens"] is None else (
-        (totals["tokens"] or 0) + (scratch["tokens"] or 0))
-    totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + scratch.get("cache_read_tokens", 0)
-    totals["usd"] = totals.get("usd", 0.0) + scratch.get("usd", 0.0)
 
 
 def count_probes(ctx, status):
