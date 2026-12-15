@@ -140,11 +140,12 @@ CHECKS_REFUSAL = ("gh api writes a commit status, a check run or a check suite, 
                 "does that. Only a person does.")
 
 
-REVIEW_REFUSAL = ("gh api writes a pull request review: no agent posts a review. Reply to a review comment or an "
-                  "issue comment instead.")
+REVIEW_REFUSAL = ("gh api writes a pull request review: no agent posts a review. Only a person does; say what is "
+                  "needed in your report.")
 
 
-APPROVE_REFUSAL = "gh pr review --approve and an API review with event=APPROVE: no agent approves a pull request."
+APPROVE_REFUSAL = ("gh pr review --approve and an API review with event=APPROVE: no agent approves a pull request. "
+                   "Only a person reviews and approves it.")
 
 
 def approves(args):

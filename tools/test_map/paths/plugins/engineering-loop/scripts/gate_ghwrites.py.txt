@@ -1,0 +1,4 @@
+test_figure
+test_gate_gh_writes
+test_gate_split
+test_skill_commands

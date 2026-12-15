@@ -534,9 +534,10 @@ class ItemBaseNamed(ItemRepo):
         self.refused("gh pr edit loop/%s-export --base main" % self.number, "item base:", **self.head)
 
     def test_a_base_change_to_the_item_base_and_edits_without_one_are_silent(self):
-        for command in (f"gh pr edit --base {BASE}", f"gh pr edit 12 -B {BASE}", "gh pr edit 12 --title t",
-                        "gh pr edit --add-label bug", f"gh pr edit 12 --body --base"):
+        for command in ("gh pr edit 12 --title t", "gh pr edit 12 --body --base"):
             self.assertIsNone(self.hook(command, **self.head), command)
+        for command in (f"gh pr edit --base {BASE}", f"gh pr edit 12 -B {BASE}", "gh pr edit --add-label bug"):  # EL-GATE2
+            self.refused(command, "no agent changes", **self.head)
 
     def test_a_base_change_through_the_api_is_refused_unless_it_is_the_item_base(self):
         api = "gh api -X PATCH repos/o/r/pulls/12"
@@ -545,22 +546,24 @@ class ItemBaseNamed(ItemRepo):
                         "-f base=main", "gh api -XPATCH repos/o/r/pulls/12 -f base=main",
                         "gh api repos/o/r/pulls/12 -f base=main", f"{api} -f title=t -f base=main"):
             self.refused(command, "item base:", **self.head)
-        for command in (f"{api} -f base={BASE}", f"{api} -f title=t", f"{api} -f body=base=main",
-                        "gh api repos/o/r/pulls/12", "gh api -X GET repos/o/r/pulls/12 -f base=main"):
+        for command in ("gh api repos/o/r/pulls/12", "gh api -X GET repos/o/r/pulls/12 -f base=main"):
             self.assertIsNone(self.hook(command, **self.head), command)
+        for command in (f"{api} -f base={BASE}", f"{api} -f title=t", f"{api} -f body=base=main"):  # EL-GATE2
+            self.refused(command, "no agent writes", **self.head)
 
     def test_a_base_change_from_a_file_is_refused(self):
         write(self.repo, "change.json", '{"base": "main"}')
         self.refused("gh api -X PATCH repos/o/r/pulls/12 --input change.json", "item base:", **self.head)
-        write(self.repo, "change.json", '{"title": "t"}')
-        self.assertIsNone(self.hook("gh api -X PATCH repos/o/r/pulls/12 --input change.json", **self.head))
+        write(self.repo, "change.json", '{"title": "t"}')  # EL-GATE2: any api write to a pull request is refused
+        self.refused("gh api -X PATCH repos/o/r/pulls/12 --input change.json", "no agent writes", **self.head)
 
     def test_a_pull_request_of_another_branch_is_not_the_loops_to_judge(self):
-        self.assertIsNone(self.hook("gh pr edit 12 --base main", FAKE_GH_HEAD="feature/x"))
+        self.assertNotIn("item base:", self.hook("gh pr edit 12 --base main", FAKE_GH_HEAD="feature/x")[
+            "permissionDecisionReason"])  # still refused, by the EL-GATE2 rule for a pr edit past title and body
 
     def test_a_base_change_off_a_loop_branch_is_silent(self):
         self.git("checkout", "-q", "main")
-        self.assertIsNone(self.hook("gh pr edit --base other"))
+        self.assertIn("no agent changes", self.hook("gh pr edit --base other")["permissionDecisionReason"])  # EL-GATE2
 
 
 class SingleRunBaseChange(ItemRepo):
@@ -583,9 +586,10 @@ class SingleRunBaseChange(ItemRepo):
             self.assertIn("default branch main", answer["permissionDecisionReason"], command)
 
     def test_the_default_branch_and_edits_that_leave_the_base_alone_are_silent(self):
-        for command in ("gh pr edit --base main", "gh pr edit 3 --title t", "gh pr create --base other --fill",
-                        "gh api -X PATCH repos/o/r/pulls/3 -f base=main"):
+        for command in ("gh pr edit 3 --title t", "gh pr create --base other --fill"):
             self.assertIsNone(self.hook(command, **self.head), command)
+        for command in ("gh pr edit --base main", "gh api -X PATCH repos/o/r/pulls/3 -f base=main"):  # EL-GATE2
+            self.assertIn("no agent", self.hook(command, **self.head)["permissionDecisionReason"], command)
 
 
 class HooksInstalled(ItemRepo):

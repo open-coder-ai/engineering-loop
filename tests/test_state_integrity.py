@@ -143,7 +143,7 @@ class StateGate(StateGateBase):
         path = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
         with open(path, encoding="utf-8") as handle:
             matcher = json.load(handle)["hooks"]["PreToolUse"][0]["matcher"]
-        self.assertEqual(matcher, "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit")
+        self.assertEqual(matcher, "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit")
         tools = ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
         self.assertEqual({tool for tool in tools if re.fullmatch(matcher, tool)}, set(tools))
         self.assertEqual(set(loop_gate.FILE_TOOLS), {"Write", "Edit", "MultiEdit", "NotebookEdit"})

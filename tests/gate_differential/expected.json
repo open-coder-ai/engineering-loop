@@ -7947,7 +7947,7 @@
 {
 "group": "confirm",
 "fixture": "clean",
-"cmd": "gh api repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md",
+"cmd": "gh api -X GET repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md",
 "refused": false,
 "why": ""
 },
@@ -7961,7 +7961,7 @@
 {
 "group": "confirm",
 "fixture": "clean",
-"cmd": "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
+"cmd": "gh api -X GET 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
 "refused": false,
 "why": ""
 }

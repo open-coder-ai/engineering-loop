@@ -103,12 +103,17 @@ class GhApiSpellings(TrustBase):
     def test_ordinary_gh_api_calls_stay_silent(self):
         for command in ("gh api repos/x/y/pulls", "gh api repos/acme/prod/pulls",
                         "gh api -X GET repos/acme/prod/pulls",
-                        "gh api repos/acme/prod/issues/1/comments -F body=@notes.md",
-                        "gh api --method=POST repos/acme/prod/issues -f title=x -F body=@notes.md",
                         "gh api repos/acme/prod/contents/README.md -X PUT -F message=m -F content=YWJj "
                         "-F branch=@feature.txt", "gh api graphql -f query='{ viewer { login } }'",
                         "gh api --paginate repos/acme/prod/pulls?per_page=100 --jq '.[].number'"):
             self.assertEqual(self.refusals(command), [], command)
+
+    def test_an_api_write_to_issues_is_refused_by_el_gate2(self):
+        for command in ("gh api repos/acme/prod/issues/1/comments -F body=@notes.md",
+                        "gh api --method=POST repos/acme/prod/issues -f title=x -F body=@notes.md"):
+            found = self.refusals(command)
+            self.assertEqual(len(found), 1, command)
+            self.assertIn("no agent writes", found[0], command)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from gate_ghwords import (
 from gate_shell import subcommand, words
 from gate_gitrepo import known, named_elsewhere, stuck_refusal, stuck_repo
 from gate_gitrefs import named_branches
+from gate_ghwrites import api_refusal, issue_refusal, pr_refusal
 from gate_rules import rule_default_merge
 from gate_judge_gh_names import (
     REVIEW_ENDPOINT, MERGE_ENDPOINT, PULL_ENDPOINT, PULL_CREATE, PULL_EDIT, GRAPHQL_UPDATE, GRAPHQL_MERGE,
@@ -73,11 +74,14 @@ class JudgeGhRules:
                 return self.unreadable(folder, "gh's subcommand is built at run time")
             if kind == "review" and approves(after[at + 1:]):
                 return [APPROVE_REFUSAL]
-            if kind == "edit" and pr_base(after[at + 1:]):
+            refused = pr_refusal(kind, after[at + 1:])
+            if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)
                 return self.lost_folder(folder, "gh pr edit") + self.pull_request(
-                    "base", folder, text, named_branches("edit", args), reference, repo, pr_base(args))
+                    "base", folder, text, named_branches("edit", args), reference, repo, pr_base(args)) + refused
+            if refused:
+                return refused
             if kind in ("create", "merge"):
                 lost = self.lost_folder(folder, f"gh pr {kind}")
                 args = after[at + 1:]
@@ -88,6 +92,11 @@ class JudgeGhRules:
                 operand = merge_operand(args)
                 named = merge_target(args) or (None if not operand or LOOP_REF.match(operand) else operand)
                 return lost + self.pull_request("merge", folder, text, named_branches("merge", args), named, repo)
+        if word == "issue":
+            kind = subcommand(after, GH_VALUE_FLAGS)[1]
+            if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
+                return self.unreadable(folder, "gh's subcommand is built at run time")
+            return issue_refusal(kind)
         if word == "api":
             blob = " ".join(after) + " " + " ".join(self.query_files(after, cwd))
             graph = is_graphql(after)
@@ -122,6 +131,7 @@ class JudgeGhRules:
             if moved:
                 return [f"default-merge: gh api {moved}, which rewrites branches on the remote. Only a person does "
                         "that."]
+            refused = api_refusal(after, graph, blob)
             endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
                          REVIEW_ENDPOINT)
             judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints
@@ -147,7 +157,8 @@ class JudgeGhRules:
             bases = api_bases(after, self.query_files(after, cwd)) if edited and method != "GET" else []
             if bases:
                 return self.lost_folder(folder, "gh api") + self.pull_request(
-                    "base", folder, text, [], edited.group(2), edited.group(1), bases)
+                    "base", folder, text, [], edited.group(2), edited.group(1), bases) + refused
+            return refused
         return []
 
     def pull_request(self, event, folder, text, branches, reference, repo, base=None):

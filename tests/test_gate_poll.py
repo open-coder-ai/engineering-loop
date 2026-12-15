@@ -71,14 +71,14 @@ class Poll(Blind):
         self.assertIn("Engineering loop: refused", self.hook('s=$(gh pr view 5 --json state --jq .state); echo "$s"')
                       or "")
 
-    def test_the_other_writes_to_a_pull_request_are_not_the_gates_to_refuse_so_the_skill_forbids_them(self):
-        """Measured 2026-12-15: these pass the hook. The lead skill's step 5 names each as never run; the gate is
-        unchanged. A change here is a gate change and an owner decision, not part of EL-POLL."""
+    def test_the_other_writes_to_a_pull_request_are_refused_by_the_gate_and_forbidden_by_the_skill(self):
+        """Measured 2026-12-15 (EL-POLL): these passed the hook. EL-GATE2 refuses each; the lead skill's step 5 still
+        names each as never run."""
         self.git("checkout", "-q", "main")
         for command in ("gh pr review 5 --comment -b x", "gh pr close 5", "gh pr comment 5 --body x",
                         "gh api -X PATCH repos/o/r/pulls/5 -f state=closed",
                         "gh api -X POST repos/o/r/issues/5/comments -f body=x", "gh api -X DELETE repos/o/r/pulls/5"):
-            self.assertIsNone(self.hook(command), command)
+            self.assertIn("Engineering loop: refused", self.hook(command) or "", command)
         with open(SKILL, encoding="utf-8") as handle:
             text = " ".join(handle.read().split())
         self.assertIn("never merge it, approve it, comment on it, close it, edit it or call a `gh api` write "

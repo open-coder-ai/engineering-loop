@@ -34,8 +34,9 @@ class HookSeenCount(StateGateBase):
         with open(os.path.join(SCRIPTS, "..", "hooks", "claude-hooks.json"), encoding="utf-8") as handle:
             matcher = json.load(handle)
         tools = matcher["hooks"]["PreToolUse"][0]["matcher"].split("|")
-        self.assertEqual(tools, ["Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit"])
+        self.assertEqual(tools, ["Bash", "PowerShell", "Monitor", "Write", "Edit", "MultiEdit", "NotebookEdit"])
         inputs = {"Bash": {"command": "git status"}, "PowerShell": {"command": "Get-ChildItem"},
+                  "Monitor": {"command": "git status", "description": "watch", "timeout_ms": 1000},
                   "Write": {"file_path": os.path.join(self.repo, "notes.txt"), "content": "x"},
                   "Edit": {"file_path": os.path.join(self.repo, "notes.txt"), "old_string": "x", "new_string": "y"},
                   "MultiEdit": {"file_path": os.path.join(self.repo, "notes.txt"), "edits": []},

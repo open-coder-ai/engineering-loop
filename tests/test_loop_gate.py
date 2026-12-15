@@ -271,7 +271,7 @@ class LoopGate(RepoCase):
             'gh pr list --search "merge conflict"',
             "gh pr view 5",
             "gh pr checks --watch",
-            'gh pr comment 5 --body "do not merge; create a follow-up"',
+            "gh pr view 5 --comments",
             "gh api repos/o/r/pulls/5/merge",
             'echo "git commit -am wip"',
             "git log --grep commit",
@@ -878,10 +878,11 @@ class LoopGate(RepoCase):
         allowed = (
             "gh api graphql -f query='mutation { mergeBranch(input: {repositoryId: \"r\", base: \"topic\", "
             "head: \"x\"}) { x } }'",
+            "gh api repos/o/r/git/refs/heads/main", "gh api repos/o/r/merges")
+        elsewhere = (  # EL-GATE2: not the default branch, but any write to a git ref or a merge is refused
             "gh api -X PATCH repos/o/r/git/refs/heads/topic -f sha=abc",
             "gh api repos/o/r/git/refs -f ref=refs/heads/topic -f sha=abc",
-            "gh api repos/o/r/merges -f base=topic -f head=x",
-            "gh api repos/o/r/git/refs/heads/main", "gh api repos/o/r/merges")
+            "gh api repos/o/r/merges -f base=topic -f head=x")
         for branch in ("main", "feature"):
             if branch == "feature":
                 self.git("checkout", "-q", "-b", "feature")
@@ -891,6 +892,9 @@ class LoopGate(RepoCase):
                                 or "default-merge" in reason, (branch, command, reason))
             for command in allowed:
                 self.assertIsNone(self.hook(command), (branch, command))
+            for command in elsewhere:
+                reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+                self.assertIn("no agent writes", reason, (branch, command))
 
     def test_default_merge_the_hook_refuses_graphql_ref_moves_whatever_the_ref(self):
         for branch in ("main", "feature"):
