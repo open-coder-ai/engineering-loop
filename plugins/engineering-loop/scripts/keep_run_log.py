@@ -4,11 +4,11 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
+import loop_git
 from loop_md import stop
 
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
@@ -94,16 +94,13 @@ def keep(spec_dir):
 def committed(spec_dir):
     """Say whether the kept log is saved: a specs repo holds it unchanged, or the folder is not in a git repo."""
     kept = os.path.join(spec_dir, "run-log.jsonl")
-    try:
-        done = subprocess.run(["git", "-C", spec_dir, "status", "--porcelain", "--", "run-log.jsonl"],
-                              capture_output=True, text=True, check=False)
-        tracked = subprocess.run(["git", "-C", spec_dir, "ls-files", "--error-unmatch", "run-log.jsonl"],
-                                 capture_output=True, text=True, check=False)
-    except OSError:
-        return os.path.isfile(kept)  # no git program: the file's presence is all there is to check
-    if done.returncode != 0:
+    # loop_git.git is hardened: a repo whose config names a program stops the call
+    inside = loop_git.git(spec_dir, "rev-parse", "--is-inside-work-tree")
+    if inside.returncode != 0:
         return os.path.isfile(kept)  # not a git work tree (folder mode)
-    return tracked.returncode == 0 and not done.stdout.strip()
+    changed = loop_git.git(spec_dir, "status", "--porcelain", "--", "run-log.jsonl")
+    tracked = loop_git.git(spec_dir, "ls-files", "--error-unmatch", "--", "run-log.jsonl")
+    return tracked.returncode == 0 and changed.returncode == 0 and not changed.stdout.strip()
 
 
 def remove_run(spec_dir):
