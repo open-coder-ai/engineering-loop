@@ -7,6 +7,7 @@ import json
 import loop_paths
 import os
 import re
+import stat
 import sys
 import time
 from gate_base import CLOCK, CannotCheck, HOOK_SECONDS, git, loop_branch, read, write_json_atomically
@@ -54,7 +55,7 @@ def mark_hook_seen(repo, session=None, denied=None):
                     return
                 if denied is not None:
                     return  # a count is not worth a slow refusal: the lock is busy, so it is not counted
-            if os.path.lexists(lock) and not os.path.isfile(lock):  # a folder or a link: no call holds that
+            if not_a_file(lock):  # a folder or a link where the lock goes: no call holds that
                 break_stale_lock(lock)
                 print("engineering loop: hook call not counted in hook-seen.json: its lock is not a file",
                       file=sys.stderr)
@@ -119,6 +120,15 @@ def mark_hook_seen(repo, session=None, denied=None):
                 pass
     except OSError:
         return
+
+
+def not_a_file(path):
+    """Say whether something other than a regular file is at the path (one look, so a lock taken or put back as it is
+    read is no answer: it is gone, or a file)."""
+    try:
+        return not stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def holder_gone(holder):
