@@ -9,7 +9,7 @@
 - [ ] `python3 tools/build_packaging.py --check --base origin/main` is clean
 - [ ] If anything under `plugins/` changed: the generated manifests are rebuilt with
       `python3 tools/build_packaging.py`, and the plugin version in
-      `plugins/engineering-loop/.claude-plugin/plugin.json` is the frozen one (or bumped, once the phase is open)
+      `plugins/engineering-loop/.claude-plugin/plugin.json` is higher than the merge base's (the phase is open)
 - [ ] Every commit is signed off (`git commit -s`)
 - [ ] A control that fires on correct work is treated as a bug: this change does not add one, or the PR says
       which existing one it fixes
