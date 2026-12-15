@@ -228,18 +228,16 @@ class AcceptedByTheScripts(RepoCase):
         code, saved, err = run_script("collect_run_summary.py", "save-findings", spec, target, stdin=rows, cwd=spec)
         return code, saved + err, base
 
-    def test_the_list_numbers_each_item_and_the_answers_as_written_are_saved_and_ended(self):
+    def test_the_list_numbers_each_item_and_the_answers_as_written_are_saved_and_ended_by_the_save(self):
         spec, text, count = self.evidence()
         self.assertEqual(count, 4, text)
         rows = "blocking: [other] lib.py:5 evidence 1: fix: delete thin, call other directly\n" + "".join(
             f"non-blocking: lib.py:9 evidence {n}: keep: thin2 is the public name test_lib imports\n"
             for n in range(2, count + 1)) + f"findings: 1 blocking, {count - 1} non-blocking\n"
-        code, out, base = self.save(spec, rows)
+        code, out, _ = self.save(spec, rows)
         self.assertEqual(code, 0, out)
         self.assertTrue(os.path.isfile(os.path.join(spec, FINDINGS)))
-        code, out, err = run_script("collect_run_summary.py", "end", spec, *base[:4], "--findings-file", FINDINGS,
-                                    cwd=spec)
-        self.assertEqual(code, 0, out + err)
+        self.assertIn("closed by the save", out)  # the save records the reviewer's end
         with open(os.path.join(spec, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
             ends = [json.loads(line) for line in handle if '"end"' in line or '"agent"' in line]
         self.assertTrue(ends)

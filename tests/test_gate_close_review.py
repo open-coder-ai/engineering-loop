@@ -61,15 +61,14 @@ class CloseReviewGate(RepoCase):
             handle.write("Budget per run: 50 agent runs · none tokens\n")
 
     def review(self, text, head=None, round_=1, end=True):
-        """Record begin, the findings file and (with end) the return of one close review round."""
+        """Record begin and, with end, the saved findings file (the save records the return) of a close review round."""
         suffix = "" if round_ == 1 else f"-round{round_}"
         path = os.path.join(self.spec, ".run", "handoff", "close", f"findings-close-security{suffix}.md")
         common = [self.spec, "--stage", "ship", "--agent", AGENT, "--task", "close", "--head", head or self.head]
         settings = os.path.join(self.home, "engineering-loop.md")
-        steps = [("begin", common + ["--findings-file", path, "--settings", settings]),
-                 ("save-findings", [self.spec, path])]
-        if end:
-            steps.append(("end", common + ["--findings-file", path]))
+        steps = [("begin", common + ["--findings-file", path, "--settings", settings])]
+        if end:  # the save closes the reviewer's end itself; without it the review is begun and never returned
+            steps.append(("save-findings", [self.spec, path]))
         for step, args in steps:
             code, out, err = run_script("collect_run_summary.py", step, *args, env=self.env,
                                         stdin=text if step == "save-findings" else None)
