@@ -1,0 +1,94 @@
+"""Check an installed plugin's files against its own hash list (files.sha256) and name a mismatch in one line."""
+import argparse
+import hashlib
+import json
+import os
+import sys
+
+LIST = "files.sha256"
+SKIP = {"__pycache__"}
+NAMED = 3  # file names a mismatch line gives
+
+
+def digest(path):
+    """Return the sha256 of a file, a CRLF read as LF so a checkout with Windows line ends hashes as the source."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if b"\0" not in data:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+def listing(plugin_dir):
+    """Return {path relative to the plugin, with /: sha256} of every file in it except the list and bytecode."""
+    found = {}
+    for top, folders, files in os.walk(plugin_dir):
+        folders[:] = sorted(name for name in folders if name not in SKIP)
+        for name in files:
+            path = os.path.join(top, name)
+            rel = os.path.relpath(path, plugin_dir).replace(os.sep, "/")
+            if rel != LIST and not name.endswith(".pyc") and not os.path.islink(path):
+                found[rel] = digest(path)
+    return found
+
+
+def hash_text(plugin_dir):
+    """Return the text of the hash list: one `sha256  path` line per file, sorted by path."""
+    return "".join(f"{value}  {rel}\n" for rel, value in sorted(listing(plugin_dir).items()))
+
+
+def kept(plugin_dir):
+    """Return {path: sha256} from the plugin's own list, or None when it has none or cannot be read."""
+    try:
+        with open(os.path.join(plugin_dir, LIST), encoding="utf-8") as handle:
+            rows = [line.split("  ", 1) for line in handle.read().splitlines() if line.strip()]
+        return {rel: value for value, rel in rows}
+    except (OSError, ValueError):
+        return None
+
+
+def version(plugin_dir):
+    """Return the version in the plugin's plugin.json, or 'unknown'."""
+    try:
+        with open(os.path.join(plugin_dir, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
+            found = json.load(handle).get("version")
+    except (OSError, ValueError, AttributeError):
+        return "unknown"
+    return found if isinstance(found, str) and len(found) <= 64 else "unknown"
+
+
+def names(items):
+    """Return up to NAMED file names, then how many more."""
+    items = sorted(items)
+    return ", ".join(items[:NAMED]) + (f" and {len(items) - NAMED} more" if len(items) > NAMED else "")
+
+
+def check(plugin_dir):
+    """Return (exit code, the one line): 0 when every file matches the list, 1 on a mismatch, 2 when unmeasured."""
+    expected = kept(plugin_dir)
+    if not expected:
+        return 2, f"plugin skew: unmeasured ({LIST} is missing or empty in {os.path.basename(plugin_dir)})"
+    actual = listing(plugin_dir)
+    changed = [rel for rel in actual if rel in expected and actual[rel] != expected[rel]]
+    missing = [rel for rel in expected if rel not in actual]
+    extra = [rel for rel in actual if rel not in expected]
+    if not (changed or missing or extra):
+        return 0, f"plugin skew: none (all {len(actual)} files of version {version(plugin_dir)} match {LIST})"
+    parts = [f"{len(items)} {word} ({names(items)})" for word, items in
+             (("changed", changed), ("missing", missing), ("extra", extra)) if items]
+    return 1, (f"plugin skew: the installed plugin (version {version(plugin_dir)}) differs from its own {LIST}: "
+               + ", ".join(parts) + "; it is not the source you read, so reinstall it before you trust a run")
+
+
+def main(argv=None):
+    """Print the one line for the plugin folder (default: this one) and exit with its code."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plugin-dir", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        help="the plugin folder to check (default: the one this script is in)")
+    code, line = check(parser.parse_args(argv).plugin_dir)
+    print(line)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

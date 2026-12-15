@@ -58,6 +58,12 @@ def main(argv=None):
     wri.add_argument("spec_dir", help="the spec folder in the specs repo")
     wri.add_argument("--result", default="[merged #PR | PR open #PR | stopped: reason]")
     wri.add_argument("--plugin-dir", default=PLUGIN_DIR, help="the plugin folder the Tool line reads")
+    wri.add_argument("--repo", default=".", help="the production repo whose gate refusals the Gate line counts")
+    wri.add_argument("--session-result", action="append", help="an item session's JSON result: its spend, when the "
+                     "Agent results carried none; repeat")
+    stopped = wri.add_mutually_exclusive_group()
+    stopped.add_argument("--failed", metavar="WHY", help="the run failed: write the summary all the same, with why")
+    stopped.add_argument("--parked", metavar="WHY", help="the run is parked: write the summary all the same")
     wri.set_defaults(run=write)
     bud = commands.add_parser("budget", help="compare the run so far with its budget; exit 1 when a limit is reached")
     bud.add_argument("spec_dir", help="the spec folder in the specs repo")

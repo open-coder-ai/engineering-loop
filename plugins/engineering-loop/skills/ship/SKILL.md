@@ -63,7 +63,7 @@ progress sub-agent before you start it, and `nothing` when you have confirmed it
    - Result, CI and Left open are the values the orchestrator gives it, else the template's brackets. The Tool line is
      copied as the template has it.
    (b) run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: exit 1 means the
-   log's starts and returns do not match; fix the log, never the summary. It fills the Tool line. Read the file
+   log's starts and returns do not match; fix the log, never the summary. It fills the Tool line and the Gate refusals line (the gate's own count, never the agents' `refusal` records), and with `--session-result [file]` (the item session's JSON result, once for each) the Spend line from its `modelUsage` or `total_cost_usd`; give it whenever an Agent result carried no usage. Read the file
    against progress.md and what you saw in the run; correct by hand only a fact the log cannot hold, and say what you
    corrected; fill in the fields left in brackets. Keep `.run/` for now; step 8 commits a copy of its log, never `.run/` itself. Commit
    the specs repo.
