@@ -148,3 +148,9 @@ The person's steps are the ones `person_step.py` lists: approve the split and it
 (the prompt), and open and merge the final pull request. Others exist only for a fault: `accept`, lifting a stop the person
 made (`resume --lift-stop`), and clearing a killed run's launch (`clear-session`). For a split, `reopen` and `ship` open and
 end it again, and for a split a run has started, `amend`, `amend --cancel` and `resume --approval HASH` change what was approved.
+
+## Never
+- Never start a feature through a desktop task, `start_session` or any session other than the driver's `project_step.py run`.
+- Never merge several items into one spec.
+- Never run past an approved time limit without a new approval from the person.
+- Never let an output style write `TODO(human)` or a similar placeholder into an approved spec.

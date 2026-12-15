@@ -155,6 +155,25 @@ def check_findings(text, name):
         f"findings: pass ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
 
 
+def tidy_findings(text):
+    """Return (text, notes) for a reply being saved: a plain 'none:' line dropped beside finding rows, and the count
+    line computed from the rows and appended when it is missing. A reply that needs neither comes back unchanged."""
+    raw = file_lines(text.rstrip())
+    rows = [line for line in raw if FINDING_ROW.match(line) and not HIDDEN_ROW.search(line)]
+    dropped = [number for number, line in enumerate(raw) if rows and NONE_LINE.match(line)
+               and not LABEL_WORD.search(line) and not HIDDEN_ROW.search(line)]
+    kept = [line for number, line in enumerate(raw) if number not in dropped]
+    notes = [f"save-findings: dropped {len(dropped)} 'none:' line(s) beside the finding rows"] if dropped else []
+    left = [line for line in kept if line.strip()]
+    if left and not COUNT_LINE.match(left[-1].rstrip()) and (rows or any(NONE_LINE.match(line) for line in left)):
+        blocking = sum(FINDING_ROW.match(line).group(1).lower() == "blocking" for line in rows)
+        kept.append(f"findings: {blocking} blocking, {len(rows) - blocking} non-blocking")
+        notes.append(f"save-findings: no count line; appended {kept[-1]}")
+    if not notes:
+        return text, notes
+    return "\n".join(kept) + "\n", notes
+
+
 def findings(args):
     """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
     text = read_text(args.file)
