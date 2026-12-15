@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 
+import interpreter
 import loop_paths
 import project_run
 
@@ -95,4 +96,4 @@ def no_origin(repo):
 
 def approve_hint():
     """Return what a person runs to approve a project folder again."""
-    return f"python3 {os.path.join(HERE, 'check_backlog.py')} approve <project folder> --by <name>"
+    return f"{interpreter.command()} {os.path.join(HERE, 'check_backlog.py')} approve <project folder> --by <name>"

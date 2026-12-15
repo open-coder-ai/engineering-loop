@@ -63,6 +63,11 @@ def gate_stub(code):
     return f'#!/bin/sh\ncase "$1" in -c) exit 0;; esac\nexit {code}\n'
 
 
+def py_launcher_stub(code):
+    """Return a Windows-style `py` stand-in: it needs -3 first, passes the `-c ""` probe, then exits with code."""
+    return f'#!/bin/sh\n[ "$1" = -3 ] || exit 9\nshift\ncase "$1" in -c) exit 0;; esac\nexit {code}\n'
+
+
 class NoPythonBranches(unittest.TestCase):
     """With no python on PATH the hook refuses on a loop branch and lets every branch that is not loop/* through."""
 
@@ -107,6 +112,14 @@ class NoPythonBranches(unittest.TestCase):
     def test_a_gate_that_stops_refuses_on_every_branch(self):
         for branch in self.LOOP + ("project/demo", "main"):
             code, out, err = self.on(branch, {"python3": gate_stub(1)})
+            self.assertEqual((code, out), (2, ""), (branch, err))
+            self.assertIn("stopped with exit 1", err, branch)
+
+    @POSIX_ONLY
+    def test_only_the_py_launcher_runs_the_gate_with_minus_3(self):
+        for branch in self.LOOP + ("main",):
+            self.assertEqual(self.on(branch, {"py": py_launcher_stub(0)})[:2], (0, ""), branch)
+            code, out, err = self.on(branch, {"py": py_launcher_stub(1)})
             self.assertEqual((code, out), (2, ""), (branch, err))
             self.assertIn("stopped with exit 1", err, branch)
 

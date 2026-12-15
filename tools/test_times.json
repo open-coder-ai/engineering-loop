@@ -191,6 +191,7 @@
   "test_import_spec_safety": 0.8,
   "test_input_limits": 11.0,
   "test_installation_rulesets": 0.0,
+  "test_interpreter": 0.6,
   "test_keep_run_log": 2.7,
   "test_lazy_fetch_direct": 14.6,
   "test_lazy_fetch_followups": 0.8,
@@ -7297,6 +7298,11 @@
   "test_build_packaging_io.GeneratedFilesAreCurrent.test_the_hash_list_names_each_file_by_its_generated_content_and_skips_itself": 0.02,
   "test_specs_routing.AccountConfig.test_a_credential_route_prints_no_notice_when_the_specs_repo_has_no_remote": 0.093,
   "test_specs_routing.AccountConfig.test_ordinary_settings_print_no_notice_even_with_a_remote": 0.098,
-  "test_dry_run_clean_guard.CleanGuard.test_a_sandbox_in_the_temp_folder_is_cleaned_when_home_is_under_the_temp_folder": 3.455
+  "test_dry_run_clean_guard.CleanGuard.test_a_sandbox_in_the_temp_folder_is_cleaned_when_home_is_under_the_temp_folder": 3.455,
+  "test_interpreter.Floor.test_every_script_and_tool_parses_as_python_3_9": 0.424,
+  "test_interpreter.Resolution.test_each_single_name_is_found_and_python3_wins_when_all_exist": 0.11,
+  "test_interpreter.Resolution.test_every_skill_that_runs_python_loads_the_rules_that_name_the_interpreter": 0.001,
+  "test_interpreter.Resolution.test_the_rules_check_exits_zero_for_a_working_python_and_nonzero_below_the_floor": 0.036,
+  "test_interpreter.Resolution.test_the_rules_name_all_three_spellings_and_the_floor_once": 0.0
  }
 }

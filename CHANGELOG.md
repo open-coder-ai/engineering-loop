@@ -9,8 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.1.
+Version 0.3.2.
 
+- The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
+  (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
+  `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
+  name the interpreter that starts here.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.
