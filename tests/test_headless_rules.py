@@ -521,6 +521,40 @@ class WindowsRootSpellings(unittest.TestCase):
         self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
 
 
+class LeanSessions(unittest.TestCase):
+    """A session starts with no MCP servers and no per-machine text in the cached prefix; the plugin stays."""
+
+    def argv(self, *args, **kwargs):
+        return project_run.session_argv("claude", "p", ["git status"], *args, **kwargs)
+
+    def test_the_claude_command_line_carries_both_flags(self):
+        argv = self.argv()
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertIn("--exclude-dynamic-system-prompt-sections", argv)
+
+    def test_no_mcp_server_is_named_so_none_loads(self):
+        self.assertNotIn("--mcp-config", self.argv(add_dir=SPECS, session_id="s"))
+
+    def test_nothing_that_drops_the_plugin_its_hooks_or_skills_is_passed(self):
+        argv = self.argv(add_dir=SPECS, session_id="s", permissions="auto", lead=True)
+        for flag in ("--bare", "--setting-sources", "--disable-slash-commands", "--restricted", "--tools"):
+            self.assertNotIn(flag, argv)
+
+    def test_the_flags_come_after_the_prompt_and_before_the_limits(self):
+        argv = self.argv(limits={"usd": 1})
+        self.assertLess(argv.index("--strict-mcp-config"), argv.index("--max-budget-usd"))
+        self.assertEqual(argv[1:3], ["-p", "p"])
+
+    def test_a_stand_in_command_is_left_alone(self):
+        argv = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __MODE__")
+        self.assertNotIn("--strict-mcp-config", argv)
+
+    def test_the_generated_headless_file_holds_the_flags(self):
+        with open(project_run.HEADLESS, encoding="utf-8") as handle:
+            lean = json.load(handle)["claude"]["lean"]
+        self.assertEqual(lean, ["--strict-mcp-config", "--exclude-dynamic-system-prompt-sections"])
+
+
 class SpecsFolder(unittest.TestCase):
     """The specs repo is outside the item session's folder, so the session is given it."""
 

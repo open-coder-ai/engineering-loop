@@ -52,12 +52,14 @@ import project_run_folder
 import project_run_floor
 import project_run_outside
 import project_status_rebuild
+import project_run_stall
 import project_trust
 import project_unpark
 import project_verify
 import run_in_checkout
 import suite_box
 import suite_clone
+import toolchain
 import verify_folder
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command, write_atomic
@@ -182,7 +184,9 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short. A lead
     session (lead) is also allowed the steps its skill runs. With models (the person's recorded answers) the session
-    starts on the lead model through the entry's model flag, or a custom command's __MODEL__.
+    starts on the lead model through the entry's model flag, or a custom command's __MODEL__. An entry's "lean" flags
+    shrink the first-turn context: --strict-mcp-config (no --mcp-config is passed, so no MCP server loads) and
+    --exclude-dynamic-system-prompt-sections (both in claude --help); the plugin, its hooks and skills stay.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
@@ -205,6 +209,8 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     if session_id and not override:
         argv += [word.replace("__SESSION__", session_id) for word in entry.get("session_id", [])]
+    if not override:
+        argv += list(entry.get("lean", []))  # no MCP servers, and per-machine text out of the cached prefix
     argv = model_choice.launch(argv, entry, models, override)  # the lead model, as the entry's flag or __MODEL__
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
@@ -1240,7 +1246,8 @@ def session_environment(agent, named=(), env=None, override=None):
 def launch_environment(ctx, feature):
     """Return the whole environment an item session is launched with: the allowlisted variables, then the loop's own."""
     named = ctx["cfg"].get("session_env", [])
-    return {**session_environment(ctx["agent"], named, override=ctx["agent_command"]),
+    env = session_environment(ctx["agent"], named, override=ctx["agent_command"])
+    return {**env, **toolchain.overlay(env, ctx.get("production")),  # venv first
             loop_paths.ENV_SPECS: ctx["specs"], run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
             gate_unread.ITEM_SESSION: "1", **session_names(ctx, feature)}
 
@@ -1941,9 +1948,9 @@ def drive_item(ctx, status, item, prompt):
         spec = spec_for(ctx, item, entry["floor"])
         record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
         stalled = entry.pop("stalled", None)
-        if stalled:
-            entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "
-                         "preflight.md if this project's commands or replies run longer")
+        why = stalled and project_run_stall.after_stall(entry, item, stalled)
+        if why:
+            entry.update(state="failed", reason=why)
             break
         save(ctx, status)
     else:

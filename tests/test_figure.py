@@ -25,11 +25,14 @@ LIBRARIES = (
     "check_size.py",
     # EL-MOD: the person's model answers (model_choice.py) and the permission mode word of a launch (project_run_launch.py)
     "model_choice.py", "project_run_launch.py",
+    "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
+    # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
+    "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # H5b gate_judge_core split

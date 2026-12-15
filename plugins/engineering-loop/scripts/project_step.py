@@ -29,7 +29,7 @@ import project_sync as sync
 import project_trust
 import tip_box
 from loop_md import console_replace
-from project_step_claim import catch_up, claimed, person_change, ready, split_to_drive  # noqa: F401
+from project_step_claim import DEFAULT_PARALLEL, catch_up, claimed, person_change, ready, split_to_drive  # noqa: F401
 from project_step_clone import (  # noqa: F401
     LOCATION_NAMES, clone_environment, make_work, origin_url, plain_clone, prepare_feature, write_item,
 )
@@ -96,6 +96,7 @@ def run_item(ctx, backlog, args):
     if run.layout2(ctx) != bool(args.feature):
         raise run.Refused("name the feature with --feature in a split, the item with --item in a layout-1 project")
     sync.install(ctx, own=[item])
+    ctx["max_parallel"] = args.max_parallel
     with run.synced(ctx):
         status = load(ctx, backlog)
         code = guarded(ctx, status, lambda: claimed(ctx, status, backlog, item))
@@ -171,6 +172,9 @@ def main(argv=None):
         model_choice.add_flags(sub)  # start names them; resume, tip and run use the recorded answer unless given again
         sub.add_argument("--split", help="layout 2: the split to drive (start and reopen name it; a run finds it from "
                                          "the feature; tip, resume and finish take the only started one)")
+        if name == "run":
+            sub.add_argument("--max-parallel", type=int, default=DEFAULT_PARALLEL, help=(
+                f"layout 2: the most features that run at once (default {DEFAULT_PARALLEL}); a run past it waits"))
         if name in ("run", "retry"):
             which = sub.add_mutually_exclusive_group(required=True)
             which.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")

@@ -3,6 +3,7 @@ import os
 
 import project_run
 import project_run_text
+import toolchain
 from preflight_base import run
 
 NO_USER_SITE = {"PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}  # as the driver sets them for its children
@@ -27,7 +28,8 @@ def runner_of(command):
 def session_env(ctx, found):
     """Return the environment an item session is launched with, plus the variables the driver sets for its children."""
     named = list((found or {}).get("session_env") or [])
-    return {**project_run.session_environment(ctx.get("agent") or "claude", named), **NO_USER_SITE}
+    env = {**project_run.session_environment(ctx.get("agent") or "claude", named), **NO_USER_SITE}
+    return toolchain.with_venv(env, ctx["root"])
 
 
 def probe_runner(ctx, commands):
@@ -51,7 +53,7 @@ def probe_runner(ctx, commands):
         program = argv[0]
         if os.sep in program and not os.path.exists(os.path.join(ctx["root"], program)):
             return "skipped", f"runner `{name}` not probed: {program} does not exist yet (the Install command makes it)"
-        code, out = run(argv, ctx["root"], min(ctx["timeout"], 120), env=env)
+        code, out = run([toolchain.resolve(program, env), *argv[1:]], ctx["root"], min(ctx["timeout"], 120), env=env)
         if code != 0:
             last = [line for line in (out or "").splitlines() if line.strip()][-1:] or ["no output"]
             return "fail", (f"`{name}` does not run under PYTHONNOUSERSITE=1, the environment every item session gets "
