@@ -5,6 +5,7 @@ import json
 import os
 import re
 
+from collect_run_summary_ci import with_ci_line
 from collect_run_summary_gate import LINE as GATE_LINE, gate_line
 from collect_run_summary_log import PLUGIN_DIR, add_event, load, load_or_empty, log_path
 from collect_run_summary_record import FAILURE_LINE
@@ -131,6 +132,7 @@ def write(args):
     text = read_text(path if os.path.exists(path) else TEMPLATE)
     if kind:
         text = stopped_result(text, kind, args.failed if kind == "failed" else args.parked, events)
+    text = with_ci_line(text, getattr(args, "ci_state", None), getattr(args, "ci_detail", None))
     spend = spend_line(args.session_result)
     extra = [gate_line(args.repo)] + ([spend] if spend else [])
     text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)

@@ -209,6 +209,34 @@ class SessionSpend(Case):
         self.assertEqual(code, 2, out)
 
 
+class CiLine(Case):
+    """The summary's CI line is never `passing` unless a CI run passed."""
+
+    def written(self, *flags, line="- CI: [runs, failures fixed] · Left open (non-blocking): [list]"):
+        """Write a summary holding the given CI line, run `write` with the flags, return its CI line."""
+        self.spec_md()
+        self.run_summary("record", self.spec, "stage", "--stage", "ship")
+        with open(os.path.join(self.spec, "run-summary.md"), "w", encoding="utf-8") as handle:
+            handle.write(f"- Result: [x] · Started [t] · Finished [t]\n{line}\n")
+        self.assertEqual(self.run_summary("write", self.spec, *flags)[0], 0)
+        return next(one for one in self.summary().splitlines() if one.startswith("- CI:"))
+
+    def test_a_run_that_never_ran_says_so_and_keeps_the_left_open_part(self):
+        line = self.written("--ci-state", "not-run", "--ci-detail", "billing stopped the runner")
+        self.assertEqual(line, "- CI: not running (billing stopped the runner); verification relies on local "
+                               "checks only · Left open (non-blocking): [list]")
+
+    def test_a_passed_state_is_the_only_way_to_a_passed_line(self):
+        self.assertTrue(self.written("--ci-state", "passed", "--ci-detail", "run 12").startswith("- CI: passed (run 12)"))
+        self.assertTrue(self.written("--ci-state", "unknown").startswith("- CI: unknown, not confirmed passing"))
+
+    def test_a_line_that_claims_a_pass_with_no_state_becomes_unknown(self):
+        line = self.written(line="- CI: 3 runs, all passing · Left open (non-blocking): none")
+        self.assertEqual(line, "- CI: unknown, not confirmed passing (the summary named no CI result) · Left open "
+                               "(non-blocking): none")
+        self.assertIn("[runs, failures fixed]", self.written())  # a template line is left as it is
+
+
 class PluginSkew(unittest.TestCase):
     """The installed plugin's files are checked against the hash list it carries."""
 
