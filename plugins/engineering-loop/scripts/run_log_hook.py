@@ -130,7 +130,7 @@ def post(call, args):
 def notice(text, code=0):
     """Print the one line a person sees, as the hook's systemMessage, and return the exit code."""
     if code == 2:
-        print(f"Engineering loop: {text}", file=sys.stderr)
+        print(f"run-log hook: {text}", file=sys.stderr)
     else:
         print(json.dumps({"systemMessage": text}))
     return code
