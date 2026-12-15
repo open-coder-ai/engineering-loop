@@ -1,5 +1,12 @@
 # Plan [feature]: [title]
 <!-- template: rollback-line -->
+<!-- FORMAT, what the scripts check; this is the whole contract, so never read scripts/*.py to learn it:
+     - Headings exactly: `## Requirement coverage`, `## Tasks`, one `### T01: title` per task (T and ASCII digits, once each).
+     - Name a requirement by its ID (R1) in every table and line; never write the spec's wording (a copy is refused).
+     - Coverage table: one row per spec ID, no other ID, columns ID | Where | Tests to write.
+     - Each task: `Requirements:` (R1, R2 or R1-R3, each in the table), `Test files:` (a file belongs to one task only),
+       the Sizing line ending `→ [small]` or `→ [full]`, and `Risk:`/`Checks:`; each field once.
+     - The number of tasks is the number in the spec's Size line (`check_coverage.py` refuses a mismatch). -->
 
 ## How it works today
 [Short: the parts of the code this touches, with file paths. Each file listed here must exist, and the plan reviewer agent reports one that does not. A file the plan creates goes on a line that says "not yet".]
@@ -13,10 +20,10 @@
 | D1 | | | | high / medium / low | no / yes: asked |
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
-| --- | --- | --- | --- |
-| R1 | | | unit: normal case …; unit: at, just below and just above each limit …; unit: each input missing, empty, wrong type …; each applicable pack Tests case, with real values |
-| R2 | Unchanged: … | | pin: written against the original code and passing before any change |
+| ID | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- |
+| R1 | | unit: normal case …; unit: at, just below and just above each limit …; unit: each input missing, empty, wrong type …; each applicable pack Tests case, with real values |
+| R2 | | pin, for an `Unchanged:` requirement: written against the original code and passing before any change |
 
 ## Risks and failure cases
 - [What could go wrong, and what the code does about it]

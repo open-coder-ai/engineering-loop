@@ -57,3 +57,4 @@ test_import_spec_publish
 test_dry_run_layout2
 test_run_in_worktree
 test_verify_foreground
+test_el_size

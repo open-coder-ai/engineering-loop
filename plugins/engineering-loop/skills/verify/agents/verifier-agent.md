@@ -71,7 +71,7 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 ## Return
 `verify.md` in the format of the template you were given the path of, with counts, written to
 `[spec-folder]/verify.md` (the spec folder path you were given), never into the checkout. The stamp line you were given goes in unchanged as the first
-line under the title. Exactly one row per requirement in the spec, and no other rows. For a **pass**:
+line under the title. Exactly one row per requirement in the spec, and no other rows, each named by its ID with `-` in the wording column (never copy the spec's wording: a copy is refused). For a **pass**:
 "Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
 the requirement was proven by running the program), and "Ran and passed" quotes the runner's own line showing the
 tests passed: at least one test passed and no failure or error. Skips alone or a bare `yes` are refused.

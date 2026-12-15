@@ -26,10 +26,10 @@ SPEC = """# Spec 001: Top words
 PLAN = """# Plan 001: Top words
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
-| --- | --- | --- | --- |
-| R1 | When --top N is given, wordcount prints only the N most frequent words | wordcount/__main__.py | unit: top 2 |
-| R2 | When N is below 1, wordcount prints an error and exits with status 2 | wordcount/__main__.py | unit: top 0 |
+| ID | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- |
+| R1 | wordcount/__main__.py | unit: top 2 |
+| R2 | wordcount/__main__.py | unit: top 0 |
 
 ## Tasks
 ### T01: the --top option
@@ -44,8 +44,8 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When --top N is given, wordcount prints only the N most frequent words | tests/test_top.py | 1 passed | wordcount/__main__.py | pass | |
-| R2 | When N is below 1, wordcount prints an error and exits with status 2 | tests/test_top.py | 1 passed | wordcount/__main__.py | pass | |
+| R1 | - | tests/test_top.py | 1 passed | wordcount/__main__.py | pass | |
+| R2 | - | tests/test_top.py | 1 passed | wordcount/__main__.py | pass | |
 """
 STAGES = """
 | Stage | Agents run | Agents skipped (why) | Findings per agent | Wrong reports | Fix rounds | Spend |

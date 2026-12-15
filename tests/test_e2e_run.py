@@ -53,11 +53,11 @@ PLAN = """# Plan 001: Report export
 | D2 | constant-time comparison | plain equality | timing | low | no |
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
-| --- | --- | --- | --- |
-| R1 | When a report has rows, export returns a header line and one line per row | src/reports/export.py | unit: two rows |
-| R2 | When a report is empty, export returns the header line only | src/reports/export.py | unit: no rows |
-| R3 | When the caller's token does not match, export is refused | src/auth/login.py | unit: wrong token |
+| ID | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- |
+| R1 | src/reports/export.py | unit: two rows |
+| R2 | src/reports/export.py | unit: no rows |
+| R3 | src/auth/login.py | unit: wrong token |
 
 ## Tasks
 ### T01: export rows
@@ -92,9 +92,9 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a report has rows, export returns a header line and one line per row | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
-| R2 | When a report is empty, export returns the header line only | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
-| R3 | When the caller's token does not match, export is refused | tests/test_login.py | 1 passed | src/auth/login.py | pass | |
+| R1 | - | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
+| R2 | - | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
+| R3 | - | tests/test_login.py | 1 passed | src/auth/login.py | pass | |
 """
 T01_TESTS = "from src.reports.export import export\n\nassert export([]) == 'id,name\\n'\n"
 T01_CODE = "def export(rows):\n    return 'id,name\\n' + ''.join(f'{a},{b}\\n' for a, b in rows)\n"

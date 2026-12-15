@@ -11,9 +11,10 @@
 | [integration / e2e / lint / types / smoke] | | |
 
 ## Every requirement
-| ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
+| ID | Spec wording: write - | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-<!-- One row per requirement in the spec, no others. Result is exactly pass, fail or cannot tell. A fail or cannot
+<!-- One row per requirement in the spec, no others. Name it by its ID and write `-` in the second column: the spec has
+     the wording, and a copy of it is refused. Result is exactly pass, fail or cannot tell. A fail or cannot
      tell gives its reason. For a pass:
 "Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
 the requirement was proven by running the program), and "Ran and passed" quotes the runner's own summary line:

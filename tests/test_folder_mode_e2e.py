@@ -29,9 +29,9 @@ PLAN = """# Plan 001: Export
 | D1 | stream rows | buffer | memory | high | no |
 
 ## Requirement coverage
-| ID | Requirement (exact wording from the spec) | Where | Tests to write |
-| --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | src/export.py | unit: normal |
+| ID | Where | Tests to write |
+| --- | --- | --- |
+| R1 | src/export.py | unit: normal |
 
 ## Tasks
 ### T01: export
