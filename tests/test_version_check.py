@@ -215,6 +215,16 @@ class TheRepoPhase(unittest.TestCase):
             with open(manifest, encoding="utf-8") as handle:
                 self.assertEqual(json.load(handle)["version"], frozen)
 
+    def test_the_phase_is_open_so_a_plugin_change_must_raise_the_version(self):
+        phase, _ = packaging.phase(ROOT)
+        self.assertEqual(phase, "open")
+
+    def test_this_checkout_raises_the_version_when_it_changes_the_plugin_against_origin_main(self):
+        if packaging.merge_base(ROOT, "origin/main") is None:
+            self.skipTest("no origin/main ref or no git here, so there is no base to compare the version with")
+        status, message = packaging.version_check(ROOT, "origin/main", True)
+        self.assertEqual(status, "ok", message)
+
 
 if __name__ == "__main__":
     unittest.main()

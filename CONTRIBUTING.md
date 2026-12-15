@@ -49,13 +49,14 @@ manifests that are generated from the Claude Code one. Never edit a generated ma
 
 ## The rules a change must keep
 
-- **The version stays frozen before release.** `tools/release_phase.json` holds `"release_phase": "frozen"` and
-  the `frozen_version`, and `tools/build_packaging.py --check` fails when `version` in
-  `plugins/engineering-loop/.claude-plugin/plugin.json` is anything else, so a plugin change does not raise it.
-  Claude Code caches a plugin by its version, so an installed copy picks up a change only after a reinstall (see
-  [Installation](docs/installation.md)). When the maintainer sets the phase to `"open"`, every change under
-  `plugins/engineering-loop/` must raise `version` again: bump it, then run `python3 tools/build_packaging.py`
-  to regenerate the other manifests. A change outside that folder (a test, a doc, the README) needs no bump.
+- **A change to the shipped plugin raises its version.** `tools/release_phase.json` is `"open"`, so a pull request
+  that changes any file under `plugins/engineering-loop/` must carry a higher `version` in
+  `plugins/engineering-loop/.claude-plugin/plugin.json` than its merge base: bump it, then run
+  `python3 tools/build_packaging.py` to regenerate the other manifests. `tools/build_packaging.py --check --base
+  origin/main` (the CI step "Generated manifests are current") refuses the same version, and skips with a message
+  when no base ref is available. Claude Code caches a plugin by its version, so an unchanged version leaves an
+  installed copy on old files. A change outside that folder (a test, a doc, the README) needs no bump. A version
+  bump is not a tag or a release; only the maintainer tags or releases.
 - **Scripts are standard library only,** and no line of `plugins/engineering-loop/scripts/*.py` or
   `tools/*.py` is wider than 120 columns (`tests/test_line_length.py`).
 - **A control that fires on correct work has failed.** The gate, a check script or a rule that refuses a correct

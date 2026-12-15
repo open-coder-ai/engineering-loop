@@ -1,4 +1,4 @@
 {
-  "release_phase": "frozen",
-  "frozen_version": "0.1.0"
+  "release_phase": "open",
+  "frozen_version": "0.2.0"
 }

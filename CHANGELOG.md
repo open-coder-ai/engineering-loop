@@ -1,15 +1,18 @@
 # Changelog
 
 All notable changes to the plugin are in this file, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-The version is the plugin's `version` in `plugins/engineering-loop/.claude-plugin/plugin.json`. It is frozen until the
-maintainer starts release preparation (`tools/release_phase.json`), and no version has been released (one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent
+The version is the plugin's `version` in `plugins/engineering-loop/.claude-plugin/plugin.json`. Every change under
+`plugins/engineering-loop/` raises it (`tools/release_phase.json` is open), and no version has been released (one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent
 took over from the driver's own loop).
 
 When you change the plugin, add a line under `## Unreleased` in your pull request.
 
 ## Unreleased
 
-Version 0.1.0.
+Version 0.2.0.
+
+- The plugin version is raised to 0.2.0 and the release phase is open: a desktop app caches the plugin by version, so
+  a version that never changed left an installed copy on old files.
 
 ### Added
 - The model for each group of agents (explore, write, review) is the person's mandatory answer: no default and no silent
