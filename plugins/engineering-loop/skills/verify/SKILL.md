@@ -38,7 +38,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
    branch] --section Verify` (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
-   a RUN-LOG line (the rules, Run log; `stage=verify agent=verifier-agent`; the hook records the start). Then start
+   Put a RUN-LOG line in its prompt (the rules, Run log; `stage=verify agent=verifier-agent`; the hook records the
+   start). Then start
    `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
    session) never `run_in_background`, never end your turn while it or any other subagent or background command is
    live, because print mode stops background work after 10 minutes of idle waiting and drops its result, and a verify

@@ -18,6 +18,7 @@ HELPERS = {
     "check_size.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
     "model_choice.py", "project_run_launch.py",
+    "collect_run_summary_rows.py",  # F-EL-RUNLOG: the counted rows of run-summary.md; imported by collect_run_summary_tool.py
     "project_run_stall.py",  # EL-WATCH: the stall retry of project_run.py; imported by it, no CLI
     # EL-ENV: preflight's runner probe and CI reading; imported by preflight_commands.py, preflight_repo.py, no CLI
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
@@ -491,15 +492,15 @@ class SpecsRepoAndBudget(unittest.TestCase):
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")
-        self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget refuses the call: start nothing")
+        self.assertRegex(rules, r"the hook checks the budget and records the `start` \(a reached budget, a call with no `model`, or an unreadable run log refuses it: start nothing")
         self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
         self.assertIn("record no `start`", rules)
         self.assertIn("record `cancelled` for it", rules)
         build = self.text("build")
         self.assertIn("RUN-LOG line with `stage=build task=T[nn]`, as the rules say (Run log;", build)
         verify = self.text("verify")
-        self.assertIn("`begin`", verify)
-        self.assertIn("Run log; `--stage verify", verify)
+        self.assertIn("`stage=verify agent=verifier-agent`", verify)
+        self.assertIn("(a RUN-LOG line, `stage=verify", " ".join(verify.split()))
 
     def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
         rules = " ".join(self.text("rules").split())
@@ -655,11 +656,11 @@ class StepOneFixes(unittest.TestCase):
         build = self.text("build")
         rules = self.text("rules")
         by_hand = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
-        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model, or inherit]", by_hand)
+        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model]", by_hand)
         self.assertIn("the small path and quick work included", rules)
         self.assertIn("the small path's builder and reviewer agents included", " ".join(build.split()))
         self.assertIn("`stage=build task=T[nn]`", build)
-        self.assertIn("`--stage verify --agent verifier-agent`", self.text("verify"))
+        self.assertIn("`stage=verify agent=verifier-agent`", self.text("verify"))
 
     def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
         verify = self.text("verify")

@@ -12,7 +12,7 @@ DEFAULT_RESULT = "[merged #PR | PR open #PR | stopped: reason]"
 
 
 def tokens_text(runs):
-    """Return a stage row's Spend cell from its agent events: the token sum, how many runs measured it, or unmeasured."""
+    """Return a stage row's Spend cell: the token sum and how many runs measured it, or unmeasured."""
     if not runs:
         return ""
     measured = [event["tokens"] for event in runs if type(event.get("tokens")) is int]
