@@ -3,12 +3,12 @@ import argparse
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
 import loop_git
+import loop_paths
 from loop_md import stop
 
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
@@ -112,7 +112,7 @@ def remove_run(spec_dir):
         stop("run-log.jsonl is not committed in the specs repo; .run/ was not removed. Commit the kept log first")
     if os.path.islink(run) or not os.path.isdir(run):
         stop(".run/ is not a folder of this spec (absent or a link); nothing was removed")
-    shutil.rmtree(run)
+    loop_paths.rmtree(run)
     return run
 
 
