@@ -50,17 +50,24 @@ def wanted(root, runners, entry):
     return files, deps, [] if has else named or [entry["runner"]]
 
 
+LOCAL = re.compile(r"^(\.\.?([/\\]|$)|[/\\~]|[A-Za-z]:[/\\]|file:)|@\s*file:", re.IGNORECASE)
+
+
 def pip_option(root, files, deps, seen=None):
-    """Return "<file>:<line> uses pip option <opt>" for the first pip option line, or None; `-r` of a repo file is read.
+    """Return "<file>:<line> uses pip option <opt>" (or "uses a local path") for the first such line, or None.
 
     An editable install can write build output into the repo and an index option can redirect downloads, so a
     requirements line that starts with "-" is never installed, whole or in part. `-r` naming a file inside `root`
-    is followed; any other `-` line, `-c` included, is refused.
+    is followed; any other `-` line, `-c` included, is refused. So is a local path (".", "./x", "../x", an absolute
+    path, a file: URL): pip builds it in-tree and would write build/ and *.egg-info into the repo.
+    A remote URL may install.
     """
     seen = set() if seen is None else seen
     for entry in deps:
         if entry.lstrip().startswith("-"):
             return f"pyproject.toml:dependencies uses pip option {entry.split()[0]}"
+        if LOCAL.search(entry.strip()):
+            return f"pyproject.toml:dependencies uses a local path ({entry.strip()[:40]})"
     for path in files:
         real = os.path.realpath(path)
         if real in seen:
@@ -74,6 +81,8 @@ def pip_option(root, files, deps, seen=None):
             continue
         for number, line in enumerate(lines, 1):
             word = line.split("#")[0].strip()
+            if LOCAL.search(word):
+                return f"{name}:{number} uses a local path ({word[:40]})"
             if not word.startswith("-"):
                 continue
             option, _, joined = word.split()[0].partition("=")

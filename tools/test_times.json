@@ -7002,6 +7002,8 @@
   "test_toolchain.Venv.test_a_pyproject_dependency_that_is_an_option_is_refused_not_dropped": 0.005,
   "test_toolchain.Venv.test_an_r_line_naming_a_file_in_the_repo_is_followed_and_one_outside_is_refused": 0.004,
   "test_toolchain.Venv.test_an_editable_line_is_refused_and_named_and_nothing_is_installed": 0.002,
-  "test_toolchain.Venv.test_index_find_links_trusted_host_and_constraint_options_are_refused_too": 0.004
+  "test_toolchain.Venv.test_index_find_links_trusted_host_and_constraint_options_are_refused_too": 0.004,
+  "test_toolchain.Venv.test_a_local_path_line_is_refused_and_named_a_remote_url_installs": 0.006,
+  "test_toolchain.Venv.test_a_pyproject_local_path_dependency_is_refused": 0.003
  }
 }

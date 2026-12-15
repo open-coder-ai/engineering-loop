@@ -163,6 +163,25 @@ class Venv(Home):
         self.assertEqual(status, "fail")
         self.assertIn("pyproject.toml:dependencies uses pip option -e", line)
 
+    def test_a_local_path_line_is_refused_and_named_a_remote_url_installs(self):
+        for line in (".", "..", "./pkg", "../sibling", "/abs/pkg", "C:\\code\\pkg", "file:///x/pkg", "pkg @ file:///x/pkg",
+                     "~/pkg"):
+            status, message, stub = self.refused("flask\n" + line + "\n")
+            self.assertEqual(status, "fail", line)
+            self.assertIn("requirements.txt:2 uses a local path", message)
+            self.assertIn("install it yourself or remove it", message)
+            self.assertEqual(stub.pips(), [], line)
+        status, _, stub = self.refused("flask\ngit+https://example.org/x/pkg.git\nhttps://example.org/pkg.whl\n")
+        self.assertEqual(status, "pass")
+        self.assertTrue(stub.pips())
+
+    def test_a_pyproject_local_path_dependency_is_refused(self):
+        for entry in ("pkg @ file:///x/pkg", "./pkg", "../pkg"):
+            write(self.repo, "pyproject.toml", f'[project]\nname = "d"\ndependencies = ["{entry}"]\n')
+            status, line = toolchain_venv.provision(self.repo, "python3", ["pytest"], Stub())
+            self.assertEqual(status, "fail", entry)
+            self.assertIn("pyproject.toml:dependencies uses a local path", line)
+
 
 class Environment(Home):
     """The item session's environment has the venv's program folder first on PATH and VIRTUAL_ENV, never an activation."""
