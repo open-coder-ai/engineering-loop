@@ -65,6 +65,8 @@ def main(argv=None):
                      help="more files to lock: fixtures the tests read, the test runner's configuration")
     lck.add_argument("--drop", nargs="+", default=[], metavar="PATH",
                      help="remove a wrong build-output entry of --task; a wrongly locked real file needs a person")
+    lck.add_argument("--pin", nargs="+", default=[], metavar="PATH",
+                     help="pin tests (unchanged behaviour, green before the change): exempt from the red record")
     lck.add_argument("--reason", help="why an already locked file has new content, or why an entry is dropped")
     lck.add_argument("--approved-by", help=("reviewer-agent, security-reviewer-agent, verifier-agent or person:<name>; "
                                            "never a code writer"))
