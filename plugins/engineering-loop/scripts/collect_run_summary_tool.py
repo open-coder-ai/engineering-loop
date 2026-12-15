@@ -5,9 +5,12 @@ import json
 import os
 import re
 
-from collect_run_summary_log import PLUGIN_DIR, add_event, load, log_path
+from collect_run_summary_ci import with_ci_line
+from collect_run_summary_gate import LINE as GATE_LINE, gate_line
+from collect_run_summary_log import PLUGIN_DIR, add_event, load, load_or_empty, log_path
 from collect_run_summary_record import FAILURE_LINE
-from loop_md import MAX_BYTES, read, read_text, stdin_text, stop, write_atomic
+from collect_run_summary_spend import LINE as SPEND_LINE, fill_stage_spend, spend_line
+from loop_md import MAX_BYTES, read, read_text, shown, stdin_text, stop, write_atomic
 
 LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")
 
@@ -79,11 +82,25 @@ TEMPLATE = os.path.join(PLUGIN_DIR, "skills", "rules", "templates", "run-summary
 STARTED = re.compile(r"· Started (.+?) · Finished")
 
 
-def with_tool_line(text, plugin_dir):
-    """Return the summary text with exactly one Tool line, the measured one, after the Result line."""
-    lines = [line for line in text.splitlines() if not line.startswith("- Tool:")]
+def with_tool_line(text, plugin_dir, extra=()):
+    """Return the summary text with exactly one Tool line, the measured one, after the Result line, and the measured
+    lines in extra (a Gate refusals or Spend line) after it, each replacing an earlier line of its own."""
+    own = [GATE_LINE, SPEND_LINE]
+    lines = [line for line in text.splitlines() if not line.startswith("- Tool:")
+             and not any(line.startswith(mark) for mark in own if any(new.startswith(mark) for new in extra))]
     after = next((number + 1 for number, line in enumerate(lines) if line.startswith("- Result:")), len(lines))
-    return "\n".join(lines[:after] + [tool_line(plugin_dir)] + lines[after:]) + "\n"
+    return "\n".join(lines[:after] + [tool_line(plugin_dir), *extra] + lines[after:]) + "\n"
+
+
+def stopped_result(text, kind, reason, events):
+    """Return the text with its Result line saying the run stopped, why, and when it started and last logged."""
+    first, last = (events[0]["time"], events[-1]["time"]) if events else ("unmeasured", "unmeasured")
+    why = shown(reason)[:200] or "no reason given"
+    line = f"- Result: stopped: {kind}: {why} · Started {first} · Finished {last}"
+    lines = text.splitlines()
+    at = next((number for number, one in enumerate(lines) if one.startswith("- Result:")), None)
+    lines[at:at + 1 if at is not None else 0] = [line]
+    return "\n".join(lines) + "\n"
 
 
 def without_model(events):
@@ -92,27 +109,38 @@ def without_model(events):
 
 
 def write(args):
-    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's."""
-    events = load(args.spec_dir)
-    if not events:
+    """Write run-summary.md from the run log; refuse when spec.md is missing or the file is another run's.
+
+    With --failed or --parked REASON the run is over without a pull request: the summary is written all the same, its
+    Result saying why, from whatever the log holds (even nothing) and with no spec.md needed."""
+    kind = "failed" if args.failed is not None else "parked" if args.parked is not None else None
+    events = load_or_empty(args.spec_dir) if kind else load(args.spec_dir)
+    if not events and not kind:
         stop(f"{log_path(args.spec_dir)} has no events")
     path = os.path.join(args.spec_dir, "run-summary.md")
-    if not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
+    if not kind and not os.path.isfile(os.path.join(args.spec_dir, "spec.md")):
         print(f"run summary: REFUSED ({os.path.join(args.spec_dir, 'spec.md')} is missing)")
         return 1
     started = STARTED.search(read_text(path)) if os.path.exists(path) else None
-    if started and not started.group(1).startswith("[") and started.group(1) != events[0]["time"]:
+    if started and events and not started.group(1).startswith("[") and started.group(1) != events[0]["time"]:
         print(f"run summary: REFUSED ({path} is for the run started {started.group(1)}, "
               f"the log's run started {events[0]['time']}; write it again from this log)")
         return 1
     if os.path.exists(path) and not started:
         print("run summary: the existing file carries no 'Started' time to match to this log; kept as written")
     # the file is the summary sub-agent's text; the template stands in when none was written
-    write_atomic(path, with_tool_line(read_text(path if os.path.exists(path) else TEMPLATE), args.plugin_dir))
+    text = read_text(path if os.path.exists(path) else TEMPLATE)
+    if kind:
+        text = stopped_result(text, kind, args.failed if kind == "failed" else args.parked, events)
+    text = with_ci_line(text, getattr(args, "ci_state", None), getattr(args, "ci_detail", None))
+    spend = spend_line(args.session_result)
+    extra = [gate_line(args.repo)] + ([spend] if spend else [])
+    text = fill_stage_spend(text, spend is not None and "unmeasured" not in spend)
+    write_atomic(path, with_tool_line(text, args.plugin_dir, extra))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
-    print(f"run summary: wrote {path} from {len(events)} event(s)")
+    print(f"run summary: wrote {path} from {len(events)} event(s)" + (f" ({kind})" if kind else ""))
     return 0
 
 

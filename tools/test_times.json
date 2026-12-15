@@ -6948,6 +6948,26 @@
   "test_project_step_retry.StatusFromRecords.test_a_blocked_feature_with_records_shows_what_the_records_say": 0.09,
   "test_project_step_retry.Tokens.test_the_results_model_usage_gives_the_session_total_with_its_subagents": 0.0,
   "test_project_step_retry.Tokens.test_every_message_is_summed_once_and_the_last_call_alone_is_not_the_total": 0.0,
-  "test_project_step_retry.Tokens.test_a_result_with_only_its_own_usage_reads_as_before": 0.0
+  "test_project_step_retry.Tokens.test_a_result_with_only_its_own_usage_reads_as_before": 0.0,
+  "test_el_rec.FailedRun.test_a_failed_run_takes_its_times_from_the_log_and_a_parked_one_says_parked": 0.13,
+  "test_el_rec.GateRefusals.test_a_second_write_replaces_the_line_and_never_doubles_it": 0.256,
+  "test_el_rec.PluginSkew.test_an_install_that_matches_is_none": 0.048,
+  "test_el_rec.SavedReplyClosesItsEnd.test_an_agent_with_a_shell_is_never_closed_by_a_save": 0.151,
+  "test_el_rec.SessionSpend.test_an_agent_run_with_no_usage_is_filled_from_modelusage_and_total_cost": 0.225,
+  "test_el_rec.FailedRun.test_a_failed_run_with_no_spec_and_no_log_still_gets_a_summary": 0.085,
+  "test_el_rec.GateRefusals.test_the_count_is_the_gates_with_its_rule_ids_timeout_included": 0.188,
+  "test_el_rec.PluginSkew.test_an_install_with_no_list_is_unmeasured_not_ok": 0.036,
+  "test_el_rec.SavedReplyClosesItsEnd.test_an_end_already_recorded_by_hand_is_not_recorded_twice": 0.181,
+  "test_el_rec.SessionSpend.test_an_unreadable_result_is_refused_not_estimated": 0.118,
+  "test_el_rec.FailedRun.test_without_failed_a_missing_spec_is_still_refused": 0.111,
+  "test_el_rec.PluginSkew.test_a_changed_a_missing_and_an_extra_file_are_named_in_one_line": 0.054,
+  "test_el_rec.PluginSkew.test_the_command_prints_the_line_and_exits_with_its_code": 0.105,
+  "test_el_rec.SavedReplyClosesItsEnd.test_each_shell_less_agent_gets_its_end_from_the_save": 0.313,
+  "test_el_rec.GateRefusals.test_a_repo_the_gate_kept_nothing_for_is_unmeasured_never_zero": 0.153,
+  "test_el_rec.PluginSkew.test_a_crlf_checkout_is_not_a_mismatch": 0.048,
+  "test_el_rec.SessionSpend.test_a_result_with_neither_figure_says_unmeasured_and_changes_no_cell": 0.149,
+  "test_el_rec.CiLine.test_a_line_that_claims_a_pass_with_no_state_becomes_unknown": 0.312,
+  "test_el_rec.CiLine.test_a_run_that_never_ran_says_so_and_keeps_the_left_open_part": 0.157,
+  "test_el_rec.CiLine.test_a_passed_state_is_the_only_way_to_a_passed_line": 0.301
  }
 }
