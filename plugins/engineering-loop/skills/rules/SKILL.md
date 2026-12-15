@@ -113,19 +113,21 @@ folder of the `SKILL.md` you are reading.
   A script that passes does not replace reading the diff or the table.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
-- **Run log.** Around every agent run, a fix round, a resumed agent, the small path and quick work included, run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage [stage] --agent [name]
-  --task T[nn] --model [model, or inherit] [--findings-file [file]]` before: it checks the budget and records the
-  `start` in one call (exit 1: start nothing; the option names the one file the agent may save). After your own check
-  of the return, `... collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name] --task T[nn] --model
-  [model, or inherit] [--findings-file [file]] [--tokens [n]]` records the `agent` return and checks a findings file's
-  count first; leave `--tokens` out when the tool reports no number (the summary then says "unmeasured"; never
-  estimate spend), and add `--wrong-report` when your check showed the return wrong. Before `write`, check that every
-  `start` has its `agent` or `cancelled` record and every committed task a build agent run (`run-log.md`, Before `write`).
-  The other record kinds, `save-findings` and `--amend` are in `run-log.md`, read where a stage names it.
+- **Run log.** Around every agent run, a fix round, a resumed agent, the small path and quick work included, a hook on
+  the Agent tool (`run_log_hook.py`) writes the agent's `begin` and `end`; you run neither. A stage skill that still
+  names `begin` and `end` by hand (verify) gets nothing from the hook: run those as it says.
+  Put one line in the agent's prompt, `RUN-LOG: spec=[spec-folder] stage=[stage] agent=[name] [task=T[nn]]
+  [findings=[file]] [head=[commit]]` (`run-log.md`, Agent calls), and give the call its `model`. Before the agent
+  starts the hook checks the budget and records the `start` (a reached budget refuses the call: start nothing); when it
+  returns it records the `agent` return with the tokens the tool reported (none reported: "unmeasured"; never
+  estimate). It prints one line each time, `[plan] planner started` and `[plan] planner done 12m30s`. A line that says
+  a record was not made means you record it by hand, with the same flags (`run-log.md`, Recording by hand). Your own
+  check of a return that shows it wrong: `end --amend --wrong-report`. Before `write`, check that every `start` has
+  its `agent` or `cancelled` record and every committed task a build agent run (`run-log.md`, Before `write`). The
+  other record kinds and `save-findings` are in `run-log.md`, read where a stage names it.
 - **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
   spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
-  one for the last), with its own `begin` before and `end` after, and record a `fix-round`.
+  one for the last), with its own RUN-LOG line, and record a `fix-round`.
   Re-run only the check that failed, and have a reviewer re-review only what changed. The limits are under Limits.
 - **spec.md changed after the spec stage.** The spec critic agent reads the changed requirements again before any work
   goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
