@@ -151,4 +151,5 @@ def check_hooks(ctx):
     if loop_gate.hooks_installed(ctx["root"]):
         return "pass", "the loop's git hooks are installed in this clone"
     gate = os.path.join(HERE, "loop_gate.py")
-    return "fail", f"the loop's git hooks are not installed here; a person must run: {interpreter.command()} {gate} git-hooks install"
+    run = f"{interpreter.command()} {gate} git-hooks install"
+    return "fail", f"the loop's git hooks are not installed here; a person must run: {run}"

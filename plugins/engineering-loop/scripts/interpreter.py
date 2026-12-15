@@ -1,4 +1,4 @@
-"""Name the python command that starts on this machine: python3, python or `py -3` (the first that runs, 3.9 or later)."""
+"""Name the python command that starts here: python3, python or `py -3` (the first that runs, 3.9 or later)."""
 import shutil
 import subprocess
 import sys
