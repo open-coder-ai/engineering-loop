@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import GIT_IDENTITY, SCRIPTS
+from helpers import MODELS, GIT_IDENTITY, SCRIPTS
 from test_project_lock import TEST_B, ProjectCase
 
 sys.path.insert(0, SCRIPTS)
@@ -27,7 +27,8 @@ class LockRecord(ProjectCase):
         self.addCleanup(home.cleanup)
         self.ctx = {"specs": self.specs, "folder": self.project, "status": os.path.join(self.project_dir, "status.json"),
                     "status_md": os.path.join(self.project_dir, "status.md"),
-                    "state": os.path.join(home.name, "x.state.json"), "sessions_dir": os.path.join(home.name, "s")}
+                    "state": os.path.join(home.name, "x.state.json"), "sessions_dir": os.path.join(home.name, "s"),
+                    "models_named": MODELS}
 
     def recorded(self):
         """Return the driver's record of file hashes."""
