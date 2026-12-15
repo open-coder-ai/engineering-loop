@@ -16,6 +16,8 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # EL-ENV: preflight's runner probe and CI reading; imported by preflight_commands.py, preflight_repo.py, no CLI
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
+    # EL-TOOLCHAIN: the venv table and its provisioning; imported by preflight_commands.py and project_run.py, no CLI
+    "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
     # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
