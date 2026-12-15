@@ -23,13 +23,13 @@ from verify_record_summaries import (  # noqa: F401  (re-exported: other code re
 from verify_record_table import results_findings, seal
 
 
-def findings(spec_dir, repo, merge=False, pull_request=False):
+def findings(spec_dir, repo, merge=False, pull_request=False, rev="HEAD"):
     """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
-    head(repo)
-    found = problems(spec_dir, repo)
+    head(repo, rev)
+    found = problems(spec_dir, repo, rev)
     if found:
         return found
-    found = stale(spec_dir, repo) + repeat_findings(spec_dir, repo)
+    found = stale(spec_dir, repo, rev) + repeat_findings(spec_dir, repo, rev)
     if merge or pull_request:
         found += not_all_pass(spec_dir, cannot_tell=not merge)
     return found
