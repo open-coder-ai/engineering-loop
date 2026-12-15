@@ -40,7 +40,7 @@ class Resolution(unittest.TestCase):
             path = os.path.join(folder, name)
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(STUB.format(real=sys.executable))
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
         return folder
 
     def test_each_single_name_is_found_and_python3_wins_when_all_exist(self):
