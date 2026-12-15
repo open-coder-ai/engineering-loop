@@ -18,6 +18,8 @@ HELPERS = {
     "gate_agents.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
+    # EL-STAT: imported by project_run.py and project_step.py, no skill runs them
+    "project_status_rebuild.py", "project_run_floor.py", "project_step_retry.py", "project_step_stale.py",
     # H5b gate_judge_core split
     "gate_judge_core_names.py", "gate_judge_core_run.py", "gate_judge_core_hidden.py", "gate_judge_core_roots.py",
     "gate_judge_core_simple.py", "gate_judge_core_item.py",

@@ -48,7 +48,9 @@ import project_close
 import project_finish_folder
 import project_guard
 import project_run_folder
+import project_run_floor
 import project_run_outside
+import project_status_rebuild
 import project_trust
 import project_unpark
 import project_verify
@@ -664,9 +666,10 @@ def render(status):
     lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
               "| --- | --- | --- | --- | --- | --- |"]
     for name, item in status["items"].items():
-        cells = [name, item["state"], item["spec"], item["commit"], item["agent_runs"], item["reason"]]
+        cells = [name, project_status_rebuild.state_cell(item), item["spec"], item["commit"], item["agent_runs"],
+                 item["reason"]]
         lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
-    lines += project_guard.section_lines(status)
+    lines += project_status_rebuild.section_lines(status) + project_guard.section_lines(status)
     return "\n".join(lines) + "\n"
 
 
@@ -797,6 +800,7 @@ def save(ctx, status, force=False):
         if names:
             stop = state_stop(ctx, names, keep_changed(ctx, names))
             status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+        project_status_rebuild.rebuild(ctx, status)  # the counts and specs the records say, before they are written
         totals = status["totals"]
         totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
         totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
@@ -924,13 +928,7 @@ def result_of(spec, item, feature=False):
     return data if named == {item} else None  # it may say item or feature, but a result naming two things refuses
 
 
-def agent_runs(spec):
-    """Return how many agent runs the spec folder's run log says (self-reported: shown, never a limit)."""
-    total = 0
-    for line in ((read(os.path.join(spec, ".run", "run-log.jsonl")) if spec else "") or "").splitlines():
-        with contextlib.suppress(ValueError, AttributeError):
-            total += json.loads(line).get("kind") == "agent"
-    return total
+agent_runs = project_status_rebuild.agent_runs  # self-reported: shown, never a limit
 
 
 def check_project(ctx, expected, preflight=False):
@@ -1987,7 +1985,7 @@ def open_item(ctx, status, item):
     if layout2(ctx):
         mark_feature(ctx, status, item, entry)
     if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx)
+        entry["floor"] = highest_spec(ctx) if layout2(ctx) else project_run_floor.resume_floor(ctx, status, item)
     if entry.get("base") is None:
         entry["base"] = project_tip(ctx, status)
     save(ctx, status)

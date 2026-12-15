@@ -57,6 +57,9 @@ def stop_at_park(ctx, status, item):
     if unpark_accepts(ctx, item, entry):
         needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
                   f"{WHERE}, then project_run.py resume {WHERE}")
+    if not entry.get("moved"):
+        print(f"{item} is parked: to run it again from the start, project_step.py resume, then project_step.py "
+              f"retry {item_words(ctx, item)}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
     if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
         reason += f"; {status['streak']} items in a row are failed or parked"
