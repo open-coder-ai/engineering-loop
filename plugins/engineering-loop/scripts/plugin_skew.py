@@ -5,6 +5,8 @@ import json
 import os
 import sys
 
+from loop_md import console_replace
+
 LIST = "files.sha256"
 SKIP = {"__pycache__"}
 NAMED = 3  # file names a mismatch line gives
@@ -86,6 +88,7 @@ def check(plugin_dir):
 
 def main(argv=None):
     """Print the one line for the plugin folder (default: this one) and exit with its code."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plugin-dir", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         help="the plugin folder to check (default: the one this script is in)")
