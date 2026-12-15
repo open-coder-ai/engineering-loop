@@ -23,6 +23,8 @@ folder per feature, each run by its name. A layout-1 folder (`[project]/project/
 until P8 migrates it: a line marked "layout 1" applies only to such a project, never to a split. If a step refuses a
 command, report it and stop; never fall back to another command.
 
+Say one line when each stage starts and ends: intake, plan, each item, judging, finish.
+
 ## 1. Approve, check and start
 Intake and approval are the `engineering-loop:idea-to-pr` skill's steps 1 to 10: follow them there when the split or a
 feature has no `approval.json`, so the person approves at the app's permission prompt. Then, as its step 11 says, run
@@ -50,6 +52,9 @@ not merged (layout 1: take the ready items in backlog order). Run it with
 python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split) or
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]` (layout 1 only)
 as a background command whose limit is longer than the item's own time limit in preflight.md: in Claude Code, `run_in_background` with a timeout of 7200000 ms. A foreground limit is too short and kills the item mid-plan (three items took 77 minutes in dry run 12).
+While it runs, watch its output: in Claude Code the Monitor tool on the background command's output, otherwise a
+check every few minutes. Tell the person one short status line at least every 5 minutes: the item, how long it has
+run, the last activity seen. This holds whether or not the command prints progress lines.
 A feature checkout runs no LFS filter. If a file in it reads as an LFS pointer (version https://git-lfs...),
 run `git lfs pull` in that checkout when the project uses LFS.
 
