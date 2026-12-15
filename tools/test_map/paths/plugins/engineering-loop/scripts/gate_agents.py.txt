@@ -1,1 +1,3 @@
 test_agent_hooks
+test_figure
+test_skill_commands

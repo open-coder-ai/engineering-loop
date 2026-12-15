@@ -1,6 +1,7 @@
 test_bypass_rereview
 test_figure
 test_git_routing
+test_names_convention
 test_retro_skill
 test_run_trace
 test_run_trace_agents

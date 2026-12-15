@@ -686,5 +686,21 @@ class CommittedMapping(unittest.TestCase):
             self.assertTrue(names)
 
 
+class MapIsCurrent(unittest.TestCase):
+    """tools/test_map/ is what --update-map writes now, so a new test that names a file cannot leave the map behind."""
+
+    def test_the_committed_map_equals_a_fresh_update_map(self):
+        fresh = select_tests.render(select_tests.updated(select_tests.load_map(), select_tests.derive()))
+        base = select_tests.MAP
+        on_disk = {os.path.relpath(os.path.join(top, name), base).replace(os.sep, "/")
+                   for top, _, names in os.walk(base) for name in names}
+        stale = sorted(on_disk ^ set(fresh))
+        for name in sorted(set(fresh) & on_disk):
+            with open(os.path.join(base, *name.split("/")), encoding="utf-8", newline="") as handle:
+                if handle.read() != fresh[name]:
+                    stale.append(name)
+        self.assertEqual(stale, [], f"{len(stale)} map files differ: run python3 tools/select_tests.py --update-map")
+
+
 if __name__ == "__main__":
     unittest.main()

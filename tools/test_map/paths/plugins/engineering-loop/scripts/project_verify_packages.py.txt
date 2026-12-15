@@ -1,4 +1,5 @@
 test_command_census
+test_dependency_gaps
 test_dry_run_agent
 test_dry_run_project
 test_figure
@@ -20,6 +21,7 @@ test_project_verify_layout2
 test_record_hidden
 test_record_placeholders
 test_review_fixes_record
+test_skill_commands
 test_special_git_files
 test_specs_hooks
 test_specs_round7

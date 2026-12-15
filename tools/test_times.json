@@ -7303,6 +7303,7 @@
   "test_interpreter.Resolution.test_each_single_name_is_found_and_python3_wins_when_all_exist": 0.11,
   "test_interpreter.Resolution.test_every_skill_that_runs_python_loads_the_rules_that_name_the_interpreter": 0.001,
   "test_interpreter.Resolution.test_the_rules_check_exits_zero_for_a_working_python_and_nonzero_below_the_floor": 0.036,
-  "test_interpreter.Resolution.test_the_rules_name_all_three_spellings_and_the_floor_once": 0.0
+  "test_interpreter.Resolution.test_the_rules_name_all_three_spellings_and_the_floor_once": 0.0,
+  "test_select_tests.MapIsCurrent.test_the_committed_map_equals_a_fresh_update_map": 0.5
  }
 }
