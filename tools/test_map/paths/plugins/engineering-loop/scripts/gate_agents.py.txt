@@ -1,1 +1,2 @@
 test_agent_hooks
+test_gate_hooks_failopen

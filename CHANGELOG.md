@@ -9,8 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.0.
+Version 0.3.1.
 
+- No fail-open path in the git hooks, the patch tools or the folder checks (review R-EL1 findings 4, 5, 6, 8, 12, 15):
+  a git hook whose gate script moved (a plugin update) now refuses on a `loop/*` or `project/*` branch instead of
+  exiting 0, and a reinstall re-links it (hook version 4); one reader finds the files of a patch in every agent's patch
+  tool and in a patch given to a shell (indented headers, quoted paths, unified diffs); a git or gh command on a loop
+  branch with no link record is refused with the repair named; a PowerShell call is judged by the paths it names as
+  well as its folder; `setup_guardrails.py` detects `Dockerfile.dev`, `*.Dockerfile` and nested workflow folders,
+  takes `--agents`, and stops with one line when `chock init` fails.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.

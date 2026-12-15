@@ -14,6 +14,7 @@ from gate_base import CLOCK, UNREADABLE_INPUT, WINDOWS, DryRun, OutOfTime, phase
 from gate_gitrepo import judges, known, watching, watching_command
 from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
+from gate_unlinked import powershell_names_known, powershell_paths, unlinked_refusal
 from loop_gate_hookio import (
     ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, file_judged, path_values, person_step_answer, websocket_monitor,
 )
@@ -114,8 +115,9 @@ def hook_event_judged(payload=None):
         if tool in FILE_TOOLS and not isinstance(payload["tool_input"], dict):
             raise TypeError("the tool input is not an object")
         targets = path_values(payload["tool_input"]) if tool in FILE_TOOLS else []
+        patched = gate_agents.shell_patch_paths(command) if tool in (None, "Bash") else []
         if not isinstance(command, str) or not isinstance(repo, str) \
-                or not all(isinstance(item, str) and "\0" not in item for item in targets):
+                or not all(isinstance(item, str) and "\0" not in item for item in [*targets, *patched]):
             raise TypeError("the command or folder is not text")
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         deny(UNREADABLE_INPUT)
@@ -139,13 +141,27 @@ def hook_event_judged(payload=None):
                 return 0
             guarded = watching(repo)
             if tool == "PowerShell":
-                if guarded:
+                with phase("reading the PowerShell call's paths"):
+                    named = "" if guarded else powershell_names_known(command, repo)
+                    state = "" if guarded else "\n".join(dict.fromkeys(
+                        file_judged(tool, word, repo) for word in powershell_paths(command))).strip()
+                if guarded or named:
                     refuse(POWERSHELL_REFUSAL, repo, payload, ["powershell"])
+                elif state:  # a path the call names is one of the loop's own state files
+                    refuse(state, repo, payload, gate_seen.rule_ids(state) or ["gate-refusal"])
                 return 0
+            if not guarded and tool in (None, "Bash", "Monitor"):
+                unlinked = unlinked_refusal(command, repo)  # a loop/ or project/ branch the gate has no link for
+                if unlinked:
+                    refuse(unlinked, repo, payload, ["unlinked"])
+                    return 0
             try:
                 with phase("judging the command"):
                     reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                         if tool in FILE_TOOLS else judged(command, repo)
+                    if patched:  # a patch given to a shell writes the files it names: judged as a file tool's write
+                        reason = "\n".join(dict.fromkeys([reason, *(file_judged("apply_patch", item, repo)
+                                                                      for item in patched)])).strip()
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
                 if tool not in FILE_TOOLS and not (guarded or isinstance(error, (RecursionError, MemoryError))
                                                    or watching_command(command, repo)):
