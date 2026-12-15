@@ -22,6 +22,7 @@ from collect_run_summary_log import (
     load_or_empty,
     log_path,
 )
+from collect_run_summary_close import close_saved
 from collect_run_summary_record import open_runs
 from loop_md import read_text, shown, stdin_text, stop, write_atomic
 
@@ -205,6 +206,9 @@ def save_findings(args):
               "name this one -round2, -round3)")
         return 1
     print(f"save-findings: saved {args.file}: findings: {counts[0]} blocking, {counts[1]} non-blocking")
+    closed = close_saved(args.spec_dir, rel, counts)
+    if closed:
+        print(f"save-findings: {closed}")
     return 0
 
 
