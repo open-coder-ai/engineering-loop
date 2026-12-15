@@ -74,13 +74,14 @@ class JudgeGhRules:
                 return self.unreadable(folder, "gh's subcommand is built at run time")
             if kind == "review" and approves(after[at + 1:]):
                 return [APPROVE_REFUSAL]
-            if pr_refusal(kind, after[at + 1:]):
-                return pr_refusal(kind, after[at + 1:])
-            if kind == "edit" and pr_base(after[at + 1:]):
+            refused = pr_refusal(kind, after[at + 1:])
+            if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)
                 return self.lost_folder(folder, "gh pr edit") + self.pull_request(
-                    "base", folder, text, named_branches("edit", args), reference, repo, pr_base(args))
+                    "base", folder, text, named_branches("edit", args), reference, repo, pr_base(args)) + refused
+            if refused:
+                return refused
             if kind in ("create", "merge"):
                 lost = self.lost_folder(folder, f"gh pr {kind}")
                 args = after[at + 1:]
@@ -130,8 +131,7 @@ class JudgeGhRules:
             if moved:
                 return [f"default-merge: gh api {moved}, which rewrites branches on the remote. Only a person does "
                         "that."]
-            if api_refusal(after, graph, blob):
-                return api_refusal(after, graph, blob)
+            refused = api_refusal(after, graph, blob)
             endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
                          REVIEW_ENDPOINT)
             judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints
@@ -157,7 +157,8 @@ class JudgeGhRules:
             bases = api_bases(after, self.query_files(after, cwd)) if edited and method != "GET" else []
             if bases:
                 return self.lost_folder(folder, "gh api") + self.pull_request(
-                    "base", folder, text, [], edited.group(2), edited.group(1), bases)
+                    "base", folder, text, [], edited.group(2), edited.group(1), bases) + refused
+            return refused
         return []
 
     def pull_request(self, event, folder, text, branches, reference, repo, base=None):

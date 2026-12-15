@@ -68,6 +68,7 @@ LABELS = ("item approval", "project approval", "split approval", "feature approv
           "account git config", "split", "feature folder", "project mode", "person step",
           "feature checkout", "verify checkout", "git config", "git config could not be read",
           "git config --global or --system", "git config --global, --system or an include path", "gh api write",
+          "gh pr close", "gh pr reopen", "gh pr comment", "gh issue comment",
           "cannot check", "loop state", "not on a loop branch", "the gate cannot read this command",
           "the gate could not check this commit", "the gate could not check this push", "folder mode")
 OTHER = "other"

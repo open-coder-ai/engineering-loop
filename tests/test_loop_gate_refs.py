@@ -100,8 +100,6 @@ class Refs(base.Blind):
             "gh repo create app --template o/t --private --clone", "gh api repos/o/r --jq .full_name",
             "gh api user --jq .login", "gh api repos/o/r/pulls/5/comments --jq '.[].body'",
             "gh api repos/o/r/pulls/5/reviews --jq '.[].state'", "gh api repos/o/r/pulls/5/reviews/9/events",
-            "gh api repos/o/r/pulls/comments/77/replies -f body=fixed", "gh api repos/o/r/issues/5/comments -f body=done",
-            "gh api -X POST repos/o/r/pulls/5/comments/77/replies -f body=fixed",
             "gh api -X GET repos/o/r/pulls/5/reviews -f per_page=5",
             "git push", "git push origin", "git status # it's clean", "# it's a note\ngit status", "git config push.default",
             "gh pr view 12", "gh pr view 12 --json state", "gh api repos/o/r/commits/abc/status",
@@ -161,7 +159,7 @@ class TreeAndReviews(base.Blind):
                         "git checkout loop/001-export -- src/export.py"):
             self.assertIsNone(self.hook(command), command)
 
-    def test_a_gh_api_review_write_is_refused_whatever_its_body_and_comment_replies_pass(self):
+    def test_a_gh_api_review_write_is_refused_whatever_its_body_and_comment_replies_too(self):
         base = "repos/o/r/pulls/5"
         for command in (f"gh api {base}/reviews -f body=hi -f event=COMMENT", f"gh api -X POST {base}/reviews",
                         f"gh api --method POST {base}/reviews", f"gh api -XPOST {base}/reviews",
@@ -176,10 +174,13 @@ class TreeAndReviews(base.Blind):
         self.assertTrue(self.hook(f"gh api {base}/reviews/9/events --input -"))
         for command in (f"gh api {base}/reviews", f"gh api {base}/reviews --jq '.[].state'", f"gh api -X GET {base}/reviews",
                         f"gh api {base}/reviews/9/events", f"gh api {base}/comments",
-                        f"gh api -X POST {base}/comments/77/replies -f body=fixed",
-                        f"gh api {base}/comments/77/replies -f body=fixed", "gh api repos/o/r/issues/5/comments -f body=done",
                         "gh api graphql -f query='query { viewer { login } }'"):
             self.assertIsNone(self.hook(command), command)
+        # EL-GATE2: a reply to a review comment and an issue comment are writes no agent makes either
+        for command in (f"gh api -X POST {base}/comments/77/replies -f body=fixed",
+                        f"gh api {base}/comments/77/replies -f body=fixed", "gh api repos/o/r/issues/5/comments -f body=done",
+                        "gh api repos/o/r/pulls/comments/77/replies -f body=fixed"):
+            self.assertIn("no agent writes", self.hook(command) or "", command)
 
 
 class GhRefusals(base.Blind):

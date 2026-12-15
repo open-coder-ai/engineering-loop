@@ -210,7 +210,11 @@ class OutsideTheRepo(Gate):
         self.assertIn("Only a person merges into it", self.said("gh pr merge 5 -R o/r", cwd=self.tools))
         self.assertIn("default-merge", self.said("gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=a", cwd=self.tools))
         for command in self.MERGES:
-            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
+            answer = self.hook(command, cwd=self.plain, env=self.unknown())
+            if "/git/refs" in command or "/merges " in command:  # EL-GATE2: refused for any repo, known or not
+                self.assertIn("no agent writes", answer or "", command)
+            else:
+                self.assertIsNone(answer, command)
 
     def test_gh_repo_from_the_environment_is_read_like_dash_r(self):
         for command in ("GH_REPO=o/r gh pr merge 5", "env GH_REPO=o/r gh pr merge 5", "export GH_REPO=o/r; gh pr merge 5",
@@ -231,7 +235,9 @@ class OutsideTheRepo(Gate):
     def test_other_repos_other_branches_and_reads_pass(self):
         self.silent(("gh pr merge 5 -R other/repo", "gh api -X PUT repos/x/y/pulls/5/merge", "gh pr view 5 -R o/r",
                      "gh api repos/o/r/git/refs/heads/main", "gh api repos/o/r/pulls/5", "gh pr list -R o/r",
-                     "gh api -X PATCH repos/o/r/git/refs/heads/topic -f sha=a", "gh issue view 5 -R o/r"), cwd=self.tools)
+                     "gh issue view 5 -R o/r"), cwd=self.tools)
+        self.assertIn("no agent writes", self.said("gh api -X PATCH repos/o/r/git/refs/heads/topic -f sha=a",
+                                                   cwd=self.tools))  # EL-GATE2: any git ref write is refused
         self.git("checkout", "-q", "main")
         self.env["FAKE_GH_BASE"] = "project/demo"
         self.silent(("gh pr merge 5 -R o/r", "gh api -X PUT repos/o/r/pulls/5/merge"), cwd=self.tools)
@@ -292,8 +298,10 @@ class ApiPaths(Gate):
                    "gh api -X PUT repos/o/r/pulls/5/merge/", "gh api -X PUT repos/o/r/pulls/5%2Fmerge")
         for command in refused:
             self.assertTrue(self.hook(command), command)
-        self.silent(("gh api -X PATCH repos/o/r/git/refs/heads%2Ftopic -f sha=a", "gh api repos/o/r/git/refs/heads%2Fmain",
-                     "gh api repos/o/r/merges/", "gh api -X POST repos/o/r/merges/ -f base=topic -f head=x"))
+        self.silent(("gh api repos/o/r/git/refs/heads%2Fmain", "gh api repos/o/r/merges/"))
+        for command in ("gh api -X PATCH repos/o/r/git/refs/heads%2Ftopic -f sha=a",  # EL-GATE2: refused whatever the ref
+                        "gh api -X POST repos/o/r/merges/ -f base=topic -f head=x"):
+            self.assertIn("no agent writes", self.hook(command) or "", command)
 
 
 class Quoting(Gate):

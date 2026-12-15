@@ -107,11 +107,13 @@ class RemoteBranchWrites(TrustBase):
             self.assertTrue(any("rewrites branches on the remote" in item for item in self.refusals(command)), command)
 
     def test_ordinary_writes_and_reads_stay_silent(self):
-        for command in ("gh api -X PATCH repos/acme/prod/git/refs/heads/feature -f sha=abc",
-                        "gh api -X PATCH repos/acme/prod -f description=x", "gh api repos/acme/prod/branches/main",
+        for command in ("gh api -X PATCH repos/acme/prod -f description=x", "gh api repos/acme/prod/branches/main",
                         "gh api repos/acme/prod/branches/main/protection",
                         "gh api -X POST repos/acme/prod/merge-upstream -f branch=feature"):
             self.assertEqual(self.refusals(command), [], command)
+        found = self.refusals("gh api -X PATCH repos/acme/prod/git/refs/heads/feature -f sha=abc")  # EL-GATE2
+        self.assertEqual(len(found), 1)
+        self.assertIn("no agent writes", found[0])
 
 
 class TransportSettings(TrustBase):

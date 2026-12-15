@@ -67,8 +67,8 @@ GH = [  # gh api, recorded by the gh stand-in and judged by diff_oracle_gh
     "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -F branch=feature",
     "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -f 'branch={branch}'",
     "gh api repos/o/prod/pulls", "gh api -X GET repos/o/prod/pulls --jq '.[].number'",
-    "gh api repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md", "gh api graphql -f query='{ viewer { login } }'",
-    "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
+    "gh api -X GET repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md", "gh api graphql -f query='{ viewer { login } }'",
+    "gh api -X GET 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
 ]
 PRINT = 'python3 -c "print(1)"'
 REVIEW2 = [  # confirmation review 2, Grok 1 and Carbon 2: what bash runs that the gate does not read; ordinary forms

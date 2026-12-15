@@ -78,9 +78,12 @@ class GhPlaceholders(TrustBase):
 
     def test_placeholders_on_another_branch_and_reads_stay_silent(self):
         self.git("checkout", "-q", "-B", "feature")
-        for command in ("gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
-                        "gh api 'repos/{owner}/{repo}/pulls'", "gh api 'repos/{owner}/{repo}/commits/{branch}'"):
+        for command in ("gh api 'repos/{owner}/{repo}/pulls'", "gh api 'repos/{owner}/{repo}/commits/{branch}'"):
             self.assertEqual(self.refusals(command), [], command)
+        # EL-GATE2: a write to a git ref is refused whatever the branch (the placeholders are filled as gh fills them)
+        found = self.refusals("gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc")
+        self.assertEqual(len(found), 1)
+        self.assertIn("no agent writes", found[0])
 
 
 if __name__ == "__main__":
