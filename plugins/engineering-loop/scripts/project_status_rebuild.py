@@ -79,7 +79,10 @@ def rebuild(ctx, status):
     """Set an item's spec, agent runs, `verified`, `on_branch`, `logged_seconds` and `logged_tokens` from its records;
     an item whose folder holds no run record yet is left as it is."""
     for name, entry in status["items"].items():
-        folder = folder_of(ctx, name, entry)
+        try:
+            folder = folder_of(ctx, name, entry)
+        except KeyError:  # a context with no project folder has no records to read
+            folder = None
         if folder is None:
             continue
         events = events_of(folder)
