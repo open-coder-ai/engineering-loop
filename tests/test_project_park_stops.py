@@ -54,8 +54,10 @@ class ParkStops(test_project_deliver.ProjectLock):
         ctx = self.driver_ctx()
         return {**ctx, "backlog": BACKLOG, "cfg": {**ctx["cfg"], "stop_after": 3, "limits": LIMITS}}
 
-    def session(self, ctx, status, prompt, entry=None):
+    def session(self, ctx, status, prompt, entry=None, attempt=False):
         """Stand in for W003's agent session: build W003 on the project tip, lock its test, verify, write the result."""
+        if attempt:
+            entry["attempts"] += 1  # run_session counts the attempt as it launches
         self.assertIn("--item W003", prompt, "only W003 needs a session; W002's result is there")
         self.sessions.append(project_run.project_tip(ctx, status))
         spec = self.start("W003", "later")

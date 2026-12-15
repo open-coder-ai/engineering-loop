@@ -60,6 +60,7 @@ test_project_park_stops
 test_project_permissions
 test_project_probe_and_publish
 test_project_publish_lock
+test_project_recovery
 test_project_repin_layout2
 test_project_review_at_merge
 test_project_run

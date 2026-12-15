@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.4.
+Version 0.3.5.
+
+- Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
+  features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,
+  and only the person's `resume` lifts it and says so); `resume` reconciles dead runs and `tip` leaves live ones out;
+  a moved-branch park stops only that feature; a CRLF save of `status.md` is no tampering; a deleted `status.json` is
+  restored by `accept`; a bad feature name is refused before the session; failures name the session's `.err` file.
 
 - Run log (F-EL-RUNLOG): the Agent hook refuses a loop agent's call that names no model (or `inherit`), naming the
   group, and refuses one when the run log cannot be read; a background launch records no return until its completion

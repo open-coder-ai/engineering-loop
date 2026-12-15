@@ -29,6 +29,7 @@ test_project_desktop_run
 test_project_item
 test_project_item_driver_layout2
 test_project_lead
+test_project_recovery
 test_project_repin_layout2
 test_project_run
 test_project_step

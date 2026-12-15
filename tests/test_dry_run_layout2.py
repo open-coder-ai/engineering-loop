@@ -552,7 +552,7 @@ class Overlap(Stepper):
             self.assertIn(expected["quote"], text)
         code, out = self.report("--lead", "agent")
         self.assertIn("NOTE  expected of the lead, checked in a live run only, not here: name every pair", out)
-        self.assertIn("(skills/project-lead/SKILL.md:108-114)", out)
+        self.assertIn("(skills/project-lead/SKILL.md:110-116)", out)
 
     def test_a_case_feature_no_split_holds_fails_the_report_and_names_it(self):
         shutil.rmtree(os.path.join(self.folder, "tally", "line-report"))

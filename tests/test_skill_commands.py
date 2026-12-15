@@ -94,7 +94,7 @@ HELPERS = {
     "project_run_folder.py", "project_run_outside.py",  # FM-4f2: imported by project_run.py, no CLI
     "project_run_folder_help.py",  # FM-4j: the helpers moved out of project_run_folder.py, imported by it, no CLI
     "project_finish_folder.py",  # FM-4g2: imported by project_run.py, no CLI
-    "project_run_stop.py", "project_run_amend.py", "project_run_record.py",
+    "project_run_stop.py", "project_run_recover.py", "project_run_amend.py", "project_run_record.py",
     # H5 project_step split
     "project_step_claim.py", "project_step_clone.py", "project_step_steps.py", "project_step_work.py",
     "folder_lock.py", "folder_lock_check.py",  # FM-4c: folder-mode tests-lock reads; imported by project_run.py
