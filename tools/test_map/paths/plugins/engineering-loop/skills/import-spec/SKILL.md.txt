@@ -55,3 +55,4 @@ test_never_rules
 test_loop_subject_forms
 test_import_spec_publish
 test_dry_run_layout2
+test_verify_foreground
