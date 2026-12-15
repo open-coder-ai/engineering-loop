@@ -1,4 +1,4 @@
-"""EL-GATE2: Monitor is judged exactly as Bash is, and the gate refuses every gh write no agent makes (a review, a
+"""EL-GATE2 and EL-GATE3: Monitor is judged exactly as Bash is, and the gate refuses every gh write no agent makes (a review, a
 comment, a close or reopen, a pull request edit past title and body, an api write to pulls, issues, comments, reviews,
 merges or git refs) while every gh call the loop's own skills make still passes."""
 import json
@@ -96,6 +96,83 @@ REFUSED = [
     "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\", body: \"b\"}) { clientMutationId } }'",
     "gh api graphql -f query='mutation { closePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
 ]
+# EL-GATE3: the rest of the pull request, issue, label and milestone writes. No skill or script of the loop makes any
+# of them (grepped: plugins/, tools/, .github/), so no form is kept; each is refused in every spelling listed.
+REFUSED_GATE3 = [
+    "gh pr ready 5",
+    "gh pr ready 5 --undo",
+    "gh pr ready",
+    "gh -R o/r pr ready 5",
+    "gh pr --repo o/r ready 5",
+    "gh pr lock 5",
+    "gh pr lock 5 --reason resolved",
+    "gh pr unlock 5",
+    "gh pr update-branch 5",
+    "gh pr update-branch 5 --rebase",
+    "gh pr update-branch",
+    "gh issue close 7",
+    "gh issue close 7 --reason completed --comment done",
+    "gh issue reopen 7",
+    "gh issue edit 7 --title t",
+    "gh issue edit 7 --add-label bug",
+    "gh issue delete 7 --yes",
+    "gh issue lock 7",
+    "gh issue unlock 7",
+    "gh issue transfer 7 o/other",
+    "gh issue pin 7",
+    "gh issue unpin 7",
+    "gh issue create --title t --body b",
+    "gh issue create -t t -F body.md",
+    "gh -R o/r issue create -t t",
+    "gh issue --repo o/r close 7",
+    "gh api -X POST repos/o/r/issues -f title=t",
+    "gh api repos/o/r/issues -f title=t",
+    "gh api -X PATCH repos/o/r/issues/7 -f title=t",
+    "gh api -X PUT repos/o/r/issues/7/lock -f lock_reason=resolved",
+    "gh api -X DELETE repos/o/r/issues/7/lock",
+    "gh api -X POST repos/o/r/issues/7/labels -f labels[]=bug",
+    "gh api -X PUT repos/o/r/issues/7/labels -f labels[]=bug",
+    "gh api -X DELETE repos/o/r/issues/7/labels/bug",
+    "gh api -X POST repos/o/r/labels -f name=bug",
+    "gh api -X PATCH repos/o/r/labels/bug -f color=ffffff",
+    "gh api -X DELETE repos/o/r/labels/bug",
+    "gh api -X POST repos/o/r/milestones -f title=m",
+    "gh api -X PATCH repos/o/r/milestones/1 -f state=closed",
+    "gh api -X DELETE repos/o/r/milestones/1",
+    "gh api -X POST repos/o/r/issues/7/assignees -f assignees[]=x",
+    "gh api -X POST repos/o/r/issues/7/sub_issues -f sub_issue_id=1",
+    "gh api -X PUT repos/o/r/pulls/5/update-branch",
+    "gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { updatePullRequestBranch(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { lockLockable(input: {lockableId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { unlockLockable(input: {lockableId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { createIssue(input: {repositoryId: \"x\", title: \"t\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { updateIssue(input: {id: \"x\", title: \"t\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { pinIssue(input: {issueId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { unpinIssue(input: {issueId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelableId: \"x\", labelIds: [\"y\"]}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { removeLabelsFromLabelable(input: {labelableId: \"x\", labelIds: [\"y\"]}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { createLabel(input: {repositoryId: \"x\", name: \"n\", color: \"fff\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { updateLabel(input: {id: \"x\", name: \"n\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { deleteLabel(input: {id: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { createMilestone(input: {repositoryId: \"x\", title: \"t\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { updateMilestone(input: {id: \"x\", title: \"t\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { deleteMilestone(input: {id: \"x\"}) { clientMutationId } }'",
+]
+# Reads of the same things, and the loop's own writes next to them, that stay allowed.
+PASSES_GATE3 = [
+    "gh issue list --state all --json number,title",
+    "gh issue view 7 --comments",
+    "gh api repos/o/r/issues/7",
+    "gh api repos/o/r/issues/7/labels",
+    "gh api repos/o/r/labels --jq '.[].name'",
+    "gh api repos/o/r/milestones",
+    "gh api -X GET repos/o/r/milestones -f state=open",
+    "gh api graphql -f query='query { viewer { login } }'",
+    "gh pr view 5 --json isDraft,reviewDecision",
+    "gh pr checks 5",
+    "gh pr create --draft --title t --body b",
+]
 
 
 class Hooked(RepoCase):
@@ -168,6 +245,24 @@ class GhWrites(Hooked):
                     found = self.shell(command, cwd=cwd)
                     self.assertIn("Engineering loop: refused", found)
                     self.assertRegex(found, r"[Oo]nly a person|A person|person")
+
+    def test_el_gate3_refuses_the_rest_of_the_pull_request_and_issue_writes_and_says_what_to_do(self):
+        for command in REFUSED_GATE3:
+            for cwd in (self.repo, self.plain):
+                with self.subTest(command=command, cwd=os.path.basename(cwd)):
+                    found = self.shell(command, cwd=cwd)
+                    self.assertIn("Engineering loop: refused", found)
+                    self.assertRegex(found, r"[Pp]erson|your report|your own checkout")
+
+    def test_el_gate3_refusals_are_the_same_through_monitor(self):
+        for command in REFUSED_GATE3:
+            with self.subTest(command=command):
+                self.assertEqual(self.shell(command, "Monitor"), self.shell(command))
+
+    def test_el_gate3_reads_and_the_loops_own_calls_still_pass(self):
+        for command in PASSES_GATE3 + SKILL_CALLS:
+            with self.subTest(command=command):
+                self.assertEqual(self.shell(command, cwd=self.plain), "")
 
     def test_every_refused_form_is_refused_through_monitor_the_same(self):
         for command in REFUSED:

@@ -1,4 +1,5 @@
-"""The gh writes no agent makes: a review, a comment, a close or reopen, a pull request edit past title and body."""
+"""The gh writes no agent makes: a review, a comment, a close or reopen, a ready, lock or branch update of a pull
+request, an issue write, a pull request edit past title and body."""
 import re
 
 from gate_base import GH_VALUE_FLAGS
@@ -14,30 +15,47 @@ PR_REFUSED = {
     "close": "A gh pr close is refused: no agent closes a pull request. A person closes it; say why in your report.",
     "reopen": "A gh pr reopen is refused: no agent reopens a pull request. A person reopens it; say why in your "
               "report.",
+    "ready": "A gh pr ready is refused: no agent marks a pull request ready for review or back to a draft. A person "
+             "does that once CI is green; say in your report that the pull request is ready for it.",
+    "lock": "A gh pr lock is refused: no agent locks a pull request's conversation. A person does that; say why in "
+            "your report.",
+    "unlock": "A gh pr unlock is refused: no agent unlocks a pull request's conversation. A person does that; say "
+              "why in your report.",
+    "update-branch": "A gh pr update-branch is refused: no agent updates a pull request's branch on the remote. "
+                     "Bring main in with a merge commit in your own checkout and push the branch, or say in your "
+                     "report that it is behind and a person updates it.",
 }
 ISSUE_REFUSED = {
     "comment": "A gh issue comment is refused: no agent comments on an issue. " + PERSON,
 }
+ISSUE_OTHER = ("A gh issue {kind} is refused: no agent opens, edits, closes, reopens, locks, pins or moves an issue. "
+               "A person does that; put what is needed in your report. Reading (gh issue list, gh issue view) is fine.")
+ISSUE_WRITES = ("close", "reopen", "edit", "delete", "lock", "unlock", "transfer", "pin", "unpin", "create")
 EDIT_OTHER = ("A gh pr edit with an option other than --title, --body or --body-file is refused: no agent changes a "
               "pull request's base, reviewers, labels or state. A person does that; to update the report on the pull "
               "request, edit its title or body.")
-API_WRITE = ("A gh api {method} to {what} is refused: no agent writes pull requests, issues, comments, reviews, "
-             "merges or git refs through the API. A person does that; say what is needed in your report. Reading (GET) "
-             "is fine.")
-GRAPHQL_WRITE = ("A gh api graphql {name} is refused: no agent comments on, closes or reopens a pull request or an "
-                 "issue through GraphQL. A person does that; say what is needed in your report.")
+API_WRITE = ("A gh api {method} to {what} is refused: no agent writes pull requests, issues, comments, labels, "
+             "milestones, reviews, merges or git refs through the API. A person does that; say what is needed in "
+             "your report. Reading (GET) is fine.")
+GRAPHQL_WRITE = ("A gh api graphql {name} is refused: no agent comments on, closes, reopens, readies, locks, labels "
+                 "or edits a pull request or an issue through GraphQL. A person does that; say what is needed in "
+                 "your report.")
 
 EDIT_ALLOWED = {"--title": True, "-t": True, "--body": True, "-b": True, "--body-file": True, "-F": True,
                 "--repo": True, "-R": True}
 WRITES = ("POST", "PUT", "PATCH", "DELETE")
 # The endpoints an api write is refused on. Opening a pull request (POST pulls) and a merge (PUT pulls/N/merge) have
 # their own rules in gate_judge_gh_rules, so they are left to those.
-WRITE_PATH = re.compile(r"^repos/[^/\s]+/[^/\s]+/(pulls|issues|git/refs|merges|comments)(?:[/?]|$)")
+WRITE_PATH = re.compile(r"^repos/[^/\s]+/[^/\s]+/(pulls|issues|git/refs|merges|comments|labels|milestones)(?:[/?]|$)")
 OPEN_PULL = re.compile(r"^repos/[^/\s]+/[^/\s]+/pulls/?(?:\?\S*)?$")
 MERGE_PULL = re.compile(r"^repos/[^/\s]+/[^/\s]+/pulls/[^/\s]+/merge\b")
 GRAPHQL_MUTATION = re.compile(r"\b(addComment|closePullRequest|reopenPullRequest|closeIssue|reopenIssue|"
                               r"updateIssueComment|deleteIssueComment|addPullRequestReviewComment|"
-                              r"addPullRequestReviewThreadReply|minimizeComment|deleteIssue|transferIssue)\b")
+                              r"addPullRequestReviewThreadReply|minimizeComment|deleteIssue|transferIssue|"
+                              r"markPullRequestReadyForReview|updatePullRequestBranch|lockLockable|unlockLockable|"
+                              r"createIssue|updateIssue|pinIssue|unpinIssue|createLabel|updateLabel|deleteLabel|"
+                              r"addLabelsToLabelable|removeLabelsFromLabelable|createMilestone|updateMilestone|"
+                              r"deleteMilestone)\b")
 
 
 def pr_refusal(kind, args):
@@ -51,7 +69,9 @@ def pr_refusal(kind, args):
 
 def issue_refusal(kind):
     """Return the refusal for a gh issue subcommand an agent never runs, else []."""
-    return [ISSUE_REFUSED[kind]] if kind in ISSUE_REFUSED else []
+    if kind in ISSUE_REFUSED:
+        return [ISSUE_REFUSED[kind]]
+    return [ISSUE_OTHER.format(kind=kind)] if kind in ISSUE_WRITES else []
 
 
 def edit_only_text(args):
