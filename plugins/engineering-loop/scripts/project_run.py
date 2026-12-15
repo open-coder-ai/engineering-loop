@@ -182,7 +182,9 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short. A lead
     session (lead) is also allowed the steps its skill runs. With models (the person's recorded answers) the session
-    starts on the lead model through the entry's model flag, or a custom command's __MODEL__.
+    starts on the lead model through the entry's model flag, or a custom command's __MODEL__. An entry's "lean" flags
+    shrink the first-turn context: --strict-mcp-config (no --mcp-config is passed, so no MCP server loads) and
+    --exclude-dynamic-system-prompt-sections (both in claude --help); the plugin, its hooks and skills stay.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
@@ -205,6 +207,8 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     if session_id and not override:
         argv += [word.replace("__SESSION__", session_id) for word in entry.get("session_id", [])]
+    if not override:
+        argv += list(entry.get("lean", []))  # no MCP servers, and per-machine text out of the cached prefix
     argv = model_choice.launch(argv, entry, models, override)  # the lead model, as the entry's flag or __MODEL__
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
