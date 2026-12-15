@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
+    "command_log.py",
     # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
     "check_size.py",
     # EL-MOD: the person's model answers, parsed and refused when missing; imported by project_run.py and dry_run.py
@@ -700,7 +702,9 @@ class StepOneFixes(unittest.TestCase):
         agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
         self.assertIn("[spec-folder]/verify.md", agent)
         self.assertIn("the spec folder's path", verify)
-        self.assertIn("timeout 1800 gh pr checks --watch", ship)
+        self.assertIn("gh pr checks [N] --json bucket --jq '.[].bucket' | grep -qx pending", ship)
+        self.assertIn("never in one foreground call", ship)
+        self.assertNotIn("timeout 1800", ship)  # no 30-minute foreground command: the tool's own ceiling is shorter
         self.assertIn("abort", ship)
         modes = " ".join(read(os.path.join(SKILLS, "rules", "project-mode.md")).split())
         self.assertIn("Base branch:", modes)
@@ -800,7 +804,8 @@ class SaveFromFileText(unittest.TestCase):
 
     def test_the_saving_a_reply_rule_names_the_write_tool_and_the_file_option(self):
         rule = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
-        rule = rule[rule.index("**Saving a reply.**"):rule.index("**Branch triage.**")]
+        rule = rule[rule.index("**Saving a reply.**"):]
+        rule = rule[:rule.index(" - **", 1)]
         self.assertIn("Write the reply as a whole with the Write tool", rule)
         self.assertIn("save-findings [spec-folder] [the file named at its begin] --file", rule)
         self.assertIn("never a heredoc", rule)

@@ -670,3 +670,24 @@ Claude Code (the other agents: see the table above):
 Needs: `git`, the GitHub CLI (`gh`) signed in, Python 3.9 or later and the repo's own toolchain. Chock is optional.
 
 Repository rulesets for the default and project branches: [Installation](../../docs/installation.md#repository-rulesets-for-the-default-and-project-branches).
+
+### Permissions to pre-approve
+
+A session that cannot answer a permission prompt (`claude -p`, `dontAsk`, a scheduled run) is denied each call the
+prompt would have asked about, and the run then stops or loops on refusals. The driver's item sessions get their rules
+generated (`scripts/headless.json`); for a session you start yourself add these, in your own settings file or with
+`--allowedTools`:
+
+- Folders the session may read: the specs repo (`--add-dir <specs repo>`) and the plugin's folder, where the skills'
+  templates are (`--add-dir <plugin folder>`; without it a session cannot read the settings template, which
+  `check_settings.py template` then prints from a script).
+- The plugin's scripts, which every skill runs by path (`python3`, or `python`, or `py -3`, as `rules` step 0 finds it):
+  `Bash(python3 "<plugin folder>/skills/*/../../scripts/*.py" *)`. The `*` also spans `../`, so name each skill folder
+  instead when you want the rule exact (`headless.json` has the exact form); the gate refuses unsafe use whatever you allow.
+- The git forms the skills use, always with `git -C <folder>` for a folder that is not the session's own (a
+  `cd <folder> && git ...` makes the app ask every time): `Bash(git -C * add *)`, `Bash(git -C * commit *)`,
+  `Bash(git -C * push *)`, `Bash(git -C * pull *)`, `Bash(git -C * rev-parse *)`, `Bash(git ls-remote origin loop/*)`,
+  `Bash(git merge-base *)`, `Bash(git merge --abort)` and `Bash(git merge origin/*)`.
+- The read-only GitHub calls: `Bash(gh pr view *)`, `Bash(gh pr list *)`, `Bash(gh pr checks *)` and `Bash(gh run view *)`.
+
+Nothing here lets a session merge, approve, force-push or push to the default branch: the gate refuses those.

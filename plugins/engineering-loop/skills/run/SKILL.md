@@ -12,7 +12,10 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 
 0. **Ready?** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo (after
    `... loop_paths.py" set --specs [folder]` when `--specs` was given). If no specs repo is set, or the settings file
-   it names is missing, follow the `engineering-loop:setup` skill first. Then read `guardrails.md` and `run-log.md` in the rules
+   it names is missing, follow the `engineering-loop:setup` skill first. Then, for a standalone run (not with `--feature` or `--item`: the project's own checks cover those), run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_settings.py" check` before anything is written: exit 1 names each line
+   the settings file lacks (with the template's own line); stop and tell the person to add them (a run does not change
+   its settings file; setup writes a complete one), and exit 2 means the file is missing: follow `setup`. Then read `guardrails.md` and `run-log.md` in the rules
    skill, arm and read the guardrails as `guardrails.md` says, and record `guardrails` once (`run-log.md`). With `--feature` (layout 1: `--item`), also read `project-mode.md` now: it changes step 0, the feature folder,
    the branch, every stage and the end of the run.
 0b. **Models chosen?** Read `models.md` in the rules skill. Take each group's model from the flags, then the settings

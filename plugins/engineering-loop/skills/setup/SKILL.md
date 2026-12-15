@@ -76,6 +76,10 @@ Read the production repo (manifests, lockfiles, CI workflows, Dockerfiles, test 
 file, at the path `loop_paths.py show` printed, from `templates/config.md` in the rules skill: install, unit,
 integration, end-to-end, lint and type-check commands, local run command, CI workflows. **Run each command once**
 and record only commands that work.
+- **Complete file.** Write every line of the template, in its order, none left out; the template is `templates/config.md`, or
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_settings.py" template` prints it when the plugin's folder is not readable here.
+  When the file is written, run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_settings.py" check`, and fix each line it
+  names until it passes: the first run reads the same file.
 - **Production repo:** the "production key" line `loop_paths.py show` printed, exactly. The project folder is
   claimed by the first repo that adds a feature in it; another repo with the same name is then refused it.
 - **Merge policy: pr-only.** Always, for a new settings file: the loop stops at an open, verified pull request.
@@ -172,3 +176,6 @@ Commit the settings file in the specs repo, directly on its default branch, and 
 Nothing of the loop is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
 they were asked, whether git hooks were installed, and the block for the level they chose.
+For a session that cannot answer permission prompts (`claude -p`, `dontAsk`), also tell the person which folders to add
+(the specs repo and the plugin's folder) and which commands to allow: the plugin README's "Permissions to pre-approve"
+lists them. Never write them into a settings file yourself.

@@ -24,7 +24,7 @@ def read(*parts):
 
 def kept_log_rule():
     """Return the run-log.md bullet that says how a finished run's log is kept."""
-    return read("rules", "run-log.md").split("**Kept log.**")[1]
+    return read("rules", "run-log-ship.md").split("**Kept log.**")[1]
 
 
 class ShipText(unittest.TestCase):
@@ -75,7 +75,7 @@ class ShipText(unittest.TestCase):
                       self.step7)
 
     def test_ship_points_at_the_rule_and_does_not_restate_the_fields_or_the_path(self):
-        self.assertIn("(`run-log.md`, Kept log)", self.step7)
+        self.assertIn("(`run-log-ship.md`, Kept log)", self.step7)
         self.assertNotIn("run-log.jsonl", self.step7)
         for field in ("non_blocking", "tokens", "wrong_report"):
             self.assertNotIn(field, self.step7)
@@ -89,7 +89,8 @@ class Rule(unittest.TestCase):
         self.rule = kept_log_rule()
 
     def test_the_rule_is_stated_once_and_names_the_path_beside_verify_md(self):
-        self.assertEqual(read("rules", "run-log.md").count("**Kept log.**"), 1)
+        self.assertEqual(read("rules", "run-log-ship.md").count("**Kept log.**"), 1)
+        self.assertEqual(read("rules", "run-log.md").count("**Kept log.**"), 0)
         self.assertIn("`[spec-folder]/run-log.jsonl` beside `verify.md`", self.rule)
 
     def test_it_is_a_projection_never_a_copy(self):
@@ -118,7 +119,7 @@ class Rule(unittest.TestCase):
         self.assertNotIn("which are never committed", rules)
         self.assertNotIn("Never committed: git-ignore it", rules)
         self.assertIn("except the kept log", rules)
-        self.assertIn("and the kept log (`run-log.md`)", rules)
+        self.assertIn("and the kept log (`run-log-ship.md`)", rules)
 
 
 class SampleLog(GitCase):

@@ -199,7 +199,8 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
         with open(settings, "w", encoding="utf-8") as handle:
             json.dump({"permissions": {"allow": rules}}, handle, indent=2)
         template, rules = template + [word.replace("__SETTINGS__", settings) for word in entry["settings"]], []
-    allowed = entry["join"].join(list(entry.get("tools", [])) + ([] if entry.get("bash_rules") is False else rules))
+    tools = list(entry.get("tools", [])) + (list(entry.get("lead_tools", [])) if lead else [])  # a lead's waits
+    allowed = entry["join"].join(tools + ([] if entry.get("bash_rules") is False else rules))
     modes = entry.get("permission_modes") or {}
     if permissions not in modes and not override and any("__MODE__" in word for word in template):
         raise Refused(f"the agent {agent!r} has no permission mode {permissions!r}")

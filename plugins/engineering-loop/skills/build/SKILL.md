@@ -6,7 +6,7 @@ argument-hint: "[feature]"
 
 # Engineering loop: build
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md` and `findings-format.md` beside it. You are the
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md`, `run-log-build.md` and `findings-format.md` beside it. You are the
 orchestrator agent. Here you never write or fix code or tests: you start agents, run things, check, route and commit.
 The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 
@@ -17,13 +17,13 @@ The plan decides and build implements it (rules: The plan decides); what the pla
 - Commit a .env or private-key file (secrets stay out of history): refused by the gate.
 <!-- never:end -->
 
-**Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Folder mode has no commit and no branch: a snapshot (the person takes it with the snapshot command of folder_backend.py; its state folder is the one `loop_paths.py set --folder [project folder]` printed) stands for a commit, its number is the `[base]` a task started from, and "the loop branch's head" is the latest snapshot. Take one before a task's first agent. Every script that prints a head hash, a lock included, makes the person keep that hash as the anchor; every `[hash]` below is the one they kept. The spec folder must be inside the project folder, or `lock` refuses. In step 3 neither the small path's commit nor `lock --commit` exists: on both paths run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --folder [project folder] --manifest [spec-folder]/.run/handoff/T[nn]/handover.json [test files]` (name the files: there is no HEAD to say which changed), then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --folder [project folder] --manifest [spec-folder]/.run/handoff/T[nn]/handover.json`, with `--also`, `--reason`, `--approved-by` and `--drop` as in git mode, and the same two calls for a correction. Step 5a (guard scan) is skipped with the line "guard scan skipped: folder mode has no git diff". Where the text reads `git diff [base]` or `git status`, ask the person for the diff or changed command of folder_backend.py between the base snapshot and the latest, saved to a file in the spec folder for the agents to read; `loop_gate.py check commit` becomes `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check snapshot --folder [project folder] --anchor [hash]`. `loop_git.py` and `git` are never run.
+**Folder mode.** The project is in folder mode when `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" folder-check --folder [project folder]` stops with "no anchor given"; "folder mode is not set for" means git mode, and then every Folder mode line is skipped. Otherwise read the `build` section of `folder-mode.md` in the rules skill, and follow it with this stage.
 
-**Project python.** Under `Permissions: strict`, with the verify box on this machine, the build stage runs the project's tests, and any other python command the preflight allows, from its own work checkout through the script `run_in_worktree.py`, as `run_in_worktree.py [command]`, with a command the preflight allows (its test command, for instance). The script runs that command in the verify box, where writes go only to the work checkout and a private temp folder. It takes no folder argument: it refuses any folder but the session's own work checkout, and any session that is not an item session. The verify stage keeps `run_in_checkout.py` on the checkout `verify_checkout.py prepare` recorded, the only checkout that script accepts. Where the box is not available, the preflight's python commands stay allowed as they were and the session prints one line saying so. `auto` is unchanged.
+**Project python.** Under `Permissions: strict`, with the verify box on this machine, the build stage runs the project's tests, and any other python command the preflight allows, from its own work checkout through the script `run_in_worktree.py`, as `run_in_worktree.py [--log [file]] [command]` (`--log` before the command: the whole output goes to that file under the spec folder's `.run/handoff`, and only its last lines are printed), with a command the preflight allows (its test command, for instance). The script runs that command in the verify box, where writes go only to the work checkout and a private temp folder. It takes no folder argument: it refuses any folder but the session's own work checkout, and any session that is not an item session. The verify stage keeps `run_in_checkout.py` on the checkout `verify_checkout.py prepare` recorded, the only checkout that script accepts. Where the box is not available, the preflight's python commands stay allowed as they were and the session prints one line saying so. `auto` is unchanged.
 
 ## Before the first task: the baseline
-Once, on the loop branch's head before any task, run the whole suite as step 5 does and write its output to
-`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); write the names of any failing tests to
+Once, on the loop branch's head before any task, run the whole suite as step 5 does with `--log [spec-folder]/.run/handoff/baseline.log` (`run_in_worktree.py`, below: it keeps the whole output in that file and prints
+its last 40 lines, so nothing is typed out again); where the suite runs without that script, write its output to the same file with the Write tool (never a shell redirection: `>` is not an allowed command); write the names of any failing tests to
 `[spec-folder]/.run/handoff/baseline.md` (none: say so). A test red there is pre-existing: name it as such and never
 send it to an agent as a regression of a task; a test red later that is not in `baseline.md` is the task's. Say in
 progress.md that the baseline was red; verify still needs the suite green.
@@ -45,7 +45,7 @@ builder and reviewer agents included).
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
    Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors; record
-   each one's red run (`collect_run_summary.py record [spec-folder] red`, `run-log.md`, Red record; none for a pin test). The
+   each one's red run (`collect_run_summary.py record [spec-folder] red`, `run-log-build.md`, Red record; none for a pin test). The
    exception is a pin test, the test of a requirement the spec marks as unchanged behaviour (`templates/spec.md`): it is
    written against the original code and must pass before any change; run it and then lock it as below. A pin test
    that fails on the original code is a test question for the test author agent, not a task for the implementer.
@@ -86,7 +86,7 @@ builder and reviewer agents included).
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks. This is the whole-suite run of the task (step 7 repeats it after a fix): the implementer runs only the
-   task's tests, lint and types. Save each full output under `[spec-folder]/.run/handoff/T[nn]/` and read it, and hand
+   task's tests, lint and types. Run each through `run_in_worktree.py --log [spec-folder]/.run/handoff/T[nn]/[name].log` where the Project python paragraph applies, so the whole output is kept there and only its last 40 lines come back (otherwise save the output there with the Write tool); read the end first, the file only when it does not show the cause, and hand
    an agent only what `evidence.md` says. Then run the four scripts in one call and read
    its four lines:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
@@ -139,7 +139,7 @@ builder and reviewer agents included).
    other file, checks every line and the count, writes nothing on a refusal (send the reply back to the reviewer to
    correct) and records nothing. Read the file
    only when blocking is more than 0, and confirm each finding's file and line exist. It proves the count, not the wording. Then test each
-   blocking finding (`run-log.md`, Testing a blocking finding): run the test or command it cites, or read the cited
+   blocking finding (`run-log-build.md`, Testing a blocking finding): run the test or command it cites, or read the cited
    line. Reproduced: route it as below and record it. Not reproduced: send it once to the reviewer that raised it, with
    what you tried; only that reviewer's own withdrawal removes it, you never drop one. A security finding, or one
    from the security reviewer, is routed whether or not you reproduced it and is never sent back.
@@ -157,7 +157,7 @@ builder and reviewer agents included).
    the builder agent, tests only) writes one new test from the input the finding names, you commit it
    "test: [nnn] T[nn] tests: title" and lock it as step 3 does, run it on the unfixed code and record its red run
    (`record ... red`); only then does the implementer or builder agent fix. Before you record
-   the task, check that each `[behaviour]` finding has a red record after its return (`run-log.md`, Behaviour
+   the task, check that each `[behaviour]` finding has a red record after its return (`run-log-build.md`, Behaviour
    findings); nothing prints them for you. A security finding is routed exactly like the reviewer's; you never
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
@@ -177,7 +177,7 @@ builder and reviewer agents included).
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
-a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md` and `gate-layers.md`. Its text goes
+a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md`; the refusal's own text names its fix, so use it first, and only when it does not, search `gate-layers.md` (112 KB: never read it whole) for the refusal's first words and read that entry in "The three layers". Its text goes
 to the same agent as a fix round; one that needs a person parks the task (`item.json`: "Stages in item mode" in `project-mode.md`). Never commit with hooks skipped. Every one is recorded with
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
@@ -207,7 +207,7 @@ outside spec step 6, and never build against it as written.
   stage (it stays in `findings-plan.md`; the branch reviewer is not given it, so it never becomes `fix before merge:`), into
   `[spec-folder]/.run/handoff/branch/non-blocking.md` and give it to the branch reviewer below; with one task there is no branch
   review and each task review has already read its own. The reviewer gives a verdict on each line (`findings-format.md`, Verdicts); you save the lines of its reply after `## Verdicts` unchanged to
-  `[spec-folder]/.run/handoff/branch/triage.md` and run `triage` (`run-log.md`).
+  `[spec-folder]/.run/handoff/branch/triage.md` and run `triage` (`run-log-build.md`).
   A roll-up nobody reads is a silent discard: route each `fix before merge:` one as a fix round.
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.

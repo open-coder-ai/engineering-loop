@@ -8,7 +8,7 @@ argument-hint: "[project]/[split] [--repo production repo]"
 
 Input: $ARGUMENTS
 
-Load `engineering-loop:rules` first, then `project-mode.md` beside it. You are the project lead, in the person's own
+Load `engineering-loop:rules` first, then `project-mode.md` and `project-split.md` beside it. You are the project lead, in the person's own
 session. You start every ready feature, read each step's exit, and talk to the person. Every
 check and every feature session is `project_step.py`'s: it makes the driver's checks, launches each feature as its own
 session exactly as the driver does (caps, deadline, stall stop, allow list, permission mode, the fixed prompt) and
@@ -43,20 +43,29 @@ the person's answers from intake (`models.md`; no answer, no start: ask, never f
 the run recorded. Exit 1 or 2: report it as it stands and stop. Exit 0: run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip` before the first item, and again after every
 `resume`: `run` starts a feature only on a project branch tip a step has checked green, and refuses (exit 2) naming
-`tip` when none has. `tip`, `resume` and `finish` take the only started split; when several are started they refuse
+`tip` when none has. `preflight.py check`, `start`, `resume`, `tip` and `finish` run the preflight's own commands, each for up to 15 minutes, and
+print nothing while one runs: start any of them that may run long as a background command and watch it as step 2 says,
+so no wait is one silent foreground call near the 10-minute ceiling of print mode. `tip`, `resume` and `finish` take the only started split; when several are started they refuse
 and list them: add --split [split], never pick one yourself.
 
 ## 2. The features
-List the open features: `loop_features.py list --open --split [split]` (the plugin's scripts folder, as above). A
+List the open features: `loop_features.py list --open --split [split]` (the plugin's scripts folder, as above); the
+`items ready:` line `tip` prints names the ready ones too, and is the list to use when the listing is refused. A
 feature is ready when every feature in its `After` line is merged in `status.json`. Start every ready feature of a
 split yourself, each as its own background `run --feature`; never ask the person which feature to start, never rename
 one to make it usable, and never start one whose `After` is not merged (layout 1: take the ready items in backlog
 order). Run it with
 python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --feature [feature] (a split) or
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]` (layout 1 only)
-as a background command whose limit is longer than the item's own time limit in preflight.md: in Claude Code, `run_in_background` with a timeout of 7200000 ms. A foreground limit is too short and kills the item mid-plan (three items took 77 minutes in dry run 12).
+as a background command whose limit is the item's own time limit in preflight.md ("Time limit per item"), in milliseconds and at
+most 7200000 (the tool's maximum): in Claude Code, `run_in_background` with that timeout. A foreground limit is too short and kills the item mid-plan (three items took 77 minutes in dry run 12).
+A time limit above 2 hours is longer than the tool's: it ends the command at 2 hours while the item still runs, so treat
+that end as a cut-off command (step 3) and run the feature again.
 While it runs, watch its output: in Claude Code the Monitor tool on the background command's output, otherwise a
-check every few minutes. Tell the person one short status line at least every 5 minutes: the item, how long it has
+check every few minutes. A headless lead (print mode, `claude -p`) waits the same way with the Monitor tool its allow
+list carries, and never ends its turn while a `run` it started is live: print mode stops background work after 10
+minutes of idle waiting and drops its result (unmeasured for a lead; the dry run's notes record whether a run was
+dropped). Tell the person one short status line at least every 5 minutes: the item, how long it has
 run, the last activity seen. This holds whether or not the command prints progress lines.
 A feature checkout runs no LFS filter. If a file in it reads as an LFS pointer (version https://git-lfs...),
 run `git lfs pull` in that checkout when the project uses LFS.
@@ -129,8 +138,8 @@ for a split `--feature [feature]`) written out the same way, so the person allow
 session is still alive; never delete a file in the loop's home to get past it. Then `resume` again.
 
 ## 4. Judge and finish
-1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and do what the idea-to-pr skill's `finish`
-   section says with its exit and its record. For a split `finish` also closes the split at that head: no feature
+1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and read its exit and its record as steps 1
+   to 3 of the idea-to-pr skill's `finish` section say (its step 4 is the sub-agent below). For a split `finish` also closes the split at that head: no feature
    runs after it until the person reopens it. `finish` refuses (exit 1, the open row named in `stopped`) and closes nothing while a blocking close-review row is open for that head; fix it and review again, or a person runs `close_review.py accept-finding` for the row. A split with no close review begun is not asked.
    After it exits 0 or 1, dispatch one sub-agent with a fresh context:
    - It reads only status.json and project-verify.md of the split.
@@ -148,7 +157,7 @@ session is still alive; never delete a file in the loop's home to get past it. T
    them in the record. Commit the judged record in the specs repo, by file, then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" check [project folder]` (layout 1; a split: its folder)
    and fix what it refuses.
-4. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
+4. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of the finish report (4.1) for them to run. Only a
    person opens and merges the final pull request; you run neither. For a split, the person's steps only, never yours
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]
    --repo [production repo] opens a finished split again; python [plugin scripts path]/loop_features.py ship [split]
