@@ -55,7 +55,7 @@ def repeat_setting(spec_dir):
     return None, None
 
 
-def repeat_state(spec_dir, repo):
+def repeat_state(spec_dir, repo, rev="HEAD"):
     """Return ([why the runs may not stamp], True when k is set and no run names a test).
 
     Each .run/repeat-N.txt starts with 'commit [sha]' (the commit verified) and holds 'pass|fail|skip [test id]' lines;
@@ -65,7 +65,7 @@ def repeat_state(spec_dir, repo):
     k, problem = repeat_setting(spec_dir)
     if problem or k is None:
         return ([problem] if problem else []), False
-    now, seen, runs = head(repo), collections.defaultdict(set), []
+    now, seen, runs = head(repo, rev), collections.defaultdict(set), []
     for number in range(1, k + 1):
         name = f"repeat-{number}.txt"
         path = os.path.join(spec_dir, ".run", name)
@@ -93,6 +93,6 @@ def repeat_state(spec_dir, repo):
     return ([f"flaky: {', '.join(flaky)}; not stamped"] if flaky else []), False
 
 
-def repeat_findings(spec_dir, repo):
+def repeat_findings(spec_dir, repo, rev="HEAD"):
     """Return why the k runs of the new tests may not stamp; see repeat_state."""
-    return repeat_state(spec_dir, repo)[0]
+    return repeat_state(spec_dir, repo, rev)[0]
