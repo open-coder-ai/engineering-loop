@@ -133,8 +133,10 @@ def check_ci(ctx):
     enforced, why = ctx["rules"](key, default)
     state, detail = ctx["ci_runs"](key, default) if ctx.get("ci_runs") else ("unknown", "CI runs were not asked")
     required = f"GitHub requires a status check on {default}" if enforced else why
-    if state in ("failure", "blocked"):
-        return "fail", f"CI failed: {detail}; {required}; a person must get CI running and green on {default}"
+    if state == "failure":
+        return "fail", f"CI failed: {detail}; {required}; a person must get CI green on {default}"
+    if state in ("blocked", "none"):  # CI does not run: never a pass, never a stop (billing would end every run)
+        return "skipped", f"CI: not running ({detail}); verification relies on local checks only; {required}"
     if state == "success" and enforced:
         return "pass", f"{required}; {detail}"
     if state == "success":

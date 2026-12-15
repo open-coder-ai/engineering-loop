@@ -392,18 +392,23 @@ class Ci(Case):
         self.assertIn("GitHub requires a status check on main; ci passed on main", message)
 
     def test_a_required_check_alone_is_never_a_pass(self):
-        for run in (None, ("none", "no CI run found on main"), ("unknown", "the latest run is still queued")):
+        for run in (None, ("unknown", "the latest run is still queued")):
             with self.subTest(run=run):
                 status, message = self.asked((True, None), run)
                 self.assertEqual(status, "skipped")
                 self.assertIn("CI unknown, not confirmed passing", message)
 
-    def test_a_failed_or_blocked_run_fails_the_check_and_says_why(self):
-        for run in (("failure", "ci failure on main (abc)"), ("blocked", "ci did not run: a billing block")):
+    def test_a_red_run_fails_the_check_and_says_why(self):
+        status, message = self.asked((True, None), ("failure", "ci failure on main (abc)"))
+        self.assertEqual(status, "fail")
+        self.assertIn("ci failure on main (abc)", message)
+
+    def test_ci_that_does_not_run_is_one_prominent_line_that_never_stops_and_never_passes(self):
+        for run in (("blocked", "ci did not run: a billing block"), ("none", "no CI run found on main")):
             with self.subTest(run=run):
                 status, message = self.asked((True, None), run)
-                self.assertEqual(status, "fail")
-                self.assertIn(run[1], message)
+                self.assertEqual(status, "skipped")
+                self.assertIn(f"CI: not running ({run[1]}); verification relies on local checks only", message)
 
     def test_skips_and_prints_the_fact_when_github_requires_none_or_cannot_say(self):
         for why in ("GitHub requires no status check on main", "no gh: the gh command is not on PATH"):
