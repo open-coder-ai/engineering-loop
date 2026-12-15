@@ -102,6 +102,10 @@ build, ship). The hook is in the rules core, Run log.
   among them), never from `record refusal`, which the gate cannot see and an agent may forget; the line says
   `unmeasured` when the gate kept no record. When an Agent result carried no usage, give `write` the item session's JSON
   result with `--session-result [file]`: its `modelUsage` or `total_cost_usd` fills the Spend line, never an estimate.
+- **Skew check (manual).** `python "${CLAUDE_SKILL_DIR}/../../scripts/plugin_skew.py" --plugin-dir [plugin folder]` compares an installed plugin's files with its own
+  `files.sha256` (written by the repo tool tools/plugin_hashes at release preparation) and prints one line; exit 1 names a
+  mismatch. No stage runs it: between releases the list lags the source, so it would fire on a correct install.
+  Real skew detection is follow-up EL-SKEW.
 - **Before `write`.** `write` writes the summary and no longer checks the log. Check it yourself first and fix a gap
   with `record`: for every stage and agent the `start` records equal the `agent` plus `cancelled` records; every task
   with a `task` record has a build-stage `agent` record for that task (a build agent record with no task covers the run's
