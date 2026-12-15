@@ -33,7 +33,7 @@ from gate_shell_config import (  # noqa: F401
 )
 
 
-PLAIN_ENV = ("GIT_TERMINAL_PROMPT",)
+PLAIN_ENV = gate_commands.PASSED_ENV
 
 
 def programs(command, cwd, variables=None, moves=None):
@@ -157,10 +157,9 @@ def programs(command, cwd, variables=None, moves=None):
             if program_name(tokens[0]) == "git":
                 moves_global = bool(env) and set(env) <= set(gate_layout2.GLOBAL_NAMES) and "--global" in tokens[1:] \
                     and "config" in tokens[1:]  # HOME= or GIT_CONFIG_GLOBAL= on `git config --global`: judged by file
-                if (not moves_global and any(name not in PLAIN_ENV and not gate_commands.quiet(name, value)
-                                             for name, value in env.items())) \
-                        or any(name.startswith("GIT_") and name not in PLAIN_ENV
-                               and not gate_commands.quiet(name, value) for name, value in variables.items()):
+                if (not moves_global and any(not gate_commands.passed(name, value) for name, value in env.items())) \
+                        or any(name.startswith("GIT_") and not gate_commands.passed(name, value)
+                               for name, value in variables.items()):
                     found.append(([ENV_SET], cwd, text))
                 tokens = with_git_env(tokens, env, variables)
             elif program_name(tokens[0]) == "gh" and gh_repo(tokens) is None:

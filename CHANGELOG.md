@@ -9,8 +9,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.0.
+Version 0.3.1.
 
+- The gate is fast on a long command and refuses fewer correct ones. A command with more than 200 live substitutions is
+  refused at once in the hook's one line for a command over its time (it ran 40 to 120 seconds, past the client's
+  timeout, and every substitution read cost grew with the length of the command before it), and the reading of a long
+  prefix counts against the hook's clock. A git command with `LANG=`, `LC_ALL=`, `TZ=`, `NO_COLOR=`, `TERM=`,
+  `GIT_AUTHOR_*=`, `GIT_COMMITTER_*=` or `GIT_TRACE=1` before it passes. `date +FORMAT` and `date -d STRING`, `mktemp -d`,
+  `name=$(reader)`, `git add $(git ls-files -m)` and `gh pr view $(gh pr list ...)` pass where their output cannot
+  start an option or a command; the same substitution as an argument of `git push`, `commit` or `gh api` is still
+  refused. The refusal of a revision a substitution wrote no longer prints forty zeros. The secret-file names add
+  `credentials`, `service-account*.json`, `secrets.yml`, `terraform.tfstate` and the like, and the refusal says
+  which placeholder names pass. The hook-seen lock of a process that no longer exists is taken over at once, and a lock
+  that is a folder no longer stalls each call for 10 seconds.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.

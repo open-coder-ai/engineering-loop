@@ -3,6 +3,7 @@ import os
 import re
 
 import gate_reads
+from gate_base_clock import CLOCK, OutOfTime
 
 # The driver sets this in an item session's launch environment; the hook inherits it from the agent process, and a
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
@@ -18,6 +19,7 @@ POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given ar
 NAMES = {"$(": "a command substitution $(...)", "`": "a backtick command substitution",
          "<(": "a process substitution <(...)", ">(": "a process substitution >(...)"}
 WORD_BREAK = " \t\n;&|()<>"
+MAX_SUBSTITUTIONS = 200  # one call's command and process substitutions the gate reads; a hand-written call holds < 20
 MOVES = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w.-])")
 
 
@@ -161,6 +163,12 @@ def judged(text, folder=None, shadowed=False):
         if kind == "$((":
             unread += [] if re.fullmatch(r"\([\d\s+*/%()-]*\)", inner) else [name]
             continue
+        stand = gate_reads.argument_value(text, sub, layout["breaks"]) if not sub["body"] and re.match(
+            r"\s*g(?:it|h)\s", inner) else None
+        if stand is not None:  # git's path listing or a gh list as the argument of a command that cannot misuse it
+            splices.append((sub["start"], sub["end"], stand))
+            inners.append(sub["raw"])
+            continue
         listed = gate_reads.for_list(text, sub, layout["breaks"])
         if listed is not None:  # a for loop's list: only git's own path listing, in a loop that keeps it in
             unread += [] if listed else [name]
@@ -169,12 +177,15 @@ def judged(text, folder=None, shadowed=False):
         sort = gate_reads.sort(inner)
         inners += [sub["raw"]] if sort else []
         same = gate_reads.same_words(inner) if not sub["body"] else None
+        if not same and sort == "read" and not sub["body"] and gate_reads.assigned_to(
+                text, sub["start"], sub["end"], sub["quoted"], layout["breaks"]):
+            continue  # name=$(reader): a variable no later command runs or passes on is only text
         if same and (same[1] == "anywhere" or gate_reads.program_word(
                 text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
             splices.append((sub["start"], sub["end"], same[0]))  # read as the words it stands for
             continue
         if sort == "value" and not sub["body"] and folder is not None:
-            begin = max(spot for spot in layout["breaks"] if spot < sub["start"]) + 1  # where its command starts
+            begin = gate_reads.command_start(layout["breaks"], sub["start"]) + 1  # where its command starts
             value = None if MOVES.search(text[:begin]) else gate_reads.value(inner, folder, sub["quoted"])
             if value is None:
                 unread.append(name)
@@ -185,12 +196,20 @@ def judged(text, folder=None, shadowed=False):
             unread.append(name)
     for begin, end, value in sorted(splices, reverse=True):
         text = text[:begin] + value + text[end:]
-    return list(dict.fromkeys(unread)), text, inners
+    return list(dict.fromkeys(unread)), text, list(dict.fromkeys(inners))
 
 
 def shadowed(text):
-    """Say whether a command text shadows a name (gate_reads.shadows), with heredoc bodies and comments taken out."""
-    return gate_reads.shadows(scan(text)[1])
+    """Say whether a command text shadows a name (gate_reads.shadows), with heredoc bodies and comments taken out.
+
+    A text with more than MAX_SUBSTITUTIONS live substitutions is refused at once, in the hook's one line for a
+    command over its time (every substitution is a command the gate runs the rules on, so the time grows with them)."""
+    found, plain, _ = scan(text)
+    if len(found) > MAX_SUBSTITUTIONS:
+        CLOCK["expired"] = True
+        raise OutOfTime(f"the command holds {len(found)} command or process substitutions and the gate reads at most "
+                        f"{MAX_SUBSTITUTIONS} in one call")
+    return gate_reads.shadows(plain)
 
 
 def constructs(text):

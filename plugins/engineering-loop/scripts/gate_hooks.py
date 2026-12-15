@@ -42,7 +42,7 @@ def mark_hook_seen(repo, session=None, denied=None):
             return
         seen_now = hook_environment(root)
         path = os.path.join(loop_paths.home(), "hook-seen.json")
-        lock, owner = path + ".lock", os.urandom(16).hex()
+        lock, owner = path + ".lock", f"{os.getpid()}:{os.urandom(16).hex()}"
         os.makedirs(os.path.dirname(path), exist_ok=True)
         last_holder, changed = None, time.monotonic()
         while True:
@@ -54,7 +54,14 @@ def mark_hook_seen(repo, session=None, denied=None):
                     return
                 if denied is not None:
                     return  # a count is not worth a slow refusal: the lock is busy, so it is not counted
+            if os.path.lexists(lock) and not os.path.isfile(lock):  # a folder or a link: no call holds that
+                break_stale_lock(lock)
+                print("engineering loop: hook call not counted in hook-seen.json: its lock is not a file",
+                      file=sys.stderr)
+                return
             holder = lock_holder(lock)
+            if holder and holder_gone(holder) and break_stale_lock(lock, dead=holder):
+                continue
             now = time.monotonic()
             if holder != last_holder or not holder:
                 last_holder, changed = holder, now
@@ -114,8 +121,26 @@ def mark_hook_seen(repo, session=None, denied=None):
         return
 
 
-def break_stale_lock(lock):
+def holder_gone(holder):
+    """Say whether the call that wrote a lock (its text starts with the process number, a colon) is a process that no
+    longer exists. Only where a signal 0 is a question (POSIX): elsewhere, and for any text without a number, no."""
+    pid = holder.partition(":")[0] if ":" in holder else ""
+    if os.name != "posix" or not pid.isdigit() or int(pid) in (0, os.getpid()):
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except (OSError, OverflowError, ValueError):
+        return False  # alive, or not ours to ask about
+    return False
+
+
+def break_stale_lock(lock, dead=None):
     """Take a lock older than 30 seconds out of the way; return False when a newer lock could not be put back.
+
+    With dead (the text of a lock whose process is gone), age does not matter: the lock is removed when it still holds
+    that text, and linked back when another call took it since.
 
     The lock is renamed first, so one waiter wins, and its age is judged on the file it has: a lock taken since the
     waiter looked is linked back. Known limit: between the rename and the link the path is free, so a third call can
@@ -129,15 +154,15 @@ def break_stale_lock(lock):
                     os.remove(name)
             except OSError:
                 pass
-        if time.time() - os.stat(lock).st_mtime <= 30:
+        if dead is None and time.time() - os.stat(lock).st_mtime <= 30:
             return True
         taken = f"{lock}.{os.urandom(8).hex()}.stale"
         os.rename(lock, taken)
     except OSError:
         return True
     try:
-        if time.time() - os.stat(taken).st_mtime > 30:
-            os.remove(taken)
+        if time.time() - os.stat(taken).st_mtime > 30 or dead is not None and lock_holder(taken) == dead:
+            (os.rmdir if os.path.isdir(taken) and not os.path.islink(taken) else os.remove)(taken)
             return True
         os.link(taken, lock)
     except FileExistsError:
