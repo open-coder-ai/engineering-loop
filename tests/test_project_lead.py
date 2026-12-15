@@ -81,7 +81,7 @@ class ProjectLead(unittest.TestCase):
     def test_every_step_named_is_a_command_of_the_step_script(self):
         script = os.path.join(PLUGIN, "scripts", "project_step.py")
         named = set(re.findall(r'project_step\.py" (\w+)', self.text))
-        self.assertEqual(named, {"start", "tip", "run", "resume", "finish"})
+        self.assertEqual(named, {"start", "tip", "run", "resume", "finish", "retry"})
         for command in sorted(named):
             done = subprocess.run([sys.executable, script, command, "-h"], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
@@ -114,10 +114,8 @@ class ProjectLead(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(PLUGIN, "agents")))
 
     def test_items_run_one_at_a_time_and_a_failed_item_does_not_stop_the_others(self):
-        self.assertIn("Run one item at a time, also when several are ready", self.text)
+        self.assertIn("Layout 1 only: Run one item at a time, also when several are ready", self.text)
         self.assertIn('is parked ("project branch moved")', self.text)
-        self.assertNotIn("parallel", self.text)
-        self.assertNotIn("at once", self.text)
         self.assertIn("exit 1 with the item failed and no stop named", self.text)
         self.assertIn("take the next ready item; the items after the failed one stay blocked", self.text)
         with open(os.path.join(PLUGIN, "scripts", "project_run.py"), encoding="utf-8") as handle:
@@ -159,3 +157,52 @@ class ProjectLead(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParallelFeatures(unittest.TestCase):
+    """EL-PAR: the lead starts every ready feature of a split by itself, up to a cap, and asks no needless question."""
+
+    def setUp(self):
+        """Read the lead skill, the build skill and the step script once."""
+        self.text = flat(SKILL)
+        self.build = flat(os.path.join(PLUGIN, "skills", "build", "SKILL.md"))
+        self.step = read(os.path.join(PLUGIN, "scripts", "project_step.py"))
+
+    def test_the_lead_starts_every_ready_feature_of_a_split_without_asking_which(self):
+        self.assertIn("Start every ready feature of a split yourself, each as its own background `run --feature`",
+                      self.text)
+        self.assertIn("never ask the person which feature to start", self.text)
+        self.assertNotIn("The person names the feature to run", self.text)
+        self.assertNotIn("ask the person which newly ready feature to start", self.text)
+        self.assertIn("never rename one to make it usable, and never start one whose `After` is not merged", self.text)
+
+    def test_at_most_three_features_run_at_once_and_the_number_is_settable(self):
+        self.assertIn("at most 3 features run at once", self.text)
+        self.assertIn("--max-parallel [n]", self.text)
+        self.assertIn("a ready feature past the cap waits and is started when a run ends", self.text)
+        self.assertIn("the budget still holds", self.text)
+        self.assertIn('"--max-parallel"', self.step)
+        self.assertIn("DEFAULT_PARALLEL", read(os.path.join(PLUGIN, "scripts", "project_step_claim.py")))
+
+    def test_a_delivered_feature_starts_the_next_ready_ones(self):
+        self.assertIn("exit 0: delivered. Run `python \"${CLAUDE_SKILL_DIR}/../../scripts/project_step.py\" tip`, "
+                      "then start every newly ready feature the cap allows, without asking", self.text)
+
+    def test_a_failed_or_parked_feature_is_put_back_by_retry_never_by_editing_status(self):
+        self.assertIn('project_step.py" retry --feature [feature]', self.text)
+        self.assertIn("never edit `status.json` or a feature's state by hand", self.text)
+        self.assertIn("retry refuses once the feature has been retried twice: report it and stop that feature",
+                      self.text)
+        self.assertIn("run the same run --feature again yourself, without asking", self.text)
+
+    def test_the_questions_that_need_no_person_are_gone_and_the_persons_steps_stay(self):
+        self.assertIn("Do not ask the person \"verify?\", \"push?\" or to click a card", self.text)
+        self.assertIn("Only the approval of the split or plan and the merge into the production main are the "
+                      "person's", self.text)
+        self.assertIn("Only a person opens and merges the final pull request; you run neither.", self.text)
+
+    def test_the_two_reviews_of_a_task_start_together_and_the_fix_round_waits_for_both(self):
+        self.assertIn("start both in one message, before either returns", self.build)
+        self.assertIn("The fix round starts only after both have returned and both replies are saved", self.build)
+        self.assertIn("Give neither reviewer the other's findings.", self.build)
+        self.assertIn("Both are read-only", self.build)

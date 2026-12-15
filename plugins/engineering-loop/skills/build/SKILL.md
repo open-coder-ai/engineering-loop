@@ -127,7 +127,7 @@ builder and reviewer agents included).
    of `findings-format.md`, the real output line of your run of the task's tests in
    step 5, the `added dependency` lines of the diff selection, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
-   the same time, in its own session, with only the base commit and that command, the spec's requirements and constraints, the Code and Review sections
+   the same time, in its own session, and start both in one message, before either returns, with only the base commit and that command, the spec's requirements and constraints, the Code and Review sections
    of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
    --section Code --section Review --only security,dependencies`), and the path of `findings-format.md` →
    `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
@@ -143,6 +143,7 @@ builder and reviewer agents included).
    line. Reproduced: route it as below and record it. Not reproduced: send it once to the reviewer that raised it, with
    what you tried; only that reviewer's own withdrawal removes it, you never drop one. A security finding, or one
    from the security reviewer, is routed whether or not you reproduced it and is never sent back.
+   The fix round starts only after both have returned and both replies are saved.
 7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round) for the first two
    and a fresh one for the third, from the findings files or the failing output (evidence.md: the tail and the path of
    the full log). Before each round after a failed check, pipe that output to `python
