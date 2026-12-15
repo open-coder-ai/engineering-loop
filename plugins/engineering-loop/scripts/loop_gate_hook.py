@@ -174,7 +174,7 @@ def hook_event_judged(payload=None):
                           "the loop judges commits, what it cannot check it refuses. " + TIMEOUT_ADVICE + spent_note())
                 timed_out = True
             if not reason and not guarded and tool in (None, "Bash", "Monitor"):
-                reason = unlinked_refusal(command, repo)  # a loop/ or project/ branch the gate has no link for
+                reason = unlinked_refusal(command, repo)  # a loop/ branch the gate has no link for
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:

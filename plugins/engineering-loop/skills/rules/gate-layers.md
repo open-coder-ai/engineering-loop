@@ -612,7 +612,7 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   argument) in any agent. Cursor `Delete` is judged as a write and `EditNotebook` as a notebook edit. A patch that names
   no file passes. Unmeasured: each vendor's real input shape (`hooks/AGENTS-HOOKS.md`), and whether a vendor's own
   patch tool accepts an indented header.
-- On a `loop/*` or `project/*` branch, in a repo the gate has no link record for (the loop home's `repos.json` is
+- On a `loop/*` branch (not `project/*`, a name any repo may use), in a repo the gate has no link record for (the loop home's `repos.json` is
   missing, or the loop home is not the one `loop_paths.py set` wrote), a git or gh command, wrappers followed, is refused
   with a message naming the repair; any other command, and any other branch, is untouched. A corrupt `repos.json` is
   refused as before.

@@ -185,6 +185,10 @@ class UnlinkedAndPowerShell(Gate):
         self.git("checkout", "-q", "-b", "feature/x")
         self.assertIsNone(self.hook(self.shape("claude", "Bash", {"command": "git status"}), env=self.unlinked))
 
+    def test_a_project_branch_in_a_repo_the_loop_does_not_know_stays_silent(self):
+        self.git("checkout", "-q", "-b", "project/x")
+        self.assertIsNone(self.hook(self.shape("claude", "Bash", {"command": "git status"}), env=self.unlinked))
+
     def test_a_linked_repo_is_judged_by_its_rules_not_by_the_link_message(self):
         self.assertIsNone(self.hook(self.shape("claude", "Bash", {"command": "git status"})))
 

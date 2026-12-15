@@ -1,4 +1,4 @@
-"""What the hook does where it cannot read a call as a person's shell command: a loop branch with no link record
+"""What the hook does where it cannot read a call as a person's shell command: a loop/ branch with no link record
 for the repo, and the paths a PowerShell call names (the gate reads only POSIX shell, so these are judged unread)."""
 import os
 import re
@@ -15,11 +15,12 @@ UNLINKED_REFUSAL = ("Engineering loop: refused. This repo is on {branch}, a bran
                     "ENGINEERING_LOOP_HOME as that terminal has it.")
 
 
-def on_loop_or_project_branch(repo):
-    """Return the checked-out branch when it is under loop/ or project/ (names only the loop makes), else ''."""
+def on_loop_branch(repo):
+    """Return the checked-out branch when it is under loop/ (a name only the loop makes), else ''. project/ is not
+    included: an ordinary repo may have a branch of that name, and the loop's own project branches are known repos."""
     try:
         branch = head_branch(repo)
-        return branch if loop_branch(repo) is not None or branch.startswith("project/") else ""
+        return branch if loop_branch(repo) is not None else ""
     except Exception:  # noqa: BLE001 - no git or no repo here: the other checks answer, this one adds nothing
         return ""
 
@@ -34,9 +35,9 @@ def runs_git_or_gh(command, repo):
 
 
 def unlinked_refusal(command, repo):
-    """Return the refusal for a git or gh command in a repo on a loop/ or project/ branch that the gate does not know
+    """Return the refusal for a git or gh command in a repo on a loop/ branch that the gate does not know
     (no link record), else ''. Other commands, and any branch the loop does not make, pass untouched."""
-    branch = on_loop_or_project_branch(repo)
+    branch = on_loop_branch(repo)
     return UNLINKED_REFUSAL.format(branch=branch) if branch and runs_git_or_gh(command, repo) else ""
 
 

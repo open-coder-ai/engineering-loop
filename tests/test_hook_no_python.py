@@ -107,7 +107,7 @@ class NoPythonBranches(unittest.TestCase):
         for branch in self.LOOP + ("project/demo", "main"):
             for interpreters in ({"python3": gate_stub(0)}, {"python": gate_stub(0)}, {"python3": None}):
                 code, out = self.on(branch, interpreters)[:2]
-                if interpreters == {"python3": None} and branch != "main":  # the real gate: no link for this repo
+                if interpreters == {"python3": None} and branch not in ("main", "project/demo"):  # the real gate: no link for this repo
                     self.assertEqual(code, 0)
                     self.assertIn("no link record", out, branch)
                 else:

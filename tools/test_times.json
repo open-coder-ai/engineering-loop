@@ -7137,6 +7137,26 @@
   "test_gate_poll.Poll.test_the_monitor_loop_has_no_command_substitution_which_the_gate_refuses": 0.22,
   "test_project_lead.AfterTheMerge.test_the_lead_notices_the_merge_itself_with_one_read_only_command_and_never_waits_to_be_told": 0.0,
   "test_project_lead.AfterTheMerge.test_merged_goes_on_as_if_told_closed_unmerged_stops_and_open_changes_nothing": 0.0,
-  "test_project_lead.AfterTheMerge.test_the_watch_never_writes_to_the_pull_request": 0.0
+  "test_project_lead.AfterTheMerge.test_the_watch_never_writes_to_the_pull_request": 0.0,
+  "test_gate_hooks_failopen.PatchTools.test_a_patch_given_to_a_shell_is_refused_for_every_agent": 2.277,
+  "test_gate_hooks_failopen.PatchTools.test_the_correct_form_still_passes": 2.245,
+  "test_gate_hooks_failopen.PatchTools.test_a_patch_to_state_is_refused_in_every_agents_tool_and_key": 2.066,
+  "test_gate_hooks_failopen.PatchTools.test_the_spellings_a_header_can_take_are_read": 1.656,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_powershell_that_names_no_known_folder_stays_silent": 0.952,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_a_git_call_on_a_loop_branch_with_no_link_is_refused_with_a_message": 0.91,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_powershell_naming_the_repo_from_outside_is_refused": 0.859,
+  "test_gate_hooks_failopen.PatchTools.test_cursor_delete_and_notebook_edit_are_judged_as_writes": 0.725,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_other_commands_and_other_branches_stay_silent_without_a_link": 0.613,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_powershell_naming_a_state_file_from_outside_is_refused": 0.424,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_a_project_branch_in_a_repo_the_loop_does_not_know_stays_silent": 0.364,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_a_linked_repo_is_judged_by_its_rules_not_by_the_link_message": 0.355,
+  "test_gate_hooks_failopen.UnlinkedAndPowerShell.test_powershell_inside_the_repo_is_still_refused_by_its_folder": 0.324,
+  "test_gate_hooks_failopen.PatchTools.test_one_reader_for_the_paths": 0.164,
+  "test_gate_hooks_failopen.PatchTools.test_a_patch_tool_call_with_no_text_is_refused_unread": 0.162,
+  "test_gate_hooks_failopen.GitHookWithMissingGate.test_a_missing_gate_lets_every_other_branch_through_and_still_says_so": 0.075,
+  "test_gate_hooks_failopen.GitHookWithMissingGate.test_a_reinstall_from_the_new_folder_links_again": 0.049,
+  "test_gate_hooks_failopen.GitHookWithMissingGate.test_a_present_gate_decides_on_a_loop_branch": 0.049,
+  "test_gate_hooks_failopen.GitHookWithMissingGate.test_a_missing_gate_refuses_on_a_loop_or_project_branch": 0.042,
+  "test_gate_hooks_failopen.GitHookWithMissingGate.test_the_hook_version_moved_so_an_old_hook_reads_as_stale": 0.001
  }
 }
