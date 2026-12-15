@@ -318,6 +318,8 @@ class AccountConfig(RepoCase):
                 loop_paths.need_dir_fd()
         self.assertIn("Windows", str(stopped.exception))
         loop_paths.need_dir_fd()  # here dir_fd works: nothing is raised
+        with mock.patch.object(os, "open", lambda *args, **kwargs: None):  # a wrapped os.open is not a missing dir_fd
+            loop_paths.need_dir_fd()
 
     def test_no_file_lock_prints_one_line_once_per_run_and_a_lock_prints_nothing(self):
         import io

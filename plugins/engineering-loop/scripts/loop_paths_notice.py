@@ -8,6 +8,7 @@ import re
 
 from loop_paths_files import NotSet
 
+OPEN = os.open  # as imported: a caller that wraps os.open does not change what the system supports
 REPORTED = set()  # the names of the account's settings reported as not passed, once for the process
 # the dropped settings worth a notice: they can change where a credential goes or which address a remote means
 CREDENTIAL_ROUTE = re.compile(
@@ -58,6 +59,6 @@ def report_dropped(top, dropped, remote):
 def need_dir_fd():
     """Stop with one line where this Python cannot open a name below an open folder (Windows): the snapshot reads and
     writes the specs repo that way, so no git runs in it there, instead of a bare NotImplementedError."""
-    if os.open not in os.supports_dir_fd:
+    if OPEN not in os.supports_dir_fd:
         raise NotSet("the specs repo's snapshot opens names below an open folder, which this system cannot do "
                      "(Windows): run the loop on Linux, macOS or WSL; no git runs in the specs repo here.")
