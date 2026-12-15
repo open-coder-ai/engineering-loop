@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.6.
+Version 0.3.8.
 
 - Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
   features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,
@@ -17,6 +17,11 @@ Version 0.3.6.
   a moved-branch park stops only that feature; a CRLF save of `status.md` is no tampering; a deleted `status.json` is
   restored by `accept`; a bad feature name is refused before the session; failures name the session's `.err` file.
 
+- The gate judges every GitHub write path alike. `gh api repositories/<id>/...` (the numeric alias) is read as
+  `repos/OWNER/NAME/...`, so the pull request, issue, ref, contents and merge rules refuse it as they refuse the named
+  form. Every GraphQL mutation but a `createPullRequest` is refused where the loop judges, not only the ones on a list of names, and a
+  `createPullRequest` goes through the rules for opening a pull request. Where the loop judges, a `gh api` call whose
+  method, GraphQL text or (for a write) endpoint is left to a variable is refused, as git refuses one.
 - Run log (F-EL-RUNLOG): the Agent hook refuses a loop agent's call that names no model (or `inherit`), naming the
   group, and refuses one when the run log cannot be read; a background launch records no return until its completion
   notice, so run times are real; a record after a killed append drops the cut line first; a by-hand `begin` for an agent
@@ -42,6 +47,17 @@ Version 0.3.6.
   (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
   `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
   name the interpreter that starts here.
+- The gate is fast on a long command and refuses fewer correct ones. A command with more than 200 live substitutions is
+  refused at once in the hook's one line for a command over its time (it ran 40 to 120 seconds, past the client's
+  timeout, and every substitution read cost grew with the length of the command before it), and the reading of a long
+  prefix counts against the hook's clock. A git command with `LANG=`, `LC_ALL=`, `TZ=`, `NO_COLOR=`, `TERM=`,
+  `GIT_AUTHOR_*=`, `GIT_COMMITTER_*=` or `GIT_TRACE=1` before it passes. `date +FORMAT` and `date -d STRING`, `mktemp -d`,
+  `name=$(reader)`, `git add $(git ls-files -m)` and `gh pr view $(gh pr list ...)` pass where their output cannot
+  start an option or a command; the same substitution as an argument of `git push`, `commit` or `gh api` is still
+  refused. The refusal of a revision a substitution wrote no longer prints forty zeros. The secret-file names add
+  `credentials`, `service-account*.json`, `secrets.yml`, `terraform.tfstate` and the like, and the refusal says
+  which placeholder names pass. The hook-seen lock of a process that no longer exists is taken over at once, and a lock
+  that is a folder no longer stalls each call for 10 seconds.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.

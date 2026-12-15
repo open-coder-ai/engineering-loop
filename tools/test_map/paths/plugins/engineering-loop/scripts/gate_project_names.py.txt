@@ -1,2 +1,3 @@
 test_figure
+test_gate_gh_graphql_ids
 test_skill_commands

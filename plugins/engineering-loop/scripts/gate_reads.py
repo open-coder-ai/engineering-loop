@@ -6,6 +6,7 @@ import shlex
 import subprocess
 
 import loop_paths
+from gate_reads_forms import command_end, command_start, date_value, dates, filter_reads, temp_template, ticking_split
 
 PUNCTUATION = ";&|<>()"
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:[^\s;&|()<>'\"\\]|\\.|'[^']*'|\"[^\"]*\")+)")
@@ -22,10 +23,6 @@ VALUES = (("pwd",), ("nproc",), ("git", "rev-parse", "--show-toplevel"), ("git",
           ("git", "rev-parse", "--git-dir"), ("git", "rev-parse", "--show-prefix"), ("git", "branch", "--show-current"),
           ("git", "symbolic-ref", "--short", "HEAD"))
 LITERAL = re.compile(r"^[A-Za-z0-9_./:@+,%=~-]+$")
-LANDS = ("echo", "printf")  # a reader's output may be a whole argument of these, or a commit or tag message
-MESSAGE = ("-m", "--message")
-GH_TEXT = ("--body", "-b", "--title", "-t")  # the text of a gh pull request or issue, or of a comment on one
-GH_WRITES = (["pr", "create"], ["pr", "edit"], ["pr", "comment"], ["issue", "create"], ["issue", "comment"])
 LEADS = ("--message=", "--body=", "--title=", "-m", "-b", "-t")
 HEX = "0" * 40
 # What, in the same command, can change what a name runs or how a word splits: then no substitution is read.
@@ -40,8 +37,6 @@ UNSAFE_OPTION = ("--output", "--ext-diff", "--textconv", "-O", "--open-files-in-
 RUNS_VARIABLE = r"(?:^|[;&|\n(!{{}}]|\b(?:do|then|else)\b)\s*(?:(?:env|command|exec|nohup|sudo|xargs|nice|time|" \
                 r"timeout\s+\S+)\s+)*[\"']?\$\{{?{name}\b"
 ECHOED = re.compile(r"(?:[A-Za-z0-9_./:@+,%=~-]|\$\w+|\$\{\w+\})+")
-LAUNCHERS = ("unshare", "strace", "ltrace", "sudo", "env", "nice", "nohup", "setsid", "setpriv", "runuser", "chroot",
-             "exec", "command", "time", "stdbuf", "ionice", "prlimit", "nsenter")
 
 
 def reads(words):
@@ -50,7 +45,11 @@ def reads(words):
     if name == "command":
         return rest[:1] in (["-v"], ["-V"])
     if name in PLAIN:
-        return name != "date" or all(word.startswith("+") or word in ("-u", "--utc") for word in rest)
+        return name != "date" or dates(rest)
+    if name == "mktemp":
+        return temp_template(rest) is not None
+    if filter_reads(name, rest) is not None:
+        return filter_reads(name, rest)
     if name != "git" or not rest or rest[0] not in GIT_READS:
         return False
     word, args = rest[0], rest[1:]
@@ -130,46 +129,28 @@ def before_word(text, start, end, quoted, breaks):
             return None
         start, end = start - 1, end + 1
     lead = next((flag for flag in LEADS if text[:start].endswith(flag)), "")
-    begin = max(spot for spot in breaks if spot < start) + 1
+    begin = command_start(breaks, start) + 1
     if end < len(text) and text[end] not in " \t\n;&|)" or start - len(lead) > begin and \
             text[start - len(lead) - 1] not in " \t":
         return None
     try:
-        return shlex.split(text[begin:start - len(lead)]), lead
+        return ticking_split(text[begin:start - len(lead)]), lead
     except ValueError:
         return None
 
 
 def sent_on(text, start, end, quoted, breaks):
     """Say whether the command holding text[start:end] sends its output on: piped, redirected or in a subshell."""
-    after = [spot for spot in breaks if spot >= end + quoted]
-    stop = min(after) if after else len(text)
-    begin = max(spot for spot in breaks if spot < start)
+    stop = command_end(breaks, end + quoted, len(text))
+    begin = command_start(breaks, start)
     if stop < len(text) and (text[stop] == "|" and text[stop + 1:stop + 2] != "|" or text[stop] == ")"
                              or text.startswith("&>", stop)) or begin >= 0 and text[begin] == "(":
         return True
     try:
-        rest = shlex.split(text[end + quoted:stop])
+        rest = ticking_split(text[end + quoted:stop])
     except ValueError:
         return True
     return any(">" in word for word in rest)
-
-
-def lands(text, start, end, quoted, breaks):
-    """Say whether a reader's output at text[start:end] is a whole argument of echo or printf whose output goes
-    nowhere else, a commit or tag message, a gh pull request's or issue's text, or a for loop's list."""
-    found = before_word(text, start, end, quoted, breaks)
-    if found is None or sent_on(text, start, end, quoted, breaks):
-        return False
-    before, lead = found
-    if not before or any(">" in word or "<" in word for word in before):  # a redirect's file is no argument
-        return False
-    if before[0] in LANDS and not lead:
-        return not (before[0] == "printf" and any(word.startswith("-v") for word in before))
-    if before[0] == "gh" and before[1:3] in GH_WRITES:
-        return lead in ("--body=", "--title=", "-b", "-t") or not lead and before[-1] in GH_TEXT
-    return before[0] == "git" and bool({"commit", "tag"} & set(before)) and (
-        lead in ("--message=", "-m") or not lead and before[-1] in MESSAGE)
 
 
 def lists_paths(inner):
@@ -186,6 +167,8 @@ def lists_paths(inner):
 
 def for_list(text, sub, breaks):
     """Return None for no for loop's list, else whether it is git's path listing in a loop that keeps it in."""
+    if text.find("for", command_start(breaks, sub["start"]) + 1, sub["start"]) < 0:
+        return None
     found = before_word(text, sub["start"], sub["end"], sub["quoted"], breaks)
     if not found or found[1] or found[0][:1] != ["for"] or len(found[0]) < 3 or found[0][2] != "in":
         return None
@@ -194,7 +177,7 @@ def for_list(text, sub, breaks):
     if not lists_paths(sub["inner"]) or not closing or not re.fullmatch(r"\w+", name):
         return False
     body, after = text[end:end + closing.start()], text[end + closing.end():].lstrip(" \t")
-    begin = max(spot for spot in breaks if spot < sub["start"])
+    begin = command_start(breaks, sub["start"])
     if re.search(r"\b(?:for|while|until|select)\b", body) or begin >= 0 and text[begin] == "(":
         return False
     if after.startswith(("|", ">", "&>", ")")) and not after.startswith("||"):
@@ -217,6 +200,10 @@ def same_words(inner):
             len(last) == 3 and len(commands) == 1:
         name = last[-1]
         return (name, "program") if LITERAL.match(name) and "/" not in name and not name.startswith("-") else None
+    if len(commands) == 1 and last[:1] == ["date"] and date_value(last[1:]):
+        return date_value(last[1:]), "anywhere"
+    if len(commands) == 1 and last[:1] == ["mktemp"] and temp_template(last[1:]):
+        return temp_template(last[1:]), "anywhere"
     if len(commands) == 1 and last in (["date"], ["nproc"]):
         return ("Thu Jan 1 00:00:00 UTC 1970", "anywhere") if last == ["date"] else ("1", "anywhere")
     if last[0] == "wc" and len(last) == 2 and last[1] in ("-l", "-c", "-w") and len(commands) > 1:
@@ -235,8 +222,3 @@ def same_words(inner):
     return None
 
 
-def program_word(text, start, end, quoted, breaks):
-    """Say whether a whole word is the program its command runs: the first word, or the first after a launcher."""
-    found = before_word(text, start, end, quoted, breaks)
-    return found is not None and not found[1] and (not found[0] or found[0][0] in LAUNCHERS and all(
-        word.startswith("-") or word == found[0][0] for word in found[0]))

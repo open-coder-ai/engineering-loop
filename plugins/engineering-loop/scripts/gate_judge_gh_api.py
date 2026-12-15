@@ -1,12 +1,20 @@
 """The gh api rules of the loop gate's judge: how a gh api call is read and judged."""
+import gate_graphql_read
 import gate_options
 import json
 import os
 import re
-from gate_base import UNREADABLE, git, head_branch, read
+from gate_base import EXPANSION, UNREADABLE, git, head_branch, read
 from gate_ghwords import api_method, api_path, api_values, is_graphql
-from gate_gitrepo import default_names
-from gate_judge_gh_names import REVIEW_ENDPOINT, GRAPHQL_REVIEW, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT
+from gate_gitrefs import named_branches
+from gate_gitrepo import default_names, known
+from gate_project_names import Unread
+from gate_judge_gh_names import (
+    REVIEW_ENDPOINT, GRAPHQL_REVIEW, CONTENTS_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, MERGE_ENDPOINT)
+
+GRAPHQL_ANY = ("A gh api graphql mutation ({name}) is refused: no skill or script of the loop makes one, and the gate "
+               "cannot tell what most of them write. A person does that; say what is needed in your report. Reading "
+               "(a query) is fine.")
 
 
 class JudgeGhApi:
@@ -175,3 +183,45 @@ class JudgeGhApi:
         if self.guarded(folder):
             return [f"{UNREADABLE} (a GraphQL merge names its pull request by an id the gate cannot tie to a branch)."]
         return []
+
+    def graphql_writes(self, args, folder, text, cwd, repo):
+        """Return the refusals for a GraphQL call's mutations: any root field but createPullRequest is refused, and
+        a createPullRequest is judged as a POST to pulls is, by the head and base it writes out."""
+        queries = api_values(args, self.query_files(args, cwd), "query")
+        try:
+            fields = [root for query in queries for root in gate_graphql_read.roots(query)]
+        except Unread as error:
+            return [f"{UNREADABLE} ({error})."]
+        other = [name for name, _ in fields if name != "createPullRequest"]
+        if other:
+            return [GRAPHQL_ANY.format(name=other[0])]
+        heads, bases = [], []
+        for _, given in fields:
+            head, base = (gate_graphql_read.literals(given, name) for name in ("headRefName", "baseRefName"))
+            if len(head) != 1 or len(base) != 1 or None in head + base:
+                return [f"{UNREADABLE} (a GraphQL createPullRequest whose head or base branch is not written out)."]
+            heads, bases = heads + head, bases + base
+        named = [name for value in heads for name in named_branches("create", ["--head", value.rpartition(":")[2]])]
+        named = [name for name in named if not name.startswith("project/") or known(folder)]
+        return (self.lost_folder(folder, "gh api") + self.pull_request("pr", folder, text, named, None, repo, bases)
+                ) if fields else []
+
+    def unread_words(self, args, folder):
+        """Return the refusal for a gh api call, where the loop judges, whose method, GraphQL text or (when it is not
+        a GET) endpoint is a variable or a substitution: the three words that decide which rule applies."""
+        if not self.guarded(folder):
+            return []
+        operands = gate_options.gh_api(args)[1]
+        method = api_method(args)
+        fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
+        written = (method or ("POST" if fields else "GET")) != "GET"
+        if method and EXPANSION.search(method):
+            word = "its method"
+        elif is_graphql(args) and any(gate_graphql_read.shell_expansion(query) for query in api_values(
+                args, [], "query")):
+            word = "its GraphQL text"
+        elif written and operands and EXPANSION.search(operands[0]) and not MERGE_ENDPOINT.search(operands[0]):
+            word = "its endpoint"
+        else:
+            return []
+        return [f"{UNREADABLE} (gh api takes {word} from a variable or a substitution)."]

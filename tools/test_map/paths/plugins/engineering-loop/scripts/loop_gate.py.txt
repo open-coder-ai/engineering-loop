@@ -42,6 +42,7 @@ test_gate_lazy_fetch
 test_gate_literal_depth
 test_gate_named_records
 test_gate_own_specs
+test_gate_parse
 test_gate_plain_corpus
 test_gate_plain_work
 test_gate_plugin_reach

@@ -133,7 +133,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
   (under a lock; a call waits while the lock changes hands, and is not counted, saying so on stderr, when one holder
-  keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it. Beside the
+  keeps it 10 seconds or a quarter of the hook's time is spent; a lock whose process, named in it, no longer exists
+  is taken over at once on POSIX, and a lock that is a folder or a link is never waited for: the call is not counted
+  and the folder is removed once it is 30 seconds old), and `dry_run.py report` checks it. Beside the
   totals it keeps the same counts for each `session_id` the hook input carries, so a run led by an agent can tell
   an item session's calls from the lead's; a call with no usable `session_id` is in the totals only.
   A `session_id` is kept only as 1 to 64 letters, digits and `. _ : -`, and a repo keeps its 50 newest sessions.
@@ -456,19 +458,24 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
 - Where git cannot answer for the repo a folder is in (a corrupt or unreadable config, a `.git` file pointing at a missing folder, dubious ownership, `GIT_DIR` naming a folder git cannot read), found from any folder inside it, the gate judges the folder as a loop repo with an active project and refuses every git and gh command there; every git and gh refusal there names the unreadable repo, git's reason and that a person repairs it (the cause and steps come from the sub-agent in `guardrails.md`, as advice only; non-git refusals in that folder no longer carry a note), and writes to `.git/HEAD`, refs and worktrees, and the commands the gate cannot read, are refused as in a loop repo with a project. A repo git can open, a bare one included, is not stuck. `check commit`, `check push` by hand exit 2 there.
-- Unread constructs (`gate_unread.py`, `gate_reads.py`). In a known production repo or a dry-run sandbox, on every
+- Unread constructs (`gate_unread.py`, `gate_reads.py`, `gate_reads_uses.py`, `gate_reads_forms.py`). In a known production repo or a dry-run sandbox, on every
   branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
   substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double
   quotes, or in the body of a heredoc whose delimiter is not quoted) that it does not read, whatever the program
   (`git merge-base $(python -c ...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). It reads a
   substitution that is one command, or a pipeline (`|`) of commands, each from this list: `cat`, `head`, `tail`, `wc`,
-  `pwd`, `date` (only `+FORMAT`, `-u`), `nproc`, `basename`, `dirname`, `printf`, `echo`, `whoami`, `uname`, `which`,
-  `type`, `command -v`, and git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
+  `pwd`, `date` (only `+FORMAT`, `-u`, `-d STRING`), `nproc`, `basename`, `dirname`, `printf`, `echo`, `whoami`, `uname`, `which`,
+  `type`, `command -v`, `mktemp` (no option but `-d` and `-t`, and a template only under `/tmp` or `/var/tmp`, or a
+  bare name with `-t`), `cut`, `tr` and `grep`, `sort` and `uniq` (no `-o`, `--output` or `--compress-program`, no
+  output file), and git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
   `ls-files`, `symbolic-ref` (one operand at most), `branch --show-current` and `config --get KEY`, with git's options
   only from a fixed list (`-N`, `-n`, `-q`, `-s`, `--oneline`, `--format=`, `--pretty=`, `--show-toplevel`,
   `--abbrev-ref` and the like; no `-c` before git's subcommand, `--exec-path`, `--output` or `--ext-diff`). It has no redirect but a
   heredoc with a quoted delimiter into `cat`, no `;`, `&&`, `||` or `&`, and no nested substitution; each command in it
-  is also judged on its own. Where the output lands:
+  is also judged on its own. A command with more than 200 live substitutions (`$(`, backtick, `<(`, `>(`, quoted
+  heredocs and single quotes not counted) is refused at once, in the hook's one line for a command over its time,
+  because each one is a command the gate runs the rules on; a hand-written command holds fewer than 20. Where the
+  output lands:
   - A value the gate computes itself, in the folder the command starts in, is written in literally and the command is
     judged as written: `pwd`, `nproc`, `git rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--git-dir` and
     `--show-prefix`, git `branch --show-current`, git `symbolic-ref --short HEAD`, and `basename` or `dirname` of a
@@ -493,9 +500,24 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     options), is read as X, so `$(which git) push --force` is judged as `git push --force`, and anywhere else the
     landing rule applies; `date` with no argument, `nproc`, and `wc -l`, `-c` or `-w` at the end of a pipe print a
     fixed shape (letters, digits, spaces, colons) and are read as a placeholder of it anywhere, `eval` text included;
+    `date` with one `+FORMAT` of conversions and separators only (no literal letter but `T`), with `-u` or `-d STRING`
+    (a `--since="$(date -d yesterday +%F)"` of a log, a `-b "loop/$(date +%s)"` branch name), and `mktemp` in its
+    allowed forms print a fixed shape (digits, names, separators, a path under the temporary folder) and are read as
+    a placeholder of it anywhere, so `d=$(mktemp -d)` passes;
     `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
-    (`cd "$(echo $R)"` as `cd "$R"`). `date` with an argument, `wc` with a file, and `echo` with an option or any
-    other construct stay plain readers.
+    (`cd "$(echo $R)"` as `cd "$R"`). `date` with an option that is not `-u` or `-d`, a format with a literal letter
+    (`date +git`), `wc` with a file, and `echo` with an option or any other construct stay plain readers.
+  - `name=$(READER)` (a lowercase name, the substitution the whole value, the assignment's output going nowhere else)
+    is read: the text is held in a variable the gate cannot read, so a later command that runs `$name`, passes it
+    to a shell, `eval`, a wrapper (`env`, `xargs`, `find`, `sudo`, `command` and the like), `git` or `gh`, pipes it on, or
+    comes before the assignment, makes the whole command refused. A name that git, a shell or a proxy reads
+    (`GIT_*`, `PATH`, `http_proxy`, any capital name) is not read.
+  - An argument: git's own path listing (as for a `for` list) is read as one path where it is a whole argument of
+    `git add`, or of `git diff`, `log`, `show`, `blame`, `status`, `ls-files`, `rm`, `restore`, `checkout` or `reset`
+    after `--` (a path named like an option cannot reach one); a gh `pr`, `issue` or `run` `list` is read as one
+    number where it is a whole argument of `gh pr view`, `checks` or `diff`, `gh issue view`, or `gh run view` or
+    `watch`. Both only where the output goes nowhere else (no pipe, no redirect). Every other command, `git push`,
+    `commit`, `config`, `-c` before the subcommand and `gh api` included, keeps refusing a substitution as an argument.
   - `$((...))` is read when it holds only numbers and operators. `git merge-base A B` with literal A and B, and
     `git rev-parse REV` (with only `--verify`, `-q` or `--short`) of a literal REV, print a hash, read as a
     placeholder of one anywhere: `git diff $(git merge-base HEAD origin/main)` passes.
@@ -882,7 +904,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   bundle (`-uo`), an abbreviation (`--push-opt`), a repository beside `--repo` (the operand wins, as in git) and a
   `--no-` option after its positive form (the last one wins) are read as git reads them. `su -l` and `su -` are read
   as if their command ran here, though it starts in the user's home: a `cd` there could reach the repo. Any
-  `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT`, an editor or pager
+  `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT`, `LANG`, `LC_*` and `TZ`
+  (a name with no slash or `..` in it, a time zone's slash aside), `TERM`, `NO_COLOR`, `GIT_AUTHOR_*` and
+  `GIT_COMMITTER_*` (`NAME`, `EMAIL`, `DATE`), `GIT_TRACE*` and `GIT_CURL_VERBOSE` set to `0`, `1`, `2`, `true`, `false`,
+  `yes`, `no`, `on`, `off` or nothing (a trace given a file name writes to that file, so it is refused), an editor or pager
   variable (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`) set to `true`, `:`, `cat` or
   nothing, which runs no program (`GIT_EDITOR=true git commit` passes), and `HOME`, `XDG_CONFIG_HOME` or
   `GIT_CONFIG_GLOBAL` on a `git config --global`, which the gate judges by the file it names. Any other name is
@@ -917,7 +942,14 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `minimizeComment`, `deleteIssue`, `transferIssue`, `markPullRequestReadyForReview`, `updatePullRequestBranch`,
     `lockLockable`, `unlockLockable`, `createIssue`, `updateIssue`, `pinIssue`, `unpinIssue`, `createLabel`,
     `updateLabel`, `deleteLabel`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `createMilestone`,
-    `updateMilestone` or `deleteMilestone`.
+    `updateMilestone` or `deleteMilestone`; and, so that a name missing from that list is not a gap, every other
+    GraphQL mutation: the gate reads each mutation's root fields (strings and comments left out, an alias, a name, a
+    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; a folder it knows nothing of is left
+    alone), refuses any but `createPullRequest`, a fragment spread at the root
+    included, a document whose string does not close included. The loop makes no mutation, so the list of allowed
+    root fields has one entry. A `createPullRequest` is judged as `POST pulls` is (the rules for opening a pull
+    request); its `headRefName` and `baseRefName` must each be written out as a string in the document, and one given
+    by a variable or an `input: $x` object is refused unread.
 
   Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
@@ -939,11 +971,17 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
   `-X` or `--method` wins. `gh api`'s words are read once, as gh's flag parser reads them (`-X PUT`, `-XPUT`,
   `-X=PUT`, `--method=PUT`, a bundle such as `-iXPUT`, `-F key=v`, `-Fkey=v`, `--field=key=v`, `--input=file`),
-  and every rule reads that one form; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
+  and every rule reads that one form; `repositories/<id>` (GitHub's numeric alias of `repos/OWNER/NAME`) is read as
+  `repos/_/<id>`, so every rule that judges `repos/OWNER/NAME` judges it, a force-update of the default branch, a
+  contents write and an issue comment included; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
   and `{branch}` in the endpoint and in `-F` values are filled as gh fills them (from `GH_REPO` or origin, and the
   branch checked out); one the gate cannot fill counts as a value it cannot read. A GraphQL call, or a write
   to an endpoint these rules judge, whose `--input` or `@file` the gate cannot read now (stdin, a missing file, or a
-  file named earlier in the same command, which may write it first) is refused unread where the loop judges. In a
+  file named earlier in the same command, which may write it first) is refused unread where the loop judges, as is
+  a call whose method (`-X "$M"`), GraphQL text (`-f query="$Q"`) or, when the method is not GET, endpoint (`"$EP"`) is
+  a variable or a substitution: the three words that decide which rule applies. A `$name` in a GraphQL document that
+  the document declares (`query($o: String!) ...`) is its own variable and passes, and so does a variable in the
+  endpoint of a GET or in a `-f` value (`gh api repos/$O/$R/pulls`). In a
   known repo a `gh api` write that rewrites branches on the remote is refused: a `git/refs` PATCH with `force=true`
   (any branch), `branches/<b>/rename`, a DELETE of `branches/<b>/protection`, a repo PATCH that sets
   `default_branch`, and `merge-upstream` into the default branch.
