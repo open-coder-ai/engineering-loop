@@ -8,6 +8,7 @@ import suite_box
 import suite_clone
 from preflight_base import no_gh, no_origin, plain, raw, run, unnamed
 from preflight_repo import remote_heads
+from preflight_runner import probe_runner
 
 COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
             "Rule tests")
@@ -34,6 +35,10 @@ def check_commands(ctx):
     if unrunnable:
         return "fail", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
                                                 "correct preflight.md")
+    runner, line = probe_runner(ctx, commands + [item for item in later if item not in COMMANDS])
+    if runner == "fail":
+        return "fail", line
+    waiting += "" if runner == "skipped" else f"; {line}"
     if ctx.get("repo_only") and later:
         return "fail", (f"{', '.join(later)} wait for a skeleton item; before the backlog is written, the default "
                         "branch needs a test command that passes: draft the bootstrap (a CI workflow, the test "
