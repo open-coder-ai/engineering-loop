@@ -89,7 +89,7 @@ ALLOWED = {
     ("loop_md_gitenv.py", "read_env"): "config read through the hardened prefix and env: git rev-parse reads where the repo is, no program runs",
     ("loop_md_gitenv.py", "filters_off"): "config read through the hardened prefix and env: git config --list names the programs to switch off",
     ("select_checks_diff.py", "bounded_git"): "argv and env hardened by diff_text (loop_paths.harden) before this Popen reads the diff",
-    ("run_in_checkout.py", "run_bounded"): "runs a command the person gave in a feature's work checkout with a cleaned environment; the work checkout is no specs repo",
+    ("run_in_checkout.py", "run_group"): "runs a command the person gave in a feature's work checkout with a cleaned environment; the work checkout is no specs repo",
     ("verify_box.py", "main"): "execs the command the person gave inside the verify box, in the feature's work checkout; the box confines it, no specs repo",
     ("skill_eval.py", "git"): "skill_eval's git in a fixture folder it built or a repository a session wrote, with SAFE_GIT; no specs repo",
     ("skill_eval.py", "run_bounded"): "starts the skill-eval step in a fixture folder with a deadline; no specs repo",

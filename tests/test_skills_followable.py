@@ -116,9 +116,10 @@ class Settings(unittest.TestCase):
         self.assertIn("check_settings.py\" check`, and fix each line it names until it passes", setup)
         self.assertIn("check_settings.py\" template` prints it", setup)
 
-    def test_the_check_is_allowed_in_an_item_session_so_the_run_skill_s_command_has_a_rule(self):
+    def test_the_check_is_for_a_standalone_run_so_an_item_session_gets_no_rule_for_it(self):
         _, rules = Lead.settings_of(self, False)
-        self.assertTrue(any("check_settings.py\" *" in rule for rule in rules))
+        self.assertFalse(any("check_settings.py" in rule for rule in rules))
+        self.assertIn("not with `--feature` or `--item`", flat("run"))
 
 
 class Permissions(unittest.TestCase):
@@ -139,7 +140,8 @@ class Permissions(unittest.TestCase):
         self.assertIn("Never write them into a settings file yourself", flat("setup"))
 
     def test_the_rules_say_git_dash_c_not_cd_and_git(self):
-        self.assertIn("never `cd [folder] && git ...`", flat("rules"))
+        text = flat("rules")
+        self.assertIn("with its `-C` option (`git -C`), never by changing into the folder first (`cd`)", text)
 
 
 class Refusals(unittest.TestCase):

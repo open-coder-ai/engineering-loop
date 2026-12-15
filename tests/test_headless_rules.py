@@ -23,7 +23,8 @@ SPECS = os.path.join(os.sep, "specs-repo")
 MODELS = {"explore": "haiku", "write": "sonnet", "review": "opus", "lead": "fable"}  # the person's recorded answer
 
 # Run by a person, never by an item session: the driver adds no rule for them.
-PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py"}
+PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py",
+                  "check_settings.py"}  # check_settings.py: run step 0 of a standalone run, never of a project item
 # git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
 NOT_RUN = (
     "git reset", "git restore --source", "git send-pack", "git bisect run", "git difftool -x",

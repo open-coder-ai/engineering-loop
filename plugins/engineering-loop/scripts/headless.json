@@ -56,7 +56,6 @@
       "check_author",
       "check_backlog",
       "check_coverage",
-      "check_settings",
       "check_task",
       "check_tests_locked",
       "close_review",

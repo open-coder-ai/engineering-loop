@@ -1,4 +1,4 @@
-"""Check that the project's settings file has every line a run needs, and print the template's line for each one missing.
+"""Check the project's settings file for every line a run needs, and print the template's line for each one missing.
 
 Usage: check_settings.py check [--repo REPO] [--specs SPECS] [--file FILE]
        check_settings.py template
