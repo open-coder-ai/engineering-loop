@@ -38,7 +38,7 @@ A signed-in caller can export a report as CSV.
 - Other formats
 
 ## Size
-normal · two tasks
+normal · three tasks
 """
 PLAN = """# Plan 001: Report export
 
@@ -443,11 +443,12 @@ class WrongMoves(RepoCase):
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("spec first", answer["permissionDecisionReason"])
 
-    def test_a_plan_that_drops_a_requirement_or_changes_its_wording_fails_coverage(self):
+    def test_a_plan_that_drops_a_requirement_or_copies_its_wording_fails_coverage(self):
         run = self.run_to("spec")
         dropped = "\n".join(line for line in PLAN.splitlines() if not line.startswith("| R2 "))
         for text, says in ((dropped, "plan.md: R2 is missing"),
-                           (PLAN.replace("the header line only", "only the header"), "plan.md: R2 wording differs")):
+                           (PLAN.replace("| R2 | src/reports/export.py |", "| R2 | When a report is empty, export returns the header line only |"),
+                            "plan.md: R2 copies the spec's wording")):
             write(run.folder, "plan.md", text)
             self.refused(run, "check_coverage.py", run.folder, "--stage", "plan", says=says)
 

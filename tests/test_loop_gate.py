@@ -39,7 +39,7 @@ __STAMP__
 | R1 | - | tests/test_export.py | 1 passed | src/export.py | pass | |
 | R2 | - | tests/test_export.py | 1 passed | src/export.py | pass | |
 """
-R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |"
+R2 = "| R2 | - | tests/test_export.py | 1 passed | src/export.py | pass | |"
 
 
 class LoopGate(RepoCase):
