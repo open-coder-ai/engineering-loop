@@ -11,7 +11,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, seal, write
+from helpers import MODEL_FLAGS, SCRIPTS, run_script, seal, write
 from test_dry_run import PLAN, SPEC, TEST, VERIFY, Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -341,7 +341,8 @@ class Stepper(Layout2):
         """Run one step through the wrapper; return (exit code, output)."""
         write(self.sandbox, "plan.json", json.dumps(getattr(self, "how", {})))
         done = subprocess.run([sys.executable, self.wrapper, name, "--repo", self.production, "--specs", self.specs,
-                               "--split", split, *extra], capture_output=True, text=True, check=False,
+                               "--split", split, *MODEL_FLAGS, *extra], capture_output=True, text=True,
+                              check=False,
                               env={**os.environ, **self.env}, timeout=300)
         return done.returncode, done.stdout + done.stderr
 

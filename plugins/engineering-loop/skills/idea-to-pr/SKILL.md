@@ -47,6 +47,11 @@ cannot know is marked `[to fill in]` in `preflight.md`, `rules.md` and `human-ch
 through the steps below with them, answer each open question, delete it, and fill in what is marked, so that `check`
 and the challenger judge the finished folder.
 
+0. **Models, first and once.** Before any other question, read `models.md` and ask the person for the model of each
+   group in one batch (`AskUserQuestion`): explore/design, write/code, review and the lead (every feature session). The tier rule may be shown as the
+   recommendation, never applied unasked: the person must name a model for each group, and the run does not go on
+   without it. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
+   their answers. Write them in `decisions.md`; step 11 passes them to `project_step.py start`, which records them.
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result
    (preflight "Feasibility tests done at intake"). A test whose result could change the design is not a feature.
@@ -176,7 +181,7 @@ and the challenger judge the finished folder.
     verify-approval [project]/[split]`, then the same `verify-approval` for each approved
     `[project]/[split]/[feature]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`
     from the production repo; report each `fail` and stop on one. On every `pass` or `skipped` load `engineering-loop:project-lead` and
-    follow it from its step 1 with this split folder: you lead the features from this session, each through
+    follow it from its step 1 with this split folder and the person's four model answers: you lead the features from this session, each through
     `project_step.py` (`start`, `tip`, run --feature [feature] or, only in a layout-1 project until P8 migrates it,
     `run --item [W00N]` as a background command, `resume`, `finish`, each with --split [split] as the lead
     skill says), and you start no feature session's work yourself. Do not start the driver's own loop, `project_run.py start`. The person's steps stay as they are (the approvals, the tests-lock

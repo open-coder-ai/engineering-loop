@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import MODELS, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -130,7 +130,7 @@ class Malformed(Layout):
     def test_a_recovered_session_marks_the_tokens_at_least(self):
         totals = {"sessions": 1, "sessions_measured": 1, "sessions_costed": 1, "sessions_recovered": 1, "tokens": 5,
                   "usd": 1.0, "started_at": project_run.now(), "agent_runs": 0}
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {}, "totals": totals}
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {}, "totals": totals}
         folder = os.path.join(self.tmp, "q")
         os.makedirs(folder)
         project_run.save({"status": os.path.join(folder, "s.json"), "status_md": os.path.join(folder, "s.md")}, status)
@@ -165,7 +165,7 @@ class Counting(Layout):
         self.assertEqual((totals["sessions_measured"], totals["sessions_costed"]), (1, 0))
 
     def test_the_status_marks_the_totals_at_least_when_a_session_cannot_be_read(self):
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {},
                   "totals": self.totals(sessions_measured=1, sessions_costed=1, tokens=700, usd=0.5)}
         folder = os.path.join(self.tmp, "p")
         os.makedirs(folder)
@@ -180,7 +180,7 @@ class Counting(Layout):
             self.assertTrue(json.load(handle)["totals"]["tokens_lower_bound"])
 
     def test_the_status_shows_exact_totals_when_every_session_reported(self):
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {},
                   "totals": self.totals(sessions_measured=2, sessions_costed=2, tokens=700, usd=0.5)}
         text = project_run.render({**status, "totals": {**status["totals"], "tokens_lower_bound": False,
                                                        "usd_lower_bound": False}})
@@ -262,7 +262,7 @@ class Watchdog(Layout):
                "status_md": os.path.join(self.tmp, "status.md"),
                "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                        "session_limits": {"turns": None, "usd": None}, "stall_minutes": stall}}
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {},
                   "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
                              "agent_runs": 0}}
         entry = {"elapsed": 0.0}

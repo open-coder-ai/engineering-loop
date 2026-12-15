@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import MODELS, SCRIPTS
 from test_project_run import preflight
 
 sys.path.insert(0, SCRIPTS)
@@ -39,7 +39,7 @@ class SessionEnvironment(unittest.TestCase):
                "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                        "session_limits": {"turns": None, "usd": None}, "stall_minutes": None,
                        "session_env": list(named)}}
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {},
                   "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
                              "agent_runs": 0}}
         outer = {**KEPT, **LEAKS, **(outer or {})}

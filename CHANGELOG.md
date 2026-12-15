@@ -12,6 +12,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.1.0.
 
 ### Added
+- The model for each group of agents (explore, write, review) is the person's mandatory answer: no default and no silent
+  `inherit`. Intake asks once; `project_step.py` and `project_run.py` `start` take `--model-explore`, `--model-write`
+  and `--model-review` (or `--model-agents`) and refuse with one line when a group has none; the answers are recorded in
+  `status.json`, `resume` uses them, every item session starts on the write model and its prompt carries all three.
 - `project_run.py amend --cancel --split S` abandons an open amendment, as a person's step (`amend` already is one, so
   an agent's shell needs the person's Allow, and the prompt says cancel, not open). It removes the last block of
   `amendments.md` (the bytes from before `amend`, or the file when `amend` made it), clears the open amendment and

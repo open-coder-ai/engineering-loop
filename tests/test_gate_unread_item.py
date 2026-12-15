@@ -9,7 +9,7 @@ from unittest import mock
 
 import test_command_census as census
 import test_loop_gate_blind_spots as base
-from helpers import SCRIPTS, write
+from helpers import MODELS, SCRIPTS, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -239,7 +239,7 @@ class DriverMark(unittest.TestCase):
                 mock.patch.object(project_run, "session_argv", return_value=["x"]), \
                 mock.patch.object(project_run.subprocess, "Popen", side_effect=OSError(2, "no")) as popen:
             with self.assertRaises(project_run.Refused):
-                project_run.run_session(ctx, {"totals": {"sessions": 0}}, "p")
+                project_run.run_session(ctx, {"totals": {"sessions": 0}, "models": MODELS}, "p")
         self.assertEqual(popen.call_args[1]["env"].get(ITEM), "1")
         for name in os.listdir(ctx["sessions_dir"]):  # the session's files hold no mark it could clear
             with open(os.path.join(ctx["sessions_dir"], name), encoding="utf-8") as handle:

@@ -488,24 +488,28 @@ refused the folder and must be given its own with `loop_paths.py set --specs <fo
 `Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
 agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
-`Models` there is the model each group of sub-agents is started with; it is `inherit` (the session's model) for all
-three unless you change it, and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+`Models` there is the model each group of agents is started with. It is `unset` until you name a model for each of
+four groups at intake (no default), and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
 
 ### Models
-The plugin dictates no model: every agent file says `model: inherit`. You may choose a model for each of three
-groups of sub-agents, in the settings file's `Models` line or with a flag on `/engineering-loop:run`. A value is
-whatever your tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full model id); the loop passes
-it through and does not check it. A flag wins over the settings file, and `inherit` means the session's model.
-`--model-agents <model>` sets all three groups at once.
+The plugin dictates no model, and the choice is mandatory: you name a model for each of four groups (explore, write,
+review and lead). Intake asks once; the answers go in the settings file's `Models` line or on a flag of
+`/engineering-loop:run`, and a run does not start until all four are named (there is no default, and `inherit` is not an
+answer). A value is whatever your tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full model id);
+the loop passes it through and does not check it. A flag wins over the settings file. `--model-agents <model>` sets
+explore, write and review at once, never the lead. A driver run (`project_step.py start`) takes the same flags,
+records the answers in `status.json`, and `resume` uses them.
 
 | Group | Flag | Agents |
 | --- | --- | --- |
 | explore | `--model-explore <model>` | explorer-agent |
 | write | `--model-write <model>` | planner-agent, test-author-agent, implementer-agent, builder-agent |
 | review | `--model-review <model>` | spec-critic-agent, plan-reviewer-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, close-security-reviewer-agent, verifier-agent, backlog-challenger-agent, design-reviewer-agent, runs-on-reviewer-agent |
+| lead | `--model-lead <model>` | every item or feature session, the orchestrator agent and the lead |
 
-The orchestrator agent runs on the session's model, and a skill cannot change that. Choose it in your own tool before
-you invoke the loop (in Claude Code, `/model`, or `--model` when starting it). Where a tool cannot start a sub-agent on
+A skill cannot change the model of the session that runs it, so a session you start by hand runs on the model you
+chose in your own tool (in Claude Code, `/model`, or `--model` when starting it); the driver starts its item sessions
+on the lead model itself. Where a tool cannot start a sub-agent on
 another model, the run carries on with the session's model and the run summary records that the choice was not applied.
 Passing a model to a sub-agent has not been tried in any tool. The run summary's `Models` line shows what was recorded.
 

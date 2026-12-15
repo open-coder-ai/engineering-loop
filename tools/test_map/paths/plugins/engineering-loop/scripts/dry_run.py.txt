@@ -16,6 +16,7 @@ test_git_routing
 test_headless_rules
 test_lazy_fetch_direct
 test_loop_gate
+test_model_choice
 test_project_lead
 test_select_tests
 test_specs_routing

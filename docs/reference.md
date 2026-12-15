@@ -19,7 +19,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 
 Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--feature <name> --base <project branch>` (or, in a
 layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-write`,
-`--model-review`, `--model-agents <model>`.
+`--model-review`, `--model-lead` (all four are required; none has a default), `--model-agents <model>` (explore, write and review only).
 
 ## Scripts you run yourself
 
@@ -193,7 +193,7 @@ an agent can still commit a secret shape they do not match.
 
 The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
 `Merge policy` (`pr-only` by default), `Sensitive paths`, `Budget per run` (default 80 agent runs, no token limit)
-and `Models` (`inherit` for each of three groups). The steps' budget, time limit, stall limit, stop rule and
+and `Models` (`unset` until the person names a model for each of four groups). The steps' budget, time limit, stall limit, stop rule and
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".
 

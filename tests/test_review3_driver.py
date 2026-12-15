@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import MODELS, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
@@ -31,7 +31,7 @@ def launch(test, command, permissions="strict", usd_cap=None):
            "cfg": {"hours": 1.0, "permissions": permissions, "usd_cap": usd_cap,
                    "session_limits": {"turns": None, "usd": None},
                    "limits": {"hours": None, "sessions": None, "tokens": None}}}
-    status = {"totals": {"sessions": 0, "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0, "tokens": None,
+    status = {"models": MODELS, "totals": {"sessions": 0, "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0, "tokens": None,
                          "started_at": project_run.now()}, "session": None, "items": {}}
     entry = {"elapsed": 0.0}
     status["items"]["W001"] = entry
@@ -101,7 +101,7 @@ class Saved(unittest.TestCase):
         self.ctx = {"status": os.path.join(where, "status.json"), "status_md": os.path.join(where, "status.md"),
                     "state": os.path.join(where, "state.json"), "sessions_dir": os.path.join(where, "sessions")}
         os.makedirs(self.ctx["sessions_dir"])
-        self.status = {"project": "demo", "branch": "project/demo", "approval": "a" * 64, "stopped": None,
+        self.status = {"models": MODELS, "project": "demo", "branch": "project/demo", "approval": "a" * 64, "stopped": None,
                        "session": None, "streak": 0, "plugin_sha256": "b" * 64, "delivered_tip": None,
                        "items": {"W001": {**project_run.new_item()}},
                        "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,

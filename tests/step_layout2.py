@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from helpers import SCRIPTS, allow_remote, write
+from helpers import MODEL_FLAGS, SCRIPTS, allow_remote, write
 from test_project_run import RC
 from test_project_step import WRAPPER
 from test_project_run_layout2 import ALLOWED, FEATURE, NAME, PERSON, Layout2Case, check_backlog, loop_paths
@@ -192,7 +192,7 @@ class StepLayout2(Layout2Case):
         """Return the command line of one step through the test wrapper; split is True (the harness's), a name or no."""
         named = self.SPLIT if split is True else split
         return [sys.executable, self.wrapper, name, "--repo", self.repo, "--specs", self.specs,
-                *(["--split", named] if named else []), *extra]
+                *(["--split", named] if named else []), *MODEL_FLAGS, *extra]
 
     def start_process(self, name, *extra, split=True):
         """Start a step and return its process."""
