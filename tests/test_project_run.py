@@ -943,7 +943,8 @@ class DriverFixes(unittest.TestCase):
             fakes["highest_spec"].return_value = 4
             fakes["spec_for"].return_value = folder  # reserved by attempt 1, holds nothing
             fakes["result_of"].return_value = None
-            fakes["run_session"].side_effect = lambda *a: floors.append(entry["floor"])
+            fakes["run_session"].side_effect = lambda *a, **k: (  # run_session counts the attempt as it launches
+                floors.append(entry["floor"]), entry.update(attempts=entry["attempts"] + k.get("attempt", 0)))
             project_run.drive_item({"cfg": {"hours": 1.0}, "backlog": [], "production": "x"}, status, "W001", "p")
         self.assertEqual(floors, [4])
         entry.update(attempts=1, floor=0, state="running")
@@ -955,7 +956,8 @@ class DriverFixes(unittest.TestCase):
             fakes["highest_spec"].return_value = 4
             fakes["spec_for"].return_value = folder
             fakes["result_of"].return_value = None
-            fakes["run_session"].side_effect = lambda *a: floors.append(entry["floor"])
+            fakes["run_session"].side_effect = lambda *a, **k: (  # run_session counts the attempt as it launches
+                floors.append(entry["floor"]), entry.update(attempts=entry["attempts"] + k.get("attempt", 0)))
             project_run.drive_item({"cfg": {"hours": 1.0}, "backlog": [], "production": "x"}, status, "W001", "p")
         self.assertEqual(floors, [0])
 
