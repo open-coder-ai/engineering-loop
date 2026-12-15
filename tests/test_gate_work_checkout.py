@@ -26,6 +26,7 @@ sys.path.insert(0, SCRIPTS)
 import gate_unread  # noqa: E402
 
 WORKERS = 8
+PARTS = 4  # the differential rows are sent in four tests (every fourth row each) so no shard waits on one long test
 # A command the work checkout refuses on purpose and the main clone does not (the reason it gives is the key): a path
 # beside the checkout is a path in the loop's home, which git is refused in; a feature's checkout stays on its branch.
 STRICTER = ("git worktree in the loop's home", "feature checkout:")
@@ -66,21 +67,45 @@ class Fixtures(unittest.TestCase):
 class DifferentialCorpus(Fixtures):
     """The rows of the gate's differential corpus."""
 
-    def test_each_row_gets_the_same_verdict_in_a_work_checkout_as_in_the_main_clone(self):
+    def rows(self):
+        """Return the rows of the differential corpus this platform can send."""
         with open(os.path.join(HERE, "expected.json"), encoding="utf-8") as handle:
             rows = [row for row in json.load(handle) if os.name != "nt" or "\\" not in row["cmd"]
                     and "@T@" not in row["cmd"] and "@P@" not in row["cmd"]]
         self.assertGreater(len(rows), 500)
+        return rows
+
+    def same_verdicts(self, part):
+        """Send every PARTS-th row, from PART, from both places: the verdicts must be the same."""
+        rows = self.rows()
+        mine = rows[part::PARTS]
+        self.assertTrue(mine)
 
         def both(row):
             """Return (row, the main clone's refusal, the work checkout's)."""
             return (row, self.ask(row["fixture"], False, row["cmd"]), self.ask(row["fixture"], True, row["cmd"]))
         with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            results = list(pool.map(both, rows))
+            results = list(pool.map(both, mine))
         wrong = [f"{row['cmd']!r}: main clone {main[0]} ({main[1][:100]!r}), work checkout {work[0]} "
                  f"({work[1][:100]!r})" for row, main, work in results
                  if main[0] != work[0] and not (work[0] and not main[0] and any(mark in work[1] for mark in STRICTER))]
-        self.assertEqual(wrong, [], f"{len(wrong)} of {len(rows)}:\n" + "\n".join(wrong[:40]))
+        self.assertEqual(wrong, [], f"{len(wrong)} of {len(mine)}:\n" + "\n".join(wrong[:40]))
+
+    def test_each_row_gets_the_same_verdict_in_a_work_checkout_as_in_the_main_clone_part_1(self):
+        self.same_verdicts(0)
+
+    def test_each_row_gets_the_same_verdict_in_a_work_checkout_as_in_the_main_clone_part_2(self):
+        self.same_verdicts(1)
+
+    def test_each_row_gets_the_same_verdict_in_a_work_checkout_as_in_the_main_clone_part_3(self):
+        self.same_verdicts(2)
+
+    def test_each_row_gets_the_same_verdict_in_a_work_checkout_as_in_the_main_clone_part_4(self):
+        self.same_verdicts(3)
+
+    def test_the_four_parts_are_every_row_once(self):
+        rows = self.rows()
+        self.assertEqual(sum(len(rows[part::PARTS]) for part in range(PARTS)), len(rows))
 
 
 class PlainCorpus(Fixtures):

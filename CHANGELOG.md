@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.2.
+Version 0.3.3.
 
 - No fail-open path in the git hooks, the patch tools or the folder checks (review R-EL1 findings 4, 5, 6, 8, 12, 15):
   a git hook whose gate script moved (a plugin update) now refuses on a `loop/*` or `project/*` branch instead of
@@ -178,6 +178,15 @@ Version 0.3.2.
   `retro` eval suite. The deny counters and the agent-marker rule stay.
 
 ### Fixed
+- Packaging, CI health and noise (F-EL-PKG): `files.sha256` is written by `tools/build_packaging.py` with the manifests,
+  so the plugin skew check no longer reports skew on a correct install and `--check` and a unit test fail when it is
+  stale; `tools/test_times.json` is refreshed from a measured run and a test fails when more than a tenth of the
+  discovered tests have no time; the version rule refuses a version that is not `x.y.z` (`0.3.0-rc.1` sorted below
+  `0.3.0`); the README and SECURITY.md no longer state a number the manifest outgrows; `dry_run.py clean` no longer
+  refuses a sandbox only because home sits under the temp folder, and names the place that fired; `dry_run.py` stops a
+  hung script or test after 900 seconds; the 233 s gate work-checkout test runs as four parts and test discovery is cached; the notice about git settings the loop does not pass prints only for
+  credential routes in a specs repo with a remote, once per run; no file lock (Windows) and no dir_fd (Windows
+  snapshot) are said in one line; `tools/vendors.json` has no tabs.
 - `check_backlog.py approve` and the project driver read the `Budget:` line with one parse, so a line one accepts the
   other accepts: a minus sign on a value before a unit (`- [5] sessions`, `-[5] usd`) and `project [none] sessions` are
   refused by both, a stray `-` elsewhere on the line refused by neither, and each refusal names the token.

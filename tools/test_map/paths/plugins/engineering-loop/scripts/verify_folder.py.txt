@@ -1,4 +1,5 @@
 test_figure
 test_gate_snapshot
+test_run_in_worktree
 test_ship_folder
 test_skill_commands

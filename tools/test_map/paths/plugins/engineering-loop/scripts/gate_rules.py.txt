@@ -1,5 +1,8 @@
 test_figure
 test_gate_close_review
+test_gate_own_spec2
 test_gate_split
 test_gate_stray_temp_files
+test_loop_gate_named_branch
+test_merge_check_upstream
 test_skill_commands

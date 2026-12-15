@@ -1,0 +1,4 @@
+test_figure
+test_ship_after_open
+test_skill_commands
+test_toolchain
