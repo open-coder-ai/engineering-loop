@@ -1,3 +1,4 @@
 test_agent_hooks
 test_figure
+test_gate_hooks_failopen
 test_skill_commands

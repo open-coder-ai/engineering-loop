@@ -9,13 +9,20 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.3.
+Version 0.3.4.
 
 - The gate judges every GitHub write path alike. `gh api repositories/<id>/...` (the numeric alias) is read as
   `repos/OWNER/NAME/...`, so the pull request, issue, ref, contents and merge rules refuse it as they refuse the named
   form. Every GraphQL mutation but a `createPullRequest` is refused, not only the ones on a list of names, and a
   `createPullRequest` goes through the rules for opening a pull request. Where the loop judges, a `gh api` call whose
   method, GraphQL text or (for a write) endpoint is left to a variable is refused, as git refuses one.
+- No fail-open path in the git hooks, the patch tools or the folder checks (review R-EL1 findings 4, 5, 6, 8, 12, 15):
+  a git hook whose gate script moved (a plugin update) now refuses on a `loop/*` or `project/*` branch instead of
+  exiting 0, and a reinstall re-links it (hook version 4); one reader finds the files of a patch in every agent's patch
+  tool and in a patch given to a shell (indented headers, quoted paths, unified diffs); a git or gh command on a `loop/*`
+  branch with no link record is refused with the repair named; a PowerShell call is judged by the paths it names as
+  well as its folder; `setup_guardrails.py` detects `Dockerfile.dev`, `*.Dockerfile` and nested workflow folders,
+  takes `--agents`, and stops with one line when `chock init` fails.
 - The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
   (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
   `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
