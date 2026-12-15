@@ -1,4 +1,6 @@
 test_check_backlog_layout2
+test_dry_run_layout2
+test_e2e_run
 test_figure
 test_gate_layout2
 test_loop_features
@@ -8,4 +10,5 @@ test_no_git
 test_person_step
 test_project_step_layout2
 test_skill_commands
+test_skills_followable
 test_special_git_files

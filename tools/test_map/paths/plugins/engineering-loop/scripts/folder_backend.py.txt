@@ -1,11 +1,16 @@
 test_check_tests_locked_folder
 test_figure
 test_folder_backend
+test_folder_lock
+test_folder_mode_catch_up
+test_folder_mode_catch_up_base
 test_folder_mode_deliver
 test_folder_mode_e2e
 test_folder_mode_project_e2e
 test_folder_mode_start
 test_folder_scripts
+test_folder_specs
+test_gate_plugin_subcommand
 test_gate_snapshot
 test_loop_paths_folder
 test_project_folder

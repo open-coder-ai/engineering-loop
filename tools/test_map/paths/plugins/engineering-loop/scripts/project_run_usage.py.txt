@@ -46,6 +46,7 @@ test_project_run_layout2
 test_project_stall
 test_project_step
 test_project_step_record
+test_project_step_retry
 test_project_suite_reach
 test_project_sync_layout2
 test_project_trust
@@ -66,4 +67,5 @@ test_specs_round7
 test_state_integrity
 test_suite_clone
 test_verify_checkout
+test_verify_foreground
 test_windows_portability

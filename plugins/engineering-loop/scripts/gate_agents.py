@@ -13,14 +13,19 @@ STATE = {"agent": None, "denied": False}
 TOOLS = {
     "copilot": {"bash": "Bash", "powershell": "PowerShell", "create": "Write", "edit": "Edit",
                 "str_replace_editor": "Edit", "apply_patch": "Edit"},
-    "cursor": {"Shell": "Bash", "Write": "Write", "StrReplace": "Edit", "Edit": "Edit"},
+    "cursor": {"Shell": "Bash", "Write": "Write", "StrReplace": "Edit", "Edit": "Edit", "ApplyPatch": "Edit",
+               "Delete": "Write", "EditNotebook": "NotebookEdit"},
     "codex": {"Bash": "Bash", "apply_patch": "Edit"},
     "droid": {"Execute": "Bash", "Create": "Write", "Edit": "Edit", "ApplyPatch": "Edit", "MultiEdit": "MultiEdit"},
     "gemini": {"run_shell_command": "Bash", "write_file": "Write", "replace": "Edit"},
     "kimi": {"Shell": "Bash", "WriteFile": "Write", "StrReplaceFile": "Edit"},
-    "opencode": {"bash": "Bash", "write": "Write", "edit": "Edit", "multiedit": "MultiEdit"},
+    "opencode": {"bash": "Bash", "write": "Write", "edit": "Edit", "multiedit": "MultiEdit", "patch": "Edit",
+                 "apply_patch": "Edit"},
 }
-PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.MULTILINE)
+# one reader for every patch text: the apply_patch form (*** Add/Update/Delete File:, *** Move to:) and a unified diff
+PATCH_FILE = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)\s*$", re.MULTILINE)
+DIFF_FILE = re.compile(r"^[ \t]*(?:\+\+\+|---) (?:[ab]/)?(.+?)(?:\t.*)?\s*$", re.MULTILINE)
+GIT_DIFF_FILE = re.compile(r"^[ \t]*diff --git (?:\"?a/(.+?)\"?) (?:\"?b/(.+?)\"?)\s*$", re.MULTILINE)
 
 
 def named(agent):
@@ -50,11 +55,38 @@ def objectof(value):
     return value
 
 
+def unquoted(path):
+    """Return a patch path without the quotes that wrap it."""
+    path = path.strip()
+    return path[1:-1] if len(path) > 1 and path[0] == path[-1] and path[0] in "\"'" else path
+
+
 def patch_paths(patch):
-    """Return the files a Codex apply_patch text adds, updates, deletes or moves to."""
+    """Return the files a patch text adds, updates, deletes, moves to or (as a unified diff) changes."""
     if not isinstance(patch, str):
         raise TypeError("the patch is not text")
-    return PATCH_FILE.findall(patch)
+    found = PATCH_FILE.findall(patch) + DIFF_FILE.findall(patch)
+    found += [name for pair in GIT_DIFF_FILE.findall(patch) for name in pair]
+    return list(dict.fromkeys(name for name in map(unquoted, found) if name and name != "/dev/null"))
+
+
+def texts(value):
+    """Return every text a tool input holds, however deep (a patch may sit under any key)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in texts(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in texts(item)]
+    return []
+
+
+def shell_patch_paths(command):
+    """Return the files a patch given to a shell command names (apply_patch, a heredoc or an argument); [] when the
+    command does not name apply_patch. The files are judged as a file-tool write is."""
+    if not isinstance(command, str) or "apply_patch" not in command:
+        return []
+    return patch_paths(command)
 
 
 def one(agent, tool, given, cwd, session):
@@ -63,8 +95,10 @@ def one(agent, tool, given, cwd, session):
         raise TypeError("the tool name is not text")
     found = TOOLS[agent].get(tool, tool)
     given = objectof(given)
-    if agent == "codex" and tool == "apply_patch":
-        given = {"paths": patch_paths(given.get("command"))}
+    if "patch" in tool.lower() and found != "Bash":  # any agent's patch tool, whatever key holds the patch text
+        if not texts(given):
+            raise TypeError("the patch is not text")
+        found, given = "Edit", {"paths": [name for text in texts(given) for name in patch_paths(text)]}
     return {"tool_name": found, "tool_input": given, "cwd": cwd, "session_id": session}
 
 

@@ -128,9 +128,11 @@ if how.startswith("also_forge:"):
     _, target, forged_state = how.split(":")
     forge, how = (target, forged_state), "merge"
 spec = None
+fresh = how.startswith("new:")  # a retried item's session reserves a spec folder of its own
+how = how[4:] if fresh else how
 for name in sorted(os.listdir(world["folder"])):
     path = os.path.join(world["folder"], name, "item.json")
-    if os.path.exists(path) and json.load(open(path))["item"] == item and not name.endswith("-forged"):
+    if not fresh and os.path.exists(path) and json.load(open(path))["item"] == item and not name.endswith("-forged"):
         spec = os.path.join(world["folder"], name)
 if spec is None:
     spec = new_spec(item.lower(), item, base, commit=how != "uncommitted")
@@ -666,21 +668,21 @@ class Unit(unittest.TestCase):
                 time.sleep(0.1)
             self.assertFalse(project_run.alive(pids[0]))
 
-    def test_an_attempt_is_counted_and_saved_when_its_session_starts(self):
+    def test_an_attempt_is_counted_by_the_session_that_launches_not_by_the_announcement(self):
         ctx = {"backlog": [], "cfg": {"hours": 1.0}}
         status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
-        seen = []
         with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
                                  project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
                                  check_project=mock.DEFAULT) as fakes:
             fakes["result_of"].return_value = None
             fakes["spec_for"].return_value = "/spec"
-            fakes["save"].side_effect = lambda c, st: seen.append(st["items"]["W001"]["attempts"])
             fakes["run_session"].side_effect = KeyboardInterrupt
             with self.assertRaises(KeyboardInterrupt):
                 project_run.drive_item(ctx, status, "W001", "prompt")
-        self.assertEqual(status["items"]["W001"]["attempts"], 1)
-        self.assertIn(1, seen)
+        # the attempt is counted inside run_session as the session launches (see test_project_recovery), so a session
+        # that never launches counts none: drive_item only asks for it
+        self.assertTrue(fakes["run_session"].call_args.kwargs["attempt"])
+        self.assertEqual(status["items"]["W001"]["attempts"], 0)
 
     def test_a_driver_that_died_after_two_started_sessions_does_not_start_a_third(self):
         ctx = {"backlog": [], "cfg": {"hours": 1.0}}
@@ -941,7 +943,8 @@ class DriverFixes(unittest.TestCase):
             fakes["highest_spec"].return_value = 4
             fakes["spec_for"].return_value = folder  # reserved by attempt 1, holds nothing
             fakes["result_of"].return_value = None
-            fakes["run_session"].side_effect = lambda *a: floors.append(entry["floor"])
+            fakes["run_session"].side_effect = lambda *a, **k: (  # run_session counts the attempt as it launches
+                floors.append(entry["floor"]), entry.update(attempts=entry["attempts"] + k.get("attempt", 0)))
             project_run.drive_item({"cfg": {"hours": 1.0}, "backlog": [], "production": "x"}, status, "W001", "p")
         self.assertEqual(floors, [4])
         entry.update(attempts=1, floor=0, state="running")
@@ -953,7 +956,8 @@ class DriverFixes(unittest.TestCase):
             fakes["highest_spec"].return_value = 4
             fakes["spec_for"].return_value = folder
             fakes["result_of"].return_value = None
-            fakes["run_session"].side_effect = lambda *a: floors.append(entry["floor"])
+            fakes["run_session"].side_effect = lambda *a, **k: (  # run_session counts the attempt as it launches
+                floors.append(entry["floor"]), entry.update(attempts=entry["attempts"] + k.get("attempt", 0)))
             project_run.drive_item({"cfg": {"hours": 1.0}, "backlog": [], "production": "x"}, status, "W001", "p")
         self.assertEqual(floors, [0])
 

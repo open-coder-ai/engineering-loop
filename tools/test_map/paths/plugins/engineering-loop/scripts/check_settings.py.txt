@@ -1,1 +1,2 @@
 test_check_settings
+test_skills_followable

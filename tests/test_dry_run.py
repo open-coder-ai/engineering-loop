@@ -1,6 +1,7 @@
 """Tests for dry_run.py: the sandbox a dry run builds, the report on its end state, and cleaning it up."""
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -197,6 +198,32 @@ class DryRun(Sandbox):
         self.assertEqual(self.git(self.specs, "remote"), "")
         self.assertEqual(self.git(self.specs, "status", "--porcelain"), "")
 
+    def test_start_with_the_four_model_flags_writes_all_four_groups_so_the_run_stops_on_none(self):
+        import model_choice
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        sandbox = os.path.join(os.path.realpath(holder.name), "named")
+        code, _out, err = run_script("dry_run.py", "start", "--dir", sandbox, "--model-explore", "m-small",
+                                     "--model-write", "m-mid", "--model-review", "m-large", "--model-lead", "m-large",
+                                     env=self.person)
+        self.assertEqual(code, 0, err)
+        with open(os.path.join(sandbox, "specs", "word-count", "engineering-loop.md"), encoding="utf-8") as handle:
+            line = next(row for row in handle if row.startswith("- Models:"))
+        self.assertEqual(line.strip(), "- Models: explore [m-small] · write [m-mid] · review [m-large] · lead [m-large]")
+        found = dict(re.findall(r"(\w+) \[([^\]]+)\]", line))
+        self.assertEqual(model_choice.require(found), found)
+
+    def test_a_partly_named_start_leaves_the_rest_unset_never_inherit(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        sandbox = os.path.join(os.path.realpath(holder.name), "part")
+        code, _out, err = run_script("dry_run.py", "start", "--dir", sandbox, "--model-agents", "m-mid", env=self.person)
+        self.assertEqual(code, 0, err)
+        with open(os.path.join(sandbox, "specs", "word-count", "engineering-loop.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("- Models: explore [m-mid] · write [m-mid] · review [m-mid] · lead [unset]", text)
+        self.assertNotIn("[inherit]", text)
+
     def test_start_marks_the_dry_run_and_saves_the_link_and_the_settings(self):
         self.assertEqual(self.git(self.production, "config", "--get", "engineeringloop.dryrun"), "true")
         shown = self.run_in_production("loop_paths.py", "show")
@@ -207,7 +234,7 @@ class DryRun(Sandbox):
         self.assertNotIn(self.sandbox, settings)
         self.assertIn("- Merge policy: [pr-only]", settings)
         self.assertIn("- Unit tests: `python -m unittest discover -s tests`", settings)
-        self.assertIn("- Models: explore [inherit] · write [inherit] · review [inherit]", settings)
+        self.assertIn("- Models: explore [unset] · write [unset] · review [unset] · lead [unset]", settings)
         template = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "templates", "config.md")
         with open(template, encoding="utf-8") as handle:
             labels = [line.split(":")[0] for line in handle if line.startswith("- ")]

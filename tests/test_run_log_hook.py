@@ -79,10 +79,67 @@ class BeginAndEnd(Case):
         self.assertEqual((agent["stage"], agent["agent"], agent["task"], agent["model"], agent["tokens"]),
                          ("plan", "planner-agent", "T01", "sonnet", 4321))
 
-    def test_a_call_with_no_model_is_recorded_as_inherit_and_names_none(self):
-        _code, out, _err = self.run_hook("pre", self.call(model=None))
-        self.assertEqual(self.said(out), "[plan] planner started")
-        self.assertEqual(self.log()[0]["model"], "inherit")
+    def test_a_call_with_no_model_is_refused_naming_the_group_and_records_no_start(self):
+        for model in (None, "inherit"):
+            code, out, err = self.run_hook("pre", self.call(model=model))
+            self.assertEqual((code, out), (2, ""), err)
+            self.assertIn("no model chosen for the write group", err)
+            self.assertIn("Models line", err)
+        self.assertEqual(self.log(), [])
+
+    def test_each_group_is_named_in_its_own_refusal(self):
+        for agent, group in (("explorer-agent", "explore"), ("reviewer-agent", "review"), ("builder-agent", "write")):
+            _code, _out, err = self.run_hook("pre", self.call("plan", agent, None, model=None))
+            self.assertIn(f"no model chosen for the {group} group", err)
+
+    def test_a_call_that_names_a_model_passes_and_a_run_log_model_word_counts_too(self):
+        code, out, err = self.run_hook("pre", self.call(model="model-c"))
+        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model model-c)"), err)
+        shutil.rmtree(os.path.join(self.spec, ".run"))
+        code, out, err = self.run_hook("pre", self.call(model=None, extra=" model=model-b"))
+        self.assertEqual((code, self.said(out)), (0, "[plan] planner started (model model-b)"), err)
+
+    def test_an_agent_that_is_in_no_model_group_is_not_refused_for_a_model(self):
+        code, out, _err = self.run_hook("pre", self.call("plan", "progress-agent", None, model=None))
+        self.assertEqual(code, 0)
+        self.assertIn("not recorded", self.said(out))
+
+    def test_an_unreadable_run_log_refuses_the_call_and_names_repair(self):
+        write(self.spec, ".run/run-log.jsonl", '{"kind": "stage", "stage": "spec", "time": "2026-01-01T00:00:00Z"}\n'
+              "not json\n" + '{"kind": "stage", "stage": "plan", "time": "2026-01-01T00:00:01Z"}\n')
+        code, out, err = self.run_hook("pre", self.call())
+        self.assertEqual((code, out), (2, ""), err)
+        self.assertIn("repair", err)
+
+    def test_a_healthy_log_and_an_absent_one_are_not_refused(self):
+        self.assertEqual(self.run_hook("pre", self.call())[0], 0)
+        self.run_hook("post", self.call(reply={"totalDurationMs": 1000}))
+        self.assertEqual(self.run_hook("pre", self.call("plan", "plan-reviewer-agent", None, model="model-c"))[0], 0)
+
+    def test_a_background_launch_records_no_return_and_prints_the_end_command(self):
+        self.run_hook("pre", self.call())
+        for event in (self.call(reply={"status": "async_launched", "agentId": "a1"}),
+                      self.call(reply="Async agent launched successfully")):
+            code, out, err = self.run_hook("post", event)
+            message = self.said(out)
+            self.assertEqual(code, 0, err)
+            self.assertIn("launched in the background", message)
+            self.assertIn("collect_run_summary.py end", message)
+        self.assertEqual([event["kind"] for event in self.log()], ["start"])
+
+    def test_the_background_flag_on_the_call_alone_is_enough_when_the_reply_has_no_run_time(self):
+        self.run_hook("pre", self.call())
+        event = self.call(reply={"status": "queued"})
+        event["tool_input"]["run_in_background"] = True
+        self.run_hook("post", event)
+        self.assertEqual([event["kind"] for event in self.log()], ["start"])
+
+    def test_a_foreground_return_that_reports_its_time_is_recorded_even_with_the_flag_set(self):
+        self.run_hook("pre", self.call())
+        event = self.call(reply={"totalDurationMs": 5000})
+        event["tool_input"]["run_in_background"] = True
+        self.run_hook("post", event)
+        self.assertEqual([event["kind"] for event in self.log()], ["start", "agent"])
 
     def test_tokens_the_tool_did_not_report_stay_unmeasured(self):
         self.run_hook("pre", self.call())

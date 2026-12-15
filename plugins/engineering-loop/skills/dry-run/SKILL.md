@@ -17,8 +17,10 @@ sandbox's only remote is a bare repository on this disk.
   refusal is not something to get round.
 - **The repo the person is working in is not touched:** no file, no branch, no commit, no settings.
 
-1. **Build the sandbox.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" start` (add `--case [name]`
-   when the person named one). It prints `sandbox:`, `production repo:`, `specs repo:`, `use case:` and the use
+1. **Build the sandbox.** Ask the person once for the four models (explore, write, review, lead; `models.md`, At
+   intake), unless they gave them as flags. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" start` with
+   `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (add `--case [name]` when the person named
+   one): the sandbox's settings file then holds all four, so step 3 starts no agent on an unnamed group. It prints `sandbox:`, `production repo:`, `specs repo:`, `use case:` and the use
    case's text. The specs repo and the project's settings file are already set; do not run the setup skill.
 2. **Work in the sandbox.** Run every later command from the printed production repo. Take the printed use case
    as the request, exactly as written; it is the only thing to build.
@@ -29,7 +31,7 @@ sandbox's only remote is a bare repository on this disk.
    - push the branch to the sandbox's local `origin`, nowhere else;
    - run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    - stop where `gh pr create` would be: run no `gh` command, do not ask the merge policy, do not merge;
-   - write `run-summary.md` as `engineering-loop:ship` step 8 says, with the result "dry run: stopped before the pull request" (the stage table names the agents that ran: the dry run checks it), then do the end-of-run
+   - write `run-summary.md` as `engineering-loop:ship` step 8 says, with the result "dry run: stopped before the pull request" and `--ci-state not-run` (the stage table names the agents that ran: the dry run checks it), then do the end-of-run
      step (delete `.run/`, commit the specs repo).
 5. **Check the end state.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" report` and read every line.
 6. **Tell the person, once:** whether the dry run passed; any check that failed, with its line; the run summary's

@@ -1,6 +1,10 @@
+test_dry_run_layout2
 test_figure
 test_folder_mode_catch_up
+test_folder_mode_catch_up_base
 test_folder_mode_deliver
+test_folder_mode_outside
 test_folder_mode_project_e2e
 test_project_folder
+test_project_verify_folder
 test_skill_commands

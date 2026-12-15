@@ -23,7 +23,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    commit (never rebase pushed history). Conflicts go to an implementer agent (before the pull request is open; once it is open, ship step 4 aborts and reports). After a conflicted merge, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base HEAD^1` on the merge commit and start the
    reviewer agent, and the security reviewer agent when the checks select it, on that diff before step 2, each with
-   `begin` before and `end` after (Run log, `run-log.md`). Their findings go to an implementer agent as a fix round
+   a RUN-LOG line (Run log, `run-log.md`; the hook records the start and the return). Their findings go to an implementer agent as a fix round
    (recorded as the run log says) and count in the two-cycle bound; a clean merge needs no review. Do not run the suite here: the verifier
    runs it once in the fresh checkout (step 4). Nothing
    is committed to the production branch after this step without verifying again.
@@ -38,7 +38,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
    branch] --section Verify` (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
-   `begin` (the rules, Run log; `--stage verify --agent verifier-agent`). Then start
+   Put a RUN-LOG line in its prompt (the rules, Run log; `stage=verify agent=verifier-agent`; the hook records the
+   start). Then start
    `engineering-loop:verifier-agent` **in the foreground**: in a headless or print-mode session (`claude -p`, an item
    session) never `run_in_background`, never end your turn while it or any other subagent or background command is
    live, because print mode stops background work after 10 minutes of idle waiting and drops its result, and a verify
@@ -86,16 +87,16 @@ Verification is about one commit. It is run on the final candidate, and run agai
    suite runs of a verify cycle), and open the tests and code lines it cites; a red test is "pre-existing" in verify.md only when its failing line equals
    its failing line in `baseline.md`; any other red test is a regression, and every red test is when `baseline.md` is
    absent. A red suite never passes: the requirement a red test proves is a "fail". Then
-   `end` that return (`--wrong-report` as above).
-5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (`begin` before and `end` after,
-   `--stage verify`, no findings file, `end --blocking 0 --non-blocking 0`; Run log, `run-log.md`) with the commit where the branch left the default branch,
+   the hook records that return (`end --amend --wrong-report` as above).
+5a. **Diff evidence.** Start `engineering-loop:reviewer-agent` for the evidence listing (a RUN-LOG line,
+   `stage=verify`, no `findings=`; Run log, `run-log.md`) with the commit where the branch left the default branch,
    the head commit and the checkout folder. Write its reply with the Write tool to `[spec-folder]/.run/reply-evidence.md`, then give it with `--file` (no heredoc) to
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-evidence [spec-folder] --file [that path]`, which renumbers and
    escapes it and writes `[spec-folder]/.run/handoff/branch/yagni-evidence.md`; the list is advice, so a reply that is
    missing or unreadable is saved as an empty one (`0 items listed`) and noted in the run summary, and an item the
    lister left out is not refused. With `0 items listed` go on to step 6. Otherwise start a
-   second `engineering-loop:reviewer-agent` (`begin` before and `end` after,
-   `--stage verify`, `--findings-file .run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
+   second `engineering-loop:reviewer-agent` (a RUN-LOG line,
+   `stage=verify findings=.run/handoff/branch/findings-evidence.md`; Run log, `run-log.md`) with that
    file and the branch diff command. Every numbered item needs one answer, `fix` or `keep: <reason>`; the count of
    answers must equal the count of items. An item with no answer, or `keep:` with no reason, goes back to the same
    reviewer agent as a fix round. An item answered `fix` is a scope finding (step 6).

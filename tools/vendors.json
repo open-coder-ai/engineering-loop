@@ -70,7 +70,7 @@
         "check_settings",
         "check_task",
         "check_tests_locked",
-		"close_review",	
+        "close_review",
         "collect_run_summary",
         "guard_scan",
         "keep_run_log",
@@ -85,7 +85,7 @@
         "verify_record"
       ],
       "script_skills": {
-          "keep_run_log": [
+        "keep_run_log": [
           "ship"
         ],
         "run_in_checkout": [
@@ -96,9 +96,9 @@
         ]
       },
       "script_subs": {
-		"close_review": [
-			"check"
-		],
+        "close_review": [
+          "check"
+        ],
         "check_backlog": [
           "check",
           "design"

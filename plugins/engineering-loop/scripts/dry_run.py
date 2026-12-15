@@ -58,7 +58,7 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 - Template for new projects: none
 - Paths the loop must not change: none
 - Sensitive paths: [none]
-- Models: explore [inherit] · write [inherit] · review [inherit]
+- Models: __MODELS__
 - Commit subjects: [conventional]
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens
@@ -67,7 +67,15 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 
 PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
+SCRIPT_SECONDS = 900  # the longest one loop script or one case test command may run (project_run.COMMAND_SECONDS)
 PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
+
+
+def models_line(args):
+    """Return the Models line value: all four groups, each the person's answer on the command line, else `unset`
+    (the dry-run skill asks for the answers and passes them; a run never starts on an unset group)."""
+    named = model_choice.clean(model_choice.from_args(args))
+    return " · ".join(f"{group} [{named.get(group, 'unset')}]" for group in model_choice.ALL)
 
 
 def git(repo, *args):
@@ -81,9 +89,11 @@ def git(repo, *args):
 
 def script(name, *args, cwd=None):
     """Run one of the loop's scripts and return (exit status, its output)."""
-    result = subprocess.run([sys.executable, os.path.join(HERE, name), *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace",
-                            cwd=cwd, check=False)
+    try:
+        result = subprocess.run([sys.executable, os.path.join(HERE, name), *args], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", cwd=cwd, check=False, timeout=SCRIPT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return 124, f"{name} did not finish in {SCRIPT_SECONDS} seconds and was stopped"
     return result.returncode, (result.stdout + result.stderr).strip()
 
 
@@ -143,14 +153,20 @@ def refuse_unproven(sandbox):
 
 
 def refuse_location(sandbox):
-    """Stop when the folder is a place clean would refuse: a root, a git repository, or at or above your home."""
+    """Stop when the folder is a place clean would refuse: a root, a git repository, a child of home or holding it."""
     parent = os.path.dirname(sandbox)
     held = [os.path.realpath(path) for path in (os.path.expanduser("~"), person_home(), os.getcwd())]
-    holds = any(path == sandbox or path.startswith(sandbox + os.sep) for path in held)
-    above_home = parent == held[0] or held[0].startswith(parent + os.sep)
-    if parent == sandbox or above_home or holds or os.path.exists(os.path.join(sandbox, ".git")):
-        raise Stop(f"{sandbox} is a root, a git repository, a direct child of your home, or holds your home, the "
-                   "loop folder or the current folder: left alone")
+    why = []
+    if parent == sandbox:
+        why.append("a root")
+    if os.path.exists(os.path.join(sandbox, ".git")):
+        why.append("a git repository")
+    if parent == held[0]:
+        why.append("a direct child of your home")
+    if any(path == sandbox or path.startswith(sandbox + os.sep) for path in held):
+        why.append("a folder that holds your home, the loop folder or the current folder")
+    if why:
+        raise Stop(f"{sandbox} is {' and '.join(why)}: left alone")
 
 
 def sandbox_of(folder):
@@ -265,6 +281,7 @@ def build(args, sandbox, token, case, layout, lead):
         write_layout(paths["folder"])
         paths = loop_paths.resolve(production)
     settings = SETTINGS.replace("__NAME__", case["name"]).replace("__TESTS__", case["tests_shown"])
+    settings = settings.replace("__MODELS__", models_line(args))
     with open(paths["settings"], "w", encoding="utf-8", newline="\n") as handle:
         handle.write(settings)
     scrubbed, removed = scrubbed_use_case(case, layout)
@@ -524,10 +541,14 @@ def checks(sandbox, lead=None):
     current = git(production, "rev-parse", "--abbrev-ref", "HEAD")
     on_branch = branch is not None and current == branch
     command = [sys.executable if part == "__PYTHON__" else part for part in case["tests"]]
-    ran = subprocess.run(command, cwd=production, capture_output=True, text=True,
-                         encoding="utf-8", errors="replace", check=False)
-    add("the project's tests pass", on_branch and ran.returncode == 0,
-        (ran.stdout + ran.stderr).strip().splitlines()[-1] if on_branch and (ran.stdout + ran.stderr).strip()
+    try:
+        ran = subprocess.run(command, cwd=production, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", check=False, timeout=SCRIPT_SECONDS)
+        output, passed = (ran.stdout + ran.stderr).strip(), ran.returncode == 0
+    except subprocess.TimeoutExpired:
+        output, passed = f"cannot check: the tests did not finish in {SCRIPT_SECONDS} seconds and were stopped", False
+    add("the project's tests pass", on_branch and passed,
+        output.splitlines()[-1] if on_branch and output
         else f"the production repo is on {current}, not on the loop branch")
     try:
         paths = loop_paths.resolve(production)
@@ -1094,6 +1115,7 @@ def main(argv=None):
     sta.add_argument("--dir", help="where to build the sandbox: a new or empty folder (default: the temp folder)")
     sta.add_argument("--case", default="word-count",
                      help=f"the use case to deliver (default: word-count; one of: {', '.join(case_names())})")
+    model_choice.add_flags(sta)
     sta.add_argument("--permissions", choices=project_run.PERMISSIONS,
                      help="a project case only: the mode its item sessions run in (default: the case's own)")
     sta.add_argument("--layout", type=int, choices=(1, 2), help="the layout of the sandbox's project folder: 1, or "

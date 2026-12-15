@@ -21,16 +21,23 @@ def ended_key(one):
 
 
 def derived_streak(ended):
-    """Return how many of the most recently ended features, in time order, all failed or parked; 0 for a merge last.
+    """Return how many different features, among the most recently ended, all failed or parked; 0 for a merge last.
 
-    The order is by end time, then name and state, so two processes that merge one list in either order read one streak.
+    A feature counts once however many times it failed (its retries are attempts, not items), and a feature a later
+    `retried` (or a resume's `lifted`) entry counts for nothing. The order is by end time, then name and state, so two
+    processes that merge one list in either order read one streak.
     """
-    count = 0
+    counted, retried = set(), set()
     for one in sorted(ended, key=ended_key, reverse=True):
-        if one["state"] not in ("failed", "parked"):
+        name = one["feature"]
+        if one["state"] in ("retried", "lifted"):
+            if name not in counted:
+                retried.add(name)
+        elif one["state"] not in ("failed", "parked"):
             break
-        count += 1
-    return count
+        elif name not in counted and name not in retried:
+            counted.add(name)
+    return len(counted)
 
 
 def anchor_of(status):

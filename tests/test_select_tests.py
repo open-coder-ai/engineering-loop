@@ -186,7 +186,8 @@ class DraftTier(unittest.TestCase):
         self.assertLessEqual(set(result["modules"]), set(EVERYTHING))
 
     def test_the_shard_count_follows_the_estimated_seconds_and_never_exceeds_the_modules(self):
-        small = plan(changed=[SCRIPT])
+        fast = {**MAPPING, "paths": {SCRIPT: ["test_agent_packaging"]}}  # one fast module: its own times decide, not the map's
+        small = plan(changed=[SCRIPT], mapping=fast)
         self.assertEqual(small["count"], 1)
         slow = {**MAPPING, "paths": {SCRIPT: ["test_project_run", "test_dry_run_project", "test_dry_run_agent"]}}
         result = plan(changed=[SCRIPT], mapping=slow)
@@ -683,6 +684,22 @@ class CommittedMapping(unittest.TestCase):
         for names in (MAPPING["core"], MAPPING["docs"]["modules"]):
             self.assertEqual(len(names), len(set(names)))
             self.assertTrue(names)
+
+
+class MapIsCurrent(unittest.TestCase):
+    """tools/test_map/ is what --update-map writes now, so a new test that names a file cannot leave the map behind."""
+
+    def test_the_committed_map_equals_a_fresh_update_map(self):
+        fresh = select_tests.render(select_tests.updated(select_tests.load_map(), select_tests.derive()))
+        base = select_tests.MAP
+        on_disk = {os.path.relpath(os.path.join(top, name), base).replace(os.sep, "/")
+                   for top, _, names in os.walk(base) for name in names}
+        stale = sorted(on_disk ^ set(fresh))
+        for name in sorted(set(fresh) & on_disk):
+            with open(os.path.join(base, *name.split("/")), encoding="utf-8", newline="") as handle:
+                if handle.read() != fresh[name]:
+                    stale.append(name)
+        self.assertEqual(stale, [], f"{len(stale)} map files differ: run python3 tools/select_tests.py --update-map")
 
 
 if __name__ == "__main__":

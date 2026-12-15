@@ -6,6 +6,10 @@ Read this before you start the first agent of a session. The plugin dictates no 
 - **write**: planner-agent, test-author-agent, implementer-agent, builder-agent (produce the plan, tests and code).
 - **review**: spec-critic-agent, plan-reviewer-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, close-security-reviewer-agent, verifier-agent, backlog-challenger-agent, design-reviewer-agent, runs-on-reviewer-agent
   (judge work they did not produce).
+- **Sub-agents that carry no RUN-LOG line** (the hook records only the named agents above) take a group by what they
+  do: naming, plan and progress agents and the run summary, finish-report and next-command agents are **explore**; the
+  agent that judges a feature or a finish independently is **review**. They are started with that group's model like
+  every other agent.
 - **lead**: every item or feature session, the orchestrator agent and the lead (the sessions that run the stages and
   start the sub-agents above).
 
@@ -30,7 +34,8 @@ model id); pass it through and never check it against a list. `inherit`, `unset`
   "no model chosen for the [group] group: the person must name one". Ask the person when one is present; with
   `--no-questions` stop. Never assume an answer.
 - **Every agent start** passes the group's model: in Claude Code, the model parameter of the sub-agent call, always
-  set, with no omitted parameter standing for `inherit`.
+  set, with no omitted parameter standing for `inherit`. The run-log hook enforces this for every agent it records: a
+  call with no model (or `inherit`) is refused with the group named.
 - **Headless and driver sessions.** `project_step.py start` and `resume` (and `project_run.py start` and `resume`) take the
   four flags. The driver records the answers in the run's `status.json` and refuses to start with one missing. Each
   item session is launched on the lead model (`--model`), and its prompt carries `--model-explore`, `--model-write`,

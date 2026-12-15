@@ -1,4 +1,5 @@
 test_bypass_rereview
+test_command_census
 test_figure
 test_final_round
 test_git_routing
@@ -8,5 +9,6 @@ test_readme_contracts
 test_retro_skill
 test_review3_driver
 test_run_in_checkout
+test_run_in_worktree
 test_skill_commands
 test_verify_folder
