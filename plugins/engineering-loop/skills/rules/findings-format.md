@@ -34,6 +34,8 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
   red after the return that raised it (`run-log.md`, Behaviour findings); you check that, nothing reports it.
 - If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
   "No findings" alone is not a report. A `counted:` line says what was counted (forms tried and held, or N of M refused) and the result, or "unmeasured"; it is not a finding, and goes before the count line, with or without finding rows. "N of M refused" with N above 0 needs a blocking `[behaviour]` row; the command refuses the reply without one.
+- `save-findings` drops a plain `none:` line that sits beside finding rows, and appends the count line when it is
+  missing, computed from the rows. It still refuses a malformed row, names it, and writes nothing.
 - Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
   word blocking, a `counted:` line (same rule), or the spec critic agent's one `planner:` line; any other line, a heading or a summary included, makes
   the command refuse the reply.
