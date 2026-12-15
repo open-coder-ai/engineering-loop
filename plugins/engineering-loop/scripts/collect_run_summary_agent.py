@@ -23,7 +23,7 @@ from collect_run_summary_log import (
     log_path,
 )
 from collect_run_summary_close import close_saved
-from collect_run_summary_record import open_runs
+from collect_run_summary_record import open_runs, refuse_second_start
 from collect_run_summary_reply import reply_text
 from loop_md import read_text, shown, stop, write_atomic
 
@@ -84,13 +84,7 @@ def begin_locked(args):
         print(f"begin: REFUSED, budget REACHED ({'; '.join(over)}); start no agent and record no start")
         print(f"- {shown}")
         return 1
-    if not getattr(args, "from_hook", False) and not args.findings_file:
-        twice = [run for run in open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
-                 if run[0] == args.task and run[1] is None]
-        if twice:
-            stop(f"begin: {where(args)} already has a start with no return; the hook records every start of an "
-                 "agent whose prompt has a RUN-LOG line, so a second one would count it twice. Record nothing, "
-                 "or, if that run never returned, record it cancelled first")
+    refuse_second_start(args, where(args))
     values = given(args)
     values["tokens"] = None
     if args.stage == "plan":
