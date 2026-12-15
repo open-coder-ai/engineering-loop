@@ -455,7 +455,7 @@ class Commands(Case):
         self.assertEqual(self.status(preflight.check_commands)[0], "skipped")
 
     def test_skips_a_command_marked_for_after_the_skeleton_item(self):
-        self.set_preflight(**{"Unit tests": "`python3 -m pytest` (after the skeleton item)"})
+        self.set_preflight(**{"Unit tests": "`python3 -m unittest` (after the skeleton item)"})
         status, message = self.status(preflight.check_commands)
         self.assertEqual((status, "skeleton" in message), ("skipped", True))
 
