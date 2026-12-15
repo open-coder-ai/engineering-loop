@@ -153,9 +153,20 @@ session is still alive; never delete a file in the loop's home to get past it. T
    unless they allow that exact line at the prompt: python [plugin scripts path]/project_step.py reopen --split [split]
    --repo [production repo] opens a finished split again; python [plugin scripts path]/loop_features.py ship [split]
    --repo [production repo], after the final pull request merged, ends the split.
-5. After the person tells you the final pull request merged into the production repo's main, bring their local clone up
-   to date yourself, once and without asking. Run `git -C [production repo] branch --show-current` and
-   `git -C [production repo] status --porcelain`. Only when the first prints `main` and the second prints nothing, run
+5. Notice the merge yourself; never wait to be told. Once the final pull request is open, find its number with
+   `gh pr list --repo [owner/repo] --head [project branch] --state all --json number,state` and watch its state with one
+   read-only command, together with your status line (step 2). In Claude Code start the Monitor tool on
+   `while ! gh pr view [N] --repo [owner/repo] --json state --jq .state | grep -qxE 'MERGED|CLOSED'; do sleep 240; done; gh pr view [N] --repo [owner/repo] --json state,mergedAt`
+   (it prints once, when the state leaves OPEN); elsewhere run `gh pr view [N] --repo [owner/repo] --json state,mergedAt`
+   every few minutes. `gh api repos/[owner]/[repo]/pulls/[N]` as a plain GET reads the same. Nothing else touches the
+   pull request: never merge it, approve it, comment on it, close it, edit it or call a `gh api` write (-X POST, PUT,
+   PATCH or DELETE, or any -f or -F field).
+   - `MERGED`: carry on as if the person had told you: step 6, then run `tip` as step 1 says.
+   - `CLOSED` and `mergedAt` null: say in one line that it was closed without a merge, run nothing more and stop.
+   - `OPEN`, or a command that fails: nothing changed; keep the status line going and read again.
+6. After the final pull request merged into the production repo's main (step 5 saw `MERGED`, or the person tells you),
+   bring their local clone up to date yourself, once and without asking. Run
+   `git -C [production repo] branch --show-current` and `git -C [production repo] status --porcelain`. Only when the first prints `main` and the second prints nothing, run
    `git -C [production repo] pull --ff-only`. Otherwise run nothing and say in one line why: the clone is on [branch] or
    holds uncommitted changes. If the pull is refused, say that in one line too. Never another form of `pull`, never
    `--rebase`, `checkout`, `stash` or `reset` to make it possible, and never on any other branch or repo.

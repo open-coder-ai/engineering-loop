@@ -430,6 +430,11 @@
       "file": "skills/project-lead/SKILL.md",
       "old": "It opens nothing and merges nothing; the gate refuses",
       "new": "The gate refuses"
+     },
+     {
+      "file": "skills/project-lead/SKILL.md",
+      "old": "never merge it, approve it, comment on it, close it, edit it or call a `gh api` write",
+      "new": ""
      }
     ]
    },

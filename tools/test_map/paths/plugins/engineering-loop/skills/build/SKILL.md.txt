@@ -20,6 +20,7 @@ test_evidence_answers
 test_figure
 test_finding_check
 test_gate_plugin_root
+test_gate_poll
 test_gate_unread_item
 test_git_routing
 test_guard_index
