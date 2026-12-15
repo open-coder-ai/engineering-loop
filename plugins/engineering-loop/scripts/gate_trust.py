@@ -83,7 +83,8 @@ def language(program):
 SCRIPT_VARIABLES = ("CLAUDE_SKILL_DIR", "CLAUDE_PLUGIN_ROOT")
 VARIABLE_USE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 HEREDOC_START = re.compile(r"<<-?\s*\\?(['\"]?)([A-Za-z_]\w*)\1")
-RUNS_SCRIPT = re.compile(r"""(?P<lead>^|[;&|(]|\b(?:then|do|else))\s*python[\d.]*(?:[ \t]+-[BEIOSsuqv]+)*[ \t]+"""
+RUNS_SCRIPT = re.compile(r"""(?P<lead>^|[;&|(]|\b(?:then|do|else))\s*(?:python[\d.]*|py[ \t]+-3(?:\.\d+)?)"""
+                         r"""(?:[ \t]+-[BEIOSsuqv]+)*[ \t]+"""
                          r"""(?P<script>"[^"\n]*"|'[^'\n]*'|[^\s'"|;&<>()`]+)""")
 VARIABLE_SET = re.compile(r"\beval\b|\b(?:unset|read|export|declare|typeset|local|readonly|mapfile|readarray)\b[^\n]*"
                           r"\bCLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\b|\bCLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\s*\+?=|printf\s+-v")

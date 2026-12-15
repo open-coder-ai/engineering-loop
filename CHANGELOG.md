@@ -9,8 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.1.
+Version 0.3.2.
 
+- The loop runs where only `python3` (or only `py -3`) exists: `rules` says to find the interpreter once at step 0
+  (`python3`, `python`, `py -3`, python 3.9 or later) and use it for every skill command; the Claude Code hook tries
+  `py -3` as the other agents' hooks do, the gate knows `py -3 <plugin script>`, and the messages that name a command
+  name the interpreter that starts here.
 - The gate is fast on a long command and refuses fewer correct ones. A command with more than 200 live substitutions is
   refused at once in the hook's one line for a command over its time (it ran 40 to 120 seconds, past the client's
   timeout, and every substitution read cost grew with the length of the command before it), and the reading of a long

@@ -49,6 +49,7 @@ ALLOWED = {
     ("project_guard_run.py", "git"): "same checkout, same environment (the scan's fixed identity)",
     ("project_guard_run.py", "call"): "starts guard_scan.py (python) on that same throwaway checkout of the production "
                                       "repo; guard_scan's own git is routed (guard_checks/gitchange.py, blobs.py)",
+    ("interpreter.py", "runs"): "starts a candidate python (python3, python, py -3) with a fixed -c version check; no git",
     ("check_author.py", "main"): "gh api asks GitHub about a login on a repo name; it runs in no folder",
     ("check_task.py", "run"): "starts one of this plugin's own python scripts with its argv; no git, no folder of a repo",
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
