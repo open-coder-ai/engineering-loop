@@ -58,6 +58,7 @@ def open_project(ctx, backlog):
     if os.path.exists(os.path.join(state, "log.jsonl")):
         raise run.Refused(f"a snapshot chain exists for {ctx['production']}: use resume, or move its state folder away")
     run.refuse_without_agent(ctx)
+    models = run.model_choice.require(ctx["models_named"], "this project")  # before the lock, a snapshot or a probe
     with contextlib.suppress(OSError, KeyError):
         os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
     run.record_lock(ctx)
@@ -76,7 +77,7 @@ def open_project(ctx, backlog):
               "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
                          "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0, "started_at": run.now()},
               "stopped": None, "streak": 0, "repair": None, "session": None, "incomplete": False, "final_pr": None,
-              "delivered_tip": tip, "plugin_sha256": pinned,
+              "delivered_tip": tip, "plugin_sha256": pinned, "models": models,
               **({"ended": [], "approvals": run.first_approval(ctx, approval)} if run.layout2(ctx) else {})}
     run.count_probes(ctx, status)
     run.save(ctx, status)

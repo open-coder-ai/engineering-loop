@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import MODELS, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import project_run
@@ -115,7 +115,7 @@ class Reason(unittest.TestCase):
                "status_md": os.path.join(tmp, "status.md"),
                "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                        "session_limits": {"turns": None, "usd": None}, "stall_minutes": None, "session_env": []}}
-        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {},
                   "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
                              "agent_runs": 0}}
         entry = {"elapsed": 0.0}

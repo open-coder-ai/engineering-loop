@@ -43,6 +43,7 @@ import folder_specs
 import gate_unread
 import loop_features
 import loop_paths
+import model_choice
 import person_step
 import project_close
 import project_finish_folder
@@ -72,6 +73,7 @@ from project_run_usage import (
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_probe import add_probe
 from project_run_job import end_job, join_job
+from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
     Progress, add_elapsed, new_item, release_signals, reserve, session_folder, session_names, settings_path, texts_of)
@@ -175,11 +177,12 @@ def driver_rules(agent, lead=False):
 
 
 def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None,
-                 permissions="strict", lead=False):
+                 permissions="strict", lead=False, models=None):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags.
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short. A lead
-    session (lead) is also allowed the steps its skill runs.
+    session (lead) is also allowed the steps its skill runs. With models (the person's recorded answers) the session
+    starts on the lead model through the entry's model flag, or a custom command's __MODEL__.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
@@ -202,6 +205,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     if session_id and not override:
         argv += [word.replace("__SESSION__", session_id) for word in entry.get("session_id", [])]
+    argv = model_choice.launch(argv, entry, models, override)  # the lead model, as the entry's flag or __MODEL__
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:
@@ -214,34 +218,6 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
                               "set 'Per session' to none")
             argv += [word.replace("__LIMIT__", exact(unit, value)) for word in flag]
     return argv
-
-
-UNSET = "unset"  # recorded for a session whose custom command takes no mode word: the driver did not set its mode
-
-
-def vendor_modes(agent):
-    """Return the agent's permission mode words from headless.json, {} when it has none."""
-    entry = (read_json(HEADLESS) or {}).get(agent)
-    modes = entry.get("permission_modes") if isinstance(entry, dict) else None
-    return modes if isinstance(modes, dict) else {}
-
-
-def launch_mode(agent, override, permissions):
-    """Return the mode a session is recorded in: the one asked for, or UNSET for a custom command with no __MODE__.
-
-    Raise Refused when strict is asked of a custom command that takes no mode word, or of an agent with no word for
-    it: the driver could not set the mode, so the record would claim what it never set.
-    """
-    if not override:
-        return permissions
-    carries = any("__MODE__" in word for word in split_command(override))
-    if carries and permissions in vendor_modes(agent):
-        return permissions
-    if permissions == "strict":
-        raise Refused(f"--agent-command cannot run 'Permissions: strict' unless it takes __MODE__, and the agent "
-                      f"{agent!r} has a word for strict: the driver could not set the mode it would record; add "
-                      "__MODE__ to the command, or drop the override")
-    return UNSET
 
 
 def projects_root():
@@ -545,6 +521,7 @@ def context(args):
         **paths, "project_dir": folder, "agent": args.agent, "layout": paths.get("layout") or 1,
         "split": split if paths.get("layout") == 2 else None, "key": key,
         "agent_command": args.agent_command, "gh": split_command(args.gh),
+        "models_named": model_choice.from_args(args),
         "backlog_check": split_command(args.backlog_check) if args.backlog_check else BACKLOG_CHECK,
         "preflight": split_command(args.preflight) if args.preflight else PREFLIGHT,
         "gate_check": split_command(args.gate_check) if args.gate_check else GATE_CHECK,
@@ -1276,6 +1253,7 @@ def run_session(ctx, status, prompt, entry=None):
     an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
     with synced(ctx, status):  # steps: checked, counted, launched and recorded in one hold of the project lock
+        models = model_choice.recorded(status)  # no recorded answer: no session starts
         budget_stop(ctx, status)
         check_plugin(status, ctx)  # the session's hook runs the plugin's gate
         totals = status["totals"]
@@ -1286,7 +1264,7 @@ def run_session(ctx, status, prompt, entry=None):
         asked = ctx["cfg"].get("permissions", "auto")
         limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused limits
         argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
-                            ctx["specs"], settings_path(stem), session_id, permissions=asked)
+                            ctx["specs"], settings_path(stem), session_id, permissions=asked, models=models)
         mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
         os.makedirs(ctx["sessions_dir"], exist_ok=True)
         totals["sessions"] += 1
@@ -2299,6 +2277,7 @@ def open_project(ctx, backlog):
         raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
                       "that was created but not yet pushed)")
     refuse_without_agent(ctx)
+    models = model_choice.require(ctx["models_named"], "this project")  # before the lock, a branch or a probe
     with contextlib.suppress(OSError, KeyError):
         os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
     record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
@@ -2323,7 +2302,7 @@ def open_project(ctx, backlog):
                          "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
                          "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
               "incomplete": False, "final_pr": None, "publish_base": start_base,
-              "delivered_tip": start_base, "plugin_sha256": pinned,
+              "delivered_tip": start_base, "plugin_sha256": pinned, "models": models,
               **({"ended": [], "approvals": first_approval(ctx, approval)} if layout2(ctx) else {})}
     count_probes(ctx, status)
     save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
@@ -2362,6 +2341,7 @@ def reopen_project(ctx, backlog, one_session=True):
     items beside each other and checks each item's own run instead.
     """
     status = load_status(ctx)
+    status["models"] = model_choice.for_resume(status, ctx["models_named"])  # refuses a run with no answer
     check_plugin(status, ctx)  # before anything of the plugin runs again
     refuse_amending(status)
     record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
@@ -2956,6 +2936,7 @@ def main(argv=None):
         sub.add_argument("--agent-command", help="start sessions with this command line; __PROMPT__ and __ALLOWED__ "
                                                  "stand for the prompt and the allowed tools, __MODE__ for the "
                                                  "agent's permission mode word (strict needs it)")
+        model_choice.add_flags(sub)  # start and resume take the person's answers; later steps use the recorded ones
         sub.add_argument("--gh", default="gh", help="the gh command line")
         sub.add_argument("--backlog-check", help="command line of the approval check; __FOLDER__ is the project folder")
         sub.add_argument("--preflight", help="command line of the preflight check; __FOLDER__ is the project folder; "

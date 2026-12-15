@@ -52,7 +52,8 @@ def git(repo, *args):
 
 def step(*words, agent="agent"):
     """Run one project_step.py step in the production repo with the stand-in item sessions; return what it did."""
-    return subprocess.run([sys.executable, world["step"], world[agent], *words, "--repo", world["prod"]],
+    return subprocess.run([sys.executable, world["step"], world[agent], *words, "--repo", world["prod"],
+                           "--model-agents", "sonnet", "--model-lead", "sonnet"],
                           capture_output=True, text=True, check=False)
 
 
@@ -878,7 +879,8 @@ sys.exit(project_step.main())
         self.assertEqual(heads, "")
 
     def test_a_real_step_starts_the_sandbox_project_with_no_override_on_its_command_line(self):
-        step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production]
+        step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production,
+                "--model-agents", "sonnet", "--model-lead", "sonnet"]
         tools = self.enterContext(tempfile.TemporaryDirectory())  # start refuses with no agent tool on the path
         write(tools, "claude", "#!/bin/sh\nexit 0\n")
         os.chmod(os.path.join(tools, "claude"), 0o700)

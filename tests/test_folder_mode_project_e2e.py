@@ -33,7 +33,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -172,7 +172,7 @@ class FolderProject(unittest.TestCase):
     def driver(self, command, *extra):
         """Run one project driver command on the split; return (exit code, output)."""
         done = subprocess.run([sys.executable, self.wrapper, command, "--repo", self.folder, "--specs", self.specs,
-                               "--split", SPLIT, *extra], capture_output=True, text=True, encoding="utf-8",
+                               "--split", SPLIT, *MODEL_FLAGS, *extra], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", env={**os.environ, **self.env}, timeout=900, check=False)
         return done.returncode, done.stdout + done.stderr
 

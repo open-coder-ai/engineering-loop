@@ -55,6 +55,10 @@
         "--session-id",
         "__SESSION__"
       ],
+      "model": [
+        "--model",
+        "__MODEL__"
+      ],
       "scripts": [
         "check_author",
         "check_backlog",

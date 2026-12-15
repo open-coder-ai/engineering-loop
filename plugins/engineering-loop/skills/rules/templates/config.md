@@ -19,7 +19,7 @@
 - Template for new projects: [owner/template or "none"]
 - Paths the loop must not change: [list or "none"]
 - Sensitive paths: [globs, or none]   <!-- any change to a matching file, a deletion included, gets the security pack and the security reviewer agent -->
-- Models: explore [inherit] · write [inherit] · review [inherit]   <!-- the model each group of sub-agents is started with; "inherit" means the session's model. A flag on run overrides this for one run. -->
+- Models: explore [unset] · write [unset] · review [unset] · lead [unset]   <!-- the model each group of sub-agents is started with, named by the person at intake: mandatory, no default, "inherit" is no answer. A flag on run overrides this for one run. -->
 - Commit subjects: [conventional | own]   <!-- read once, at setup. conventional (the default): the loop writes Conventional Commits subjects. own: the project's own rule; the loop's ids stay in the description. -->
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens   <!-- the run stops and reports when either is reached; "none" sets no limit -->
