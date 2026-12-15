@@ -9,8 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.8.
+Version 0.3.9.
 
+- The gate judges `GIT`, `Git`, `GH`, `git.EXE` and `gh.exe` exactly as `git` and `gh`, on every platform: a case-insensitive
+  file system (Windows, the default macOS) runs them as git and gh, and the program name was compared case-sensitively,
+  so `GIT push -f` skipped every git rule.
 - Retry, stop, resume and recovery tell the truth: a layout-1 retry starts a session; the "Stop after" streak counts
   features, not attempts; the stop is a person's brake (`retry`, `run` and `tip` refuse in one line while it stands,
   and only the person's `resume` lifts it and says so); `resume` reconciles dead runs and `tip` leaves live ones out;

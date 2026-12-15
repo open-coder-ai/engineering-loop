@@ -19,11 +19,12 @@ WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 
 
 def program_name(token):
-    """Return the program a word names: no folders (/ or \\), no .exe, .cmd or .bat; lower case when it had one."""
+    """Return the program a word names: no folders (/ or \\), no .exe, .cmd or .bat; lower case when it had one, and
+    always for git and gh (a case-insensitive file system runs GIT and Gh as git and gh)."""
     tick()
     name = re.split(r"[/\\]", token)[-1]
     bare = PROGRAM_SUFFIX.sub("", name)
-    return bare.lower() if bare != name or WINDOWS else bare
+    return bare.lower() if bare != name or WINDOWS or bare.lower() in ("git", "gh") else bare
 
 
 def windows_word(text, index):

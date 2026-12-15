@@ -371,7 +371,8 @@
   "test_project_recovery": 53.0,
   "test_check_settings": 0.4,
   "test_on_demand_rules": 0.0,
-  "test_skills_followable": 0.0
+  "test_skills_followable": 0.0,
+  "test_gate_parse": 6.2
  },
  "tests": {
   "test_a2_fail_closed.SecretCheckOverARange.test_a_range_git_cannot_list_cannot_be_checked": 0.014,
@@ -7425,6 +7426,8 @@
   "test_run_in_checkout.Helper.test_log_refuses_a_link_in_place_of_the_file": 0.303,
   "test_run_in_checkout.Boxed.test_log_refuses_a_file_outside_run_handoff_or_inside_the_checkout_and_runs_nothing": 0.663,
   "test_run_in_checkout.Helper.test_log_refuses_a_file_outside_run_handoff_or_inside_the_checkout_and_runs_nothing": 0.599,
-  "test_gate_gh_writes.MonitorIsJudged.test_the_ci_watch_of_ship_step_4_passes_through_monitor_and_bash": 0.311
+  "test_gate_gh_writes.MonitorIsJudged.test_the_ci_watch_of_ship_step_4_passes_through_monitor_and_bash": 0.311,
+  "test_gate_parse.ProgramCase.test_a_refused_form_is_refused_in_every_case_and_a_passing_one_passes": 0.834,
+  "test_gate_parse.ProgramCase.test_each_spelling_is_judged_as_the_lowercase_form": 5.396
  }
 }
