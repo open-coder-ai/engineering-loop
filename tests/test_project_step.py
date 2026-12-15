@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import MODEL_FLAGS, MODELS, SCRIPTS, write
 from test_project_run import ProjectHarness
 
 sys.path.insert(0, SCRIPTS)
@@ -63,19 +63,19 @@ class StepHarness(ProjectHarness):
             "agent_command": self.agent_command}))
         self.wrapper = write(self.tmp, "step.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
 
-    def argv(self, name, *extra):
-        """Return the command line of one step, run through the test wrapper."""
-        return [sys.executable, self.wrapper, name, "--repo", self.prod, *extra]
+    def argv(self, name, *extra, models=MODEL_FLAGS):
+        """Return the command line of one step, run through the test wrapper (with the person's model answer)."""
+        return [sys.executable, self.wrapper, name, "--repo", self.prod, *models, *extra]
 
-    def step(self, name, *extra):
+    def step(self, name, *extra, models=MODEL_FLAGS):
         """Run one step and return (exit code, output, error text)."""
-        done = subprocess.run(self.argv(name, *extra), capture_output=True, text=True, check=False,
+        done = subprocess.run(self.argv(name, *extra, models=models), capture_output=True, text=True, check=False,
                               env={**os.environ, **self.env}, timeout=300)
         return done.returncode, done.stdout, done.stderr
 
-    def ok(self, name, *extra, code=0):
+    def ok(self, name, *extra, code=0, models=MODEL_FLAGS):
         """Run a step and require its exit code; return its output."""
-        got, out, err = self.step(name, *extra)
+        got, out, err = self.step(name, *extra, models=models)
         self.assertEqual(got, code, out + err)
         return out + err
 
@@ -113,6 +113,68 @@ class SameAsTheDriver(StepHarness):
         self.assertEqual(self.summary(steps), self.summary(driver.status()))
         self.assertEqual(self.states(), {"W001": "merged", "W002": "failed", "W003": "merged"})
         self.assertEqual(steps.get("runs"), {})
+
+
+class ModelChoice(StepHarness):
+    """The person's model answers are mandatory: refused when missing, recorded, carried into every session."""
+
+    ANSWER = ["--model-explore", "haiku", "--model-write", "sonnet", "--model-review", "opus"]
+
+    def setUp(self):
+        """Build the sandbox, with a session command that logs the prompt it is started with."""
+        super().setUp()
+        self.prompts = os.path.join(self.tmp, "prompts.log")
+        agent = self.agent_command.split()[1]
+        logger = write(self.tmp, "logger.py", "import subprocess, sys\n"
+                       f"open({self.prompts!r}, 'a').write(sys.argv[2] + '\\n')\n"
+                       "sys.exit(subprocess.run([sys.executable, *sys.argv[1:]]).returncode)\n")
+        path = os.path.join(self.tmp, "overrides.json")
+        with open(path, encoding="utf-8") as handle:
+            over = json.load(handle)
+        over["agent_command"] = f"{sys.executable} {logger} {agent} __PROMPT__ __MODE__"
+        write(self.tmp, "overrides.json", json.dumps(over))
+
+    def recorded(self):
+        """Return the answers status.json holds."""
+        with open(os.path.join(self.project, "status.json"), encoding="utf-8") as handle:
+            return json.load(handle)["models"]
+
+    def test_start_with_no_answer_is_refused_in_one_line_and_creates_nothing(self):
+        code, out, err = self.step("start", models=[])
+        self.assertEqual(code, 2, out + err)
+        self.assertRegex(err, r"^error: no model chosen for the explore, write, review groups")
+        self.assertEqual(err.strip().count("\n"), 0)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "status.json")))
+
+    def test_start_with_two_of_three_answers_is_refused(self):
+        code, _, err = self.step("start", "--model-explore", "haiku", "--model-write", "sonnet", models=[])
+        self.assertEqual(code, 2)
+        self.assertIn("review group", err)
+
+    def test_the_answers_are_recorded_and_every_session_prompt_carries_them(self):
+        self.ok("start", models=self.ANSWER)
+        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "opus"})
+        self.ok("tip", models=[])
+        self.ok("run", "--item", "W001", models=[])
+        with open(self.prompts, encoding="utf-8") as handle:
+            sessions = handle.read().splitlines()
+        self.assertTrue(sessions)
+        for prompt in sessions:
+            self.assertTrue(prompt.endswith("--model-explore haiku --model-write sonnet --model-review opus"), prompt)
+
+    def test_resume_with_no_flags_uses_the_recorded_answers(self):
+        self.ok("start", models=self.ANSWER)
+        self.ok("resume", models=[])
+        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "opus"})
+        self.ok("tip", models=[])
+        self.ok("run", "--item", "W001", models=[])
+        with open(self.prompts, encoding="utf-8") as handle:
+            self.assertIn("--model-write sonnet", handle.read())
+
+    def test_resume_with_a_flag_replaces_that_group_in_the_record(self):
+        self.ok("start", models=self.ANSWER)
+        self.ok("resume", "--model-review", "sonnet", models=[])
+        self.assertEqual(self.recorded(), {"explore": "haiku", "write": "sonnet", "review": "sonnet"})
 
 
 class Refusals(StepHarness):
@@ -920,7 +982,7 @@ class SignalWindows(unittest.TestCase):
         project_sync.install(ctx, own=["W001"])
         project_step.listen()
         entry = {"state": "running", "elapsed": 0.0}
-        status = {"items": {"W001": entry}, "totals": {"sessions": 0}, "runs": {"W001": {"pid": os.getpid()}}}
+        status = {"items": {"W001": entry}, "models": MODELS, "totals": {"sessions": 0}, "runs": {"W001": {"pid": os.getpid()}}}
         return ctx, status, entry
 
     def cut_off(self, window, tag):

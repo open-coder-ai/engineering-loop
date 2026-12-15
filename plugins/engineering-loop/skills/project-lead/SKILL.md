@@ -38,7 +38,9 @@ place of `preflight.py check` (it takes the project folder or a split's, and a d
 FAILs there say nothing about the split. Tell the person which guardrail packs the approved preflight's `Packs:` segment chose (none written means every pack; `none` means no scan packs, and the record says so); the person chose them at intake (idea-to-pr step 8). Tell the person what the idea-to-pr step 10 summary tells them, with one
 change: you lead the features from this session, and each one reaches the project branch only through
 `project_step.py run`. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start`, for a split with
---split [split] added (start never guesses the split). Exit 1 or 2: report it as it stands and stop. Exit 0: run
+--split [split] added (start never guesses the split), and with `--model-explore [m] --model-write [m] --model-review [m]`:
+the person's answers from intake (`models.md`; no answer, no start: ask, never fill one in). `resume` uses the answers
+the run recorded. Exit 1 or 2: report it as it stands and stop. Exit 0: run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip` before the first item, and again after every
 `resume`: `run` starts a feature only on a project branch tip a step has checked green, and refuses (exit 2) naming
 `tip` when none has. `tip`, `resume` and `finish` take the only started split; when several are started they refuse

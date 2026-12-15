@@ -83,8 +83,8 @@ and record only commands that work.
   An existing settings file keeps what it says.
 - **Commit subjects:** write `conventional` for a new settings file; write `own` only when the person says the project has its
   own subject rule. An existing settings file keeps what it says.
-- **Models:** write `explore [inherit] · write [inherit] · review [inherit]`. Do not ask: the person changes it
-  later, or passes a flag on run.
+- **Models:** write `explore [unset] · write [unset] · review [unset]`. Do not ask here and do not pick a model: the
+  person names one for each group at the first run's intake (`models.md`), which records it on this line.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
   secrets, anything they name) and write their globs; any change there, a deletion included, then gets the
   security pack and the security reviewer agent. With `--no-questions`, or no answer, write "none".

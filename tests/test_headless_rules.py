@@ -20,6 +20,7 @@ ROOT = os.path.dirname(SCRIPTS)
 CASE = os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder", "preflight.md")
 TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight.md")
 SPECS = os.path.join(os.sep, "specs-repo")
+MODELS = {"explore": "haiku", "write": "sonnet", "review": "opus"}  # the person's recorded answer
 
 # Run by a person, never by an item session: the driver adds no rule for them.
 PERSON_SCRIPTS = {"dry_run.py", "import_spec_publish.py", "preflight.py", "project_run.py", "project_verify.py"}
@@ -470,7 +471,7 @@ class RulesInASettingsFile(unittest.TestCase):
         with mock.patch.object(project_run, "session_argv", side_effect=RuntimeError) as built, \
                 mock.patch.object(project_run, "budget_stop"):
             with self.assertRaises(RuntimeError):
-                project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
+                project_run.run_session(ctx, {"totals": {"sessions": 6}, "models": MODELS}, "p")
         self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
         self.assertRegex(built.call_args[0][-1], r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
@@ -516,7 +517,7 @@ class WindowsRootSpellings(unittest.TestCase):
                 mock.patch.object(project_run.os.path, "join", ntpath.join), \
                 mock.patch.object(project_run.os, "sep", "\\"):
             with self.assertRaises(RuntimeError):
-                project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
+                project_run.run_session(ctx, {"totals": {"sessions": 6}, "models": MODELS}, "p")
         self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
 
 
@@ -538,7 +539,7 @@ class SpecsFolder(unittest.TestCase):
         with mock.patch.object(project_run, "session_argv", side_effect=RuntimeError) as built, \
                 mock.patch.object(project_run, "budget_stop"):
             with self.assertRaises(RuntimeError):
-                project_run.run_session(ctx, {"totals": {"sessions": 0}}, "p")
+                project_run.run_session(ctx, {"totals": {"sessions": 0}, "models": MODELS}, "p")
         self.assertEqual(built.call_args[0][5], SPECS)
 
 

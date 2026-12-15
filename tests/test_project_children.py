@@ -9,7 +9,7 @@ import types
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import MODELS, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -50,7 +50,7 @@ class SessionEnvironment(unittest.TestCase):
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                            "session_limits": {"turns": None, "usd": None}}}
-            status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+            status = {"project": "d", "branch": "b", "stopped": None, "session": None, "models": MODELS, "items": {},
                       "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0,
                                  "tokens": None, "agent_runs": 0}}
             for outside in (None, os.path.join(tmp, "other")):

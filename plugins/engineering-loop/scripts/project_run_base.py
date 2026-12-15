@@ -75,12 +75,15 @@ WHERE = "--repo PATH [--split SPLIT]"  # literal placeholders; the next-command 
 def item_prompt(status, item):
     """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
     repair = status.get("repair") or {}
+    models = status.get("models")
+    words = "".join(f" --model-{group} {models[group]}" for group in ("explore", "write", "review")
+                    if group in models) if isinstance(models, dict) else ""  # the person's recorded choice
     if repair.get("item") == item:
-        return repair["prompt"]
+        return repair["prompt"] + words
     if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
         catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
-        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
-    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
+        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}{words}"
+    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions{words}"
 
 
 def note_tip(status, tip):

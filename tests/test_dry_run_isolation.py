@@ -50,7 +50,8 @@ env = {{**os.environ, "WORLD": world}}
 
 def step(*args):
     """Run one project_step.py command through the test's wrapper, in this sandbox; stop on a refusal."""
-    done = subprocess.run([sys.executable, {wrapper!r}, *args, "--repo", prod, "--specs", specs, "--split", "tally"],
+    done = subprocess.run([sys.executable, {wrapper!r}, *args, "--repo", prod, "--specs", specs, "--split", "tally",
+                           "--model-agents", "sonnet"],
                           env=env, capture_output=True, text=True, check=False)
     if done.returncode:
         sys.exit("step %s: %s" % (args[0], done.stdout + done.stderr))

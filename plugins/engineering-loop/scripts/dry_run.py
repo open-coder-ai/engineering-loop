@@ -21,6 +21,7 @@ import dry_run_repeat
 import gate_unread
 import loop_gate
 import loop_paths
+import model_choice
 import project_guard
 import project_run
 import scrub_content
@@ -952,6 +953,13 @@ def lead(args):
         return lead_in_home(args, sandbox)
 
 
+def lead_request(args, paths):
+    """Return the lead's request template with the person's model answers added (None: the default, no answers)."""
+    note = model_choice.lead_note(model_choice.from_args(args))
+    request = getattr(args, "request", None)
+    return (request or dry_run_agent.REQUESTS[2 if paths.get("layout") == 2 else 1]) + note if note else request
+
+
 def lead_in_home(args, sandbox):
     """Run the lead (or print it, --dry) with the sandbox's own loop home; return 0 when it ended with 0, else 1."""
     mark = marked(sandbox)
@@ -963,7 +971,7 @@ def lead_in_home(args, sandbox):
         if args.dry:
             return print_lead(sandbox, paths, mark["permissions"], args)
         ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command, args.hours,
-                                       args.usd, args.model, getattr(args, "request", None))
+                                       args.usd, args.model, lead_request(args, paths))
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1
@@ -974,7 +982,8 @@ def print_lead(sandbox, paths, mode, args):
 
     It writes the lead's settings file (the allowed commands, in the sandbox) that the command names, and no record: a
     dry look leaves no lead session on record."""
-    argv, word, session_id = dry_run_agent.lead_command(sandbox, paths, mode, args.agent_command, args.usd, args.model)
+    argv, word, session_id = dry_run_agent.lead_command(sandbox, paths, mode, args.agent_command, args.usd, args.model,
+                                                   lead_request(args, paths))
     cap = args.usd if dry_run_agent.carries_cap(args.agent_command, args.usd) else "unset"
     print("dry run of the lead session: nothing is started (no claude -p, no record, no cost)")
     print(f"command: {shlex.join(argv)}")
@@ -1109,6 +1118,7 @@ def main(argv=None):
                      f"claude's --max-budget-usd (default: {dry_run_agent.USD:g}); item sessions keep the preflight's")
     lea.add_argument("--model", help="the lead session's model, passed to it as its model option (no default is set "
                      "here; the sessions the lead starts keep the models the plugin's agents declare)")
+    model_choice.add_flags(lea)  # the person's answers, told to the lead to pass to project_step.py start
     lea.add_argument("--dry", action="store_true", help="print the exact command and its caps, and start nothing")
     lea.set_defaults(run=lead)
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")

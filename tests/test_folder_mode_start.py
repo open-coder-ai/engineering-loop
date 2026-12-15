@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, SCRIPTS, run_script, write
 from test_project_step import WRAPPER, StepHarness
 
 sys.path.insert(0, SCRIPTS)
@@ -104,7 +104,7 @@ class FolderStart(unittest.TestCase):
     def step(self, name, *extra):
         """Run one driver step on the split; return (exit code, output)."""
         return run_wrapper(self.wrapper, name, "--repo", self.folder, "--specs", self.specs, "--split", "release-1",
-                           *extra, env=self.env)
+                           *MODEL_FLAGS, *extra, env=self.env)
 
     def state_folder(self):
         """Return the folder that holds the snapshot chain of the project folder."""
@@ -163,7 +163,7 @@ class FolderStart(unittest.TestCase):
 class GitStartUnchanged(StepHarness):
     """A git-mode start writes the status keys and values git mode wrote before FM-4e (captured on the base commit)."""
 
-    KEYS = ("approval", "branch", "delivered_tip", "final_pr", "incomplete", "items", "plugin_sha256",
+    KEYS = ("approval", "branch", "delivered_tip", "final_pr", "incomplete", "items", "models", "plugin_sha256",
             "probes_counted", "project", "repair", "session", "stopped", "streak", "totals")
     APPROVAL = "aff47b3af42eb92311b038b3c0d3ec1459c3ac6836ca3d9d5aaa080fd07340e0"
     ITEM_KEYS = ("agent_runs", "attempts", "base", "commit", "elapsed", "floor", "reason", "spec", "state")

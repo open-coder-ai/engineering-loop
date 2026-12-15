@@ -23,6 +23,7 @@ import traceback
 
 import dry_run_agent
 import folder_context
+import model_choice
 import project_run as run
 import project_sync as sync
 import project_trust
@@ -164,6 +165,7 @@ def main(argv=None):
         sub = commands.add_parser(name, help=text, epilog=EXITS, allow_abbrev=False)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
+        model_choice.add_flags(sub)  # start names them; resume, tip and run use the recorded answer unless given again
         sub.add_argument("--split", help="layout 2: the split to drive (start and reopen name it; a run finds it from "
                                          "the feature; tip, resume and finish take the only started one)")
         if name == "run":

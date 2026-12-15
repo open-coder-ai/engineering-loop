@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, stand_in, write, allow_remote
+from helpers import MODEL_FLAGS, MODELS, SCRIPTS, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -398,7 +398,7 @@ class Unit(unittest.TestCase):
                            "session_limits": {"turns": None, "usd": None}}}
             status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
                       "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
-                                 "agent_runs": 0}}
+                                 "agent_runs": 0}, "models": MODELS}
             seen = []
             real = project_run.save
             with mock.patch.object(project_run, "HEARTBEAT", 0.3), mock.patch.object(
@@ -645,7 +645,7 @@ class Unit(unittest.TestCase):
                            "session_limits": {"turns": None, "usd": None}}}
             status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
                       "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
-                                 "agent_runs": 0}}
+                                 "agent_runs": 0}, "models": MODELS}
             pids, real = [], project_run.save
 
             def save(context, current):
@@ -904,7 +904,7 @@ class DriverFixes(unittest.TestCase):
                "production": os.getcwd(), "cfg": {"hours": 1.0, "session_limits": {"turns": None, "usd": None},
                                                   "limits": {"hours": hours, "sessions": None, "tokens": None}}}
         status = {"totals": {"sessions": 0, "tokens": None, "started_at": started, "sessions_measured": 0},
-                  "session": None}
+                  "session": None, "models": MODELS}
         seen = []
         process = mock.Mock(pid=1)
         def wait(_process, timeout=None):
@@ -1077,7 +1077,7 @@ class ProjectHarness(unittest.TestCase):
     def command(self, name, *extra):
         """Return the full command line of one driver command, ready to run."""
         return [sys.executable, os.path.join(SCRIPTS, "project_run.py"), name, "--repo", self.prod,
-                "--agent-command", self.agent_command, "--gh", self.gh, *self.checks(), *extra]
+                "--agent-command", self.agent_command, "--gh", self.gh, *self.checks(), *MODEL_FLAGS, *extra]
 
     def driver(self, name, *extra):
         """Run a driver command and return (exit code, output, error text)."""
@@ -1241,7 +1241,8 @@ class StepSuiteBox(BoxProbe, ProjectHarness):
 
     def step(self, name, *extra):
         """Run one project_step.py step through the wrapper; return (exit code, output and error text)."""
-        done = subprocess.run([sys.executable, self.wrapper, name, "--repo", self.prod, *extra], capture_output=True,
+        done = subprocess.run([sys.executable, self.wrapper, name, "--repo", self.prod, *MODEL_FLAGS, *extra],
+                              capture_output=True,
                               text=True, check=False, env={**os.environ, **self.env}, timeout=300)
         return done.returncode, done.stdout + done.stderr
 

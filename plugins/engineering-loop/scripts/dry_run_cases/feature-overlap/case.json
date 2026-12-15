@@ -13,7 +13,7 @@
       {"says": "name every pair of features that changed the same file, with the file, and tell the person; change no status",
        "source": "skills/project-lead/SKILL.md:101-107", "quote": "Name every pair of features that changed the same file"},
       {"says": "add one row | Feature | Overlap | per pair under a ## Overlaps heading at the end of project-verify.md",
-       "source": "skills/project-lead/SKILL.md:133-134", "quote": "one row `| Feature | Overlap |` for each pair"}
+       "source": "skills/project-lead/SKILL.md:135-136", "quote": "one row `| Feature | Overlap |` for each pair"}
     ]
   }
 }

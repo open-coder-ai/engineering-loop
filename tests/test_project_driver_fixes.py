@@ -5,7 +5,7 @@ import tempfile
 from unittest import mock
 
 from guard_fixtures import AWS
-from helpers import SCRIPTS, RepoCase, write
+from helpers import MODELS, SCRIPTS, RepoCase, write
 import test_preflight
 import test_project_guard_deliver as guard_deliver
 
@@ -102,7 +102,7 @@ class SessionDollars(RepoCase):
         ctx = {"cfg": {"usd_cap": 10.0, "session_limits": {"turns": None, "usd": 5.0}, "limits": {
             "sessions": None, "tokens": None, "hours": None}}, "agent": "claude", "commands": ["git status"],
             "agent_command": None, "specs": self.repo, "sessions_dir": self.repo}
-        status = {"totals": {"sessions": 3, "sessions_costed": 3, "usd": 9.99}, "items": {}}
+        status = {"totals": {"sessions": 3, "sessions_costed": 3, "usd": 9.99}, "items": {}, "models": MODELS}
         with mock.patch.object(project_run, "session_argv", side_effect=project_run.Refused("stop here")) as built:
             with self.assertRaises(project_run.Refused):
                 project_run.run_session(ctx, status, "p")
