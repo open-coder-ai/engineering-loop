@@ -899,7 +899,13 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `minimizeComment`, `deleteIssue`, `transferIssue`, `markPullRequestReadyForReview`, `updatePullRequestBranch`,
     `lockLockable`, `unlockLockable`, `createIssue`, `updateIssue`, `pinIssue`, `unpinIssue`, `createLabel`,
     `updateLabel`, `deleteLabel`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `createMilestone`,
-    `updateMilestone` or `deleteMilestone`.
+    `updateMilestone` or `deleteMilestone`; and, so that a name missing from that list is not a gap, every other
+    GraphQL mutation: the gate reads each mutation's root fields (strings and comments left out, an alias, a name, a
+    variable list or a directive passed over) and refuses any but `createPullRequest`, a fragment spread at the root
+    included, a document whose string does not close included. The loop makes no mutation, so the list of allowed
+    root fields has one entry. A `createPullRequest` is judged as `POST pulls` is (the rules for opening a pull
+    request); its `headRefName` and `baseRefName` must each be written out as a string in the document, and one given
+    by a variable or an `input: $x` object is refused unread.
 
   Reading passes: `gh pr view` (with `--comments`), `gh pr list`, `gh pr checks`, `gh issue list` and `view`, `gh run`,
   `gh api` as a GET, `gh pr create` (judged by its own rules), and `gh pr edit` of the title or body. Not refused,
@@ -917,11 +923,17 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
   `-X` or `--method` wins. `gh api`'s words are read once, as gh's flag parser reads them (`-X PUT`, `-XPUT`,
   `-X=PUT`, `--method=PUT`, a bundle such as `-iXPUT`, `-F key=v`, `-Fkey=v`, `--field=key=v`, `--input=file`),
-  and every rule reads that one form; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
+  and every rule reads that one form; `repositories/<id>` (GitHub's numeric alias of `repos/OWNER/NAME`) is read as
+  `repos/_/<id>`, so every rule that judges `repos/OWNER/NAME` judges it, a force-update of the default branch, a
+  contents write and an issue comment included; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
   and `{branch}` in the endpoint and in `-F` values are filled as gh fills them (from `GH_REPO` or origin, and the
   branch checked out); one the gate cannot fill counts as a value it cannot read. A GraphQL call, or a write
   to an endpoint these rules judge, whose `--input` or `@file` the gate cannot read now (stdin, a missing file, or a
-  file named earlier in the same command, which may write it first) is refused unread where the loop judges. In a
+  file named earlier in the same command, which may write it first) is refused unread where the loop judges, as is
+  a call whose method (`-X "$M"`), GraphQL text (`-f query="$Q"`) or, when the method is not GET, endpoint (`"$EP"`) is
+  a variable or a substitution: the three words that decide which rule applies. A `$name` in a GraphQL document that
+  the document declares (`query($o: String!) ...`) is its own variable and passes, and so does a variable in the
+  endpoint of a GET or in a `-f` value (`gh api repos/$O/$R/pulls`). In a
   known repo a `gh api` write that rewrites branches on the remote is refused: a `git/refs` PATCH with `force=true`
   (any branch), `branches/<b>/rename`, a DELETE of `branches/<b>/protection`, a repo PATCH that sets
   `default_branch`, and `merge-upstream` into the default branch.

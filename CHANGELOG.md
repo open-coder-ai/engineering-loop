@@ -9,8 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.0.
+Version 0.3.1.
 
+- The gate judges every GitHub write path alike. `gh api repositories/<id>/...` (the numeric alias) is read as
+  `repos/OWNER/NAME/...`, so the pull request, issue, ref, contents and merge rules refuse it as they refuse the named
+  form. Every GraphQL mutation but a `createPullRequest` is refused, not only the ones on a list of names, and a
+  `createPullRequest` goes through the rules for opening a pull request. Where the loop judges, a `gh api` call whose
+  method, GraphQL text or (for a write) endpoint is left to a variable is refused, as git refuses one.
 - The gate also refuses `gh pr ready`, `lock`, `unlock` and `update-branch`, `gh issue close`, `reopen`, `edit`,
   `delete`, `lock`, `unlock`, `transfer`, `pin`, `unpin` and `create`, `gh api` writes to labels and milestones, and the
   equivalent GraphQL mutations; each message says a person does it. The loop itself makes none of these calls.
