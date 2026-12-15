@@ -3,6 +3,7 @@ import contextlib
 import datetime
 import json
 import math
+import re
 
 import loop_paths
 
@@ -175,3 +176,68 @@ def project_seconds_left(ctx, status):
         return math.inf
     spent = datetime.datetime.now(datetime.timezone.utc) - loop_paths.parse_utc(status["totals"]["started_at"])
     return hours * 3600 - spent.total_seconds()
+
+
+AGENT_TOOLS = ("Agent", "Task")  # the tool calls that start a subagent
+
+
+def subagent_left(text):
+    """Return whether a session's stream output ends with a subagent that had not reported back (best-effort).
+
+    Print mode stops background work after its idle ceiling and drops the partial result, so a session whose
+    orchestrator ended its turn while the verifier ran leaves no result. The rows read: a `task_started` system row
+    opens a task, a `task_notification` row closes it; when a stream carries no task rows, a subagent call made with
+    `run_in_background` that no notification answers counts. Anything unreadable counts as none.
+    """
+    started, finished, launched = set(), set(), 0
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if row.get("type") == "system" and row.get("subtype") in ("task_started", "task_notification"):
+            kind, task = str(row.get("task_type") or "agent"), row.get("task_id")
+            if "agent" in kind and isinstance(task, str):
+                (started if row["subtype"] == "task_started" else finished).add(task)
+            continue
+        message = row.get("message")
+        for part in message.get("content") if isinstance(message, dict) and isinstance(message.get("content"), list) \
+                else []:
+            if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") in AGENT_TOOLS \
+                    and isinstance(part.get("input"), dict) and part["input"].get("run_in_background") is True:
+                launched += 1
+    return bool(started - finished) if started else launched > len(finished)
+
+
+STILL_RUNNING = re.compile(r"Background tasks still running \d+m after the last turn \((.{1,400}?)\); stopping them")
+SUBAGENT_NAME = re.compile(r'subagent "([^"\r\n]{1,120})"')
+
+
+def stopped_subagents(err):
+    """Return the names of the subagents print mode stopped, from the line it writes to a session's stderr."""
+    return [name for line in err.splitlines() for found in STILL_RUNNING.finditer(line)
+            for name in SUBAGENT_NAME.findall(found.group(1))]
+
+
+def subagent_seen(entry, output, err=""):
+    """Note on the item a finished session that ended with a subagent running (stderr first, then stream rows).
+
+    Print mode says on stderr which subagents it stopped; a stream-json run is also read for subagents that
+    never reported. The output is returned.
+    """
+    names = stopped_subagents(err)
+    if entry is not None and (names or subagent_left(output)):
+        entry["subagent_ended"] = entry.get("subagent_ended", 0) + 1  # the reason says so if no result comes
+        entry["subagent_names"] = [*entry.get("subagent_names", []), *names][-3:]
+    return output
+
+
+def ended_reason(entry):
+    """Return why an item that has used its two sessions has no result."""
+    if not entry.get("subagent_ended"):
+        return "ended twice without a result"
+    named = ", ".join(f'"{name}"' for name in entry.get("subagent_names") or [])
+    return ("a session ended while a subagent was running" + (f" ({named})" if named else "") + ", and the item has "
+            "no result: in print mode a subagent runs in the foreground, and a turn never ends while one is live")

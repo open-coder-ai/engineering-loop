@@ -79,26 +79,32 @@ def rule_spec_first(folder, number, changed):
     return []
 
 
-def rule_verified(repo, folder, changed, merge):
-    """Verified: verify.md is well formed, is about this commit, spec and tests, and to merge is all pass."""
+def rule_verified(repo, folder, changed, merge, rev="HEAD"):
+    """Verified: verify.md is well formed, is about this commit (rev), spec and tests, and to merge is all pass."""
     if not changed:
         return []
     if folder is None:
         return ["verified: the spec folder has no verify.md. Run the verify stage first."]
     try:
-        return [f"verified: {finding}" for finding in verify_record.findings(folder, repo, merge, not merge)]
+        return [f"verified: {finding}" for finding in verify_record.findings(folder, repo, merge, not merge, rev)]
     except verify_record.CannotCheck as error:
         raise CannotCheck(str(error)) from error
 
 
-def rule_pushed(repo, changed):
-    """What is merged is what was checked: the branch has an upstream and it is at the same commit."""
+def rule_pushed(repo, changed, head="HEAD", branch=None):
+    """What is merged is what was checked: the branch is pushed and the remote is at the same commit.
+
+    With no branch the checked-out branch is read through its upstream (@{u}). With a branch (loop/[name]) the named
+    remote-tracking ref origin/loop/[name] is read, so the answer does not depend on what the clone has checked out;
+    head is then the commit that was checked.
+    """
     if not changed:
         return []
-    upstream = git(repo, "rev-parse", "--verify", "--quiet", "@{u}", check=False)
+    ref = "@{u}" if branch is None else f"refs/remotes/origin/{branch}"
+    upstream = git(repo, "rev-parse", "--verify", "--quiet", ref, check=False)
     if not upstream:
         return ["remote: the branch has no upstream. Push the branch first; a pull request holds what is pushed."]
-    if upstream.strip() != git(repo, "rev-parse", "HEAD").strip():
+    if upstream.strip() != git(repo, "rev-parse", head).strip():
         return [
             "remote: local and remote differ. Push or pull so both are at the commit that was verified, "
             "then check again."
@@ -124,15 +130,15 @@ def default_remote_ref(repo, paths, item=None):
     return None
 
 
-def rule_base(repo, paths, changed, item=None):
-    """The branch holds its base branch as last fetched, so what was verified is what the merge produces."""
+def rule_base(repo, paths, changed, item=None, head="HEAD"):
+    """The branch (at head) holds its base branch as last fetched, so what was verified is what the merge produces."""
     if not changed:
         return []
     ref = default_remote_ref(repo, paths, item)
     if ref is None:
         what = f"the project branch {item['base']}" if item else "the default branch"
         return [f"base: {what} has no remote-tracking ref here. Fetch it, then check again."]
-    if git(repo, "merge-base", "--is-ancestor", ref, "HEAD", check=False) is None:
+    if git(repo, "merge-base", "--is-ancestor", ref, head, check=False) is None:
         return [
             f"base: {ref} has moved past this branch. Bring the branch up to date with it (a merge commit), "
             "verify again, push, then check again."

@@ -16,6 +16,8 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
+    # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
+    "gate_named_branch.py",
     # FM-4d: the specs store in folder mode; imported by project_run.py, project_verify_base.py and others, no CLI
     "folder_specs.py", "folder_specs_verify.py", "project_run_job.py",
     # EL-STAT: imported by project_run.py and project_step.py, no skill runs them
@@ -470,7 +472,7 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("Git-ignore it in the specs", self.text("rules"))
         self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
         self.assertIn("resuming on another machine is not supported", self.text("run"))
-        self.assertIn("delete `.run/` from disk", self.text("ship"))
+        self.assertIn("delete `.run/` with `python", self.text("ship"))
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")
