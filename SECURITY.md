@@ -2,15 +2,15 @@
 
 ## Supported versions
 
-The plugin is pre-release. Its version is 0.1.0 and stays frozen at that value until the maintainer starts release
-preparation (`tools/release_phase.json`); no version has been released, and the one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent took over. It is installed from this
-repository's default branch, so only the latest commit on `main` gets security fixes, and a fix lands there without
-a version change while the version is frozen. The plugin's `version` is in
+The plugin is pre-release. Its version is 0.2.0, and every change under `plugins/engineering-loop/` raises it
+(`tools/release_phase.json` is open); no version has been released, and the one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent took over. It is installed from this
+repository's default branch, so only the latest commit on `main` gets security fixes, and a fix to the plugin lands there with
+a higher version. The plugin's `version` is in
 `plugins/engineering-loop/.claude-plugin/plugin.json`.
 
 | Version | Supported |
 |---|---|
-| latest commit on `main` (version 0.1.0, pre-release) | yes |
+| latest commit on `main` (version 0.2.0, pre-release) | yes |
 | an older commit, a fork or a copy | no |
 
 ## Reporting a vulnerability
