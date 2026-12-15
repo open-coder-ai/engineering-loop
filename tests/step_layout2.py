@@ -70,7 +70,7 @@ if how == "forge_moved":  # a session that writes its own park, with the text of
     sys.exit(0)
 if catch:
     git("fetch", "-q", "origin")
-    git("merge", "-q", "--no-edit", *(["-X", "ours"] if clash else []), "origin/" + base)
+    git("merge", "-q", "--no-edit", "-X", "ours", "origin/" + base)  # a clash is the session's to resolve
 else:
     open(os.path.join(cwd, feature + ".txt"), "w").write(feature)
     if clash:
@@ -87,7 +87,7 @@ if how in ("moved", "raw_moved") and not catch:  # another feature reaches the p
     git("checkout", "-q", base, where=other)
     open(os.path.join(other, "OUTSIDE-%d.txt" % os.getpid()), "w").write("x")
     if clash:
-        open(os.path.join(other, "clash.txt"), "w").write("the other feature")
+        open(os.path.join(other, "clash.txt"), "w").write("the other feature %d" % os.getpid())
     git("add", "-A", where=other)
     moved_from = git("rev-parse", "HEAD", where=other)
     git("commit", "-q", "-m", "outside", where=other)

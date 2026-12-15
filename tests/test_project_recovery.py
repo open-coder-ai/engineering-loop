@@ -165,7 +165,7 @@ class Layout2(StepLayout2):
     def test_a_feature_parked_because_the_branch_moved_stops_nothing_and_runs_again_at_once(self):
         """The park of one feature leaves the split open: no resume, no person; the next run catches it up."""
         self.started()
-        self.plan(alpha="hang_until", beta="hang_until")
+        self.plan(alpha="hang_until_clash", beta="hang_until_clash")
         first, second = (self.start_process("run", "--feature", name, split=False) for name in ("alpha", "beta"))
         try:
             self.wait_started("alpha")

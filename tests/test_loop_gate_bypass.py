@@ -284,7 +284,8 @@ class ApiPaths(Gate):
                     f"\"o/r\", branchName: \"{branch}\"}}, message: {{headline: \"m\"}}, expectedHeadOid: \"abc\"}}) {{ x }} }}'")
         for branch in ("main", "master", "refs/heads/main"):
             self.assertIn("default-merge", self.said(mutation(branch)), branch)
-        self.assertIsNone(self.hook(mutation("topic")))
+        # EL-GATE-GH: any other branch is refused too where the loop judges: every GraphQL mutation is
+        self.assertIn("graphql mutation", self.said(mutation("topic")))
         self.assertIsNone(self.hook(mutation("main"), cwd=self.plain, env=self.unknown()))
 
     def test_encoded_and_slashed_paths_are_matched_like_the_plain_ones(self):

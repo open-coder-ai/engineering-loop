@@ -875,10 +875,11 @@ class LoopGate(RepoCase):
             "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/master -f sha=abc",
             "gh api repos/o/r/merges -f base=main -f head=x",
             "gh api -X POST repos/o/r/merges -F base=master -F head=x")
-        allowed = (
+        allowed = ("gh api repos/o/r/git/refs/heads/main", "gh api repos/o/r/merges")
+        # EL-GATE-GH: every GraphQL mutation is refused, a merge into another branch too (no loop call makes one)
+        self.assertIn("graphql mutation", (self.hook(
             "gh api graphql -f query='mutation { mergeBranch(input: {repositoryId: \"r\", base: \"topic\", "
-            "head: \"x\"}) { x } }'",
-            "gh api repos/o/r/git/refs/heads/main", "gh api repos/o/r/merges")
+            "head: \"x\"}) { x } }'") or {}).get("permissionDecisionReason", ""))
         elsewhere = (  # EL-GATE2: not the default branch, but any write to a git ref or a merge is refused
             "gh api -X PATCH repos/o/r/git/refs/heads/topic -f sha=abc",
             "gh api repos/o/r/git/refs -f ref=refs/heads/topic -f sha=abc",
