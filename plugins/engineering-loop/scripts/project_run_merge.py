@@ -6,10 +6,10 @@ import loop_paths
 FALLBACK = ("Open Coder Engineering Loop", "engineering-loop@localhost")  # the identity when git has none set
 
 
-def git(repo, *args, extra=None):
+def git(repo, *args, extra=None, programs=False):
     """Run git in repo and return (exit code, output)."""
     done = loop_paths.run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             check=False, timeout=300, extra=extra, programs=True)
+                             check=False, timeout=300, extra=extra, programs=programs)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
 
 
@@ -20,22 +20,31 @@ def identity(repo):
 
 
 def merge(repo, commit, tip, branch, name):
+    """Return the merge commit of tip into commit (see clean_merge), or None when git or the loop stops it."""
+    try:
+        return clean_merge(repo, commit, tip, branch, name)
+    except SystemExit:  # loop_md stops with exit 2 when it cannot read git's config: the session merges instead
+        return None
+
+
+def clean_merge(repo, commit, tip, branch, name):
     """Return the commit that merges tip into commit, made without a checkout, or None when git cannot merge them
     cleanly (a conflict, a merge driver in any git config, or any error): the feature then gets its catch-up session
     as before.
 
     The new commit is in the repo's object store only; nothing is pushed and no branch moves.
     """
-    if git(repo, "config", "--get-regexp", r"^merge\..*\.(driver|recursive)$")[1]:
+    if git(repo, "config", "--get-regexp", r"^merge\..*\.(driver|recursive)$", programs=True)[1]:
         return None  # a merge driver is a program git would run on a file's attribute: the session merges instead
-    code, output = git(repo, "merge-tree", "--write-tree", "--no-messages", commit, tip)
+    code, output = git(repo, "merge-tree", "--write-tree", "--no-messages", commit, tip, programs=True)
     if code != 0 or not output.split():
         return None
     who, mail = identity(repo)
     text = (f"Merge {branch} into loop/{name}\n\nThe driver merged it: git found no conflict, and the checks ran "
             f"again.\n\nSigned-off-by: {who} <{mail}>\n")
     made = {"GIT_AUTHOR_NAME": who, "GIT_AUTHOR_EMAIL": mail, "GIT_COMMITTER_NAME": who, "GIT_COMMITTER_EMAIL": mail}
-    code, merged = git(repo, "commit-tree", output.split()[0], "-p", commit, "-p", tip, "-m", text, extra=made)
+    code, merged = git(repo, "commit-tree", output.split()[0], "-p", commit, "-p", tip, "-m", text, extra=made,
+                       programs=True)
     return merged if code == 0 and len(merged) == 40 else None
 
 
