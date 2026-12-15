@@ -97,10 +97,11 @@ class ProbeRecord(test_preflight.Case):
             with self.assertRaises(project_run.Stopped):
                 project_run.run_preflight(ctx, status=status)  # a retry neither deletes nor recounts the first
         totals = status["totals"]
-        self.assertEqual((totals["sessions"], totals["sessions_costed"], totals["tokens"]), (2, 2, 20))
+        self.assertEqual((totals["probe_sessions"], totals["tokens"]), (2, 20))
+        self.assertEqual((totals["sessions"], totals["sessions_costed"]), (0, 0))  # probes are not item sessions
         self.assertAlmostEqual(totals["usd"], 0.84)
 
-    def test_a_cut_off_probe_counts_as_a_session_of_unknown_cost(self):
+    def test_a_cut_off_probe_is_counted_as_a_probe_of_unknown_cost(self):
         ctx, status = self.ctx_for(), self.status_now()
 
         def cut_off(*args):
@@ -112,7 +113,8 @@ class ProbeRecord(test_preflight.Case):
                 self.assertRaises(project_run.Refused):
             project_run.run_preflight(ctx, status=status)
         totals = status["totals"]
-        self.assertEqual((totals["sessions"], totals["sessions_costed"], totals["sessions_measured"]), (1, 0, 0))
+        self.assertEqual((totals["probe_sessions"], totals["sessions"], totals["sessions_costed"],
+                          totals["sessions_measured"]), (1, 0, 0, 0))
 
     def test_a_probe_from_a_start_that_failed_is_counted_by_the_next_start_once(self):
         ctx = self.ctx_for()
@@ -128,7 +130,8 @@ class ProbeRecord(test_preflight.Case):
         status = self.status_now()
         project_run.count_probes(ctx, status)
         project_run.count_probes(ctx, status)
-        self.assertEqual((status["totals"]["sessions"], status["totals"]["usd"]), (1, 0.42))
+        self.assertEqual((status["totals"]["probe_sessions"], status["totals"]["usd"]), (1, 0.42))
+        self.assertEqual(status["totals"]["sessions"], 0)
 
 
 class SpecsCommit(ProjectCase):

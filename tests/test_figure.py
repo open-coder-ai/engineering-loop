@@ -68,7 +68,7 @@ LIBRARIES = (
     # H5 gate_rules split
     "gate_rules_locks.py", "gate_rules_approval.py", "gate_rules_refs.py",
     # H5 preflight split 2
-    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
+    "preflight_agent.py", "preflight_commands.py", "preflight_launch.py", "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
     "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split

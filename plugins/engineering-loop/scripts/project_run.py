@@ -69,8 +69,9 @@ from project_run_text import (
     allowed_commands, boxed_only, count, exact, field, parse_backlog, parse_features, permission_mode, read_preflight,
     script_rules, setting, stall_minutes, tool_rules, twinned)
 from project_run_usage import (
-    MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left, result_of_output,
-    transcript_usage, usage_of, ended_reason, subagent_seen)
+    MAX_COST, MAX_TOKENS, add_usage, capped_usd, cost_of, first_session, project_seconds_left,
+    result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
+from project_run_probe import add_probe
 from project_run_job import end_job, join_job
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
@@ -961,7 +962,7 @@ def check_run(ctx, argv, label, timeout, env=None, cwd=None):
 
 
 def run_preflight(ctx, reason=None, status=None):
-    """Run the preflight; with a status, count every probe session it (or an earlier one) started, pass or fail.
+    """Run the preflight; with a status, count the spend of every probe session it (or an earlier one) started.
 
     The probe's dollar cap is what is left of the project's, as for an item session. The probe records its attempt
     before it runs, so one that fails, or is cut off, is still counted (with no report, at an unknown cost). With
@@ -992,13 +993,12 @@ def probe_totals(ctx, status):
     counted = set((status or {}).get("probes_counted") or [])
     for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
         if os.path.basename(path) not in counted:
-            totals["sessions"] += 1
-            add_usage(totals, output_of(path))
+            add_probe(totals, output_of(path))
     return totals
 
 
 def count_probes(ctx, status):
-    """Count each probe session the preflight recorded, in the totals like any other session, once each.
+    """Count each probe session the preflight recorded, in the totals (spend only, not the session budget), once each.
 
     A record's name is kept in status["probes_counted"] with its debit, and the status holding both is saved before
     the record is renamed: a crash at any point leaves a record that is counted on resume, or one the saved status
@@ -1008,8 +1008,7 @@ def count_probes(ctx, status):
     found = sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB)))
     fresh = [path for path in found if os.path.basename(path) not in counted]
     for path in fresh:
-        status["totals"]["sessions"] += 1
-        add_usage(status["totals"], output_of(path))  # an empty record: no report, so the totals are a lower bound
+        add_probe(status["totals"], output_of(path))  # an empty record: no report, so the totals are a lower bound
         counted.append(os.path.basename(path))
     if fresh and ctx.get("status"):
         save(ctx, status)  # the debit and the record's name together, before the record is renamed

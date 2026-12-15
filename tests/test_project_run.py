@@ -1629,14 +1629,15 @@ class Projects(ProjectHarness):
         self.assertEqual(code, 1, out)
         self.assertFalse(os.path.exists(calls))
 
-    def test_the_probe_session_the_preflight_starts_is_counted_in_the_totals(self):
+    def test_the_probe_session_the_preflight_starts_is_counted_for_its_spend_not_as_an_item_session(self):
         probe = write(self.tmp, "probe.py", "import json, os\nopen(os.environ['ENGINEERING_LOOP_PROBE_OUT'], 'w')"
                       ".write(json.dumps({'usage': {'input_tokens': 7, 'output_tokens': 3}}))\n")
         code, out, err = self.driver("start", "--preflight", f"{sys.executable} {probe}")
         self.assertEqual(code, 0, out + err)
         sessions = len([line for line in self.events_seen() if line.startswith("session")])
         totals = self.status()["totals"]
-        self.assertEqual((totals["sessions"], totals["tokens"]), (sessions + 1, 15 * sessions + 10))
+        self.assertEqual((totals["sessions"], totals["tokens"]), (sessions, 15 * sessions + 10))
+        self.assertEqual(totals["probe_sessions"], 1)
 
     def test_the_preflight_runs_once_per_start_and_once_per_resume_not_once_per_item(self):
         counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
