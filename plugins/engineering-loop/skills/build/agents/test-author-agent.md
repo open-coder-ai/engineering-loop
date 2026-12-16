@@ -39,6 +39,13 @@ No line yet: none has a recorded source.
 3. Run them. A pin test (a requirement marked unchanged behaviour, or a `pin:` case of a task that restructures code)
    is written against the original code and must
    pass. Every other test must fail because the behaviour is missing, not because of setup or compile errors.
+   When the module the plan names does not exist (a first task on a new package), the run ends in ModuleNotFoundError
+   or ImportError, a setup failure the red record refuses. Do not stop and ask: create a signature-only stub file
+   for each missing module from the plan's interfaces (names, parameters, classes as the plan gives them), in the
+   task's source path, every function body exactly `raise NotImplementedError` and nothing else (no docstring, `pass`,
+   default value computed, constant or logic; a class holds only such functions and bare annotations). Run the tests
+   again: each fails with NotImplementedError. List the stub files in `test-notes.md` as `Stubs:` and write them beside
+   the tests; the orchestrator agent commits them on their own, before the tests (build, step 3).
 
 ## On a fix round for a behaviour finding
 You may be given a `[behaviour]` finding and the input it names. Write one new test for that input, in the task's

@@ -45,7 +45,11 @@ builder and reviewer agents included).
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
    Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors; record
-   each one's red run (`collect_run_summary.py record [spec-folder] red`, `run-log-build.md`, Red record; none for a pin test). The
+   each one's red run (`collect_run_summary.py record [spec-folder] red`, `run-log-build.md`, Red record; none for a pin test).
+   A first task on a package that does not exist yet is no stop and no question: the test author (or builder) agent
+   writes the stub files its instructions describe, and you record each red run with `--stub [file]`. On the small
+   path commit the stubs first, alone ("stub: [nnn] T[nn] stubs"), then the tests: lock takes every file of the tests
+   commit and wants a red record for each, and the implementer replaces the stubs. The
    exception is a pin test, the test of a requirement the spec marks as unchanged behaviour (`templates/spec.md`): it is
    written against the original code and must pass before any change; run it and then lock it as below. A pin test
    that fails on the original code is a test question for the test author agent, not a task for the implementer.
