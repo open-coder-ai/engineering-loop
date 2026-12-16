@@ -34,6 +34,7 @@ LIBRARIES = (
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
+    "run_models.py",  # RUN2-B: records a direct run's models in its own state; a record writer, not a check
     "interpreter.py",  # F-EL-PY: names the python that starts here; imported by preflight, no CLI
     "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
