@@ -35,6 +35,9 @@ class VideoTests(unittest.TestCase):
             total = sum(scene["seconds"] for scene in json.load(handle)["scenes"])
         self.assertTrue(20 <= total <= 35, f"install is {total} s")
 
+    def test_a_run_is_a_video(self):
+        self.assertIn("a-run", names())
+
     def test_each_video_has_its_files(self):
         for name in names():
             for ext in ("mp4", "gif", "png"):
