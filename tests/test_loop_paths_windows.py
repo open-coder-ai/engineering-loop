@@ -224,11 +224,11 @@ class CreatedModes(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, folder, True)
         path = write(folder, "f", "x\n")
-        os.chmod(path, 0o660)
+        os.chmod(path, 0o640)
         held = loop_paths_below.open_dir(folder)
         self.addCleanup(loop_paths_below.close, held)
         loop_paths_below.close(loop_paths_below.open_file(held, "f", loop_paths_below.READ_FLAGS))
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o660)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
 
 
 class SnapshotOnTheWindowsCalls(base.SharedIndexAndSparse):
