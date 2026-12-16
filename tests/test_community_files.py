@@ -45,10 +45,10 @@ class CommunityFiles(unittest.TestCase):
                 self.assertTrue(read(name).strip())
 
     def test_the_readme_links_every_community_file_but_claude(self):
-        readme = read("README.md")
+        overview = read("docs/overview.md")  # the README's Project list moved here (ES-4)
         for name in LINKED:
             with self.subTest(name=name):
-                self.assertIn(f"]({name})", readme)
+                self.assertIn(f"](../{name})", overview)
 
     def test_no_community_file_holds_a_private_path_link_or_address(self):
         for name in FILES:
@@ -58,7 +58,7 @@ class CommunityFiles(unittest.TestCase):
                     self.assertIsNone(pattern.search(text), pattern.search(text))
 
     def test_the_readme_lines_this_change_added_hold_no_private_data(self):
-        text = read("README.md")
+        text = read("docs/overview.md")
         added = text[text.index("## Project"):]
         for pattern in PRIVATE:
             with self.subTest(pattern=pattern.pattern):
