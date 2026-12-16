@@ -54,8 +54,6 @@ ALLOWED = {
     ("onboard_remote.py", "gh"): "gh api asks GitHub who is signed in and makes the specs repository; it runs in no folder",
     ("check_author.py", "main"): "gh api asks GitHub about a login on a repo name; it runs in no folder",
     ("check_task.py", "run"): "starts one of this plugin's own python scripts with its argv; no git, no folder of a repo",
-    ("make_demo.py", "run"): "starts git init, gh api user and this plugin's own scripts in a throwaway folder that "
-                             "is no specs repo, to capture the README demo; it reads no repository of yours",
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",

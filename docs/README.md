@@ -10,7 +10,6 @@ New here? Read the [Quick start](quick-start.md), then [Getting started](getting
 | --- | --- |
 | [Quick start](quick-start.md) | The two install lines, the start command, what you are asked and when, what each Allow prompt means, and Windows |
 | [Overview](overview.md) | The stages in one table, the figures, folder mode, the guardrails and the files (the README's long form) |
-| [The README's demo](demo.md) | How the animated demo was captured and redrawn, and the slot for a screen video |
 | [Getting started](getting-started.md) | Try a dry run, then run one feature or a whole project |
 | [Installation](installation.md) | What you need, how to install, and how to check it worked |
 | [Concepts](concepts.md) | The vocabulary: stages, agents, the gate, the specs repo, project mode |

@@ -15,10 +15,7 @@ Open Coder Engineering Loop is a plugin for a coding agent: you describe an idea
 
 <p><img src="docs/assets/answer-once.png" alt="Answer once, it runs, you merge one pull request. 1. You answer once: one message of questions at the start, then you read the plan and approve it at the prompt. 2. It runs: a lead agent runs each item in its own fresh session; a script checks every item before it joins the branch. 3. You merge one pull request: the only way into your default branch; the gate refuses a push to it." width="100%"></p>
 
-<p><img src="docs/assets/demo.svg" alt="A terminal running the setup checks for real: onboard.py doctor, onboard.py status and dry_run.py start. Still version: docs/assets/demo-static.svg" width="100%"></p>
-
-<!-- SCREEN VIDEO SLOT: the owner records a real Claude Code run and pastes a GitHub-hosted mp4 link or an embedded video here. -->
-**Screen video of a real run: slot, not recorded yet** ([how it will be added](docs/demo.md#screen-video)).
+<!-- video: how-it-works -->
 
 ## What you get
 

@@ -18,7 +18,7 @@ import person_step
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
-SECTIONS = (("README.md", ("Quick start",)), ("docs/quick-start.md", (None,)), ("docs/demo.md", (None,)),
+SECTIONS = (("README.md", ("Quick start",)), ("docs/quick-start.md", (None,)),
             ("docs/getting-started.md", ("Quick start",)),
             ("plugins/engineering-loop/README.md", ("Quick start", "Install")))
 LONG = "docs/quick-start.md"  # the whole story: the README holds the three steps and links here
@@ -76,9 +76,6 @@ class EveryCommandIsChecked(unittest.TestCase):
             elif line.startswith("/engineering-loop:"):
                 skill = line.split()[0].split(":")[1]
                 self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "skills", skill, "SKILL.md")), where)
-            elif line.startswith("python3 tools/make_demo.py "):
-                self.assertIn(line.split()[-1], ("capture", "render", "check"), where)
-                self.assertTrue(os.path.isfile(os.path.join(ROOT, "tools", "make_demo.py")), where)
             elif line.startswith("node docs/assets/engineering-loop.mjs "):
                 self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "assets", line.split()[-1] + ".json")), where)
             elif line.startswith("python3 <plugin-folder>/scripts/"):
@@ -209,10 +206,10 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         self.assertLess(self.text_lines(self.TEXT), 40)
         self.assertTrue(self.TEXT.splitlines()[2].startswith('<p><img src="docs/assets/hero.png"'))
         self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
-                         ["docs/assets/hero.png", "docs/assets/answer-once.png", "docs/assets/demo.svg"])
+                         ["docs/assets/hero.png", "docs/assets/answer-once.png"])
 
     def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
-        for name in ("README.md", "docs/quick-start.md", "docs/overview.md", "docs/demo.md"):
+        for name in ("README.md", "docs/quick-start.md", "docs/overview.md"):
             text, folder = read(name), os.path.dirname(os.path.join(ROOT, *name.split("/")))
             targets = re.findall(r'(?:\]\(|src=")([^)"\s]+)', text)
             for target in targets:
@@ -228,21 +225,12 @@ class TheReadmeFitsOneScreen(unittest.TestCase):
         for needed in ("**5. What each Allow prompt means.**", "**4. What you are asked, and when.**", "**6. Windows.**"):
             self.assertIn(needed, quick, needed)
 
-    def test_the_demo_is_what_its_capture_renders_a_few_mb_at_most_with_a_still_and_a_marked_video_slot(self):
-        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_demo.py"), "check"],
-                              capture_output=True, text=True, check=False)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        for name in ("demo.svg", "demo-static.svg", "answer-once.png"):
+    def test_the_video_slot_is_one_marked_comment_and_the_pictures_are_small(self):
+        self.assertEqual(self.TEXT.count("<!-- video: how-it-works -->"), 1)
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
+                         "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
+        for name in ("answer-once.png",):
             self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
-        record = json.loads(read("docs/assets/demo.json"))
-        self.assertEqual([step["command"].split("/scripts/")[1] for step in record["steps"]],
-                         ["onboard.py doctor", "onboard.py status", "dry_run.py start"])
-        for step in record["steps"]:
-            self.assertTrue(os.path.isfile(os.path.join(SCRIPTS, step["command"].split("/scripts/")[1].split()[0])))
-        for text in (self.TEXT, read("docs/demo.md")):
-            self.assertEqual(text.count("SCREEN VIDEO SLOT"), 1)
-        self.assertIn("slot", self.TEXT.lower())
-        self.assertNotRegex(read("docs/assets/demo.json") + read("docs/assets/demo.svg"), r"/tmp|/home|C:\\")
 
 
 def helpers_text(skill):
