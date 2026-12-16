@@ -9,7 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.10.
+Version 0.3.11.
+
+- Every `save-findings` mention in the skills, rules and agent files names its script
+  (`collect_run_summary.py save-findings`), and the gate no longer reads a guessed subcommand as a path in the plugin
+  when the script it follows is not there (`python3 run_log.py save-findings --help` was refused as a write to
+  `scripts/save-findings`; python stops at once on a missing file, so nothing is written). Real writes into the plugin
+  are refused as before. Intake says its findings files are saved with Write and checked with `findings`, not
+  `save-findings` (F-EL-FINDCMD).
 
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;

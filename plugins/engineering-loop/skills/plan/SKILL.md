@@ -15,7 +15,7 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
 
 1. **Explore.** Start `engineering-loop:explorer-agent`. It cannot write files: its whole reply is the current
    state; save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md` with one plain
-   write (not `save-findings`, which is for findings replies). Skip it
+   write (not `save-findings`, which is for findings replies; its script is `collect_run_summary.py`). Skip it
    for the small class where the spec already names the files; record "explorer: skipped".
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md (when the explorer ran), `templates/plan.md` (its top comment is the whole plan format: tell the planner agent to read it and never `scripts/*.py`), the path of
    `evidence.md` and the Plan section of every check pack (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
