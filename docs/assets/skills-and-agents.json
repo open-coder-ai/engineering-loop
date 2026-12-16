@@ -1,0 +1,397 @@
+{
+ "_": "The picture of every skill and agent of the plugin (skills-and-agents.png), written by tools/gen_skills_picture.py from the plugin's own files and drawn by engineering-loop.mjs; tests/test_skills_picture.py checks it against the plugin and its png against its recorded hash.",
+ "layout": "catalog",
+ "width": 880,
+ "height": 752,
+ "title": "Skills and agents",
+ "counts": {
+  "skills": 13,
+  "agents": 15
+ },
+ "groups": {
+  "explore": "ok",
+  "write": "accent",
+  "review": "warm",
+  "lead": "ink"
+ },
+ "key": {
+  "x": 696,
+  "y": 110,
+  "w": 156,
+  "h": 126
+ },
+ "legend": {
+  "agents": "agent model group",
+  "lead": "lead, runs skills"
+ },
+ "sections": [
+  {
+   "label": "start here",
+   "x": 24,
+   "y": 96
+  },
+  {
+   "label": "the five stages",
+   "x": 24,
+   "y": 324
+  },
+  {
+   "label": "around the loop",
+   "x": 24,
+   "y": 617
+  }
+ ],
+ "skills": [
+  {
+   "n": 1,
+   "name": "setup",
+   "lines": [
+    "One-time setup"
+   ],
+   "x": 24,
+   "y": 110,
+   "w": 156,
+   "h": 80,
+   "fill": "shared"
+  },
+  {
+   "n": 2,
+   "name": "idea-to-pr",
+   "lines": [
+    "Project intake"
+   ],
+   "x": 192,
+   "y": 110,
+   "w": 156,
+   "h": 80,
+   "fill": "agent"
+  },
+  {
+   "n": 3,
+   "name": "run",
+   "lines": [
+    "Run the whole",
+    "engineering loop"
+   ],
+   "x": 360,
+   "y": 110,
+   "w": 156,
+   "h": 80,
+   "fill": "agent"
+  },
+  {
+   "n": 4,
+   "name": "project-lead",
+   "lines": [
+    "Lead an approved",
+    "split"
+   ],
+   "x": 528,
+   "y": 110,
+   "w": 156,
+   "h": 80,
+   "fill": "agent"
+  },
+  {
+   "n": 5,
+   "name": "spec",
+   "lines": [
+    "Turn an idea or",
+    "issue"
+   ],
+   "x": 24,
+   "y": 338,
+   "w": 156,
+   "h": 95,
+   "fill": "spec"
+  },
+  {
+   "n": 6,
+   "name": "plan",
+   "lines": [
+    "Turn spec.md into",
+    "plan.md"
+   ],
+   "x": 192,
+   "y": 338,
+   "w": 156,
+   "h": 95,
+   "fill": "plan"
+  },
+  {
+   "n": 7,
+   "name": "build",
+   "lines": [
+    "Build the tasks"
+   ],
+   "x": 360,
+   "y": 338,
+   "w": 156,
+   "h": 95,
+   "fill": "build"
+  },
+  {
+   "n": 8,
+   "name": "verify",
+   "lines": [
+    "A fresh verifier",
+    "agent proves every",
+    "requirement"
+   ],
+   "x": 528,
+   "y": 338,
+   "w": 156,
+   "h": 95,
+   "fill": "verify"
+  },
+  {
+   "n": 9,
+   "name": "ship",
+   "lines": [
+    "Push the verified",
+    "branch"
+   ],
+   "x": 696,
+   "y": 338,
+   "w": 156,
+   "h": 95,
+   "fill": "ship"
+  },
+  {
+   "n": 10,
+   "name": "dry-run",
+   "lines": [
+    "Try the engineering",
+    "loop"
+   ],
+   "x": 24,
+   "y": 631,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 11,
+   "name": "retro",
+   "lines": [
+    "Review how the",
+    "engineering loop",
+    "itself is performing"
+   ],
+   "x": 192,
+   "y": 631,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 12,
+   "name": "import-spec",
+   "lines": [
+    "Draft the intake",
+    "folder"
+   ],
+   "x": 360,
+   "y": 631,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  },
+  {
+   "n": 13,
+   "name": "rules",
+   "lines": [
+    "The shared rules"
+   ],
+   "x": 528,
+   "y": 631,
+   "w": 156,
+   "h": 95,
+   "fill": "shared"
+  }
+ ],
+ "agents": [
+  {
+   "name": "backlog-challenger-agent",
+   "skill": "idea-to-pr",
+   "group": "review",
+   "lines": [
+    "backlog-",
+    "challenger"
+   ],
+   "x": 202,
+   "y": 196,
+   "w": 146,
+   "h": 40
+  },
+  {
+   "name": "design-reviewer-agent",
+   "skill": "idea-to-pr",
+   "group": "review",
+   "lines": [
+    "design-reviewer"
+   ],
+   "x": 202,
+   "y": 242,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "runs-on-reviewer-agent",
+   "skill": "idea-to-pr",
+   "group": "review",
+   "lines": [
+    "runs-on-reviewer"
+   ],
+   "x": 202,
+   "y": 274,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "spec-critic-agent",
+   "skill": "spec",
+   "group": "review",
+   "lines": [
+    "spec-critic"
+   ],
+   "x": 34,
+   "y": 439,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "explorer-agent",
+   "skill": "plan",
+   "group": "explore",
+   "lines": [
+    "explorer"
+   ],
+   "x": 202,
+   "y": 439,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "plan-challenger-agent",
+   "skill": "plan",
+   "group": "review",
+   "lines": [
+    "plan-challenger"
+   ],
+   "x": 202,
+   "y": 471,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "plan-reviewer-agent",
+   "skill": "plan",
+   "group": "review",
+   "lines": [
+    "plan-reviewer"
+   ],
+   "x": 202,
+   "y": 503,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "planner-agent",
+   "skill": "plan",
+   "group": "write",
+   "lines": [
+    "planner"
+   ],
+   "x": 202,
+   "y": 535,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "builder-agent",
+   "skill": "build",
+   "group": "write",
+   "lines": [
+    "builder"
+   ],
+   "x": 370,
+   "y": 439,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "implementer-agent",
+   "skill": "build",
+   "group": "write",
+   "lines": [
+    "implementer"
+   ],
+   "x": 370,
+   "y": 471,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "reviewer-agent",
+   "skill": "build",
+   "group": "review",
+   "lines": [
+    "reviewer"
+   ],
+   "x": 370,
+   "y": 503,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "security-reviewer-agent",
+   "skill": "build",
+   "group": "review",
+   "lines": [
+    "security-reviewer"
+   ],
+   "x": 370,
+   "y": 535,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "test-author-agent",
+   "skill": "build",
+   "group": "write",
+   "lines": [
+    "test-author"
+   ],
+   "x": 370,
+   "y": 567,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "verifier-agent",
+   "skill": "verify",
+   "group": "review",
+   "lines": [
+    "verifier"
+   ],
+   "x": 538,
+   "y": 439,
+   "w": 146,
+   "h": 26
+  },
+  {
+   "name": "close-security-reviewer-agent",
+   "skill": "ship",
+   "group": "review",
+   "lines": [
+    "close-security-",
+    "reviewer"
+   ],
+   "x": 706,
+   "y": 439,
+   "w": 146,
+   "h": 40
+  }
+ ]
+}

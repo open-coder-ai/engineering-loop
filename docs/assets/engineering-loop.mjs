@@ -1,7 +1,8 @@
 // Draws a README figure, <name>.png, from <name>.json. Every word comes from the JSON; the browser lays the cards
 // out and a script in the page draws the arrows between them. engineering-loop.json is the single-run figure;
 // project-loop.json ("layout": "project") is the project figure, a vertical flow whose arrows the JSON lists;
-// hero.json ("layout": "hero") is the README banner, one SVG that loads no font and nothing else from outside.
+// hero.json ("layout": "hero") is the README banner, one SVG that loads no font and nothing else from outside;
+// skills-and-agents.json ("layout": "catalog") is the picture of every skill and agent, written by tools/gen_skills_picture.py.
 // Usage: node docs/assets/engineering-loop.mjs [name]   (default engineering-loop; needs `playwright`;
 // CHROMIUM=/path uses a preinstalled Chromium)
 import { readFileSync } from 'node:fs';
@@ -320,7 +321,55 @@ ${R.caption.map((line, i) => `<text x="${cx}" y="${cy + 22 + i * 13}" text-ancho
   return { HTML, DRAW: '0' };
 };
 
-const { HTML, DRAW } = F.layout === 'hero' ? heroBanner() : F.layout === 'board' ? boardFlow() : F.layout === 'project' ? projectFlow() : singleRun();
+// The skills-and-agents picture: one SVG from skills-and-agents.json, which tools/gen_skills_picture.py writes with
+// every position. Each skill is a box, each agent a chip under the skill that starts it, coloured by its model group.
+// Every text carries the width it may use (data-w); after drawing, the page throws when a text is wider.
+const catalogPicture = () => {
+  const W = F.width, H = F.height, G = F.groups;
+  const SANS = 'Inter,system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif', MONO = 'JetBrains Mono,ui-monospace,DejaVu Sans Mono,Menlo,Consolas,monospace';
+  const text = (x, y, size, weight, fill, s, w, extra = '') => `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${size}" font-weight="${weight}" fill="${fill}" data-w="${w}"${extra}>${esc(s)}</text>`;
+  const skill = (b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="12" fill="${C.fill[b.fill]}" stroke="${C.edge}" stroke-width="1.5"/>`
+    + `<path d="M${b.x + 14} ${b.y + 1} H${b.x + b.w - 14}" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
+    + `<circle cx="${b.x + 20}" cy="${b.y + 24}" r="11" fill="${C.paper}" stroke="${C[G.lead]}" stroke-width="1.8"/>`
+    + `<text x="${b.x + 20}" y="${b.y + 28}" text-anchor="middle" font-family="${MONO}" font-size="11" font-weight="700" fill="${C.ink}">${b.n}</text>`
+    + text(b.x + 38, b.y + 29, 14.5, 700, C.ink, b.name, b.w - 46)
+    + b.lines.map((l, i) => text(b.x + 12, b.y + 52 + i * 15, 12, 500, C.soft, l, b.w - 20)).join('');
+  const chip = (c) => {
+    const k = C[G[c.group]], mid = c.y + c.h / 2;
+    return `<path d="M${c.x - 6} ${c.y - 4} V${mid} H${c.x}" fill="none" stroke="${C.edge}" stroke-width="1.5"/>`
+      + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${c.h / 2 > 13 ? 13 : c.h / 2}" fill="${C.deep}" stroke="${k}" stroke-width="1.6"/>`
+      + `<circle cx="${c.x + 12}" cy="${mid}" r="4.5" fill="${k}"/>`
+      + c.lines.map((l, i) => text(c.x + 24, mid + 4.2 + (i - (c.lines.length - 1) / 2) * 14, 12, 600, C.ink, l, c.w - 30)).join('');
+  };
+  const spine = F.skills.map((b) => {
+    const mine = F.agents.filter((c) => c.skill === b.name);
+    return mine.length ? `<path d="M${mine[0].x - 6} ${b.y + b.h} V${mine[mine.length - 1].y + mine[mine.length - 1].h / 2}" fill="none" stroke="${C.edge}" stroke-width="1.5"/>` : '';
+  }).join('');
+  const K = F.key, groups = Object.keys(G).filter((g) => g !== 'lead');
+  const key = `<rect x="${K.x}" y="${K.y}" width="${K.w}" height="${K.h}" rx="12" fill="none" stroke="${C.edge}" stroke-width="1.5" stroke-dasharray="5 4"/>`
+    + `<text x="${K.x + 14}" y="${K.y + 22}" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="2" fill="${C.muted}" data-w="${K.w - 20}">KEY</text>`
+    + text(K.x + 14, K.y + 42, 12, 600, C.soft, F.legend.agents, K.w - 20)
+    + groups.map((g, i) => `<circle cx="${K.x + 20}" cy="${K.y + 58 + i * 17}" r="4.5" fill="${C[G[g]]}"/>` + text(K.x + 32, K.y + 62 + i * 17, 12, 600, C.ink, g, K.w - 44)).join('')
+    + `<path d="M${K.x + 14} ${K.y + 58 + groups.length * 17 + 4} h13" stroke="${C[G.lead]}" stroke-width="3" stroke-linecap="round"/>`
+    + text(K.x + 32, K.y + 62 + groups.length * 17 + 4, 12, 600, C.ink, F.legend.lead, K.w - 44);
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>body{margin:0;background:${C.paper}}.figure{width:${W}px;height:${H}px}svg{display:block}</style></head><body><div class="figure">
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.raised}"/><stop offset=".45" stop-color="${C.paper}"/><stop offset="1" stop-color="${C.deep}"/></linearGradient></defs>
+<rect width="${W}" height="${H}" fill="url(#bg)"/>
+<circle cx="36" cy="38" r="9" fill="none" stroke="${C.accent}" stroke-width="3.2" stroke-dasharray="42 15" stroke-linecap="round" transform="rotate(-60 36 38)"/>
+<circle cx="36" cy="38" r="2.6" fill="${C.accent}"/>
+${text(56, 44, 20, 800, C.ink, F.title, 400)}
+<text x="${W - 24}" y="43" text-anchor="end" font-family="${MONO}" font-size="12.5" font-weight="600" fill="${C.highlight}" data-w="320">${F.counts.skills} SKILLS · ${F.counts.agents} AGENTS</text>
+<path d="M24 64 H${W - 24}" stroke="${C.line}" stroke-width="1"/>
+${F.sections.map((z) => `<text x="${z.x}" y="${z.y + 6}" font-family="${MONO}" font-size="11" font-weight="600" letter-spacing="2" fill="${C.muted}" data-w="300">${esc(z.label.toUpperCase())}</text>`).join('')}
+${spine}${F.skills.map(skill).join('')}${F.agents.map(chip).join('')}
+${key}
+</svg></div></body></html>`;
+  const CHECK = `(() => { const bad = [...document.querySelectorAll('text[data-w]')].filter((t) => t.getComputedTextLength() > +t.dataset.w + 0.5).map((t) => t.textContent + ' ' + Math.round(t.getComputedTextLength()) + '>' + t.dataset.w); if (bad.length) throw new Error('text wider than its box: ' + bad.join('; ')); })()`;
+  return { HTML, DRAW: CHECK };
+};
+
+const { HTML, DRAW } = F.layout === 'catalog' ? catalogPicture() : F.layout === 'hero' ? heroBanner() : F.layout === 'board' ? boardFlow() : F.layout === 'project' ? projectFlow() : singleRun();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();
@@ -328,7 +377,7 @@ await page.setViewportSize({ width: 880, height: 800 });
 await page.setContent(HTML, { waitUntil: 'networkidle' });
 const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "JetBrains Mono"'];
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
-if (F.layout !== 'hero' && !loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
+if (F.layout !== 'hero' && F.layout !== 'catalog' && !loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
 await page.evaluate(DRAW);
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });
