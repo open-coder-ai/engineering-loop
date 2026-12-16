@@ -949,7 +949,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   - a `gh api` call whose method is POST, PUT, PATCH or DELETE (`-X`, `--method`, or `-f`/`-F`/`--input`, which gh
     reads as POST) to `repos/O/R/pulls...`, `issues...` (issue and pull request comments included), `comments...`,
     `git/refs...`, `labels...`, `milestones...` or `merges`, replies to a review comment included. Two writes keep their own rules: opening a pull
-    request (`POST pulls`) and a merge (`PUT pulls/N/merge`);
+    request (`POST pulls`) and a merge (`PUT pulls/N/merge`). One write passes, as `gh pr edit` of the title or body
+    does: `PATCH repos/O/R/pulls/N` (no query string, no sub-path) whose every field is `title` or `body`, given with
+    `-f`/`-F`/`--field`/`--raw-field`. A `--input` body, any other field (state, base, draft, `body[]`), a PATCH with
+    no field, and a `-F body=@file` the gate cannot read are refused;
   - a GraphQL `addComment`, `closePullRequest`, `reopenPullRequest`, `closeIssue`, `reopenIssue`,
     `updateIssueComment`, `deleteIssueComment`, `addPullRequestReviewComment`, `addPullRequestReviewThreadReply`,
     `minimizeComment`, `deleteIssue`, `transferIssue`, `markPullRequestReadyForReview`, `updatePullRequestBranch`,

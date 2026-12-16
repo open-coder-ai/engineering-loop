@@ -548,8 +548,9 @@ class ItemBaseNamed(ItemRepo):
             self.refused(command, "item base:", **self.head)
         for command in ("gh api repos/o/r/pulls/12", "gh api -X GET repos/o/r/pulls/12 -f base=main"):
             self.assertIsNone(self.hook(command, **self.head), command)
-        for command in (f"{api} -f base={BASE}", f"{api} -f title=t", f"{api} -f body=base=main"):  # EL-GATE2
-            self.refused(command, "no agent writes", **self.head)
+        self.refused(f"{api} -f base={BASE}", "no agent writes", **self.head)  # EL-GATE2
+        for command in (f"{api} -f title=t", f"{api} -f body=base=main"):  # RUN2-B: title and body are ship's update
+            self.assertIsNone(self.hook(command, **self.head), command)
 
     def test_a_base_change_from_a_file_is_refused(self):
         write(self.repo, "change.json", '{"base": "main"}')
