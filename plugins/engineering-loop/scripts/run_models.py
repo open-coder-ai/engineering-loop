@@ -13,7 +13,7 @@ import os
 import sys
 
 import model_choice
-from loop_md import write_atomic
+from loop_md import console_replace, write_atomic
 from project_run_base import Refused
 
 NAME = os.path.join(".run", "models.json")
@@ -60,6 +60,7 @@ def show(args):
 
 def main(argv=None):
     """Run the record or show command."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     writer = commands.add_parser("record", help="record the person's model for each group in this run's own state")
