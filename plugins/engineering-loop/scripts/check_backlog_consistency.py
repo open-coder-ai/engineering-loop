@@ -10,7 +10,7 @@ def outside_findings(preflight):
     """Return a finding for each Outside programs entry that is not `name` or `name minimum-version`."""
     import preflight_base
     value = preflight_base.raw(preflight, "Outside programs")
-    if preflight_base.unnamed(value):
+    if preflight_base.unnamed(value) or (value or "").strip().startswith("["):  # none, or a placeholder to fill in
         return []
     bad = [entry for entry in (part.strip() for part in preflight_base.plain(value).split(";"))
            if entry and not OUTSIDE.fullmatch(entry)]

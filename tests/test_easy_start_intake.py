@@ -108,7 +108,8 @@ class Outside(unittest.TestCase):
 
     def test_correct_forms_and_placeholders_are_not_found(self):
         for value in ("python 3.11; node 20", "`python` 3.11", "git", "none", "python >=3.11; node 20.1+",
-                      "[names only: name minimum-version, separated by semicolons, or none]"):
+                      "[names only: name minimum-version, separated by semicolons, or none]",
+                      "[to fill in]"):
             self.assertEqual(self.findings(value), [], value)
 
     def test_a_file_with_no_such_line_is_not_found(self):
