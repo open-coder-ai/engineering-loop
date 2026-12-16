@@ -1,6 +1,7 @@
 test_branch_grammar_single_source
 test_git_routing
 test_guard_blobs
+test_guard_blobs_pipes
 test_guard_budget
 test_guard_checks_more
 test_guard_safety

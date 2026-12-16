@@ -359,7 +359,7 @@ class Bounds(Runs):
         write(folder, "design/S1-keys.html", big)
         code, out, seconds = self.script("check", folder)
         self.assertEqual(code, 2, out)
-        self.assertIn("design/S1-keys.html: a mock is parsed whole, and this one is over 8 MB", out)
+        self.assertIn("design/S1-keys.html: a mock is parsed whole, and this one is over 8 MB", out.replace("\\", "/"))
         self.assertLess(seconds, QUICK)
 
     def test_a_million_fake_entries_stop_the_mock_listing_past_the_cap(self):
@@ -525,6 +525,8 @@ class Edges(Runs):
 
     @LINKS
     def test_a_link_name_with_control_characters_is_escaped(self):
+        if os.name == "nt":
+            self.skipTest("a name with a control character cannot exist on Windows (shown() is tested on its own)")
         folder = self.build()
         os.symlink("x", os.path.join(folder, "checks", "\x1b]0;title\x07link"))
         code, out, _ = self.script("approve", folder, "--by", "Ann")
@@ -557,6 +559,21 @@ class Edges(Runs):
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
         self.assertLess(time.monotonic() - start, QUICK)
+
+    def test_a_file_the_listing_says_is_past_the_hash_cap_is_never_opened(self):
+        folder = self.build()
+        put(folder, "notes/big.bin", b"x" * 60_000)
+        real, opened = check_backlog.opened, []
+
+        def watching(path, *args, **kwargs):
+            opened.append(os.path.basename(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(check_backlog, "HASH_CAP", 50_000), mock.patch.object(check_backlog, "opened", watching):
+            code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
+        self.assertEqual(code, 2, out)
+        self.assertIn("its files pass", out)
+        self.assertNotIn("big.bin", opened)
 
     def test_a_real_folder_at_the_real_cap_approves_and_verifies(self):
         folder = self.build()
@@ -630,10 +647,41 @@ class FollowUps(Runs):
     def test_a_folder_swapped_for_a_link_while_its_files_are_hashed_records_the_inside_files(self):
         folder = self.build()
         code, out = self.swap_for_a_link(folder, "listed", "notes")
+        if not check_backlog.FD_WALK:  # a walk by path has no folder descriptor to keep reading the inside
+            self.assertEqual(code, 2, out)
+            self.assertIn("it changed while it was read", out)
+            return
         self.assertEqual(code, 0, out)
         with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
             recorded = json.load(handle)["files"]["notes/a.txt"]
         self.assertEqual(recorded, hashlib.sha256(b"inside").hexdigest())
+
+    @LINKS
+    def test_a_walk_by_path_refuses_a_subfolder_swapped_for_a_link_after_its_parent_was_listed(self):
+        with mock.patch.object(check_backlog, "FD_WALK", False):
+            code, out = self.swap_for_a_link(self.build(), "listed", "top")
+        self.assertEqual(code, 2, out)
+        self.assertIn("it changed while it was read", out)
+
+    @LINKS
+    def test_a_walk_by_path_refuses_files_read_through_a_folder_swapped_for_a_link(self):
+        folder = self.build()
+        with mock.patch.object(check_backlog, "FD_WALK", False):
+            code, out = self.swap_for_a_link(folder, "listed", "notes")
+        self.assertEqual(code, 2, out)
+        self.assertIn("it changed while it was read", out)
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    @LINKS
+    def test_an_open_that_cannot_refuse_a_link_still_does_not_read_one(self):
+        folder = self.designed()
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        link = os.path.join(folder, "design", "S9.html")
+        os.symlink(write(outside.name, "secret.html", MOCK), link)
+        with mock.patch.object(check_backlog.links, "NOFOLLOW", 0), self.assertRaises(SystemExit) as stopped:
+            check_backlog.read_bytes(link)
+        self.assertEqual(stopped.exception.code, 2)
 
     def test_a_file_saved_by_rename_between_listing_and_hashing_is_not_refused(self):
         folder = self.build()
@@ -698,7 +746,7 @@ class FollowUps(Runs):
 
     def test_a_file_bigger_than_the_budget_is_never_read(self):
         folder = self.build()
-        put(folder, "notes/big.bin", b"x" * 100)
+        put(folder, "notes/big.bin", b"x" * 60_000)
         path = os.path.join(folder, "notes", "big.bin")
         with mock.patch.object(check_backlog.os, "read", side_effect=AssertionError("read")):
             with self.assertRaises(SystemExit) as stopped:
@@ -728,6 +776,8 @@ class FollowUps(Runs):
         self.assertIn("a mock is parsed whole, and this one is over 0 MB; cut it down or split it", out)
 
     def test_a_check_pack_name_with_control_characters_cannot_forge_a_finding_line(self):
+        if os.name == "nt":
+            self.skipTest("a name with a control character cannot exist on Windows (shown() is tested on its own)")
         folder = self.build()
         os.makedirs(os.path.join(folder, "checks", "\x1b[2Jbad\nerror: fake.md"))
         code, out, _ = self.script("check", folder)
@@ -737,6 +787,8 @@ class FollowUps(Runs):
         self.assertIn("checks/\\x1b[2Jbad\\nerror: fake.md: is a directory", out)
 
     def test_a_name_added_after_approval_is_escaped_in_the_finding(self):
+        if os.name == "nt":
+            self.skipTest("a name with a control character cannot exist on Windows (shown() is tested on its own)")
         folder = self.approved(self.build())
         put(folder, "notes/\x1b]0;t\x07\nerror: fake.txt", b"x")
         code, out, _ = self.script("verify-approval", folder)

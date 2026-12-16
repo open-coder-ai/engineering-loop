@@ -21,7 +21,7 @@ TABLE = ("## Every requirement\n\n| ID | Requirement | Tests that prove it | Ran
 def put(path, text):
     """Write a text file, making its folder."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as out:
+    with open(path, "w", encoding="utf-8", newline="\n") as out:
         out.write(text)
 
 
