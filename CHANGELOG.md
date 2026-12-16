@@ -9,7 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.30.
+Version 0.3.31.
+
+- The dry run's report and clean keep to the rules (ES-10): `dry_run.py report` prints the `witness:` line only when
+  the checks show an agent stage ran, and otherwise says "no agent stage ran; nothing witnessed". `dry_run.py clean`
+  refuses a sandbox whose last report failed (a failed run is evidence) unless the person passes `--failed-too`; the
+  last result is kept in the person's own record, which a session in the sandbox cannot write.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
   the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited
