@@ -363,6 +363,11 @@ def relative(path, start):
         return os.pardir + os.path.sep + path
 
 
+def at_root(path):
+    """Say whether a real path is a file system root: / here, and a drive root (D:\\) or a share root on Windows."""
+    return path == os.path.splitdrive(path)[0] + os.path.sep
+
+
 def in_plugin(path, above=False):
     """Say whether a real path is the plugin root this gate runs from or inside it (with above, also a folder that
     holds the plugin root)."""
@@ -487,7 +492,7 @@ def plugin_words(program, args, folder):
         if in_plugin(path):
             hits += [] if copies and not last else [path]
         elif in_plugin(path, above=True):
-            if path == os.sep and program not in ROOT_REMOVERS or copies and not last:
+            if at_root(path) and program not in ROOT_REMOVERS or copies and not last:
                 continue
             below = os.path.relpath(PLUGIN_ROOT, path).split(os.sep)[0]
             if not (transfer and last) or contents or any(

@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, SCRIPTS)
 import onboard
 import onboard_make
+import onboard_remote
 import loop_paths
 
 MODELS = ["--model-explore", "small-x", "--model-write", "mid-y", "--model-review", "big-z", "--model-lead", "big-w"]
@@ -201,12 +202,8 @@ class Remote(Onboard):
         helpers.allow_remote(bare, home=self.env["ENGINEERING_LOOP_HOME"])
         folder = os.path.join(self.top, "bin")
         os.makedirs(folder, exist_ok=True)
-        script = ('#!/bin/sh\ncase "$*" in\n  "api user"*) %s;;\n  "api repos/"*) exit 1;;\n'
-                  '  "api -X POST user/repos"*) echo "%s";;\n  *) exit 1;;\nesac\n') % (
-                      'echo octo' if signed_in else 'exit 1', bare)
-        with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as handle:
-            handle.write(script)
-        os.chmod(os.path.join(folder, "gh"), 0o700)
+        helpers.answering_gh(folder, [("api user", "octo" if signed_in else None), ("api repos/", None),
+                                      ("api -X POST user/repos", bare)])
         self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
         return bare
 
@@ -268,6 +265,24 @@ class Platform(unittest.TestCase):
 
     def test_the_stop_is_off_where_the_snapshot_runs(self):
         self.assertIsNone(onboard.platform_stop() if os.name != "nt" else None)
+
+
+class GhLookup(unittest.TestCase):
+    """F-EL-WINGATE: onboarding runs the gh that PATH finds, so a gh installed as a .cmd launcher is found on Windows."""
+
+    def test_the_program_path_finds_is_the_one_run(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        launcher = helpers.answering_gh(folder, [("api user", "octo")])
+        with mock.patch.object(onboard_remote.shutil, "which", return_value=launcher):
+            self.assertEqual(onboard_remote.gh("api", "user"), (0, "octo", ""))
+            self.assertEqual(onboard_remote.gh("api", "other")[0], 1)
+
+    def test_no_gh_on_path_is_still_exit_127_never_a_crash(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        with mock.patch.dict(os.environ, {"PATH": folder}):
+            self.assertEqual(onboard_remote.gh("api", "user"), (127, "", "gh did not answer"))
 
 
 if __name__ == "__main__":
