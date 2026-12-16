@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { buildHtml } from './make_video_templates.mjs';
 
@@ -17,7 +17,12 @@ const VIDEOS = path.join(ROOT, 'docs', 'videos');
 const GATE = path.join(ROOT, 'plugins', 'engineering-loop', 'scripts', 'loop_gate.py');
 const C = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'assets', 'palette.json'), 'utf8'));
 const KIT = ['tools/make_videos.mjs', 'tools/make_video_templates.mjs', 'docs/assets/palette.json'];
-const FORBIDDEN = /\/home|\/tmp|opus|sonnet|haiku|fable|jothi|rajendran|session_|claude-/i;
+const FORBIDDEN = /\/home|\/tmp|opus|sonnet|haiku|fable|session_|claude-/i;
+// A person's name is never written here: refuse whatever this machine's git user and login name are, when set (not the product name Claude, which the cards show).
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const gitName = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }).stdout.trim();
+const NAMES = [gitName, userInfo().username].filter((n) => n && n.length > 2 && n.toLowerCase() !== 'claude').map(escRe);
+const NAME_RE = NAMES.length ? new RegExp(NAMES.join('|'), 'i') : null;
 const W = 1280, H = 720, LEAD = 0.6;  // LEAD: seconds of blank page at the start of a recording, cut off
 
 const sha = (...files) => createHash('sha256').update(files.map((f) => readFileSync(path.join(ROOT, f))).join('\0')).digest('hex');
@@ -62,6 +67,7 @@ async function make(name) {
   const scenes = JSON.parse(readFileSync(path.join(ROOT, src), 'utf8')).scenes;
   capture(scenes);
   const text = JSON.stringify(scenes);
+  if (NAME_RE && NAME_RE.test(text)) throw new Error(`${name}: a personal name is on screen`);
   if (FORBIDDEN.test(text)) throw new Error(`${name}: a forbidden word is on screen: ${text.match(FORBIDDEN)[0]}`);
   const dir = mkdtempSync(path.join(tmpdir(), 'rec-'));
   try {
