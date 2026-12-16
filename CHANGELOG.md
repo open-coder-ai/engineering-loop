@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.20.
+Version 0.3.21.
+
+- Agents are told what the gate and the tools refuse (RUN3-AGENTS): every agent with Bash carries one don't line
+  (command substitution or backticks, a path built from a variable into the specs repo, a script written and run in one command);
+  the plan reviewer, verifier and planner read the file they write when it exists, and the reviewer never reports a
+  verdict after a failed write; the plan skill moves an earlier `plan-review.json` aside before a re-run; idea-to-pr
+  reads each reserved `feature.md` before it writes it.
 
 - After the spec the run does not wait on the person (RUN3-ASK): a decision the spec or the split's `decisions.md`
   states is never a question; from the plan stage on a question with a recommendation takes it, is written to
