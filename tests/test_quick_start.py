@@ -1,0 +1,241 @@
+"""ES-4: every command the quick start shows is run, or checked to exist, and the Allow table names real steps."""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import unittest
+
+from helpers import SCRIPTS, run_script
+import test_onboard
+import test_onboard_es3
+
+sys.path.insert(0, SCRIPTS)
+import check_settings
+import onboard
+import person_step
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
+SECTIONS = (("README.md", ("Quick start",)), ("docs/quick-start.md", (None,)),
+            ("docs/getting-started.md", ("Quick start",)),
+            ("plugins/engineering-loop/README.md", ("Quick start", "Install")))
+LONG = "docs/quick-start.md"  # the whole story: the README holds the three steps and links here
+MODEL = "mid-y"
+
+
+def read(name):
+    """Return a repo file's text."""
+    with open(os.path.join(ROOT, *name.split("/")), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def section(text, heading):
+    """Return the text under a '## heading' up to the next '## ' heading, or all of it for heading None."""
+    if heading is None:
+        return text
+    return re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.M | re.S).group(1)
+
+
+def commands(text):
+    """Return each command line of a section: an indented block or a fenced one, comments and blank lines left out."""
+    found, fenced = [], False
+    for raw in text.splitlines():
+        if raw.startswith("```"):
+            fenced = not fenced
+            continue
+        indented = raw.startswith("    ") and not raw.startswith("    -")
+        if (fenced or indented) and raw.strip() and not raw.strip().startswith("#"):
+            found.append(raw.strip())
+    return found
+
+
+def shown():
+    """Return (file, command) for every command in every quick-start section."""
+    return [(name, line) for name, headings in SECTIONS for heading in headings
+            for line in commands(section(read(name), heading))]
+
+
+class EveryCommandIsChecked(unittest.TestCase):
+    """A line in a quick-start block is one of four known forms, and each form has its check; any other line fails."""
+
+    def test_every_command_shown_has_a_check(self):
+        lines = shown()
+        self.assertGreaterEqual(len(lines), 12, lines)
+        market = json.loads(read(".claude-plugin/marketplace.json"))
+        plugin = json.loads(read("plugins/engineering-loop/.claude-plugin/plugin.json"))
+        slug = plugin["repository"].split("github.com/")[1]
+        for name, line in lines:
+            where = f"{name}: {line}"
+            if line.startswith("/plugin marketplace add "):
+                self.assertEqual(line.split()[-1], slug, where)
+            elif line.startswith("/plugin install "):
+                self.assertEqual(line.split()[-1], f"{plugin['name']}@{market['name']}", where)
+                self.assertIn(plugin["name"], [entry["name"] for entry in market["plugins"]], where)
+            elif line.startswith("/engineering-loop:"):
+                skill = line.split()[0].split(":")[1]
+                self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "skills", skill, "SKILL.md")), where)
+            elif line.startswith("node docs/assets/engineering-loop.mjs "):
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "assets", line.split()[-1] + ".json")), where)
+            elif line.startswith("python3 <plugin-folder>/scripts/"):
+                words = shlex.split(line)
+                self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "scripts", words[1].split("/")[-1])), where)
+                self.assertIn(words[2], ("doctor", "run", "status"), where)
+            else:
+                self.fail(f"a command with no check: {where}")
+
+    def test_the_two_install_lines_and_the_start_command_are_in_every_page_that_tells_the_start(self):
+        for name in ("README.md", LONG, "docs/getting-started.md", "plugins/engineering-loop/README.md"):
+            lines = [line for file, line in shown() if file == name]
+            for needed in ("/plugin marketplace add open-coder-ai/engineering-loop",
+                           "/plugin install engineering-loop@engineering-loop",
+                           "/engineering-loop:idea-to-pr add CSV export to the reports page"):
+                self.assertIn(needed, lines, name)
+
+
+class TheOneCommandRuns(unittest.TestCase):
+    """The commands that name onboard.py are run as written, with the placeholders filled and a fake gh."""
+
+    setUp, onboard, git = test_onboard.Onboard.setUp, test_onboard.Onboard.onboard, test_onboard.Onboard.git
+    fake_gh, doctor = test_onboard_es3.Doctor.fake_gh, test_onboard_es3.Doctor.doctor
+
+    def run_shown(self, line):
+        """Run a quick-start command with the plugin folder and each <model> filled; return (code, output)."""
+        words = shlex.split(line.replace("<plugin-folder>", PLUGIN).replace("<model>", MODEL))
+        result = subprocess.run([sys.executable, *words[1:]], cwd=self.project, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", check=False, env={**os.environ, **self.env})
+        return result.returncode, result.stdout + result.stderr
+
+    def readme_lines(self, script):
+        """Return the README's quick-start commands that run one script."""
+        return [line for file, line in shown() if file == LONG and f"/scripts/{script}" in line]
+
+    def test_the_readme_start_command_makes_both_repos_the_settings_file_and_the_hooks(self):
+        specs, project = self.fake_gh()
+        (line,) = self.readme_lines("onboard.py run")
+        code, said = self.run_shown(line)
+        self.assertEqual(code, 0, said)
+        self.assertIn("project repo: octo/proj (private", said)
+        self.assertEqual(self.git(self.project, "remote", "get-url", "origin").strip(), project)
+        self.assertIn("settings and project claim", self.git(specs, "log", "--format=%s", "-1", "HEAD"))
+        self.assertTrue(os.path.isfile(os.path.join(self.project, ".git", "hooks", "pre-push")))
+        with open(os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md"), encoding="utf-8") as handle:
+            self.assertIn("explore [mid-y] · write [mid-y] · review [mid-y] · lead [mid-y]", handle.read())
+
+    def test_the_readme_doctor_command_prints_one_line_per_check_and_makes_nothing(self):
+        self.fake_gh()
+        (line,) = self.readme_lines("onboard.py doctor")
+        code, said = self.run_shown(line)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(len(re.findall(r"^doctor: pass: ", said, re.M)), 7, said)
+        self.assertEqual(os.listdir(self.project), [])
+
+    def test_the_command_names_every_flag_the_setup_message_answers(self):
+        (line,) = self.readme_lines("onboard.py run")
+        helptext = run_script("onboard.py", "run", "--help")[1]
+        for flag in re.findall(r"--[a-z-]+", line):
+            self.assertRegex(helptext, rf"(?<![\w-]){flag}(?![\w-])", flag)
+        for group in check_settings.GROUPS:
+            self.assertIn(f"--model-{group} <model>", line)
+
+
+class WhatTheTextClaims(unittest.TestCase):
+    """The prose of the README's quick start says what the code does."""
+
+    TEXT = read(LONG)
+
+    def test_the_allow_table_names_each_person_step_and_the_bootstrap_push(self):
+        table = [row for row in self.TEXT.splitlines() if row.startswith("| `")]
+        steps = [row.split("`")[1] for row in table]
+        for step in steps:
+            if step.startswith("git push origin"):
+                self.assertTrue(os.path.isfile(os.path.join(SCRIPTS, "gate_bootstrap.py")), step)
+                continue
+            script, command = step.split()
+            self.assertIn(command, person_step.STEPS[script], step)
+            self.assertIn(command, person_step.WHAT, step)
+        self.assertEqual(len(steps), 7)
+        self.assertIn("Seven steps are yours alone", self.TEXT)
+
+    def test_the_four_model_groups_the_budget_and_the_assumed_heading_are_the_ones_the_loop_uses(self):
+        text = re.sub(r"\s+", " ", self.TEXT)
+        self.assertIn("(explore, write, review, lead:", text)
+        self.assertEqual(check_settings.GROUPS, ("explore", "write", "review", "lead"))
+        self.assertIn("default 80 agent runs", text)
+        self.assertEqual(run_script("onboard.py", "run", "--help")[1].count("(default 80)"), 1)
+        for skill in ("rules", "ship"):
+            self.assertIn("Assumed while you were away", helpers_text(skill))
+        self.assertIn('"Assumed while you were away"', text)
+
+    def test_the_windows_steps_are_the_ones_setup_prints(self):
+        text = self.TEXT
+        for command in re.findall(r"`(wsl[^`]*)`", text):
+            self.assertIn(command, onboard.WSL)
+        self.assertIn("`wsl --install`", text)
+        self.assertIn("gh auth login", text)
+        with open(os.path.join(SCRIPTS, "onboard_doctor.py"), encoding="utf-8") as handle:
+            self.assertIn("gh auth login", handle.read())
+        self.assertRegex(re.sub(r"\s+", " ", read(LONG)), r"Windows is not supported yet[^.]*not green")
+
+    def test_the_no_stop_claims_match_the_rules_the_run_reads(self):
+        rules = read("plugins/engineering-loop/skills/rules/SKILL.md")
+        for claim in ("A decision already made is never a question", "One more round", "Never ask whether to continue",
+                      "A blocking security finding is the exception"):
+            self.assertIn(claim.lower(), re.sub(r"\s+", " ", rules).lower(), claim)
+
+
+class TheReadmeFitsOneScreen(unittest.TestCase):
+    """Owner, 2026-12-16: no engineer reads the text; it is short, with pictures and a demo. Nothing is deleted: the
+    long sections moved to docs/."""
+
+    TEXT = read("README.md")
+
+    def text_lines(self, text):
+        """Count the lines that are text: not blank, not code, not an image, not a comment."""
+        count, fenced = 0, False
+        for line in text.splitlines():
+            fenced = fenced != line.startswith("```")
+            if line.startswith("```") or fenced or not line.strip() or line.startswith("    "):
+                continue
+            count += not line.strip().startswith(("<p><img", "<img", "![", "<!--"))
+        return count
+
+    def test_the_readme_is_under_forty_text_lines_and_starts_with_the_hero(self):
+        self.assertLess(self.text_lines(self.TEXT), 40)
+        self.assertTrue(self.TEXT.splitlines()[2].startswith('<p><img src="docs/assets/hero.png"'))
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
+                         ["docs/assets/hero.png", "docs/assets/answer-once.png"])
+
+    def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
+        for name in ("README.md", "docs/quick-start.md", "docs/overview.md"):
+            text, folder = read(name), os.path.dirname(os.path.join(ROOT, *name.split("/")))
+            targets = re.findall(r'(?:\]\(|src=")([^)"\s]+)', text)
+            for target in targets:
+                if re.match(r"(https?:|mailto:|#)", target):
+                    continue
+                self.assertTrue(os.path.exists(os.path.join(folder, target.split("#")[0])), f"{name}: {target}")
+
+    def test_the_long_sections_moved_to_the_docs_and_were_not_deleted(self):
+        overview, quick = read("docs/overview.md"), read(LONG)
+        for needed in ("## Guardrails", "### Folder mode: what is and is not guarded", "supported-agents:begin",
+                       "measured-runs:begin", "| 17 | Default branch |", "## Two ways to start"):
+            self.assertIn(needed, overview, needed)
+        for needed in ("**5. What each Allow prompt means.**", "**4. What you are asked, and when.**", "**6. Windows.**"):
+            self.assertIn(needed, quick, needed)
+
+    def test_the_video_slot_is_one_marked_comment_and_the_pictures_are_small(self):
+        self.assertEqual(self.TEXT.count("<!-- video: how-it-works -->"), 1)
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "docs", "videos", "how-it-works.mp4")) and
+                         "how-it-works.mp4" not in self.TEXT, "the video exists: link it in the slot")
+        for name in ("answer-once.png",):
+            self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
+
+
+def helpers_text(skill):
+    """Return a skill's SKILL.md text."""
+    return read(f"plugins/engineering-loop/skills/{skill}/SKILL.md")
+
+
+if __name__ == "__main__":
+    unittest.main()

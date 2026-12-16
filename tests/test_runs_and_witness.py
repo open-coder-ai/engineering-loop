@@ -64,14 +64,14 @@ class MeasuredText(unittest.TestCase):
         """Run build_packaging --check against this README text; return (exit status, what it printed)."""
         real = packaging.read
         out = io.StringIO()
-        with mock.patch.object(packaging, "read", lambda path: readme if path.endswith("README.md") else real(path)), \
+        with mock.patch.object(packaging, "read", lambda path: readme if path.endswith("overview.md") else real(path)), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             return packaging.main(["--check", "--base", "HEAD"]), out.getvalue()
 
     def test_the_paragraph_is_current_and_its_figures_are_counted_from_the_runs(self):
         runs = load_runs()
         text = packaging.runs_paragraph(runs)
-        self.assertIn(packaging.runs_paragraph(runs), read("README.md"))
+        self.assertIn(packaging.runs_paragraph(runs), read("docs/overview.md"))
         passed = sum(run["report"] == "PASS" for run in runs)
         self.assertIn(f"{passed} of the {len(runs)} ended pass", text)
         self.assertIn(f"{len(runs)} live dry runs", text)
@@ -81,14 +81,14 @@ class MeasuredText(unittest.TestCase):
                       packaging.runs_paragraph(fake))
 
     def test_one_figure_changed_by_hand_inside_the_markers_fails_check(self):
-        readme = read("README.md")
+        readme = read("docs/overview.md")
         self.assertIn("8 of the 28 ended pass", readme)
         code, out = self.check(readme.replace("8 of the 28 ended pass", "9 of the 28 ended pass"))
         self.assertEqual(code, 1)
-        self.assertIn("out of date: README.md", out)
+        self.assertIn("out of date: docs/overview.md", out)
 
     def test_numbers_outside_the_markers_are_never_refused(self):
-        code, out = self.check(read("README.md") + "\nPort 8080, 500 lines, python 3.14, 99 runs on 2031-01-01.\n")
+        code, out = self.check(read("docs/overview.md") + "\nPort 8080, 500 lines, python 3.14, 99 runs on 2031-01-01.\n")
         self.assertEqual(code, 0, out)
 
     def test_a_run_added_to_runs_json_changes_the_paragraph_and_nothing_else_is_counted_by_hand(self):
@@ -143,22 +143,22 @@ class SupportedAgents(unittest.TestCase):
         self.assertIn("needs a", err.getvalue())
 
     def test_the_readme_table_lists_every_tool_and_is_current(self):
-        readme = read("README.md")
+        readme = read("docs/overview.md")
         table = readme.split(packaging.TABLE_BEGIN)[1].split(packaging.TABLE_END)[0]
         for name in ("Claude Code", "Cursor", "Codex", "Devin", "Factory Droid", "Kimi Code", "Goose", "Antigravity",
                      "Gemini CLI", "OpenCode", "GitHub Copilot"):
             self.assertRegex(table, rf"\| {name} \| ")
         self.assertEqual(table.count("not witnessed"), 10)
-        self.assertEqual(packaging.expected()["README.md"], readme)
+        self.assertEqual(packaging.expected()["docs/overview.md"], readme)
 
     def test_check_refuses_a_hand_edited_table_and_a_readme_without_the_markers(self):
         real = packaging.read
-        edited = read("README.md").replace("| Cursor | not witnessed |", "| Cursor | PASS on 2026-12-09 |", 1)
-        self.assertNotEqual(edited, read("README.md"))
-        for text, error in ((edited, "out of date: README.md"), ("# Title\n", "needs the lines")):
+        edited = read("docs/overview.md").replace("| Cursor | not witnessed |", "| Cursor | PASS on 2026-12-09 |", 1)
+        self.assertNotEqual(edited, read("docs/overview.md"))
+        for text, error in ((edited, "out of date: docs/overview.md"), ("# Title\n", "needs the lines")):
             def fake(path, text=text):
                 """Return the edited README for the README path and the real text for any other."""
-                return text if os.path.basename(path) == "README.md" else real(path)
+                return text if os.path.basename(path) == "overview.md" else real(path)
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(packaging, "read", fake), contextlib.redirect_stdout(out), \
                     contextlib.redirect_stderr(err):

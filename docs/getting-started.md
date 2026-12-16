@@ -10,6 +10,23 @@ green there.
 | One feature | `/engineering-loop:run <idea or #issue>` | A `loop/` branch and a pull request |
 | A whole project | `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` | A project branch, then one pull request |
 
+## Quick start
+
+The whole story is in the [quick start](quick-start.md): what you are asked and when, each Allow prompt, and Windows. The commands, in short:
+
+```
+/plugin marketplace add open-coder-ai/engineering-loop
+/plugin install engineering-loop@engineering-loop
+/engineering-loop:idea-to-pr add CSV export to the reports page
+```
+
+The first start checks the machine, asks one message of questions and makes the project's and the specs repos in one
+command, all or nothing. Before it, you can see what the machine needs (each line a pass or the one fix):
+
+```
+python3 <plugin-folder>/scripts/onboard.py doctor
+```
+
 ## Which agents get a hook
 
 Claude Code is the only agent with a tested pre-action hook (`plugins/engineering-loop/hooks/claude-hooks.json`), which
