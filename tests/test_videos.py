@@ -100,8 +100,8 @@ class VideoTests(unittest.TestCase):
 
     def test_each_gif_on_the_pages_links_to_its_own_mp4_with_a_caption(self):
         """A GIF has no controls: it links to its mp4 (raw, so the browser's player opens) with a caption."""
-        caption = "\u25b6 Click to play with pause and seek."
-        pattern = re.compile(r'<a href="([^"]+)\.mp4\?raw=true"><img src="([^"]+)\.gif"[^>]*></a></p>\n\n(.*)')
+        caption = "\u25b6 Full video: click to open it."
+        pattern = re.compile(r'<a href="([^"]+)\.mp4"><img src="([^"]+)\.gif"[^>]*></a></p>\n\n(.*)')
         for page in ("README.md", "docs/videos.md", "docs/quick-start.md"):
             with open(os.path.join(ROOT, *page.split("/")), encoding="utf-8") as handle:
                 text = handle.read()
@@ -155,14 +155,14 @@ class VideoPageTests(unittest.TestCase):
 
     def test_the_page_links_each_video_in_order_as_a_gif_wrapped_in_a_link_to_its_mp4(self):
         text = read("docs/videos.md")
-        found = re.findall(r'<a href="videos/([^"]+)\.mp4\?raw=true"><img src="videos/([^"]+)\.gif" width="100%"', text)
+        found = re.findall(r'<a href="videos/([^"]+)\.mp4"><img src="videos/([^"]+)\.gif" width="100%"', text)
         self.assertEqual(found, [(n, n) for n in self.ORDER])
         headings = re.findall(r"^## (.+)$", text, re.M)
         self.assertEqual(len(headings), len(self.ORDER))
 
     def test_every_link_and_picture_on_the_page_resolves(self):
         for target in re.findall(r'(?:\]\(|src="|href=")([^)"\s]+)', read("docs/videos.md")):
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", target.split("?")[0])), target)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", target)), target)
 
     def test_the_readme_links_the_four_process_videos_to_their_sections(self):
         text, page = read("README.md"), read("docs/videos.md")
@@ -175,7 +175,7 @@ class VideoPageTests(unittest.TestCase):
     def test_the_quick_start_shows_the_install_and_start_videos_at_the_top_of_their_sections(self):
         text = read("docs/quick-start.md")
         for name, heading in (("install", "**1. Install"), ("start-a-project", "**2. Start")):
-            gif = f'<p><a href="videos/{name}.mp4?raw=true"><img src="videos/{name}.gif" width="100%"'
+            gif = f'<p><a href="videos/{name}.mp4"><img src="videos/{name}.gif" width="100%"'
             self.assertEqual(text.count(gif), 1, name)
             self.assertEqual(text.index(gif) < text.index(heading) < text.index(gif) + 300, True, name)
 
