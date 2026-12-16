@@ -101,11 +101,28 @@ class CopyState(unittest.TestCase):
     def test_a_pushs_quarantine_folder_is_not_copied(self):
         with tempfile.TemporaryDirectory() as folder:
             template, state = os.path.join(folder, "template"), os.path.join(folder, "state")
-            write(template, "work/.git/config", "[remote]\n")
+            write(template, "work/.git/config", f'[remote "origin"]\n\turl = {os.path.join(template, "origin.git")}\n')
             write(template, "origin.git/objects/tmp_objdir-incoming-x1/pack", "half")
             write(template, "origin.git/objects/ab/cdef", "object")
             skill_eval.copy_state(template, state)
             self.assertEqual(sorted(os.listdir(os.path.join(state, "origin.git", "objects"))), ["ab"])
+
+
+class CopyOrigin(unittest.TestCase):
+    """A copy of a built fixture pushes to its own origin, whatever characters the folders' names hold."""
+
+    def test_a_copy_points_its_origin_at_its_own_folder_though_the_path_holds_a_backslash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            template, state = os.path.join(folder, "tem\\plate"), os.path.join(folder, "st\\ate")
+            env = skill_eval.git_env(template)
+            os.makedirs(os.path.join(template, "work"))
+            skill_eval.git(["init", "-q", "--bare", os.path.join(template, "origin.git")], folder, env)
+            skill_eval.git(["init", "-q", "work"], template, env)
+            skill_eval.git(["remote", "add", "origin", os.path.join(template, "origin.git")],
+                           os.path.join(template, "work"), env)
+            skill_eval.copy_state(template, state)
+            url = skill_eval.git(["config", "remote.origin.url"], os.path.join(state, "work"), env).strip()
+        self.assertEqual(url, os.path.join(state, "origin.git"))
 
 
 class Markers(unittest.TestCase):
