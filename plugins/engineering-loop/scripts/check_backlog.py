@@ -101,10 +101,10 @@ def over_hash_cap(budget, path):
 def sha256(path, entry=None, budget=None, dir_fd=None):
     """Return the sha256 of a regular file, with line endings read as LF so a checkout on Windows hashes the same.
 
-    The file is read as a stream of 1 MB pieces, so its size costs no memory. budget, {"left": bytes, "root": folder},
-    holds the bytes one walk may still hash; past it the walk stops (cannot check), before reading a file whose size
-    alone passes it (a sparse file of a terabyte is never read).
+    Read in 1 MB pieces. budget, {"left": bytes, "root": folder}, holds the bytes one walk may still hash; past it the
+    walk stops (cannot check), before the file is opened when its listed size passes it (a terabyte file is never read).
     """
+    links.listed_size(entry, budget, over_hash_cap, path)
     descriptor, info = opened(path, entry, dir_fd, budget and budget["root"])
     digest, carry = hashlib.sha256(), b""
     try:

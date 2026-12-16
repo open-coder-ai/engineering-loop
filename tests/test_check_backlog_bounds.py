@@ -560,6 +560,21 @@ class Edges(Runs):
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
         self.assertLess(time.monotonic() - start, QUICK)
 
+    def test_a_file_the_listing_says_is_past_the_hash_cap_is_never_opened(self):
+        folder = self.build()
+        put(folder, "notes/big.bin", b"x" * 60_000)
+        real, opened = check_backlog.opened, []
+
+        def watching(path, *args, **kwargs):
+            opened.append(os.path.basename(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(check_backlog, "HASH_CAP", 50_000), mock.patch.object(check_backlog, "opened", watching):
+            code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
+        self.assertEqual(code, 2, out)
+        self.assertIn("its files pass", out)
+        self.assertNotIn("big.bin", opened)
+
     def test_a_real_folder_at_the_real_cap_approves_and_verifies(self):
         folder = self.build()
         counted = sum(len(dirs) + len(names) for _, dirs, names in os.walk(folder))
@@ -731,7 +746,7 @@ class FollowUps(Runs):
 
     def test_a_file_bigger_than_the_budget_is_never_read(self):
         folder = self.build()
-        put(folder, "notes/big.bin", b"x" * 100)
+        put(folder, "notes/big.bin", b"x" * 60_000)
         path = os.path.join(folder, "notes", "big.bin")
         with mock.patch.object(check_backlog.os, "read", side_effect=AssertionError("read")):
             with self.assertRaises(SystemExit) as stopped:

@@ -56,3 +56,16 @@ def under(path, root, dir_fd):
             here = above
     except OSError:
         changed(path)
+
+
+def listed_size(entry, budget, stop_over, path):
+    """Call stop_over(budget, path) when the listing's own size for a file passes what the walk may still hash, so a
+    file that large is never opened (opening one can be slow where a scanner hooks the open); no size, no stop."""
+    if entry is None or budget is None:
+        return
+    try:
+        size = entry.stat(follow_symlinks=False).st_size
+    except OSError:
+        return
+    if size > budget["left"]:
+        stop_over(budget, path)

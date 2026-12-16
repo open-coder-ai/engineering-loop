@@ -209,7 +209,9 @@ class Helper(RepoCase):
                 result = run_in_checkout.main([self.checkout, EXE, "-c", code])
             except SystemExit as stopped:
                 result = stopped.code
-        return result, err.getvalue(), time.monotonic() - started
+        notice = "verify box: not available"  # the box's one line where it cannot run (Windows): tested on its own
+        text = "".join(row for row in err.getvalue().splitlines(True) if not row.startswith(notice))
+        return result, text, time.monotonic() - started
 
     @unittest.skipIf(os.name == "nt", "process groups are ended by a job object on Windows")
     def test_a_command_that_never_returns_is_ended_at_the_deadline_with_cannot_check(self):
