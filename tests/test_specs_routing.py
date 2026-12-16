@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, write
+from helpers import SCRIPTS, RepoCase, SYMLINKS, write
 
 sys.path.insert(0, SCRIPTS)
 import check_sizing  # noqa: E402
@@ -334,11 +334,49 @@ class AccountConfig(RepoCase):
         if os.path.exists(stamp):
             os.remove(stamp)
         self.addCleanup(lambda: os.path.exists(stamp) and os.remove(stamp))
-        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(sys, "stderr", seen):
+        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(loop_paths, "msvcrt", None), \
+                mock.patch.object(sys, "stderr", seen):
             self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
             self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
             self.assertIsNone(loop_paths.take_lock(self.specs, "status"))
         self.assertEqual(seen.getvalue().count("no file lock"), 1, seen.getvalue())
+
+    def test_the_windows_lock_is_taken_waits_while_held_and_prints_nothing(self):
+        import io
+        calls = []
+
+        class Locks:
+            LK_NBLCK = 2
+
+            @staticmethod
+            def locking(descriptor, mode, size):
+                calls.append((mode, size))
+                if len(calls) < 3:
+                    raise OSError("held")  # another process holds it for the first two tries
+
+        seen = io.StringIO()
+        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(loop_paths, "msvcrt", Locks), \
+                mock.patch.object(sys, "stderr", seen):
+            descriptor = loop_paths.take_lock(self.specs, "commit")
+            self.assertIsNotNone(descriptor)
+            os.close(descriptor)
+            self.assertIsNone(loop_paths.take_lock(self.specs, "status"))  # a reader takes none
+        self.assertEqual(calls, [(2, 1)] * 3)
+        self.assertEqual(seen.getvalue(), "")
+
+    @SYMLINKS
+    def test_a_git_folder_is_inside_the_repo_named_by_another_spelling_of_the_same_folder_on_windows_only(self):
+        """A temporary folder comes by its 8.3 name on Windows while the git folder is resolved: a link stands for it."""
+        import loop_paths_files
+        link = os.path.join(tempfile.mkdtemp(), "short")
+        self.addCleanup(os.rmdir, os.path.dirname(link))
+        os.symlink(self.specs, link)
+        self.addCleanup(os.remove, link)
+        place = os.path.join(os.path.realpath(self.specs), ".git")
+        self.assertTrue(loop_paths_files.within(place, link, windows=True))
+        self.assertFalse(loop_paths_files.within(place, link, windows=False))  # elsewhere nothing is loosened
+        self.assertFalse(loop_paths_files.within(os.path.dirname(place) + "-x/.git", link, windows=True))
+        self.assertFalse(loop_paths_files.within(os.path.dirname(self.specs), link, windows=True))
 
 
 if __name__ == "__main__":

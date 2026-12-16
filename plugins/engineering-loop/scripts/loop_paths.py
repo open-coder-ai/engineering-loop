@@ -5,8 +5,12 @@ import contextlib
 import datetime
 try:
     import fcntl
-except ImportError:  # Windows: no cross-process lock; the snapshot's own checks still refuse a lost update
+except ImportError:  # Windows: the lock is msvcrt's; the snapshot's own checks still refuse a lost update
     fcntl = None
+try:
+    import msvcrt
+except ImportError:  # not Windows
+    msvcrt = None
 import json
 import os
 import hashlib
@@ -766,7 +770,7 @@ def take_lock(real, word, read_only=False):
     or where there is no flock); waits within the call's deadline."""
     if word in READERS or read_only:
         return None
-    if fcntl is None:
+    if fcntl is None and msvcrt is None:
         if not printed_lately("no-lock"):
             sys.stderr.write("loop: this system has no file lock (Windows), so two git commands that change the same "
                               "repository are not made to wait for each other: run one at a time\n")
@@ -785,7 +789,10 @@ def take_lock(real, word, read_only=False):
     try:
         while True:
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if fcntl is not None:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                else:
+                    msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)  # one byte at the start: closing the file frees it
                 return descriptor
             except OSError:
                 check_deadline()

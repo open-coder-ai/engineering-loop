@@ -176,6 +176,20 @@ class Kernels(unittest.TestCase):
         self.impl.rmdir(self.folder, "made")
         self.assertEqual(sorted(os.listdir(self.top)), ["HEAD", "refs"])
 
+    def test_a_name_that_is_not_there_reads_as_missing_never_as_a_link(self):
+        with self.assertRaises(FileNotFoundError):
+            self.impl.lstat(self.folder, "nothing")
+        self.assertEqual(self.impl.lstat(self.folder, "HEAD").st_mode & 0o170000, 0o100000)
+
+    def test_the_real_kernel_declares_the_attribute_call_as_unsigned(self):
+        """GetFileAttributesW answers 0xFFFFFFFF for a name that is not there; the default int type would read -1,
+        every bit set, as a reparse point (the Windows run lost every object that way)."""
+        import ast
+        with open(win.__file__, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("GetFileAttributesW.restype = wintypes.DWORD", text)
+        ast.parse(text)
+
     def test_a_long_path_below_the_old_limit_opens(self):
         deep = self.top
         for _ in range(12):

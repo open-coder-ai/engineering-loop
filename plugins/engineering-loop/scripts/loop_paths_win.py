@@ -57,9 +57,12 @@ class Kernel:
                                     wintypes.DWORD, ctypes.c_void_p]
         lib.GetFileInformationByHandle.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         lib.GetFileType.argtypes = [ctypes.c_void_p]
+        lib.GetFileType.restype = wintypes.DWORD
         lib.GetFinalPathNameByHandleW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
         lib.GetFileAttributesW.argtypes = [wintypes.LPCWSTR]
+        lib.GetFileAttributesW.restype = wintypes.DWORD  # not the default int: an error is 0xFFFFFFFF, not -1
         lib.CloseHandle.argtypes = [ctypes.c_void_p]
+        lib.GetFinalPathNameByHandleW.restype = wintypes.DWORD
         self.lib = lib
 
     def fail(self, path):

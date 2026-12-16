@@ -7483,6 +7483,12 @@
   "test_loop_paths_windows.SnapshotOnTheWindowsCalls.test_more_shared_indexes_than_the_limit_are_refused": 0.052,
   "test_loop_paths_windows.SnapshotOnTheWindowsCalls.test_nothing_but_the_two_sparse_flags_gets_through_of_config_worktree": 0.284,
   "test_loop_paths_windows.SnapshotOnTheWindowsCalls.test_only_a_name_git_gives_a_shared_index_is_copied": 0.038,
-  "test_loop_paths_windows.SnapshotOnTheWindowsCalls.test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list": 0.024
+  "test_loop_paths_windows.SnapshotOnTheWindowsCalls.test_the_sparse_flags_do_not_open_the_rest_of_the_allow_list": 0.024,
+  "test_loop_paths_windows.CreatedModes.test_a_created_file_keeps_its_read_bits_and_never_gains_write_for_group_or_other": 0.001,
+  "test_loop_paths_windows.CreatedModes.test_a_file_opened_for_reading_is_not_changed": 0.0,
+  "test_loop_paths_windows.Kernels.test_a_name_that_is_not_there_reads_as_missing_never_as_a_link": 0.0,
+  "test_loop_paths_windows.Kernels.test_the_real_kernel_declares_the_attribute_call_as_unsigned": 0.005,
+  "test_specs_routing.AccountConfig.test_a_git_folder_is_inside_the_repo_named_by_another_spelling_of_the_same_folder_on_windows_only": 0.023,
+  "test_specs_routing.AccountConfig.test_the_windows_lock_is_taken_waits_while_held_and_prints_nothing": 0.064
  }
 }

@@ -106,6 +106,15 @@ def plain_path(data, prefix, path, top):
     return named
 
 
+def within(place, top, windows=None):
+    """Say whether a resolved path is the specs repo or below it. On Windows the repo's own spelling may be an 8.3 short
+    name while the path is resolved, so the repo is resolved too and case is ignored; elsewhere nothing changes."""
+    if os.name == "nt" if windows is None else windows:
+        top = os.path.realpath(top)
+    place, top = os.path.normcase(place), os.path.normcase(top)
+    return place == top or place.startswith(top + os.sep)
+
+
 def git_dirs(top, contained=True):
     """Return the real git folders of a specs repo: its .git (a folder, or a `gitdir:` file followed to its target) and
     that folder's `commondir`; NotSet when one of them is outside the specs repo (unless `contained` is off: a user's
@@ -133,7 +142,7 @@ def git_dirs(top, contained=True):
     except OSError as error:
         raise NotSet(OUTSIDE.format(top=top, where=f"unreadable ({error})")) from error
     for place in found:
-        if contained and place != top and not place.startswith(top + os.sep):
+        if contained and not within(place, top):
             raise NotSet(OUTSIDE.format(top=top, where=place))
     if info is not None and not stat.S_ISDIR(info.st_mode) and not stat.S_ISREG(info.st_mode):
         raise NotSet(SPECIAL.format(path=dot, top=top, what=_kind(info.st_mode)))
