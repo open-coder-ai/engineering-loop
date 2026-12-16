@@ -68,6 +68,7 @@ test_loop_paths_folder
 test_loop_paths_init
 test_names_convention
 test_no_git
+test_onboard
 test_preflight
 test_preflight_rules
 test_preflight_token

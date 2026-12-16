@@ -9,8 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.10.
+Version 0.3.11.
 
+- Install to first run in one step (F-EL-ONBOARD): the first `/engineering-loop:idea-to-pr` or `:run` sets itself up. A
+  platform check runs first (native Windows stops with one line naming WSL), then one message asks the four models, the
+  budget, guardrails and git hooks, and `onboard.py` makes the build-output lines, the specs repo as the sibling folder
+  `<project>-specs` with its first commit, the saved link, the identity check, the complete settings file and the hooks,
+  all or nothing: a failed step removes everything the run made. No check is weaker; the person still approves the
+  split and names every model.
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
   a catch-up session starts only on a conflict or when the merged tree fails a check. `status.md` shows every live
