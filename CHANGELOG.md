@@ -16,6 +16,8 @@ Version 0.3.26.
   process. On a Windows runner a process start is most of a hook call's time.
 - The first-sight marker reads "a file where its folder should be" as unknown on Windows too (it answered "not found", so
   "unseen"), as it does on Linux.
+- The gate asks for the password database once, not at every word of a command (WIN-B): where the module is missing
+  (Windows) each word searched for it again, 217 of 273 samples of a long heredoc's 1.2 s.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`

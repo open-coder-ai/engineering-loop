@@ -6,6 +6,7 @@ send the command again, and where the hook's time went. A $(...) refusal says wh
 import io
 import json
 import os
+import builtins
 import collections
 import subprocess
 import sys
@@ -28,6 +29,7 @@ import gate_trust  # noqa: E402
 import check_tests_locked_git  # noqa: E402
 import gate_unread  # noqa: E402
 import loop_paths  # noqa: E402
+import person_step  # noqa: E402
 import loop_paths_kept  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_hook  # noqa: E402
@@ -272,6 +274,33 @@ class AnswersGitGaveAreKept(unittest.TestCase):
         self.assertEqual(other, [("user.name", "b")])
         self.assertEqual(broken, [None, None])
         self.assertEqual(len(started), 3)
+
+
+class TheHomeForGrantsIsAskedCheaply(unittest.TestCase):
+    """person_step.home runs for every word of a command: on Windows a pwd import tried each time was most of the
+    1.2 s of the long heredoc, so it is tried once, and the home it answers is the same."""
+
+    def test_a_missing_pwd_module_falls_back_to_the_home_folder_and_is_never_imported_again(self):
+        asked, real = [], builtins.__import__
+
+        def counting(name, *args, **options):
+            """Note an import of pwd, then make it."""
+            asked.append(name) if name == "pwd" else None
+            return real(name, *args, **options)
+
+        env = {name: value for name, value in os.environ.items() if name != "ENGINEERING_LOOP_HOME"}
+        with mock.patch.object(person_step, "pwd", None), mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(builtins, "__import__", counting):
+            homes = {person_step.home() for _ in range(50)}
+        self.assertEqual(homes, {os.path.join(os.path.expanduser("~"), ".engineering-loop")})
+        self.assertEqual(asked, [])
+
+    @unittest.skipUnless(person_step.pwd, "this system has no password database")
+    def test_the_account_home_still_comes_from_the_password_database_and_not_from_home(self):
+        env = {name: value for name, value in os.environ.items() if name != "ENGINEERING_LOOP_HOME"}
+        with mock.patch.dict(os.environ, {**env, "HOME": "/planted"}, clear=True):
+            self.assertEqual(person_step.home(),
+                             os.path.join(person_step.pwd.getpwuid(os.getuid()).pw_dir, ".engineering-loop"))
 
 
 class SubstitutionAdvice(unittest.TestCase):

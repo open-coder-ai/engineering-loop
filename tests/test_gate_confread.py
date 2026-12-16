@@ -510,14 +510,15 @@ class CorrectWorkIsNotRefused(ReadBack):
         bare = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(bare, ignore_errors=True))
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
-        self.git("remote", "add", "origin", bare)
+        url = bare.replace("\\", "/")  # one spelling for the remote and for the set-url that must not change it
+        self.git("remote", "add", "origin", url)
         self.git("push", "-q", "origin", "main")
         for number, template in enumerate(TOOLS):
             with self.subTest(command=template):
                 wt = os.path.join(os.path.dirname(self.repo), f"wt-{number}")
                 self.addCleanup(lambda folder=wt: __import__("shutil").rmtree(folder, ignore_errors=True))
                 self.start()
-                command = template.format(n=number, bare=bare.replace("\\", "/"))  # bash reads a backslash as an escape
+                command = template.format(n=number, bare=url)  # bash reads a backslash as an escape
                 done = subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
@@ -566,7 +567,7 @@ class CorrectWorkIsNotRefused(ReadBack):
     def test_clone_mirror(self):
         """git clone --mirror of the repo, into a folder outside it."""
         target = os.path.join(self.away, "mirror.git")
-        self.addCleanup(lambda: __import__("shutil").rmtree(target, ignore_errors=True))
+        self.addCleanup(helpers.rmtree, target)  # git's pack files are read-only on Windows
         self.silent(f"git clone -q --mirror {self.repo.replace(chr(92), '/')} {target.replace(chr(92), '/')}")  # bash reads a backslash as an escape
 
     def test_a_bare_repo_and_a_linked_worktree(self):
