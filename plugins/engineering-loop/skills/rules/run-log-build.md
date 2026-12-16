@@ -6,7 +6,10 @@ Read in the build stage, beside `run-log.md`.
   runner's own one failing line for that test. It is refused unless the line names the test (the part of `--test`
   after its last `::`, `:`, `.` or space, a trailing `[parameters]` dropped), and refused when it shows a setup
   failure instead of the test failing (ImportError, ModuleNotFoundError, SyntaxError, NameError, "collected 0 items",
-  "no tests ran", "Ran 0 tests"). A red line proves that test went red; it skips the verifier agent's mutation only
+  "no tests ran", "Ran 0 tests"). A line that is a NotImplementedError failure is accepted as missing behaviour only
+  with `--stub [file]` (repeat; `--repo` as for a task) naming each skeleton file the test imports, and only when every
+  function in each is exactly `raise NotImplementedError`, with no other statement; a body with any logic, a missing or
+  non-Python file, or a failure with no `--stub` is refused (test-author-agent, step 3). A red line proves that test went red; it skips the verifier agent's mutation only
   for a test in the task's tests lock (verify, step 5).
 - **Branch triage.** The verdicts are saved in `.run/handoff/branch/triage.md` (format: `findings-format.md`,
   Verdicts). Before you run `collect_run_summary.py triage [spec-folder]`, check them against `non-blocking.md`: one line

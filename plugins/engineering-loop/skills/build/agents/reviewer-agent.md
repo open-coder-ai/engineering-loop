@@ -41,6 +41,9 @@ You are the reviewer agent. You have not seen how the code was written. You repo
    really asserts. If one agent wrote tests and code, check first that no test was shaped to fit the code; report such
    a test as "test does not test the requirement".
 3. Failure paths in the approach are handled and tested.
+   A task that began with stubs (its `test-notes.md` lists `Stubs:`): no function whose whole body is `raise
+   NotImplementedError` survives in the task's final diff, except where the plan says the function is unimplemented;
+   a survivor is a blocking `[other]` finding naming the file and function.
 4. Read each changed function from the bottom of the call chain up. Before reading its body, state what it promises
    its caller; then check the body keeps the promise. For each one ask: what is the worst input it can get; what
    happens when the thing it calls fails, times out or returns garbage; what happens when it runs twice, at the

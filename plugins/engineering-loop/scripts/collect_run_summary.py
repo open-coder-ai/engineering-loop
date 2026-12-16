@@ -48,6 +48,8 @@ def main(argv=None):
     rec.add_argument("--policies", help="guardrails: the armed policies, or 'none (instructions only)'")
     rec.add_argument("--test", help="red: the locked test, file and name")
     rec.add_argument("--output", help="red: the runner's own failing line for that test, observed in step 3")
+    rec.add_argument("--stub", action="append", help="red: a skeleton file the tests import (needed when the failure "
+                     "is NotImplementedError; every body must be exactly `raise NotImplementedError`); repeat for more")
     rec.add_argument("--reproduced", type=int, help="finding-check: blocking findings you reproduced (0 if none)")
     rec.add_argument("--security-routed", type=int, help="finding-check: security findings routed without reproduction")
     rec.add_argument("--sent-back", type=int, help="finding-check: findings you did not reproduce and sent back")

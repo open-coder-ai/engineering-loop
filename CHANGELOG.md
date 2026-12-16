@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.16.
+Version 0.3.17.
+
+- The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
+  signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red
+  record takes a NotImplementedError failure as missing behaviour only with `--stub [file]` and only when each stub body
+  is exactly that, still refuses ModuleNotFoundError, ImportError and syntax errors, and the reviewer checks no stub body
+  survives into the task's final diff.
 
 - The specs-repo snapshot runs natively on Windows (F-EL-WINNATIVE): every git command in a specs repo or verify
   checkout opens each name below a held folder by handle (a symlink or junction is never followed, the open handle's
