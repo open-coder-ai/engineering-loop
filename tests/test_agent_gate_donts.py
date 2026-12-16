@@ -7,7 +7,7 @@ import unittest
 from helpers import SCRIPTS
 
 SKILLS = os.path.join(SCRIPTS, "..", "skills")
-DONT = "- Use `$(...)` or backticks; build a path into the specs repo from a variable or a loop word; write a script"
+DONT = "- Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script"
 
 
 def _agents():

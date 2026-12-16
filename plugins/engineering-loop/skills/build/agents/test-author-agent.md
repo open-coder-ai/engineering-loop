@@ -21,7 +21,7 @@ On a redirect: the diagnosis file.
   in the repo you work in. Without the spec folder path, stop and ask for it
 - Add a test the coverage rows do not list, or change the approach (its sections are the design): return "PLAN GAP"
   for a missing case or silent plan, never choose
-- Use `$(...)` or backticks; build a path into the specs repo from a variable or a loop word; write a script
+- Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
   and run it in the same command (the gate refuses each)
 
 ## Red flags

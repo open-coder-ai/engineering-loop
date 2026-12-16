@@ -27,7 +27,7 @@ as examples (read only those), and the spec folder path (`[spec-folder]`) in the
 - Report a result you did not see
 - Write more than the smallest change that passes: use what the task's `Reuse:` line found, and add no option,
   wrapper or code for later that nothing asks for
-- Use `$(...)` or backticks; build a path into the specs repo from a variable or a loop word; write a script
+- Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
   and run it in the same command (the gate refuses each)
 
 ## Red flags

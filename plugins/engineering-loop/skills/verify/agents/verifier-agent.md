@@ -30,7 +30,7 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
   print mode drops the result of background work it stops
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git rev-parse HEAD` run in the checkout folder, as you run its tests, before you start, and stop if they differ)
-- Use `$(...)` or backticks; build a path into the specs repo from a variable or a loop word; write a script
+- Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
   and run it in the same command (the gate refuses each)
 
 ## Red flags
