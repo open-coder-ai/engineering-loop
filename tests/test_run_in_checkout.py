@@ -26,6 +26,7 @@ import verify_box
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "verify_box")
 BOXED, WHY = verify_box.available()
 
+EXE = sys.executable.replace("\\", "/")  # the form the allowed list holds (helpers.PY quotes the same string)
 SHOW = ("import json, os, sys; json.dump({'cwd': os.getcwd(), 'vars': sorted(n for n in os.environ if n in "
         "('PYTHONPATH', 'PYTHONHOME', 'NODE_PATH') or n.startswith('GIT_'))}, open(sys.argv[1], 'w'))")
 
@@ -101,7 +102,7 @@ class Helper(RepoCase):
 
     def test_an_allowed_command_runs_in_the_checkout_with_a_clean_environment(self):
         dirty = {"PYTHONPATH": "/elsewhere", "NODE_PATH": "/n", "GIT_DIR": "/g", "GIT_WORK_TREE": "/w"}
-        code, err = self.run_it(self.checkout, sys.executable, "-c", SHOW, self.seen, **dirty)
+        code, err = self.run_it(self.checkout, EXE, "-c", SHOW, self.seen, **dirty)
         self.assertEqual(code, 0, err)
         with open(self.seen, encoding="utf-8") as handle:
             found = json.load(handle)
@@ -120,7 +121,7 @@ class Helper(RepoCase):
 
     def test_log_keeps_the_whole_output_in_the_file_and_prints_only_its_end(self):
         log = self.spec_log()
-        code, out, err = self.run_logged(log, sys.executable, "-c",
+        code, out, err = self.run_logged(log, EXE, "-c",
                                          "import sys\nfor n in range(200): print('line', n)\nprint('oops', file=sys.stderr)")
         self.assertEqual(code, 0, err)
         with open(log, encoding="utf-8") as handle:
@@ -133,7 +134,7 @@ class Helper(RepoCase):
 
     def test_log_keeps_the_commands_exit_code_and_prints_the_end_of_a_failing_run(self):
         log = self.spec_log("T02/fail.log")
-        code, out, _ = self.run_logged(log, sys.executable, "-c", "print('boom'); raise SystemExit(3)")
+        code, out, _ = self.run_logged(log, EXE, "-c", "print('boom'); raise SystemExit(3)")
         self.assertEqual(code, 3)
         self.assertIn("boom", out)
 
@@ -142,7 +143,7 @@ class Helper(RepoCase):
         self.addCleanup(shutil.rmtree, spec, True)
         for bad in (os.path.join(spec, "test.log"), os.path.join(spec, ".run", "other", "test.log"),
                     os.path.join(self.checkout, ".run", "handoff", "test.log")):
-            code, _, err = self.run_logged(bad, sys.executable, "-c", f"open({self.seen!r}, 'w').close()")
+            code, _, err = self.run_logged(bad, EXE, "-c", f"open({self.seen!r}, 'w').close()")
             self.assertEqual(code, 2, bad)
             self.assertIn("--log", err)
             self.assertFalse(os.path.exists(self.seen), bad)
@@ -153,14 +154,14 @@ class Helper(RepoCase):
         target = os.path.join(os.path.dirname(log), "elsewhere.txt")
         write(os.path.dirname(log), "elsewhere.txt", "keep\n")
         os.symlink(target, log)
-        code, _, err = self.run_logged(log, sys.executable, "-c", "print('x')")
+        code, _, err = self.run_logged(log, EXE, "-c", "print('x')")
         self.assertEqual(code, 2)
         self.assertIn("a link", err)
         with open(target, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "keep\n")
 
     def test_the_exit_code_is_the_commands(self):
-        self.assertEqual(self.run_it(self.checkout, sys.executable, "-c", "raise SystemExit(3)")[0], 3)
+        self.assertEqual(self.run_it(self.checkout, EXE, "-c", "raise SystemExit(3)")[0], 3)
 
     def test_a_command_the_preflight_does_not_allow_is_refused_unrun(self):
         for words in (("sh", "-c", "true"), (sys.executable, "-m", "unittest"), (sys.executable + "x", "-c", "1")):

@@ -4,11 +4,13 @@ import re
 import select
 import signal
 import subprocess
+import threading
 import time
 
 import loop_paths
 
 DEADLINE = 20  # seconds one object may take to come back from git (a pipe where the object should be)
+SELECT_PIPES = os.name != "nt"  # select() waits on a pipe only where there are file descriptors for it (not Windows)
 SHA = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 
 
@@ -38,15 +40,33 @@ class Blobs:
         found = b""
         while count is None and b"\n" not in found or count is not None and len(found) < count:
             left = deadline - time.monotonic()
-            if left <= 0 or not select.select([process.stdout], [], [], left)[0]:
+            size = 65536 if count is None else count - len(found)
+            if left <= 0:
                 raise TimeoutError("git did not answer in time")
-            more = os.read(process.stdout.fileno(), 65536 if count is None else count - len(found))
+            if SELECT_PIPES:
+                if not select.select([process.stdout], [], [], left)[0]:
+                    raise TimeoutError("git did not answer in time")
+                more = os.read(process.stdout.fileno(), size)
+            else:
+                more = Blobs.read_within(process, size, left)
             if not more:
                 break
             found += more
             if count is None and b"\n" in found:
                 break
         return found
+
+    @staticmethod
+    def read_within(process, size, left):
+        """Read up to size bytes in a helper thread and wait at most left seconds (where select() cannot wait on a
+        pipe); raise TimeoutError when none came, and the caller ends the process, which ends the thread."""
+        got = []
+        thread = threading.Thread(target=lambda: got.append(os.read(process.stdout.fileno(), size)), daemon=True)
+        thread.start()
+        thread.join(left)
+        if thread.is_alive() or not got:
+            raise TimeoutError("git did not answer in time")
+        return got[0]
 
     def ask(self, process, sha, deadline):
         """Send one object name to a process and return its header line (the name, the type, the size) as words."""
