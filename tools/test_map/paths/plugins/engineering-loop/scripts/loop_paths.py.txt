@@ -43,6 +43,7 @@ test_gate_project_active
 test_gate_reason_texts
 test_gate_registry
 test_gate_snapshot
+test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
 test_gate_unread_round1

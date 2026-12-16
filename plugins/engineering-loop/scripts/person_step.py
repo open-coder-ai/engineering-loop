@@ -17,6 +17,11 @@ import re
 import tempfile
 import time
 
+try:  # read once here: a missing module (Windows) is searched for on every import, and home() runs for every word
+    import pwd
+except ImportError:
+    pwd = None
+
 import loop_paths
 import person_step_lock
 from person_step_lock import (  # noqa: F401
@@ -53,9 +58,8 @@ def home():
     if os.environ.get(loop_paths.ENV_HOME):
         return os.environ[loop_paths.ENV_HOME]
     try:
-        import pwd
         base = pwd.getpwuid(os.getuid()).pw_dir
-    except (ImportError, KeyError, OSError):
+    except (AttributeError, KeyError, OSError):  # no pwd module (Windows), or no entry for this account
         base = os.path.expanduser("~")
     return os.path.join(base, ".engineering-loop")
 

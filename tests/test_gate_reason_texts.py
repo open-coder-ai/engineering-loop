@@ -11,6 +11,7 @@ import helpers
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
+import gate_gitrepo_known  # noqa: E402
 import loop_gate  # noqa: E402
 
 
@@ -69,18 +70,25 @@ class RemediesWork(unittest.TestCase):
         self.assertIn("a\\u202eb\\u2066c\\u200fd", why)
 
     def test_a_newline_and_escape_in_a_name_or_a_pointer_stay_on_one_line(self):
-        folder = self.path("a\nb\x1b[31mc")
+        # A Windows name holds no newline or escape (a control below 0x20): NEL and DEL stand for them there.
+        name, written = ("a\x85b\x7f[31mc", "a\\x85b\\x7f[31mc") if os.name == "nt" else ("a\nb\x1b[31mc", "a\\x0ab\\x1b[31mc")
+        folder = self.path(name)
         os.mkdir(folder)
         with open(os.path.join(folder, ".git"), "w", encoding="utf-8") as handle:
             handle.write("gitdir: ../gone\nx\x1b[0m\n")
         why = loop_gate.stuck_repo(folder)
         self.assertEqual(why.splitlines(), [why])
         self.assertNotIn("\x1b", why)
-        self.assertIn("a\\x0ab\\x1b[31mc", why)
+        self.assertIn(written, why)
         with mock.patch.dict(os.environ, {"GIT_DIR": self.path("g\nh\x1b")}):
             why = loop_gate.stuck_repo(self.root)
         self.assertEqual(why.splitlines(), [why])
         self.assertIn("g\\x0ah\\x1b", why)
+
+    def test_the_writing_out_is_the_same_for_the_names_a_windows_folder_cannot_have(self):
+        self.assertEqual(gate_gitrepo_known.shown("a\nb\x1b[31mc"), "a\\x0ab\\x1b[31mc")
+        self.assertEqual(gate_gitrepo_known.shown("g\r\th\x1b"), "g\\x0d\\x09h\\x1b")
+        self.assertEqual(gate_gitrepo_known.shown("plain name (1)"), "plain name (1)")  # what is not a control stays as it is
 
 
 if __name__ == "__main__":

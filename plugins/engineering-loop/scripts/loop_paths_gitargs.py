@@ -2,6 +2,7 @@
 import os
 import re
 import struct
+from loop_paths_kept import kept_by_bytes, outside_a_repo  # noqa: F401  (loop_paths takes them from here)
 
 
 VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path",

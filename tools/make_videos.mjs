@@ -23,7 +23,7 @@ const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const gitName = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }).stdout.trim();
 const NAMES = [gitName, userInfo().username].filter((n) => n && n.length > 2 && n.toLowerCase() !== 'claude').map(escRe);
 const NAME_RE = NAMES.length ? new RegExp(NAMES.join('|'), 'i') : null;
-const W = 1280, H = 720, LEAD = 0.6;  // LEAD: seconds of blank page at the start of a recording, cut off
+const W = 1280, H = 541, LEAD = 0.6;  // LEAD: seconds of blank page at the start of a recording, cut off
 
 const sha = (...files) => createHash('sha256').update(files.map((f) => readFileSync(path.join(ROOT, f))).join('\0')).digest('hex');
 
@@ -75,7 +75,7 @@ async function make(name) {
     const out = (ext) => path.join(VIDEOS, `${name}.${ext}`);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-an', '-movflags', '+faststart', out('mp4'));
     const palette = path.join(dir, 'p.png');
-    const filters = 'fps=8,scale=480:-1:flags=lanczos';
+    const filters = 'fps=8,scale=960:406:flags=lanczos';
     ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', `${filters},palettegen=max_colors=48:stats_mode=diff`, palette);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-i', palette, '-lavfi', `${filters}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle`, out('gif'));
   } finally { rmSync(dir, { recursive: true, force: true }); }

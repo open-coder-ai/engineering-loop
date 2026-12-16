@@ -22,6 +22,18 @@ def known(folder):
         return bool(stuck_repo(folder))
 
 
+def shown(value):
+    """Return a value as one visible line: every control and format character (bidi marks, soft hyphen, tags) and the
+    line and paragraph separators written as escapes."""
+    def escape(char):
+        code = ord(char)
+        if unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp"):
+            return char
+        return "\\x%02x" % code if code < 256 else "\\u%04x" % code if code < 0x10000 else "\\U%08x" % code
+
+    return "".join(escape(char) for char in str(value))
+
+
 def stuck_repo(folder):
     """Return why git cannot answer for the repo a folder is in, naming the reason and the way out; '' when it can.
 
@@ -43,17 +55,6 @@ def stuck_repo(folder):
         code, error = 1, f"git cannot be run ({type(failure).__name__}: {failure})"
     if code == 0:
         return ""
-
-    def shown(value):
-        """Return a value as one visible line: every control and format character (bidi marks, soft hyphen, tags)
-        and the line and paragraph separators written as escapes."""
-        def escape(char):
-            code = ord(char)
-            if unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp"):
-                return char
-            return "\\x%02x" % code if code < 256 else "\\u%04x" % code if code < 0x10000 else "\\U%08x" % code
-
-        return "".join(escape(char) for char in str(value))
 
     if os.path.isfile(dot_git):  # a .git file that cannot be read is not caught: the gate fails shut for every command
         with open(dot_git, encoding="utf-8", errors="replace") as handle:

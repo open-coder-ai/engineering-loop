@@ -16,7 +16,7 @@ Open Coder Engineering Loop is a plugin for a coding agent: you describe an idea
 <p><img src="docs/assets/answer-once.png" alt="Answer once, it runs, you merge one pull request. 1. You answer once: one message of questions at the start, then you read the plan and approve it at the prompt. 2. It runs: a lead agent runs each item in its own fresh session; a script checks every item before it joins the branch. 3. You merge one pull request: the only way into your default branch; the gate refuses a push to it." width="100%"></p>
 
 <!-- video: how-it-works -->
-<p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.gif" width="480" alt="How it works, in 40 seconds"></a></p>
+<p><a href="docs/videos/how-it-works.mp4"><img src="docs/videos/how-it-works.gif" width="100%" alt="How it works, in 40 seconds"></a></p>
 
 ## What you get
 
