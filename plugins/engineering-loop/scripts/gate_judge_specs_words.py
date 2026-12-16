@@ -24,7 +24,7 @@ class JudgeSpecsWords:
         literals = gate_trust.written_words(text)
         how = "an interpreter's code writes it"
         reached = [path for path in (os.path.realpath(os.path.join(folder, literal)) for literal in literals)
-                   if path != os.sep and gate_trust.in_plugin(path, above=True)]
+                   if not gate_trust.at_root(path) and gate_trust.in_plugin(path, above=True)]
         return list(dict.fromkeys(self.specs_files(literals, folder, how)
                                   + gate_trust.protected(literals, folder, how, known, hooks_folders)
                                   + gate_trust.plugin_refusal(reached, folder, how)))
