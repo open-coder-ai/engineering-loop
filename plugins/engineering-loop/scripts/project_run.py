@@ -77,7 +77,7 @@ from project_run_usage import (
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
 from project_run_probe import add_probe
-from project_run_job import end_job, join_job
+from project_run_job import alive_windows, end_job, join_job
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
@@ -136,23 +136,6 @@ def read_json(path):
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
-
-
-def alive_windows(pid):
-    """Say whether a Windows process is still running: one that has exited can still be opened while anything holds a
-    handle to it (its parent's Popen, say), so its exit code must be STILL_ACTIVE (259) too."""
-    import ctypes
-    from ctypes import wintypes
-    kernel = ctypes.windll.kernel32
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    handle = kernel.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return False
-    try:
-        code = wintypes.DWORD()
-        return not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value == 259
-    finally:
-        kernel.CloseHandle(handle)
 
 
 def alive(pid):
