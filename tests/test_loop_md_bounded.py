@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, RepoCase, can_symlink, run_script, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
@@ -17,8 +18,8 @@ import loop_md
 import loop_md_git
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHILD = """
-import resource, sys
+CHILD = helpers.PEAK_MB_SOURCE + """
+import sys
 sys.path.insert(0, sys.argv[1])
 import loop_md
 try:
@@ -27,7 +28,7 @@ except SystemExit as stop:
     code = stop.code
 else:
     code = 0
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+peak = peak_mb()
 try:
     with open("/proc/self/status", encoding="ascii") as status:
         peak = next(int(line.split()[1]) // 1024 for line in status if line.startswith("VmHWM:"))

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, SH
 from test_state_integrity import MARKER, StateGateBase
 
 import gate_agents  # noqa: E402
@@ -270,7 +270,7 @@ class HookCommands(StateGateBase):
         env = {**os.environ, **self.env, "PATH": path if path is not None else os.environ["PATH"]}
         if root and agent in ROOT_VARIABLES:
             env[ROOT_VARIABLES[agent]] = os.path.dirname(SCRIPTS)
-        done = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(event), capture_output=True, text=True, env=env,
+        done = subprocess.run([SH, "-c", command], input=json.dumps(event), capture_output=True, text=True, env=env,
                               check=False)
         return done.returncode, done.stdout, done.stderr
 

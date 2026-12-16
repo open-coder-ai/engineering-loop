@@ -220,6 +220,9 @@ class ChildEnvironment(unittest.TestCase):
 
     def env_for(self, caller, *args):
         """Return the environment asked_git gives its child for args, when the caller's environment is caller."""
+        if os.name == "nt":  # Windows finds no git without PATH, and no program without SystemRoot
+            caller = {**{name: value for name, value in os.environ.items() if name.upper() in ("PATH", "SYSTEMROOT")},
+                      **caller}
         with mock.patch.dict(os.environ, caller, clear=True), mock.patch.object(loop_paths.subprocess, "run") as run_:
             loop_paths.asked_git("repo", *args)
         return run_.call_args.kwargs["env"]

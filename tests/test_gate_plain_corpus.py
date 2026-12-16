@@ -14,6 +14,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
+import helpers
 from helpers import SCRIPTS, run_script, write
 from test_gate_plain_work import BRANCH, Round4
 
@@ -120,7 +121,7 @@ class SpecsOutside(Cells, Round4):
 
     def deactivate(self):
         """Take the project's record and folder away, as test_gate_project_active does for a repo with none."""
-        shutil.rmtree(self.inner)
+        helpers.rmtree(self.inner)
         os.unlink(self.record)
 
 

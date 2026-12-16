@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+import helpers
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "tools", "check_skill_frontmatter.py")
 spec = importlib.util.spec_from_file_location("check_skill_frontmatter", SCRIPT)
@@ -243,7 +245,7 @@ class Command(unittest.TestCase):
     def test_a_fifo_a_directory_and_a_missing_file_are_cannot_check_and_do_not_hang(self):
         with tempfile.TemporaryDirectory() as base:
             fifo = os.path.join(base, "SKILL.md")
-            os.mkfifo(fifo)
+            helpers.mkfifo(fifo)
             for path in (fifo, base, os.path.join(base, "none.md")):
                 result = self.run_on(path)
                 self.assertEqual(result.returncode, 2, path)

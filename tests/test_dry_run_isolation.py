@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import PY, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -77,14 +77,14 @@ class Isolation(unittest.TestCase):
         self.folder = os.path.join(self.holder, "runs")
         scripts = os.path.join(SCRIPTS, "dry_run.py")
         overrides = write(self.holder, "overrides.json", json.dumps({
-            "agent_command": f"{sys.executable} {write(self.holder, 'agent.py', self.agent())} __PROMPT__ __MODE__",
-            "preflight": f"{sys.executable} {scripts} preflight __FOLDER__",
-            "gate_check": f"{sys.executable} -c pass"}))
+            "agent_command": f"{PY} {write(self.holder, 'agent.py', self.agent())} __PROMPT__ __MODE__",
+            "preflight": f"{PY} {scripts} preflight __FOLDER__",
+            "gate_check": f"{PY} -c pass"}))
         wrapper = write(self.holder, "step.py", layout2.WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
         lead = write(self.holder, "lead.py", LEAD.format(
             scripts=SCRIPTS, case=CASE, wrapper=wrapper, gate=os.path.join(SCRIPTS, "loop_gate.py"),
             locker=os.path.join(SCRIPTS, "check_tests_locked.py")))
-        self.command = f"{sys.executable} {lead} __PROMPT__ __USD__"
+        self.command = f"{PY} {lead} __PROMPT__ __USD__"
         # the person: HOME and the default loop home are the folder that must stay empty; no ENGINEERING_LOOP_HOME
         self.person = {"HOME": self.fake, "USERPROFILE": self.fake, "ENGINEERING_LOOP_SPECS": "",
                        "TMPDIR": self.holder, "TMP": self.holder, "TEMP": self.holder, **layout2.PERSON}
@@ -189,7 +189,7 @@ class Isolation(unittest.TestCase):
         code, out, err = self.main("start", "--dir", sandbox, "--case", CASE, "--layout", "2", "--lead", "agent")
         self.assertEqual(code, 0, out + err)
         self.assertTrue(os.path.isdir(os.path.join(sandbox, "loop-home")))
-        code, out, err = self.main("lead", sandbox, "--agent-command", f"{sys.executable} -c pass")
+        code, out, err = self.main("lead", sandbox, "--agent-command", f"{PY} -c pass")
         self.assertEqual(code, 0, out + err)
         code, out, err = self.main("report", sandbox, "--lead", "agent")
         self.assertIn(code, (0, 1), out + err)  # the stand-in lead did nothing: the report may fail, it must not stop

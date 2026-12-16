@@ -10,7 +10,8 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+import helpers
+from helpers import BASH, SCRIPTS, run_script, write
 from test_gate_project_active import NEXT, Started
 
 sys.path.insert(0, SCRIPTS)
@@ -73,7 +74,7 @@ class Round3(Started):
 
     def real(self, command, env=None, cwd=None):
         """Run the command as the Bash tool would have, had the hook passed it."""
-        done = subprocess.run(["bash", "-c", command], cwd=cwd or self.repo, capture_output=True, text=True,
+        done = subprocess.run([BASH, "-c", command], cwd=cwd or self.repo, capture_output=True, text=True,
                               env=self.environment(env), check=False)
         self.assertEqual(done.returncode, 0, (command, done.stderr))
 
@@ -114,7 +115,7 @@ class Link(Round3):
         for command in (f"python3 {PATHS} show", f"python3 {PATHS} identity", f"python3 {PATHS} --help",
                         "python3 other.py set --specs /x"):
             self.silent(command)
-        shutil.rmtree(self.inner)
+        helpers.rmtree(self.inner)
         os.unlink(self.record)
         self.silent(f"python3 {PATHS} set --specs {self.specs} --name other")
 

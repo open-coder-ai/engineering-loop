@@ -7,7 +7,7 @@ import unittest
 import unittest.mock
 
 from guard_fixtures import AWS, GitCase, guard_scan
-from helpers import run_script
+from helpers import PY, run_script
 
 POSIX = unittest.skipIf(os.name == "nt", "a shell command in git config and control characters in names need POSIX")
 
@@ -24,7 +24,7 @@ class Safety(GitCase):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"a.py": f'k = "{AWS}"\n'})
         marker = os.path.join(self.repo, "PWNED")
-        self.git("config", "core.fsmonitor", f'"{sys.executable}" -c "open(\'PWNED\', \'w\').close()"')
+        self.git("config", "core.fsmonitor", f'"{PY}" -c "open(\'PWNED\', \'w\').close()"')
         self.git("config", "core.hooksPath", os.path.join(self.repo, "hooks"))
         self.git("config", "diff.external", "false")
         self.assertEqual(self.scan(base, head)[0], 0)

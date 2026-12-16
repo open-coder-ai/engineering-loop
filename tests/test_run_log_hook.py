@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, SH, run_script, write
 from test_check_coverage import SPEC
 
 sys.path.insert(0, SCRIPTS)
@@ -37,7 +37,8 @@ class Case(unittest.TestCase):
 
     def call(self, stage="plan", agent="planner-agent", task="T01", extra="", model="sonnet", reply=None, prompt=None):
         """Return the hook's input for one Agent call whose prompt carries the RUN-LOG line."""
-        line = f"RUN-LOG: spec={self.spec} stage={stage} agent={agent}" + (f" task={task}" if task else "") + extra
+        spec = self.spec.replace(os.sep, "/")  # the line is read as shell words: a backslash would be dropped
+        line = f"RUN-LOG: spec={spec} stage={stage} agent={agent}" + (f" task={task}" if task else "") + extra
         tool = {"description": "do the work", "prompt": prompt if prompt is not None else f"Do it.\n{line}\nThanks."}
         if model:
             tool["model"] = model
@@ -306,10 +307,10 @@ class FailsOpen(Case):
             self.assertEqual((code, out), (0, ""), (text, err))
 
     def test_a_run_log_line_that_is_incomplete_or_wrong_says_so_and_lets_the_call_through(self):
-        for prompt, expect in ((f"RUN-LOG: spec={self.spec} agent=planner-agent", "no stage"),
+        for prompt, expect in ((f"RUN-LOG: spec={self.spec.replace(os.sep, "/")} agent=planner-agent", "no stage"),
                                ("RUN-LOG: stage=plan agent=planner-agent", "no spec"),
-                               (f"RUN-LOG: spec={self.spec} stage=nope agent=planner-agent", "is not one of"),
-                               (f"RUN-LOG: spec={self.spec} stage=plan agent=nobody", "start not recorded")):
+                               (f"RUN-LOG: spec={self.spec.replace(os.sep, "/")} stage=nope agent=planner-agent", "is not one of"),
+                               (f"RUN-LOG: spec={self.spec.replace(os.sep, "/")} stage=plan agent=nobody", "start not recorded")):
             event = self.call()
             event["tool_input"]["prompt"] = prompt
             code, out, err = self.run_hook("pre", event)
@@ -320,7 +321,7 @@ class FailsOpen(Case):
     def test_the_shell_command_lets_the_call_through_when_python_is_missing(self):
         for key in ("PreToolUse", "PostToolUse"):
             command = hook_command(key)
-            done = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True,
+            done = subprocess.run([SH, "-c", command], input="{}", capture_output=True, text=True,
                                   env={"PATH": "/nonexistent", "CLAUDE_PLUGIN_ROOT": PLUGIN}, check=False)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("not recorded", json.loads(done.stdout)["systemMessage"])
@@ -342,7 +343,7 @@ class TwoRunsAllowed(Case):
     def test_the_shell_command_passes_the_refusal_on(self):
         self.run_hook("pre", self.call())
         self.run_hook("post", self.call(reply={}))
-        done = subprocess.run(["/bin/sh", "-c", hook_command("PreToolUse")], text=True, capture_output=True,
+        done = subprocess.run([SH, "-c", hook_command("PreToolUse")], text=True, capture_output=True,
                               input=json.dumps(self.call("plan", "plan-reviewer-agent", None)), check=False,
                               env={**os.environ, "CLAUDE_PLUGIN_ROOT": PLUGIN})
         self.assertEqual(done.returncode, 2, done.stderr)

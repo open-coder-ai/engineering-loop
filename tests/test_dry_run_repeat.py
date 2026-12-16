@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import PY, SCRIPTS, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
@@ -68,7 +68,7 @@ class Repeat(unittest.TestCase):
 
     def command(self, extra=""):
         """Return the stand-in lead command, carrying the cap as claude's would."""
-        return f"{sys.executable} {self.agent} __PROMPT__ __USD__{extra}"
+        return f"{PY} {self.agent} __PROMPT__ __USD__{extra}"
 
     def repeat(self, *more, command=None):
         """Run repeat with the stand-in; return (exit code, stdout, stderr, the starts of every process made)."""

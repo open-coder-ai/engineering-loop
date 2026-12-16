@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
@@ -135,7 +136,7 @@ class Hostile(unittest.TestCase):
 
     def test_every_filter_the_config_names_is_switched_off_dotted_and_included_names_too(self):
         names = ("a.b", "other", "x y")
-        shutil.rmtree(self.repo)
+        helpers.rmtree(self.repo)
         self.repo = repository(self.root, names)
         include = os.path.join(self.root, "extra.cfg")
         with open(include, "w", encoding="utf-8") as handle:

@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.23.
+Version 0.3.24.
+
+- Every script writes UTF-8 to stdout and stderr (F-EL-WINTESTS), not the console code page: on a Windows pipe the
+  stamp line's `·` was a single cp1252 byte that the next reader decoded as U+FFFD, and `verify_record.py seal` then
+  refused the record. A character the stream cannot encode is still `?`, never a crash.
+
+- The Windows snapshot removes a file through its checked handle (F-EL-WINTESTS): it clears the read-only bit on
+  the handle, not on the name, so a name swapped in between cannot be made writable, and a file the snapshot made and
+  then refused is removed, not left behind.
 
 - The run log records itself (RUN2-A): a background agent's end is recorded from its completion notice in the session
   transcript, with the notice's tokens, by the next Agent call's hook (a failed one cancels its start); a return is

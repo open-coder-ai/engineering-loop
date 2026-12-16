@@ -5,7 +5,7 @@ import tempfile
 from unittest import mock
 
 from guard_fixtures import AWS
-from helpers import MODELS, SCRIPTS, RepoCase, write
+from helpers import MODELS, PY, RepoCase, SCRIPTS, write
 import test_preflight
 import test_project_guard_deliver as guard_deliver
 
@@ -36,7 +36,7 @@ class SuiteAfterChecks(guard_deliver.Base):
         patcher = mock.patch.object(suite_box, "passes", counted)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.ctx["cfg"]["suite"] = [f"{sys.executable} -c pass"]
+        self.ctx["cfg"]["suite"] = [f"{PY} -c pass"]
 
     def test_an_enforce_blocker_never_runs_the_items_tests(self):
         outcome, _ = self.run_as("enforce")
@@ -133,7 +133,7 @@ class FinishProbe(test_preflight.Case):
 
     def test_the_probe_is_skipped_with_the_reason_and_no_agent_runs(self):
         log = os.path.join(self.tools, "agent.log")
-        spy = f"{sys.executable} -c \"open({log!r}, 'a').write('ran')\" __PROMPT__ __MODE__"
+        spy = f"{PY} -c \"open({log!r}, 'a').write('ran')\" __PROMPT__ __MODE__"
         with mock.patch.dict(os.environ, {project_run.NO_PROBE: REASON}):
             self.assertEqual(self.status(preflight.check_agent, agent_command=spy), ("skipped", REASON))
         self.assertFalse(os.path.exists(log))

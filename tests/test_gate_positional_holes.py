@@ -7,7 +7,7 @@ names the plugin, and a plugin file only read, stay allowed.
 import sys
 
 import test_gate_plugin_script_run as base
-from helpers import SCRIPTS
+from helpers import BASH, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import gate_judge_core
@@ -38,7 +38,7 @@ class PositionalHoles(base.PluginScriptRun):
 
     def test_a_script_at_the_depth_limit_keeps_the_reading_of_every_argument_by_every_writer(self):
         found = gate_judge_core.JudgeCore().positional(
-            ["bash", "-c", 'echo x | tee "$1"', "_", SCRIPT.format(scripts=self.scripts)], self.repo,
+            [BASH, "-c", 'echo x | tee "$1"', "_", SCRIPT.format(scripts=self.scripts)], self.repo,
             gate_judge_core.SCRIPT_DEPTH, 0)
         self.assertTrue(any(base.MARK in item for item in found), found)
 

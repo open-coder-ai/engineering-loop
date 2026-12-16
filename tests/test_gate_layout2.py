@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 from ctl_patch import patch_locked
 
-from helpers import GIT_IDENTITY, SCRIPTS, RepoCase, fake_gh, run_script, write
+from helpers import GIT_IDENTITY, PY, RepoCase, SCRIPTS, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -657,7 +657,7 @@ class ItemRun(Layout2Base):
         marker = os.path.join(scratch.name, "marker")
         hook = write(scratch.name, "hook.py", f"open({marker!r}, 'w').close()\n")
         with open(os.path.join(self.specs, ".git", "config"), "a", encoding="utf-8") as handle:
-            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
+            handle.write(f"[core]\n\tfsmonitor = {PY} {hook}\n")
         loop_paths.ANCHORS.clear()
         try:
             self.check()

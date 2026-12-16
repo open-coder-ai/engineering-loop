@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, can_symlink, write
 from test_check_backlog import PACK, Folder
 
@@ -95,7 +96,7 @@ class Listing(Folder):
         self.assertEqual(self.check(self.folder)[0], 0)
 
     def test_a_fifo_is_skipped_with_a_not_read_line(self):
-        os.mkfifo(os.path.join(self.packs, "fifo.md"))
+        helpers.mkfifo(os.path.join(self.packs, "fifo.md"))
         code, out = self.check(self.folder)
         self.assertEqual(code, 1, out)
         self.assertIn("not read: checks/fifo.md: not a regular file", out)

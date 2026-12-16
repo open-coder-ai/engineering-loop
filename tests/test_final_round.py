@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import test_project_trust_grok as grok
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import PY, RepoCase, SCRIPTS, run_script, write
 from test_project_run import ProjectHarness
 
 sys.path.insert(0, SCRIPTS)
@@ -36,7 +36,7 @@ class VerifyCheckoutReach(RepoCase):
         write(self.repo, "a.txt", "a\n")
         self.commit("one file")
         self.env = {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": "",
-                    run_in_checkout.ALLOWED: json.dumps([f"{sys.executable} -c", "python -c"])}
+                    run_in_checkout.ALLOWED: json.dumps([f"{PY} -c", "python -c"])}
         code, out, err = run_script("verify_checkout.py", "prepare", "--repo", self.repo, "--into", self.home,
                                     env=self.env)
         self.assertEqual(code, 0, out + err)

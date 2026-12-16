@@ -9,7 +9,7 @@ import sys
 from contextlib import redirect_stdout
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import PY, SCRIPTS, run_script, write
 from test_project_deliver import DeliverCase
 from test_project_item import BASE
 from test_project_run import ProjectHarness
@@ -226,7 +226,7 @@ class Finish(ProjectHarness):
                        f"os.environ.get({project_run.NO_PROBE!r}, 'unset'))\n")
         sessions = self.status()["totals"]["sessions"]
         os.remove(os.path.join(self.folder, "project-verify.md"))
-        code, out, err = self.driver("finish", "--preflight", f"{sys.executable} {script} {seen}")
+        code, out, err = self.driver("finish", "--preflight", f"{PY} {script} {seen}")
         self.assertEqual(code, 0, out + err)
         with open(seen, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "finish starts no session")

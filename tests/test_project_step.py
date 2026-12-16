@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, MODELS, SCRIPTS, write
+from helpers import MODELS, MODEL_FLAGS, PY, SCRIPTS, write
 from test_project_run import ProjectHarness
 
 sys.path.insert(0, SCRIPTS)
@@ -57,7 +57,7 @@ class StepHarness(ProjectHarness):
         """Build the sandbox, give it three items and write the test wrapper."""
         super().setUp()
         write(self.project, "backlog.md", BACKLOG)
-        rc = f"{sys.executable} {self.rc_script} "
+        rc = f"{PY} {self.rc_script} "
         overrides = write(self.tmp, "overrides.json", json.dumps({
             "backlog_check": rc + self.rc, "preflight": rc + self.rc, "gate_check": rc + self.gate_rc,
             "agent_command": self.agent_command}))
@@ -132,7 +132,7 @@ class ModelChoice(StepHarness):
         path = os.path.join(self.tmp, "overrides.json")
         with open(path, encoding="utf-8") as handle:
             over = json.load(handle)
-        over["agent_command"] = f"{sys.executable} {logger} {agent} __PROMPT__ __MODE__"
+        over["agent_command"] = f"{PY} {logger} {agent} __PROMPT__ __MODE__"
         write(self.tmp, "overrides.json", json.dumps(over))
 
     def recorded(self):
@@ -516,7 +516,7 @@ class RoundTwo(ReviewHarness):
         agent = write(self.tmp, "stubborn.py", STUBBORN)
         with open(os.path.join(self.tmp, "overrides.json"), encoding="utf-8") as handle:
             over = json.load(handle)
-        write(self.tmp, "overrides.json", json.dumps({**over, "agent_command": f"{sys.executable} {agent} __PROMPT__"
+        write(self.tmp, "overrides.json", json.dumps({**over, "agent_command": f"{PY} {agent} __PROMPT__"
                                                                              " __MODE__"}))
         first = self.background("W001")
         session = self.session_of("W001")
@@ -1250,7 +1250,7 @@ class ParkAndUnpark(StepHarness):
         agent = write(self.tmp, "locking.py", LOCKING)
         with open(os.path.join(self.tmp, "overrides.json"), encoding="utf-8") as handle:
             over = json.load(handle)
-        write(self.tmp, "overrides.json", json.dumps({**over, "agent_command": f"{sys.executable} {agent} __PROMPT__"
+        write(self.tmp, "overrides.json", json.dumps({**over, "agent_command": f"{PY} {agent} __PROMPT__"
                                                                              " __MODE__"}))
         self.ok("start")
         self.ok("tip")

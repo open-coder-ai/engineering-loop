@@ -11,7 +11,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, run_script, seal, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, seal, write
 from test_dry_run import PLAN, SPEC, TEST, VERIFY, Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -331,10 +331,10 @@ class Stepper(Layout2):
                     loop_paths.child_dirs(folder, "feature.md"))), 0)
         self.git(self.specs, "add", "-A")
         self.git(self.specs, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-q", "-m", "names")
-        sandbox_preflight = f"{sys.executable} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
+        sandbox_preflight = f"{PY} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
         overrides = write(self.sandbox, "overrides.json", json.dumps({
-            "agent_command": f"{sys.executable} {self.agent} __PROMPT__ __MODE__", "preflight": sandbox_preflight,
-            "gate_check": f"{sys.executable} -c pass"}))
+            "agent_command": f"{PY} {self.agent} __PROMPT__ __MODE__", "preflight": sandbox_preflight,
+            "gate_check": f"{PY} -c pass"}))
         self.wrapper = write(self.sandbox, "step.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
 
     def step(self, name, *extra, split="tally"):

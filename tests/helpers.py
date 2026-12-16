@@ -3,6 +3,7 @@ import atexit
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -28,11 +29,73 @@ def hermetic_environment():
         os.environ.pop(name, None)
     os.environ.update({"HOME": root, "USERPROFILE": root, "XDG_CONFIG_HOME": os.path.join(root, ".config"),
                        "GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1"})
+    child_text_is_utf8()
     return root
+
+
+def child_text_is_utf8():
+    """Make every Python child a test starts print UTF-8, as run_script and the other helpers decode it: a Windows
+    runner's pipes are the ANSI code page (cp1252), where the stamp line's `·` arrives as byte B7 and reads back U+FFFD."""
+    os.environ.pop("PYTHONIOENCODING", None)
+    os.environ["PYTHONUTF8"] = "1"
 
 
 TEST_HOME = hermetic_environment()
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop", "scripts")
+# The shells a test runs. A bare "bash" on Windows is found in System32 first (WSL's stub, which prints its own
+# message), and "/bin/sh" is no path there: both name the shell on PATH, which is Git's.
+BASH = shutil.which("bash") or "bash"
+# This Python as a word of a command a shell runs (a suite command, a hook): forward slashes, as bash reads a path.
+PY = shlex.quote(sys.executable.replace("\\", "/"))
+SH = shutil.which("sh") or "/bin/sh"
+
+
+PEAK_MB_SOURCE = """
+def peak_mb():
+    try:
+        import resource
+    except ImportError:
+        import ctypes
+        from ctypes import wintypes
+        size = ctypes.c_size_t
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD), ("peak", size), ("size", size),
+                        ("paged_peak", size), ("paged", size), ("nonpaged_peak", size), ("nonpaged", size),
+                        ("pagefile", size), ("pagefile_peak", size)]
+        info = Counters()
+        info.cb = ctypes.sizeof(info)
+        call = ctypes.windll.psapi.GetProcessMemoryInfo
+        call.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+        ctypes.windll.kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        call(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(info), info.cb)
+        return info.peak // 1048576
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+"""  # source for a child process: the peak size of the process in MB, where `resource` exists or not (Windows)
+
+
+def mkfifo(path):
+    """Make a named pipe; a system without them (Windows) skips the test."""
+    if not hasattr(os, "mkfifo"):
+        raise unittest.SkipTest("this system has no named pipes (os.mkfifo)")
+    os.mkfifo(path)
+
+
+def rmtree(path):
+    """Remove a folder tree, git's read-only object files too (Windows refuses to remove those with a plain rmtree)."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import loop_paths
+    loop_paths.rmtree(path)
+
+
+def remove(path):
+    """Remove a file, clearing its read-only bit first (git writes its object and pack files read-only)."""
+    try:
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    except FileNotFoundError:
+        pass
+    os.remove(path)
 
 
 def allow_remote(path, home=None):
@@ -144,7 +207,9 @@ MODEL_FLAGS = ["--model-agents", "sonnet", "--model-lead", "sonnet"]  # the pers
 
 
 def write(root, name, text):
-    """Write a file under root, creating its folders."""
+    """Write a file under root, creating its folders; a name Windows cannot hold skips the test there."""
+    if os.name == "nt" and (any(ord(char) < 32 for char in f"{root}{name}") or any(char in '<>"|?*' for char in name)):
+        raise unittest.SkipTest("Windows cannot name a file with a control character or one of < > \" | ? *")
     path = os.path.join(root, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
