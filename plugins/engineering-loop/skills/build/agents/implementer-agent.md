@@ -25,6 +25,8 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
 - Write notes, hand-overs or findings anywhere but under `[spec-folder]`: never a `.run/` folder, or any loop file,
   in the repo you work in. Without the spec folder path, stop and ask for it
 - Report a result you did not see. "Tests pass" only with the output attached
+- Use `$(...)` or backticks; build a path into the specs repo from a variable or a loop word; write a script
+  and run it in the same command (the gate refuses each)
 
 ## Red flags
 "The test is probably wrong, I'll fix it" → never edit a locked test → return "TEST DISPUTE"

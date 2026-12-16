@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.18.
+Version 0.3.19.
+
+- Agents are told what the gate and the tools refuse (RUN3-AGENTS): every agent with Bash carries one don't line
+  (`$(...)` or backticks, a path built from a variable into the specs repo, a script written and run in one command);
+  the plan reviewer, verifier and planner read the file they write when it exists, and the reviewer never reports a
+  verdict after a failed write; the plan skill moves an earlier `plan-review.json` aside before a re-run; idea-to-pr
+  reads each reserved `feature.md` before it writes it.
 
 - One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
   GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
