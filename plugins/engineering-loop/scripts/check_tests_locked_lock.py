@@ -4,8 +4,8 @@ import os
 import loop_paths
 from loop_md import git, is_build_output, stop, tracked_at, unborn_index, write_atomic
 from check_tests_locked_approved import drop_entries
-from check_tests_locked_files import handed_over, present, refuse_build_output
-from check_tests_locked_git import REGULAR_MODES, digest_at, digests, mode_and_blob_at
+from check_tests_locked_files import HistoryUnreadable, handed_over, present, refuse_build_output
+from check_tests_locked_git import REGULAR_MODES, digest_at, digests, git_run, mode_and_blob_at, stored_bytes
 from check_tests_locked_red import refuse_missing_red
 from check_tests_locked_parse import (InvalidLock, approver, item_of, load_manifest, lock_path, locked_files, load_lock,
                                       names_a_person, parse_lock, plain_path, project_dir_of)
@@ -81,6 +81,24 @@ def files_to_lock(args):
     return files, skipped
 
 
+def locked_reader(args):
+    """Return read(name): the bytes a lock of the name would hash (the commit's blob, git's stored form, or the file
+    on disk in folder mode), or None when they cannot be read."""
+    def read(name):
+        try:
+            if args.commit and not args.folder:
+                mode, blob = mode_and_blob_at(args.repo, args.commit, name)
+                result = git_run(args.repo, ["cat-file", "blob", blob]) if mode in REGULAR_MODES else None
+                return result.stdout if result is not None and result.returncode == 0 else None
+            if not args.folder:
+                return stored_bytes(args.repo, [name]).get(name)
+            with open(os.path.join(args.repo, name), "rb") as handle:
+                return handle.read()
+        except (OSError, ValueError, HistoryUnreadable):
+            return None
+    return read
+
+
 def lock(args):
     """Add a task's test files to the kept lock; a changed locked file needs a reason and an independent approver."""
     import check_backlog
@@ -113,7 +131,7 @@ def lock(args):
     if item_of(args.spec_dir):
         known = {**locked_files(load_lock(project_dir_of(args.spec_dir))), **known}
     moved = sorted(name for name, value in files.items() if name in known and known[name] != value)
-    refused = refuse_missing_red(args.spec_dir, args.task, files, args.pin, known)
+    refused = refuse_missing_red(args.spec_dir, args.task, files, args.pin, known, locked_reader(args))
     if refused:
         return refused
     if moved:

@@ -1,6 +1,7 @@
 test_build_inputs
 test_check_backlog
 test_check_coverage_rollback
+test_check_tests_locked_helper
 test_check_tests_locked_red
 test_close_review
 test_close_security_reviewer_agent
