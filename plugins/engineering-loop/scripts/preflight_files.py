@@ -152,25 +152,32 @@ def check_guardrails(ctx):
     return "pass", "; ".join(verified)
 
 
-def rules_sensitive(text):
-    """Return the sensitive path patterns written under '## Sensitive paths' in rules.md."""
+def rules_sensitive_list(text):
+    """Return the sensitive path patterns written under '## Sensitive paths' in rules.md, in order, once each."""
     body = re.sub(r"<!--.*?-->", "", "\n".join(section(text, "Sensitive paths")), flags=re.DOTALL)
     if body.strip().strip("[]").strip().lower() in ("", "none", "globs, or none"):
-        return set()
+        return []
     names = [re.sub(r"^[-*]\s+", "", item.strip()).strip(" `[]") for item in re.split(r"[,\n]", body)]
-    return {name for name in names if name and name.lower() != "none"}
+    return list(dict.fromkeys(name for name in names if name and name.lower() != "none"))
+
+
+def rules_sensitive(text):
+    """Return the sensitive path patterns written under '## Sensitive paths' in rules.md."""
+    return set(rules_sensitive_list(text))
 
 
 def check_sensitive(ctx):
     """Check 12: the sensitive paths in the settings file equal those in rules.md."""
+    import sync_settings  # it reads rules.md with this module's reader
     rules = read(os.path.join(ctx["folder"], "rules.md"))
     if rules is None or not os.path.isfile(ctx["settings"]):
         return "fail", f"rules.md or the settings file is missing; a person must approve: {approve_hint()}"
     want, have = rules_sensitive(rules), set(select_checks.sensitive_paths(None, ctx["settings"]))
     if want != have:
         diff = sorted(want ^ have)
-        return "fail", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person must "
-                        "edit the Sensitive paths line in the settings file to match rules.md")
+        return "fail", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person "
+                        f"must copy rules.md's list into the settings file, as intake does, with: "
+                        f"{sync_settings.command(ctx['folder'])}")
     return "pass", f"{len(want)} sensitive path pattern(s) match in the settings file and rules.md"
 
 

@@ -38,6 +38,7 @@ from check_backlog_budget import (
     UNSAFE, budget_count, budget_findings, budget_named, budget_note, budget_problems, budget_runs, budget_tokens,
     settings_lines,
 )
+from check_backlog_consistency import consistency_findings
 
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
 RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
@@ -46,7 +47,6 @@ SETTINGS = "engineering-loop.md"
 SPLIT_RUN_FILES = RUN_FILES + ("project-verify.md", SETTINGS)  # a split's own run files, never hashed
 FEATURE_FILES = ("feature.md", "spec.md")  # a feature's approved files, besides everything under ref/
 REF = "ref"
-
 
 PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100
 WALK_CAP = 10_000  # entries in one walk, run files not counted; 2,000 seen in review, and the record stays readable
@@ -397,7 +397,7 @@ def check_split(folder):
         return 0, [f"{name}: the file is missing" for name in missing]
     features = loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
     return len(features), document_findings(folder, text) + design_findings(folder) + amendment_findings(
-        folder, features)
+        folder, features) + consistency_findings(folder)
 
 
 def run_check(path):

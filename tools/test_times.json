@@ -68,6 +68,7 @@
   "test_dry_run_strict": 63.6,
   "test_dry_run_timeouts": 1.1,
   "test_e2e_run": 47.6,
+  "test_easy_start_intake": 12.0,
   "test_el_rec": 2.3,
   "test_el_size": 0.7,
   "test_eval_probes": 0.3,
