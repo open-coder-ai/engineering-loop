@@ -6,6 +6,7 @@ send the command again, and where the hook's time went. A $(...) refusal says wh
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -22,7 +23,9 @@ import gate_base  # noqa: E402
 import gate_base_clock  # noqa: E402
 import gate_sed  # noqa: E402
 import gate_trust  # noqa: E402
+import check_tests_locked_git  # noqa: E402
 import gate_unread  # noqa: E402
+import loop_paths  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_hook  # noqa: E402
 
@@ -143,6 +146,111 @@ class LongCommandsAreDecidedFast(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 1.0)
         self.assertEqual((said, ids), ("", []))
         os.rmdir(folder)
+
+
+class ProcessStartsAreNotSpent(unittest.TestCase):
+    """The hook spends no process start on a question git must answer 'no repo' to, and still asks git wherever a repo
+    may be: a Windows runner spent four seconds of a long command on four such starts."""
+
+    def starts(self, folder, command="ls"):
+        """Return how many processes the hook started for a command in a folder, and the refusal text."""
+        started = []
+        real = subprocess.Popen.__init__
+
+        def counting(this, args, *more, **options):
+            """Count the start, then make it."""
+            started.append(args)
+            real(this, args, *more, **options)
+
+        with mock.patch.object(subprocess.Popen, "__init__", counting):
+            said, _ = refusal_of(command, folder)
+        return len(started), said
+
+    def test_a_folder_outside_every_repo_starts_no_git_and_the_command_passes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            count, said = self.starts(os.path.realpath(folder), "echo hello")
+        self.assertEqual((count, said), (0, ""))
+
+    def test_a_repo_is_still_asked_and_its_rules_still_refuse(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = os.path.realpath(folder)
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+            count, said = self.starts(repo, "git push origin main")
+        self.assertGreater(count, 0)
+        self.assertIn("refused", said)
+
+    def test_only_a_folder_with_no_repo_sign_up_the_tree_is_answered_without_git(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = os.path.realpath(folder)
+            plain, bare, linked = (os.path.join(top, name) for name in ("plain", "bare", "linked"))
+            os.makedirs(os.path.join(plain, "deep"))
+            subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+            os.makedirs(linked)
+            with open(os.path.join(linked, ".git"), "w", encoding="utf-8") as handle:
+                handle.write("gitdir: ../elsewhere\n")
+            ask = ["rev-parse", "--show-toplevel"]
+            failure = loop_paths.outside_a_repo(os.path.join(plain, "deep"), ask)
+            self.assertEqual(failure.returncode, 128)
+            self.assertIn("not a git repository", failure.stderr)
+            self.assertIsNotNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ["symbolic-ref", "HEAD"]))
+            for sign in (bare, linked):
+                self.assertIsNone(loop_paths.outside_a_repo(sign, ask), sign)
+            self.assertIsNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ["config", "--get", "x"]))
+            self.assertIsNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ["rev-parse", "--sq-quote", "a"]))
+            with mock.patch.dict(os.environ, {"GIT_DIR": bare}):
+                self.assertIsNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ask))
+
+
+class AnswersGitGaveAreKept(unittest.TestCase):
+    """A path's mode and blob at a full commit id, and a config's parsed pairs, are asked of git once."""
+
+    def test_a_commit_ids_path_is_read_once_and_a_name_that_moves_is_read_each_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = os.path.realpath(folder)
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+            with open(os.path.join(repo, "a.txt"), "w", encoding="utf-8") as handle:
+                handle.write("a\n")
+            subprocess.run(["git", "-C", repo, "add", "."], check=True)
+            subprocess.run(["git", "-C", repo, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "-m", "i"],
+                           check=True)
+            commit = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True,
+                                    check=True).stdout.strip()
+            real, runs = check_tests_locked_git.git_run, []
+
+            def counting(*args, **options):
+                """Count the call, then make it."""
+                runs.append(args)
+                return real(*args, **options)
+
+            with mock.patch.object(check_tests_locked_git, "git_run", counting):
+                first = check_tests_locked_git.mode_and_blob_at(repo, commit, "a.txt")
+                again = check_tests_locked_git.mode_and_blob_at(repo, commit, "a.txt")
+                absent = [check_tests_locked_git.mode_and_blob_at(repo, commit, "b.txt") for _ in range(2)]
+                moving = [check_tests_locked_git.mode_and_blob_at(repo, "HEAD", "a.txt") for _ in range(2)]
+            self.assertEqual(first, again)
+            self.assertEqual(first[0], "100644")
+            self.assertEqual(absent, [(None, None)] * 2)
+            self.assertEqual(len(runs), 1 + 1 + 2)  # a.txt once, b.txt once (absent is as fixed as present), HEAD twice
+
+    def test_a_config_is_parsed_once_and_one_that_changed_is_parsed_again(self):
+        loop_paths.PARSED.clear()
+        started = []
+        real = loop_paths.RAW_RUN
+
+        def counting(*args, **options):
+            """Count the start, then make it."""
+            started.append(args)
+            return real(*args, **options)
+
+        with mock.patch.object(loop_paths, "RAW_RUN", counting):
+            one = loop_paths.parsed_config(b"[user]\n\tname = a\n")
+            same = loop_paths.parsed_config(b"[user]\n\tname = a\n", "config.worktree")
+            other = loop_paths.parsed_config(b"[user]\n\tname = b\n")
+            broken = [loop_paths.parsed_config(b"[user\n") for _ in range(2)]
+        self.assertEqual((one, same), ([("user.name", "a")], [("user.name", "a")]))
+        self.assertEqual(other, [("user.name", "b")])
+        self.assertEqual(broken, [None, None])
+        self.assertEqual(len(started), 3)
 
 
 class SubstitutionAdvice(unittest.TestCase):

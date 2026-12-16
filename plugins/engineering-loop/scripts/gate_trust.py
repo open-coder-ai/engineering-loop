@@ -119,6 +119,8 @@ def written_words(text):
 def git_places(folder):
     """Return (git dir, common git dir, the top git reports, the top the .git folder sits in); Nones outside a repo."""
     def ask(*args):
+        if CACHE is not None and loop_paths.outside_a_repo(folder, ["rev-parse", *args]):
+            return None
         try:
             done = loop_paths.run_in(folder, ["rev-parse", *args], capture_output=True, text=True,
                                      encoding="utf-8", errors="surrogateescape", check=False, timeout=60)

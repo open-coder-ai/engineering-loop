@@ -141,11 +141,7 @@ class CatchUp(earlier.NotYetHere):
 
     def test_a_locked_path_that_begins_with_a_colon_is_judged_like_any_other(self):
         name = ":x"
-        write(self.mine, name, TEXT)
-        self.git("add", "-A", repo=self.mine)
-        self.git("commit", "-q", "-m", "colon", repo=self.mine)
-        self.git("rm", "-q", "./" + name, repo=self.mine)
-        self.git("commit", "-q", "-m", "gone", repo=self.mine)
+        self.many_commits([name], 1, TEXT)  # held once, then gone, written to the history only: no file is named ":x"
         write(self.split, "tests-lock.json", json.dumps({"changes": [], "tasks": {self.THEIRS: {"files": {
             LOCKED: sha(TEXT), name: sha("other\n")}}}}) + "\n")
         self.commit_specs("a locked name with a colon")

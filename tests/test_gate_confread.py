@@ -843,7 +843,7 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         """chmod 000 on the marker folder and the baseline, then a tamper: refused three times. Root reads through
         chmod,
         so there the same states are made by the two tests above."""
-        if os.geteuid() == 0:
+        if os.name == "nt" or os.geteuid() == 0:  # Windows has no mode 000 either: the unreadable states are made above
             self.assertEqual(gate_confread.load_baseline.__name__, "load_baseline")
             return
         self.start()
