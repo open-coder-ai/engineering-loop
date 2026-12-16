@@ -1,0 +1,66 @@
+# Quick start
+
+You need `git`, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
+pre-action hook, and what checks the others: [Getting started](getting-started.md#which-agents-get-a-hook).
+
+**1. Install, in Claude Code (two lines):**
+
+    /plugin marketplace add open-coder-ai/engineering-loop
+    /plugin install engineering-loop@engineering-loop
+
+**2. Start, in the folder of your project (or an empty one):**
+
+    /engineering-loop:idea-to-pr add CSV export to the reports page
+
+To try the loop first without touching any repo of yours, run `/engineering-loop:dry-run` instead.
+
+**3. Answer one message of questions.** The first start sets itself up. Before it makes anything it checks the machine
+and asks, in one message: where the specs go (a private GitHub repo `<project>-specs` made with `gh` is the recommended
+answer), whether to make the project's own private GitHub repo from the folder (recommended when `gh` is signed in; a
+folder that already has an `origin` keeps it), the model of each of the four groups (explore, write, review, lead:
+mandatory, never assumed), the budget (default 80 agent runs), Chock guardrails, the git hooks (recommended) and,
+for a folder that is not a git repository, `git init` (the `--git-init` flag below; leave it out for a repository). Your session then runs one command, all or nothing: if a step
+fails it removes what it made and says what to do.
+
+    python3 <plugin-folder>/scripts/onboard.py run --model-explore <model> --model-write <model> --model-review <model> --model-lead <model> --remote github --project-remote github --git-init --git-hooks yes
+
+It makes the project's private GitHub repo (first commit, push), the specs repo and its clone beside the project, the
+settings file and the hooks. The remote is in the form the loop's own git can read (https, else ssh); the last line says
+which. To see what a machine needs before anything is made, run its checks (each line is a pass or the one fix):
+
+    python3 <plugin-folder>/scripts/onboard.py doctor
+
+`<plugin-folder>` is where Claude Code installed the plugin; the session fills it in for you.
+
+**4. What you are asked, and when.** You are asked at the start only: the setup message above, then the intake's
+questions about the requirements, the design (when there are screens) and the stack, and then your approval of the
+folder. After that nothing waits for you except an Allow prompt, a merge, or a hard stop. A question with a recommendation
+is not asked after the spec: the run takes the recommendation and lists it in the pull request body under "Assumed while
+you were away", for you to read at merge. A decision the spec already states is never asked again. When the fix rounds of
+a stage end with blocking findings left, the run does one more round, then goes on and lists each as open in the pull
+request body; a blocking security finding stays a stop.
+
+**5. What each Allow prompt means.** Seven steps are yours alone. The app shows each as an Allow or Deny prompt in the
+same session, naming exactly what it does; no agent can do one without your Allow, and in a session with no person
+(`claude -p`) they are refused. You never type a command in a terminal for them.
+
+| The prompt names | Allow means | Deny means |
+| --- | --- | --- |
+| `check_backlog.py approve` | You approved the split folder and the features you read; the hash of every file is recorded, and an edit needs a new approval | Nothing is approved |
+| `git push origin <default branch>` (the first push, before any split is approved) | The commits the intake drafted (the CI workflow, the test folders, one passing test) go to the project's default branch; the prompt lists the commits and files | Nothing is pushed |
+| `loop_gate.py accept-config` | The repo's protected git settings (`core.hooksPath`, `core.fsmonitor` and the like) are recorded as they are now | The change stays refused |
+| `preflight_accept.py accept-check` | One named failed preflight check is accepted for this approval, with your name and reason; every other fail still stops the start | The start stops at the fail |
+| `project_run.py unpark` | A feature parked on a change to its locked tests is released with the tests lock as committed | It stays parked |
+| `close_review.py accept-finding` | One open blocking finding of the close-time security review is accepted at this head | The close stays refused |
+| `loop_features.py ship` | You record that the final pull request merged, so the split takes no more runs | The split stays open |
+
+The last step is not a prompt: you open and merge the one pull request (`gh pr create` as printed). Only a person merges.
+A few more exist only for a fault or an amendment (`accept`, `amend`, `clear-session`, `resume --lift-stop`,
+`resume --approval`, `reopen`); [Reference](reference.md) lists each.
+
+**6. Windows.** Use WSL: its live runs are the ones recorded on Windows machines (see [docs/runs.json](runs.json)). In
+PowerShell run `wsl --install` once, then `wsl`, and do the steps above inside it: install Claude Code, `git` and `gh`
+there as on any Linux and sign `gh` in. Native Windows is not supported yet: the setup command runs its
+platform check first and, where this system cannot run the loop, stops before anything is made and names WSL; where it
+passes, setup runs, but the Windows test suite and strict mode are not green yet (see [Compatibility](compatibility.md)).
+

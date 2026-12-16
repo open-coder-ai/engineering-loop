@@ -137,7 +137,7 @@ class GeneratedFilesAreCurrent(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_the_docs_do_not_state_a_plugin_version_that_the_manifest_can_outgrow(self):
-        for name in ("README.md", "SECURITY.md"):
+        for name in ("README.md", "docs/overview.md", "SECURITY.md"):
             with self.subTest(name=name):
                 self.assertNotRegex(packaging.read(os.path.join(ROOT, name)), r"(?i)\bversion \d+\.\d+\.\d+")
 

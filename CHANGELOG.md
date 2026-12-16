@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.26.
+Version 0.3.27.
 
 - The gate's hook starts fewer git processes (WIN-B): a repo question asked in a folder with no repo in or above it is
   answered without git, a path's mode and blob at a full commit id is read once, and a config's parsed pairs once per
@@ -18,6 +18,12 @@ Version 0.3.26.
   "unseen"), as it does on Linux.
 - The gate asks for the password database once, not at every word of a command (WIN-B): where the module is missing
   (Windows) each word searched for it again, 217 of 273 samples of a long heredoc's 1.2 s.
+- The baseline's lock waits out a Windows "access denied" on its file, as it waits for a lock another process holds, and
+  refuses it only when it lasts the whole wait (about 5 s); on other systems it is refused at once, as before.
+- The README is one screen (ES-4): the hero, one sentence, the three steps (two install lines and the start command),
+  one picture of "answer once, it runs, you merge one pull request", a marked slot for the explainer video, three "what
+  you get" lines and links. Its long sections moved to `docs/quick-start.md` (what you are asked and when, each Allow
+  prompt, Windows) and `docs/overview.md`, with nothing deleted. A test runs or checks every command shown.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`
