@@ -7497,6 +7497,20 @@
   "test_run_in_checkout.Helper.test_log_refuses_a_file_outside_run_handoff_or_inside_the_checkout_and_runs_nothing": 0.599,
   "test_gate_gh_writes.MonitorIsJudged.test_the_ci_watch_of_ship_step_4_passes_through_monitor_and_bash": 0.311,
   "test_gate_parse.ProgramCase.test_a_refused_form_is_refused_in_every_case_and_a_passing_one_passes": 0.834,
-  "test_gate_parse.ProgramCase.test_each_spelling_is_judged_as_the_lowercase_form": 5.396
+  "test_gate_parse.ProgramCase.test_each_spelling_is_judged_as_the_lowercase_form": 5.396,
+  "test_gate_plugin_script_run.GuessedSubcommand.test_a_guessed_subcommand_of_a_script_that_is_not_there_is_allowed": 0.24,
+  "test_gate_plugin_script_run.GuessedSubcommand.test_a_missing_script_outside_the_plugin_scripts_keeps_its_words_judged": 0.23,
+  "test_gate_plugin_script_run.GuessedSubcommand.test_a_real_write_into_the_plugin_is_still_refused": 0.47,
+  "test_gate_plugin_script_run.GuessedSubcommand.test_it_fails_on_the_base_reading": 0.22,
+  "test_save_findings_mentions.SaveFindingsMentions.test_every_mention_names_the_script": 0.01,
+  "test_save_findings_mentions.SaveFindingsMentions.test_intake_findings_files_are_checked_with_findings_not_saved_with_save_findings": 0.0,
+  "test_save_findings_mentions.SaveFindingsMentions.test_the_check_has_teeth": 0.0,
+  "test_gate_plugin_subcommand.PluginSubcommand.test_a_script_that_is_not_in_the_scripts_folder_runs_nothing_so_its_words_are_not_a_write": 0.55,
+  "test_preflight.Agent.test_passes_on_the_json_result_that_records_the_denial_of_the_probe": 0.33,
+  "test_preflight.Agent.test_fails_when_the_probe_ran_or_the_result_cannot_be_read": 0.58,
+  "test_preflight.Programs.test_a_comma_after_the_name_is_not_part_of_it": 0.25,
+  "test_preflight.Programs.test_the_entries_of_a_line_are_split_at_semicolons_and_at_commas_before_a_program": 0.22,
+  "test_preflight.Programs.test_python_is_the_interpreter_the_skills_use_when_no_program_has_that_name": 0.21,
+  "test_preflight.Programs.test_python_is_missing_when_nothing_is_an_interpreter": 0.23
  }
 }

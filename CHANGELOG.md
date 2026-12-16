@@ -9,7 +9,25 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.11.
+Version 0.3.13.
+
+- The gate judges GitHub writes only where the loop works (ES-6): the refusals of `gh pr` and `gh issue` writes and of
+  `gh api` REST and GraphQL writes to pull requests, issues, comments, labels, milestones and refs now apply, like the
+  GraphQL ones already did, in a loop-linked repo, on a loop or project branch, in an item session and in the loop's
+  home, and pass silently in any other repo, so installing the plugin account-wide no longer takes those writes from
+  an agent's other repos. Approvals, the default-branch merge rules and ref-rewrite rules are unchanged.
+
+- Every `save-findings` mention in the skills, rules and agent files names its script
+  (`collect_run_summary.py save-findings`), and the gate no longer reads a guessed subcommand as a path in the plugin
+  when the script it follows is not there (`python3 run_log.py save-findings --help` was refused as a write to
+  `scripts/save-findings`; python stops at once on a missing file, so nothing is written). Real writes into the plugin
+  are refused as before. Intake says its findings files are saved with Write and checked with `findings`, not
+  `save-findings` (F-EL-FINDCMD).
+- Preflight no longer fails on a working setup (F-EL-FINDCMD). Check 11 passes when the probe session's JSON result
+  lists the probe command in `permission_denials` (as well as when the hook's refusal text appears), and still
+  fails when the probe ran, the result cannot be read, or another call was denied. Check 7 takes the program name
+  without its comma (`python, 3.9 or later`, `git, gh`) and reads `python` as the interpreter the skills use, so a
+  machine with only `python3` or `py -3` passes. The project preflight template shows the line format.
 
 - Install to first run in one step (F-EL-ONBOARD): the first `/engineering-loop:idea-to-pr` or `:run` sets itself up. A
   platform check runs first (native Windows stops with one line naming WSL), then one message asks the four models, the
