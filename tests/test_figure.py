@@ -38,7 +38,8 @@ LIBRARIES = (
     "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
     "sync_settings.py", "preflight_accept.py", "check_backlog_consistency.py",
-    "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
+    "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
+    "onboard_doctor.py", "onboard_project.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
     # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
