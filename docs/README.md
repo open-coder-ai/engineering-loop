@@ -9,6 +9,7 @@ New here? Read the [Quick start](quick-start.md), then [Getting started](getting
 | Page | Read it to |
 | --- | --- |
 | [Quick start](quick-start.md) | The two install lines, the start command, what you are asked and when, what each Allow prompt means, and Windows |
+| [Videos](videos.md) | Five short videos: how it works, install, start a project, a run, check and merge |
 | [Overview](overview.md) | The stages in one table, the figures, folder mode, the guardrails and the files (the README's long form) |
 | [Getting started](getting-started.md) | Try a dry run, then run one feature or a whole project |
 | [Installation](installation.md) | What you need, how to install, and how to check it worked |
