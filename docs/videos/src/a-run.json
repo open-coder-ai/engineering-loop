@@ -15,9 +15,9 @@
   {"kind": "step", "head": "Every choice is listed for you",
    "card": {"label": "In the pull request", "lines": ["Assumed while you were away", "one line per choice taken"]},
    "seconds": 5.5},
-  {"kind": "step", "head": "Only three things stop it",
-   "card": {"label": "A person's step", "lines": ["1  An Allow prompt", "2  A merge", "3  A blocking security finding"]},
-   "seconds": 6.5},
+  {"kind": "step", "head": "What stops it",
+   "card": {"label": "The run stops for", "lines": ["1  An Allow prompt", "2  A merge", "3  A blocking security finding", "4  A task whose tests still fail"]},
+   "seconds": 7.5},
   {"kind": "step", "head": "One pull request comes back. You merge it.",
    "flow": [{"text": "Pull request", "fill": "ship"}, {"text": "You merge", "fill": "you"}], "seconds": 4.5}
  ]
