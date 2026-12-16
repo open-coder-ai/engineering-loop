@@ -10,5 +10,8 @@
  },
  "install": {
   "source": "d465f7ac795be31226705214f719d3636a49c37b4bb51ad18e51f5322b755e8b"
+ },
+ "start-a-project": {
+  "source": "a3b8037c3a77143eb20090cd55b4bc0ccab779386d94872f06ca6c39837415c1"
  }
 }

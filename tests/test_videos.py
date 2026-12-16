@@ -28,6 +28,7 @@ def names():
 class VideoTests(unittest.TestCase):
     def test_there_is_a_video(self):
         self.assertIn("how-it-works", names())
+        self.assertIn("start-a-project", names())
 
     def test_the_install_video_is_there_and_at_most_45_seconds_long(self):
         self.assertIn("install", names())
