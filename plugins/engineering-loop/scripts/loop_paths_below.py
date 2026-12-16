@@ -1,0 +1,135 @@
+"""Open, list, make and remove names below an open folder: descriptors with dir_fd where the system has it, held folder
+handles on Windows (loop_paths_win). The snapshot calls these and never names a platform."""
+import os
+
+OPEN = os.open  # as imported: a caller that wraps os.open does not change what the system supports
+DIR_FD = OPEN in os.supports_dir_fd  # decided at import, by capability
+OPEN_DIR = os.O_RDONLY | (os.O_DIRECTORY | os.O_NOFOLLOW if DIR_FD else 0)
+NO_FOLLOW = os.O_NOFOLLOW if DIR_FD else 0
+READ_FLAGS = os.O_RDONLY | (os.O_NONBLOCK | os.O_NOFOLLOW if DIR_FD else 0)
+CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | NO_FOLLOW
+
+
+class Posix:
+    """The descriptor calls, as the snapshot has always made them."""
+
+    @staticmethod
+    def open_dir(path):
+        """Open a folder by path, refusing a link as its last name."""
+        return os.open(path, OPEN_DIR)
+
+    @staticmethod
+    def open_child_dir(parent, name):
+        """Open a folder below an open folder, refusing a link."""
+        return os.open(name, OPEN_DIR, dir_fd=parent)
+
+    @staticmethod
+    def open_file(parent, name, flags, mode=0o777):
+        """Open (or, with O_CREAT, create) a file below an open folder."""
+        return os.open(name, flags, mode, dir_fd=parent)
+
+    @staticmethod
+    def listdir(parent):
+        """List an open folder."""
+        return os.listdir(parent)
+
+    @staticmethod
+    def lstat(parent, name):
+        """Stat a name itself below an open folder."""
+        return os.lstat(name, dir_fd=parent)
+
+    @staticmethod
+    def mkdir(parent, name, mode=0o777):
+        """Make a folder below an open folder."""
+        os.mkdir(name, mode, dir_fd=parent)
+
+    @staticmethod
+    def unlink(parent, name):
+        """Remove a file below an open folder."""
+        os.unlink(name, dir_fd=parent)
+
+    @staticmethod
+    def rmdir(parent, name):
+        """Remove an empty folder below an open folder."""
+        os.rmdir(name, dir_fd=parent)
+
+    @staticmethod
+    def rename(parent, old, new):
+        """Rename a name in one open folder, replacing a file."""
+        os.rename(old, new, src_dir_fd=parent, dst_dir_fd=parent)
+
+    @staticmethod
+    def close(handle):
+        """Close a folder or file descriptor."""
+        os.close(handle)
+
+
+def system():
+    """Return the implementation this system has: descriptors, or the Windows handles (None where neither works)."""
+    if DIR_FD:
+        return Posix
+    if os.name == "nt":
+        import loop_paths_win
+        try:
+            return loop_paths_win.Windows(loop_paths_win.Kernel())
+        except (ImportError, AttributeError, OSError):
+            return None
+    return None
+
+
+IMPL = system()  # a test swaps this for the Windows calls on fakes
+
+
+def supported():
+    """Say whether this system can open names below an open folder at all."""
+    return IMPL is not None
+
+
+def open_dir(path):
+    """Open and hold a folder by path."""
+    return IMPL.open_dir(path)
+
+
+def open_child_dir(parent, name):
+    """Open and hold a folder below a held folder, never through a link."""
+    return IMPL.open_child_dir(parent, name)
+
+
+def open_file(parent, name, flags, mode=0o777):
+    """Open a file below a held folder; return a descriptor (os.read, os.write, os.fstat and os.close work on it)."""
+    return IMPL.open_file(parent, name, flags, mode)
+
+
+def listdir(parent):
+    """List a held folder."""
+    return IMPL.listdir(parent)
+
+
+def lstat(parent, name):
+    """Stat a name itself below a held folder (a link reads as a link)."""
+    return IMPL.lstat(parent, name)
+
+
+def mkdir(parent, name, mode=0o777):
+    """Make a folder below a held folder."""
+    IMPL.mkdir(parent, name, mode)
+
+
+def unlink(parent, name):
+    """Remove a file below a held folder."""
+    IMPL.unlink(parent, name)
+
+
+def rmdir(parent, name):
+    """Remove an empty folder below a held folder."""
+    IMPL.rmdir(parent, name)
+
+
+def rename(parent, old, new):
+    """Rename a name in one held folder, replacing a file."""
+    IMPL.rename(parent, old, new)
+
+
+def close(handle):
+    """Let go of a held folder or a file descriptor."""
+    IMPL.close(handle)

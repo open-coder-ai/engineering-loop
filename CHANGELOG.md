@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.10.
+Version 0.3.11.
+
+- The specs-repo snapshot runs natively on Windows (F-EL-WINNATIVE): every git command in a specs repo or verify
+  checkout opens each name below a held folder by handle (a symlink or junction is never followed, the open handle's
+  final path must be the folder's plus the very name, a short 8.3 name, a stream, a device name or a trailing dot is
+  refused), where POSIX keeps its descriptors unchanged, chosen by `os.supports_dir_fd`. The "cannot do (Windows)"
+  stop is gone; it stays for a system with neither. No file lock on Windows yet (one line says so, once per run).
 
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;

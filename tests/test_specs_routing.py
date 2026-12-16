@@ -312,13 +312,19 @@ class AccountConfig(RepoCase):
         top = os.path.realpath(loop_paths.specs_top(self.specs))
         return loop_paths.notice_stamp("dropped", top, "credential.helper")
 
-    def test_a_system_with_no_dir_fd_stops_the_snapshot_with_one_line_and_this_one_still_runs(self):
-        with mock.patch.object(os, "supports_dir_fd", set()):
+    def test_a_system_with_neither_dir_fd_nor_the_windows_calls_stops_the_snapshot_with_one_line(self):
+        import loop_paths_below
+        with mock.patch.object(loop_paths_below, "IMPL", None):
             with self.assertRaises(loop_paths.NotSet) as stopped:
                 loop_paths.need_dir_fd()
-        self.assertIn("Windows", str(stopped.exception))
+        self.assertIn("neither dir_fd nor the Windows file calls", str(stopped.exception))
         loop_paths.need_dir_fd()  # here dir_fd works: nothing is raised
         with mock.patch.object(os, "open", lambda *args, **kwargs: None):  # a wrapped os.open is not a missing dir_fd
+            loop_paths.need_dir_fd()
+
+    def test_the_windows_calls_alone_are_enough_for_the_snapshot(self):
+        import loop_paths_below
+        with mock.patch.object(loop_paths_below, "IMPL", object()):
             loop_paths.need_dir_fd()
 
     def test_no_file_lock_prints_one_line_once_per_run_and_a_lock_prints_nothing(self):
