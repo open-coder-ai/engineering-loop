@@ -9,7 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.17.
+Version 0.3.18.
+
+- No hand edits of person files, no dead commands at ship (RUN2-B): a test-folder file with no test function (by AST:
+  only imports, assignments, defs, classes and a docstring) is locked by its hash with no red record, a file with a test
+  still needs one; `run_models.py record` keeps a direct run's models in its own `.run/models.json` instead of the
+  settings file's Models line (the skills no longer tell an agent to edit it); ship updates the pull request's title and
+  body with `gh api -X PATCH repos/[o]/[r]/pulls/[n] -f title=... -f body=...`, which the gate allows for those two
+  fields only (any other field, `--input`, a query string or a sub-path stays refused).
 
 - The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
   signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red

@@ -1,4 +1,6 @@
 """The red-record check of check_tests_locked.py lock: every locked non-pin test file needs a recorded red run."""
+import ast
+import hashlib
 import os
 import re
 
@@ -17,10 +19,45 @@ def names_file(test, path):
     return head == path or head.endswith("/" + path)
 
 
-def missing_red(spec_dir, task, files, pins):
-    """Return the locked files (not pins) that no red record of the task names, sorted."""
+HELPER_STATEMENTS = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef,
+                     ast.ClassDef)
+
+
+def is_helper_file(data):
+    """Say whether a test file's bytes hold no test: Python that parses, whose only top-level statements are imports,
+    assignments, defs, classes and a docstring, and in which no function or assigned name starts with "test"."""
+    try:
+        tree = ast.parse(data)
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    for statement in tree.body:
+        docstring = isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
+        if not (docstring or isinstance(statement, HELPER_STATEMENTS)):
+            return False
+    for node in ast.walk(tree):
+        names = [node.name] if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+        names += [target.id for target in getattr(node, "targets", []) if isinstance(target, ast.Name)]
+        if any(name.lower().startswith("test") for name in names):
+            return False
+    return True
+
+
+def locked_helpers(files, read):
+    """Return the locked files that are helpers: read(name) gives the bytes that were hashed, and only a read that
+    matches the locked hash counts, so what was parsed is what is locked."""
+    found = set()
+    for name, digest in files.items():
+        data = read(name)
+        if data is not None and hashlib.sha256(data).hexdigest() == digest and is_helper_file(data):
+            found.add(name)
+    return found
+
+
+def missing_red(spec_dir, task, files, pins, helpers=()):
+    """Return the locked files (not pins, not helpers) that no red record of the task names, sorted."""
     reds = red_tests(spec_dir, task)
-    return sorted(name for name in files if name not in pins and not any(names_file(test, name) for test in reds))
+    return sorted(name for name in files if name not in pins and name not in helpers
+                  and not any(names_file(test, name) for test in reds))
 
 
 def plan_pin_files(spec_dir, task):
@@ -47,8 +84,9 @@ def plan_pin_files(spec_dir, task):
     return {name.strip(" `[]") for name in listed.group(1).split(",")} if listed else set()
 
 
-def refuse_missing_red(spec_dir, task, files, pins, known):
-    """Return 1 after printing the files with no red record, or None when every locked file has one or is a pin.
+def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: None):
+    """Return 1 after printing the files with no red record, or None when every locked file has one, is a pin or
+    holds no test (a helper, locked by its hash alone: read(name) gives its bytes).
 
     A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked.
     """
@@ -66,7 +104,8 @@ def refuse_missing_red(spec_dir, task, files, pins, known):
               "of the task's requirements (plan.md); fix the plan, or record a red run for the test.")
         return 1
     fresh = [name for name in files if name not in known]
-    missing = missing_red(spec_dir, task, fresh, set(pins))
+    helpers = locked_helpers({name: files[name] for name in fresh if name not in pins}, read)
+    missing = missing_red(spec_dir, task, fresh, set(pins), helpers)
     if not missing:
         return None
     print(f"tests locked: REFUSED ({len(missing)} locked test file(s) of {task} have no red record)")
@@ -74,5 +113,6 @@ def refuse_missing_red(spec_dir, task, files, pins, known):
         print(f"- {name}")
     print("Run each new test on the code before the change and record its failing line: "
           f"collect_run_summary.py record {spec_dir} red --task {task} --test [file and name] --output [line]. "
-          "A pin test (a requirement the spec marks as unchanged behaviour) is named with --pin [file] instead.")
+          "A pin test (a requirement the spec marks as unchanged behaviour) is named with --pin [file] instead. "
+          "A file with no test function (a helper) needs no red record.")
     return 1

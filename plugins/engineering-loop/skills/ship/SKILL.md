@@ -84,7 +84,7 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    (with its RUN-LOG line) for the task it belongs to (a fix outside its sizing block is a PLAN GAP, as in build), re-run the affected tests locally
    yourself, run `... loop_gate.py" check commit`, commit. That commit makes the verification record stale, so
    before pushing run the verify stage again with a fresh verifier agent, then commit the specs repo and push.
-   After every re-verification update the pull request's body (`gh pr edit`) so it reports the new record: the
+   After every re-verification update the pull request's title and body so it reports the new record: the
    commit verified and the requirements' results. **After every push in this step, step 5 included, watch CI again
    for the new head as above**; the three-round limit counts the rounds of both. At most three rounds. Never disable or skip a check. Where Chock is at the repo level its CI gate is one of the
    checks: a refusal there is fixed like any other failure, by changing the code, never the policy.

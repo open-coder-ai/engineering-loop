@@ -47,6 +47,8 @@ WRITES = ("POST", "PUT", "PATCH", "DELETE")
 # The endpoints an api write is refused on. Opening a pull request (POST pulls) and a merge (PUT pulls/N/merge) have
 # their own rules in gate_judge_gh_rules, so they are left to those.
 WRITE_PATH = re.compile(r"^repos/[^/\s]+/[^/\s]+/(pulls|issues|git/refs|merges|comments|labels|milestones)(?:[/?]|$)")
+EDIT_PULL = re.compile(r"^repos/[^/\s]+/[^/\s]+/pulls/\d+/?$")  # the pull request itself: no query, no sub-path
+EDIT_FIELDS = ("title", "body")  # the only fields a gh api PATCH of a pull request may set, as gh pr edit's two
 OPEN_PULL = re.compile(r"^repos/[^/\s]+/[^/\s]+/pulls/?(?:\?\S*)?$")
 MERGE_PULL = re.compile(r"^repos/[^/\s]+/[^/\s]+/pulls/[^/\s]+/merge\b")
 GRAPHQL_MUTATION = re.compile(r"\b(addComment|closePullRequest|reopenPullRequest|closeIssue|reopenIssue|"
@@ -96,6 +98,34 @@ def edit_only_text(args):
     return True
 
 
+def field_keys(after):
+    """Return the keys of every -f/-F/--field/--raw-field a gh api command sets, or None when it reads a body from
+    --input (a file or stdin the gate cannot judge)."""
+    keys = []
+    for index, token in enumerate(after):
+        field = None
+        if token == "--input" or token.startswith("--input="):
+            return None
+        if token in ("-f", "-F", "--field", "--raw-field") and index + 1 < len(after):
+            field = after[index + 1]
+        elif re.match(r"^--(?:raw-)?field=", token):
+            field = token.split("=", 1)[1]
+        elif re.match(r"^-[fF][^-]", token):
+            field = token[2:]
+        if field is not None:
+            keys.append(field.partition("=")[0])
+    return keys
+
+
+def title_body_edit(method, path, after):
+    """Say whether a gh api call is the PATCH of a pull request that sets nothing but its title or body (the same
+    two fields gh pr edit may set), through -f/-F fields only."""
+    if method != "PATCH" or not EDIT_PULL.match(path):
+        return False
+    keys = field_keys(after)
+    return bool(keys) and all(key in EDIT_FIELDS for key in keys)
+
+
 def api_refusal(after, graph, blob):
     """Return the refusal for a gh api call (words after "api") that writes where no agent writes, else []."""
     if graph:
@@ -111,6 +141,8 @@ def api_refusal(after, graph, blob):
         if not WRITE_PATH.match(path):
             continue
         if (method == "POST" and OPEN_PULL.match(path)) or (method == "PUT" and MERGE_PULL.match(path)):
+            continue
+        if title_body_edit(method, path, after):
             continue
         return [API_WRITE.format(method=method, what=path.partition("?")[0])]
     return []
