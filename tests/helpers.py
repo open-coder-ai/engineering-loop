@@ -237,8 +237,15 @@ LINEAR_LIMIT = 8  # a 4-times input takes about 4 times as long if linear, 16 ti
 
 
 # CPU seconds: process_time, except where it only ticks every 15.6 ms (Windows), when a run of a few ms reads 0 or 15.6 ms
-# and a ratio of two reads is grain, not growth; the wall clock (perf_counter) is then the finer measure.
-CPU = time.process_time if time.get_clock_info("process_time").resolution <= 0.001 else time.perf_counter
+# and a ratio of two reads is grain, not growth; the wall clock (perf_counter) is then the finer measure. Windows reports
+# a resolution of 1e-07 for process_time yet ticks at 15.625 ms (measured: ratios of 15.625, 23.4375 and 31.25 are
+# whole ticks over the 2 ms floor), so the name is tested as well as the reported resolution.
+def cpu_clock(system=os.name, resolution=time.get_clock_info("process_time").resolution):
+    """Return the clock growth() reads by default: process_time where it is fine-grained, else perf_counter."""
+    return time.perf_counter if system == "nt" or resolution > 0.001 else time.process_time
+
+
+CPU = cpu_clock()
 
 
 def growth(work, size, clock=None, runs=3):

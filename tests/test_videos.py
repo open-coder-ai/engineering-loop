@@ -3,6 +3,7 @@ first frame that is the drawn title, not a black fade-in."""
 import hashlib
 import json
 import os
+import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -121,6 +122,48 @@ class VideoTests(unittest.TestCase):
             ink = sum(1 for p in pixels if luminance(p) > 180) / len(pixels)
             self.assertTrue(mean > luminance(paper) + 6 or ink > 0.005,
                             f"{name}.gif opens on a blank frame (mean {mean:.1f}, text pixels {ink:.4f})")
+
+
+def read(path):
+    """Return the text of a file under the repository root."""
+    with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+        return handle.read()
+
+
+class VideoPageTests(unittest.TestCase):
+    ORDER = ["how-it-works", "install", "start-a-project", "a-run", "check-and-merge"]
+
+    def test_the_videos_are_the_five_in_the_page_order(self):
+        self.assertEqual(sorted(self.ORDER), names())
+
+    def test_the_page_links_each_video_in_order_as_a_gif_wrapped_in_a_link_to_its_mp4(self):
+        text = read("docs/videos.md")
+        found = re.findall(r'<a href="videos/([^"]+)\.mp4"><img src="videos/([^"]+)\.gif" width="100%"', text)
+        self.assertEqual(found, [(n, n) for n in self.ORDER])
+        headings = re.findall(r"^## (.+)$", text, re.M)
+        self.assertEqual(len(headings), len(self.ORDER))
+
+    def test_every_link_and_picture_on_the_page_resolves(self):
+        for target in re.findall(r'(?:\]\(|src="|href=")([^)"\s]+)', read("docs/videos.md")):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", target)), target)
+
+    def test_the_readme_links_the_four_process_videos_to_their_sections(self):
+        text, page = read("README.md"), read("docs/videos.md")
+        anchors = {a.lower().replace(" ", "-") for a in re.findall(r"^## (.+)$", page, re.M)}
+        links = re.findall(r"\]\(docs/videos\.md#([^)]+)\)", text)
+        self.assertEqual(links, ["install", "start-a-project", "a-run", "check-and-merge"])
+        for link in links:
+            self.assertIn(link, anchors)
+
+    def test_the_quick_start_shows_the_install_and_start_videos_at_the_top_of_their_sections(self):
+        text = read("docs/quick-start.md")
+        for name, heading in (("install", "**1. Install"), ("start-a-project", "**2. Start")):
+            gif = f'<p><a href="videos/{name}.mp4"><img src="videos/{name}.gif" width="100%"'
+            self.assertEqual(text.count(gif), 1, name)
+            self.assertEqual(text.index(gif) < text.index(heading) < text.index(gif) + 300, True, name)
+
+    def test_the_docs_index_lists_the_videos_page(self):
+        self.assertIn("(videos.md)", read("docs/README.md"))
 
 
 if __name__ == "__main__":

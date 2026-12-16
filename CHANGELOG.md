@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.29.
+Version 0.3.30.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
   the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited
@@ -38,6 +38,12 @@ Version 0.3.29.
   one picture of "answer once, it runs, you merge one pull request", a marked slot for the explainer video, three "what
   you get" lines and links. Its long sections moved to `docs/quick-start.md` (what you are asked and when, each Allow
   prompt, Windows) and `docs/overview.md`, with nothing deleted. A test runs or checks every command shown.
+
+- The guard scan reads blobs on Windows (WIN-D): `select()` cannot wait on a pipe there, so every blob came back
+  unreadable and each file was reported as not scanned; the reader now waits in a helper thread with the same
+  deadline. The project-folder walk by path (no folder descriptors, as on Windows) refuses a folder swapped for a
+  link after it was listed, and a file or folder above it that is a link, as best-effort (cannot check). A file whose listed size is
+  already past the 1 GiB hash cap is no longer opened before the walk stops.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`

@@ -3,10 +3,14 @@
 You need `git`, the GitHub CLI signed in (`gh auth login`) and Python 3.9 or later. Which agents get the gate's
 pre-action hook, and what checks the others: [Getting started](getting-started.md#which-agents-get-a-hook).
 
+<p><a href="videos/install.mp4"><img src="videos/install.gif" width="100%" alt="Install and set up"></a></p>
+
 **1. Install, in Claude Code (two lines):**
 
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
+
+<p><a href="videos/start-a-project.mp4"><img src="videos/start-a-project.gif" width="100%" alt="Start a project"></a></p>
 
 **2. Start, in the folder of your project (or an empty one):**
 

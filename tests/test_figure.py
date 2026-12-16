@@ -92,7 +92,7 @@ LIBRARIES = (
     # F-EL-WINNATIVE: the snapshot's folder calls (descriptors, or Windows handles), imported by loop_paths.py
     "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
     # H5 check_backlog split
-    "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
+    "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_links.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",
     # H5 preflight split
     "preflight_base.py", "preflight_context.py", "preflight_files.py", "preflight_probe.py",

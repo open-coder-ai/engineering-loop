@@ -26,6 +26,7 @@ from check_backlog_mock import (
     DESIGN_DIR, MOCK_ADDRESS, MOCK_BARRED, MOCK_COMMENT, MOCK_IMAGE_ATTRS, MOCK_IMAGE_TAGS, MockScan, css_problems,
     mock_problems, screen_sections, through_link,
 )
+import check_backlog_links as links
 from check_backlog_amend import (
     AMENDMENTS, AMEND_BLOCK, AMEND_FIELDS, AMEND_PLACEHOLDERS, AMEND_RULE, amendment_findings, block_findings,
 )
@@ -61,14 +62,15 @@ DESIGN = "design.md"
 MOCK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")
 
 
-def opened(path, entry=None, dir_fd=None):
+def opened(path, entry=None, dir_fd=None, root=None):
     """Return (descriptor, fstat) of a regular file, opened without following a link or blocking; else stop.
 
     dir_fd, the walk's open folder, makes the open relative to it, so no folder above the file can be swapped.
     entry, the listing's DirEntry, must name the file that was opened: its lstat is taken just before the open, and a
     file swapped for another file in between is refused (st_dev and st_ino both compared).
     """
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | links.NOFOLLOW
+    links.under(path, root, dir_fd)
     try:
         descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
         info = os.fstat(descriptor)
@@ -90,17 +92,6 @@ def opened(path, entry=None, dir_fd=None):
     return descriptor, info
 
 
-def descended(parent, entry):
-    """Return the descriptor of a folder opened inside the parent's, never through a link; stop if it was swapped."""
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
-    try:
-        return os.open(entry.name, flags, dir_fd=parent)
-    except OSError as error:
-        why = "it changed while it was read" if error.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT) \
-            else error.strerror
-        stop(f"cannot check {shown(entry.path)}: {why}")
-
-
 def over_hash_cap(budget, path):
     """Stop (cannot check) naming the folder, the cap, the file the walk was at and what to move out."""
     stop(f"cannot check {shown(budget['root'])}: its files pass {HASH_CAP // 2 ** 30} GiB (the walk was at "
@@ -110,11 +101,11 @@ def over_hash_cap(budget, path):
 def sha256(path, entry=None, budget=None, dir_fd=None):
     """Return the sha256 of a regular file, with line endings read as LF so a checkout on Windows hashes the same.
 
-    The file is read as a stream of 1 MB pieces, so its size costs no memory. budget, {"left": bytes, "root": folder},
-    holds the bytes one walk may still hash; past it the walk stops (cannot check), before reading a file whose size
-    alone passes it (a sparse file of a terabyte is never read).
+    Read in 1 MB pieces. budget, {"left": bytes, "root": folder}, holds the bytes one walk may still hash; past it the
+    walk stops (cannot check), before the file is opened when its listed size passes it (a terabyte file is never read).
     """
-    descriptor, info = opened(path, entry, dir_fd)
+    links.listed_size(entry, budget, over_hash_cap, path)
+    descriptor, info = opened(path, entry, dir_fd, budget and budget["root"])
     digest, carry = hashlib.sha256(), b""
     try:
         if budget is not None and info.st_size > budget["left"]:
@@ -279,7 +270,8 @@ def walk_pinned(top, skip=(), leave=()):
                 if frame[1] is not None:
                     os.close(frame[1])
                 continue
-            frames.append([entry.path, descended(frame[1], entry) if FD_WALK else None, None])
+            below = links.descended(frame[1], entry) if FD_WALK else links.real_folder(entry)
+            frames.append([entry.path, below, None])
     finally:
         for frame in frames:
             if frame[1] is not None:

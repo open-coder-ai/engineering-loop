@@ -318,6 +318,8 @@ class Round2(Ship):
         self.assertFalse(os.path.exists(self.target))
 
     def test_a_mode_only_change_is_in_the_diff_and_applies(self):
+        if os.name == "nt":
+            self.skipTest("a Windows file has no executable bit to change")
         os.chmod(os.path.join(self.folder, "tests", "check.txt"), 0o755)
         code, out, err = self.again()
         self.assertEqual((code, err), (0, ""), out)
@@ -328,6 +330,8 @@ class Round2(Ship):
         self.assertEqual(self.modes(baseline), self.modes(shipped))
 
     def test_a_permission_the_diff_cannot_carry_is_named_in_the_diff_and_the_output(self):
+        if os.name == "nt":
+            self.skipTest("Windows has no permission bits beyond read-only")
         os.chmod(os.path.join(self.folder, "tests", "check.txt"), 0o600)
         code, out, err = self.again()
         self.assertEqual((code, err), (0, ""), out)
@@ -426,7 +430,7 @@ class Round2(Ship):
         baseline, shipped = self.copy_of(self.base), self.copy_of(self.latest())
         with open(os.path.join(self.target, "change.diff"), "rb") as source:
             done = subprocess.run([patch, "-p1", "-d", baseline], stdin=source, capture_output=True, check=False)
-        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return baseline, shipped
 
     def old_file(self, secret_at, change_at, count=9):
@@ -582,6 +586,8 @@ class Round2(Ship):
 
     @unittest.skipUnless(helpers.can_symlink(), "this process cannot create symbolic links")
     def test_a_symbolic_link_name_with_a_newline_is_escaped_in_the_note(self):
+        if os.name == "nt":
+            self.skipTest("a name with a newline cannot exist on Windows")
         os.symlink("a.txt", os.path.join(self.folder, "bad\nname"))
         code, out, err = self.again()
         self.assertEqual((code, err), (0, ""), out)
