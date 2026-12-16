@@ -9,7 +9,18 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.30.
+Version 0.3.31.
+
+- The skills say what the README says (ES-8). A first start asks one message of questions before the intake's own: the
+  split name (`release-1` recommended) is now a question of setup's one message, not a separate one ahead of it. The
+  amend flow of `idea-to-pr` (`amend`, `approve`, `resume --approval`, `amend --cancel`) is run at the app's
+  permission prompt, not typed in a terminal, and the sentence that let `approve` be typed is gone; the quick start
+  lists the few commands a person does type (`gh auth login`, `gh auth setup-git` when asked, the Chock repo block)
+  and shows `--remote local` as the labelled offline choice. `onboard.py run` ends with "the session fills the 7
+  commands", counted from the settings file, not "fill the commands"; a remote the loop's own git cannot read is
+  refused with `--remote local` for a path or file remote, and with ssh or a person's step, not a typed
+  `gh auth setup-git`, for a GitHub one. The rules skill is the one place that says what `python` means in a
+  printed command (the interpreter `doctor` names); retro and import-spec point to it.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
   the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited

@@ -1,6 +1,6 @@
 ---
 name: setup
-description: One-time setup of a repo for the engineering loop, run by itself on the first idea-to-pr or run. One message of questions (the four models, budget, guardrails, git hooks), then onboard.py makes the specs repo (a sibling folder), the complete settings file and the hooks, all or nothing; the agent fills the detected commands. Use when starting a new project or bringing an existing repo into the loop.
+description: One-time setup of a repo for the engineering loop, run by itself on the first idea-to-pr or run. One message of questions (the four models, budget, guardrails, git hooks, and the split name when idea-to-pr starts it), then onboard.py makes the specs repo (a sibling folder), the complete settings file and the hooks, all or nothing; the agent fills the detected commands. Use when starting a new project or bringing an existing repo into the loop.
 argument-hint: "[--new repo-name --template owner/template]"
 ---
 
@@ -29,8 +29,10 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    makes the same checks first and stops, making nothing, on a fix its answers need.
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
-   is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; a local repository with no
-   remote only as the labelled last choice, good for one direct run, because a project run later needs a remote);
+   is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local
+   repository with no remote, only as the labelled offline choice (no GitHub at all), good for one direct run, because
+   a project run later needs a remote; a clone whose remote is a path or `file://` is not an answer: the loop's own git
+   cannot read it);
    whether to make the project's own private GitHub repo `<owner>/<project>` from the folder (the one `project remote:`
    line of `status` says what is possible; **recommended: yes when gh is signed in**; a folder that already has an
    origin keeps it, and that question is left out);
@@ -38,7 +40,9 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    (explore, write, review, lead: mandatory, never assumed; `models.md` has the tier rule as a recommendation only); the
    budget per run, its default shown (80 agent runs, no token limit); Chock guardrails (recommended: none to start, or
    repo, agent, both: step 4 has the blocks); the git hooks (recommended: yes); and, only when `status` said the folder is
-   not a git repository, `git init` (recommended: yes). With `--no-questions`, stop: the models and the specs location cannot be assumed. A question dismissed or left
+   not a git repository, `git init` (recommended: yes); and, only when `idea-to-pr` started setup (a project intake),
+   which split this work belongs to, with `release-1` as the recommended answer (the rule is `idea-to-pr` step 0:
+   it is asked here and never again; `run` has no split and leaves the question out). With `--no-questions`, stop: the models and the specs location cannot be assumed. A question dismissed or left
    unanswered is never read as a choice and never falls back to a local repository: ask it once more in plain text,
    and if there is still no answer stop and print the one command that sets it (`onboard.py run ... --remote github`).
    Never search the disk for a folder.
@@ -49,11 +53,13 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    first commit when the folder has none, and the push; a file that looks like a secret stops it before anything is
    made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
    remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
-   prints the one fix: an ssh remote or `gh auth setup-git`; a new GitHub remote is made in the form, https or ssh,
+   prints the one fix: an ssh remote, `--remote local` for a path remote, or a sign-in only the person can do; a new GitHub remote is made in the form, https or ssh,
    that the loop's own git reads, and the last lines say which), the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email`), then run it again at their word.
    Never work round a failure by hand and never leave a half-made folder.
-4. Read the repo and fill the lines marked `[to detect]` in the settings file (step 3, the commands; **run each once**
+4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
+   unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
+   who edits nothing. Read the repo and fill each line marked `[to detect]` in the settings file (step 3, the commands; **run each once**
    and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
    level they chose: give the block in step 4. Then report as step 6 says and go back to the stage that called you,
    with no further question: the person's next message is the first intake question.
@@ -158,7 +164,9 @@ gate.
    missing policies, unless the person asks.
 5. **Chock is at neither level:** ask once, as one question with four answers, and honor the answer:
    **repo**, **agent**, **both**, or **none**. With `--no-questions` do not ask; record "not asked".
-   - *repo*: give the person ONE block to paste in their own terminal, built for this repo's stack:
+   - *repo*: the one block a person types in their own terminal in the whole first run, because only a person changes
+     what is enforced and no permission prompt carries it (`docs/quick-start.md`, "What you type" says so). Give the
+     person ONE block to paste, built for this repo's stack:
      ```
      pipx install chock
      chock init . --agents claude cursor copilot

@@ -30,8 +30,8 @@ If the input is `finish [split]`, run only this. It starts no session, opens not
    pull request (the gate refuses the pull request without a current record). Only a person opens and merges the final pull request; you run neither.
 
 ## Intake
-First ask which split this work belongs to, offering the default `release-N`; never guess when several open splits
-exist. Create it, when it does not exist, with `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add`
+The split this work belongs to is already named: step 0 asked it inside setup's one message (never again here, and
+never guessed when several open splits exist). Create it, when it does not exist, with `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add`
 followed by `--name [split]`. Write into `[specs repo]/[project]/[split]/` from the split templates in
 `skills/rules/templates/project-*.md` (`project-brief.md`, `project-rules.md`, `project-decisions.md`,
 `project-preflight.md`, `project-human-checks.md`, plus `project-design.md` when the project has screens and `project-contracts.md` when features share a contract); fields are
@@ -47,11 +47,20 @@ cannot know is marked `[to fill in]` in `preflight.md`, `rules.md` and `human-ch
 through the steps below with them, answer each open question, delete it, and fill in what is marked, so that `check`
 and the challenger judge the finished folder.
 
-0. **Setup, then models, first and once.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the
-   production repo first: exit 1 means setup has not run, so follow the `engineering-loop:setup` skill now, its one
-   message of questions first (it asks the four models, so do not ask them again); exit 2 means stop with its line. When the
-   settings file's "Models" line already names all four groups, use them. Otherwise, before any other question, read `models.md` and ask the person for the model of each
-   group in one batch (`AskUserQuestion`; record the batch, `question` in `run-log.md`): explore/design, write/code, review and the lead (every feature session). The tier rule may be shown as the
+0. **Setup, the split and the models: one message, first and once.** Run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the production repo first. Whatever it says, the
+   person gets exactly one message of questions before the intake's own, and its first question is the split:
+   which split this work belongs to, with `release-1` as the recommended answer (the default `release-N`, the next
+   free number when one exists; when several open splits exist, list them and let the person choose).
+   - Exit 1 (setup has not run): follow the `engineering-loop:setup` skill now. Its one message carries the split
+     question and the four models, so ask neither again.
+   - Exit 0, and the settings file's "Models" line names all four groups: use them; the split question is the one
+     message, asked alone, unless the person's input already named an open split.
+   - Exit 0, models not named: one message holds the split question and, after reading `models.md`, the model of each
+     group: explore/design, write/code, review and the lead (every feature session).
+   - Exit 2: stop with its line.
+
+   Ask it as one batch (`AskUserQuestion`; record the batch, `question` in `run-log.md`). The tier rule may be shown as the
    recommendation, never applied unasked: the person must name a model for each group, and the run does not go on
    without it. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
    their answers. Write them in `decisions.md`; step 11 passes them to `project_step.py start`, which records them.
@@ -177,7 +186,7 @@ and the challenger judge the finished folder.
      lacks, has no command of its own: `resume` runs only the features it does not block and `finish` records the split incomplete, and
      an edited split document stops `resume` because the approved content changed after the run began; approving again
      does not clear that for a started split: the route is `project_run.py amend`, the edit, `approve`, then `resume --approval HASH`,
-     or `amend --cancel` to abandon it, each a person's step, see `## Amend`), the split
+     or `amend --cancel` to abandon it, each run by you at the app's permission prompt, see `## Amend`), the split
      budget reached, the "Stop after" run of failed or parked features (each feature counts once; the person's `resume` lifts the stop), a red project branch after a repair run, a
      stop request;
    - that each feature reaches the project branch by fast-forward through the driver, with no pull request;
@@ -197,7 +206,7 @@ and the challenger judge the finished folder.
    is not approved. To approve the documents alone use `approve [project]/[split] --by [name]`; to approve one later feature
    of an approved split use `approve [project]/[split]/[feature] --by [name]`. Never run one in a permission mode that does
    not prompt (the gate refuses it there) and never with an agent marker unset; a refusal is reported, not worked around.
-   The person may instead run it in their own terminal and tell you. `approve` writes `approval.json` and the settings lines
+   `approve` writes `approval.json` and the settings lines
    and commits nothing: once it exits 0, commit `[project]/[split]/approval.json`, each approved feature's
    `[project]/[split]/[feature]/approval.json`, and the settings file `[project]/[split]/engineering-loop.md`, by file, as
    above. Never edit the folder after it.
@@ -236,15 +245,18 @@ Any edit to the folder after approval needs a new approval (`project-mode.md`).
 ## Amend
 If the input is `amend [split]`, run only this: it changes the documents or features of a split a run has started
 (an approved split nothing has run is edited and approved again, Intake step 10). It starts no session and merges
-nothing. The first command is the person's, and so is every approval: you never run `project_run.py amend`,
-`project_run.py amend --cancel`, `project_run.py resume --approval HASH` or `check_backlog.py approve` for it.
+nothing. The first command is the person's, and so is every approval, and none is typed: you run `project_run.py amend`,
+`project_run.py amend --cancel`, `project_run.py resume --approval HASH` and `check_backlog.py approve` each as one
+command on its own, every word written out, and the app shows the person the command at its permission prompt: their
+Allow is the step, their Deny stops it (a refusal is reported, never worked around). In a session with no person
+(`claude -p`) they are refused.
 1. **Ask.** What changes and why, and which unstarted features it touches (a parked or failed feature counts as
    unstarted).
 2. **What it means for merged work.** Merged work changes only by new features, never by editing a merged feature's
    block, spec or locked tests; a rule that changes is met for merged code by a new feature that covers it, which
    goes under `Merged work` in the record. A locked test changes only by the lock's approved-correction route, as
    `rules/SKILL.md` says; the amendment is not that route. Settle with the person which new features cover what.
-3. **Open it.** Tell the person to run, in their own terminal (a person's step, `gate-layers.md`):
+3. **Open it.** Run, at the permission prompt (a person's step, `gate-layers.md`):
    `python [plugin scripts path]/project_run.py amend --split [split] --repo [production repo]`. It refuses while a
    driver, a run or a session lives and while an amendment is open, and it writes the skeleton block of
    `[split]/amendments.md` with the number, date, previous approval and feature states: never type a hash. Until the
@@ -256,15 +268,15 @@ nothing. The first command is the person's, and so is every approval: you never 
    save its reply to `[project]/.intake/[split]/findings-backlog-amend.md` and check its count line with the `findings`
    command of Intake step 9, fix each blocking finding at the folder and
    rerun `check`. Its amendment checks are advisory: the person reads them with the record.
-6. **Approve and re-pin.** Show the person the record and what changed. They approve in their own terminal, as
+6. **Approve and re-pin.** Show the person the record and what changed. They approve at the permission prompt, as
    Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature
    needs the person's approval again after a split change). `approve` prints `approved content: HASH` (12 hex digits)
-   and, while an amendment is open, the next command; the person copies `HASH` from there and runs
+   and, while an amendment is open, the next command; copy `HASH` from that line and run, at the prompt,
    `python [plugin scripts path]/project_run.py resume --approval HASH --split [split] --repo [production repo]`.
    Nobody computes, guesses or tries a hash. It runs no item; the lead then runs plain
    `resume`. Commit the amended folder by file, as Intake step 10 says.
-7. **Or cancel.** To abandon the amendment, the person restores the documents to what the pin approved (for example
-   from git) and runs, in their own terminal,
+7. **Or cancel.** To abandon the amendment, restore the documents to what the pin approved (for example
+   from git) and run, at the permission prompt,
    `python [plugin scripts path]/project_run.py amend --cancel --split [split] --repo [production repo]`. It removes the
    last block of `amendments.md` and clears the open amendment, and it re-pins nothing. It refuses when the documents
    differ from the pin (it names the files) or when they were approved again (then the way on is `resume --approval
