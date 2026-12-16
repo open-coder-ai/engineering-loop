@@ -8,6 +8,7 @@ test_gate_trust
 test_git_routing
 test_interpreter
 test_loop_gate
+test_onboard_es3
 test_preflight
 test_project_trust_more
 test_python_version

@@ -11,6 +11,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.18.
 
+- One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
+  GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
+  an origin the folder has is kept; a file that looks like a secret stops it before anything is made), and a new GitHub
+  remote is made in the form, https or ssh, that the loop's own git reads, named in the last lines. `onboard.py doctor`
+  prints one pass or one fix per check (platform, python, git, gh sign-in, network, plugin version against the
+  marketplace, the loop's git reading the remotes); `run` makes the same checks first and stops, making nothing, on a
+  fix its answers need.
+
 - No hand edits of person files, no dead commands at ship (RUN2-B): a test-folder file with no test function (by AST:
   only imports, assignments, defs, classes and a docstring) is locked by its hash with no red record, a file with a test
   still needs one; `run_models.py record` keeps a direct run's models in its own `.run/models.json` instead of the

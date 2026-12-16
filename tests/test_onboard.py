@@ -30,7 +30,9 @@ class Onboard(unittest.TestCase):
         with open(config, "w", encoding="utf-8") as handle:
             handle.write("[user]\n\tname = Test Person\n\temail = person@example.com\n")
         self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.top, "loop-home"), "GIT_CONFIG_GLOBAL": config,
-                    "HOME": os.path.join(self.top, "home"), "USERPROFILE": os.path.join(self.top, "home")}
+                    "HOME": os.path.join(self.top, "home"), "USERPROFILE": os.path.join(self.top, "home"),
+                    "ENGINEERING_LOOP_MARKETPLACE_URL": "file://" + os.path.join(
+                        SCRIPTS, "..", ".claude-plugin", "plugin.json")}  # the doctor reads no network in a test
         self.project = os.path.join(self.top, "proj")
         os.mkdir(self.project)
 

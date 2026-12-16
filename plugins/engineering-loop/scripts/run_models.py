@@ -4,8 +4,8 @@ Usage: python run_models.py record SPEC_DIR --model-explore M --model-write M --
        python run_models.py show SPEC_DIR
 
 `record` needs all four groups (flags given now replace what an earlier record held) and writes
-SPEC_DIR/.run/models.json, as project_step.py start records a project's answers in status.json. `show` prints the recorded
-answers, one `--model-[group] [name]` flag per group, or exits 1 when none were recorded.
+SPEC_DIR/.run/models.json, as project_step.py start records a project's answers in status.json.
+`show` prints the recorded answers, one `--model-[group] [name]` flag per group, or exits 1 when none were recorded.
 """
 import argparse
 import json
