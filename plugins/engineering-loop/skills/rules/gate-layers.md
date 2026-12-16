@@ -81,7 +81,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `--get-regexp`, `--list` first, after any of `--show-origin`, `--show-scope`, `-z` and `--name-only`, is a read;
   `--add`, `--unset`, `--replace-all`, `--edit` and a set with a value are refused. The program text of sed, awk and
   grep, and awk's `-F` value, are not paths (a glob in them is not matched on disk), but a path they spell and every
-  file operand are judged. A plugin script run as `python3 $M/x.py` is a read when `M` is assigned once as
+  file operand are judged. A plugin script run as `python3 $M/<script>` is a read when `M` is assigned once as
   `M=<plugin>/scripts` and used only that way. A loop variable read (`$V`, `${V+x}`, `${V:-x}`) is a read; setting or
   unsetting the loop home is refused. The body of a quoted heredoc that cat, tee or another plain reader takes alone
   on its line is data; a heredoc a shell or an interpreter reads, and an unquoted one, is judged as commands. Still
