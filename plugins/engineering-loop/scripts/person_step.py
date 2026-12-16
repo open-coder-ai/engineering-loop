@@ -3,7 +3,8 @@
 Eleven commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
 `loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
 and `resume --approval`, and `close_review.py accept-finding`; `amend --cancel` is `amend` too. In a person's own
-terminal they run as they always have.
+terminal they run as they always have. (The bootstrap push, `git push origin <default>` before a split is approved,
+is the same prompt without a grant: gate_bootstrap.py.)
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
 the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
 script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR

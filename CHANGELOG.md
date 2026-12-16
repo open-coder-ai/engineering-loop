@@ -9,8 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.10.
+Version 0.3.11.
 
+- Every person-only step is a permission prompt, not a typed command (ES-1): the bootstrap's first push,
+  `git push origin <default branch>` of the commits intake drafted, goes to the person's prompt before any split is
+  approved (it names the remote, the commits and the files; Allow is the push, Deny pushes nothing; every other push to
+  the default branch and any headless run stay refused), `accept-config`'s prompt names each setting it records, and
+  the refusal that asks for it prints the machine's python and the script's path.
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
   a catch-up session starts only on a conflict or when the merged tree fails a check. `status.md` shows every live

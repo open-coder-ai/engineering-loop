@@ -3,6 +3,8 @@ import json
 import os
 import re
 
+import gate_bootstrap
+import gate_confread
 import gate_layout2
 import gate_trust
 import person_step
@@ -102,6 +104,21 @@ def person_step_answer(payload, command, repo):
         person_step.write_grant(script, words, folder, command, payload.get("tool_use_id"), payload.get("session_id"))
     except OSError as error:
         return f"Engineering loop: refused. The grant for this person's step could not be written ({error})."
-    decision = {"permissionDecision": "ask", "permissionDecisionReason": person_step.ask_reason(script, words)}
+    reason = person_step.ask_reason(script, words)
+    if words[0] == "accept-config":  # the prompt names each setting it records, read now
+        reason += " What it records: " + " ".join(gate_confread.pending(folder)) + " (a person's check of git config)."
+    ask(reason)
+    return ""
+
+
+def ask(reason):
+    """Print the hook's answer that sends a call to the person's permission prompt, with the reason it shows."""
+    decision = {"permissionDecision": "ask", "permissionDecisionReason": reason}
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+
+
+def bootstrap_answer(facts):
+    """Send the bootstrap push gate_bootstrap.candidate found to the person's permission prompt, which names what it
+    pushes (the prompt was asked for: the hook never answers allow)."""
+    ask(gate_bootstrap.ask_reason(facts))
     return ""

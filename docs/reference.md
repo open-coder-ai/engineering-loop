@@ -37,6 +37,10 @@ the app's permission prompt, in the default, acceptEdits, auto and plan modes, a
 Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.
 In bypassPermissions, dontAsk or a mode it does not know the hook denies the call; it never allows one. The limits are in [SECURITY.md](../SECURITY.md).
 
+One more step goes to the same prompt, with no grant: a new project's first push, `git push origin <default branch>`, of
+the CI workflow and tests intake drafted, before any split is approved. The prompt names the remote, the commits and
+the files; Allow is the push, Deny pushes nothing. Every other push onto the default branch stays refused.
+
 ### `project_step.py`: the project's steps
 
 Run from the production repo, by the lead agent: the `project-lead` skill runs each step in your session, `run` as a

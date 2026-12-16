@@ -3,6 +3,7 @@ split of loop_gate.py)."""
 import json
 
 import gate_agents
+import gate_bootstrap
 import gate_confread
 import gate_lines
 import gate_readings
@@ -16,7 +17,8 @@ from gate_hooks import HOOK_BUDGET, mark_hook_seen
 from gate_rules import deny
 from gate_unlinked import powershell_names_known, powershell_paths, unlinked_refusal
 from loop_gate_hookio import (
-    ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, file_judged, path_values, person_step_answer, websocket_monitor,
+    ACCEPT_CONFIG, FILE_TOOLS, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, path_values, person_step_answer,
+    websocket_monitor,
 )
 from loop_gate_judge import Judge
 from loop_md import stdin_text
@@ -150,8 +152,12 @@ def hook_event_judged(payload=None):
                 elif state:  # a path the call names is one of the loop's own state files
                     refuse(state, repo, payload, gate_seen.rule_ids(state) or ["gate-refusal"])
                 return 0
+            facts = None
             try:
                 with phase("judging the command"):
+                    facts = gate_bootstrap.candidate(command, repo, payload.get("permission_mode")) \
+                        if tool in (None, "Bash") else None
+                    gate_bootstrap.ACTIVE["facts"] = facts
                     reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                         if tool in FILE_TOOLS else judged(command, repo)
                     if patched:  # a patch given to a shell writes the files it names: judged as a file tool's write
@@ -166,6 +172,7 @@ def hook_event_judged(payload=None):
                           "it refuses. " + (TIMEOUT_ADVICE + spent_note() if CLOCK["expired"] else
                                             "Run it again, or ask a person."))
                 timed_out = bool(CLOCK["expired"])
+            gate_bootstrap.ACTIVE["facts"] = None
             if not reason and tool in (None, "Bash"):
                 with phase("checking a person's step"):
                     reason = person_step_answer(payload, command, repo)
@@ -175,6 +182,8 @@ def hook_event_judged(payload=None):
                 timed_out = True
             if not reason and not guarded and tool in (None, "Bash", "Monitor"):
                 reason = unlinked_refusal(command, repo)  # a loop/ branch the gate has no link for
+            if not reason and facts:  # the bootstrap push goes to the person's prompt, after every refusal had its say
+                reason = bootstrap_answer(facts)
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:

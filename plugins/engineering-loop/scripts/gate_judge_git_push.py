@@ -1,5 +1,6 @@
 """The git rules of the loop gate's judge: a dry run's containment and a push."""
 import gate_address
+import gate_bootstrap
 import gate_config
 import gate_layout2
 import gate_options
@@ -114,6 +115,8 @@ class JudgeGitPush:
                              "branch, so the gate judges what is sent.")
                 continue
             if source and destination in default_names(where) and not BRANCH.match(source):
+                if gate_bootstrap.allows(where, source, destination):
+                    continue  # the person's prompt follows (loop_gate_hookio.bootstrap_answer), never an allow
                 found.append(f"default-merge: git push sends {source} onto the default branch {destination}. Only a "
                              "person pushes or merges into it.")
                 continue
