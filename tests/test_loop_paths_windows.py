@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write
+from helpers import SCRIPTS, SYMLINKS, RepoCase, allow_remote, run_script, write
 from win_fakes import FakeKernel
 import test_loop_paths as base
 
@@ -368,6 +368,9 @@ class SetInitOnWindows(RepoCase):
         if not hasattr(self, "home"):
             self.home = tempfile.mkdtemp()
             self.addCleanup(__import__("shutil").rmtree, self.home, True)
+            patch = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""})
+            patch.start()  # the loop's git run in this process sees the same home as the script
+            self.addCleanup(patch.stop)
         return run_script("loop_paths.py", *args, "--repo", self.repo,
                           env={"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""})
 
@@ -392,6 +395,7 @@ class SetInitOnWindows(RepoCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(loop_paths.run_in(folder, ["remote", "add", "origin", bare], capture_output=True,
                                            check=False).returncode, 0)
+        allow_remote(bare, home=self.home)  # the loop's git allows no file transport but for a listed local remote
         pushed = loop_paths.run_in(folder, ["push", "origin", "HEAD"], capture_output=True, text=True, check=False)
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
 
