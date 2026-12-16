@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.28.
+Version 0.3.30.
 
 - The gate's protected-record rows read Windows paths (WIN-A): a glob past its limit that a path spells with both
   separators (`C:\work\x/big/d0*`) starts in its own folder, not in the folder that holds every checkout; a command
