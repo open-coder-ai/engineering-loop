@@ -96,7 +96,7 @@ def dry_run_sandbox(folder):
     home), else None. The repo's own engineeringloop.dryrun and .sandbox settings are not read: a session can write
     them, and a planted `sandbox=/` would widen what a dry run's push may reach."""
     real = os.path.realpath(folder)
-    return next((place for place in recorded_sandboxes() if place != os.sep
+    return next((place for place in recorded_sandboxes() if place != os.path.splitdrive(place)[0] + os.path.sep
                  and (real == place or real.startswith(place + os.sep))), None)
 
 

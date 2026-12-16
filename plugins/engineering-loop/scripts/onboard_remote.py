@@ -1,5 +1,6 @@
 """Where the specs go, for onboarding: a private GitHub repository `<owner>/<project>-specs` made with gh, an existing
 clone's remote, or (a labelled last choice) a local repository with no remote."""
+import shutil
 import subprocess
 
 import loop_paths
@@ -15,10 +16,11 @@ class RemoteKept(Exception):
 
 def gh(*args):
     """Run gh with an explicit argument list and no folder (a GitHub question, never a git repository); return
-    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127."""
+    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127. The program is the one PATH
+    finds (on Windows a bare name reaches only gh.exe, never a gh installed as a .cmd launcher)."""
     try:
-        done = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=30, check=False)
+        done = subprocess.run([shutil.which("gh") or "gh", *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return 127, "", "gh did not answer"
     return done.returncode, done.stdout.strip(), done.stderr.strip()

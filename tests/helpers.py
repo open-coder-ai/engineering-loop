@@ -185,6 +185,15 @@ def stand_in(folder, name, text):
     return path
 
 
+def answering_gh(folder, rules):
+    """Put a stand-in gh in folder that answers by the first rule whose prefix starts its arguments (joined by spaces):
+    a rule is (prefix, text), text printed with exit 0, or None for exit 1; any other call exits 1. A Python script, so
+    it runs the same through a name.cmd launcher on Windows. Return its path."""
+    return stand_in(folder, "gh", "#!{python}\nimport sys\nargs = ' '.join(sys.argv[1:])\nfor prefix, text in "
+                    + repr(list(rules)) + ":\n    if args.startswith(prefix):\n        if text is None:\n"
+                    "            sys.exit(1)\n        print(text)\n        sys.exit(0)\nsys.exit(1)\n")
+
+
 def fake_gh(case, env):
     """Put a stand-in gh first on PATH in env: 'gh pr view' prints FAKE_GH_HEAD (FAKE_GH_BASE for a base query), or fails when unset."""
     folder = tempfile.TemporaryDirectory()
@@ -220,10 +229,17 @@ def write(root, name, text):
 LINEAR_LIMIT = 8  # a 4-times input takes about 4 times as long if linear, 16 times if quadratic: 8 splits them
 
 
-def growth(work, size, clock=time.process_time, runs=3):
+# CPU seconds: process_time, except where it only ticks every 15.6 ms (Windows), when a run of a few ms reads 0 or 15.6 ms
+# and a ratio of two reads is grain, not growth; the wall clock (perf_counter) is then the finer measure.
+CPU = time.process_time if time.get_clock_info("process_time").resolution <= 0.001 else time.perf_counter
+
+
+def growth(work, size, clock=None, runs=3):
     """Return how many times longer work(4 * size) takes than work(size), each the best of `runs` (a floor of 2 ms on
     the small one keeps a timer's grain from making the ratio huge). CPU time by default, so a busy runner does not
     stretch it; pass time.perf_counter for work that runs in a child process."""
+    clock = clock or CPU
+
     def best(n):
         taken = []
         for _ in range(runs):
