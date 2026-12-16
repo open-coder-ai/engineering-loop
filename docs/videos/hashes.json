@@ -4,5 +4,8 @@
  },
  "a-run": {
   "source": "d5170f26ae0eb8e3cb965f0d90d32c1b867f1ff9f5eff7e63c73f75a9349319c"
+ },
+ "check-and-merge": {
+  "source": "738e5958b028a79c5a85a52e2c64a17373491995c798274fd732199960c9ecee"
  }
 }

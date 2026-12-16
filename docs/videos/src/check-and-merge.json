@@ -1,0 +1,16 @@
+{
+ "_": "The scenes of check-and-merge.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs check-and-merge). The terminal text is the real output of session-verdict's own command-line tool, run on its own 'done' test fixture in a sandbox; the two lines are copied as printed and the report path and hash lines are left out.",
+ "name": "check-and-merge",
+ "scenes": [
+  {"kind": "title", "text": "Check and merge", "sub": "One pull request. One check. You merge.", "seconds": 3.5},
+  {"kind": "step", "head": "One pull request comes back",
+   "card": {"label": "Pull request", "lines": ["What was built: a --json flag", "Assumed while away: one per line", "Checks: tests and lint pass"]},
+   "seconds": 8},
+  {"kind": "terminal", "head": "Then check it was really done", "title": "session-verdict",
+   "lines": [{"cmd": "session-verdict check",
+              "out": "Session verdict: Done\nWhy: every final claim is backed, the configured re-runs pass, and the work is committed."}],
+   "note": "The real report line, from session-verdict's own test fixture.", "seconds": 9},
+  {"kind": "step", "head": "Done. You merge.",
+   "flow": [{"text": "Verdict: Done", "fill": "verify"}, {"text": "You merge", "fill": "you"}], "seconds": 6}
+ ]
+}
