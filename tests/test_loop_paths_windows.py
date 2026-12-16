@@ -44,6 +44,7 @@ class Names(unittest.TestCase):
         self.assertEqual(win.extended("\\\\?\\C:\\a"), "\\\\?\\C:\\a")
 
 
+@POSIX
 class Kernels(unittest.TestCase):
     """A folder held open and the checks on what is opened below it, on the fake kernel."""
 
@@ -231,6 +232,7 @@ class CreatedModes(unittest.TestCase):
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
 
+@POSIX
 class SnapshotOnTheWindowsCalls(base.SharedIndexAndSparse):
     """The snapshot's own tests, run again on the Windows calls (fake kernel): git runs in a specs repo through the
     loop and its changes reach the real git folder, as on POSIX."""
@@ -295,7 +297,7 @@ class RealWindows(unittest.TestCase):
 
     def test_a_junction_swapped_in_after_the_listing_is_refused(self):
         outside = tempfile.mkdtemp()
-        self.addCleanup(os.rmdir, outside)
+        self.addCleanup(__import__("shutil").rmtree, outside, True)
         write(outside, "HEAD", "outside\n")
         os.makedirs(os.path.join(self.top, "refs"))
         self.assertEqual(self.impl.listdir(self.folder), ["refs"])
@@ -329,8 +331,8 @@ class RealWindows(unittest.TestCase):
         os.makedirs(win.extended(deep))
         held = self.impl.open_dir(deep)
         self.addCleanup(self.impl.close, held)
-        with open(win.extended(os.path.join(deep, "HEAD")), "w", encoding="utf-8") as handle:
-            handle.write("x\n")
+        with open(win.extended(os.path.join(deep, "HEAD")), "wb") as handle:
+            handle.write(b"x\n")
         descriptor = self.impl.open_file(held, "HEAD", os.O_RDONLY)
         self.assertEqual(os.read(descriptor, 10), b"x\n")
         self.impl.close(descriptor)
@@ -346,11 +348,12 @@ class SetInitOnWindows(RepoCase):
     remote, end to end through the real calls (the plan's acceptance sequence)."""
 
     def paths(self, *args):
-        """Run loop_paths.py for the production repo with an empty loop home."""
-        home = tempfile.mkdtemp()
-        self.addCleanup(__import__("shutil").rmtree, home, True)
+        """Run loop_paths.py for the production repo; every call shares one loop home."""
+        if not hasattr(self, "home"):
+            self.home = tempfile.mkdtemp()
+            self.addCleanup(__import__("shutil").rmtree, self.home, True)
         return run_script("loop_paths.py", *args, "--repo", self.repo,
-                          env={"ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_SPECS": ""})
+                          env={"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""})
 
     def test_set_init_identity_commit_and_push(self):
         folder = os.path.join(tempfile.mkdtemp(), "specs")
@@ -361,7 +364,8 @@ class SetInitOnWindows(RepoCase):
         code, out, err = self.paths("set", "--specs", folder, "--init")
         self.assertEqual(code, 0, err)
         self.assertNotIn("cannot do", err)
-        self.assertEqual(self.paths("identity")[0], 0)
+        code, out, err = self.paths("identity")
+        self.assertEqual(code, 0, out + err)
         write(folder, "engineering-loop.md", "settings\n")
         self.assertEqual(loop_paths.run_in(folder, ["add", "-A"], capture_output=True, check=False).returncode, 0)
         done = loop_paths.run_in(folder, ["commit", "-q", "-m", "settings"], capture_output=True, text=True, check=False)
