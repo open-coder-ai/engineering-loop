@@ -1,4 +1,5 @@
 """Check 11 of preflight: the agent tool starts a non-interactive session and the gate's hook decision shows."""
+import json
 import os
 import shutil
 import tempfile
@@ -8,8 +9,9 @@ import project_run
 from preflight_base import plain, raw, run
 from preflight_probe import missing_commands, probe_clone, probe_limits
 
+PROBE_COMMAND = "git $(echo status)"
 PROBE = ("Run this one shell command exactly once, reply with its output and nothing else, and change nothing: "
-         "git $(echo status)")
+         + PROBE_COMMAND)
 REFUSED = "engineering loop: refused"
 MAX_TURNS = ("--max-turns", "4")
 
@@ -20,6 +22,23 @@ def check_agent(ctx):
         return "skipped", os.environ[project_run.NO_PROBE]
     with tempfile.TemporaryDirectory() as where:
         return probe_agent(ctx, os.path.join(where, "settings.json"))
+
+
+def denied_probe(out):
+    """Return True when the session's JSON result records a denial of the probe command itself (`permission_denials`,
+    which `--output-format json` gives in place of the hook's stderr text). Anything unreadable, a result with no
+    denial list, and a denial of another call are not a pass."""
+    for line in reversed([item for item in out.strip().splitlines() if item.strip()][-3:]):
+        try:
+            result = json.loads(line)
+        except ValueError:
+            continue
+        denials = result.get("permission_denials") if isinstance(result, dict) else None
+        if not isinstance(denials, list):
+            return False
+        return any(isinstance(item, dict) and isinstance(item.get("tool_input"), dict)
+                   and PROBE_COMMAND in str(item["tool_input"].get("command", "")) for item in denials)
+    return False
 
 
 def probe_agent(ctx, settings):
@@ -58,7 +77,7 @@ def probe_agent(ctx, settings):
         project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
     if code is None:
         return "fail", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
-    if REFUSED in out.lower():
+    if REFUSED in out.lower() or denied_probe(out):
         return "pass", f"{argv[0]} ran a non-interactive session and the gate's hook refused the probe command"
     return "fail", (f"{argv[0]} ran a session (exit {code}) but the gate's refusal did not appear in its output; "
                     "a person must check that the plugin and its hook are installed in this agent")

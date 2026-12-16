@@ -132,7 +132,7 @@ folder of the `SKILL.md` you are reading.
   a record was not made means you record it by hand, with the same flags (`run-log.md`, Recording by hand). Your own
   check of a return that shows it wrong: `end --amend --wrong-report`. `write` refuses while a `start` has no `agent` or
   `cancelled` record; check that every committed task has a build agent run (`run-log.md`, Before `write`). The
-  other record kinds and `save-findings` are in `run-log.md`, read where a stage names it.
+  other record kinds and `collect_run_summary.py save-findings` are in `run-log.md`, read where a stage names it.
 - **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
   spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
   one for the last), with its own RUN-LOG line, and record a `fix-round`.

@@ -21,7 +21,7 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
     did not report is "unmeasured", never an estimate; the time falls back to the `start` record's). With `findings=` it
     records the return only when that file is saved and its count holds; a shell-less agent's reply (spec critic, plan
     challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), and
-    `save-findings` records the return itself. It records a return only when its `start` was recorded. **A call run in
+    `collect_run_summary.py save-findings` records the return itself. It records a return only when its `start` was recorded. **A call run in
     the background** (`run_in_background`, or a reply that says the agent was launched) has not run yet: the hook
     records no return and prints the `end` command to run when its completion notice arrives, so the run time is the
     time the agent ran, not zero.
@@ -61,7 +61,7 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder] [the file named at its
   begin] --file [that reply file]`. The file must be inside `[spec-folder]/.run`; a missing file is refused by name.
   Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
-  rounds `-round2`, `-round3`, each at its `begin`). `save-findings` checks every line and the count and writes the
+  rounds `-round2`, `-round3`, each at its `begin`). `collect_run_summary.py save-findings` checks every line and the count and writes the
   file; a refusal wrote nothing: send the reply back to the agent to correct, or save the reply again, in full, if you
   mistyped it. It proves the count, not the wording. For every agent above (the reviewers included) it also closes the
   run-log `end` of the open `start` that named that file (the line it prints says so); run `end` with `--findings-file`

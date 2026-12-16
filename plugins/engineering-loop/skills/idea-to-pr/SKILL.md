@@ -129,8 +129,10 @@ and the challenger judge the finished folder.
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/[split]/findings-backlog.md`
    (outside `[split]/`, so it is not hashed) and check its count line with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings [project]/.intake/[split]/findings-backlog.md`.
+   Intake findings files are saved with the Write tool and checked with that `findings` command, never with
+   `collect_run_summary.py save-findings`: that is for the run's files in `[spec-folder]/.run` (`run-log.md`, Saving a reply).
    Two more reviewers read parts of the folder with nothing else in their context; start each, save its whole reply
-   unchanged and check its count line with `collect_run_summary.py findings` as above:
+   unchanged and check its count line with the `findings` command above (`collect_run_summary.py findings [file]`):
    - `engineering-loop:design-reviewer-agent`, when `[split]/design.md` exists or a feature's `Screens:` names a
      screen: give it design.md, `design.tokens.json` when there is one, the names in `design/`, each feature's
      `Areas:` and `Screens:` lines, the brief's Goals table, `skills/rules/templates/project-design.md` and the path of
@@ -228,7 +230,8 @@ nothing. The first command is the person's, and so is every approval: you never 
    features that cover it, or none). Edit the documents and feature files; add a new feature as Intake step 7 does.
 5. **Check.** Run `check` as Intake step 9 does, then start `engineering-loop:backlog-challenger-agent` with the split
    folder, `amendments.md` and the names of the merged features from `status.json`, so it runs the amendment checks;
-   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md`, fix each blocking finding at the folder and
+   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md` and check its count line with the `findings`
+   command of Intake step 9, fix each blocking finding at the folder and
    rerun `check`. Its amendment checks are advisory: the person reads them with the record.
 6. **Approve and re-pin.** Show the person the record and what changed. They approve in their own terminal, as
    Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature

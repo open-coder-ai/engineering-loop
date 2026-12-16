@@ -8,7 +8,7 @@
   runs it (`idea-to-pr` step 7). `none` is an answer only when the project has nothing that runs. Leave the line out
   when no milestone needs it.
 - CI: [workflow names] · Runs on pull requests into: [main, project/**]
-- Outside programs: [name, minimum version, needed locally and in CI]
+- Outside programs: [name minimum-version, one entry per program, separated by semicolons or commas, e.g. python 3.9; git 2.30; gh]
 - Keys and accounts: [names only, never values]
 - Guardrails: [repo | agent | none] · Policies: [ids] · Packs: [ids | none] · Dependency allowlist: [in place | not used]
   `Packs:` is optional: the guard-scan packs the person confirmed at intake, ids from `guardrails/packs.json`, comma-separated,
