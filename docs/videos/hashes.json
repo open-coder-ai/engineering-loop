@@ -7,5 +7,8 @@
  },
  "check-and-merge": {
   "source": "738e5958b028a79c5a85a52e2c64a17373491995c798274fd732199960c9ecee"
+ },
+ "install": {
+  "source": "d465f7ac795be31226705214f719d3636a49c37b4bb51ad18e51f5322b755e8b"
  }
 }
