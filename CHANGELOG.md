@@ -17,6 +17,11 @@ Version 0.3.11.
   `scripts/save-findings`; python stops at once on a missing file, so nothing is written). Real writes into the plugin
   are refused as before. Intake says its findings files are saved with Write and checked with `findings`, not
   `save-findings` (F-EL-FINDCMD).
+- Preflight no longer fails on a working setup (F-EL-FINDCMD). Check 11 passes when the probe session's JSON result
+  lists the probe command in `permission_denials` (as well as when the hook's refusal text appears), and still
+  fails when the probe ran, the result cannot be read, or another call was denied. Check 7 takes the program name
+  without its comma (`python, 3.9 or later`, `git, gh`) and reads `python` as the interpreter the skills use, so a
+  machine with only `python3` or `py -3` passes. The project preflight template shows the line format.
 
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
