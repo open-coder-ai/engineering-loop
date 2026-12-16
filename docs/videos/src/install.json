@@ -1,0 +1,69 @@
+{
+ "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are a labelled card (a step in the Claude Code app is never imitated). The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured in a sandbox with a stand-in gh (a demo account) and pasted here as the out of each line; paths are shortened to ~.",
+ "name": "install",
+ "scenes": [
+  {
+   "kind": "title",
+   "text": "Install and set up",
+   "sub": "Two lines, one check, one command.",
+   "seconds": 3.5
+  },
+  {
+   "kind": "step",
+   "head": "Install: two lines",
+   "card": {
+    "label": "In Claude Code",
+    "lines": [
+     "/plugin marketplace add open-coder-ai/engineering-loop",
+     "/plugin install engineering-loop@engineering-loop"
+    ]
+   },
+   "seconds": 6
+  },
+  {
+   "kind": "terminal",
+   "head": "Check this machine",
+   "title": "demo account",
+   "lines": [
+    {
+     "cmd": "onboard.py doctor",
+     "out": "doctor: pass: platform: Linux runs it\ndoctor: pass: interpreter: `python3` (this is python 3.13.18)\ndoctor: pass: git: git version 2.43.0\ndoctor: pass: gh: gh is signed in as demo\ndoctor: pass: network: api.github.com answered gh\ndoctor: pass: plugin: version 0.3.26 is the marketplace's latest\ndoctor: pass: fetch: no remotes yet: each one made is checked as it is made"
+    }
+   ],
+   "note": "Each line is a pass, or the one fix.",
+   "seconds": 7.5
+  },
+  {
+   "kind": "terminal",
+   "head": "One command makes both repos",
+   "title": "demo account",
+   "lines": [
+    {
+     "cmd": "onboard.py run --remote github --project-remote github ...",
+     "out": "onboard: done: specs repo ~/my-app-specs, settings file ~/my-app-specs/my-app/engineering-loop.md\nonboard: specs remote: pushed to origin over as given\nonboard: project repo: demo/my-app (private, pushed over as given)\nonboard: next: fill the commands marked [to detect] in the settings file, then go on"
+    }
+   ],
+   "note": "Your project and its specs. Real output; gh is a demo account.",
+   "seconds": 9
+  },
+  {
+   "kind": "step",
+   "head": "Ready. Start with one idea.",
+   "flow": [
+    {
+     "text": "Installed",
+     "fill": "plan"
+    },
+    {
+     "text": "Checked",
+     "fill": "build"
+    },
+    {
+     "text": "Set up",
+     "fill": "ship"
+    }
+   ],
+   "seconds": 5
+  }
+ ]
+}

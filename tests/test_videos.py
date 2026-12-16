@@ -29,6 +29,12 @@ class VideoTests(unittest.TestCase):
     def test_there_is_a_video(self):
         self.assertIn("how-it-works", names())
 
+    def test_the_install_video_is_there_and_at_most_45_seconds_long(self):
+        self.assertIn("install", names())
+        with open(os.path.join(VIDEOS, "src", "install.json"), encoding="utf-8") as handle:
+            total = sum(scene["seconds"] for scene in json.load(handle)["scenes"])
+        self.assertTrue(20 <= total <= 35, f"install is {total} s")
+
     def test_each_video_has_its_files(self):
         for name in names():
             for ext in ("mp4", "gif", "png"):
