@@ -167,6 +167,7 @@ def github_remote(plan):
     except ValueError as error:
         raise StepFailed(str(error)) from error
     plan["created"] = f"{plan['github_owner']}/{plan['name']}-specs"
+    url, plan["specs_form"] = onboard_remote.form(plan["specs"], url)
     code, _, error = loop_paths.run_git(plan["specs"], "remote", "add", "origin", url)
     if code != 0:
         raise StepFailed(f"could not add the remote {url} in {plan['specs']}: {error}")

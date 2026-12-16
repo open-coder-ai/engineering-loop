@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.17.
+Version 0.3.18.
+
+- One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
+  GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
+  an origin the folder has is kept; a file that looks like a secret stops it before anything is made), and a new GitHub
+  remote is made in the form, https or ssh, that the loop's own git reads, named in the last lines. `onboard.py doctor`
+  prints one pass or one fix per check (platform, python, git, gh sign-in, network, plugin version against the
+  marketplace, the loop's git reading the remotes); `run` makes the same checks first and stops, making nothing, on a
+  fix its answers need.
 
 - The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
   signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red
