@@ -396,6 +396,7 @@ class SetInitOnWindows(RepoCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(loop_paths.run_in(folder, ["remote", "add", "origin", bare], capture_output=True,
                                            check=False).returncode, 0)
+        loop_paths.ANCHORS.clear()  # the loop's own `remote add` rewrote the config: a new step takes a new anchor
         allow_remote(bare, home=self.home)  # the loop's git allows no file transport but for a listed local remote
         pushed = loop_paths.run_in(folder, ["push", "origin", "HEAD"], capture_output=True, text=True, check=False)
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
