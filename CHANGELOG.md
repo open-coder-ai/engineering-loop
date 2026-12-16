@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.18.
+Version 0.3.19.
 
 - One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
   GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
