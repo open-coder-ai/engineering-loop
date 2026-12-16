@@ -26,6 +26,7 @@ from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import gate_base_files  # noqa: E402
 import gate_confread_lock  # noqa: E402
 import interpreter  # noqa: E402
 import gate_records  # noqa: E402
@@ -1005,6 +1006,47 @@ class TwoRepoFirstSightsAtOnce(ReadBack):
         self.assertEqual((state, len(repos)), ("ok", 16))
         self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 16)
         self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
+
+
+class TheReplaceWaitsOutAWindowsAccessDenied(unittest.TestCase):
+    """A reader holding the baseline open makes os.replace fail on Windows until it lets go: the write waits that out."""
+
+    def written(self, system, denials):
+        """Write {"a": 1} to a file with os.replace failing `denials` times first; return the error, or the file's text."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(helpers.rmtree, folder)
+        path = os.path.join(folder, "baseline.json")
+        calls, real = [], os.replace
+
+        def refusing(source, target):
+            """Deny the first replaces, then make it."""
+            calls.append(source)
+            if len(calls) <= denials:
+                raise PermissionError(13, "Access is denied")
+            return real(source, target)
+
+        with mock.patch.object(os, "name", system), mock.patch.object(gate_base_files, "REPLACE_WAIT", 0), \
+                mock.patch.object(gate_base_files, "REPLACE_TRIES", 5), mock.patch.object(os, "replace", refusing):
+            try:
+                gate_base_files.write_json_atomically(path, {"a": 1})
+            except PermissionError as error:
+                return error, os.listdir(folder)
+        with open(path, encoding="utf-8") as handle:
+            return handle.read(), os.listdir(folder)
+
+    def test_a_denial_that_passes_is_waited_out_and_nothing_is_left_behind(self):
+        text, left = self.written("nt", 3)
+        self.assertEqual((json.loads(text), left), ({"a": 1}, ["baseline.json"]))
+
+    def test_a_denial_that_lasts_the_whole_wait_is_raised_and_the_temporary_file_removed(self):
+        error, left = self.written("nt", 99)
+        self.assertIsInstance(error, PermissionError)
+        self.assertEqual(left, [])
+
+    def test_where_it_is_not_windows_the_first_denial_is_raised_at_once(self):
+        error, left = self.written("posix", 1)
+        self.assertIsInstance(error, PermissionError)
+        self.assertEqual(left, [])
 
 
 class TheLockWaitsOutAWindowsAccessDenied(ReadBack):
