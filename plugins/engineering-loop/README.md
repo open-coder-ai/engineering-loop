@@ -13,6 +13,18 @@ checks the others:
     /engineering-loop:run add rate limiting to the public API
     /engineering-loop:run #42 --pr-only
 
+## Quick start
+
+Install, then start in your project's folder (the whole story, with what you are asked and each Allow prompt, is in the
+[quick start](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/quick-start.md)):
+
+    /plugin marketplace add open-coder-ai/engineering-loop
+    /plugin install engineering-loop@engineering-loop
+    /engineering-loop:idea-to-pr add CSV export to the reports page
+
+The first start asks one message of questions, then makes the project's and the specs repos in one command, all or
+nothing: `onboard.py run` (its `doctor` command lists what the machine needs, each line a pass or the one fix).
+
 ## Try it first: a dry run
 
     /engineering-loop:dry-run

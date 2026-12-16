@@ -1,0 +1,90 @@
+{
+ "_": "Every word of the README's one picture (answer-once.png): what happens after the start. engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs answer-once); overview.json and project-loop.json hold the detail.",
+ "layout": "board",
+ "height": 180,
+ "title": "Answer once, it runs, you merge one pull request.",
+ "frames": [],
+ "zones": [],
+ "boxes": [
+  {
+   "id": "you",
+   "x": 20,
+   "y": 46,
+   "w": 220,
+   "h": 118,
+   "fill": "human",
+   "name": "1. You answer once",
+   "line": "one message of questions at the start, then you read the plan and approve it at the prompt",
+   "actor": [
+    "HUMAN"
+   ]
+  },
+  {
+   "id": "run",
+   "x": 330,
+   "y": 46,
+   "w": 220,
+   "h": 118,
+   "fill": "shared",
+   "name": "2. It runs",
+   "line": "a lead agent runs each item in its own fresh session; a script checks every item before it joins the branch",
+   "actor": [
+    "AGENT",
+    "SCRIPT"
+   ]
+  },
+  {
+   "id": "merge",
+   "x": 640,
+   "y": 46,
+   "w": 220,
+   "h": 118,
+   "fill": "human",
+   "name": "3. You merge one pull request",
+   "line": "the only way into your default branch: the gate refuses a push to it",
+   "actor": [
+    "HUMAN"
+   ]
+  }
+ ],
+ "labels": [],
+ "arrows": [
+  {
+   "from": "you",
+   "fs": "r",
+   "to": "run",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "run",
+   "fs": "r",
+   "to": "merge",
+   "ts": "l",
+   "strong": true
+  }
+ ],
+ "legend": [
+  {
+   "tag": "AGENT",
+   "text": "Agent: a model session does the work"
+  },
+  {
+   "tag": "SCRIPT",
+   "text": "Script: a plain script, no model"
+  },
+  {
+   "tag": "HUMAN",
+   "text": "Human: a person decides or acts"
+  }
+ ],
+ "pills_title": "What it refuses, for example",
+ "pills": [
+  "a test changed after it was locked",
+  "code without a spec",
+  "loop files in your repo",
+  "an unverified commit merged",
+  "secret-named files"
+ ],
+ "footer": "Your steps are three: approve the folder, lift a park, open and merge the one pull request."
+}

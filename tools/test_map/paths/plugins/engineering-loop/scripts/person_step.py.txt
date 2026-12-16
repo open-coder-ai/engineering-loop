@@ -11,5 +11,6 @@ test_project_amend_cancel_layout2
 test_project_amend_layout2
 test_project_lead
 test_project_repin_layout2
+test_quick_start
 test_run_trace
 test_skill_commands
