@@ -85,7 +85,7 @@ Whether the loop's own files are writable by the identity preflight runs as is r
 **A person's step from inside the agent app.** Twelve commands are a person's steps: `check_backlog.py approve`,
 `loop_features.py ship`, `preflight_accept.py accept-check` (one failed preflight check 7, 8 or 11, for one approval), `project_step.py reopen`, `loop_gate.py accept-config`,
 `close_review.py accept-finding`, and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`,
-`resume --lift-stop` and `resume --approval`.
+`resume --lift-stop` and `resume --approval`. A thirteenth step has no script: a new project's first push, `git push origin <default branch>`, before any split is approved, goes to the same prompt (with the remote, commits and files it names, and no grant); the gate cannot tell who wrote those commits, so the person reads them there.
 In a person's own terminal (no agent marker set) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
 allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,

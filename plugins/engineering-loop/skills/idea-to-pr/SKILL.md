@@ -102,9 +102,12 @@ and the challenger judge the finished folder.
    default branch out, or its `types` omit opened, synchronize and reopened; a `paths` filter may skip it; a shape
    you cannot read is unknown, not a pass. If none runs, say so: the final pull request needs a CI run.
    For a new repository, draft the bootstrap in the production repo: a CI workflow on pull requests into
-   the default branch, the test folders and one passing test, named in `preflight.md`'s commands. The person commits
-   and pushes it to the default branch (the gate refuses your push there) and gives the specs repo a remote; run
-   `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
+   the default branch, the test folders and one passing test, named in `preflight.md`'s commands. Commit it on the
+   default branch yourself, then run `git push origin <default>` alone, as its own Bash call (no `-C`, no other
+   refspec, no second command): the app shows the person the commits and files and the push runs only on their Allow.
+   It is allowed only before any split of the project is approved; any other push to the default branch stays refused.
+   If the person denies it or the call is refused, stop and say what was not pushed; never ask the person to type it.
+   Give the specs repo a remote the same way the person's prompts go; run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
    order the work into features on top of what is there. Propose each feature name from its goal; the person confirms
    or edits each name. Reserve each with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then fill its

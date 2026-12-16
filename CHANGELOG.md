@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.14.
+Version 0.3.15.
+
+- Every person-only step is a permission prompt, not a typed command (ES-1): the bootstrap's first push,
+  `git push origin <default branch>` of the commits intake drafted, goes to the person's prompt before any split is
+  approved (it names the remote, the commits and the files; Allow is the push, Deny pushes nothing; every other push to
+  the default branch and any headless run stay refused), `accept-config`'s prompt names each setting it records, and
+  the refusal that asks for it prints the machine's python and the script's path.
 
 - Intake leaves a folder that passes preflight, and a person can record an accepted check (ES-2): `sync_settings.py`
   copies rules.md's Sensitive paths into the settings file (the template placeholder is no longer read as two paths);
