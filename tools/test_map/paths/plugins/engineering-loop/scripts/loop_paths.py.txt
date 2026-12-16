@@ -26,6 +26,7 @@ test_folder_mode_project_e2e
 test_folder_mode_start
 test_folder_scripts
 test_folder_specs
+test_gate_bootstrap
 test_gate_confirm_refs
 test_gate_deny_count
 test_gate_folder_mode
@@ -45,6 +46,7 @@ test_gate_snapshot
 test_gate_trust
 test_gate_unread_item
 test_gate_unread_round1
+test_gh_helper
 test_git_routing
 test_git_routing_main
 test_guard_safety
@@ -69,6 +71,7 @@ test_loop_paths_init
 test_loop_paths_windows
 test_names_convention
 test_no_git
+test_onboard
 test_preflight
 test_preflight_rules
 test_preflight_token

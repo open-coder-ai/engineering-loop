@@ -489,6 +489,16 @@ def subcommand_slot(args, folder):
     return at + 1 if bare and not os.path.lexists(os.path.join(folder, word)) and word in declared(script) else None
 
 
+def missing_script(args, folder):
+    """Say whether python gets a .py that is not in the plugin's scripts folder (it runs nothing; flags only first)."""
+    at = next((index for index, word in enumerate(args) if not re.fullmatch(r"-[BEIOSsuqv]+", word)), None)
+    if at is None or not re.fullmatch(r"[\w.-]+\.py", os.path.basename(args[at])) or re.search(r"[$`*?\[~]", args[at]):
+        return False
+    script = os.path.normpath(os.path.join(folder, args[at]))
+    return folded(os.path.realpath(os.path.dirname(script))) == folded(os.path.join(PLUGIN_ROOT, "scripts")) \
+        and not os.path.lexists(script)
+
+
 def plugin_words(program, args, folder):
     """Return the refusal for a command whose words reach the plugin root, for any program that does not only read.
 
@@ -508,7 +518,7 @@ def plugin_words(program, args, folder):
     slot = False
     if language(program) or program in ("sh", "bash", "dash", "zsh", "ksh"):
         slot = bool(language(program)) and subcommand_slot(expanded, folder) is not None
-        words = words[1:]
+        words = [] if language(program) == "python" and missing_script(expanded, folder) else words[1:]
     transfer = program in TRANSFERS
     copies = program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
         word.startswith(("--remove", "--del")) for word in args)

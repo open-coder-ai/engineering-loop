@@ -5,6 +5,7 @@ import re
 import shutil
 
 import check_backlog
+import interpreter
 import select_checks
 from loop_md import section
 from preflight_base import approve_hint, no_gh, plain, raw, read, run, unnamed
@@ -16,13 +17,31 @@ WORDS = re.compile(r"^[A-Za-z]+(?: [A-Za-z]+)+$")
 
 
 def version_of(program, cwd):
-    """Return a program's version as a tuple of numbers, or None when it prints none."""
+    """Return a program's version (a name or the words of a command) as a tuple of numbers, or None."""
     for flag in ("--version", "-V", "version"):
-        code, out = run([program, flag], cwd, 30)
+        code, out = run([*([program] if isinstance(program, str) else program), flag], cwd, 30)
         found = VERSION.search(out) if code == 0 else None
         if found:
             return tuple(int(part) for part in found.group().split("."))
     return None
+
+
+NEW_PROGRAM = re.compile(r"`?[A-Za-z][\w.+-]*`?(?:\s+\d[\d.]*(?:\s.*)?)?")
+
+
+def program_entries(text):
+    """Return each outside program's entry, its name first. An entry ends at a semicolon, and at a comma when what
+    follows is a program (`git, gh`; `git, python3 3.9`); `python, 3.9 or later` and a note after a comma stay one."""
+    entries = []
+    for part in text.split(";"):
+        current = []
+        for piece in (item.strip() for item in part.split(",")):
+            if piece and current and not NEW_PROGRAM.fullmatch(piece):
+                current[-1] += " " + piece
+            elif piece:
+                current.append(piece)
+        entries += current
+    return entries
 
 
 def check_programs(ctx):
@@ -31,17 +50,16 @@ def check_programs(ctx):
     if unnamed(value):
         return "skipped", "preflight.md names no outside program"
     failed, count = [], 0
-    for entry in (part.strip() for part in plain(value).split(";")):
+    for entry in program_entries(plain(value)):
         words = entry.split()
-        if not words:
-            continue
         count += 1
         name, wanted = words[0].strip("`"), VERSION.search(entry[len(words[0]):])
-        if shutil.which(name) is None:
+        command = [name] if shutil.which(name) else interpreter.words() if re.fullmatch(r"python3?", name) else None
+        if command is None or shutil.which(command[0]) is None:
             failed.append(f"{name} is not installed")
         elif wanted:
             minimum = tuple(int(part) for part in wanted.group().split("."))
-            found = version_of(name, ctx["root"])
+            found = version_of(command, ctx["root"])
             if found is None:
                 failed.append(f"{name} prints no version to compare with {wanted.group()}")
             elif found < minimum:
@@ -134,25 +152,32 @@ def check_guardrails(ctx):
     return "pass", "; ".join(verified)
 
 
-def rules_sensitive(text):
-    """Return the sensitive path patterns written under '## Sensitive paths' in rules.md."""
+def rules_sensitive_list(text):
+    """Return the sensitive path patterns written under '## Sensitive paths' in rules.md, in order, once each."""
     body = re.sub(r"<!--.*?-->", "", "\n".join(section(text, "Sensitive paths")), flags=re.DOTALL)
     if body.strip().strip("[]").strip().lower() in ("", "none", "globs, or none"):
-        return set()
+        return []
     names = [re.sub(r"^[-*]\s+", "", item.strip()).strip(" `[]") for item in re.split(r"[,\n]", body)]
-    return {name for name in names if name and name.lower() != "none"}
+    return list(dict.fromkeys(name for name in names if name and name.lower() != "none"))
+
+
+def rules_sensitive(text):
+    """Return the sensitive path patterns written under '## Sensitive paths' in rules.md."""
+    return set(rules_sensitive_list(text))
 
 
 def check_sensitive(ctx):
     """Check 12: the sensitive paths in the settings file equal those in rules.md."""
+    import sync_settings  # it reads rules.md with this module's reader
     rules = read(os.path.join(ctx["folder"], "rules.md"))
     if rules is None or not os.path.isfile(ctx["settings"]):
         return "fail", f"rules.md or the settings file is missing; a person must approve: {approve_hint()}"
     want, have = rules_sensitive(rules), set(select_checks.sensitive_paths(None, ctx["settings"]))
     if want != have:
         diff = sorted(want ^ have)
-        return "fail", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person must "
-                        "edit the Sensitive paths line in the settings file to match rules.md")
+        return "fail", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person "
+                        f"must copy rules.md's list into the settings file, as intake does, with: "
+                        f"{sync_settings.command(ctx['folder'])}")
     return "pass", f"{len(want)} sensitive path pattern(s) match in the settings file and rules.md"
 
 

@@ -25,6 +25,7 @@ from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import interpreter  # noqa: E402
 import gate_records  # noqa: E402
 import loop_gate  # noqa: E402
 
@@ -540,6 +541,8 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertIn("not set", lines[0])
                 self.assertIn(repr(value), lines[0])
                 self.assertIn("accept-config", lines[0])
+                script = os.path.join(SCRIPTS, "loop_gate.py")  # the python found here, and the script where it is
+                self.assertIn(f'`{interpreter.command()} "{script}" accept-config', lines[0])
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
                 self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 

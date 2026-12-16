@@ -3,6 +3,7 @@ import hashlib
 import os
 
 import gate_records
+import interpreter
 import loop_paths
 from gate_confread_keys import BARE
 
@@ -58,3 +59,15 @@ def unreadable_finding(folder, why):
 def unsettled(state, old, now):
     """Return whether the baseline holds no usable reading of this repo to compare the new one with."""
     return state == "unreadable" or not isinstance(old, dict) or set(old) != set(now)
+
+
+def accept_command(folder):
+    """Return the command text that records a repo's settings, with this machine's interpreter and the script's path."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_gate.py")
+    return f'{interpreter.command()} "{script}" accept-config --repo "{folder}"'
+
+
+def accept_advice(folder):
+    """Return what a person does about a refusal: allow the step at the app's prompt, or run it in their terminal."""
+    return (f"a person who made the change accepts it: the agent runs `{accept_command(folder)}` with its Bash tool "
+            "and the person reads the prompt and chooses Allow, or the person runs it in their own terminal")

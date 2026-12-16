@@ -119,7 +119,7 @@ The list decides nothing; you decide each item. Read the item's file and line in
 ## Return
 Your whole reply is the findings, in the findings format of `findings-format.md` (the orchestrator agent gives you its
 path), and nothing else, ending with the count line. You write no file and run no save command: the orchestrator agent
-saves it, unchanged, to `[spec-folder]/.run/handoff/T[nn]/findings-review.md` (or `[spec-folder]/.run/handoff/branch/findings-review.md`) with `save-findings --file`, which checks every line and the count. For the branch review, after the count line add a line `## Verdicts` and then the verdict
+saves it, unchanged, to `[spec-folder]/.run/handoff/T[nn]/findings-review.md` (or `[spec-folder]/.run/handoff/branch/findings-review.md`) with `save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which checks every line and the count. For the branch review, after the count line add a line `## Verdicts` and then the verdict
 lines (`findings-format.md`, Branch review), only when you were given roll-up lines.
 Start each blocking row with its mark, `[behaviour]` or `[other]` (`findings-format.md`); a `[behaviour]` row names the
 input that goes wrong, so a test can be written from it.

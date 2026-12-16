@@ -33,11 +33,34 @@ import subprocess
 
 import gate_gitconfig  # noqa: F401  (read through this module by tests/test_gate_confread)
 import gate_trust  # noqa: F401
+import interpreter
 import person_step
 from gate_base import CannotCheck, read, write_json_atomically
 from gate_confread_keys import BARE, BASELINE, GIT_SECONDS, INCLUDE_KEY, JUDGE_KEYS, SCOPES, is_true, watched
 from gate_confread_lock import StoreFailed, baseline_path, lock_taken, locked
-from gate_confread_read import Unreadable, changes, environment, marker_path, shown, unreadable_finding, unsettled
+from gate_confread_read import (
+    Unreadable, accept_advice, changes, environment, marker_path, shown, unreadable_finding, unsettled,
+)
+
+
+def pending(folder):
+    """Return the lines the prompt of accept-config shows: each watched setting that would be recorded as it is now,
+    with what the baseline has, or a note when there is no baseline; never raises."""
+    try:
+        found = readback(folder)
+        if not found:
+            return ["no git repo here; nothing would be recorded"]
+        git_dir, now = found
+        old = load_baseline()[0].get(git_dir)
+        if old is None:
+            keys = {**now["keys"], **{"include": now["includes"]}, "core.bare": [str(now["bare"]).lower()]}
+            return [f"{git_dir}: no baseline yet; it would record " + "; ".join(
+                f"{key}={shown(value)}" for key, value in sorted(keys.items()) if value) + "."]
+        return [f"{what}: {shown(before)} -> {shown(after)}" for what, before, after in changes(old, now)] or [
+            f"{git_dir}: no watched setting differs from the baseline; it would record it again unchanged"]
+    except (Unreadable, OSError, ValueError, KeyError, TypeError) as error:
+        return [f"the settings could not be read now ({type(error).__name__}); read them with git config --list "
+                "first"]
 
 
 def ask(folder, *args):
@@ -175,13 +198,13 @@ def findings(folder, known, tree=False):
                     if state == "unreadable" or seen_state(git_dir) != "unseen":
                         return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, "
                                 f"and its baseline {baseline_path()} is missing or unreadable; a person who has "
-                                f"checked them runs `python loop_gate.py accept-config --repo {folder}`"]
+                                f"checked them: {accept_advice(folder)}"]
                     record(git_dir, now)  # the lock is held once, for the read and the write
                     return []
         except StoreFailed as error:  # a first sight that cannot be recorded is not one that can be passed
             raise CannotCheck(f"cannot check {git_dir}: {error}; {error.fix}") from error
-    out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
-           f"runs `python loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
+    out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; "
+           f"{accept_advice(folder)}" for what, before, after in changes(old, now)]
     if tree and not now["bare"]:
         code, _, error = ask(folder, "rev-parse", "--show-toplevel")
         if code != 0:

@@ -47,7 +47,10 @@ cannot know is marked `[to fill in]` in `preflight.md`, `rules.md` and `human-ch
 through the steps below with them, answer each open question, delete it, and fill in what is marked, so that `check`
 and the challenger judge the finished folder.
 
-0. **Models, first and once.** Before any other question, read `models.md` and ask the person for the model of each
+0. **Setup, then models, first and once.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the
+   production repo first: exit 1 means setup has not run, so follow the `engineering-loop:setup` skill now, its one
+   message of questions first (it asks the four models, so do not ask them again); exit 2 means stop with its line. When the
+   settings file's "Models" line already names all four groups, use them. Otherwise, before any other question, read `models.md` and ask the person for the model of each
    group in one batch (`AskUserQuestion`): explore/design, write/code, review and the lead (every feature session). The tier rule may be shown as the
    recommendation, never applied unasked: the person must name a model for each group, and the run does not go on
    without it. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
@@ -99,9 +102,12 @@ and the challenger judge the finished folder.
    default branch out, or its `types` omit opened, synchronize and reopened; a `paths` filter may skip it; a shape
    you cannot read is unknown, not a pass. If none runs, say so: the final pull request needs a CI run.
    For a new repository, draft the bootstrap in the production repo: a CI workflow on pull requests into
-   the default branch, the test folders and one passing test, named in `preflight.md`'s commands. The person commits
-   and pushes it to the default branch (the gate refuses your push there) and gives the specs repo a remote; run
-   `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
+   the default branch, the test folders and one passing test, named in `preflight.md`'s commands. Commit it on the
+   default branch yourself, then run `git push origin <default>` alone, as its own Bash call (no `-C`, no other
+   refspec, no second command): the app shows the person the commits and files and the push runs only on their Allow.
+   It is allowed only before any split of the project is approved; any other push to the default branch stays refused.
+   If the person denies it or the call is refused, stop and say what was not pushed; never ask the person to type it.
+   Give the specs repo a remote the same way the person's prompts go; run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
    order the work into features on top of what is there. Propose each feature name from its goal; the person confirms
    or edits each name. Reserve each with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then fill its
@@ -115,22 +121,33 @@ and the challenger judge the finished folder.
    plan skill does) and write the feature files from what exists.
 8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases,
    and the `End-to-end tests:` line (the command each milestone's last feature runs; `none` only when nothing runs).
+   Write `Outside programs:` as the preflight reads it: each program as its name, then its minimum version when it
+   has one, entries separated by semicolons (`python 3.11; node 20`, or `none`); `check` refuses an entry that does not start with a program's name.
    Guardrail packs: read `${CLAUDE_SKILL_DIR}/../../guardrails/packs.json` and propose each pack whose
    `propose_when` words fit the brief, saying its `title` and `purpose`; read `guardrails/prevent.json` and tell the person
    what the hook always refuses, so they know what is covered without a choice. The person confirms or changes the list.
    Write the confirmed ids as the `· Packs:` segment of the `Guardrails:` line (`Packs: none` when they choose none;
    leave the segment out for every pack). Never put a pack in `Policies:`, which is Chock's. Name no pack from memory.
    The driver delivers each feature to the project branch by fast-forward; there is no merge setting to choose.
-9. **Check.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]` and fix what it
-   refuses. It keeps only what the approval rests on: the mocks in `design/` (script, frame, event handler, outside
+9. **Check.** First copy rules.md's Sensitive paths into the settings file with
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/sync_settings.py" [project]/[split]` (the person never edits that line; if it
+   stops because the settings file lists a path rules.md does not, add that path to rules.md and run it again). Then
+   run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]` and fix what it
+   refuses, and `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" draft [project]/[split]` from the production repo:
+   every check but the approval, the agent probe and the settings lines. Fix each `fail` that comes from a file you wrote
+   (`preflight.md`, `rules.md`, the settings file) before the reviewers start, so the person never edits a line you
+   wrote. A `fail` of the machine (a program, a key, the agent tool) is the person's: put it in the summary with the
+   one fix, or with `accept-check` (step 11) when the person may accept it. It keeps only what the approval rests on: the mocks in `design/` (script, frame, event handler, outside
    address), links and files that are not regular, files in `design/` no screen names, and a near-miss `Guard scan`
    line. The format of the documents is read by agents, not by `check`. Start
    `engineering-loop:backlog-challenger-agent` with the split folder, the repo and the path of
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/[split]/findings-backlog.md`
    (outside `[split]/`, so it is not hashed) and check its count line with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings [project]/.intake/[split]/findings-backlog.md`.
+   Intake findings files are saved with the Write tool and checked with that `findings` command, never with
+   `collect_run_summary.py save-findings`: that is for the run's files in `[spec-folder]/.run` (`run-log.md`, Saving a reply).
    Two more reviewers read parts of the folder with nothing else in their context; start each, save its whole reply
-   unchanged and check its count line with `collect_run_summary.py findings` as above:
+   unchanged and check its count line with the `findings` command above (`collect_run_summary.py findings [file]`):
    - `engineering-loop:design-reviewer-agent`, when `[split]/design.md` exists or a feature's `Screens:` names a
      screen: give it design.md, `design.tokens.json` when there is one, the names in `design/`, each feature's
      `Areas:` and `Screens:` lines, the brief's Goals table, `skills/rules/templates/project-design.md` and the path of
@@ -141,7 +158,10 @@ and the challenger judge the finished folder.
 
    Fix each blocking finding of the three agents at the folder, rerun `check`, and start the agents again once more at
    most (`findings-backlog-round2.md`, `findings-design-round2.md`, `findings-runs-on-round2.md`): two fix rounds. A
-   blocking finding left after round two goes to the person with the file, not around it. The approval hashes what is
+   blocking finding left after round two goes to the person with the file, not around it. After the last round,
+   make only the fixes that round's findings asked for; any other change to the folder goes through one more round of
+   the three agents (`-round3`, counted), and is never shown as reviewed when it was not. Say in the summary how many
+   rounds ran. The approval hashes what is
    in the folder; it does not hold a format the agents found, so the person reads the findings with the documents.
 10. **Approval, at two levels.** Commit the folder by file, as the rules say ("Committing the specs repo" in
    `rules/SKILL.md`): `git add -- ` each split document and each feature file, never `add [project]` or `add -A`. Also
@@ -184,7 +204,12 @@ and the challenger judge the finished folder.
 11. **Lead the project.** After `approve` passed: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
     verify-approval [project]/[split]`, then the same `verify-approval` for each approved
     `[project]/[split]/[feature]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]/[split]`
-    from the production repo; report each `fail` and stop on one. On every `pass` or `skipped` load `engineering-loop:project-lead` and
+    from the production repo; report each `fail` and stop on one. A `fail` of check 7 (outside programs), 8 (keys) or 11
+    (the agent probe) that the person decides to accept for this split is recorded, with their name and reason, by
+    `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight_accept.py" accept-check [project]/[split] --check [N] --by [name] --reason [why]`,
+    run with the Bash tool as one command, every word written out: the person's Allow at the app's permission prompt is
+    the acceptance, Deny records nothing. It holds for this approval only; `preflight.py check` then passes that check as
+    "accepted by [name]: [reason]" and still stops on every other `fail`. Never set an environment variable to get past a check. On every `pass` or `skipped` load `engineering-loop:project-lead` and
     follow it from its step 1 with this split folder and the person's four model answers: you lead the features from this session, each through
     `project_step.py` (`start`, `tip`, run --feature [feature] or, only in a layout-1 project until P8 migrates it,
     `run --item [W00N]` as a background command, `resume`, `finish`, each with --split [split] as the lead
@@ -228,7 +253,8 @@ nothing. The first command is the person's, and so is every approval: you never 
    features that cover it, or none). Edit the documents and feature files; add a new feature as Intake step 7 does.
 5. **Check.** Run `check` as Intake step 9 does, then start `engineering-loop:backlog-challenger-agent` with the split
    folder, `amendments.md` and the names of the merged features from `status.json`, so it runs the amendment checks;
-   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md`, fix each blocking finding at the folder and
+   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md` and check its count line with the `findings`
+   command of Intake step 9, fix each blocking finding at the folder and
    rerun `check`. Its amendment checks are advisory: the person reads them with the record.
 6. **Approve and re-pin.** Show the person the record and what changed. They approve in their own terminal, as
    Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature

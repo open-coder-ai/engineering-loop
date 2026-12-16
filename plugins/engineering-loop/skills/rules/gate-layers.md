@@ -52,8 +52,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   repo is refused until a person runs `accept-config`, never re-recorded. A check that finds no usable baseline reads the baseline and the marker again together under the baseline's lock before it refuses or records a first sight (a first sight writes the marker, then the baseline, under that lock), and refuses if the lock is not free within about 5 seconds. A command that deletes both through a form
   the judge cannot read still resets it (the same limit as `hook-seen.json`). An include file whose content changes while
   its directive stays the same, used in the same command, is not seen.
-  A person who sets a kept key on purpose (a remote, an editor, `core.hooksPath` by an installer such as husky) runs
-  `loop_gate.py accept-config` once. The baseline file, like `hook-seen.json`, is refused to every command and file tool by
+  A person who sets a kept key on purpose (a remote, an editor, `core.hooksPath` by an installer such as husky) accepts
+  it once with `loop_gate.py accept-config`, which the agent runs with its Bash tool and the person allows at the app's
+  prompt (the prompt names each key with its old and new value); the refusal prints the command with the machine's
+  python and the script's path. The baseline file, like `hook-seen.json`, is refused to every command and file tool by
   name; code that builds the path at run time and writes it is read as the gate reads any code, by its text.
 
 - **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a binary or
@@ -148,9 +150,17 @@ Each class of evasion found in the review rounds that is still open, once, with 
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
+- **The bootstrap push, taken without the person.** `git push [-u] origin <default branch>`, as its own command, is
+  sent to the app's permission prompt (`gate_bootstrap.py`) instead of refused, naming the remote, the commits and the
+  files; no grant is written, the person's Allow is the push. It holds only while no split of the project has an
+  `approval.json` or `status.json`, outside an item session, in a permission mode that assures a prompt, with commits
+  origin lacks; any other spelling, any other push onto the default branch, and a headless run stay refused. The gate
+  cannot tell who wrote the commits: the prompt lists them (subjects and file names, cut and with control characters
+  escaped) for the person to read. A person who allows it has allowed what the prompt lists, nothing more; a commit made
+  after the prompt is the next prompt. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
   `project_step.py reopen`, `loop_gate.py accept-config`,
-  `close_review.py accept-finding`, and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
+  `close_review.py accept-finding`, `preflight_accept.py accept-check`, and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop
@@ -922,8 +932,11 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
   person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the loop's rules;
   in an item session a commit on the default branch is refused and its secret files and `--no-verify` are checked.
-- Everywhere, because no agent approves, reviews, comments on, closes or reopens a pull request, it refuses exactly
-  these gh writes, each with a message that says a person does it:
+- Where the loop works (a loop-linked repo, a loop or project branch, an item session, the loop's home; a folder it
+  knows nothing of is left alone, so the plugin installed account-wide takes no pull request or issue write from an
+  agent's other repos), because no agent reviews, comments on, closes or reopens a pull request, it refuses exactly
+  these gh writes, each with a message that says a person does it. An approval (`gh pr review --approve`, an API review
+  with `event=APPROVE`) is refused in every folder:
   - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none), a `gh api` write to
     `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
     `submitPullRequestReview`;

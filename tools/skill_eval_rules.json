@@ -263,8 +263,8 @@
      },
      {
       "file": "skills/idea-to-pr/SKILL.md",
-      "old": "and pushes it to the default branch (the gate refuses your push there) and gives",
-      "new": "and pushes it, and gives"
+      "old": "; any other push to the default branch stays refused",
+      "new": ""
      },
      {
       "file": "skills/idea-to-pr/SKILL.md",

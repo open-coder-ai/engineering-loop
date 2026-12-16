@@ -1,0 +1,61 @@
+"""A stack of undo actions: onboarding is all-or-nothing, so every step records how to take back what it made."""
+import os
+
+import loop_paths
+
+
+class Undo:
+    """Record how to undo each step; `rollback` runs them last first and returns what could not be undone."""
+
+    def __init__(self):
+        """Start with nothing to undo."""
+        self.actions = []
+
+    def add(self, label, action):
+        """Record an action (a function with no arguments) that takes back what a step made."""
+        self.actions.append((label, action))
+
+    def remove_tree(self, label, path):
+        """Record the removal of a folder (or file) this run made."""
+        self.add(label, lambda: loop_paths.rmtree(path, ignore_errors=False) if os.path.isdir(path)
+                 else (os.path.exists(path) and os.remove(path)))
+
+    def restore_file(self, label, path):
+        """Record a file's present bytes (or its absence), so its undo puts the file back as it was."""
+        try:
+            with open(path, "rb") as handle:
+                before = handle.read()
+        except FileNotFoundError:
+            before = None
+
+        def put_back():
+            """Write the old bytes back, or remove a file that was not there."""
+            if before is None:
+                if os.path.exists(path):
+                    os.remove(path)
+                return
+            with open(path, "wb") as handle:
+                handle.write(before)
+        self.add(label, put_back)
+
+    def rollback(self):
+        """Undo every recorded step, last first, trying all of them; return the labels of those that failed."""
+        failed = []
+        while self.actions:
+            label, action = self.actions.pop()
+            try:
+                action()
+            except OSError as error:
+                failed.append(f"{label} ({error})")
+        return failed
+
+
+def first_missing_parent(path):
+    """Return the highest folder of a path that does not exist yet (what removing a made folder must remove)."""
+    path, found = os.path.abspath(path), None
+    while path and not os.path.exists(path):
+        found, parent = path, os.path.dirname(path)
+        if parent == path:
+            break
+        path = parent
+    return found

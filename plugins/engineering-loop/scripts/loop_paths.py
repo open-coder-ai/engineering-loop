@@ -280,7 +280,7 @@ def specs_env(source=None):
            if name not in CLEARED and not name.startswith(CLEARED_PREFIXES)}
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_GLOBAL"] = os.devnull  # the person's ~/.gitconfig and ~/.config/git/config are never read by git
-    return env
+    return {**env, **helper_env(env)}  # a passed gh helper finds its login: read before XDG is made null
 
 
 def parsed_config(data, name="config"):
@@ -357,7 +357,7 @@ UNSIGNED = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]  # a specs 
 ACCOUNT = {}  # (top, HOME, XDG_CONFIG_HOME) -> the -c options of the account's identity, one process's answer
 CREDENTIAL_KEY = re.compile(r"^credential\.(?:.+\.)?helper$", re.IGNORECASE)
 CREDENTIAL_HELPERS = frozenset({"store", "cache", "osxkeychain", "manager", "manager-core", "libsecret", ""})
-GH_HELPERS = ("!gh auth git-credential", "!gh auth git-credential ")  # what `gh auth setup-git` writes
+from loop_paths_gh import GH_HELPERS, accept_gh, helper_env  # noqa: E402,F401  (the gh helper rules)
 def account_args(top):
     """Return the leading git arguments (-c key=value pairs) that carry the account's identity, ACCOUNT_KEYS settings
     and credential helpers into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
@@ -387,7 +387,7 @@ def account_args(top):
             if not name:
                 continue
             if CREDENTIAL_KEY.match(name):
-                if value in CREDENTIAL_HELPERS or value in GH_HELPERS:
+                if value in CREDENTIAL_HELPERS or accept_gh(value):
                     helpers.append(("-c", f"{name}={value}"))
                 else:
                     dropped.append(name)

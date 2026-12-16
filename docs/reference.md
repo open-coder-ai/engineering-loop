@@ -31,11 +31,15 @@ idea-to-pr session runs the approval for you and the lead agent runs the project
 
 These commands are a person's: `check_backlog.py approve`, `project_run.py accept`, `amend` (also `amend --cancel`), `unpark`,
 `clear-session`, `resume --lift-stop` and `resume --approval`, `project_step.py reopen`, `loop_features.py ship`, `loop_gate.py accept-config` and
-`close_review.py accept-finding`. In your own terminal
+`close_review.py accept-finding` and `preflight_accept.py accept-check` (accept one failed preflight check 7, 8 or 11 of an approved split, with a name and a reason; it holds until the approval changes). In your own terminal
 they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
 the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
 Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.
 In bypassPermissions, dontAsk or a mode it does not know the hook denies the call; it never allows one. The limits are in [SECURITY.md](../SECURITY.md).
+
+One more step goes to the same prompt, with no grant: a new project's first push, `git push origin <default branch>`, of
+the CI workflow and tests intake drafted, before any split is approved. The prompt names the remote, the commits and
+the files; Allow is the push, Deny pushes nothing. Every other push onto the default branch stays refused.
 
 ### `project_step.py`: the project's steps
 
