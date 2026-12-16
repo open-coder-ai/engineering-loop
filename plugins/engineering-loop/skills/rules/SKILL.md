@@ -97,9 +97,24 @@ running git: the app asks about every such compound.
   new tasks are decided in the plan only. Reviewing the work against the plan or the spec reports; it decides nothing.
 - Ask the user **only** when (a) the intent of the request is ambiguous in a way that changes what gets built, or
   (b) a choice has architectural impact: a public API or data format others depend on, a new runtime dependency
-  family or service, a change of project structure or licence. Ask once, in one batch, at the spec or plan stage,
-  with your recommendation. If the run was started with `--no-questions`, do not ask: take your recommendation, mark
-  it "assumed" at the top of the spec, and continue.
+  family or service, a change of project structure or licence. Ask once, in one batch, with your recommendation.
+  If the run was started with `--no-questions`, do not ask: take your recommendation, mark it "assumed" at the top of
+  the spec, and continue.
+- **A decision already made is never a question.** What the spec states, or the approved split's `decisions.md`
+  states, is settled: do not ask whether to keep it. Only an architectural choice the planner makes beyond them is a
+  question.
+- **From the plan stage on, a question with a recommendation does not stop the run.** Take the recommendation and
+  go on. Append one line, `[stage]: [question] -> [recommendation taken]`, to `[spec-folder]/.run/assumed.md` with a
+  plain write. Ship lists every line in the pull request body under "Assumed while you were away", so the person
+  reviews it at merge. Only a hard stop (below) stops the run, and only for an action that is a person's alone: a
+  merge, an Allow prompt.
+- **Exhausted fix rounds are not a question.** When the rounds of a stage (Limits) end with blocking findings left,
+  run one more round automatically. If blocking findings still remain, go on and list each as open in the pull request
+  body under "Assumed while you were away". This is about findings; a task whose tests still fail is failed, as
+  Limits says. A blocking security finding is the exception: never build, ship or go
+  on with one open; that stays a stop.
+- **Never ask whether to continue to the next stage.** Asking "Shall I continue into build?" is a stop these rules do
+  not allow: when a stage ends, start the next one in the same turn.
 - Present once, at the end: the pull request (an item run: none, see `project-mode.md`), with the run summary.
 
 ## Never accept a report
