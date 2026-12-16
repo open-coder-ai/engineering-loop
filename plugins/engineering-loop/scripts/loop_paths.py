@@ -3,10 +3,6 @@ import argparse
 import atexit
 import contextlib
 import datetime
-try:
-    import fcntl
-except ImportError:  # Windows: no cross-process lock; the snapshot's own checks still refuse a lost update
-    fcntl = None
 import json
 import os
 import hashlib
@@ -22,6 +18,7 @@ import unicodedata
 import uuid
 
 import folder_context
+import loop_paths_below as below
 import loop_md
 from loop_md import console_replace, stop, write_atomic
 from loop_paths_files import (
@@ -106,7 +103,7 @@ def remove_private(path):
     something is still there."""
     until = time.monotonic() + REMOVE_SECONDS
     for _ in range(REMOVE_PASSES):
-        shutil.rmtree(path, ignore_errors=True)
+        rmtree(path, ignore_errors=True)
         if not os.path.lexists(path) or time.monotonic() > until:
             break
         time.sleep(0.02)
@@ -705,7 +702,7 @@ def check_deadline():
 def read_below(parent, name, shown):
     """Return the bytes of a regular file below an open folder (bounded, no link, no pipe), None when missing."""
     try:
-        descriptor = os.open(name, READ_FLAGS, dir_fd=parent)
+        descriptor = below.open_file(parent, name, READ_FLAGS)
     except FileNotFoundError:
         return None
     except OSError as error:
@@ -718,7 +715,7 @@ def read_below(parent, name, shown):
             raise NotSet(f"{shown} is larger than {COPY_LIMIT} bytes; no git runs on it.")
         return data
     finally:
-        os.close(descriptor)
+        below.close(descriptor)
 
 
 def walk_below(parent, shown, rel="", skip=False):
@@ -726,7 +723,7 @@ def walk_below(parent, shown, rel="", skip=False):
     level is refused (NotSet) naming it."""
     if rel.count("/") > 64:
         raise NotSet(f"{shown} is nested deeper than the loop carries; no git runs on it.")
-    for name in sorted(os.listdir(parent)):
+    for name in sorted(below.listdir(parent)):
         check_deadline()
         where = f"{shown}/{name}"
         if name.endswith(".lock"):
@@ -736,7 +733,7 @@ def walk_below(parent, shown, rel="", skip=False):
                 continue
             raise NotSet(f"{where} has a name the loop does not carry; no git runs on it.")
         try:
-            info = os.lstat(name, dir_fd=parent)
+            info = below.lstat(parent, name)
         except FileNotFoundError:
             continue  # removed since the listing (a branch deleted by a command running beside this one)
         if stat.S_ISDIR(info.st_mode):
@@ -744,7 +741,7 @@ def walk_below(parent, shown, rel="", skip=False):
             try:
                 yield from walk_below(child, where, f"{rel}{name}/", skip)
             finally:
-                os.close(child)
+                below.close(child)
         elif stat.S_ISREG(info.st_mode):
             if rel.startswith("refs/") and not ref_ok(f"{rel}{name}"):
                 raise NotSet(f"{where} has a name the loop does not carry; no git runs on it.")
@@ -765,7 +762,7 @@ def take_lock(real, word, read_only=False):
     or where there is no flock); waits within the call's deadline."""
     if word in READERS or read_only:
         return None
-    if fcntl is None:
+    if not below.can_lock():
         if not printed_lately("no-lock"):
             sys.stderr.write("loop: this system has no file lock (Windows), so two git commands that change the same "
                               "repository are not made to wait for each other: run one at a time\n")
@@ -784,7 +781,7 @@ def take_lock(real, word, read_only=False):
     try:
         while True:
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                below.lock_now(descriptor)
                 return descriptor
             except OSError:
                 check_deadline()
@@ -889,8 +886,8 @@ class Snapshot:
         need_dir_fd()
         if self.word in MOVERS:
             self.remember_modes()
-        root = os.open(self.folder, OPEN_DIR)
-        real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
+        root = below.open_dir(self.folder)
+        real, common = below.open_dir(self.real), below.open_dir(self.common)
         try:
             # git's own config file: only the repository format (git reads that from the file alone: a sha256 repository
             # needs it); the other settings go in git's environment, so there is little to swap. The commands that need
@@ -932,28 +929,28 @@ class Snapshot:
                     self.originals[rel] = data
                     self.create(root, rel, data)
             finally:
-                os.close(refs)
+                below.close(refs)
             self.objects_info(common)
             for kind in ("heads", "tags"):
                 self.mkdirs(root, f"refs/{kind}")
             self.mkdirs(root, "objects")
         finally:
             for descriptor in (root, real, common):
-                os.close(descriptor)
+                below.close(descriptor)
 
     def objects_info(self, common):
         """Refuse a file of the real objects/info that is not a regular file (git reads `alternates` there)."""
         objects = open_below(common, "objects")
         try:
-            if "info" in os.listdir(objects):
+            if "info" in below.listdir(objects):
                 info = open_below(objects, "info")
                 try:
-                    for name in os.listdir(info):
+                    for name in below.listdir(info):
                         read_below(info, name, os.path.join(self.common, "objects", "info", name))
                 finally:
-                    os.close(info)
+                    below.close(info)
         finally:
-            os.close(objects)
+            below.close(objects)
 
     def hash_length(self):
         """Return the bytes of one object name in this repository: 32 with extensions.objectformat sha256, else 20."""
@@ -988,13 +985,13 @@ class Snapshot:
         try:
             for name in rel.split("/"):
                 try:
-                    os.mkdir(name, 0o700, dir_fd=chain[-1])
+                    below.mkdir(chain[-1], name, 0o700)
                 except FileExistsError:
                     pass
                 chain.append(open_below(chain[-1], name))
         finally:
             for descriptor in chain[1:]:
-                os.close(descriptor)
+                below.close(descriptor)
 
     def create(self, root, rel, data):
         """Create one file of the private folder (it must not exist: O_EXCL, no link followed)."""
@@ -1004,15 +1001,14 @@ class Snapshot:
         try:
             for name in rel.split("/")[:-1]:
                 chain.append(open_below(chain[-1], name))
-            descriptor = os.open(rel.rsplit("/", 1)[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
-                                 dir_fd=chain[-1])
+            descriptor = below.open_file(chain[-1], rel.rsplit("/", 1)[-1], below.CREATE_FLAGS, 0o600)
             try:
                 os.write(descriptor, data)
             finally:
-                os.close(descriptor)
+                below.close(descriptor)
         finally:
             for descriptor in chain[1:]:
-                os.close(descriptor)
+                below.close(descriptor)
 
     def env(self):
         """Return the environment variables that point git at the private folder, with the checked config entries."""
@@ -1029,7 +1025,7 @@ class Snapshot:
 
     def private_now(self):
         """Return {relative name: bytes} of every file git may have changed in the private folder (config excepted)."""
-        root = os.open(self.folder, OPEN_DIR)
+        root = below.open_dir(self.folder)
         now = {}
         try:
             for name in shared_names(root, self.folder):  # first: a written index never names a shared index not there
@@ -1041,9 +1037,9 @@ class Snapshot:
                 for rel, data in walk_below(refs, os.path.join(self.folder, "refs"), "refs/"):
                     now[rel] = data
             finally:
-                os.close(refs)
+                below.close(refs)
         finally:
-            os.close(root)
+            below.close(root)
         return now
 
     def sync(self, rel, new, descriptor, apply=True):
@@ -1067,7 +1063,7 @@ class Snapshot:
                     raise
             finally:
                 for item in opened:
-                    os.close(item)
+                    below.close(item)
         except FileNotFoundError:
             current = None
         if current != before:
@@ -1086,33 +1082,33 @@ class Snapshot:
     def objects(self, common):
         """Copy the objects the command wrote into the real object folder through descriptors (no link followed at any
         level; names checked; an existing file kept)."""
-        folder = os.open(self.folder, OPEN_DIR)
+        folder = below.open_dir(self.folder)
         try:
             root = open_below(folder, "objects")
         finally:
-            os.close(folder)
+            below.close(folder)
         target = open_below(common, "objects")
         try:
-            for name in sorted(os.listdir(root)):
+            for name in sorted(below.listdir(root)):
                 if name == "info" or not (name == "pack" or re.match(r"^[0-9a-f]{2}$", name)):
                     continue  # a lock or a temporary file git left (maintenance.lock) is no object
                 try:
-                    info = os.lstat(name, dir_fd=root)
+                    info = below.lstat(root, name)
                 except FileNotFoundError:
                     continue
                 if not stat.S_ISDIR(info.st_mode):
                     raise NotSet(f"{self.folder}/objects/{name} is {_kind(info.st_mode)}; nothing was applied.")
                 self.copy_folder(root, target, name, PACKED if name == "pack" else LOOSE)
         finally:
-            os.close(root)
-            os.close(target)
+            below.close(root)
+            below.close(target)
 
     @staticmethod
     def stream(source, leaf, target, temporary, shown):
         """Copy one regular file between two open folders in chunks (an object has no size cap): no link followed, a
         pipe or other special file refused, the copy written under a temporary name."""
         try:
-            reading = os.open(leaf, READ_FLAGS, dir_fd=source)
+            reading = below.open_file(source, leaf, READ_FLAGS)
         except FileNotFoundError:
             return
         except OSError as error:
@@ -1120,7 +1116,7 @@ class Snapshot:
         try:
             if not stat.S_ISREG(os.fstat(reading).st_mode):
                 raise NotSet(f"{shown} is not a regular file; nothing was applied.")
-            writing = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444, dir_fd=target)
+            writing = below.open_file(target, temporary, below.CREATE_FLAGS, 0o444)
             try:
                 while True:
                     check_deadline()
@@ -1129,35 +1125,35 @@ class Snapshot:
                         break
                     os.write(writing, chunk)
             finally:
-                os.close(writing)
+                below.close(writing)
         finally:
-            os.close(reading)
+            below.close(reading)
 
     def copy_folder(self, source, target, name, pattern):
         """Copy the regular files of one object folder whose names match the pattern; a link anywhere is refused."""
         fresh = open_below(source, name)
         try:
             try:
-                os.mkdir(name, 0o755, dir_fd=target)
+                below.mkdir(target, name, 0o755)
             except FileExistsError:
                 pass
             there = open_below(target, name)
             try:
-                for leaf in sorted(os.listdir(fresh), key=lambda item: item.endswith(".idx")):
+                for leaf in sorted(below.listdir(fresh), key=lambda item: item.endswith(".idx")):
                     if not pattern.match(f"{name}/{leaf}"):
                         continue
                     check_deadline()
                     temporary = f".loop-{uuid.uuid4().hex[:10]}"
                     self.stream(fresh, leaf, there, temporary, f"{self.folder}/objects/{name}/{leaf}")
                     try:
-                        os.stat(leaf, dir_fd=there, follow_symlinks=False)
-                        os.unlink(temporary, dir_fd=there)  # already there: keep it
+                        below.lstat(there, leaf)
+                        below.unlink(there, temporary)  # already there: keep it
                     except FileNotFoundError:
-                        os.rename(temporary, leaf, src_dir_fd=there, dst_dir_fd=there)
+                        below.rename(there, temporary, leaf)
             finally:
-                os.close(there)
+                below.close(there)
         finally:
-            os.close(fresh)
+            below.close(fresh)
 
     def abort(self, state):
         """Undo a merge, rebase, cherry-pick or revert that stopped, in the private folder."""
@@ -1221,11 +1217,11 @@ class Snapshot:
 
     def undone(self):
         """Return what can be said after an undo: checked against the state before the command, never assumed."""
-        folder = os.open(self.folder, OPEN_DIR)
+        folder = below.open_dir(self.folder)
         try:
             index = read_below(folder, "index", os.path.join(self.folder, "index")) or b""
         finally:
-            os.close(folder)
+            below.close(folder)
         clean = scan_index(index, self.hash_length())[1:] == (False, True)
         now = self.private_now()
         same = all(now.get(name) == data for name, data in self.originals.items()
@@ -1264,11 +1260,11 @@ class Snapshot:
                         else CHANGED_WHILE)
                 self.rollback()
                 raise NotSet(f"{what} {self.top}")
-            folder = os.open(self.folder, OPEN_DIR)
+            folder = below.open_dir(self.folder)
             try:
                 after = read_below(folder, "index", os.path.join(self.folder, "index")) or b""
             finally:
-                os.close(folder)
+                below.close(folder)
             if after != (self.originals.get("index") or b""):
                 _, unmerged, readable = scan_index(after, self.hash_length())
                 if not readable:
@@ -1281,7 +1277,7 @@ class Snapshot:
                     self.undo_unmerged()
                     raise NotSet(f"git {self.word} in {self.top} left unmerged paths (a conflict, `merge --squash` "
                                  f"included); `reset --merge` was run in the loop's private copy and {self.undone()}")
-            real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
+            real, common = below.open_dir(self.real), below.open_dir(self.common)
             try:
                 try:
                     self.objects(common)
@@ -1295,8 +1291,8 @@ class Snapshot:
                     self.rollback()
                     raise
             finally:
-                os.close(real)
-                os.close(common)
+                below.close(real)
+                below.close(common)
         finally:
             self.discard()
 

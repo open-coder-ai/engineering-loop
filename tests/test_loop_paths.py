@@ -13,6 +13,7 @@ from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
+import loop_paths_below as below  # noqa: E402
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -845,12 +846,12 @@ class SharedIndexAndSparse(RepoCase):
         snap = next(loop_paths.SNAPSHOTS[key] for key in set(loop_paths.SNAPSHOTS) - made)
         try:
             os.remove(os.path.join(snap.folder, name))
-            real_fd, common_fd = os.open(snap.real, loop_paths.OPEN_DIR), os.open(snap.common, loop_paths.OPEN_DIR)
+            real_fd, common_fd = below.open_dir(snap.real), below.open_dir(snap.common)
             try:
                 self.assertNotIn(name, [rel for rel, _, _ in snap.changes(real_fd, common_fd)])
             finally:
-                os.close(real_fd)
-                os.close(common_fd)
+                below.close(real_fd)
+                below.close(common_fd)
         finally:
             loop_paths.ender(made)(False)
         with open(real, "rb") as handle:

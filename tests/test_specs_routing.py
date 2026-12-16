@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, write
+from helpers import SCRIPTS, RepoCase, SYMLINKS, write
 
 sys.path.insert(0, SCRIPTS)
 import check_sizing  # noqa: E402
@@ -21,6 +21,7 @@ import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import loop_md  # noqa: E402
 import loop_paths  # noqa: E402
+import loop_paths_below  # noqa: E402
 import preflight  # noqa: E402
 import select_checks  # noqa: E402
 import suite_clone  # noqa: E402
@@ -312,13 +313,19 @@ class AccountConfig(RepoCase):
         top = os.path.realpath(loop_paths.specs_top(self.specs))
         return loop_paths.notice_stamp("dropped", top, "credential.helper")
 
-    def test_a_system_with_no_dir_fd_stops_the_snapshot_with_one_line_and_this_one_still_runs(self):
-        with mock.patch.object(os, "supports_dir_fd", set()):
+    def test_a_system_with_neither_dir_fd_nor_the_windows_calls_stops_the_snapshot_with_one_line(self):
+        import loop_paths_below
+        with mock.patch.object(loop_paths_below, "IMPL", None):
             with self.assertRaises(loop_paths.NotSet) as stopped:
                 loop_paths.need_dir_fd()
-        self.assertIn("Windows", str(stopped.exception))
+        self.assertIn("neither dir_fd nor the Windows file calls", str(stopped.exception))
         loop_paths.need_dir_fd()  # here dir_fd works: nothing is raised
         with mock.patch.object(os, "open", lambda *args, **kwargs: None):  # a wrapped os.open is not a missing dir_fd
+            loop_paths.need_dir_fd()
+
+    def test_the_windows_calls_alone_are_enough_for_the_snapshot(self):
+        import loop_paths_below
+        with mock.patch.object(loop_paths_below, "IMPL", object()):
             loop_paths.need_dir_fd()
 
     def test_no_file_lock_prints_one_line_once_per_run_and_a_lock_prints_nothing(self):
@@ -328,11 +335,49 @@ class AccountConfig(RepoCase):
         if os.path.exists(stamp):
             os.remove(stamp)
         self.addCleanup(lambda: os.path.exists(stamp) and os.remove(stamp))
-        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(sys, "stderr", seen):
+        with mock.patch.object(loop_paths_below, "fcntl", None), mock.patch.object(loop_paths_below, "msvcrt", None), \
+                mock.patch.object(sys, "stderr", seen):
             self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
             self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
             self.assertIsNone(loop_paths.take_lock(self.specs, "status"))
         self.assertEqual(seen.getvalue().count("no file lock"), 1, seen.getvalue())
+
+    def test_the_windows_lock_is_taken_waits_while_held_and_prints_nothing(self):
+        import io
+        calls = []
+
+        class Locks:
+            LK_NBLCK = 2
+
+            @staticmethod
+            def locking(descriptor, mode, size):
+                calls.append((mode, size))
+                if len(calls) < 3:
+                    raise OSError("held")  # another process holds it for the first two tries
+
+        seen = io.StringIO()
+        with mock.patch.object(loop_paths_below, "fcntl", None), mock.patch.object(loop_paths_below, "msvcrt", Locks), \
+                mock.patch.object(sys, "stderr", seen):
+            descriptor = loop_paths.take_lock(self.specs, "commit")
+            self.assertIsNotNone(descriptor)
+            os.close(descriptor)
+            self.assertIsNone(loop_paths.take_lock(self.specs, "status"))  # a reader takes none
+        self.assertEqual(calls, [(2, 1)] * 3)
+        self.assertEqual(seen.getvalue(), "")
+
+    @SYMLINKS
+    def test_a_git_folder_is_inside_the_repo_named_by_another_spelling_of_the_same_folder_on_windows_only(self):
+        """A temporary folder comes by its 8.3 name on Windows while the git folder is resolved: a link stands for it."""
+        import loop_paths_files
+        link = os.path.join(tempfile.mkdtemp(), "short")
+        self.addCleanup(os.rmdir, os.path.dirname(link))
+        os.symlink(self.specs, link)
+        self.addCleanup(os.remove, link)
+        place = os.path.join(os.path.realpath(self.specs), ".git")
+        self.assertTrue(loop_paths_files.within(place, link, windows=True))
+        self.assertFalse(loop_paths_files.within(place, link, windows=False))  # elsewhere nothing is loosened
+        self.assertFalse(loop_paths_files.within(os.path.dirname(place) + "-x/.git", link, windows=True))
+        self.assertFalse(loop_paths_files.within(os.path.dirname(self.specs), link, windows=True))
 
 
 if __name__ == "__main__":

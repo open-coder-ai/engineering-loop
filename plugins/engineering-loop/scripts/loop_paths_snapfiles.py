@@ -2,6 +2,8 @@
 import os
 import re
 import uuid
+import loop_paths_below as below
+from loop_paths_below import OPEN_DIR
 from loop_paths_files import NotSet
 
 
@@ -35,7 +37,7 @@ def in_git_folder(rel):
 
 def shared_names(folder, shown):
     """Return the names of the shared indexes in an open git folder, refusing (NotSet) more than SHARED_LIMIT."""
-    names = sorted(name for name in os.listdir(folder) if SHARED.match(name))
+    names = sorted(name for name in below.listdir(folder) if SHARED.match(name))
     if len(names) > SHARED_LIMIT:
         raise NotSet(f"{shown} holds {len(names)} shared indexes (the loop carries {SHARED_LIMIT}); no git runs on it.")
     return names
@@ -64,13 +66,10 @@ def ref_ok(name):
 
 HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\n]+)|([0-9a-f]{40}|[0-9a-f]{64}))\n?$")
 
-OPEN_DIR = os.O_RDONLY | (0 if os.name == "nt" else os.O_DIRECTORY | os.O_NOFOLLOW)
-
-
 def open_below(parent, name):
     """Open a folder by name below an open folder, never following a link; NotSet when it is one (or not a folder)."""
     try:
-        return os.open(name, OPEN_DIR, dir_fd=parent)
+        return below.open_child_dir(parent, name)
     except OSError as error:
         raise NotSet(f"{name} in the git folder is a link or not a folder ({error.strerror}); the loop carries only "
                      "plain folders and files of a git folder, so no git runs in it.") from error
@@ -88,7 +87,7 @@ def write_below(root, rel, data, shown):
             if not PART.match(name):
                 raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
             try:
-                os.mkdir(name, 0o755, dir_fd=chain[-1])
+                below.mkdir(chain[-1], name, 0o755)
             except FileExistsError:
                 pass
             chain.append(open_below(chain[-1], name))
@@ -96,22 +95,22 @@ def write_below(root, rel, data, shown):
             raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
         if data is None:
             try:
-                os.unlink(names[-1], dir_fd=chain[-1])
+                below.unlink(chain[-1], names[-1])
             except FileNotFoundError:
                 pass
             for depth in range(len(names) - 2, 1, -1):  # a folder the removal emptied goes too (refs/<kind> stays)
                 try:
-                    os.rmdir(names[depth], dir_fd=chain[depth])
+                    below.rmdir(chain[depth], names[depth])
                 except OSError:
                     break
             return
         temporary = f".loop-{uuid.uuid4().hex[:10]}"
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=chain[-1])
+        descriptor = below.open_file(chain[-1], temporary, below.CREATE_FLAGS, 0o644)
         try:
             os.write(descriptor, data)
         finally:
-            os.close(descriptor)
-        os.rename(temporary, names[-1], src_dir_fd=chain[-1], dst_dir_fd=chain[-1])
+            below.close(descriptor)
+        below.rename(chain[-1], temporary, names[-1])
     finally:
         for descriptor in chain[1:]:
-            os.close(descriptor)
+            below.close(descriptor)
