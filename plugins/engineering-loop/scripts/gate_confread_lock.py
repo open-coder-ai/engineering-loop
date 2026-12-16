@@ -35,6 +35,12 @@ class StoreFailed(Exception):
         self.path, self.why, self.fix = path, why, fix
 
 
+def busy(error):
+    """Say whether an error is Windows answering "access denied" for a file another process is creating or removing at
+    that moment: it passes within the wait, so it is tried again, and refused only when it lasts the whole wait."""
+    return os.name == "nt" and isinstance(error, PermissionError)
+
+
 def lock_taken(descriptor):
     """Try to take an exclusive lock on an open file without waiting; say whether it was taken."""
     try:
@@ -67,21 +73,29 @@ def locked():
             if stat.S_ISREG(os.lstat(leaked).st_mode):
                 os.remove(leaked)
     flags = os.O_RDWR | os.O_CREAT | OPEN_SAFELY
-    descriptor = None
+    descriptor, blocked = None, None
     for _ in range(LOCK_TRIES):
         try:
             seen = os.lstat(path)
         except FileNotFoundError:
             seen = None
         except OSError as error:
-            raise StoreFailed(path, "cannot be read", "a person removes it, then reruns the command") from error
+            blocked = StoreFailed(path, "cannot be read", "a person removes it, then reruns the command")
+            if not busy(error):
+                raise blocked from error
+            time.sleep(LOCK_WAIT)
+            continue
         if seen is not None and not stat.S_ISREG(seen.st_mode):
             raise StoreFailed(path, "is not a plain file", "a person removes it, then reruns the command")
         try:
             descriptor = os.open(path, flags, 0o600)
         except OSError as error:
-            raise StoreFailed(path, "cannot be opened", "a person removes it or makes it writable, then reruns the "
-                              "command") from error
+            blocked = StoreFailed(path, "cannot be opened", "a person removes it or makes it writable, then reruns the "
+                                  "command")
+            if not busy(error):
+                raise blocked from error
+            time.sleep(LOCK_WAIT)
+            continue
         held = os.fstat(descriptor)
         if stat.S_ISREG(held.st_mode) and lock_taken(descriptor):
             try:
@@ -94,7 +108,7 @@ def locked():
         descriptor = None
         time.sleep(LOCK_WAIT)
     if descriptor is None:
-        raise StoreFailed(path, "is held by another process", "wait a moment, then rerun the command")
+        raise blocked or StoreFailed(path, "is held by another process", "wait a moment, then rerun the command")
     try:
         yield path
     finally:

@@ -37,8 +37,8 @@ from loop_paths_layout import (
 from loop_paths_gitargs import (
     VALUE_OPTIONS, CLONE_VALUES, clone_destination, git_target, TRANSPORTS, NO_LAZY_FETCH, CONTACTS, LOCAL_ONLY,
     REMOTE_VALUES, ERE_REMOTE_VALUES, SCHEME, SCP, local_path, is_empty_folder, is_git_entry, work_top,
-    NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS,
-    INDEX_WRITERS, MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index,
+    NEUTRAL_DIFF_OPTIONS, HEX_ID, KNOWN_DIFF_OPTIONS, KNOWN_DIFF_JOINED, reads_no_work_tree, READERS, INDEX_WRITERS,
+    MOVERS, SYMBOLIC_READ_OPTIONS, RESET_MODES, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
 from loop_paths_snapfiles import (
     GITLINK_WORDS, CONFIG_FILE_WORDS, UNSUPPORTED, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED, SHARED_LIMIT,
@@ -283,6 +283,7 @@ def specs_env(source=None):
     return {**env, **helper_env(env)}  # a passed gh helper finds its login: read before XDG is made null
 
 
+@kept_by_bytes
 def parsed_config(data, name="config"):
     """Return [(key, value)] of the config bytes given (git lists them from a private copy, so nothing in them runs and
     git reads exactly these bytes), None when git cannot read them."""
@@ -293,9 +294,8 @@ def parsed_config(data, name="config"):
         done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "config", "--file", copy, "--list", "-z"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
                        env=specs_env())
-    if done.returncode != 0:
-        return None
-    return [tuple(entry.partition("\n")[::2]) for entry in done.stdout.split("\0") if entry.partition("\n")[0]]
+    return None if done.returncode != 0 else [tuple(entry.partition("\n")[::2]) for entry in done.stdout.split("\0")
+                                              if entry.partition("\n")[0]]
 
 
 def bytes_refusal(data, path, top, base):
@@ -1415,8 +1415,8 @@ def asked_git(repo, *args):
     """Run a git command and return its finished process; while the gate's hook runs, each question is asked once."""
     def ask():
         """Run git once (with hooks off in a specs repo, outside the gate's own questions)."""
-        return run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
-                      check=False, timeout=120)
+        return (GIT_CACHE is not None and outside_a_repo(repo, args)) or run_in(repo, args, capture_output=True,
+            text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=120)
     if GIT_CACHE is None:
         return ask()
     key = (repo, args)

@@ -6,6 +6,7 @@ harmless. Each refusal asserted here is allowed on the P5b merge (789972a).
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,7 @@ class VerifyCheckouts(Layout2Base):
         write(self.plain, "a.txt", "a\n")
         write(self.out, "note.txt", "n\n")
         subprocess.run(["tar", "-cf", os.path.join(self.out, "a.tar"), "-C", self.out, "e"], check=True)
-        subprocess.run(["zip", "-qr", os.path.join(self.out, "a.zip"), "e"], cwd=self.out, check=False)
+        shutil.make_archive(os.path.join(self.out, "a"), "zip", root_dir=self.out, base_dir="e")  # no zip program on Windows
 
     def sessions(self):
         """Return (label, cwd, session) for a shell with no session, the main clone and a feature session."""

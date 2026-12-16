@@ -26,6 +26,8 @@ from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import gate_base_files  # noqa: E402
+import gate_confread_lock  # noqa: E402
 import interpreter  # noqa: E402
 import gate_records  # noqa: E402
 import loop_gate  # noqa: E402
@@ -510,14 +512,15 @@ class CorrectWorkIsNotRefused(ReadBack):
         bare = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(bare, ignore_errors=True))
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
-        self.git("remote", "add", "origin", bare)
+        url = bare.replace("\\", "/")  # one spelling for the remote and for the set-url that must not change it
+        self.git("remote", "add", "origin", url)
         self.git("push", "-q", "origin", "main")
         for number, template in enumerate(TOOLS):
             with self.subTest(command=template):
                 wt = os.path.join(os.path.dirname(self.repo), f"wt-{number}")
                 self.addCleanup(lambda folder=wt: __import__("shutil").rmtree(folder, ignore_errors=True))
                 self.start()
-                command = template.format(n=number, bare=bare)
+                command = template.format(n=number, bare=url)  # bash reads a backslash as an escape
                 done = subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
@@ -566,8 +569,8 @@ class CorrectWorkIsNotRefused(ReadBack):
     def test_clone_mirror(self):
         """git clone --mirror of the repo, into a folder outside it."""
         target = os.path.join(self.away, "mirror.git")
-        self.addCleanup(lambda: __import__("shutil").rmtree(target, ignore_errors=True))
-        self.silent(f"git clone -q --mirror {self.repo} {target}")
+        self.addCleanup(helpers.rmtree, target)  # git's pack files are read-only on Windows
+        self.silent(f"git clone -q --mirror {self.repo.replace(chr(92), '/')} {target.replace(chr(92), '/')}")  # bash reads a backslash as an escape
 
     def test_a_bare_repo_and_a_linked_worktree(self):
         """A repo that is bare at first sight keeps that as its baseline, and git worktree add changes nothing
@@ -843,7 +846,7 @@ class WhenTheRecordsCannotBeRead(ReadBack):
         """chmod 000 on the marker folder and the baseline, then a tamper: refused three times. Root reads through
         chmod,
         so there the same states are made by the two tests above."""
-        if os.geteuid() == 0:
+        if os.name == "nt" or os.geteuid() == 0:  # Windows has no mode 000 either: the unreadable states are made above
             self.assertEqual(gate_confread.load_baseline.__name__, "load_baseline")
             return
         self.start()
@@ -991,16 +994,106 @@ class TwoRepoFirstSightsAtOnce(ReadBack):
             subprocess.run(["git", "init", "-q", folder], check=True)
             folders.append(folder)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import gate_confread as g; "
-                "found = g.findings(sys.argv[2], lambda folder: True); print(len(found)); sys.exit(1 if found else 0)")
+                "found = g.findings(sys.argv[2], lambda folder: True); print(found); sys.exit(1 if found else 0)")
         env = {**os.environ, **self.env}
-        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, folder], env=env, stdout=subprocess.PIPE)
-                 for folder in folders]
-        self.assertEqual([proc.wait(timeout=120) for proc in procs], [0] * 16)
+        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, folder], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True) for folder in folders]
+        answers = [proc.communicate(timeout=120) for proc in procs]
+        self.assertEqual([proc.returncode for proc in procs], [0] * 16,
+                         [(out, err[-600:]) for (out, err), proc in zip(answers, procs) if proc.returncode])
         with mock.patch.dict(os.environ, self.env):
             repos, state = gate_confread.load_baseline()
         self.assertEqual((state, len(repos)), ("ok", 16))
         self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 16)
         self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
+
+
+class TheReplaceWaitsOutAWindowsAccessDenied(unittest.TestCase):
+    """A reader holding the baseline open makes os.replace fail on Windows until it lets go: the write waits that out."""
+
+    def written(self, system, denials):
+        """Write {"a": 1} to a file with os.replace failing `denials` times first; return the error, or the file's text."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(helpers.rmtree, folder)
+        path = os.path.join(folder, "baseline.json")
+        calls, real = [], os.replace
+
+        def refusing(source, target):
+            """Deny the first replaces, then make it."""
+            calls.append(source)
+            if len(calls) <= denials:
+                raise PermissionError(13, "Access is denied")
+            return real(source, target)
+
+        with mock.patch.object(os, "name", system), mock.patch.object(gate_base_files, "REPLACE_WAIT", 0), \
+                mock.patch.object(gate_base_files, "REPLACE_TRIES", 5), mock.patch.object(os, "replace", refusing):
+            try:
+                gate_base_files.write_json_atomically(path, {"a": 1})
+            except PermissionError as error:
+                return error, os.listdir(folder)
+        with open(path, encoding="utf-8") as handle:
+            return handle.read(), os.listdir(folder)
+
+    def test_a_denial_that_passes_is_waited_out_and_nothing_is_left_behind(self):
+        text, left = self.written("nt", 3)
+        self.assertEqual((json.loads(text), left), ({"a": 1}, ["baseline.json"]))
+
+    def test_a_denial_that_lasts_the_whole_wait_is_raised_and_the_temporary_file_removed(self):
+        error, left = self.written("nt", 99)
+        self.assertIsInstance(error, PermissionError)
+        self.assertEqual(left, [])
+
+    def test_where_it_is_not_windows_the_first_denial_is_raised_at_once(self):
+        error, left = self.written("posix", 1)
+        self.assertIsInstance(error, PermissionError)
+        self.assertEqual(left, [])
+
+
+class TheLockWaitsOutAWindowsAccessDenied(ReadBack):
+    """Windows answers "access denied" for a lock file another process is creating or removing at that moment: that is
+    waited out like a held lock. Where it lasts the whole wait, or on any other system, it is refused as before."""
+
+    def taking(self, error_for_open, windows):
+        """Take the lock with os.open failing as given; return how many opens were made, or the StoreFailed."""
+        opens, real = [], os.open
+
+        def failing(path, *args, **options):
+            """Fail the first opens of the lock file, then open it."""
+            if not str(path).endswith(".lock"):
+                return real(path, *args, **options)
+            opens.append(path)
+            if error_for_open(len(opens)):
+                raise PermissionError(13, "Access is denied")
+            return real(path, *args, **options)
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread_lock, "LOCK_TRIES", 5), mock.patch.object(gate_confread_lock, "LOCK_WAIT", 0), \
+                mock.patch.object(gate_confread_lock, "busy", lambda error: windows and isinstance(error, PermissionError)), \
+                mock.patch.object(os, "open", failing):
+            try:
+                with gate_confread_lock.locked():
+                    return len(opens)
+            except gate_confread_lock.StoreFailed as error:
+                return error
+
+    def test_an_access_denied_that_passes_is_waited_out_and_the_lock_is_taken(self):
+        self.assertEqual(self.taking(lambda number: number <= 2, windows=True), 3)
+
+    def test_an_access_denied_that_lasts_the_whole_wait_is_refused_naming_the_file(self):
+        found = self.taking(lambda number: True, windows=True)
+        self.assertIsInstance(found, gate_confread_lock.StoreFailed)
+        self.assertIn("cannot be opened", found.why)
+
+    def test_where_it_is_not_windows_the_first_access_denied_is_refused_at_once(self):
+        found = self.taking(lambda number: number <= 2, windows=False)
+        self.assertIsInstance(found, gate_confread_lock.StoreFailed)
+        self.assertIn("cannot be opened", found.why)
+
+    def test_busy_is_an_access_denied_on_windows_only(self):
+        with mock.patch.object(os, "name", "nt"):
+            self.assertTrue(gate_confread_lock.busy(PermissionError(13, "x")))
+            self.assertFalse(gate_confread_lock.busy(FileNotFoundError(2, "x")))
+        with mock.patch.object(os, "name", "posix"):
+            self.assertFalse(gate_confread_lock.busy(PermissionError(13, "x")))
 
 
 class WhenTheFirstSightCannotBeRecorded(ReadBack):
@@ -1044,7 +1137,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         self.assertIn(self.lock(), line)
         self.assertIn("a person removes it", line)
         answer = self.hook("ls", self.repo) or ""
-        self.assertIn(self.lock(), answer)
+        self.assertIn(json.dumps(self.lock())[1:-1], answer)  # the hook's answer is JSON: a backslash is written twice
         os.rmdir(self.lock())
         with open(os.path.join(self.home, gate_confread.BASELINE), "w", encoding="utf-8") as handle:
             handle.write("not json")
