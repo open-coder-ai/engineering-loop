@@ -9,7 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.26.
+Version 0.3.27.
+
+- The README is one screen (ES-4): the hero, one sentence, the three steps (two install lines and the start command),
+  one picture of "answer once, it runs, you merge one pull request", a marked slot for the explainer video, three "what
+  you get" lines and links. Its long sections moved to `docs/quick-start.md` (what you are asked and when, each Allow
+  prompt, Windows) and `docs/overview.md`, with nothing deleted. A test runs or checks every command shown.
 
 - The guard scan reads blobs on Windows (WIN-D): `select()` cannot wait on a pipe there, so every blob came back
   unreadable and each file was reported as not scanned; the reader now waits in a helper thread with the same

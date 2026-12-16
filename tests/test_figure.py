@@ -377,12 +377,11 @@ class OverviewFigure(unittest.TestCase):
         joined = {(arrow["from"], arrow["to"]) for arrow in self.figure["arrows"]}
         self.assertLessEqual({("lead", "step"), ("step", "lead"), ("step", "pbranch"), ("step", "spec")}, joined)
 
-    def test_the_root_readme_shows_the_overview_then_the_guardrails(self):
+    def test_the_overview_page_shows_the_overview_then_the_guardrails(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+        with open(os.path.join(ROOT, "docs", "overview.md"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertEqual(re.findall(r'<img src="([^"]+)"', text),
-                         ["docs/assets/hero.png", "docs/assets/overview.png", "docs/assets/guardrails.png"])
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text), ["assets/overview.png", "assets/guardrails.png"])
 
 
 class GuardrailsFigure(unittest.TestCase):
@@ -427,7 +426,7 @@ class GuardrailsFigure(unittest.TestCase):
 
     def test_the_image_exists_and_three_places_show_it(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "guardrails.png")))
-        for parts in (("README.md",), ("SECURITY.md",), ("docs", "architecture.md")):
+        for parts in (("docs", "overview.md"), ("SECURITY.md",), ("docs", "architecture.md")):
             with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
                 self.assertIn("guardrails.png", handle.read(), parts)
 
