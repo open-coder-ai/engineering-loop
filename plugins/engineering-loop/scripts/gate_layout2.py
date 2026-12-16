@@ -22,7 +22,7 @@ from gate_layout2_state import (  # noqa: F401
     split_names, project_files, split_records, ITEM_KEYS, parse_item, content_of, lock_untouched, loop_names)
 from gate_layout2_specs import (  # noqa: F401
     SPECS_READS, SPECS_WRITES, BRANCH_LISTING, is_specs_repo, checkout_feature, SPECS_COMMAND_REFUSAL,
-    CONFIG_READS, INIT_WORDS, in_specs, specs_command_refusal, GIT_FOLDER, GIT_REFUSAL, NESTED_REFUSAL,
+    CONFIG_READS, reads_config, INIT_WORDS, in_specs, specs_command_refusal, GIT_FOLDER, GIT_REFUSAL, NESTED_REFUSAL,
     specs_git_refusal, SPECS_GIT_READERS, SPECS_GIT_NAMED, EXEC_ACTS, WRITING_ACTS, reads_only)
 from gate_layout2_account import (  # noqa: F401
     ACCOUNT_REFUSAL, ACCOUNT_GIT_REFUSAL, account_places, in_account_config, account_refusal, IDENTITY_KEYS,
@@ -65,7 +65,17 @@ def names_of(word, folder, over=None):
     return found
 
 
-def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None, contains=(), covered=()):
+def data_reaching(word, folder, wanted, contains):
+    """Return the word (as a list) when program text names a wanted place: it holds one of `contains`, or a part of it,
+    split at spaces and not a glob or a lone slash, resolves to a wanted path."""
+    if any(place in word for place in contains):
+        return [word]
+    parts = [part for part in word.split() if not GLOB.search(part) and not re.fullmatch(r"[/\\]+", part)]
+    return [word] if any(wanted(path) for part in parts for path in names_of(part, folder)) else []
+
+
+def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None, contains=(), covered=(),
+                   data=()):
     """Return the words of a simple command (its tokens, and what is quoted in its text) that name a path wanted takes.
 
     wanted(path) is asked of every resolved path a word names, a glob's matches on disk included. A word a variable
@@ -74,11 +84,16 @@ def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False,
     (anchors), unless the command only looks at names (unbounded_ok) or skip(that folder) says it is not a risk.
     A word is read with $PWD as the command's folder, and counts when its text holds one of `contains` (a protected
     path written inside a longer word, or after a variable). A word in `covered` is judged elsewhere, where its own
-    command runs, and is left out here.
+    command runs, and is left out here. A word in `data` is the program text or pattern of a sed, awk or grep command
+    (gate_programtext): it is no path, so a glob in it (the `.*` of a regex) is not matched on disk and a lone slash
+    (awk -F/) is no folder; a path it spells (`w /a/b`, one it holds fused or glued) is still judged.
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
         if word in covered:
+            continue
+        if word in data:
+            hit += data_reaching(word, folder, wanted, contains)
             continue
         fused = [word[2:]] if re.match(r"-[A-Za-z]", word) and len(word) > 2 else []  # -o/path, -C/path
         for part in dict.fromkeys([word, *([word.partition("=")[2]] if "=" in word else []), *fused]):
@@ -101,15 +116,16 @@ def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False,
     return list(dict.fromkeys(hit))
 
 
-def grant_words(tokens, text, folder, how="a command", covered=()):
+def grant_words(tokens, text, folder, how="a command", covered=(), data=()):
     """Return the refusal for a simple command whose words name the grant folder or a file in it."""
     named = re.compile(rf"(?:^|[/\\]){re.escape(person_step.GRANT_DIR)}(?:[/\\]|$)", re.IGNORECASE)
     hit = words_reaching(tokens, text, folder, in_grants, named, unbounded_ok=names_only(tokens),
-                         contains=[grant_folder()], skip=lambda path: inside(path, work_folder()), covered=covered)
+                         contains=[grant_folder()], skip=lambda path: inside(path, work_folder()), covered=covered,
+                         data=data)
     return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
 
 
-def reach_findings(tokens, text, folder, own, how="a command", covered=()):
+def reach_findings(tokens, text, folder, own, how="a command", covered=(), data=()):
     """Return the refusal for a simple command that runs in, or whose words name, another feature's work checkout.
 
     own is the session's own checkout (the repo of its CLAUDE_PROJECT_DIR). Any path in the work folder that is not in
@@ -132,7 +148,7 @@ def reach_findings(tokens, text, folder, own, how="a command", covered=()):
     found = [REACH_REFUSAL.format(word="the command's folder", other=place, work=work, how=how)] \
         if other(place) else []
     hit = words_reaching(tokens, text, folder, other, unbounded_ok=names_only(tokens),
-                         skip=lambda path: inside(path, mine), covered=covered)
+                         skip=lambda path: inside(path, mine), covered=covered, data=data)
     return found + [REACH_REFUSAL.format(word=word, other=names_of(word, folder)[0], work=work, how=how)
                     for word in hit[:1]]
 
@@ -154,7 +170,7 @@ def recursion_words(tokens, folder, how="a command"):
     return [HOME_WORD_REFUSAL.format(word=word, does=does, how=how) for word in hit[:1]]
 
 
-def account_named(tokens, text, folder, how="a command"):
+def account_named(tokens, text, folder, how="a command", data=()):
     """Return the refusal for a simple command that is not a plain reader and names the account's git config, or
     runs in its folder: a write (a redirect, tee, cp, mv, sed -i, an editor, an archive) by any word."""
     if not tokens or reads_only(tokens):
@@ -163,13 +179,13 @@ def account_named(tokens, text, folder, how="a command"):
     if program in LAUNCHERS or program.startswith("<") or program == "git":
         return []
     places = account_places()
-    hit = words_reaching(tokens[1:], text, folder, in_account_config, contains=places)
+    hit = words_reaching(tokens[1:], text, folder, in_account_config, contains=places, data=data)
     if not hit and in_account_config(os.path.realpath(folder)):
         hit = ["the command's folder"]
     return [ACCOUNT_REFUSAL.format(word=word, program=program, how=how) for word in hit[:1]]
 
 
-def specs_git_named(tokens, text, folder, specs, how="a command"):
+def specs_git_named(tokens, text, folder, specs, how="a command", data=()):
     """Return the refusal for a simple command that is not a plain reader (or git, judged by its own words) and names,
     or runs in, the .git folder of a specs repo (git too: `cd <specs>/.git && git config ...` is a command on the .git
     folder, as `git -C <specs>/.git` is): an archive, a patch, a download, an editor, a split, an awk or sed that
@@ -186,7 +202,7 @@ def specs_git_named(tokens, text, folder, specs, how="a command"):
         """Say whether a resolved path is a specs repo's .git folder or in it."""
         return any(inside(path, git) for git in gits)
 
-    hit = words_reaching(tokens[1:], text, folder, in_git, contains=gits)
+    hit = words_reaching(tokens[1:], text, folder, in_git, contains=gits, data=data)
     if not hit and in_git(os.path.realpath(folder)):
         hit = ["the command's folder"]
     return [SPECS_GIT_NAMED.format(word=word, program=program, how=how) for word in hit[:1]]
@@ -289,7 +305,7 @@ HOME_NAMED_REFUSAL = ("loop settings: {word} is the loop's home or a folder abov
                       "{program} is not one of the few commands that only look at a folder's name ({how}).")
 
 
-def home_named(tokens, folder, how="a command"):
+def home_named(tokens, folder, how="a command", data=()):
     """Return the refusal for a command, other than the few that only look at names, with a word that is the loop's home
     or a folder above it, or that runs in one: whatever it reads, copies, packs or runs there reaches the grants (a
     search, a pipe from find, a substitution, an archive with the path fused to its flag, `cd <home> && rg x`)."""
@@ -304,7 +320,8 @@ def home_named(tokens, folder, how="a command"):
         """Say whether a resolved path is a loop home or a folder above one."""
         return any(same(path, home) or os.path.normcase(home).startswith(os.path.normcase(path).rstrip(os.sep) + os.sep)
                    for home in places)
-    hit = words_reaching(tokens[1:], "", folder, wanted, skip=lambda path: inside(path, work_folder()))
+    hit = words_reaching(tokens[1:], "", folder, wanted, skip=lambda path: inside(path, work_folder()),
+                         data=data)
     place = os.path.realpath(folder)
     if not hit and any(inside(place, home) for home in places) and not inside(place, work_folder()) \
             and not any(inside(place, specs) for specs in gate_folders.known_specs()):

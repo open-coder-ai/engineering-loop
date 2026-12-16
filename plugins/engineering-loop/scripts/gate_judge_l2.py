@@ -6,6 +6,7 @@ import gate_records
 import loop_paths
 import os
 from gate_base import COMMIT_LONG_VALUES, COMMIT_VALUES, CannotCheck, REDIRECTED, STATE_REFUSAL, spec_folder
+from gate_programtext import program_text
 from gate_shell import program_name, split_words, unwrapped
 from gate_gitrepo import amends, known, operands, short_flags
 from gate_gitrefs import branch_switch
@@ -36,14 +37,15 @@ class JudgeL2:
         if tokens[0].startswith("<") and tokens[0] != REDIRECTED:
             return []
         words = tokens[1:] if tokens[0] == REDIRECTED else tokens
-        found = gate_layout2.grant_words(words, text, folder, "a command")
         assigned = {}
         real = unwrapped(words, assigned) or words if words else []
+        data = program_text(program_name(real[0]), real[1:]) if real else set()  # sed, awk, grep: not paths
+        found = gate_layout2.grant_words(words, text, folder, "a command", data=data)
         found += gate_layout2.recursion_words(real, folder, "a command") if words else []
-        found += gate_layout2.home_named(real, folder, "a command") if words else []
+        found += gate_layout2.home_named(real, folder, "a command", data=data) if words else []
         specs = gate_folders.known_specs()
-        found += gate_layout2.specs_git_named(real, text, folder, specs, "a command") if words else []
-        found += gate_layout2.account_named(real, text, folder, "a command") if words else []
+        found += gate_layout2.specs_git_named(real, text, folder, specs, "a command", data=data) if words else []
+        found += gate_layout2.account_named(real, text, folder, "a command", data=data) if words else []
         found += gate_layout2.verify_refusal(real, folder, specs, "a command") if words else []
         found += gate_layout2.account_git_config(real, folder, "a command", assigned) if words else []
         if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
@@ -57,7 +59,7 @@ class JudgeL2:
             root = gate_layout2.find_reaches_git(real, folder, specs)
             found += [gate_layout2.SPECS_GIT_NAMED.format(word=root, program="find", how="a command")] if root else []
         own = self.feature_session()
-        return found + (gate_layout2.reach_findings(words, text, folder, own, "a command") if own else [])
+        return found + (gate_layout2.reach_findings(words, text, folder, own, "a command", data=data) if own else [])
 
     def protected_line(self, folder):
         """Say whether the line being judged is in, or names, a specs repo, the loop's home or the grant folder: its
@@ -106,7 +108,7 @@ class JudgeL2:
             return []
         if word == "remote" and (args in ([], ["-v"]) or args[:1] in (["show"], ["get-url"])):
             return []
-        if word == "config" and args[:1] in (["--get"], ["--get-all"], ["--list"], ["-l"]):
+        if word == "config" and gate_layout2.reads_config(args):
             return []
         if word == "restore" and "--staged" in args and "--" in args and not {"--worktree", "-W"} & set(args) \
                 and not any(token.startswith("--source") for token in args) and all(
