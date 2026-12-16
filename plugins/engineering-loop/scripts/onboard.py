@@ -149,19 +149,6 @@ def checked(args):
     return plan
 
 
-def next_line(settings):
-    """Return the closing line: how many commands the session fills in next (it is not the person's to edit)."""
-    try:
-        with open(settings, encoding="utf-8") as handle:
-            left = sum(make.TO_DETECT in row for row in handle.read().splitlines())
-    except OSError:
-        left = 0
-    if not left:
-        return "onboard: next: the settings file is complete; the session goes on"
-    return (f"onboard: next: the session fills the {left} commands marked {make.TO_DETECT} in the settings file "
-            "(it runs each once), then goes on; you edit nothing")
-
-
 def run(args):
     """Make every step or none: on a failure, undo what was made and say what to do."""
     if (stop := platform_stop()):
@@ -212,7 +199,7 @@ def run(args):
                                        else "none (" + remote.LOCAL_NOTE + ")"))
     if project_line:
         print("onboard: " + project_line)
-    print(next_line(paths["settings"]))
+    print(make.next_line(paths["settings"]))
     return 0
 
 
