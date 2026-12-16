@@ -20,13 +20,26 @@ import gate_unread  # noqa: E402
 import loop_gate  # noqa: E402
 
 NAMED = "protected record:"
-PATHS = os.path.join(SCRIPTS, "loop_paths.py")
+
+
+def bashed(path):
+    """Return a path as a bash command line must spell it: forward slashes. Bash reads an unquoted backslash as an
+    escape, so `C:\\Users\\x` reaches a program (and the gate, which reads the line as bash does) as `C:Usersx`."""
+    return path.replace("\\", "/")
+
+
+PATHS = bashed(os.path.join(SCRIPTS, "loop_paths.py"))
 
 
 class Round3(Started):
     """A project with its record, a stop file, a session marker and the hook's counts (as HomeFiles in
     test_gate_project_active builds them), with the hook asked in each kind of session and the command then run by
-    bash."""
+    bash.
+
+    bash_paths: a class whose commands carry the fixture's paths sets it, and gets them spelled with forward slashes,
+    as a bash line must (an unquoted C:\\Users\\x is C:Usersx to bash and to the gate)."""
+
+    bash_paths = False
 
     def setUp(self):
         super().setUp()
@@ -42,6 +55,11 @@ class Round3(Started):
         self.addCleanup(self.other.cleanup)
         write(self.other.name, "notes.json", "{}\n")
         self.approval, self.status = (os.path.join(self.inner, name) for name in ("approval.json", "status.json"))
+        if self.bash_paths:
+            for name in ("home", "record", "run_dir", "sessions", "stop", "approval", "status", "inner", "specs",
+                         "folder", "repo", "origin"):  # every path a command names, in the form a bash line spells it
+                setattr(self, name, bashed(getattr(self, name)))
+            self.other.name = bashed(self.other.name)
 
     def environment(self, env=None):
         """Return the whole environment of a hook call or a real run: the fixture's, or the one given, and neither
@@ -90,6 +108,8 @@ class Round3(Started):
 class Link(Round3):
     """1. loop_paths.py set, while the repo has a project."""
 
+    bash_paths = True
+
     def test_the_same_specs_repo_under_another_name(self):
         command = f"python3 {PATHS} set --specs {self.specs} --name other"
         self.denied(command, "loop_paths.py set")
@@ -122,6 +142,8 @@ class Link(Round3):
 
 class Braces(Round3):
     """2. A brace word, expanded as bash expands it before the paths are judged."""
+
+    bash_paths = True
 
     def test_the_record_by_a_brace_word(self):
         command = f"rm {self.record[:-1]}{{n,}}"
@@ -182,6 +204,8 @@ class BareCd(Round3):
 class GitInHome(Round3):
     """4. A git command run in the loop's home, or on a path in it."""
 
+    bash_paths = True
+
     def test_git_init_then_clean_in_the_home(self):
         home = self.home
         commands = (f"git init -q {home} && git -C {home} clean -fdxq", f"git -C {home} clean -fdxq",
@@ -203,6 +227,8 @@ class GitInHome(Round3):
 
 class Unread(Round3):
     """5. A record named in a word the gate does not follow, in a command that holds a remover or a writer."""
+
+    bash_paths = True
 
     def test_a_for_loop_over_the_files_that_say_a_repo_has_a_project(self):
         command = f"for f in {self.approval} {self.status} {self.record}; do rm $f; done"

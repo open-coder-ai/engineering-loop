@@ -10,6 +10,7 @@ from unittest import mock
 import test_command_census as census
 import test_loop_gate_blind_spots as base
 from helpers import MODELS, SCRIPTS, write
+from test_gate_named_records import bashed
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -125,6 +126,7 @@ class ItemSession(base.Blind):
     def setUp(self):
         """Mark an item session; keep the person's own environment beside it, without the mark."""
         super().setUp()
+        self.plain, self.specs = bashed(self.plain), bashed(self.specs)  # named in commands: spelled as bash reads them
         home = self.env["ENGINEERING_LOOP_HOME"]
         write(home, "repos.json", json.dumps({"projects": {loop_paths.project_key(self.repo): {"specs": self.specs}}}))
         self.person = {**self.env, "ENGINEERING_LOOP_SPECS": "", ITEM: ""}  # the repo is known by its saved link
