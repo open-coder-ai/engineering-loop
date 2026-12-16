@@ -9,7 +9,12 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.25.
+Version 0.3.26.
+
+- The guard scan reads blobs on Windows (WIN-D): `select()` cannot wait on a pipe there, so every blob came back
+  unreadable and each file was reported as not scanned; the reader now waits in a helper thread with the same
+  deadline. The project-folder walk by path (no folder descriptors, as on Windows) refuses a folder swapped for a
+  link after it was listed, and a file or folder above it that is a link, as best-effort (cannot check).
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`
