@@ -184,7 +184,7 @@ class Windows:
         self.checked(handle, full, True)
         return Folder(self.kernel, handle, full)
 
-    def open_file(self, parent, name, flags, mode=0o777):
+    def open_file(self, parent, name, flags, mode=0o600):
         """Open a regular file below a held folder for reading, or create it (never over one) for writing."""
         full = parent.where(name)
         create = bool(flags & os.O_CREAT)
@@ -208,7 +208,7 @@ class Windows:
             return os.stat_result((stat.S_IFLNK | 0o777, 0, 0, 0, 0, 0, 0, 0, 0, 0))
         return os.lstat(full)
 
-    def mkdir(self, parent, name, mode=0o777):
+    def mkdir(self, parent, name, mode=0o600):
         """Make a folder below a held folder."""
         os.mkdir(parent.where(name))
 

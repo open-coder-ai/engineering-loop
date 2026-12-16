@@ -24,7 +24,7 @@ class Posix:
         return os.open(name, OPEN_DIR, dir_fd=parent)
 
     @staticmethod
-    def open_file(parent, name, flags, mode=0o777):
+    def open_file(parent, name, flags, mode=0o600):
         """Open (or, with O_CREAT, create) a file below an open folder."""
         return os.open(name, flags, mode, dir_fd=parent)
 
@@ -39,7 +39,7 @@ class Posix:
         return os.lstat(name, dir_fd=parent)
 
     @staticmethod
-    def mkdir(parent, name, mode=0o777):
+    def mkdir(parent, name, mode=0o600):
         """Make a folder below an open folder."""
         os.mkdir(name, mode, dir_fd=parent)
 
@@ -95,7 +95,7 @@ def open_child_dir(parent, name):
     return IMPL.open_child_dir(parent, name)
 
 
-def open_file(parent, name, flags, mode=0o777):
+def open_file(parent, name, flags, mode=0o600):
     """Open a file below a held folder; return a descriptor (os.read, os.write, os.fstat and os.close work on it)."""
     return IMPL.open_file(parent, name, flags, mode)
 
@@ -110,7 +110,7 @@ def lstat(parent, name):
     return IMPL.lstat(parent, name)
 
 
-def mkdir(parent, name, mode=0o777):
+def mkdir(parent, name, mode=0o600):
     """Make a folder below a held folder."""
     IMPL.mkdir(parent, name, mode)
 
