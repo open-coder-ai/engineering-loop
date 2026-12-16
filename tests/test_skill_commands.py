@@ -15,7 +15,8 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
-    "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
+    "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
+    "onboard_project.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
@@ -146,7 +147,7 @@ HELPERS = {
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_trust_positional.py", "gate_trust_tar.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
-    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
+    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py",

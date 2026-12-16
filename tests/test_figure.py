@@ -38,7 +38,8 @@ LIBRARIES = (
     "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
     "sync_settings.py", "preflight_accept.py", "check_backlog_consistency.py",
-    "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
+    "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
+    "onboard_doctor.py", "onboard_project.py",  # F-EL-ONBOARD: first-run setup in one step; not a stage's check
     "check_settings.py",  # F-EL-SKILLS: the settings file's lines, checked at step 0 and by setup; not one of a stage's checks
     # EL-TOOLCHAIN: the venv table and its provisioning, imported by preflight_commands.py and project_run.py; no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
@@ -147,7 +148,7 @@ LIBRARIES = (
     "loop_migrate.py",  # TEMPORARY: removed by L2 P6/P7 once the figure draws it (specs-layout-2 P8 added the script)
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
-    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py",
+    "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py",

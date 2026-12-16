@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.17.
+Version 0.3.19.
 
 - Every script writes UTF-8 to stdout and stderr (F-EL-WINTESTS), not the console code page: on a Windows pipe the
   stamp line's `·` was a single cp1252 byte that the next reader decoded as U+FFFD, and `verify_record.py seal` then
@@ -18,6 +18,20 @@ Version 0.3.17.
 - The Windows snapshot removes a file through its checked handle (F-EL-WINTESTS): it clears the read-only bit on
   the handle, not on the name, so a name swapped in between cannot be made writable, and a file the snapshot made and
   then refused is removed, not left behind.
+
+- One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
+  GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
+  an origin the folder has is kept; a file that looks like a secret stops it before anything is made), and a new GitHub
+  remote is made in the form, https or ssh, that the loop's own git reads, named in the last lines. `onboard.py doctor`
+  prints one pass or one fix per check (platform, python, git, gh sign-in, network, plugin version against the
+  marketplace, the loop's git reading the remotes); `run` makes the same checks first and stops, making nothing, on a
+  fix its answers need.
+
+- The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
+  signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red
+  record takes a NotImplementedError failure as missing behaviour only with `--stub [file]` and only when each stub body
+  is exactly that, still refuses ModuleNotFoundError, ImportError and syntax errors, and the reviewer checks no stub body
+  survives into the task's final diff.
 
 - The specs-repo snapshot runs natively on Windows (F-EL-WINNATIVE): every git command in a specs repo or verify
   checkout opens each name below a held folder by handle (a symlink or junction is never followed, the open handle's
