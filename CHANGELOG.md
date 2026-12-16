@@ -9,13 +9,23 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.20.
+Version 0.3.23.
 
 - The run log records itself (RUN2-A): a background agent's end is recorded from its completion notice in the session
   transcript, with the notice's tokens, by the next Agent call's hook (a failed one cancels its start); a return is
   refused when every start of that agent already has one; the close review's start carries task `close` from the hook;
   `finding-check` takes `--task branch` (or no task) for the branch review; the Models line lists the lead's model
   (recorded by the hook from the transcript, or `record lead`); the skills record each question batch.
+- Agents are told what the gate and the tools refuse (RUN3-AGENTS): every agent with Bash carries one don't line
+  (command substitution or backticks, a path built from a variable into the specs repo, a script written and run in one command);
+  the plan reviewer, verifier and planner read the file they write when it exists, and the reviewer never reports a
+  verdict after a failed write; the plan skill moves an earlier `plan-review.json` aside before a re-run; idea-to-pr
+  reads each reserved `feature.md` before it writes it.
+- Five commands the gate refused although they were correct now pass (RUN3-GATE): `git config --show-origin
+  --get-all` and the other reads in a specs repo; the program text of sed, awk and grep and awk's `-F` value (a path they
+  spell and every file operand are still judged); `M=<plugin>/scripts` then `python3 $M/<script>` next to a write
+  elsewhere; a read of a loop variable such as `${V+x}`; the body of a quoted heredoc that cat or tee reads. The writes
+  beside each stay refused.
 - After the spec the run does not wait on the person (RUN3-ASK): a decision the spec or the split's `decisions.md`
   states is never a question; from the plan stage on a question with a recommendation takes it, is written to
   `.run/assumed.md` and listed in the pull request body under "Assumed while you were away"; exhausted fix rounds get
@@ -28,6 +38,13 @@ Version 0.3.20.
   prints one pass or one fix per check (platform, python, git, gh sign-in, network, plugin version against the
   marketplace, the loop's git reading the remotes); `run` makes the same checks first and stops, making nothing, on a
   fix its answers need.
+
+- No hand edits of person files, no dead commands at ship (RUN2-B): a test-folder file with no test function (by AST:
+  only imports, assignments, defs, classes and a docstring) is locked by its hash with no red record, a file with a test
+  still needs one; `run_models.py record` keeps a direct run's models in its own `.run/models.json` instead of the
+  settings file's Models line (the skills no longer tell an agent to edit it); ship updates the pull request's title and
+  body with `gh api -X PATCH repos/[o]/[r]/pulls/[n] -f title=... -f body=...`, which the gate allows for those two
+  fields only (any other field, `--input`, a query string or a sub-path stays refused).
 
 - The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
   signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red

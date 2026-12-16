@@ -57,7 +57,9 @@ Flags: `--specs <folder>` names the specs repo for this production repo and save
 stops there: `merge-policy.md` says who merges.
 `--model-explore <model>`, `--model-write <model>`, `--model-review <model>` and `--model-lead <model>` are the person's answers: the model the sub-agents of that
 group (the lead: every feature session) are started with for this run, and `--model-agents <model>` sets the first three, never the lead; `models.md` in the rules skill gives
-the groups, the precedence and the orchestrator agent's own model.
+the groups, the precedence and the orchestrator agent's own model. With no flag and no value on the settings file's
+Models line, ask once (`models.md`) and record the answers with `run_models.py record` (`models.md` gives the command);
+never edit the settings file's Models line yourself.
 
 Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (a layout-1 project;
 for a split, its folder `[project]/[split]`) before the split starts (`project-lead`).

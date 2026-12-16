@@ -1,6 +1,7 @@
 test_build_inputs
 test_check_backlog
 test_check_coverage_rollback
+test_check_tests_locked_helper
 test_check_tests_locked_red
 test_close_review
 test_close_security_reviewer_agent
@@ -18,6 +19,7 @@ test_folder_scripts
 test_gate_close_review
 test_gate_own_specs
 test_gate_plugin_script_run
+test_gate_run3
 test_gate_spec_lock
 test_gate_trial_refusals
 test_guard_scan

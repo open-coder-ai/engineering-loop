@@ -110,8 +110,8 @@ and the challenger judge the finished folder.
    Give the specs repo a remote the same way the person's prompts go; run `repo` again until every line passes, and report a `fail` that only the person can settle. Then split, size and
    order the work into features on top of what is there. Propose each feature name from its goal; the person confirms
    or edits each name. Reserve each with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then fill its
-   `feature.md` from `templates/feature.md` (one file per feature; it replaces layout 1's `backlog.md`): Goal, Must, Not doing, After, Areas, Size, Screens and the references it
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`, then read the `feature.md` it created (a Write to an unread file fails) and fill it
+   from `templates/feature.md` (one file per feature; it replaces layout 1's `backlog.md`): Goal, Must, Not doing, After, Areas, Size, Screens and the references it
    needs. Each milestone of the brief ends with an end-to-end feature: it runs the whole system, by the preflight's
    `End-to-end tests:` command, over what the milestone says it proves, and comes after every other feature of that
    milestone. Never choose a suffix or number for a taken name, never rename one, and never use another split's

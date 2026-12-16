@@ -60,6 +60,8 @@ HELPERS = {
     "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
     # H5b gate_confread split
     "gate_confread_keys.py", "gate_confread_lock.py", "gate_confread_read.py",
+    # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_layout2_carried.py",
     # H5b gate_wrappers split
     "gate_wrappers_specs.py",
     # H5b gate_gitconfig split

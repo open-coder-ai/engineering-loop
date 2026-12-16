@@ -60,8 +60,10 @@ DENIED_ON_PURPOSE = {
     "gh pr create": "ship step 3 is skipped in project mode: only a person merges, the driver delivers",
     'python "<scripts>/check_settings.py" check': "run step 0 of a standalone run only: a project item is checked by the "
                                                   "project's own preflight and approval, so the skill skips it there",
+    'python "<scripts>/run_models.py" record value --model-explore value --model-write value --model-review value '
+    '--model-lead value': "a standalone run records the person's models once at intake; an item session is launched "
+                        "with them on flags",
     "gh pr checks value": "ship step 4 is skipped in project mode: no pull request, no CI watch",
-    "gh pr edit": "ship step 5 is skipped in project mode: no pull request",
     "gh run rerun --failed": "ship step 5 is skipped in project mode: no pull request, no CI run",
     "gh issue list --json number,title": "spec step 1 by issue: a project item comes from the backlog",
     "gh pr list --json number,title": "spec step 1 by issue: a project item comes from the backlog",

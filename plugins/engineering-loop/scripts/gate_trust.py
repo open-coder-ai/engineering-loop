@@ -8,6 +8,7 @@ import gate_config
 import gate_folders
 import gate_sed
 import loop_paths
+from gate_trust_scripts import without_plugin_scripts
 from gate_trust_tar import tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
@@ -82,56 +83,6 @@ def language(program):
 
 SCRIPT_VARIABLES = ("CLAUDE_SKILL_DIR", "CLAUDE_PLUGIN_ROOT")
 VARIABLE_USE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
-HEREDOC_START = re.compile(r"<<-?\s*\\?(['\"]?)([A-Za-z_]\w*)\1")
-RUNS_SCRIPT = re.compile(r"""(?P<lead>^|[;&|(]|\b(?:then|do|else))\s*(?:python[\d.]*|py[ \t]+-3(?:\.\d+)?)"""
-                         r"""(?:[ \t]+-[BEIOSsuqv]+)*[ \t]+"""
-                         r"""(?P<script>"[^"\n]*"|'[^'\n]*'|[^\s'"|;&<>()`]+)""")
-VARIABLE_SET = re.compile(r"\beval\b|\b(?:unset|read|export|declare|typeset|local|readonly|mapfile|readarray)\b[^\n]*"
-                          r"\bCLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\b|\bCLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)\s*\+?=|printf\s+-v")
-
-
-def plugin_script(word, text):
-    """Return the real path of the plugin script a python command's script word names, else None.
-
-    The word must be absolute once ${CLAUDE_SKILL_DIR} or ${CLAUDE_PLUGIN_ROOT} is filled from the hook's own
-    environment (no other variable, no glob, no substitution, a name the command never sets), and must resolve to an
-    existing file under the scripts folder of the plugin this gate runs from. A name that is unset, or that leads
-    anywhere else, is not a plugin script: it stays a word as before.
-    """
-    word = word[1:-1] if word[:1] in "\"'" and word[-1:] == word[:1] else word
-    for found in VARIABLE_USE.finditer(word):
-        name = found.group(1) or found.group(2)
-        if name not in SCRIPT_VARIABLES or not os.environ.get(name) or VARIABLE_SET.search(text):
-            return None
-    word = VARIABLE_USE.sub(lambda found: os.environ.get(found.group(1) or found.group(2), ""), word)
-    if not os.path.isabs(word) or re.search(r"[$`*?\[\]{}~\\]", word):
-        return None
-    path, scripts = os.path.realpath(word), folded(os.path.join(PLUGIN_ROOT, "scripts")) + os.sep
-    return path if os.path.isfile(path) and folded(path).startswith(scripts) else None
-
-
-def without_plugin_scripts(text):
-    """Return the command text with the script word of each `python <plugin script>` command left out.
-
-    Running a plugin script is not writing it: the script word of a command whose program is python and whose script
-    is one of the plugin's own (plugin_script) is dropped, so the reply piped into `save-findings` that happens to
-    name an action (move, link, copy) does not make the script's own path a written path. Only that one word goes:
-    every other word, a second mention of the script included, is judged as before. A heredoc body is data and is
-    left as it is.
-    """
-    lines, waiting = text.split("\n"), []
-    for number, line in enumerate(lines):
-        if waiting:
-            waiting = waiting[1:] if line.strip() == waiting[0] else waiting
-            continue
-        for found in reversed(list(RUNS_SCRIPT.finditer(line))):
-            if plugin_script(found.group("script"), text):
-                line = line[:found.start("script")] + line[found.end("script"):]
-        lines[number] = line
-        waiting = [name for _, name in HEREDOC_START.findall(line.replace("<<<", "   "))]
-    return "\n".join(lines)
-
-
 def filled(text):
     """Return text with $NAME and ${NAME} of CLAUDE_SKILL_DIR and CLAUDE_PLUGIN_ROOT filled from the hook's own
     environment, as the shell fills them before an interpreter reads its code; any other name, and a name that is
