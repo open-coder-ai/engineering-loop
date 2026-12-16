@@ -39,7 +39,8 @@ class RunModels(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.spec, ".run", "models.json")))
 
     def test_inherit_and_unset_are_no_answer(self):
-        code, out, _ = run_script("run_models.py", "record", self.spec, "--model-agents", "inherit", "--model-lead", "d")
+        code, out, _ = run_script("run_models.py", "record", self.spec, "--model-agents", "inherit",
+                                    "--model-lead", "d")
         self.assertEqual(code, 1)
         self.assertIn("REFUSED", out)
 
