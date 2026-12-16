@@ -12,7 +12,8 @@ sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-READMES = [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "plugins", "engineering-loop", "README.md")]
+# The root README is short; the stage tables and the rest of its old text moved to docs/overview.md (ES-4).
+READMES = [os.path.join(ROOT, "docs", "overview.md"), os.path.join(ROOT, "plugins", "engineering-loop", "README.md")]
 
 
 def read(path):
@@ -105,7 +106,7 @@ class PlatformSupport(unittest.TestCase):
     """Owner decision 2026-12-01: Linux is supported, macOS is untested, and Windows is not supported yet."""
 
     def test_each_page_that_states_platform_support_says_windows_is_not_supported_yet(self):
-        for name in ("README.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
+        for name in ("README.md", "docs/overview.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
                      "docs/installation.md", "docs/getting-started.md"):
             text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
             self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
@@ -148,7 +149,7 @@ class QuickStartHookLine(unittest.TestCase):
                            if name.endswith(".md")]
         copies = sum(re.sub(r"\s+", " ", read(path)).count(self.OPENING) for path in pages)
         self.assertEqual(copies, 1)
-        self.assertIn("(docs/getting-started.md#which-agents-get-a-hook)", read(READMES[0]))
+        self.assertIn("(getting-started.md#which-agents-get-a-hook)", read(os.path.join(ROOT, "docs", "quick-start.md")))
         self.assertIn("(https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md"
                       "#which-agents-get-a-hook)", read(READMES[1]))
 
@@ -183,7 +184,7 @@ class SkillEvalsRows(unittest.TestCase):
     def rows(self):
         """Return the two rows that name tools/skill_eval.py or docs/SKILL_EVALS.md, with the file each is in."""
         found = []
-        for name in ("README.md", os.path.join("docs", "README.md")):
+        for name in (os.path.join("docs", "overview.md"), os.path.join("docs", "README.md")):
             lines = [line for line in read(os.path.join(ROOT, name)).splitlines()
                      if line.startswith("|") and "SKILL_EVALS.md" in line]
             self.assertEqual(len(lines), 1, name)
@@ -192,7 +193,7 @@ class SkillEvalsRows(unittest.TestCase):
 
     def test_each_index_has_one_row_that_says_what_runs_without_a_model_and_who_runs_the_paid_arms(self):
         for name, row in self.rows():
-            for needle in ("`check`" if name == "README.md" else "skill_eval.py check", "no model", "--confirm-paid", "owner"):
+            for needle in ("`check`" if name.endswith("overview.md") else "skill_eval.py check", "no model", "--confirm-paid", "owner"):
                 self.assertIn(needle, row, name)
             self.assertNotRegex(row, r"\d+ of \d+|passed|graded PASS", name)  # no result is claimed
 

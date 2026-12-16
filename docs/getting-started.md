@@ -12,8 +12,7 @@ green there.
 
 ## Quick start
 
-The whole story is in the [README's quick start](../README.md#quick-start): what you are asked and when, each Allow
-prompt, and Windows. The commands, in short:
+The whole story is in the [quick start](quick-start.md): what you are asked and when, each Allow prompt, and Windows. The commands, in short:
 
 ```
 /plugin marketplace add open-coder-ai/engineering-loop

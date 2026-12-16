@@ -33,7 +33,7 @@ def as_json(data):
 
 
 def agents_table(vendors):
-    """Return the README's Supported agents table: each tool's last witnessed dry run, or "not witnessed"."""
+    """Return the Supported agents table of docs/overview.md: each tool's last witnessed dry run, or "not witnessed"."""
     rows = ["| Agent | Last witnessed dry run | Record |", "| --- | --- | --- |"]
     for vendor in vendors.values():
         seen = vendor.get("witnessed")
@@ -42,7 +42,7 @@ def agents_table(vendors):
                 raise ValueError(f"the witness of {vendor['display']} in tools/vendors.json needs a \"how\"")
             last = (f"{seen['result']} on {seen['date']}, {seen['version']}, {seen['platform']}, by {seen['by']} "
                     f"({seen['how']})")
-            record = f"run `{seen['run']}` in [docs/runs.json](docs/runs.json)"
+            record = f"run `{seen['run']}` in [docs/runs.json](runs.json)"
         elif seen == "not witnessed":
             last, record = seen, "none"
         else:
@@ -52,7 +52,7 @@ def agents_table(vendors):
 
 
 def runs_paragraph(runs):
-    """Return the README's measured-runs paragraph; every figure in it is counted from docs/runs.json."""
+    """Return the measured-runs paragraph of docs/overview.md; every figure in it is counted from docs/runs.json."""
     def count(key, value):
         """Return how many runs have this value."""
         return sum(run[key] == value for run in runs)
@@ -64,7 +64,7 @@ def runs_paragraph(runs):
         return f"{len(days)} led by {'the driver' if who == 'driver' else 'an agent'} ({when})"
 
     return (f"{len(runs)} live dry runs of the built-in `{runs[0]['case']}` case are recorded in "
-            f"[docs/runs.json](docs/runs.json): {span('driver')} and {span('agent')}. {count('report', 'PASS')} of the "
+            f"[docs/runs.json](runs.json): {span('driver')} and {span('agent')}. {count('report', 'PASS')} of the "
             f"{len(runs)} ended pass, {count('report', 'FAIL')} ended fail and {count('report', 'unmeasured')} has no "
             "report (\"unmeasured\"). No average or median is printed: the runs' costs and wall clocks cover different "
             "sessions, which each entry's notes say. Each entry names the record it comes from; \"unmeasured\" "
@@ -75,7 +75,7 @@ def between(text, begin, end, body):
     """Return the text with what lies between its two marker lines replaced by body."""
     start, stop = text.find(begin), text.find(end)
     if start < 0 or stop < start:
-        raise ValueError(f"README.md needs the lines {begin} and {end} around a generated block")
+        raise ValueError(f"docs/overview.md needs the lines {begin} and {end} around a generated block")
     return text[:start + len(begin)] + "\n\n" + body + "\n\n" + text[stop:]
 
 
@@ -84,8 +84,8 @@ def expected():
     source = json.loads(read(os.path.join(PLUGIN, SOURCE)))
     vendors = json.loads(read(os.path.join(ROOT, "tools", "vendors.json")))
     runs = json.loads(read(os.path.join(ROOT, "docs", "runs.json")))["runs"]
-    readme = between(read(os.path.join(ROOT, "README.md")), TABLE_BEGIN, TABLE_END, agents_table(vendors))
-    files = {"README.md": between(readme, RUNS_BEGIN, RUNS_END, runs_paragraph(runs))}
+    overview = between(read(os.path.join(ROOT, "docs", "overview.md")), TABLE_BEGIN, TABLE_END, agents_table(vendors))
+    files = {"docs/overview.md": between(overview, RUNS_BEGIN, RUNS_END, runs_paragraph(runs))}
     headless = {name: vendor["headless"] for name, vendor in vendors.items() if "headless" in vendor}
     headless.update(json.loads(read(os.path.join(ROOT, "tools", "headless_agents.json"))))  # beyond vendors.json
     files["plugins/engineering-loop/scripts/headless.json"] = as_json(headless)

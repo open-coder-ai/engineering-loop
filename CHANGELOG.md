@@ -11,9 +11,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.26.
 
-- The README's quick start is the whole story (ES-4): the two install lines, the start command, the one message of
-  questions and the one command that makes the project and specs repos, `onboard.py doctor`, what the person is asked
-  and when, what each Allow prompt means, and WSL and native Windows. A test runs or checks every command it shows.
+- The README is one screen (ES-4): the hero, one sentence, the three steps (two install lines and the start command),
+  one picture of "answer once, it runs, you merge one pull request", an animated demo captured from real commands, three
+  "what you get" lines and links. Its long sections moved to `docs/quick-start.md` (what you are asked and when, each
+  Allow prompt, Windows) and `docs/overview.md`, with nothing deleted. A test runs or checks every command shown.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`

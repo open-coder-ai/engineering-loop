@@ -1,0 +1,45 @@
+{
+ "note": "Captured from real runs on Linux in a throwaway folder. Replaced: the folder's path (~/work), the dry run's sandbox path (~/dry-run) and the GitHub login (you). The dry run's output is cut after its first lines.",
+ "steps": [
+  {
+   "command": "python3 <plugin-folder>/scripts/onboard.py doctor",
+   "exit": 0,
+   "output": [
+    "doctor: pass: platform: Linux runs it",
+    "doctor: pass: interpreter: `python3` (this is python 3.13.18)",
+    "doctor: pass: git: git version 2.43.0",
+    "doctor: pass: gh: gh is signed in as you",
+    "doctor: pass: network: api.github.com answered gh",
+    "doctor: pass: plugin: version 0.3.26 is the marketplace's latest",
+    "doctor: pass: fetch: no remotes yet: each one made is checked as it is made"
+   ]
+  },
+  {
+   "command": "python3 <plugin-folder>/scripts/onboard.py status",
+   "exit": 1,
+   "output": [
+    "onboard: setup needed",
+    "project: my-app",
+    "git: repository",
+    "specs repo: ~/work/my-app-specs (a new local repository)",
+    "remote: github, a private you/my-app-specs made with gh (recommended)",
+    "project remote: github, a private you/my-app made with gh from this folder (first commit, push; recommended)",
+    "ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes)"
+   ]
+  },
+  {
+   "command": "python3 <plugin-folder>/scripts/dry_run.py start",
+   "exit": 0,
+   "output": [
+    "sandbox: ~/dry-run",
+    "production repo: ~/dry-run/production",
+    "specs repo: ~/dry-run/specs",
+    "use case: ~/dry-run/USE-CASE.md",
+    "loop home: ~/dry-run/loop-home (this sandbox's own; set ENGINEERING_LOOP_HOME to it for a loop command you run in the sandbox)",
+    "use case scrubbed: removed 0 item(s)",
+    "",
+    "# Use case: show only the most frequent words"
+   ]
+  }
+ ]
+}

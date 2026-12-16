@@ -18,8 +18,10 @@ import person_step
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
-SECTIONS = (("README.md", ("Quick start",)), ("docs/getting-started.md", ("Quick start",)),
+SECTIONS = (("README.md", ("Quick start",)), ("docs/quick-start.md", (None,)), ("docs/demo.md", (None,)),
+            ("docs/getting-started.md", ("Quick start",)),
             ("plugins/engineering-loop/README.md", ("Quick start", "Install")))
+LONG = "docs/quick-start.md"  # the whole story: the README holds the three steps and links here
 MODEL = "mid-y"
 
 
@@ -30,7 +32,9 @@ def read(name):
 
 
 def section(text, heading):
-    """Return the text under a '## heading' up to the next '## ' heading."""
+    """Return the text under a '## heading' up to the next '## ' heading, or all of it for heading None."""
+    if heading is None:
+        return text
     return re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.M | re.S).group(1)
 
 
@@ -72,6 +76,11 @@ class EveryCommandIsChecked(unittest.TestCase):
             elif line.startswith("/engineering-loop:"):
                 skill = line.split()[0].split(":")[1]
                 self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "skills", skill, "SKILL.md")), where)
+            elif line.startswith("python3 tools/make_demo.py "):
+                self.assertIn(line.split()[-1], ("capture", "render", "check"), where)
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, "tools", "make_demo.py")), where)
+            elif line.startswith("node docs/assets/engineering-loop.mjs "):
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "assets", line.split()[-1] + ".json")), where)
             elif line.startswith("python3 <plugin-folder>/scripts/"):
                 words = shlex.split(line)
                 self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "scripts", words[1].split("/")[-1])), where)
@@ -79,8 +88,8 @@ class EveryCommandIsChecked(unittest.TestCase):
             else:
                 self.fail(f"a command with no check: {where}")
 
-    def test_the_two_install_lines_and_the_start_command_are_in_all_three_pages(self):
-        for name, _ in SECTIONS:
+    def test_the_two_install_lines_and_the_start_command_are_in_every_page_that_tells_the_start(self):
+        for name in ("README.md", LONG, "docs/getting-started.md", "plugins/engineering-loop/README.md"):
             lines = [line for file, line in shown() if file == name]
             for needed in ("/plugin marketplace add open-coder-ai/engineering-loop",
                            "/plugin install engineering-loop@engineering-loop",
@@ -103,7 +112,7 @@ class TheOneCommandRuns(unittest.TestCase):
 
     def readme_lines(self, script):
         """Return the README's quick-start commands that run one script."""
-        return [line for file, line in shown() if file == "README.md" and f"/scripts/{script}" in line]
+        return [line for file, line in shown() if file == LONG and f"/scripts/{script}" in line]
 
     def test_the_readme_start_command_makes_both_repos_the_settings_file_and_the_hooks(self):
         specs, project = self.fake_gh()
@@ -137,10 +146,10 @@ class TheOneCommandRuns(unittest.TestCase):
 class WhatTheTextClaims(unittest.TestCase):
     """The prose of the README's quick start says what the code does."""
 
-    TEXT = read("README.md")
+    TEXT = read(LONG)
 
     def test_the_allow_table_names_each_person_step_and_the_bootstrap_push(self):
-        table = [row for row in section(self.TEXT, "Quick start").splitlines() if row.startswith("| `")]
+        table = [row for row in self.TEXT.splitlines() if row.startswith("| `")]
         steps = [row.split("`")[1] for row in table]
         for step in steps:
             if step.startswith("git push origin"):
@@ -153,7 +162,7 @@ class WhatTheTextClaims(unittest.TestCase):
         self.assertIn("Seven steps are yours alone", self.TEXT)
 
     def test_the_four_model_groups_the_budget_and_the_assumed_heading_are_the_ones_the_loop_uses(self):
-        text = re.sub(r"\s+", " ", section(self.TEXT, "Quick start"))
+        text = re.sub(r"\s+", " ", self.TEXT)
         self.assertIn("(explore, write, review, lead:", text)
         self.assertEqual(check_settings.GROUPS, ("explore", "write", "review", "lead"))
         self.assertIn("default 80 agent runs", text)
@@ -163,20 +172,77 @@ class WhatTheTextClaims(unittest.TestCase):
         self.assertIn('"Assumed while you were away"', text)
 
     def test_the_windows_steps_are_the_ones_setup_prints(self):
-        text = section(self.TEXT, "Quick start")
+        text = self.TEXT
         for command in re.findall(r"`(wsl[^`]*)`", text):
             self.assertIn(command, onboard.WSL)
         self.assertIn("`wsl --install`", text)
         self.assertIn("gh auth login", text)
         with open(os.path.join(SCRIPTS, "onboard_doctor.py"), encoding="utf-8") as handle:
             self.assertIn("gh auth login", handle.read())
-        self.assertRegex(re.sub(r"\s+", " ", read("README.md")), r"Windows is not supported yet[^.]*not green")
+        for name in ("README.md", LONG):
+            self.assertRegex(re.sub(r"\s+", " ", read(name)), r"Windows is not supported yet[^.]*not green", name)
 
     def test_the_no_stop_claims_match_the_rules_the_run_reads(self):
         rules = read("plugins/engineering-loop/skills/rules/SKILL.md")
         for claim in ("A decision already made is never a question", "One more round", "Never ask whether to continue",
                       "A blocking security finding is the exception"):
             self.assertIn(claim.lower(), re.sub(r"\s+", " ", rules).lower(), claim)
+
+
+class TheReadmeFitsOneScreen(unittest.TestCase):
+    """Owner, 2026-12-16: no engineer reads the text; it is short, with pictures and a demo. Nothing is deleted: the
+    long sections moved to docs/."""
+
+    TEXT = read("README.md")
+
+    def text_lines(self, text):
+        """Count the lines that are text: not blank, not code, not an image, not a comment."""
+        count, fenced = 0, False
+        for line in text.splitlines():
+            fenced = fenced != line.startswith("```")
+            if line.startswith("```") or fenced or not line.strip() or line.startswith("    "):
+                continue
+            count += not line.strip().startswith(("<p><img", "<img", "![", "<!--"))
+        return count
+
+    def test_the_readme_is_under_forty_text_lines_and_starts_with_the_hero(self):
+        self.assertLess(self.text_lines(self.TEXT), 40)
+        self.assertTrue(self.TEXT.splitlines()[2].startswith('<p><img src="docs/assets/hero.png"'))
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', self.TEXT),
+                         ["docs/assets/hero.png", "docs/assets/answer-once.png", "docs/assets/demo.svg"])
+
+    def test_every_picture_and_link_in_the_readme_and_the_moved_pages_exists(self):
+        for name in ("README.md", "docs/quick-start.md", "docs/overview.md", "docs/demo.md"):
+            text, folder = read(name), os.path.dirname(os.path.join(ROOT, *name.split("/")))
+            targets = re.findall(r'(?:\]\(|src=")([^)"\s]+)', text)
+            for target in targets:
+                if re.match(r"(https?:|mailto:|#)", target):
+                    continue
+                self.assertTrue(os.path.exists(os.path.join(folder, target.split("#")[0])), f"{name}: {target}")
+
+    def test_the_long_sections_moved_to_the_docs_and_were_not_deleted(self):
+        overview, quick = read("docs/overview.md"), read(LONG)
+        for needed in ("## Guardrails", "### Folder mode: what is and is not guarded", "supported-agents:begin",
+                       "measured-runs:begin", "| 17 | Default branch |", "## Two ways to start"):
+            self.assertIn(needed, overview, needed)
+        for needed in ("**5. What each Allow prompt means.**", "**4. What you are asked, and when.**", "**6. Windows.**"):
+            self.assertIn(needed, quick, needed)
+
+    def test_the_demo_is_what_its_capture_renders_a_few_mb_at_most_with_a_still_and_a_marked_video_slot(self):
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_demo.py"), "check"],
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for name in ("demo.svg", "demo-static.svg", "answer-once.png"):
+            self.assertLess(os.path.getsize(os.path.join(ROOT, "docs", "assets", name)), 3 * 1024 * 1024, name)
+        record = json.loads(read("docs/assets/demo.json"))
+        self.assertEqual([step["command"].split("/scripts/")[1] for step in record["steps"]],
+                         ["onboard.py doctor", "onboard.py status", "dry_run.py start"])
+        for step in record["steps"]:
+            self.assertTrue(os.path.isfile(os.path.join(SCRIPTS, step["command"].split("/scripts/")[1].split()[0])))
+        for text in (self.TEXT, read("docs/demo.md")):
+            self.assertEqual(text.count("SCREEN VIDEO SLOT"), 1)
+        self.assertIn("slot", self.TEXT.lower())
+        self.assertNotRegex(read("docs/assets/demo.json") + read("docs/assets/demo.svg"), r"/tmp|/home|C:\\")
 
 
 def helpers_text(skill):

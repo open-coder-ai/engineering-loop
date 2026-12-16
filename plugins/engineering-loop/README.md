@@ -16,7 +16,7 @@ checks the others:
 ## Quick start
 
 Install, then start in your project's folder (the whole story, with what you are asked and each Allow prompt, is in the
-[README's quick start](https://github.com/open-coder-ai/engineering-loop#quick-start)):
+[quick start](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/quick-start.md)):
 
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop

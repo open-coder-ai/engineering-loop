@@ -165,7 +165,7 @@ class PersonSteps(unittest.TestCase):
     def test_each_list_of_a_persons_steps_names_amend_cancel(self):
         for name, path in (("gate-layers.md", GATE_LAYERS), ("SECURITY.md", SECURITY), ("project-lead", LEAD),
                            ("docs/reference.md", os.path.join(ROOT, "docs", "reference.md")),
-                           ("README.md", os.path.join(ROOT, "README.md")), ("project-mode.md", MODE)):
+                           ("docs/overview.md", os.path.join(ROOT, "docs", "overview.md")), ("project-mode.md", MODE)):
             self.assertIn("amend --cancel", read(path), name)
         self.assertIn("amend --cancel", person_step.__doc__)
 
