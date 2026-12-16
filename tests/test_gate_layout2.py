@@ -17,6 +17,7 @@ from unittest import mock
 from ctl_patch import patch_locked
 
 from helpers import GIT_IDENTITY, PY, RepoCase, SCRIPTS, fake_gh, run_script, write
+from test_gate_named_records import bashed
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -24,6 +25,7 @@ import check_tests_locked  # noqa: E402
 import gate_folders  # noqa: E402
 import gate_layout2  # noqa: E402
 import gate_project_wire  # noqa: E402
+import gate_shell_env  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 import person_step  # noqa: E402
@@ -1075,6 +1077,7 @@ class NamingTheHome(Layout2Base):
 
     def test_each_reader_writer_and_pipe_that_names_it_is_refused(self):
         for home in (self.home, self.above if hasattr(self, "above") else os.path.dirname(self.home)):
+            home = bashed(home)  # a fused -o/-C word is read as bash does: an unquoted backslash is an escape
             for command in (f"rg s-1 {home}", f"ag s-1 {home}", f"ack s-1 {home}", f"find {home} | xargs cat",
                             f"cat $(find {home} -type f)", f"find {home} | cpio -pdm /tmp/x",
                             f"find {home} -type f | tar cf /tmp/x -T -", f"7z x a.7z -o{home}",
@@ -1429,19 +1432,48 @@ class PreviousFolderAndCdpath(Layout2Base):
                         self.assertEqual(self.refusals(command.replace(".git/hooks/x", "x"), self.mine, self.mine), [])
 
     def test_a_relative_target_is_judged_against_every_cdpath_entry_and_the_folder(self):
-        git = os.path.join(self.specs, ".git")
+        git = bashed(os.path.join(self.specs, ".git"))
         for command in (f"CDPATH={git} cd hooks && cp a x", f"export CDPATH={git}; cd hooks; cp a x",
                         f"export CDPATH=/nonexistent:{git}; cd hooks; cp a x", f"CDPATH=:{git} cd hooks && cp a x",
                         f'export CDPATH="{git}"; cd hooks; cp a x'):
             with self.subTest(command=command):
                 self.assertTrue(self.refusals(command, self.mine, self.mine), command)
-        with mock.patch.dict(os.environ, {"CDPATH": git}):
+        with mock.patch.dict(os.environ, {"CDPATH": os.path.join(self.specs, ".git")}):
             self.assertTrue(self.refusals("cd hooks && cp a x", self.mine, self.mine))
         for command in (f"CDPATH={git} cd ./src && ls", f"CDPATH={git} cd ../mine; ls", "cd src && ls",
-                        f"CDPATH={git} cd /{os.path.relpath(self.mine, os.sep)}/src && cp a x",
+                        f"CDPATH={git} cd {bashed(self.mine)}/src && cp a x",
                         f"CDPATH=/nonexistent cd src && cp a x"):
             with self.subTest(command=command, kind="no CDPATH search"):
                 self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+    def test_a_cdpath_list_on_windows_keeps_its_drive_letters(self):
+        """A CDPATH of a command line is bash's list (split at colons); on Windows `C:/x` is one folder, not `C` and `/x`."""
+        split = gate_shell_env.bash_path_list
+        self.assertEqual(split("C:/x/.git:D:\\y", windows=True), ["C:/x/.git", "D:\\y"])
+        self.assertEqual(split(":C:/x/.git", windows=True), ["", "C:/x/.git"])
+        self.assertEqual(split("/nonexistent:C:/x/.git", windows=True), ["/nonexistent", "C:/x/.git"])
+        self.assertEqual(split("a:/x:b", windows=True), ["a:/x", "b"])  # a one-letter folder reads as a drive there
+        self.assertEqual(split("a:/x:b", windows=False), ["a", "/x", "b"])  # and not where there are no drives
+        self.assertEqual(split("/a:/b", windows=True), ["/a", "/b"])
+        self.assertEqual(split("", windows=True), [""])
+
+    def test_a_cd_to_an_absolute_path_is_not_searched_along_cdpath_and_a_name_is(self):
+        for target in (os.path.join(self.mine, "src"), self.mine):
+            self.assertEqual(gate_shell_env.cd_destinations(self.mine, target, ["/x"]), [os.path.normpath(target)])
+        places = gate_shell_env.cd_destinations(self.mine, "hooks", [os.path.join(self.specs, ".git")])
+        self.assertEqual(len(places), 2)
+        self.assertIn(os.path.join(self.specs, ".git", "hooks"), [os.path.normpath(place) for place in places])
+
+    def test_the_folder_a_glob_starts_in_is_read_whichever_separator_the_path_spells(self):
+        start = gate_layout2.folder_before
+        both = ("\\", "/")
+        self.assertEqual(start("C:\\w\\name\\csv-export/big/d0", both), "C:\\w\\name\\csv-export/big")
+        self.assertEqual(start("C:\\w\\name\\csv-export\\big\\d0", both), "C:\\w\\name\\csv-export\\big")
+        self.assertEqual(start("C:\\w\\name/", both), "C:\\w\\name")
+        self.assertEqual(start("C:\\w\\name/csv-export\\", both), "C:\\w\\name/csv-export")  # a glob over the work folder
+        self.assertEqual(start("/home/a/b", ("/", None)), "/home/a")
+        self.assertEqual(start("/a", ("/", None)), os.sep)
+        self.assertEqual(start("a", ("/", None)), os.sep)
 
     def test_a_dotdot_is_judged_against_the_folder_the_line_has_moved_to(self):
         for command in ("mkdir -p build && cd build && cmake ..", "cd src; ls; cd ..; pytest", "cd build && cmake .. && make",

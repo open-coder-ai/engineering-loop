@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.27.
+Version 0.3.28.
+
+- The gate's protected-record rows read Windows paths (WIN-A): a glob past its limit that a path spells with both
+  separators (`C:\work\x/big/d0*`) starts in its own folder, not in the folder that holds every checkout; a command
+  line's `CDPATH` is split at colons as bash does, a drive letter keeping its colon on Windows, and a `cd` to an
+  absolute path with a drive letter is no `CDPATH` search. A glob over the work folder, the home and a `CDPATH` of the
+  specs repo's git folder stay refused.
 
 - The README is one screen (ES-4): the hero, one sentence, the three steps (two install lines and the start command),
   one picture of "answer once, it runs, you merge one pull request", a marked slot for the explainer video, three "what
@@ -19,7 +25,8 @@ Version 0.3.27.
 - The guard scan reads blobs on Windows (WIN-D): `select()` cannot wait on a pipe there, so every blob came back
   unreadable and each file was reported as not scanned; the reader now waits in a helper thread with the same
   deadline. The project-folder walk by path (no folder descriptors, as on Windows) refuses a folder swapped for a
-  link after it was listed, and a file or folder above it that is a link, as best-effort (cannot check).
+  link after it was listed, and a file or folder above it that is a link, as best-effort (cannot check). A file whose listed size is
+  already past the 1 GiB hash cap is no longer opened before the walk stops.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`
