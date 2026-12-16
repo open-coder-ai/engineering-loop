@@ -50,7 +50,8 @@ def machine(stop):
         out.append(line("interpreter", "fix", "no python 3.9 or later starts as python3, python or `py -3`: install "
                         "python 3.9 or later", ALWAYS))
     try:
-        said = subprocess.run(["git", "--version"], capture_output=True, text=True, timeout=20, check=False).stdout
+        said = subprocess.run(["git", "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=20, check=False).stdout
         out.append(line("git", "pass", said.strip() or "git answers"))
     except (OSError, subprocess.SubprocessError):
         out.append(line("git", "fix", "git is not installed or not on PATH: install git, then open a new terminal",
