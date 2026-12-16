@@ -88,14 +88,16 @@ class Separation(unittest.TestCase):
         self.assertFalse(os.path.exists(self.home))
 
     def test_a_platform_without_uids_is_unmeasured(self):
-        with patch_preflight("os", types.SimpleNamespace(name="nt", geteuid=os.geteuid)):
+        with patch_preflight("os", types.SimpleNamespace(name="nt", geteuid=lambda: 0)):  # even a system that has a uid
             self.assertEqual(preflight.uid_line(), f"state loop home owner: {preflight.NO_UID}")
-        saved = os.geteuid
-        del os.geteuid
+        saved = getattr(os, "geteuid", None)  # Windows has none to remove
+        if saved:
+            del os.geteuid
         try:
             self.assertEqual(self.lines()[0], "state loop home owner: unmeasured (no uid on this platform)")
         finally:
-            os.geteuid = saved
+            if saved:
+                os.geteuid = saved
 
     @unittest.skipUnless(hasattr(os, "geteuid"), "no uid on this platform")
     def test_the_owner_uid_and_mode_are_reported(self):

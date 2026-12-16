@@ -130,10 +130,18 @@ def seen_state(git_dir):
     try:
         os.lstat(marker_path(git_dir))
     except FileNotFoundError:
-        return "unseen"
+        return "unseen" if absent_folder_below_a_folder(marker_path(git_dir)) else "unknown"
     except OSError:
         return "unknown"
     return "seen"
+
+
+def absent_folder_below_a_folder(path):
+    """Say whether the nearest part of a path that exists is a folder: Windows answers "not found" for a path under a
+    file, where Linux answers "not a directory", and a file where a folder should be is not an unseen repo."""
+    while not os.path.lexists(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    return os.path.isdir(path)
 
 
 def store(git_dir, reading, replace=False):

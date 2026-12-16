@@ -1,5 +1,6 @@
 """Git runner and file digests of check_tests_locked.py (H5 split, moved unchanged)."""
 import hashlib
+import re
 import subprocess
 import tempfile
 import loop_paths
@@ -72,13 +73,31 @@ def digest(repo, name):
     return digests(repo, [name])[name]
 
 
+AT_COMMIT = {}  # (repo, commit id, path) -> (mode, blob id): a commit id names one tree for good, so a read is kept
+COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+KEPT_LIMIT = 4096
+
+
 def mode_and_blob_at(repo, revision, name):
-    """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it."""
+    """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it.
+
+    The answer for a full commit id is kept for the process (a read git made, never a failure), so the hook's several
+    checks of one locked file at one commit start one git between them: a process start is what a Windows runner
+    spends its seconds on."""
+    key = (repo, revision, name)
+    if key in AT_COMMIT:
+        return AT_COMMIT[key]
     result = git_run(repo, ["ls-tree", "-z", "--end-of-options", revision, "--", name], flags=["--literal-pathspecs"])
     fields = result.stdout.split(b"\0")[0].partition(b"\t")[0].split()
     if result.returncode != 0 or len(fields) != 3:
-        return None, None
-    return fields[0].decode(), fields[2].decode()
+        found = None, None
+    else:
+        found = fields[0].decode(), fields[2].decode()
+    if result.returncode == 0 and COMMIT_ID.fullmatch(revision):
+        if len(AT_COMMIT) >= KEPT_LIMIT:
+            AT_COMMIT.clear()
+        AT_COMMIT[key] = found
+    return found
 
 
 def digest_at(repo, revision, name):

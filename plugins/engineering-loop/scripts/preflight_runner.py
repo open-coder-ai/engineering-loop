@@ -51,7 +51,7 @@ def probe_runner(ctx, commands):
         return "fail", f"cannot build the item session's environment ({error}); a person must correct it"
     for name, argv in runners.items():
         program = argv[0]
-        if os.sep in program and not os.path.exists(os.path.join(ctx["root"], program)):
+        if ("/" in program or os.sep in program) and not os.path.exists(os.path.join(ctx["root"], program)):
             return "skipped", f"runner `{name}` not probed: {program} does not exist yet (the Install command makes it)"
         code, out = run([toolchain.resolve(program, env), *argv[1:]], ctx["root"], min(ctx["timeout"], 120), env=env)
         if code != 0:

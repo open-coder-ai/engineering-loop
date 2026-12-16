@@ -86,7 +86,7 @@ HELPERS = {
     # H5 preflight split 2
     "preflight_agent.py", "preflight_commands.py", "preflight_launch.py",
     # H5 loop_paths split: imported by loop_paths.py, no CLI
-    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
+    "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_kept.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py", "loop_paths_below.py", "loop_paths_win.py", "loop_paths_wincalls.py",
     # H5 check_backlog split
     "check_backlog_consistency.py",  # ES-2: what a later preflight reads, found by `check`; imported by check_backlog.py
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_links.py", "check_backlog_mock.py",

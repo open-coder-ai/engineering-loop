@@ -14,6 +14,17 @@ import folder_backend  # noqa: E402
 import project_folder  # noqa: E402
 
 
+def case_blind(folder):
+    """Return whether a folder cannot hold two names that differ only in case (Windows, and macOS by default)."""
+    probe = os.path.join(folder, "case-probe")
+    with open(probe, "w", encoding="utf-8"):
+        pass
+    return os.path.exists(os.path.join(folder, "CASE-PROBE"))
+
+
+APART = "case-apart"  # the placeholder folder feature_apart writes edits under where names cannot differ in case
+
+
 class Base(unittest.TestCase):
     """A live project folder, a snapshot store with one snapshot of it, and a staging copy of that snapshot."""
 
@@ -71,6 +82,17 @@ class Base(unittest.TestCase):
                 self.clear_way(work, rel)
                 self.put(work, rel, text)
         return work, project_folder.change_set(self.state, tip, work)
+
+    def feature_apart(self, name, edits):
+        """Like feature, for edits that add a name differing only in case from one the tip holds. A folder that cannot
+        hold both (Windows) gets each edit under a placeholder folder, and the change set names it as given: apply
+        judges the names of the change set against the tip's, never the folder, so it refuses all the same."""
+        if not case_blind(self.tmp):
+            return self.feature(name, edits)
+        work, changes = self.feature(name, {f"{APART}/{rel}": text for rel, text in edits.items()})
+        for kind in ("added", "modified"):
+            changes[kind] = {rel[len(APART) + 1:]: info for rel, info in changes[kind].items()}
+        return work, changes
 
     @staticmethod
     def clear_way(root, rel):
@@ -333,7 +355,7 @@ class Apply(Base):
 
     def test_merged_names_collide_refused(self):
         """A change set whose result holds two names that differ only in case is refused, and nothing is built."""
-        _, changes = self.feature("f", {"A.TXT": "upper\n"})
+        _, changes = self.feature_apart("f", {"A.TXT": "upper\n"})
         dest = os.path.join(self.tmp, "t")
         with self.assertRaisesRegex(project_folder.Refused, "only in case"):
             project_folder.apply(self.state, self.start, changes, dest)
@@ -342,13 +364,13 @@ class Apply(Base):
     def test_file_and_folder_that_differ_in_case_refused(self):
         """A new folder A.TXT beside the file a.txt, and a new file SUB beside the folder sub, are refused."""
         for edits in ({"A.TXT/x": "x\n"}, {"SUB": "file\n"}):
-            _, changes = self.feature("f" + next(iter(edits)).replace("/", ""), edits)
+            _, changes = self.feature_apart("f" + next(iter(edits)).replace("/", ""), edits)
             with self.assertRaisesRegex(project_folder.Refused, "only in case"):
                 project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
     def test_two_folders_that_differ_in_case_refused(self):
         """A new folder SUB beside the folder sub is refused."""
-        _, changes = self.feature("f", {"SUB/y": "y\n"})
+        _, changes = self.feature_apart("f", {"SUB/y": "y\n"})
         with self.assertRaisesRegex(project_folder.Refused, "only in case"):
             project_folder.apply(self.state, self.start, changes, os.path.join(self.tmp, "t"))
 
@@ -466,7 +488,15 @@ class Delivery(Base):
         """A tree whose names differ only in case is refused before the snapshot, so the chain is not wedged."""
         tree = self.tree_for("one", {"a.txt": "ONE\n"})
         self.put(tree, "A.TXT", "upper\n")
-        with self.assertRaisesRegex(project_folder.Refused, "only in case"):
+        real = project_folder.folder_files
+
+        def listing(state, folder):
+            """Return the tree's files; where the folder is case-blind, with a.txt's record under both spellings."""
+            files, unreadable = real(state, folder)
+            return ({**files, "A.TXT": files["a.txt"]} if case_blind(self.tmp) else files), unreadable
+        # where the write above went into a.txt, list the tree as if A.TXT were a file of its own
+        with mock.patch.object(project_folder, "folder_files", listing), \
+                self.assertRaisesRegex(project_folder.Refused, "only in case"):
             project_folder.delivery_snapshot(self.state, self.staging, tree, self.start, "one")
         self.assertEqual(self.head(), self.start)
         project_folder.work_copy(self.state, self.start, os.path.join(self.tmp, "still-works"))

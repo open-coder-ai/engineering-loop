@@ -16,6 +16,7 @@ test_gate_layout2
 test_gate_own_specs
 test_gate_snapshot
 test_gate_spec_lock
+test_gate_trial_refusals
 test_headless_rules
 test_lazy_fetch_direct
 test_lock_strict
