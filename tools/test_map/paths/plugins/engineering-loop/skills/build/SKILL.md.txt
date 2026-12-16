@@ -51,6 +51,7 @@ test_readme_contracts
 test_retro_skill
 test_review3_driver
 test_root_cause
+test_run3_ask_text
 test_run_in_checkout
 test_run_in_worktree
 test_run_trace

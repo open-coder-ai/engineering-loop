@@ -9,14 +9,19 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.19.
+Version 0.3.21.
 
 - Agents are told what the gate and the tools refuse (RUN3-AGENTS): every agent with Bash carries one don't line
-  (`$(...)` or backticks, a path built from a variable into the specs repo, a script written and run in one command);
+  (command substitution or backticks, a path built from a variable into the specs repo, a script written and run in one command);
   the plan reviewer, verifier and planner read the file they write when it exists, and the reviewer never reports a
   verdict after a failed write; the plan skill moves an earlier `plan-review.json` aside before a re-run; idea-to-pr
   reads each reserved `feature.md` before it writes it.
 
+- After the spec the run does not wait on the person (RUN3-ASK): a decision the spec or the split's `decisions.md`
+  states is never a question; from the plan stage on a question with a recommendation takes it, is written to
+  `.run/assumed.md` and listed in the pull request body under "Assumed while you were away"; exhausted fix rounds get
+  one more round, then are listed as open (a blocking security finding stays a stop); plan, build and verify go
+  straight on to the next stage.
 - One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
   GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
   an origin the folder has is kept; a file that looks like a secret stops it before anything is made), and a new GitHub
@@ -24,6 +29,13 @@ Version 0.3.19.
   prints one pass or one fix per check (platform, python, git, gh sign-in, network, plugin version against the
   marketplace, the loop's git reading the remotes); `run` makes the same checks first and stops, making nothing, on a
   fix its answers need.
+
+- No hand edits of person files, no dead commands at ship (RUN2-B): a test-folder file with no test function (by AST:
+  only imports, assignments, defs, classes and a docstring) is locked by its hash with no red record, a file with a test
+  still needs one; `run_models.py record` keeps a direct run's models in its own `.run/models.json` instead of the
+  settings file's Models line (the skills no longer tell an agent to edit it); ship updates the pull request's title and
+  body with `gh api -X PATCH repos/[o]/[r]/pulls/[n] -f title=... -f body=...`, which the gate allows for those two
+  fields only (any other field, `--input`, a query string or a sub-path stays refused).
 
 - The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
   signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red

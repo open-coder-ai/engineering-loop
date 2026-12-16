@@ -63,7 +63,9 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    the same with `loop/[feature]` in layout 2) and reuse one whose head repository is
    the origin repo (`isCrossRepository` false); never adopt a fork's pull request that only shares the branch name.
    Only when there is none, open one with `gh pr create`: title "[type]: [nnn] [title]"; body: goal,
-   requirements with their results, decisions made (low-confidence ones first), assumed items, "Not proven by the
+   requirements with their results, decisions made (low-confidence ones first), assumed items, a section "Assumed while you were away" (one line for
+   each line of `[spec-folder]/.run/assumed.md`, and each blocking finding left open after its extra round; omit it when
+   there are none), "Not proven by the
    loop", tests run with counts, the commit that was verified, and a link to the spec folder in the specs repo
    (its URL when the specs repo has a remote, otherwise its path). Link the issue with "Closes #n" when the work
    came from one.
@@ -84,7 +86,7 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    (with its RUN-LOG line) for the task it belongs to (a fix outside its sizing block is a PLAN GAP, as in build), re-run the affected tests locally
    yourself, run `... loop_gate.py" check commit`, commit. That commit makes the verification record stale, so
    before pushing run the verify stage again with a fresh verifier agent, then commit the specs repo and push.
-   After every re-verification update the pull request's body (`gh pr edit`) so it reports the new record: the
+   After every re-verification update the pull request's title and body so it reports the new record: the
    commit verified and the requirements' results. **After every push in this step, step 5 included, watch CI again
    for the new head as above**; the three-round limit counts the rounds of both. At most three rounds. Never disable or skip a check. Where Chock is at the repo level its CI gate is one of the
    checks: a refusal there is fixed like any other failure, by changing the code, never the policy.
