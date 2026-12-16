@@ -10,31 +10,31 @@ html,body{width:1280px;height:720px;overflow:hidden;background:${C.paper};color:
 .mono{font-family:"JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;font-weight:500}
 .scene{display:none;position:absolute;inset:0;padding:48px 96px;align-items:center;justify-content:center}
 .scene.on{display:flex}
-.block{width:max-content;max-width:1000px;text-align:left}
-.eyebrow{font-size:18px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
-.head{font-size:40px;line-height:1.2;margin-top:14px;max-width:1000px}
+.block{width:100%;max-width:1088px;text-align:left}
+.eyebrow{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
+.head{font-size:32px;line-height:1.2;margin-top:12px;max-width:1080px}
 .fade{opacity:0;animation:in .6s ease forwards}
 @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .title{display:flex;flex-direction:column}
-.title h1{font-size:72px;line-height:1.05}
-.title p{font-size:30px;color:${C.soft};margin-top:22px;font-weight:500}
-.rule{width:100px;height:6px;border-radius:3px;background:${C.accent};margin-top:30px}
-.card{margin-top:48px;max-width:760px;border:2px solid ${C.edge};border-radius:16px;background:${C.panel};
- padding:22px 30px 26px}
-.card .label{font-size:16px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:12px}
-.card .line{font-size:28px;line-height:1.4;color:${C.ink}}
-.flow{display:flex;align-items:center;gap:16px;margin-top:64px}
-.node{padding:22px 24px;border:2px solid ${C.edge};border-radius:16px;font-size:28px;white-space:nowrap}
-.arrow{font-size:36px;color:${C.accent}}
-.term{margin-top:36px;width:820px;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
-.bar{display:flex;align-items:center;gap:12px;padding:10px 18px;background:${C.raised};color:${C.soft};font-size:16px}
-.bar i{width:12px;height:12px;border-radius:50%;background:${C.muted};display:inline-block}
-.body{padding:22px 28px 26px;font-size:20px;line-height:1.55;white-space:pre-wrap;word-break:break-word;min-height:200px}
+.title h1{font-size:56px;line-height:1.05}
+.title p{font-size:24px;color:${C.soft};margin-top:18px;font-weight:500}
+.rule{width:80px;height:5px;border-radius:3px;background:${C.accent};margin-top:24px}
+.card{margin-top:40px;width:100%;border:2px solid ${C.edge};border-radius:14px;
+ background:${C.panel};padding:32px 40px 38px}
+.card .label{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:16px}
+.card .line{font-size:22px;line-height:1.75;color:${C.ink}}
+.flow{display:flex;align-items:center;gap:14px;margin-top:56px}
+.node{flex:1;text-align:center;padding:44px 18px;border:2px solid ${C.edge};border-radius:14px;font-size:22px;white-space:nowrap}
+.arrow{font-size:28px;color:${C.accent}}
+.term{margin-top:36px;width:100%;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
+.bar{display:flex;align-items:center;gap:12px;padding:12px 20px;background:${C.raised};color:${C.soft};font-size:14px}
+.bar i{width:11px;height:11px;border-radius:50%;background:${C.muted};display:inline-block}
+.body{padding:32px 36px 36px;font-size:21px;line-height:1.7;white-space:pre-wrap;word-break:break-word;min-height:260px}
 .cmd{color:${C.ink}}.cmd b{color:${C.ok}}.out{color:${C.warm};margin-top:10px}
-.note{font-size:20px;color:${C.soft};margin-top:22px;font-weight:500}
-.list{margin-top:48px;display:flex;flex-direction:column;gap:22px}
-.item{display:flex;align-items:center;gap:20px;font-size:32px}
-.tick{width:40px;height:40px;border-radius:10px;background:${C.ok};color:${C.on_accent};font-size:28px;
+.note{font-size:21px;color:${C.soft};margin-top:20px;font-weight:500}
+.list{margin-top:44px;display:flex;flex-direction:column;gap:30px}
+.item{display:flex;align-items:center;gap:18px;font-size:24px}
+.tick{width:34px;height:34px;border-radius:9px;background:${C.ok};color:${C.on_accent};font-size:22px;
  display:flex;align-items:center;justify-content:center}
 `;
 
