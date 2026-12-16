@@ -16,9 +16,12 @@ Install, in Claude Code:
 Which agents get the gate's pre-action hook, and what checks the others:
 [Getting started](docs/getting-started.md#which-agents-get-a-hook).
 
-First run, in your project (to try the loop first without touching any repo of yours, run `/engineering-loop:dry-run`):
+First run, in any folder (to try the loop first without touching any repo of yours, run `/engineering-loop:dry-run`):
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
+
+That is all: the first start sets itself up with one message of questions (the model of each group, the budget,
+guardrails, git hooks) and makes a sibling `<project>-specs` folder and the settings file, all or nothing.
 
 **Status: pre-release.** Every change to the plugin raises its version (`plugins/engineering-loop/.claude-plugin/plugin.json`). The plugin installs from `main`.
 One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own

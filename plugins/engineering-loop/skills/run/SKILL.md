@@ -12,7 +12,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 
 0. **Ready?** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo (after
    `... loop_paths.py" set --specs [folder]` when `--specs` was given). If no specs repo is set, or the settings file
-   it names is missing, follow the `engineering-loop:setup` skill first. Then, for a standalone run (not with `--feature` or `--item`: the project's own checks cover those), run
+   it names is missing, follow the `engineering-loop:setup` skill first (it starts with `onboard.py status`; the person
+   types no command for it). Then, for a standalone run (not with `--feature` or `--item`: the project's own checks cover those), run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_settings.py" check` before anything is written: exit 1 names each line
    the settings file lacks (with the template's own line); stop and tell the person to add them (a run does not change
    its settings file; setup writes a complete one), and exit 2 means the file is missing: follow `setup`. Then read `guardrails.md` and `run-log.md` in the rules

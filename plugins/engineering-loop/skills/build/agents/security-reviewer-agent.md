@@ -64,7 +64,7 @@ No line yet: none has a recorded source.
 ## Return
 Your whole reply is the findings, in the findings format of `findings-format.md` (the orchestrator agent gives you its
 path), and nothing else, ending with the count line. You write no file and run no save command: the orchestrator agent
-saves it, unchanged, to `[spec-folder]/.run/handoff/T[nn]/findings-security.md` with `save-findings --file`, which checks every line and the count.
+saves it, unchanged, to `[spec-folder]/.run/handoff/T[nn]/findings-security.md` with `save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which checks every line and the count.
 Start each blocking row with its mark, `[behaviour]` or `[other]` (`findings-format.md`); a `[behaviour]` row names the
 input that goes wrong, so a test can be written from it. The orchestrator agent never overrules one of yours.
 Each finding carries the file and line, what an attacker can do and with what input, the evidence (output quoted, or

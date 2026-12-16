@@ -68,13 +68,14 @@ class JudgeGhRules:
         home = self.repo_home(slug, folder) if slug else None
         if home and loop_paths.production_root(folder) != home:
             folder = home
+        judged_here = self.guarded(folder)  # the writes no agent makes are refused only where the loop works
         if word == "pr":
             at, kind = subcommand(after, GH_VALUE_FLAGS)
             if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
                 return self.unreadable(folder, "gh's subcommand is built at run time")
             if kind == "review" and approves(after[at + 1:]):
                 return [APPROVE_REFUSAL]
-            refused = pr_refusal(kind, after[at + 1:])
+            refused = pr_refusal(kind, after[at + 1:]) if judged_here else []
             if kind == "edit" and pr_base(after[at + 1:]):  # the base rules say more; both are said
                 args = after[at + 1:]
                 reference = edit_target(args)
@@ -96,7 +97,7 @@ class JudgeGhRules:
             kind = subcommand(after, GH_VALUE_FLAGS)[1]
             if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
                 return self.unreadable(folder, "gh's subcommand is built at run time")
-            return issue_refusal(kind)
+            return issue_refusal(kind) if judged_here else []
         if word == "api":
             blob = " ".join(after) + " " + " ".join(self.query_files(after, cwd))
             graph = is_graphql(after)
@@ -133,8 +134,8 @@ class JudgeGhRules:
             if moved:
                 return [f"default-merge: gh api {moved}, which rewrites branches on the remote. Only a person does "
                         "that."]
-            refused = api_refusal(after, graph, blob) or (self.graphql_writes(after, folder, text, cwd, repo)
-                                                          if graph and self.guarded(folder) else [])
+            refused = (api_refusal(after, graph, blob) if judged_here else []) or (
+                self.graphql_writes(after, folder, text, cwd, repo) if graph and judged_here else [])
             endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
                          REVIEW_ENDPOINT)
             judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints

@@ -2,19 +2,20 @@
 import os
 import re
 
-OUTSIDE = re.compile(r"`?[A-Za-z0-9][A-Za-z0-9_.+-]*`?(?: (?:>=\s*)?\d+(?:\.\d+)*\+?)?")
+OUTSIDE = re.compile(r"`?[A-Za-z][\w.+-]*`?(?:\s.*)?")  # a name first, as the preflight reads it
 SETTINGS = "engineering-loop.md"
 
 
 def outside_findings(preflight):
-    """Return a finding for each Outside programs entry that is not `name` or `name minimum-version`."""
+    """Return a finding for each Outside programs entry that does not start with a program's name."""
     import preflight_base
+    import preflight_files
     value = preflight_base.raw(preflight, "Outside programs")
     if preflight_base.unnamed(value) or (value or "").strip().startswith("["):  # none, or a placeholder to fill in
         return []
-    bad = [entry for entry in (part.strip() for part in preflight_base.plain(value).split(";"))
-           if entry and not OUTSIDE.fullmatch(entry)]
-    return [f"preflight.md: Outside programs entry `{entry}` is not `name` or `name minimum-version`; write each as "
+    bad = [entry for entry in preflight_files.program_entries(preflight_base.plain(value))
+           if not OUTSIDE.fullmatch(entry)]
+    return [f"preflight.md: Outside programs entry `{entry}` does not start with a program's name; write each as "
             "`python 3.11`, separated by semicolons (the preflight reads the first word as the program)"
             for entry in bad[:3]]
 

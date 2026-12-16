@@ -14,6 +14,7 @@
     "moved": "{project} {name}: moved {source} to {target}",
     "dry_run_project": "{name}: the project before the dry run",
     "dry_run_settings": "{name}: settings for the dry run",
-    "guard_scan": "guard scan"
+    "guard_scan": "guard scan",
+    "onboard_settings": "{name}: settings and project claim"
   }
 }

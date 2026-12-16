@@ -28,6 +28,7 @@ test_no_git
 test_project_close_finish
 test_run_log_hook
 test_save_file_input
+test_save_findings_mentions
 test_save_findings_tidy
 test_skill_commands
 test_smallest_change_rule

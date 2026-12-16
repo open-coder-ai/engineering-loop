@@ -102,12 +102,12 @@ class Outside(unittest.TestCase):
         """Return the findings for a preflight.md with this Outside programs value."""
         return check_backlog_consistency.outside_findings(f"- Outside programs: {value}\n")
 
-    def test_the_form_that_the_first_start_wrote_is_found(self):
-        self.assertEqual(len(self.findings("python, 3.11, needed locally and in CI")), 1)
-        self.assertEqual(len(self.findings("`python`, `node`")), 1)
+    def test_an_entry_that_starts_with_no_program_name_is_found(self):
+        self.assertEqual(len(self.findings("(python 3.11); node 20")), 1)
+        self.assertEqual(len(self.findings("3.11 python")), 1)
 
     def test_correct_forms_and_placeholders_are_not_found(self):
-        for value in ("python 3.11; node 20", "`python` 3.11", "git", "none", "python >=3.11; node 20.1+",
+        for value in ("python 3.11; node 20", "`python` 3.11", "git", "none", "python >=3.11; node 20.1+", "python, 3.9 or later; git, gh",
                       "[names only: name minimum-version, separated by semicolons, or none]",
                       "[to fill in]"):
             self.assertEqual(self.findings(value), [], value)

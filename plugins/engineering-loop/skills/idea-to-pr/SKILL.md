@@ -47,7 +47,10 @@ cannot know is marked `[to fill in]` in `preflight.md`, `rules.md` and `human-ch
 through the steps below with them, answer each open question, delete it, and fill in what is marked, so that `check`
 and the challenger judge the finished folder.
 
-0. **Models, first and once.** Before any other question, read `models.md` and ask the person for the model of each
+0. **Setup, then models, first and once.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the
+   production repo first: exit 1 means setup has not run, so follow the `engineering-loop:setup` skill now, its one
+   message of questions first (it asks the four models, so do not ask them again); exit 2 means stop with its line. When the
+   settings file's "Models" line already names all four groups, use them. Otherwise, before any other question, read `models.md` and ask the person for the model of each
    group in one batch (`AskUserQuestion`): explore/design, write/code, review and the lead (every feature session). The tier rule may be shown as the
    recommendation, never applied unasked: the person must name a model for each group, and the run does not go on
    without it. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
@@ -116,7 +119,7 @@ and the challenger judge the finished folder.
 8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases,
    and the `End-to-end tests:` line (the command each milestone's last feature runs; `none` only when nothing runs).
    Write `Outside programs:` as the preflight reads it: each program as its name, then its minimum version when it
-   has one, entries separated by semicolons and nothing else (`python 3.11; node 20`, or `none`); never a comma list.
+   has one, entries separated by semicolons (`python 3.11; node 20`, or `none`); `check` refuses an entry that does not start with a program's name.
    Guardrail packs: read `${CLAUDE_SKILL_DIR}/../../guardrails/packs.json` and propose each pack whose
    `propose_when` words fit the brief, saying its `title` and `purpose`; read `guardrails/prevent.json` and tell the person
    what the hook always refuses, so they know what is covered without a choice. The person confirms or changes the list.
@@ -138,8 +141,10 @@ and the challenger judge the finished folder.
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/[split]/findings-backlog.md`
    (outside `[split]/`, so it is not hashed) and check its count line with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings [project]/.intake/[split]/findings-backlog.md`.
+   Intake findings files are saved with the Write tool and checked with that `findings` command, never with
+   `collect_run_summary.py save-findings`: that is for the run's files in `[spec-folder]/.run` (`run-log.md`, Saving a reply).
    Two more reviewers read parts of the folder with nothing else in their context; start each, save its whole reply
-   unchanged and check its count line with `collect_run_summary.py findings` as above:
+   unchanged and check its count line with the `findings` command above (`collect_run_summary.py findings [file]`):
    - `engineering-loop:design-reviewer-agent`, when `[split]/design.md` exists or a feature's `Screens:` names a
      screen: give it design.md, `design.tokens.json` when there is one, the names in `design/`, each feature's
      `Areas:` and `Screens:` lines, the brief's Goals table, `skills/rules/templates/project-design.md` and the path of
@@ -245,7 +250,8 @@ nothing. The first command is the person's, and so is every approval: you never 
    features that cover it, or none). Edit the documents and feature files; add a new feature as Intake step 7 does.
 5. **Check.** Run `check` as Intake step 9 does, then start `engineering-loop:backlog-challenger-agent` with the split
    folder, `amendments.md` and the names of the merged features from `status.json`, so it runs the amendment checks;
-   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md`, fix each blocking finding at the folder and
+   save its reply to `[project]/.intake/[split]/findings-backlog-amend.md` and check its count line with the `findings`
+   command of Intake step 9, fix each blocking finding at the folder and
    rerun `check`. Its amendment checks are advisory: the person reads them with the record.
 6. **Approve and re-pin.** Show the person the record and what changed. They approve in their own terminal, as
    Intake step 10 says: `approve [project]/[split] --features [unstarted features] --by [name]` (each unstarted feature
