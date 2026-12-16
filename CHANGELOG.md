@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.26.
+Version 0.3.27.
+
+- The gate's protected-record rows read Windows paths (WIN-A): a glob past its limit that a path spells with both
+  separators (`C:\work\x/big/d0*`) starts in its own folder, not in the folder that holds every checkout; a command
+  line's `CDPATH` is split at colons as bash does, a drive letter keeping its colon on Windows, and a `cd` to an
+  absolute path with a drive letter is no `CDPATH` search. A glob over the work folder, the home and a `CDPATH` of the
+  specs repo's git folder stay refused.
 
 - The README is one screen (ES-4): the hero, one sentence, the three steps (two install lines and the start command),
   one picture of "answer once, it runs, you merge one pull request", a marked slot for the explainer video, three "what
