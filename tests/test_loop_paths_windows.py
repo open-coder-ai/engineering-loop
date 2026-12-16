@@ -190,6 +190,33 @@ class Kernels(unittest.TestCase):
         self.impl.close(self.impl.open_file(held, "HEAD", os.O_RDONLY))
 
 
+@POSIX
+class CreatedModes(unittest.TestCase):
+    """A file the snapshot creates is opened at 0600 and then given the asked mode, never write for group or other."""
+
+    def test_a_created_file_keeps_its_read_bits_and_never_gains_write_for_group_or_other(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder, True)
+        old = os.umask(0)  # no umask to hide a wide mode
+        self.addCleanup(os.umask, old)
+        held = loop_paths_below.open_dir(folder)
+        self.addCleanup(loop_paths_below.close, held)
+        for name, asked, expected in (("ref", 0o644, 0o644), ("object", 0o444, 0o444), ("wide", 0o777, 0o755),
+                                      ("private", 0o600, 0o600)):
+            loop_paths_below.close(loop_paths_below.open_file(held, name, loop_paths_below.CREATE_FLAGS, asked))
+            self.assertEqual(os.stat(os.path.join(folder, name)).st_mode & 0o777, expected, name)
+
+    def test_a_file_opened_for_reading_is_not_changed(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder, True)
+        path = write(folder, "f", "x\n")
+        os.chmod(path, 0o664)
+        held = loop_paths_below.open_dir(folder)
+        self.addCleanup(loop_paths_below.close, held)
+        loop_paths_below.close(loop_paths_below.open_file(held, "f", loop_paths_below.READ_FLAGS))
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o664)
+
+
 class SnapshotOnTheWindowsCalls(base.SharedIndexAndSparse):
     """The snapshot's own tests, run again on the Windows calls (fake kernel): git runs in a specs repo through the
     loop and its changes reach the real git folder, as on POSIX."""

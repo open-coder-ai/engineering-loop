@@ -25,8 +25,16 @@ class Posix:
 
     @staticmethod
     def open_file(parent, name, flags, mode=0o600):
-        """Open (or, with O_CREAT, create) a file below an open folder."""
-        return os.open(name, flags, mode, dir_fd=parent)
+        """Open a file below an open folder; one created is made at 0600 and then given the mode asked for, never with
+        a write bit for group or other (so no file is made world-readable or writable by the open itself)."""
+        descriptor = os.open(name, flags, 0o600, dir_fd=parent)
+        if flags & os.O_CREAT:
+            try:
+                os.fchmod(descriptor, mode & 0o755)
+            except BaseException:
+                os.close(descriptor)
+                raise
+        return descriptor
 
     @staticmethod
     def listdir(parent):
