@@ -23,6 +23,6 @@ Open Coder Engineering Loop is a plugin for a coding agent: you describe an idea
 - Scripts check every item, and the gate refuses what breaks the rules: you merge one pull request.
 - Specs, plans and records live in a separate specs repo, never in your project.
 
-Linux is supported; macOS is untested; Windows is not supported yet, because its test suite and strict mode are not green there. Pre-release.
+Linux and Windows via WSL are supported; macOS is untested; native Windows is not supported yet. Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)

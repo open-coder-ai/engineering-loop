@@ -106,12 +106,18 @@ class PlatformSupport(unittest.TestCase):
     """Owner decision 2026-12-01: Linux is supported, macOS is untested, and Windows is not supported yet."""
 
     def test_each_page_that_states_platform_support_says_windows_is_not_supported_yet(self):
-        for name in ("README.md", "docs/overview.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
+        for name in ("docs/overview.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
                      "docs/installation.md", "docs/getting-started.md"):
             text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
             self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
             self.assertNotRegex(text, r"Linux (and|or) macOS", name)
             self.assertRegex(text, r"Windows is not supported yet[^.]*test suite and strict mode are not green", name)
+
+    def test_the_one_screen_readme_points_windows_users_at_wsl(self):
+        text = re.sub(r"\s+", " ", read(os.path.join(ROOT, "README.md")))
+        self.assertIn("Linux and Windows via WSL are supported; macOS is untested; native Windows is not supported yet.",
+                      text)
+        self.assertNotRegex(text, r"Linux (and|or) macOS")
 
 
 class DriverModeDocs(unittest.TestCase):
