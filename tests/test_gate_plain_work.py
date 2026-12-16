@@ -51,13 +51,13 @@ class SpecsInHome(Round4):
         native = os.path.realpath(mine.name)
         self.homed = {"HOME": native, "GIT_CONFIG_GLOBAL": os.path.join(native, ".gitconfig")}
         self.mine = bashed(native)
-        self.inside = os.path.join(self.mine, ".engineering-loop", "specs")
+        self.inside = bashed(os.path.join(self.mine, ".engineering-loop", "specs"))
         write(self.mine, ".gitconfig", "[user]\n\tname = T\n\temail = t@example.com\n")
         code, out, err = run_script("loop_paths.py", "set", "--specs", "~/.engineering-loop/specs", "--init",
                                     "--repo", self.repo, env=self.environment(self.homed))
         self.assertEqual(code, 0, err)
         self.linked = os.path.basename(out.strip().rsplit(" go to ", 1)[1])  # the folder name this link gives
-        self.spec = os.path.join(self.linked, "001-export", "spec.md")
+        self.spec = bashed(os.path.join(self.linked, "001-export", "spec.md"))
         write(os.path.join(self.inside, self.linked, "001-export"), "spec.md", "# spec\n")
 
     def project(self):
@@ -86,7 +86,7 @@ class SpecsInHome(Round4):
 
     def test_git_in_the_home_itself_and_its_record_folders_is_still_refused(self):
         self.project()
-        home = os.path.dirname(self.inside)
+        home = bashed(os.path.dirname(self.inside))
         write(os.path.join(home, "project-run"), "x.state.json", "{}\n")
         for command in (f"git -C {home} clean -fdxq", f"git init -q {home}", f"cd {home} && git init -q .",
                         f"git -C {home}/project-run status", f"git -C {self.inside}/.. clean -fdx",
@@ -270,7 +270,7 @@ class Links(Round4):
         for command in ("ln -s .git/refs refs2 && rm -rf refs2/heads/project", "ln -s .git g && rm -rf g/refs",
                         "ln -s .git/refs/heads/project/alpha a && echo x > a", "ln -s .git/packed-refs p"):
             self.refused(command, "ln ")
-        self.real(commands[0])
+        self.real(commands[0], {**self.env, "MSYS": "winsymlinks:nativestrict"})  # Git's bash copies, else
         self.assertFalse(os.path.lexists(self.record))
 
     def test_a_link_made_earlier_is_followed(self):
