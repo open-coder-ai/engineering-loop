@@ -1,12 +1,14 @@
 test_agent_hooks
 test_figure
 test_gate_bootstrap
+test_gate_confread
 test_gate_plugin_script_run
 test_gate_positional_writes
 test_gate_trust
 test_git_routing
 test_interpreter
 test_loop_gate
+test_preflight
 test_project_trust_more
 test_python_version
 test_run_in_checkout

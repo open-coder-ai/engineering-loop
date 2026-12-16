@@ -21,7 +21,7 @@ REPLY = "<<'EOF'\n1. [blocking] move the helper, then link and copy it\nEOF"
 CLEAN = "python3 {scripts}/collect_run_summary.py save-findings {spec} {file} " + REPLY
 
 
-class PluginScriptRun(TrustBase):
+class PluginBase(TrustBase):
     """A plugin root of its own, with a script that declares save-findings and a skills folder."""
 
     def setUp(self):
@@ -51,6 +51,11 @@ class PluginScriptRun(TrustBase):
                     os.environ.pop(name, None)
             return any(MARK in item for item in self.refusals(command.format(
                 scripts=self.scripts, spec=self.spec, file=self.file, root=self.root, skill=self.skill), self.repo))
+
+
+
+class PluginScriptRun(PluginBase):
+    """A plugin script run as the skills say, with its reply on stdin."""
 
     def forms(self):
         """Return every form the skills prescribe for a plugin script, with the reply on stdin where it has one."""
@@ -137,3 +142,39 @@ class PluginScriptRun(TrustBase):
                         f"python3 -c 'move' {script} save-findings {{scripts}}/gate_trust.py",
                         f"bash -c 'python3 {script} move; cp a {{scripts}}/gate_trust.py'"):
             self.assertTrue(self.refused(command), command)
+
+
+class GuessedSubcommand(PluginBase):
+    """GATE-FP-3: a guessed subcommand word is not a path in the plugin, wherever nothing can write through it."""
+
+    def refused_in_scripts(self, command):
+        """Say whether the gate refuses a command run with the plugin's scripts folder as the cwd."""
+        return any(MARK in item for item in self.refusals(command, self.scripts))
+
+    def test_a_guessed_subcommand_of_a_script_that_is_not_there_is_allowed(self):
+        """The owner's line: python3 run_log.py save-findings --help, from the scripts folder (no run_log.py there)."""
+        for command in ("python3 run_log.py save-findings --help", "python3 {scripts}/run_log.py save-findings --help",
+                        "python3 run_log.py save-findings --file x", "python3 collect_run_summary.py save-findings"):
+            self.assertFalse(self.refused_in_scripts(command.format(scripts=self.scripts)), command)
+
+    def test_it_fails_on_the_base_reading(self):
+        """With a missing script judged like any other word, as before, the owner's line is refused."""
+        with mock.patch.object(gate_trust, "missing_script", lambda args, folder: False):
+            self.assertTrue(self.refused_in_scripts("python3 run_log.py save-findings --help"), "the old reading")
+
+    def test_a_real_write_into_the_plugin_is_still_refused(self):
+        write(self.root, "scripts/plain.py", "x = 1\n")  # declares no subcommand: its first word may be an output
+        os.makedirs(os.path.join(self.scripts, "sub"))
+        for command in ("python3 plain.py newfile", "python3 plain.py gate_trust.py",
+                        "python3 collect_run_summary.py gate_trust.py", "python3 collect_run_summary.py sub",
+                        "python3 collect_run_summary.py ./bogus", "python3 collect_run_summary.py ../hooks/x",
+                        "python3 run_log.py x; cp a gate_trust.py",
+                        "echo 'x' > run_log.py && python3 run_log.py save-findings", "python3 -u -c 'x' run_log.py",
+                        "python3 sub bogus", "python3 ../hooks/claude-hooks.json bogus",
+                        "python3 run_log.py bogus > gate_trust.py", "cp a bogus",
+                        "python3 collect_run_summary.py bogus", "python3 collect_run_summary.py hooks"):
+            self.assertTrue(self.refused_in_scripts(command), command)
+
+    def test_a_missing_script_outside_the_plugin_scripts_keeps_its_words_judged(self):
+        self.assertTrue(self.refused_in_scripts("python3 ../hooks/missing.py save-findings"), "a script in hooks/")
+        self.assertTrue(self.refused_in_scripts("python3 /nowhere/missing.py bogus"), "a script elsewhere")

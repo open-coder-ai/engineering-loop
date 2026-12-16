@@ -132,7 +132,7 @@ folder of the `SKILL.md` you are reading.
   a record was not made means you record it by hand, with the same flags (`run-log.md`, Recording by hand). Your own
   check of a return that shows it wrong: `end --amend --wrong-report`. `write` refuses while a `start` has no `agent` or
   `cancelled` record; check that every committed task has a build agent run (`run-log.md`, Before `write`). The
-  other record kinds and `save-findings` are in `run-log.md`, read where a stage names it.
+  other record kinds and `collect_run_summary.py save-findings` are in `run-log.md`, read where a stage names it.
 - **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
   spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
   one for the last), with its own RUN-LOG line, and record a `fix-round`.
@@ -251,7 +251,8 @@ Two repos, never mixed:
 
 `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, prints the specs repo,
 the project folder, the settings file and the production key. If it says no specs repo is
-set, follow the setup skill. If it says the folder belongs to another production repo, or that two spec folders
+set, run `onboard.py status` (beside it) and follow the setup skill: it runs by itself, the person types no
+command for it. If it says the folder belongs to another production repo, or that two spec folders
 share a number, stop and tell the user: never pick one. In the specs repo:
 - `[project]` is the production repo's name: the last part of its `origin` address, or its folder name when it
   has no remote. `loop_paths.py set --specs [folder] --name [name]` chooses another.

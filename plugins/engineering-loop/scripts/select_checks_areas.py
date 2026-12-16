@@ -139,6 +139,8 @@ def sensitive_paths(repo, settings):
     if not found:
         return []
     value = re.sub(r"<!--.*?-->", "", found.group(1)).strip().strip("[]")
+    if value.lower() == "globs, or none":  # the template's own placeholder is no pattern
+        return []
     patterns = [item.strip(" `") for item in value.split(",")]
     return [item for item in patterns if item and item.lower() != "none"]
 

@@ -56,21 +56,19 @@ What it does not show: anything about GitHub (pull requests, CI, branch protecti
 
 ## 2. Run one feature
 
-In your repo, once:
-
-```
-/engineering-loop:setup
-```
-
-Setup asks where your specs go (a specs repo outside the production repo), detects the toolchain, writes the
-settings file there, and looks for Chock at the repo and agent levels. It installs nothing for you.
-
-Then:
+In any folder, with nothing set up first:
 
 ```
 /engineering-loop:run add CSV export to the reports page
 /engineering-loop:run #42
 ```
+
+The first start sets itself up (the `setup` skill, run for you; `/engineering-loop:setup` still runs it by hand).
+It first checks the platform (on native Windows it stops with one line naming WSL), then asks one message: the model
+of each of the four groups (mandatory), the budget (default 80 agent runs), Chock guardrails, the git hooks
+(recommended) and, when the folder is not a git repository, `git init`. It then makes, all or nothing, a specs repo
+as the sibling folder `<project>-specs` with its first commit, the complete settings file and the hooks. If any step
+fails it removes what it made and says what to do. It installs nothing else for you.
 
 The orchestrator agent, your main session, goes spec, plan, build, verify, ship. Independent sub-agents critique
 the spec and plan, write tests before code, review each task and verify every requirement against the exact

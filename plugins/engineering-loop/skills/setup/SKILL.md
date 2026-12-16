@@ -1,6 +1,6 @@
 ---
 name: setup
-description: One-time setup of a repo for the engineering loop. Asks where its specs go (a specs repo outside the production repo), detects the toolchain, writes the settings file there, finds Chock guardrails at the repo level and the agent level, and offers them once only if neither is there. Use when starting a new project or bringing an existing repo into the loop.
+description: One-time setup of a repo for the engineering loop, run by itself on the first idea-to-pr or run. One message of questions (the four models, budget, guardrails, git hooks), then onboard.py makes the specs repo (a sibling folder), the complete settings file and the hooks, all or nothing; the agent fills the detected commands. Use when starting a new project or bringing an existing repo into the loop.
 argument-hint: "[--new repo-name --template owner/template]"
 ---
 
@@ -18,6 +18,38 @@ orchestrator agent. No sub-agents are needed here.
 - Write into the git hooks folder while on a loop branch (the setup script installs the hooks): refused by the gate.
 - Set a global git alias, pager, filter or credential helper (git runs it in every repo): refused by the gate.
 <!-- never:end -->
+
+## 0. One step (the default path)
+Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; the person types nothing for it.
+1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. It checks the platform
+   first, before anything is created. Exit 2: print its line to the person word for word and stop (on native Windows it
+   names WSL and the command to open it). Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
+2. Ask **one message** (`AskUserQuestion`, one batch), and nothing else before it: where the specs go (the one
+   `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
+   is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; a local repository with no
+   remote only as the labelled last choice, good for one direct run, because a project run later needs a remote);
+   the model of each of the four groups
+   (explore, write, review, lead: mandatory, never assumed; `models.md` has the tier rule as a recommendation only); the
+   budget per run, its default shown (80 agent runs, no token limit); Chock guardrails (recommended: none to start, or
+   repo, agent, both: step 4 has the blocks); the git hooks (recommended: yes); and, only when `status` said the folder is
+   not a git repository, `git init` (recommended: yes). With `--no-questions`, stop: the models and the specs location cannot be assumed. A question dismissed or left
+   unanswered is never read as a choice and never falls back to a local repository: ask it once more in plain text,
+   and if there is still no answer stop and print the one command that sets it (`onboard.py run ... --remote github`).
+   Never search the disk for a folder.
+3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --model-explore [x] --model-write [x] --model-review [x]
+   --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
+   `--git-hooks yes` as answered, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
+   the build-output lines, the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
+   remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
+   prints the one fix: an ssh remote or `gh auth setup-git`), the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
+   person its message and what to do (for example set `user.name` and `user.email`), then run it again at their word.
+   Never work round a failure by hand and never leave a half-made folder.
+4. Read the repo and fill the lines marked `[to detect]` in the settings file (step 3, the commands; **run each once**
+   and keep only those that work), run `check_settings.py check`, and commit the file as step 6 says. Chock at the
+   level they chose: give the block in step 4. Then report as step 6 says and go back to the stage that called you,
+   with no further question: the person's next message is the first intake question.
+The steps below are the reference for a case the script does not take: `--new`, a template, folder mode, a specs repo
+the person clones from a remote, an existing settings file, a specs folder they name.
 
 ## 1. The repo
 - `--new <name> --template <owner/template>`: create the repo from the template with

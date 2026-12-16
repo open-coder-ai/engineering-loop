@@ -15,6 +15,8 @@ from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import preflight  # noqa: E402
+import preflight_agent  # noqa: E402
+import preflight_files  # noqa: E402
 from preflight_patch import patch_preflight  # noqa: E402
 import project_run  # noqa: E402
 import suite_box
@@ -539,6 +541,34 @@ class Programs(Case):
         status, message = self.status(preflight.check_programs)
         self.assertEqual((status, "2 outside" in message), ("pass", True))
 
+    def test_a_comma_after_the_name_is_not_part_of_it(self):
+        for line in ("python, 3.9 or later", "python 3.9 or later", "python3, 3.6 or later; git", "git, gh",
+                     "`git`, `python3` 3.6", "python3 3.6, needed locally and in CI"):
+            self.set_preflight(**{"Outside programs": line})
+            status, message = self.status(preflight.check_programs)
+            self.assertEqual(status, "pass", (line, message))
+
+    def test_the_entries_of_a_line_are_split_at_semicolons_and_at_commas_before_a_program(self):
+        for line, entries in (("git, gh", ["git", "gh"]), ("python, 3.9 or later", ["python 3.9 or later"]),
+                              ("python3 3.6, needed locally and in CI; git", ["python3 3.6 needed locally and in CI", "git"]),
+                              ("git, python3 3.9", ["git", "python3 3.9"])):
+            self.assertEqual(preflight_files.program_entries(line), entries, line)
+
+    def test_python_is_the_interpreter_the_skills_use_when_no_program_has_that_name(self):
+        self.set_preflight(**{"Outside programs": "python 3.9 or later"})
+        with mock.patch.object(preflight_files.shutil, "which", lambda name: sys.executable if name == "py" else None), \
+                mock.patch.object(preflight_files.interpreter, "words", return_value=["py", "-3"]), \
+                mock.patch.object(preflight_files, "version_of", return_value=(3, 14)) as asked:
+            status, message = self.status(preflight.check_programs)
+        self.assertEqual((status, asked.call_args.args[0]), ("pass", ["py", "-3"]), message)
+
+    def test_python_is_missing_when_nothing_is_an_interpreter(self):
+        self.set_preflight(**{"Outside programs": "python, 3.9 or later"})
+        with mock.patch.object(preflight_files.shutil, "which", lambda name: None), \
+                mock.patch.object(preflight_files.interpreter, "words", return_value=["python3"]):
+            status, message = self.status(preflight.check_programs)
+        self.assertEqual((status, "python is not installed" in message), ("fail", True))
+
     def test_fails_when_a_program_is_missing(self):
         self.set_preflight(**{"Outside programs": "no-such-program 1"})
         status, message = self.status(preflight.check_programs)
@@ -705,6 +735,28 @@ class Agent(Case):
         self.assertEqual(status, "pass", message)
         self.assertIn("refused", message)
 
+    def probed(self, out):
+        """Run check 11 with the session's output given, and return (status, message)."""
+        with mock.patch.object(preflight_agent, "run", return_value=(0, out)):
+            return self.status(preflight.check_agent, agent_command=self.agent_command())
+
+    def test_passes_on_the_json_result_that_records_the_denial_of_the_probe(self):
+        denial = {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "git $(echo status)"}}
+        for out in (json.dumps({"type": "result", "result": "refused", "permission_denials": [denial]}),
+                    "noise\n" + json.dumps({"permission_denials": [{"tool_input": {"command": "cd x && git $(echo status)"}}]})):
+            self.assertEqual(self.probed(out)[0], "pass", out)
+        self.assertEqual(self.probed("engineering loop: refused: git $(echo status)")[0], "pass", "the old shape")
+
+    def test_fails_when_the_probe_ran_or_the_result_cannot_be_read(self):
+        other = {"tool_input": {"command": "ls"}}
+        for out in (json.dumps({"type": "result", "result": "On branch main", "permission_denials": []}),
+                    json.dumps({"type": "result", "result": "On branch main"}),
+                    json.dumps({"permission_denials": [other]}), json.dumps({"permission_denials": "git $(echo status)"}),
+                    json.dumps({"permission_denials": [None, 3, {"tool_input": "git $(echo status)"}]}),
+                    json.dumps([{"permission_denials": []}]), "{not json", "", "On branch main"):
+            status, message = self.probed(out)
+            self.assertEqual(status, "fail", (out, message))
+
     def test_fails_when_the_allowed_commands_lack_what_an_item_session_runs(self):
         for allowed, lacking in (("`git status`", "git add, git commit, git checkout or git switch, git fetch, git push, "
                                                   "git rev-parse"),
@@ -817,10 +869,11 @@ class Sensitive(Case):
         write(self.folder, "rules.md", "## Sensitive paths\n- secrets/**\n* .github/**\n")
         self.assertEqual(self.status(preflight.check_sensitive)[0], "pass")
 
-    def test_the_failure_says_to_edit_the_settings_line(self):
+    def test_the_failure_names_the_command_that_copies_the_list(self):
         write(self.folder, "rules.md", "## Sensitive paths\nsecrets/**, .github/**, infra/**\n")
         _, message = self.status(preflight.check_sensitive)
-        self.assertIn("edit the Sensitive paths line in the settings file to match rules.md", message)
+        self.assertIn("sync_settings.py", message)
+        self.assertIn("a person", message)
 
     def test_passes_with_none_on_both_sides(self):
         write(self.folder, "rules.md", "## Sensitive paths\n[globs, or none]   <!-- note -->\n")

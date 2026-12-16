@@ -14,6 +14,8 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
+    # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
+    "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
@@ -83,6 +85,7 @@ HELPERS = {
     # H5 loop_paths split: imported by loop_paths.py, no CLI
     "loop_paths_files.py", "loop_paths_gitargs.py", "loop_paths_notice.py", "loop_paths_layout.py", "loop_paths_records.py", "loop_paths_snapfiles.py",
     # H5 check_backlog split
+    "check_backlog_consistency.py",  # ES-2: what a later preflight reads, found by `check`; imported by check_backlog.py
     "check_backlog_amend.py", "check_backlog_budget.py", "check_backlog_command.py", "check_backlog_mock.py",
     "check_backlog_scope.py", "check_backlog_text.py",
     # H5 preflight split

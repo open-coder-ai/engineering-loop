@@ -33,6 +33,7 @@ import subprocess
 
 import gate_gitconfig  # noqa: F401  (read through this module by tests/test_gate_confread)
 import gate_trust  # noqa: F401
+import interpreter
 import person_step
 from gate_base import CannotCheck, read, write_json_atomically
 from gate_confread_keys import BARE, BASELINE, GIT_SECONDS, INCLUDE_KEY, JUDGE_KEYS, SCOPES, is_true, watched

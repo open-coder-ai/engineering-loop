@@ -246,23 +246,40 @@ class MonitorIsJudged(Hooked):
 
 
 class GhWrites(Hooked):
-    """The gh writes no agent makes are refused, in a loop repo and anywhere else, through Bash and Monitor."""
+    """The gh writes no agent makes are refused where the loop works (not in a plain repo), through Bash and Monitor."""
 
     def test_every_refused_form_is_refused_with_what_to_do_instead(self):
         for command in REFUSED:
-            for cwd in (self.repo, self.plain):
-                with self.subTest(command=command, cwd=os.path.basename(cwd)):
-                    found = self.shell(command, cwd=cwd)
-                    self.assertIn("Engineering loop: refused", found)
-                    self.assertRegex(found, r"[Oo]nly a person|A person|person")
+            with self.subTest(command=command):
+                found = self.shell(command, cwd=self.repo)
+                self.assertIn("Engineering loop: refused", found)
+                self.assertRegex(found, r"[Oo]nly a person|A person|person")
+
+    def test_a_plain_folder_with_no_link_record_passes_every_write_that_is_not_an_approval(self):
+        """ES-6: the writes no agent makes are refused only where the loop works; elsewhere they pass silently."""
+        for command in [c for c in REFUSED + REFUSED_GATE3 if "--approve" not in c and "/reviews" not in c]:
+            with self.subTest(command=command):
+                self.assertEqual(self.shell(command, cwd=self.plain), "")
+
+    def test_a_plain_repo_with_a_pull_request_write_by_api_passes(self):
+        """ES-6: the orchestrator's own session in a repo the loop never ran in posts to a pull request."""
+        for command in ("gh api -X POST repos/o/r/pulls/5/comments -f body=hi",
+                        "gh api -X POST repos/o/r/issues/5/comments -f body=hi",
+                        "gh pr comment 5 --body hi", "gh issue create --title t --body b",
+                        "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\"}) { id } }'"):
+            with self.subTest(command=command):
+                self.assertEqual(self.shell(command, cwd=self.plain), "")
+                self.assertIn("Engineering loop: refused", self.shell(command, cwd=self.repo))
+
+    def test_an_approval_is_refused_in_a_plain_folder_too(self):
+        self.assertIn("no agent approves a pull request", self.shell("gh pr review 5 --approve", cwd=self.plain))
 
     def test_el_gate3_refuses_the_rest_of_the_pull_request_and_issue_writes_and_says_what_to_do(self):
         for command in REFUSED_GATE3:
-            for cwd in (self.repo, self.plain):
-                with self.subTest(command=command, cwd=os.path.basename(cwd)):
-                    found = self.shell(command, cwd=cwd)
-                    self.assertIn("Engineering loop: refused", found)
-                    self.assertRegex(found, r"[Pp]erson|your report|your own checkout")
+            with self.subTest(command=command):
+                found = self.shell(command, cwd=self.repo)
+                self.assertIn("Engineering loop: refused", found)
+                self.assertRegex(found, r"[Pp]erson|your report|your own checkout")
 
     def test_el_gate3_refusals_are_the_same_through_monitor(self):
         for command in REFUSED_GATE3:

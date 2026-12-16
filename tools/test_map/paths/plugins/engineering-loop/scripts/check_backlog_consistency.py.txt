@@ -1,0 +1,3 @@
+test_easy_start_intake
+test_figure
+test_skill_commands
