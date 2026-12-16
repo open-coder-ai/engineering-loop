@@ -1,10 +1,11 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Twelve commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
+Thirteen commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`,
 `loop_gate.py accept-config`, `project_run.py` `accept`, `amend`, `unpark`, `clear-session`, `resume --lift-stop`
-and `resume --approval`, `close_review.py accept-finding` and `preflight_accept.py accept-check`; `amend --cancel` is
-`amend` too. In a person's own terminal they run as they always have. (The bootstrap push, `git push origin
-<default>` before a split is approved, is the same prompt without a grant: gate_bootstrap.py.)
+and `resume --approval`, `close_review.py accept-finding`, `preflight_accept.py accept-check` and `onboard.py doctor
+--fix` (it installs packages; plain `doctor` reads only); `amend --cancel` is `amend` too. In a person's own terminal
+they run as they always have. (The bootstrap push, `git push origin <default>` before a split
+is approved, is the same prompt without a grant: gate_bootstrap.py.)
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
 the person's permission prompt (answer `ask`): the person's Allow is the step. A grant names one command line (the
 script, its words and the folder it runs in), lasts GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR
@@ -38,8 +39,9 @@ from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, target  
 STEPS = {"check_backlog.py": ("approve",),
          "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
          "loop_features.py": ("ship",), "project_step.py": ("reopen",), "loop_gate.py": ("accept-config",),
-         "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check",)}
-FLAGGED = {"resume": ("--lift-stop", "--approval")}  # a command that is a person's step only with one of these words
+         "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check",), "onboard.py": ("doctor",)}
+FLAGGED = {"resume": ("--lift-stop", "--approval"),  # a command that is a person's step only with one of these words
+           "doctor": ("--fix",)}
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
 GRANT_NAMES = (GRANT_NAME, USED_NAME)

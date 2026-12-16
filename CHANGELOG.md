@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.30.
+Version 0.3.31.
+
+- `onboard.py doctor --fix` installs what the machine lacks, at one Allow (ES-11): for the failing lines only, one
+  fix from the system's own package manager (`apt-get install -y` of python3, git and gh on Debian, Ubuntu and WSL,
+  `brew install`, `winget install --source winget`), shown with each package named, run only on the Allow, then the
+  checks again. It is a person's step (the app's permission prompt, or y/N in a terminal; none is no Allow). Never a
+  download piped to a shell, a third-party repository, a package for a passing line, or anything on a platform the
+  table does not know (there the fixes stay printed). apt-get runs as root, or through `sudo -n` when `sudo -n true`
+  succeeds; otherwise the one line is printed to run once, and a password is never stored, asked for or piped.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
   the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited
