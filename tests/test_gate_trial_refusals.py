@@ -26,6 +26,7 @@ import gate_trust  # noqa: E402
 import check_tests_locked_git  # noqa: E402
 import gate_unread  # noqa: E402
 import loop_paths  # noqa: E402
+import loop_paths_kept  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_gate_hook  # noqa: E402
 
@@ -189,16 +190,18 @@ class ProcessStartsAreNotSpent(unittest.TestCase):
             with open(os.path.join(linked, ".git"), "w", encoding="utf-8") as handle:
                 handle.write("gitdir: ../elsewhere\n")
             ask = ["rev-parse", "--show-toplevel"]
-            failure = loop_paths.outside_a_repo(os.path.join(plain, "deep"), ask)
+            failure = loop_paths_kept.outside_a_repo(os.path.join(plain, "deep"), ask)
             self.assertEqual(failure.returncode, 128)
             self.assertIn("not a git repository", failure.stderr)
-            self.assertIsNotNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ["symbolic-ref", "HEAD"]))
+            self.assertIsNotNone(loop_paths_kept.outside_a_repo(os.path.join(plain, "deep"), ["symbolic-ref", "HEAD"]))
             for sign in (bare, linked):
-                self.assertIsNone(loop_paths.outside_a_repo(sign, ask), sign)
-            self.assertIsNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ["config", "--get", "x"]))
-            self.assertIsNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ["rev-parse", "--sq-quote", "a"]))
+                self.assertIsNone(loop_paths_kept.outside_a_repo(sign, ask), sign)
+            self.assertIsNone(loop_paths_kept.outside_a_repo(os.path.join(plain, "deep"), ["config", "--get", "x"]))
+            self.assertIsNone(loop_paths_kept.outside_a_repo(os.path.join(plain, "deep"), ["rev-parse", "--sq-quote", "a"]))
             with mock.patch.dict(os.environ, {"GIT_DIR": bare}):
-                self.assertIsNone(loop_paths.outside_a_repo(os.path.join(plain, "deep"), ask))
+                self.assertIsNone(loop_paths_kept.outside_a_repo(os.path.join(plain, "deep"), ask))
+            with mock.patch.dict(os.environ, {"PATH": os.path.join(top, "no-programs-here")}):
+                self.assertIsNone(loop_paths_kept.outside_a_repo(os.path.join(plain, "deep"), ask))  # no git: it fails
 
 
 class AnswersGitGaveAreKept(unittest.TestCase):
@@ -233,7 +236,7 @@ class AnswersGitGaveAreKept(unittest.TestCase):
             self.assertEqual(len(runs), 1 + 1 + 2)  # a.txt once, b.txt once (absent is as fixed as present), HEAD twice
 
     def test_a_config_is_parsed_once_and_one_that_changed_is_parsed_again(self):
-        loop_paths.PARSED.clear()
+        loop_paths.parsed_config.kept.clear()
         started = []
         real = loop_paths.RAW_RUN
 
