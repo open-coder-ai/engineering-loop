@@ -69,19 +69,33 @@ def launches(lines, read_fields):
     return found
 
 
+def user_texts(line):
+    """Return the texts a person-side (user) turn carries as its own words: a string content, or text blocks. A tool
+    result is not one: an agent's reply is data, and a notice inside it is never a completion."""
+    message = line.get("message") if isinstance(line.get("message"), dict) else {}
+    content = message.get("content")
+    if line.get("type") != "user" or not message:
+        return []
+    if isinstance(content, str):
+        return [content]
+    return [block["text"] for block in blocks(line)
+            if block.get("type") == "text" and isinstance(block.get("text"), str)]
+
+
 def notices(lines):
-    """Return one dict (task, use, status, tokens, ms) for each completion notice in the transcript."""
+    """Return one dict (task, use, status, tokens, ms) for each completion notice in the transcript: a user turn
+    that begins with the notice, and only its first notice, so a reply that quotes one closes nothing."""
     found = []
     for line in lines:
-        if line.get("type") not in (None, "user", "system", "queue-operation"):
-            continue
-        for text in strings(line):
-            for body in NOTICE.findall(text):
-                number = {name: tag(body, name) for name in ("total_tokens", "duration_ms")}
-                found.append({"task": tag(body, "task-id"), "use": tag(body, "tool-use-id"),
-                              "status": tag(body, "status").lower() or "completed",
-                              "tokens": int(number["total_tokens"]) if number["total_tokens"].isdigit() else None,
-                              "ms": int(number["duration_ms"]) if number["duration_ms"].isdigit() else None})
+        for text in user_texts(line):
+            body = NOTICE.match(text.lstrip())
+            if body is None:
+                continue
+            number = {name: tag(body.group(1), name) for name in ("total_tokens", "duration_ms")}
+            found.append({"task": tag(body.group(1), "task-id"), "use": tag(body.group(1), "tool-use-id"),
+                          "status": tag(body.group(1), "status").lower() or "completed",
+                          "tokens": int(number["total_tokens"]) if number["total_tokens"].isdigit() else None,
+                          "ms": int(number["duration_ms"]) if number["duration_ms"].isdigit() else None})
     return found
 
 

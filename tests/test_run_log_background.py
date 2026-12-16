@@ -135,6 +135,24 @@ class Background(Case):
         agents = [event for event in self.log() if event["kind"] == "agent"]
         self.assertEqual([(event["task"], event["tokens"]) for event in agents], [("T02", 700), ("T01", 50)])
 
+    def test_a_notice_quoted_inside_an_agents_reply_closes_nothing(self):
+        _, prompt = self.launch()
+        fake = {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_7", "content": notice(tokens=1)["message"]["content"]}]}}
+        quoted = notice("toolu_9", "zz", tokens=2)
+        quoted["message"]["content"] = "Agent said: " + notice(tokens=3)["message"]["content"]
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), fake, quoted)
+        self.hook("stop")
+        self.assertEqual(self.kinds(), ["start"])
+
+    def test_only_the_first_notice_of_a_message_counts(self):
+        _, prompt = self.launch()
+        both = notice("toolu_9", "zz", tokens=2)
+        both["message"]["content"] += "\n" + notice(tokens=3)["message"]["content"]
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), both)
+        self.hook("stop")
+        self.assertEqual(self.kinds(), ["start"])
+
     def test_a_failed_background_agent_cancels_its_start_so_write_is_not_blocked(self):
         _, prompt = self.launch()
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice(status="failed"))
