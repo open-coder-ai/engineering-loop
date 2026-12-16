@@ -31,11 +31,11 @@ def owner():
     return login if code == 0 and login.replace("-", "").replace("_", "").isalnum() else None
 
 
-def make_github(plan):
-    """Create the private repository `<owner>/<project>-specs` (or take an empty one that is there); return its clone
-    address. Raises StepFailed's message as ValueError when it cannot."""
+def make_github(plan, name=None):
+    """Create the private repository `<owner>/<name>` (default `<project>-specs`; or take an empty one that is there);
+    return its clone address. Raises StepFailed's message as ValueError when it cannot."""
     login = plan["github_owner"]
-    name = f"{plan['name']}-specs"
+    name = name or f"{plan['name']}-specs"
     code, out, err = gh("api", f"repos/{login}/{name}", "--jq", ".size,.clone_url")
     if code == 0:
         size, _, url = out.partition("\n")
@@ -47,6 +47,29 @@ def make_github(plan):
     if code != 0 or not out:
         raise ValueError(f"gh could not create {login}/{name}: {err or 'no answer'}")
     return out.splitlines()[0]
+
+
+def readable(folder, address):
+    """Say whether the loop's own git, run in the folder, can read the repository at the address (ssh never asks)."""
+    try:
+        done = loop_paths.run_in(folder, ["ls-remote", address], capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", check=False, timeout=60,
+                                 extra={"GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15",
+                                        "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
+        return False
+    return done.returncode == 0
+
+
+def form(folder, url):
+    """Return (address, how) for a GitHub clone address: https when the loop's own git reads it, else the ssh form when
+    that is read, else the https address with how None (the check after it says the one fix). A path is `as given`."""
+    if not url.startswith("https://github.com/"):
+        return url, "as given"
+    if readable(folder, url):
+        return url, "https"
+    ssh = "git@github.com:" + url[len("https://github.com/"):]
+    return (ssh, "ssh") if readable(folder, ssh) else (url, None)
 
 
 def reachable(plan):

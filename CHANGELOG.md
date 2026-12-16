@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.16.
+Version 0.3.17.
+
+- One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
+  GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
+  an origin the folder has is kept; a file that looks like a secret stops it before anything is made), and a new GitHub
+  remote is made in the form, https or ssh, that the loop's own git reads, named in the last lines. `onboard.py doctor`
+  prints one pass or one fix per check (platform, python, git, gh sign-in, network, plugin version against the
+  marketplace, the loop's git reading the remotes); `run` makes the same checks first and stops, making nothing, on a
+  fix its answers need.
 
 - The specs-repo snapshot runs natively on Windows (F-EL-WINNATIVE): every git command in a specs repo or verify
   checkout opens each name below a held folder by handle (a symlink or junction is never followed, the open handle's
