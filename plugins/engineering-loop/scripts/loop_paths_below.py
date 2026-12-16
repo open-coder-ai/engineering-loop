@@ -1,6 +1,14 @@
 """Open, list, make and remove names below an open folder: descriptors with dir_fd where the system has it, held folder
 handles on Windows (loop_paths_win). The snapshot calls these and never names a platform."""
 import os
+try:
+    import fcntl
+except ImportError:  # Windows: the lock is msvcrt's; the snapshot's own checks still refuse a lost update
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:  # not Windows
+    msvcrt = None
 
 OPEN = os.open  # as imported: a caller that wraps os.open does not change what the system supports
 DIR_FD = OPEN in os.supports_dir_fd  # decided at import, by capability
@@ -141,3 +149,16 @@ def rename(parent, old, new):
 def close(handle):
     """Let go of a held folder or a file descriptor."""
     IMPL.close(handle)
+
+
+def can_lock():
+    """Say whether this system has a file lock the snapshot can take (flock, or msvcrt's on Windows)."""
+    return fcntl is not None or msvcrt is not None
+
+
+def lock_now(descriptor):
+    """Take the lock on an open file without waiting; OSError when another process holds it. Closing frees it."""
+    if fcntl is not None:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)  # one byte at the start of the file

@@ -21,6 +21,7 @@ import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import loop_md  # noqa: E402
 import loop_paths  # noqa: E402
+import loop_paths_below  # noqa: E402
 import preflight  # noqa: E402
 import select_checks  # noqa: E402
 import suite_clone  # noqa: E402
@@ -334,7 +335,7 @@ class AccountConfig(RepoCase):
         if os.path.exists(stamp):
             os.remove(stamp)
         self.addCleanup(lambda: os.path.exists(stamp) and os.remove(stamp))
-        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(loop_paths, "msvcrt", None), \
+        with mock.patch.object(loop_paths_below, "fcntl", None), mock.patch.object(loop_paths_below, "msvcrt", None), \
                 mock.patch.object(sys, "stderr", seen):
             self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
             self.assertIsNone(loop_paths.take_lock(self.specs, "commit"))
@@ -355,7 +356,7 @@ class AccountConfig(RepoCase):
                     raise OSError("held")  # another process holds it for the first two tries
 
         seen = io.StringIO()
-        with mock.patch.object(loop_paths, "fcntl", None), mock.patch.object(loop_paths, "msvcrt", Locks), \
+        with mock.patch.object(loop_paths_below, "fcntl", None), mock.patch.object(loop_paths_below, "msvcrt", Locks), \
                 mock.patch.object(sys, "stderr", seen):
             descriptor = loop_paths.take_lock(self.specs, "commit")
             self.assertIsNotNone(descriptor)
