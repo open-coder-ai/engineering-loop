@@ -25,15 +25,27 @@ def read_call(text):
     return call if isinstance(call, dict) else {}
 
 
-def run_log_line(prompt):
+WORD = re.compile(r"""(?:"[^"]*"|'[^']*'|\S)+""")
+QUOTED = re.compile(r"""=(["'])(.*)\1$""")
+
+
+def line_words(text, windows):
+    """Return the words of a RUN-LOG line. On Windows a backslash is part of a path, never an escape: the words keep
+    them, and a value's one pair of surrounding quotes is dropped (as the shell would)."""
+    if windows:
+        return [QUOTED.sub(r"=\2", word) for word in WORD.findall(text)]
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def run_log_line(prompt, windows=os.name == "nt"):
     """Return {key: value} from the prompt's first RUN-LOG line (the rules' run-log.md, Agent calls), or None."""
     found = MARK.search(prompt) if isinstance(prompt, str) else None
     if not found:
         return None
-    try:
-        words = shlex.split(found.group(1))
-    except ValueError:
-        words = found.group(1).split()
+    words = line_words(found.group(1), windows)
     pairs = [word.partition("=") for word in words]
     return {key: value for key, _, value in pairs if key in KEYS and value}
 

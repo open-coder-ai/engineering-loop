@@ -1,4 +1,5 @@
 test_figure
 test_git_routing
+test_onboard
 test_onboard_es3
 test_skill_commands
