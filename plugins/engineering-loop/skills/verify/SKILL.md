@@ -111,7 +111,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    id such as `prevent`, or unreadable output) is reported with its text and is never counted as a clean result. The
    driver's scan at merge stays the enforcement; this step is advisory.
 6. **Decide by the result, not by judgement:**
-   - all pass → commit verify.md and continue to ship;
+   - all pass → commit verify.md and go straight on to ship; asking whether to continue is a stop the rules do not allow;
    - any fail, a scope finding, or a `blocking:` guard-scan row → back to the plan stage: the planner agent is also given each failed requirement's failing output and the line it cites, so the fix task's approach names the cause; the planner agent adds one fix task per failed
      requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
      amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write

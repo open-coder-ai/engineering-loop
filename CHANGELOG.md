@@ -9,8 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.18.
+Version 0.3.19.
 
+- After the spec the run does not wait on the person (RUN3-ASK): a decision the spec or the split's `decisions.md`
+  states is never a question; from the plan stage on a question with a recommendation takes it, is written to
+  `.run/assumed.md` and listed in the pull request body under "Assumed while you were away"; exhausted fix rounds get
+  one more round, then are listed as open (a blocking security finding stays a stop); plan, build and verify go
+  straight on to the next stage.
 - One command makes what the person made by hand (ES-3): `onboard.py run --project-remote github` makes the private
   GitHub repo `<owner>/<project>` for the project folder (origin, the first commit when the folder has none, the push;
   an origin the folder has is kept; a file that looks like a secret stops it before anything is made), and a new GitHub
