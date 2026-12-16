@@ -57,7 +57,7 @@ class Onboard(unittest.TestCase):
         specs = os.path.join(self.top, "proj-specs")
         settings = os.path.join(specs, "proj", "engineering-loop.md")
         self.assertTrue(os.path.isdir(os.path.join(self.project, ".git")))
-        self.assertIn("Add the engineering loop settings", self.git(specs, "log", "--format=%s"))
+        self.assertIn("settings and project claim", self.git(specs, "log", "--format=%s"))
         self.assertEqual(self.git(specs, "status", "--porcelain").strip(), "")
         code, out, err = run_script("check_settings.py", "check", "--file", settings, env=self.env)
         self.assertEqual(code, 0, out + err)

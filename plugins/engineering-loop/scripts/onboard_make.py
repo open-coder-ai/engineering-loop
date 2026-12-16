@@ -1,19 +1,19 @@
 """The steps onboarding makes: each records its own undo, so a failure later leaves nothing behind."""
+import argparse
 import contextlib
 import datetime
 import io
 import os
 import re
-import subprocess
-import sys
 
 import check_settings
+import gate_hook_write
 import gate_hooks
 import ignore_build_output
+import loop_gate
 import loop_paths
 from onboard_undo import first_missing_parent
 
-SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 TO_DETECT = "[to detect]"  # the commands a run finds by reading the repo; the setup skill fills them in
 
 
@@ -137,13 +137,15 @@ def settings_file(plan, paths, undo):
 def git_hooks(plan, undo):
     """Install the loop's git hooks in the production clone; undo removes the hook files this run wrote."""
     folder = gate_hooks.hooks_folder(plan["root"])
-    names = [name for name in gate_hooks.HOOK_CHECKS if gate_hooks.hook_state(os.path.join(folder, name)) == "absent"]
+    own = gate_hook_write.own_hook_state
+    names = [name for name in gate_hooks.HOOK_CHECKS if own(os.path.join(folder, name)) == "absent"]
     undo.add("the git hooks", lambda: [os.remove(os.path.join(folder, name)) for name in names
-                                       if gate_hooks.hook_state(os.path.join(folder, name)) == "ours"])
-    result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "git-hooks", "install", "--repo",
-                             plan["root"]], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise StepFailed("the git hooks were not installed: " + (result.stdout + result.stderr).strip()
+                                       if own(os.path.join(folder, name)) == "ours"])
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = loop_gate.git_hooks(argparse.Namespace(action="install", repo=plan["root"]))
+    if code != 0:
+        raise StepFailed("the git hooks were not installed: " + (out.getvalue() + err.getvalue()).strip()
                          + " (run again with --git-hooks no to go on without them)")
 
 
@@ -151,4 +153,4 @@ def commit(plan, paths, files):
     """Commit the settings file (and the claim) on the specs repo's own branch; the last step, so it needs no undo."""
     loop_paths.must(paths, "stage the settings file", "add", "--", *files)
     loop_paths.must(paths, "commit the settings file", "commit", "-q", "-m",
-                    f"Add the engineering loop settings for {plan['name']}", "--", *files)
+                    loop_paths.subject("onboard_settings", name=plan["name"]), "--", *files)
