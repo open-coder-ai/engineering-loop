@@ -7,6 +7,7 @@ way a locked test changes. Every case runs through the real hook (a PreToolUse e
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -135,7 +136,8 @@ class CatchUp(earlier.NotYetHere):
         if os.name == "nt":  # a Windows work tree has no execute bit for git to read: the mode is staged by name
             self.git("update-index", "--chmod=+x", LOCKED, repo=self.mine)
         else:
-            os.chmod(os.path.join(self.mine, LOCKED), 0o755)
+            path = os.path.join(self.mine, LOCKED)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)  # the owner's execute bit alone: git reads it as 755
             self.assertIn(EDITS, self.hook("git commit -a -m chmod"))
             self.git("add", LOCKED, repo=self.mine)
         self.assertIn(EDITS, self.hook("git commit -m chmod"))
