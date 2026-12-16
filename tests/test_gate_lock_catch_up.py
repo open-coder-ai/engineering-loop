@@ -132,9 +132,12 @@ class CatchUp(earlier.NotYetHere):
     def test_a_mode_change_of_a_locked_test_with_the_same_content_is_refused(self):
         self.conflicted_merge()
         self.git("commit", "-q", "-m", "merge", repo=self.mine)
-        os.chmod(os.path.join(self.mine, LOCKED), 0o755)
-        self.assertIn(EDITS, self.hook("git commit -a -m chmod"))
-        self.git("add", LOCKED, repo=self.mine)
+        if os.name == "nt":  # a Windows work tree has no execute bit for git to read: the mode is staged by name
+            self.git("update-index", "--chmod=+x", LOCKED, repo=self.mine)
+        else:
+            os.chmod(os.path.join(self.mine, LOCKED), 0o755)
+            self.assertIn(EDITS, self.hook("git commit -a -m chmod"))
+            self.git("add", LOCKED, repo=self.mine)
         self.assertIn(EDITS, self.hook("git commit -m chmod"))
         self.git("commit", "-q", "-m", "chmod", repo=self.mine)
         self.assertIn(EDITS, self.hook(earlier.PUSH))

@@ -517,7 +517,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 wt = os.path.join(os.path.dirname(self.repo), f"wt-{number}")
                 self.addCleanup(lambda folder=wt: __import__("shutil").rmtree(folder, ignore_errors=True))
                 self.start()
-                command = template.format(n=number, bare=bare)
+                command = template.format(n=number, bare=bare.replace("\\", "/"))  # bash reads a backslash as an escape
                 done = subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
@@ -567,7 +567,7 @@ class CorrectWorkIsNotRefused(ReadBack):
         """git clone --mirror of the repo, into a folder outside it."""
         target = os.path.join(self.away, "mirror.git")
         self.addCleanup(lambda: __import__("shutil").rmtree(target, ignore_errors=True))
-        self.silent(f"git clone -q --mirror {self.repo} {target}")
+        self.silent(f"git clone -q --mirror {self.repo.replace(chr(92), '/')} {target.replace(chr(92), '/')}")  # bash reads a backslash as an escape
 
     def test_a_bare_repo_and_a_linked_worktree(self):
         """A repo that is bare at first sight keeps that as its baseline, and git worktree add changes nothing
@@ -1044,7 +1044,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
         self.assertIn(self.lock(), line)
         self.assertIn("a person removes it", line)
         answer = self.hook("ls", self.repo) or ""
-        self.assertIn(self.lock(), answer)
+        self.assertIn(json.dumps(self.lock())[1:-1], answer)  # the hook's answer is JSON: a backslash is written twice
         os.rmdir(self.lock())
         with open(os.path.join(self.home, gate_confread.BASELINE), "w", encoding="utf-8") as handle:
             handle.write("not json")
