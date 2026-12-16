@@ -30,7 +30,7 @@ import time
 import uuid
 
 from skill_eval_commands import CannotCheck, check_commands, command_problems, commands_of_paths, commands_of_script
-from skill_eval_copy import copy_state, script_argv
+from skill_eval_copy import copy_state, here, print_not_applicable, sample_shape_ok, script_argv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1484,8 +1484,7 @@ def shape_of_samples(case, where):
             found.append(f"{where}: samples.{name} needs at least {least} samples")
             continue
         for index, sample in enumerate(samples):
-            if not isinstance(sample, dict) or set(sample) != set(keys[name]) or not all(
-                    isinstance(value, str) for value in sample.values()):
+            if not sample_shape_ok(sample, keys[name]):
                 found.append(f"{where}: samples.{name}[{index}] needs exactly {', '.join(keys[name])} (texts)")
             elif not sample["script"].strip() or not sample.get("route", "x").strip():
                 found.append(f"{where}: samples.{name}[{index}] has an empty script or route")
@@ -1615,7 +1614,7 @@ def check_report(root=ROOT):
             problems = problems_of(case, root)
             found += [f"{name}: {line}" for line in problems]
             if not problems:
-                clean.append((name, case))
+                clean.append((name, here(case)))
     found += [f"suite_min_cases names {key}, which has no evals/{key}/suite.yaml" for key in RULES["suite_min_cases"]
               if not any(os.path.basename(os.path.dirname(path)) == key for path, _ in suites)]
     for number in RULES["scenarios"]:
@@ -2241,6 +2240,7 @@ def command_check():
     for case_id, (right, passed, wrong, failed, routes) in report.items():
         print(f"{case_id}: correct graded PASS {passed} of {right}; wrong graded FAIL {failed} of {wrong} "
               f"(routes: {', '.join(routes)})")
+    print_not_applicable(all_cases().values())
     totals = [sum(values[index] for values in report.values()) for index in range(4)]
     print(f"ok: {len(report)} cases; correct samples graded PASS {totals[1]} of {totals[0]}; wrong samples graded "
           f"FAIL {totals[3]} of {totals[2]}")

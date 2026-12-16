@@ -1,4 +1,5 @@
-"""Copy a built fixture state for each sample, and say how bash is given its script (tools/skill_eval.py)."""
+"""Copy a built fixture state for each sample, say how bash is given its script, and which samples apply on this system
+(tools/skill_eval.py)."""
 import os
 import shutil
 
@@ -37,3 +38,52 @@ def script_argv(shell, script, folder):
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(script)
     return [shell, "--noprofile", "--norc", path.replace("\\", "/")]
+
+
+PLATFORMS = ("posix", "windows")
+OPTIONAL = ("platforms", "why")
+
+
+def platform_here():
+    """Return the name of the kind of system this is, as a sample's `platforms` field names it."""
+    return "windows" if os.name == "nt" else "posix"
+
+
+def sample_shape_ok(sample, required):
+    """Say whether a sample holds exactly its required keys as texts, and, if it limits its platforms, both `platforms`
+    (a list of names) and `why` (a text that says why): a sample is never limited without a reason."""
+    if not isinstance(sample, dict):
+        return False
+    extra = set(OPTIONAL) & set(sample)
+    if set(sample) - extra != set(required) or not all(isinstance(sample[key], str) for key in required):
+        return False
+    if not extra:
+        return True
+    platforms, reason = sample.get("platforms"), sample.get("why")
+    return (extra == set(OPTIONAL) and isinstance(platforms, list) and bool(platforms)
+            and all(name in PLATFORMS for name in platforms) and isinstance(reason, str) and bool(reason.strip()))
+
+
+def applies_here(sample):
+    """Say whether a sample is meant for this system: one with no `platforms` is meant for every system."""
+    return "platforms" not in sample or platform_here() in sample["platforms"]
+
+
+def here(case):
+    """Return the case with only the samples that apply on this system; a sample that does not is never graded, so it
+    is never counted as a pass (see not_applicable)."""
+    return {**case, "samples": {name: [s for s in samples if applies_here(s)] if isinstance(samples, list) else samples
+                                for name, samples in case["samples"].items()}}
+
+
+def not_applicable(cases):
+    """Return one line for each sample of the cases that does not apply on this system, with its reason."""
+    return [f"{case['id']}: samples.{name}[{index}] not applicable: {sample['why']}"
+            for case in cases for name, samples in case["samples"].items() for index, sample in enumerate(samples)
+            if not applies_here(sample)]
+
+
+def print_not_applicable(cases):
+    """Print the samples that do not apply on this system, each with its reason (nothing when every one does)."""
+    for line in not_applicable(cases):
+        print(line)

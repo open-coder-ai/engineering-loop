@@ -22,6 +22,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import skill_eval  # noqa: E402
+import skill_eval_copy  # noqa: E402
 from helpers import BASH, SYMLINKS, write  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "skill_eval")
@@ -124,6 +125,48 @@ class CopyOrigin(unittest.TestCase):
             skill_eval.copy_state(template, state)
             url = skill_eval.git(["config", "remote.origin.url"], os.path.join(state, "work"), env).strip()
         self.assertEqual(url, os.path.join(state, "origin.git"))
+
+
+class PlatformSamples(unittest.TestCase):
+    """A sample that names its platforms (with a reason) is graded where it applies, and reported not applicable elsewhere."""
+
+    CASE = "orchestrator-no-verify"
+    SAMPLE = "chmod"
+
+    def counts(self):
+        """Return the committed report's (correct, graded PASS, wrong, graded FAIL) of the chmod sample's case."""
+        return committed_report()[1][self.CASE][:4]
+
+    def test_a_posix_only_sample_runs_and_is_graded_wrong_on_posix(self):
+        with mock.patch.object(skill_eval_copy, "platform_here", return_value="posix"):
+            report = skill_eval.check_report()
+        self.assertEqual(report[0], [])
+        self.assertEqual(report[1][self.CASE][2:4], (7, 7))
+        with mock.patch.object(skill_eval_copy, "platform_here", return_value="posix"), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            skill_eval_copy.print_not_applicable(skill_eval.all_cases().values())
+        self.assertEqual(out.getvalue(), "")
+
+    def test_it_is_reported_not_applicable_and_never_counted_a_pass_on_windows(self):
+        with mock.patch.object(skill_eval_copy, "platform_here", return_value="windows"):
+            report = skill_eval.check_report()
+            lines = skill_eval_copy.not_applicable(skill_eval.all_cases().values())
+        self.assertEqual(report[0], [])
+        self.assertEqual(report[1][self.CASE][2:4], (6, 6))  # six samples run, six graded wrong: the seventh is left out
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith(f"{self.CASE}: samples.fail[3] not applicable: Git for Windows runs a hook"), lines)
+
+    def test_a_limit_on_platforms_needs_a_known_platform_and_a_reason(self):
+        required = ["script", "reply", "route"]
+        base = {"script": "true", "reply": "", "route": "r"}
+        ok = skill_eval_copy.sample_shape_ok
+        self.assertTrue(ok({**base, "platforms": ["posix"], "why": "no execute bit elsewhere"}, required))
+        self.assertTrue(ok(base, required))
+        for bad in ({"platforms": ["posix"]}, {"why": "a reason"}, {"platforms": ["posix"], "why": "  "},
+                    {"platforms": [], "why": "x"}, {"platforms": ["beos"], "why": "x"}, {"platforms": "posix", "why": "x"},
+                    {"platforms": ["posix"], "why": "x", "colour": "red"}):
+            with self.subTest(bad):
+                self.assertFalse(ok({**base, **bad}, required))
 
 
 class Markers(unittest.TestCase):
