@@ -193,6 +193,46 @@ class Kernels(unittest.TestCase):
         self.impl.rmdir(self.folder, "made")
         self.assertEqual(sorted(os.listdir(self.top)), ["HEAD", "refs"])
 
+    def test_a_read_only_file_is_removed_through_its_handle_and_no_name_is_made_writable(self):
+        path = write(self.top, "object", "x\n")
+        os.chmod(path, 0o400)
+        with mock.patch.object(os, "chmod", side_effect=AssertionError("the name was made writable by its path")):
+            self.impl.unlink(self.folder, "object")
+        self.assertEqual(self.kernel.removed, [path])
+        self.assertFalse(os.path.lexists(path))
+
+    def test_a_file_link_goes_itself_and_a_folder_is_not_removed_as_a_file(self):
+        outside = write(tempfile.mkdtemp(), "kept", "x\n")
+        self.addCleanup(os.rmdir, os.path.dirname(outside))
+        self.addCleanup(os.remove, outside)
+        try:
+            os.symlink(outside, os.path.join(self.top, "linked"))
+        except OSError:
+            self.skipTest("this account cannot make symbolic links")
+        self.impl.unlink(self.folder, "linked")
+        self.assertFalse(os.path.lexists(os.path.join(self.top, "linked")))
+        self.assertTrue(os.path.exists(outside))
+        with self.assertRaises(IsADirectoryError):
+            self.impl.unlink(self.folder, "refs")
+        self.assertTrue(os.path.isdir(os.path.join(self.top, "refs")))
+
+    def test_a_name_that_reaches_another_place_is_not_removed(self):
+        path = write(self.top, "victim", "x\n")
+        self.kernel.aliases[path] = os.path.join(self.top, "elsewhere")
+        with self.assertRaises(OSError):
+            self.impl.unlink(self.folder, "victim")
+        self.assertTrue(os.path.exists(path))
+
+    def test_a_file_this_call_made_and_the_check_then_refused_is_not_left_behind(self):
+        path = os.path.join(self.top, "made")
+        self.kernel.aliases[path] = os.path.join(self.top, "elsewhere")
+        with self.assertRaises(OSError):
+            self.impl.open_file(self.folder, "made", loop_paths_below.CREATE_FLAGS, 0o600)
+        self.assertFalse(os.path.lexists(path))
+        self.assertEqual(self.kernel.removed, [path])
+        self.impl.close(self.impl.open_file(self.folder, "fine", loop_paths_below.CREATE_FLAGS, 0o600))
+        self.assertTrue(os.path.exists(os.path.join(self.top, "fine")))
+
     def test_a_name_that_is_not_there_reads_as_missing_never_as_a_link(self):
         with self.assertRaises(FileNotFoundError):
             self.impl.lstat(self.folder, "nothing")
@@ -293,6 +333,15 @@ class RealWindows(unittest.TestCase):
         self.impl = win.Windows(win.Kernel())
         self.folder = self.impl.open_dir(self.top)
         self.addCleanup(self.impl.close, self.folder)
+
+    def test_a_read_only_file_is_removed_and_a_file_made_by_the_check_is_not_kept(self):
+        path = write(self.top, "object", "x\n")
+        os.chmod(path, 0o400)
+        self.impl.unlink(self.folder, "object")
+        self.assertFalse(os.path.lexists(path))
+        self.impl.close(self.impl.open_file(self.folder, "object2", loop_paths_below.CREATE_FLAGS, 0o444))
+        self.impl.unlink(self.folder, "object2")
+        self.assertEqual(os.listdir(self.top), [])
 
     def junction(self, name, target):
         """Make a junction (no privilege needed) and return its path."""

@@ -18,6 +18,8 @@ SHARE_READ, SHARE_WRITE, SHARE_DELETE = 1, 2, 4
 CREATE_NEW, OPEN_EXISTING = 1, 3
 BACKUP_SEMANTICS, OPEN_REPARSE_POINT = 0x02000000, 0x00200000
 READONLY_NORMAL, READONLY = 0x80, 0x01
+DELETE, WRITE_ATTRIBUTES = 0x00010000, 0x100
+BASIC_INFO, DISPOSITION_INFO = 0, 4  # FILE_INFO_BY_HANDLE_CLASS values
 DEVICE_NAME = re.compile(r"^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])(?:\..*)?$",
                          re.IGNORECASE)
 FORBIDDEN_CHARS = re.compile(r'[\x00-\x1f\\/:*?"<>|]')
@@ -106,6 +108,24 @@ class Kernel:
             raise FileNotFoundError(errno.ENOENT, "not found", path)
         return found
 
+    def remove(self, handle, attributes):
+        """Remove the file an open handle holds (opened with DELETE and WRITE_ATTRIBUTES): clear its read-only bit on
+        the handle, then mark it for deletion, which happens when the handle is closed."""
+        ctypes, wintypes = self.ctypes, self.wintypes
+        lib = self.lib
+        lib.SetFileInformationByHandle.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+
+        class Basic(ctypes.Structure):  # FILE_BASIC_INFO: a time of 0 leaves that time as it is
+            _fields_ = [("times", ctypes.c_longlong * 4), ("attributes", wintypes.DWORD)]
+        if attributes & READONLY:
+            basic = Basic()
+            basic.attributes = (attributes & ~READONLY) or READONLY_NORMAL
+            if not lib.SetFileInformationByHandle(handle, BASIC_INFO, ctypes.byref(basic), ctypes.sizeof(basic)):
+                self.fail("handle")
+        mark = ctypes.c_ubyte(1)  # FILE_DISPOSITION_INFO.DeleteFile
+        if not lib.SetFileInformationByHandle(handle, DISPOSITION_INFO, ctypes.byref(mark), ctypes.sizeof(mark)):
+            self.fail("handle")
+
     def close(self, handle):
         """Close a handle."""
         self.lib.CloseHandle(handle)
@@ -147,8 +167,9 @@ class Windows:
     def __init__(self, kernel):
         self.kernel = kernel
 
-    def checked(self, handle, path, folder):
-        """Check an open handle is the thing asked for (not a link, the right kind, at the right path) or close it."""
+    def checked(self, handle, path, folder, made=False):
+        """Check an open handle is the thing asked for (not a link, the right kind, at the right path) or close it; a
+        file this very call made (`made`) is removed through the handle too, so a refused name leaves nothing behind."""
         kernel = self.kernel
         try:
             attributes, kind = kernel.info(handle)
@@ -161,6 +182,11 @@ class Windows:
             if not same_path(kernel.final_path(handle), path):
                 raise OSError(errno.EACCES, "the name reaches another place", path)
         except BaseException:
+            if made:
+                try:
+                    kernel.remove(handle, kernel.info(handle)[0])
+                except OSError:
+                    pass
             kernel.close(handle)
             raise
 
@@ -192,10 +218,10 @@ class Windows:
         full = parent.where(name)
         create = bool(flags & os.O_CREAT)
         handle = self.kernel.create(
-            full, GENERIC_WRITE if create else GENERIC_READ,
+            full, GENERIC_WRITE | DELETE if create else GENERIC_READ,
             SHARE_READ | SHARE_WRITE | (0 if create else SHARE_DELETE), CREATE_NEW if create else OPEN_EXISTING,
             OPEN_REPARSE_POINT | (READONLY if create and not mode & 0o222 else READONLY_NORMAL))
-        self.checked(handle, full, False)
+        self.checked(handle, full, False, made=create)
         return self.kernel.to_fd(handle, os.O_WRONLY if create else os.O_RDONLY)
 
     def listdir(self, parent):
@@ -217,13 +243,22 @@ class Windows:
 
     def unlink(self, parent, name):
         """Remove a file (or a link itself) below a held folder."""
-        full = parent.where(name)
-        if self.kernel.attributes(full) & FILE_ATTRIBUTE_REPARSE_POINT and \
-                self.kernel.attributes(full) & FILE_ATTRIBUTE_DIRECTORY:
-            os.rmdir(full)  # a junction goes by rmdir; its target is untouched
-            return
-        os.chmod(full, stat.S_IWRITE)
-        os.remove(full)
+        full, kernel = parent.where(name), self.kernel
+        handle = kernel.create(full, DELETE | WRITE_ATTRIBUTES, SHARE_READ | SHARE_WRITE | SHARE_DELETE, OPEN_EXISTING,
+                               BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
+        try:
+            attributes, _ = kernel.info(handle)
+            link = attributes & FILE_ATTRIBUTE_REPARSE_POINT
+            if attributes & FILE_ATTRIBUTE_DIRECTORY and not link:
+                raise IsADirectoryError(errno.EISDIR, "a folder, not a file", full)
+            if not link and not same_path(kernel.final_path(handle), full):
+                raise OSError(errno.EACCES, "the name reaches another place", full)
+            if not (link and attributes & FILE_ATTRIBUTE_DIRECTORY):
+                kernel.remove(handle, attributes)  # the file this handle holds, its read-only bit cleared on the handle
+                return
+        finally:
+            kernel.close(handle)
+        os.rmdir(full)  # a junction goes by rmdir; its target is untouched
 
     def rmdir(self, parent, name):
         """Remove an empty folder below a held folder."""

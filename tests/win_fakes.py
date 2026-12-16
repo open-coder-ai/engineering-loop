@@ -25,7 +25,7 @@ class FakeKernel:
     sep = "/"
 
     def __init__(self):
-        self.aliases, self.moved, self.opened, self.closed = {}, set(), [], []
+        self.aliases, self.moved, self.opened, self.closed, self.removed = {}, set(), [], [], []
 
     @staticmethod
     def extend(path):
@@ -64,6 +64,11 @@ class FakeKernel:
         info = os.lstat(path)
         return (win.FILE_ATTRIBUTE_REPARSE_POINT if stat.S_ISLNK(info.st_mode) else 0) | (
             win.FILE_ATTRIBUTE_DIRECTORY if stat.S_ISDIR(info.st_mode) else 0)
+
+    def remove(self, handle, attributes):
+        """Remove the file the handle holds (the real call clears the read-only bit on the handle, then deletes)."""
+        self.removed.append(handle.path)
+        os.remove(handle.path)
 
     def close(self, handle):
         """Close a handle."""

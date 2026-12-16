@@ -9,7 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.16.
+Version 0.3.17.
+
+- The Windows snapshot removes a file through its checked handle (F-EL-WINTESTS): it clears the read-only bit on
+  the handle, not on the name, so a name swapped in between cannot be made writable, and a file the snapshot made and
+  then refused is removed, not left behind.
 
 - The specs-repo snapshot runs natively on Windows (F-EL-WINNATIVE): every git command in a specs repo or verify
   checkout opens each name below a held folder by handle (a symlink or junction is never followed, the open handle's
