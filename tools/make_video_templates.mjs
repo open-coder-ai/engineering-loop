@@ -5,10 +5,10 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 const css = (C) => `
 *{box-sizing:border-box;margin:0}
-html,body{width:1280px;height:720px;overflow:hidden;background:${C.paper};color:${C.ink};
+html,body{width:1280px;height:541px;overflow:hidden;background:${C.paper};color:${C.ink};
  font-family:"Instrument Sans","DejaVu Sans",system-ui,sans-serif;font-weight:600}
 .mono{font-family:"JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;font-weight:500}
-.scene{display:none;position:absolute;inset:0;padding:48px 96px;align-items:center;justify-content:center}
+.scene{display:none;position:absolute;inset:0;padding:28px 96px;align-items:center;justify-content:center}
 .scene.on{display:flex}
 .block{width:100%;max-width:1088px;text-align:left}
 .eyebrow{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
@@ -19,20 +19,20 @@ html,body{width:1280px;height:720px;overflow:hidden;background:${C.paper};color:
 .title h1{font-size:56px;line-height:1.05}
 .title p{font-size:24px;color:${C.soft};margin-top:18px;font-weight:500}
 .rule{width:80px;height:5px;border-radius:3px;background:${C.accent};margin-top:24px}
-.card{margin-top:40px;width:100%;border:2px solid ${C.edge};border-radius:14px;
- background:${C.panel};padding:32px 40px 38px}
-.card .label{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:16px}
-.card .line{font-size:22px;line-height:1.75;color:${C.ink}}
-.flow{display:flex;align-items:center;gap:14px;margin-top:56px}
-.node{flex:1;text-align:center;padding:44px 18px;border:2px solid ${C.edge};border-radius:14px;font-size:22px;white-space:nowrap}
+.card{margin-top:26px;width:100%;border:2px solid ${C.edge};border-radius:14px;
+ background:${C.panel};padding:22px 36px 26px}
+.card .label{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:10px}
+.card .line{font-size:22px;line-height:1.6;color:${C.ink}}
+.flow{display:flex;align-items:center;gap:14px;margin-top:32px}
+.node{flex:1;text-align:center;padding:30px 18px;border:2px solid ${C.edge};border-radius:14px;font-size:22px;white-space:nowrap}
 .arrow{font-size:28px;color:${C.accent}}
-.term{margin-top:36px;width:100%;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
-.bar{display:flex;align-items:center;gap:12px;padding:12px 20px;background:${C.raised};color:${C.soft};font-size:14px}
+.term{margin-top:24px;width:100%;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
+.bar{display:flex;align-items:center;gap:12px;padding:9px 18px;background:${C.raised};color:${C.soft};font-size:14px}
 .bar i{width:11px;height:11px;border-radius:50%;background:${C.muted};display:inline-block}
-.body{padding:32px 36px 36px;font-size:21px;line-height:1.7;white-space:pre-wrap;word-break:break-word;min-height:260px}
+.body{padding:22px 32px 26px;font-size:21px;line-height:1.6;white-space:pre-wrap;word-break:break-word;min-height:150px}
 .cmd{color:${C.ink}}.cmd b{color:${C.ok}}.out{color:${C.warm};margin-top:10px}
-.note{font-size:21px;color:${C.soft};margin-top:20px;font-weight:500}
-.list{margin-top:44px;display:flex;flex-direction:column;gap:30px}
+.note{font-size:21px;color:${C.soft};margin-top:16px;font-weight:500}
+.list{margin-top:28px;display:flex;flex-direction:column;gap:20px}
 .item{display:flex;align-items:center;gap:18px;font-size:24px}
 .tick{width:34px;height:34px;border-radius:9px;background:${C.ok};color:${C.on_accent};font-size:22px;
  display:flex;align-items:center;justify-content:center}
