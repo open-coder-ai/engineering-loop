@@ -1,5 +1,5 @@
 {
- "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are a labelled card (a step in the Claude Code app is never imitated). The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured in a sandbox with a stand-in gh (a demo account) and pasted here as the out of each line; paths are shortened to ~.",
+ "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured in a sandbox with a stand-in gh (a demo account) and pasted here as the out of each line; paths are shortened to ~.",
  "name": "install",
  "scenes": [
   {
@@ -9,15 +9,20 @@
    "seconds": 3.5
   },
   {
-   "kind": "step",
+   "kind": "terminal",
    "head": "Install: two lines",
-   "card": {
-    "label": "In Claude Code",
-    "lines": [
-     "/plugin marketplace add open-coder-ai/engineering-loop",
-     "/plugin install engineering-loop@engineering-loop"
-    ]
-   },
+   "title": "In Claude Code, type:",
+   "lines": [
+    {
+     "cmd": "/plugin marketplace add open-coder-ai/engineering-loop",
+     "out": ""
+    },
+    {
+     "cmd": "/plugin install engineering-loop@engineering-loop",
+     "out": ""
+    }
+   ],
+   "note": "Once, in Claude Code.",
    "seconds": 6
   },
   {
