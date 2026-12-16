@@ -1,0 +1,25 @@
+{
+ "_": "The scenes of how-it-works.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs how-it-works). One idea, big text, few words, no narration. A step in the Claude Code app is a labelled diagram card, never an imitation of its screen; the terminal is the real output of the real gate, captured in a sandbox.",
+ "name": "how-it-works",
+ "scenes": [
+  {"kind": "title", "text": "Engineering Loop", "sub": "From one idea to one pull request you merge.", "seconds": 3.5},
+  {"kind": "step", "n": 1, "head": "You type one idea",
+   "card": {"label": "In Claude Code", "lines": ["> a reading-list tracker"]}, "seconds": 4.5},
+  {"kind": "step", "n": 2, "head": "You answer one message of questions",
+   "card": {"label": "In Claude Code", "lines": ["Who uses it?", "Where is the data kept?", "What must it never do?"]},
+   "seconds": 5},
+  {"kind": "step", "n": 3, "head": "You approve the plan once",
+   "card": {"label": "In Claude Code", "lines": ["Plan: 3 small tasks", "Allow this plan?   [ Allow ]"]},
+   "seconds": 4.5},
+  {"kind": "step", "n": 4, "head": "Agents write tests first, then code",
+   "flow": [{"text": "Tests", "fill": "plan"}, {"text": "Code", "fill": "build"},
+            {"text": "A second agent checks", "fill": "verify"}], "seconds": 5.5},
+  {"kind": "terminal", "head": "The gate stops a wrong action", "title": "agent tries to approve its own work",
+   "lines": [{"cmd": "gh pr review 7 --approve", "gate": "gh pr review 7 --approve"}],
+   "note": "The real refusal, from the loop's gate.", "seconds": 7},
+  {"kind": "checklist", "n": 5, "head": "The work is verified",
+   "items": ["Tests written first", "Code passes them", "Another agent reviewed it", "Verified"], "seconds": 5.5},
+  {"kind": "step", "n": 6, "head": "One pull request comes back. You merge it.",
+   "flow": [{"text": "Pull request", "fill": "ship"}, {"text": "You merge", "fill": "you"}], "seconds": 5}
+ ]
+}

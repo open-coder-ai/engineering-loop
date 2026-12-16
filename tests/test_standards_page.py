@@ -126,8 +126,8 @@ class StandardsPage(unittest.TestCase):
     def test_the_page_names_no_private_path(self):
         self.assertIsNone(PRIVATE.search(self.text))
 
-    def test_the_root_readme_links_the_page(self):
-        self.assertIn("docs/STANDARDS.md", read(os.path.join(ROOT, "README.md")))
+    def test_the_readme_pages_link_the_page(self):
+        self.assertIn("`docs/STANDARDS.md`", read(os.path.join(ROOT, "docs", "overview.md")))
 
 
 if __name__ == "__main__":

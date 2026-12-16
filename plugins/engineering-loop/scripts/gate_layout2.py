@@ -45,6 +45,13 @@ GLOB = re.compile(r"[*?\[]")
 GLOB_LIMIT = 20000  # matches of one glob read; past it a glob is judged by where it starts, not by what it found
 
 
+def folder_before(text, separators=(os.sep, os.altsep)):
+    """Return the folder a glob's literal text starts in: what lies before its last separator (os.sep or, where a path
+    may spell it so, os.altsep: on Windows `C:\\work\\mine/big/d0` is `C:\\work\\mine/big`), or the root."""
+    cut = max(text.rfind(separator) for separator in separators if separator)
+    return text[:cut] if cut > 0 else os.sep
+
+
 def names_of(word, folder, over=None):
     """Return the resolved paths a word may name from a folder: itself, and what a glob in it matches on disk now.
 
@@ -57,7 +64,7 @@ def names_of(word, folder, over=None):
         matches = []
         for match in glob.iglob(path):
             if len(matches) >= GLOB_LIMIT:
-                start = GLOB.split(path)[0].rpartition(os.sep)[0] or os.sep
+                start = folder_before(GLOB.split(path)[0])
                 if over is not None:
                     over.append(os.path.realpath(start))
                 matches = []  # never judged from some of them: the file system's order would decide
