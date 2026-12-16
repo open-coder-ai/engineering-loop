@@ -430,7 +430,7 @@ class Round2(Ship):
         baseline, shipped = self.copy_of(self.base), self.copy_of(self.latest())
         with open(os.path.join(self.target, "change.diff"), "rb") as source:
             done = subprocess.run([patch, "-p1", "-d", baseline], stdin=source, capture_output=True, check=False)
-        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return baseline, shipped
 
     def old_file(self, secret_at, change_at, count=9):

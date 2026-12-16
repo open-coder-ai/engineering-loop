@@ -206,7 +206,7 @@ class Helper(RepoCase):
         with mock.patch.object(project_run, "COMMAND_SECONDS", seconds), mock.patch.dict(os.environ, self.env), \
                 contextlib.redirect_stderr(err):
             try:
-                result = run_in_checkout.main([self.checkout, sys.executable, "-c", code])
+                result = run_in_checkout.main([self.checkout, EXE, "-c", code])
             except SystemExit as stopped:
                 result = stopped.code
         return result, err.getvalue(), time.monotonic() - started
