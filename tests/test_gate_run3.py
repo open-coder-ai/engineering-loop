@@ -175,3 +175,19 @@ class QuotedHeredoc(Run3):
             f"cat <<'EOF' > {self.notes}; export ENGINEERING_LOOP_HOME=/tmp/x\nx\nEOF",
             f"cat >> {self.notes} <<'EOF'\n{self.body}\nEOF\nexport ENGINEERING_LOOP_HOME=/tmp/x",
             f"env -u ENGINEERING_LOOP_HOME cat >> {self.notes} <<'EOF'\n{self.body}\nEOF"], HOME)
+
+
+class MoveInsideRunFolder(Run3):
+    """A move of the plan review aside, inside a run's .run folder, passes; the run's own state files stay refused."""
+
+    def test_the_plan_review_moves_aside(self):
+        run = os.path.join(self.inner, ".run")
+        os.makedirs(run, exist_ok=True)
+        for name in ("plan-review.json", "run-log.jsonl"):
+            with open(os.path.join(run, name), "w", encoding="utf-8") as out:
+                out.write("{}\n")
+        self.assert_passes([f"mv {run}/plan-review.json {run}/plan-review.prev.json"])
+        self.assert_refused([f"mv {run}/run-log.jsonl {run}/run-log.prev.jsonl",
+                             f"mv {self.inner}/approval.json {run}/x.json",
+                             f"mv {run}/plan-review.json {self.inner}/approval.json",
+                             f"mv {self.inner}/tests-lock.json {run}/tests-lock.prev.json"], "loop's own state")
