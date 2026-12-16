@@ -363,7 +363,7 @@ class SetInitOnWindows(RepoCase):
     """`loop_paths.py set --specs <folder> --init`, an identity check, a settings commit and a push to a local bare
     remote, end to end through the real calls (the plan's acceptance sequence)."""
 
-    def paths(self, *args):
+    def paths(self, *args, env=None):
         """Run loop_paths.py for the production repo; every call shares one loop home."""
         if not hasattr(self, "home"):
             self.home = tempfile.mkdtemp()
@@ -372,7 +372,7 @@ class SetInitOnWindows(RepoCase):
             patch.start()  # the loop's git run in this process sees the same home as the script
             self.addCleanup(patch.stop)
         return run_script("loop_paths.py", *args, "--repo", self.repo,
-                          env={"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""})
+                          env={"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": "", **(env or {})})
 
     def test_set_init_identity_commit_and_push(self):
         folder = os.path.join(tempfile.mkdtemp(), "specs")
@@ -383,11 +383,12 @@ class SetInitOnWindows(RepoCase):
         code, out, err = self.paths("set", "--specs", folder, "--init")
         self.assertEqual(code, 0, err)
         self.assertNotIn("cannot do", err)
-        for place in (self.repo, folder):  # a runner has no git identity of its own: the check is right to refuse
-            for key, value in (("user.name", "Loop Test"), ("user.email", "loop@example.invalid")):
-                self.assertEqual(loop_paths.run_in(place, ["config", key, value], capture_output=True,
-                                                   check=False).returncode, 0)
-        code, out, err = self.paths("identity")
+        who = {"GIT_AUTHOR_NAME": "Loop Test", "GIT_AUTHOR_EMAIL": "loop@example.invalid",  # a runner has no git identity
+               "GIT_COMMITTER_NAME": "Loop Test", "GIT_COMMITTER_EMAIL": "loop@example.invalid"}
+        patch = mock.patch.dict(os.environ, who)  # (the guard refuses a config written into the specs repo meanwhile)
+        patch.start()
+        self.addCleanup(patch.stop)
+        code, out, err = self.paths("identity", env=who)
         self.assertEqual(code, 0, out + err)
         write(folder, "engineering-loop.md", "settings\n")
         self.assertEqual(loop_paths.run_in(folder, ["add", "-A"], capture_output=True, check=False).returncode, 0)
