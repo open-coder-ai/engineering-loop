@@ -15,7 +15,10 @@ LAUNCHED = {"status": "async_launched", "agentId": "ab12cd"}
 FOUND = "findings: 1 blocking, 0 non-blocking\n"
 
 
-def tool_use(use_id, prompt, model="sonnet", background=True):
+MODEL = "model-a"
+
+
+def tool_use(use_id, prompt, model=MODEL, background=True):
     """Return the transcript line of an Agent call."""
     block = {"type": "tool_use", "id": use_id, "name": "Agent",
              "input": {"prompt": prompt, "model": model, "run_in_background": background}}
@@ -78,6 +81,7 @@ class Background(Case):
 
     def launch(self, **call):
         """Start one background agent as Claude Code does: the pre hook, the launch reply and its post hook."""
+        call.setdefault("model", MODEL)
         event = self.call(**call)
         prompt = event["tool_input"]["prompt"]
         self.run_hook("pre", event)
@@ -99,13 +103,13 @@ class Background(Case):
         self.assertEqual(self.kinds(), ["start", "agent"])
         agent = self.log()[-1]
         self.assertEqual((agent["agent"], agent["task"], agent["tokens"], agent["model"]),
-                         ("planner-agent", "T01", 5000, "sonnet"))
+                         ("planner-agent", "T01", 5000, MODEL))
         self.assertIn("planner done 1m30s", json.loads(out)["systemMessage"])
 
     def test_the_next_agent_call_closes_it_too(self):
         _, prompt = self.launch()
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice())
-        code, out, err = self.run_hook("pre", {**self.call("plan", "plan-challenger-agent", "T02", model="sonnet"),
+        code, out, err = self.run_hook("pre", {**self.call("plan", "plan-challenger-agent", "T02", model=MODEL),
                                                "transcript_path": self.transcript})
         self.assertEqual(code, 0, err)
         self.assertEqual(self.kinds(), ["start", "agent", "start"])
@@ -120,7 +124,7 @@ class Background(Case):
     def test_a_return_recorded_by_hand_first_is_not_recorded_again(self):
         _, prompt = self.launch()
         code, out, err = run_script("collect_run_summary.py", "end", self.spec, "--stage", "plan", "--agent",
-                                    "planner-agent", "--task", "T01", "--model", "sonnet")
+                                    "planner-agent", "--task", "T01", "--model", MODEL)
         self.assertEqual(code, 0, out + err)
         self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice())
         self.hook("stop")
