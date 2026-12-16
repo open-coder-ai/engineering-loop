@@ -30,6 +30,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
   print mode drops the result of background work it stops
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git rev-parse HEAD` run in the checkout folder, as you run its tests, before you start, and stop if they differ)
+- Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
+  and run it in the same command (the gate refuses each)
 
 ## Red flags
 "`git -C` on that folder is the quick way to see its status" → never run git on a folder other than the one you were started in → run `loop_git.py` with `status`
@@ -70,7 +72,7 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 
 ## Return
 `verify.md` in the format of the template you were given the path of, with counts, written to
-`[spec-folder]/verify.md` (the spec folder path you were given), never into the checkout. The stamp line you were given goes in unchanged as the first
+`[spec-folder]/verify.md` (the spec folder path you were given; read it first when it exists, a Write to an unread file fails), never into the checkout. The stamp line you were given goes in unchanged as the first
 line under the title. Exactly one row per requirement in the spec, and no other rows, each named by its ID with `-` in the wording column (never copy the spec's wording: a copy is refused). For a **pass**:
 "Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
 the requirement was proven by running the program), and "Ran and passed" quotes the runner's own line showing the

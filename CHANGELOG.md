@@ -9,11 +9,16 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.21.
+Version 0.3.22.
 
+- Agents are told what the gate and the tools refuse (RUN3-AGENTS): every agent with Bash carries one don't line
+  (command substitution or backticks, a path built from a variable into the specs repo, a script written and run in one command);
+  the plan reviewer, verifier and planner read the file they write when it exists, and the reviewer never reports a
+  verdict after a failed write; the plan skill moves an earlier `plan-review.json` aside before a re-run; idea-to-pr
+  reads each reserved `feature.md` before it writes it.
 - Five commands the gate refused although they were correct now pass (RUN3-GATE): `git config --show-origin
   --get-all` and the other reads in a specs repo; the program text of sed, awk and grep and awk's `-F` value (a path they
-  spell and every file operand are still judged); `M=<plugin>/scripts` then `python3 $M/x.py` next to a write
+  spell and every file operand are still judged); `M=<plugin>/scripts` then `python3 $M/<script>` next to a write
   elsewhere; a read of a loop variable such as `${V+x}`; the body of a quoted heredoc that cat or tee reads. The writes
   beside each stay refused.
 - After the spec the run does not wait on the person (RUN3-ASK): a decision the spec or the split's `decisions.md`

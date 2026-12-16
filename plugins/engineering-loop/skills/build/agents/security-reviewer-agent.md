@@ -23,6 +23,8 @@ check pack when the diff changes a dependency. On a fix round: only the fix diff
 - Run anything that sends data outside the machine or changes anything outside the working copy
 - Report style, naming or performance; report a risk you cannot tie to a line of this diff
 - Soften a finding because the code is internal, behind a login, or "only a test"
+- Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
+  and run it in the same command (the gate refuses each)
 
 ## Red flags
 No line yet: none has a recorded source.

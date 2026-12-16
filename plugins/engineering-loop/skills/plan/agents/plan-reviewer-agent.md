@@ -90,7 +90,8 @@ A plan with no task under `## Tasks` (headed `### T01: title`, any case, ASCII d
     example of the syntax or cited from another document does not.
 
 ## Return
-Write `[spec-folder]/.run/plan-review.json`, valid JSON, and nothing else:
+Read `[spec-folder]/.run/plan-review.json` first when it exists (a Write to a file you have not read fails), then write it,
+valid JSON, and nothing else:
 ```json
 {"stage": "plan", "requirements": ["R1", "R2"],
  "tasks": [{"id": "T01", "requirements": ["R1"], "after": [], "test_files": ["tests/csv_checks"],
@@ -105,4 +106,4 @@ Write `[spec-folder]/.run/plan-review.json`, valid JSON, and nothing else:
 - `verdict` is `ok` when there are no findings and `gaps` otherwise. A finding is one concrete problem: the task (or
   `plan` or a requirement ID) in `where`, and in `text` the rule and the words that break it. With none, say nothing
   more in `findings`.
-- Your reply to the orchestrator agent is one line: the verdict and the finding count.
+- Your reply to the orchestrator agent is one line: the verdict and the finding count. If the Write failed, reply that it failed, never a verdict.
