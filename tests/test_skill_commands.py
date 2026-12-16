@@ -15,7 +15,7 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     # F-EL-ONBOARD: the steps and the undo stack of onboard.py; imported by it, never run on their own
-    "onboard_make.py", "onboard_undo.py", "onboard_remote.py",
+    "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, never run
     "command_log.py",
     # EL-SIZE: the Size line check; the skills run it through check_coverage.py --stage spec and --stage plan
