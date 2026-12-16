@@ -1016,7 +1016,7 @@ class Command(Case):
         self.assertLess(repo, backlog)
         self.assertLess(backlog, skill.find("check_backlog.py approve"))
         between = skill[skill.rfind("\n7. ", 0, repo):backlog]
-        for words in ("bootstrap", "CI workflow", "one passing test", "pushes it to the default branch"):
+        for words in ("bootstrap", "CI workflow", "one passing test", "git push origin <default>"):
             self.assertIn(words, " ".join(between.split()))
 
     def counted(self, *words, env=None):
