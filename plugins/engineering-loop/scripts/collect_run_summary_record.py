@@ -9,6 +9,7 @@ from collect_run_summary_log import (
     given,
     load_or_empty,
 )
+from collect_run_summary_stubs import stub_refusal
 from loop_md import stop
 
 PACK_ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,79}\Z")
@@ -156,6 +157,8 @@ def record(args):
             stop(refusal)
     if args.kind == "red" and args.output is not None and args.test is not None:
         refusal = red_refusal(args.test, args.output)
+        if not refusal and "NotImplementedError" in args.output:
+            refusal = stub_refusal(args.repo, getattr(args, "stub", None) or [])
         if refusal:
             stop(refusal)
     if args.kind == "cancelled" and not open_starts(args):
