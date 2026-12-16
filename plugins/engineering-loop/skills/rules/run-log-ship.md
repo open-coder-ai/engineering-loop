@@ -7,7 +7,8 @@ Read in the ship stage, beside `run-log.md`.
   mismatch. No stage runs it: between releases the list lags the source, so it would fire on a correct install.
   Real skew detection is follow-up EL-SKEW.
 - **Close security review.** The close-time agent (`close-security-reviewer-agent`, stage `ship`, task `close`) is
-  run like any reviewer: a RUN-LOG line with `findings=` (`.run/handoff/close/findings-close-security.md`,
+  run like any reviewer; the hook gives its `begin` and `end` the task `close` itself (a `task=` on the line is replaced), so
+  leave `task=` off its line: a RUN-LOG line with `findings=` (`.run/handoff/close/findings-close-security.md`,
   `-round2` for a later round) and `head=[the commit it reviews]`, which the hook gives to both its `begin` and `end`. A new head needs a new review.
   `close_review.py check [spec-folder] --head [commit]` (in the scripts folder, run like `collect_run_summary.py`)
   reads the latest round recorded for that head: exit 1 names each blocking row still open (and when no review is recorded for the head

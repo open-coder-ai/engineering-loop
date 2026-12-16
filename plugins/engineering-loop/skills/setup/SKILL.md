@@ -27,7 +27,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    `onboard.py doctor` prints what this machine needs (platform, python, git, gh sign-in, network, the plugin's version
    against the marketplace, whether the loop's own git reads the remotes), each line a pass or the one fix; `run`
    makes the same checks first and stops, making nothing, on a fix its answers need.
-2. Ask **one message** (`AskUserQuestion`, one batch), and nothing else before it: where the specs go (the one
+2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; a local repository with no
    remote only as the labelled last choice, good for one direct run, because a project run later needs a remote);
@@ -129,7 +129,8 @@ and record only commands that work.
 - **Commit subjects:** write `conventional` for a new settings file; write `own` only when the person says the project has its
   own subject rule. An existing settings file keeps what it says.
 - **Models:** write `explore [unset] · write [unset] · review [unset] · lead [unset]`. Do not ask here and do not pick a model: the
-  person names one for each group at the first run's intake (`models.md`), which records it on this line.
+  person names one for each group at the first run's intake (`models.md`), which records it in the run's own state; the
+  line is the person's to edit.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
   secrets, anything they name) and write their globs; any change there, a deletion included, then gets the
   security pack and the security reviewer agent. With `--no-questions`, or no answer, write "none".

@@ -48,6 +48,12 @@ SKILL_CALLS = [
     "gh pr edit --body-file body.md",
     "gh pr edit 5 -R o/r --body-file body.md",
     "gh pr edit 5 -t t -b b -F body.md",
+    "gh api -X PATCH repos/o/r/pulls/5 -f title=t -f body=b",  # RUN2-B: ship's update of title and body
+    "gh api -X PATCH repos/o/r/pulls/5 -f body=b",
+    "gh api -X PATCH repos/o/r/pulls/5 -f title=t",
+    "gh api --method PATCH repos/o/r/pulls/5 --field title=t --raw-field body=b",
+    "gh api -XPATCH repos/o/r/pulls/5 -ftitle=t -fbody=b",
+    "gh api repos/o/r/pulls/5 -X PATCH -f title=t -f body=b",
     "gh pr create --title t --body b",
     "gh pr create --title t --body-file b.md",
     "gh repo create demo --template o/t --private --clone",
@@ -86,7 +92,16 @@ REFUSED = [
     "gh api -XPOST repos/o/r/issues/5/comments --input b.json",
     "gh api repos/o/r/pulls/5/comments/9/replies -f body=hi",
     "gh api -X PATCH repos/o/r/pulls/5 -f state=closed",
-    "gh api -X PATCH repos/o/r/pulls/5 -f body=x",
+    "gh api -X PATCH repos/o/r/pulls/5 -f body=x -f state=closed",  # RUN2-B: title and body only
+    "gh api -X PATCH repos/o/r/pulls/5 -f title=t -f base=main",
+    "gh api -X PATCH repos/o/r/pulls/5 -f body=x -f draft=false",
+    "gh api -X PATCH repos/o/r/pulls/5 -f body[]=x",
+    "gh api -X PATCH repos/o/r/pulls/5",
+    "gh api -X PATCH 'repos/o/r/pulls/5?state=closed' -f body=x",
+    "gh api -X PATCH repos/o/r/pulls/5/comments -f body=x",
+    "gh api -X PATCH repos/o/r/issues/5 -f body=x",
+    "gh api -X POST repos/o/r/pulls/5 -f body=x",
+    "gh api -X DELETE repos/o/r/pulls/5 -f body=x",
     "gh api -X DELETE repos/o/r/pulls/comments/9",
     "gh api -X DELETE repos/o/r/issues/comments/9",
     "gh api -X PATCH repos/o/r/issues/comments/9 -f body=x",
@@ -306,6 +321,23 @@ class GhWrites(Hooked):
         for command in SKILL_CALLS:
             with self.subTest(command=command):
                 self.assertNotIn("no agent", self.shell(command))
+
+    def test_run2_b_a_title_and_body_patch_passes_and_any_other_field_or_body_source_is_refused(self):
+        """RUN2-B: the PATCH of a pull request passes for title and body, as gh pr edit does, and for nothing else."""
+        with open(os.path.join(self.repo, "body.md"), "w", encoding="utf-8") as handle:
+            handle.write("a body\n")
+        with open(os.path.join(self.repo, "change.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"state": "closed"}\n')
+        for command in ("gh api -X PATCH repos/o/r/pulls/5 -F body=@body.md -f title=t",
+                        "gh api -X PATCH repos/o/r/pulls/5 -F body=@body.md"):
+            with self.subTest(command=command):
+                self.assertEqual(self.shell(command, cwd=self.repo), "")
+        for command in ("gh api -X PATCH repos/o/r/pulls/5 --input change.json",
+                        "gh api -X PATCH repos/o/r/pulls/5 -F body=@body.md --input change.json",
+                        "gh api -X PATCH repos/o/r/pulls/5 --input -",
+                        "gh api -X PATCH repos/o/r/pulls/5 -F body=@missing.md"):
+            with self.subTest(command=command):
+                self.assertIn("Engineering loop: refused", self.shell(command, cwd=self.repo))
 
     def test_an_approval_keeps_its_own_message(self):
         self.assertIn("no agent approves a pull request", self.shell("gh pr review 5 --approve"))

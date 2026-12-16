@@ -28,6 +28,7 @@ REQUIRED = {
     "refusal": ("policy", "agent", "where"),
     "task": ("task", "path", "declared", "actual"),
     "question": (),
+    "lead": ("model",),
     "guardrails": ("policies",),
     "fingerprint": ("task", "fingerprint"),
     "red": ("task", "test", "output"),

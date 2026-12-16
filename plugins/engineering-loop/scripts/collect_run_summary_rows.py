@@ -42,9 +42,11 @@ def stage_row(stage, events):
 
 
 def models_line(events):
-    """Return the Models line: for each group the one model on its agents' start and agent events, `mixed (a, b)`
-    for several, `not recorded` for none."""
-    parts = []
+    """Return the Models line: the lead's model, then for each group the one model on its agents' start and agent
+    events, `mixed (a, b)` for several, `not recorded` for none."""
+    leads = list(dict.fromkeys(event["model"] for event in events if event["kind"] == "lead" and event.get("model")))
+    parts = ["lead " + ("not recorded" if not leads else leads[0] if len(leads) == 1
+                        else f"mixed ({', '.join(leads)})")]
     for group, names in MODEL_GROUPS.items():
         seen = list(dict.fromkeys(event["model"] for event in events if event["kind"] in ("start", "agent")
                                   and event.get("agent") in names and event.get("model")))

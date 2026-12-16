@@ -77,6 +77,15 @@ Each class of evasion found in the review rounds that is still open, once, with 
   one (`FILE_TOOLS` in `loop_gate.py`), so any other tool reaches the gate with no path and is passed. Still holds:
   the driver's checks; the person; and in strict mode (experimental) a call that no allow rule covers is denied, but
   the session's list adds to the person's own Claude Code allow rules and a tool those already allow still runs.
+- **Forms the gate reads as data (RUN3-GATE; best effort).** In a specs repo `git config` with `--get`, `--get-all`,
+  `--get-regexp`, `--list` first, after any of `--show-origin`, `--show-scope`, `-z` and `--name-only`, is a read;
+  `--add`, `--unset`, `--replace-all`, `--edit` and a set with a value are refused. The program text of sed, awk and
+  grep, and awk's `-F` value, are not paths (a glob in them is not matched on disk), but a path they spell and every
+  file operand are judged. A plugin script run as `python3 $M/<script>` is a read when `M` is assigned once as
+  `M=<plugin>/scripts` and used only that way. A loop variable read (`$V`, `${V+x}`, `${V:-x}`) is a read; setting or
+  unsetting the loop home is refused. The body of a quoted heredoc that cat, tee or another plain reader takes alone
+  on its line is data; a heredoc a shell or an interpreter reads, and an unquoted one, is judged as commands. Still
+  holds: a script or program the gate cannot read.
 - **A git option or setting the gate's tables do not know.** An option newer than its tables (refused only for
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.
@@ -949,7 +958,10 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   - a `gh api` call whose method is POST, PUT, PATCH or DELETE (`-X`, `--method`, or `-f`/`-F`/`--input`, which gh
     reads as POST) to `repos/O/R/pulls...`, `issues...` (issue and pull request comments included), `comments...`,
     `git/refs...`, `labels...`, `milestones...` or `merges`, replies to a review comment included. Two writes keep their own rules: opening a pull
-    request (`POST pulls`) and a merge (`PUT pulls/N/merge`);
+    request (`POST pulls`) and a merge (`PUT pulls/N/merge`). One write passes, as `gh pr edit` of the title or body
+    does: `PATCH repos/O/R/pulls/N` (no query string, no sub-path) whose every field is `title` or `body`, given with
+    `-f`/`-F`/`--field`/`--raw-field`. A `--input` body, any other field (state, base, draft, `body[]`), a PATCH with
+    no field, and a `-F body=@file` the gate cannot read are refused;
   - a GraphQL `addComment`, `closePullRequest`, `reopenPullRequest`, `closeIssue`, `reopenIssue`,
     `updateIssueComment`, `deleteIssueComment`, `addPullRequestReviewComment`, `addPullRequestReviewThreadReply`,
     `minimizeComment`, `deleteIssue`, `transferIssue`, `markPullRequestReadyForReview`, `updatePullRequestBranch`,

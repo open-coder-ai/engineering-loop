@@ -50,19 +50,41 @@ COMPUTED_NAME = re.compile(r"\b(?:export|declare|typeset|readonly|env)\b[^;&|\n]
 LOOP_NAME = re.compile(r"ENGINEERING_LOOP(?!_SPECS|_ITEM|_ALLOWED|_FEATURE)")
 NAME_VERBS = re.compile(r"\b(?:eval|declare|typeset|printf\s+-v|read|export|unset|env|set|source)\b|(?:^|\s)\.\s")
 EXPANSION_OF_HOME = re.compile(r"\$\{?ENGINEERING_LOOP_HOME\}?")
+# a read of any loop variable: $NAME, ${NAME}, ${#NAME}, ${NAME+x}, ${NAME:+x}, ${NAME-x}, ${NAME:-x} (a default that
+# holds no $ or backtick); ${NAME=x}, ${NAME:=x} assign and are not matched
+READ_OF_LOOP = re.compile(r"\$\{#?ENGINEERING_LOOP\w*(?::?[-+][^}$`]*)?\}|\$ENGINEERING_LOOP\w*")
+DATA_READERS = ("cat", "tee", "head", "tail", "wc", "sort", "uniq", "tr", "cut", "diff", "cmp", "grep", "egrep",
+                "fgrep", "base64", "md5sum", "sha1sum", "sha256sum")
+DATA_HEREDOC = re.compile(r"^\s*(?:" + "|".join(DATA_READERS) + r")\b[^;|&()`$<]*<<-?\s*(['\"])(\w+)\1[^;|&()`$<]*$")
+
+
+def without_data_heredocs(command):
+    """Return the command with the body of each quoted heredoc removed that a plain data reader (cat, tee...) takes
+    alone on its line: the text of such a body is data, never commands. A heredoc fed to a shell, an interpreter or
+    anything else, an unquoted one, and a line with a pipe, a list, a substitution or a variable stay as they are."""
+    kept, waiting = [], None
+    for line in command.split("\n"):
+        if waiting is not None:
+            waiting = None if line.strip() == waiting else waiting
+            continue
+        kept.append(line)
+        found = DATA_HEREDOC.match(line)
+        waiting = found.group(2) if found and line.count("<<") == 1 else None
+    return "\n".join(kept)
 
 
 def home_override(command, how="a command"):
     """Return the refusal for a command that sets ENGINEERING_LOOP_HOME to another folder than the session's own, or
     unsets it, or builds its name (export $E=, ENGINEERING_LOOP_${X}HOME=, eval, declare, printf -v, env), or sets HOME
     or USERPROFILE in a command that mentions a person's step script."""
+    command = without_data_heredocs(command)
     own = os.path.realpath(person_step.home())
     found = []
     for value in HOME_ASSIGN.findall(command):
         value = value.strip("\"'")
         if BUILT.search(value) or not value or os.path.realpath(os.path.expanduser(value)) != own:
             found.append(value)
-    bare = EXPANSION_OF_HOME.sub("", command)
+    bare = READ_OF_LOOP.sub("", EXPANSION_OF_HOME.sub("", command))
     if found or HOME_UNSET.search(command) or COMPUTED_NAME.search(command) \
             or LOOP_NAME.search(bare) and NAME_VERBS.search(bare) and not (HOME_ASSIGN.search(command) and not found) \
             or HOME_VARIABLE.search(command) and STEP_SCRIPT.search(command):

@@ -67,5 +67,5 @@ No line yet: none has a recorded source.
    a gap a tool could close (a manual step, a workaround, a wrapper) gets a `retire when: [the tool or version]` note.
 
 ## Return
-`plan.md`, every section of the template filled. On a fix round, change only what the findings require and list it.
+`plan.md` (read it first when it exists: a Write to an unread file fails), every section of the template filled. On a fix round, change only what the findings require and list it.
 Evidence follows `evidence.md` (the orchestrator agent gives you its path).

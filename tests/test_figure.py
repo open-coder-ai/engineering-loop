@@ -31,9 +31,12 @@ LIBRARIES = (
     # EL-X2: reads another agent's hook input as Claude Code's and prints its refusal; imported by gate_rules.py
     "gate_agents.py",
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
+    # RUN3-GATE: program text of sed/awk/grep, the plugin-script variable rule, carried_findings; imported by the gate, no CLI
+    "gate_programtext.py", "gate_trust_scripts.py", "gate_layout2_carried.py",
     "gate_named_branch.py",
     # EL-LOGVIS: the Agent tool's run-log hook (hooks/claude-hooks.json); a record writer, not a check
     "run_log_hook.py",
+    "run_models.py",  # RUN2-B: records a direct run's models in its own state; a record writer, not a check
     "interpreter.py",  # F-EL-PY: names the python that starts here; imported by preflight, no CLI
     "command_log.py",  # F-EL-SKILLS: the --log file of run_in_checkout.py and run_in_worktree.py; imported, no CLI
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
@@ -152,6 +155,7 @@ LIBRARIES = (
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split: no CLI, not drawn
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
     "collect_run_summary_ci.py", "collect_run_summary_reply.py",
+    "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "dry_run_repeat.py",  # dry_run.py repeat: a person's repeated agent-led dry runs; part of the dry run, not drawn
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "ignore_build_output.py",  # EL-G1: setup runs it once for a new repo; it checks nothing, so it is not drawn

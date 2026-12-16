@@ -118,7 +118,7 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.row(text, "ship")[1], "none")
         self.assertEqual(self.row(text, "plan")[1:], [""] * 6)
         self.assertIn("- Questions asked of the user: 2 · Decisions made:", text)
-        self.assertIn("- Models: explore not recorded · write model-b · review model-c", text)
+        self.assertIn("- Models: lead not recorded · explore not recorded · write model-b · review model-c", text)
         self.assertIn("- PLAN GAPs: T01 ×1", text)
         for line in ("- Run log repairs: none recorded", "- Blocking findings tested: none recorded",
                      "- Non-blocking findings: 2 returned · branch review verdicts: none recorded"):

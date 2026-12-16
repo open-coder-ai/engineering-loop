@@ -23,7 +23,8 @@ from collect_run_summary_log import (
     log_path,
 )
 from collect_run_summary_close import close_saved
-from collect_run_summary_record import open_runs, refuse_second_start
+from collect_run_summary_plan import plan_template_version
+from collect_run_summary_record import open_runs, refuse_second_start, return_refusal
 from collect_run_summary_reply import reply_text
 from loop_md import read_text, shown, stop, write_atomic
 
@@ -31,20 +32,6 @@ from loop_md import read_text, shown, stop, write_atomic
 def where(args):
     """Return 'stage agent task' for the agent a command line names."""
     return " ".join(part for part in (args.stage, args.agent, args.task) if part)
-
-
-PLAN_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "rules", "templates",
-                             "plan.md")
-TEMPLATE_MARK = re.compile(r"^<!-- template: ([\w-]+) -->[ \t]*$", re.MULTILINE)
-
-
-def plan_template_version():
-    """Return the version name the plan template carries in its marker line, or None when it carries none."""
-    try:
-        found = TEMPLATE_MARK.search(read_text(PLAN_TEMPLATE))
-    except OSError:
-        return None
-    return found.group(1) if found else None
 
 
 def agent_name_refusal(name):
@@ -145,13 +132,16 @@ def end(args):
             stop("--amend needs --wrong-report")
         return amend(args)
     counts, given_file = None, None
-    load_or_empty(args.spec_dir)  # a damaged log stops here: a new line is never joined to a cut one
+    second = return_refusal(load_or_empty(args.spec_dir), args, "end")  # a damaged log stops here
+    if second and not args.findings_file:
+        return print(second) or 1
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         runs = open_runs(load_or_empty(args.spec_dir)).get((str(args.stage), str(args.agent)), [])
         named = [file for task, file in runs if task == args.task]
         if given_file not in named and not recovers(args.spec_dir, given_file, named, "end"):
-            stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
+            stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}"
+                 + ("; its return is already recorded, and no start of it is open" if second else ""))
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         file_text = read_text(args.findings_file)

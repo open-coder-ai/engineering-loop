@@ -21,15 +21,18 @@ person's answer. The lead's model is never borrowed from another group.
 For each group the person's answer is, in this order: a flag on this run (`--model-explore`, `--model-write`,
 `--model-review`, `--model-lead`, or `--model-agents` for explore, write and review only, never for lead; a group's own
 flag beats `--model-agents`), else the group's value
-in the settings file's "Models" line, else the run's recorded answer (a resumed run). A flag counts as the person's
+in the settings file's "Models" line, else the run's recorded answer (`run_models.py show`, or a project's `status.json`; a resumed run). A flag counts as the person's
 explicit answer. A value is whatever the tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full
 model id); pass it through and never check it against a list. `inherit`, `unset` and an empty value are no answer.
 - **At intake** (idea-to-pr, and run when started by hand with no answer on a flag or in the settings file) ask the
-  person once, in one batch of four questions (in Claude Code, `AskUserQuestion`): the model for explore/design,
+  person once, in one batch of four questions (in Claude Code, `AskUserQuestion`; record it, `question` in `run-log.md`): the model for explore/design,
   for write/code, for review and for the lead. Do not start the first agent, the first stage or the first session before the answers
-  are in. Record them: in the settings file's "Models" line (`explore [x] · write [y] · review [z] · lead [w]`) for a
-  standalone run, and for a project on the `project_step.py start` command (below), which records them in the run's
-  `status.json`.
+  are in. Record them: for a direct run with `python "${CLAUDE_SKILL_DIR}/../../scripts/run_models.py" record [spec folder]
+  --model-explore [x] --model-write [y] --model-review [z] --model-lead [w]`, which writes the run's own
+  `.run/models.json` (a resumed run reads it with `show`), and for a project on the `project_step.py start` command
+  (below), which records them in the run's `status.json`. The settings file's "Models" line (`explore [x] · write [y] ·
+  review [z] · lead [w]`) is the person's own to edit: an agent never writes it, and a refusal to commit or revert
+  it is the gate keeping it so.
 - **With no answer** (no flag, no "Models" value, no recorded answer), a resumed or headless run stops with one line:
   "no model chosen for the [group] group: the person must name one". Ask the person when one is present; with
   `--no-questions` stop. Never assume an answer.
