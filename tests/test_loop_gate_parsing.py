@@ -446,7 +446,8 @@ class Parsing(base.Blind):
         table = {"git": "git", "git.exe": "git", "GIT.EXE": "git", "Git.Exe": "git", "git.cmd": "git",
                  "gh.bat": "gh", "C:\\Program Files\\Git\\cmd\\git.exe": "git", "/usr/bin/git": "git",
                  "..\\bin\\gh.cmd": "gh", "./git": "git", "bash.exe": "bash", "C:/Git/usr/bin/RM.EXE": "rm",
-                 "git.sh": "git.sh", "mygit": "mygit", "Git": "git", "GH": "gh", "Make": "Make", "{": "{"}
+                 "git.sh": "git.sh", "mygit": "mygit", "Git": "git", "GH": "gh",
+                 "Make": "make" if os.name == "nt" else "Make", "{": "{"}  # a file system that folds case runs Make as make
         for word, name in table.items():
             self.assertEqual(loop_gate.program_name(word), name, word)
 
@@ -529,7 +530,8 @@ class Parsing(base.Blind):
             found = loop_gate.programs(r"rm C:\repo\.git\hooks\pre-commit && git -C C:\repo\x commit -m y", "/work")
             self.assertEqual(found[0][0], ["rm", "C:\\repo\\.git\\hooks\\pre-commit"])
             self.assertEqual(found[1][0], ["git", "-C", "C:\\repo\\x", "commit", "-m", "y"])
-            self.assertEqual(loop_gate.git_folder("/work", ["-C", "C:\\repo\\x"])[0], "/work/C:\\repo\\x")
+            self.assertEqual(loop_gate.git_folder("/work", ["-C", "C:\\repo\\x"])[0],
+                             os.path.join("/work", "C:\\repo\\x"))
             found = loop_gate.programs(r"bash -euo pipefail C:\t\commits.sh", "/work")
             self.assertEqual(found[0][0], ["bash", "-euo", "pipefail", "C:\\t\\commits.sh"])
         found = loop_gate.programs(r"cd C:\sandbox\production", "/work")
@@ -552,7 +554,7 @@ class Parsing(base.Blind):
                                                  "--work-tree", "w", "-p"]),
                          [("-c", "core.hooksPath=x"), ("-c", "a=b"), ("-C", "p"), ("-C", "q"), ("--git-dir", "g"),
                           ("--work-tree", "w")])
-        self.assertEqual(loop_gate.git_folder("/work", ["-Ca", "-C", "b"]), ("/work/a/b", True))
+        self.assertEqual(loop_gate.git_folder("/work", ["-Ca", "-C", "b"]), (os.path.join("/work", "a", "b"), True))
         self.assertEqual(loop_gate.git_folder("/work", ["-C$X"])[1], False)
 
 
@@ -656,7 +658,7 @@ class GitHooksJudgeContent(base.Blind):
 
     def test_W2_32_a_hook_that_is_not_ours_is_left_as_it_is_and_reported(self):
         foreign = os.path.join(self.hooks(), "commit-msg")
-        with open(foreign, "w", encoding="utf-8") as handle:
+        with open(foreign, "w", encoding="utf-8", newline="\n") as handle:
             handle.write("#!/bin/sh\necho mine\n")
         os.chmod(foreign, 0o755)
         code, _, err = self.install("install")
@@ -671,7 +673,7 @@ class GitHooksJudgeContent(base.Blind):
         outside = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, outside)
         target = os.path.join(outside, "target")
-        with open(target, "w", encoding="utf-8") as handle:
+        with open(target, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(loop_gate.HOOK_MARK + "\n")
         link = os.path.join(self.hooks(), "pre-commit")
         os.symlink(target, link)
@@ -798,7 +800,7 @@ class DrivePaths(base.Blind):
         for text, want in (("/c/Users/u/Work", "C:/Users/u/Work"), ("/D/x", "D:/x"), ("/c", "C:/"), ("/c/", "C:/")):
             with mock.patch.object(os, "name", "nt"):
                 self.assertEqual(loop_gate.drive_path(text), want, text)
-            self.assertEqual(loop_gate.drive_path(text), text, text)
+            self.assertEqual(loop_gate.drive_path(text), want if os.name == "nt" else text, text)  # as run, here
         for text in ("C:/Users/u", "C:\\Users\\u", "/cc/x", "/usr/c", "/etc", "c/x", "", "-"):
             with mock.patch.object(os, "name", "nt"):
                 self.assertEqual(loop_gate.drive_path(text), text, text)

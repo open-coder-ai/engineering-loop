@@ -15,6 +15,7 @@ FIND_ACTS = ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprin
 RECURSIVE_FLAG = re.compile(r"^-[A-Za-z]*[rR][A-Za-z]*$|^--recursive$|^--directories=recurse$")
 ARCHIVE_FLAG = re.compile(r"^-[A-Za-z]*a[A-Za-z]*$|^--archive$")  # cp -a, rsync -a, scp: recursive
 HOME_ASSIGN = re.compile(r"(?<![\w-])ENGINEERING_LOOP_HOME=(\"[^\"]*\"|'[^']*'|\S*)")
+HOME_DEFAULT = re.compile(r"\$\{ENGINEERING_LOOP_HOME:?=([^}]*)\}")  # ${X=v} and ${X:=v} assign when X is unset
 HOME_UNSET = re.compile(r"(?:\bunset\b|\s-u|\s--unset(?:=|\s+)|\benv\s+-\w*i)\s*ENGINEERING_LOOP_HOME\b")
 HOME_REFUSAL = ("loop settings: ENGINEERING_LOOP_HOME is the loop's own folder, with the grants a person gives; a "
                 "command does not set it to another folder or unset it ({how}).")
@@ -51,7 +52,7 @@ LOOP_NAME = re.compile(r"ENGINEERING_LOOP(?!_SPECS|_ITEM|_ALLOWED|_FEATURE)")
 NAME_VERBS = re.compile(r"\b(?:eval|declare|typeset|printf\s+-v|read|export|unset|env|set|source)\b|(?:^|\s)\.\s")
 EXPANSION_OF_HOME = re.compile(r"\$\{?ENGINEERING_LOOP_HOME\}?")
 # a read of any loop variable: $NAME, ${NAME}, ${#NAME}, ${NAME+x}, ${NAME:+x}, ${NAME-x}, ${NAME:-x} (a default that
-# holds no $ or backtick); ${NAME=x}, ${NAME:=x} assign and are not matched
+# holds no $ or backtick); ${NAME=x}, ${NAME:=x} assign and are not matched (HOME_DEFAULT judges the home's)
 READ_OF_LOOP = re.compile(r"\$\{#?ENGINEERING_LOOP\w*(?::?[-+][^}$`]*)?\}|\$ENGINEERING_LOOP\w*")
 DATA_READERS = ("cat", "tee", "head", "tail", "wc", "sort", "uniq", "tr", "cut", "diff", "cmp", "grep", "egrep",
                 "fgrep", "base64", "md5sum", "sha1sum", "sha256sum")
@@ -80,7 +81,7 @@ def home_override(command, how="a command"):
     command = without_data_heredocs(command)
     own = os.path.realpath(person_step.home())
     found = []
-    for value in HOME_ASSIGN.findall(command):
+    for value in HOME_ASSIGN.findall(command) + HOME_DEFAULT.findall(command):
         value = value.strip("\"'")
         if BUILT.search(value) or not value or os.path.realpath(os.path.expanduser(value)) != own:
             found.append(value)
