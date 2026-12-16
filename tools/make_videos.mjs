@@ -1,0 +1,88 @@
+// Records docs/videos/<name>.mp4, .gif and .png from docs/videos/src/<name>.json and writes the source hashes to
+// docs/videos/hashes.json. Terminal text is the real output of the real command, captured in a sandbox here.
+// Usage: node tools/make_videos.mjs [name ...]   (default: every name in docs/videos/src; needs `playwright` and ffmpeg;
+// CHROMIUM=/path uses a preinstalled Chromium)
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { buildHtml } from './make_video_templates.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VIDEOS = path.join(ROOT, 'docs', 'videos');
+const GATE = path.join(ROOT, 'plugins', 'engineering-loop', 'scripts', 'loop_gate.py');
+const C = JSON.parse(readFileSync(path.join(ROOT, 'docs', 'assets', 'palette.json'), 'utf8'));
+const KIT = ['tools/make_videos.mjs', 'tools/make_video_templates.mjs', 'docs/assets/palette.json'];
+const FORBIDDEN = /\/home|\/tmp|opus|sonnet|haiku|fable|jothi|rajendran|session_|claude-/i;
+const W = 1280, H = 720, LEAD = 0.6;  // LEAD: seconds of blank page at the start of a recording, cut off
+
+const sha = (...files) => createHash('sha256').update(files.map((f) => readFileSync(path.join(ROOT, f))).join('\0')).digest('hex');
+
+// The real refusal of the gate for one command, run in an empty sandbox repo.
+function gateRefusal(command, sandbox) {
+  const event = JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: sandbox });
+  const run = spawnSync('python3', [GATE, 'hook'], { input: event, encoding: 'utf8', cwd: sandbox });
+  const reason = JSON.parse(run.stdout.trim().split('\n')[0]).hookSpecificOutput.permissionDecisionReason;
+  return reason.split(sandbox).join('project');
+}
+
+function capture(scenes) {
+  const sandbox = mkdtempSync(path.join(tmpdir(), 'video-'));
+  try {
+    execFileSync('git', ['init', '-q', '-b', 'main', sandbox]);
+    for (const s of scenes) for (const l of s.lines || []) if (l.gate) l.out = gateRefusal(l.gate, sandbox);
+  } finally { rmSync(sandbox, { recursive: true, force: true }); }
+}
+
+async function record(name, scenes, dir) {
+  const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+  const context = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir, size: { width: W, height: H } } });
+  const page = await context.newPage();
+  await page.setContent(buildHtml(scenes, C));
+  await page.waitForTimeout(LEAD * 1000);
+  for (const [i, s] of scenes.entries()) {
+    await page.evaluate((k) => window.show(k), i);
+    await page.waitForTimeout(s.seconds * 1000);
+    if (i === 0) await page.screenshot({ path: path.join(VIDEOS, `${name}.png`) });
+  }
+  const video = page.video();
+  await context.close();
+  await browser.close();
+  return video.path();
+}
+
+function ffmpeg(...args) { execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args]); }
+
+async function make(name) {
+  const src = path.join('docs', 'videos', 'src', `${name}.json`);
+  const scenes = JSON.parse(readFileSync(path.join(ROOT, src), 'utf8')).scenes;
+  capture(scenes);
+  const text = JSON.stringify(scenes);
+  if (FORBIDDEN.test(text)) throw new Error(`${name}: a forbidden word is on screen: ${text.match(FORBIDDEN)[0]}`);
+  const dir = mkdtempSync(path.join(tmpdir(), 'rec-'));
+  try {
+    const webm = await record(name, scenes, dir);
+    const out = (ext) => path.join(VIDEOS, `${name}.${ext}`);
+    ffmpeg('-ss', String(LEAD), '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-an', '-movflags', '+faststart', out('mp4'));
+    const palette = path.join(dir, 'p.png');
+    const filters = 'fps=8,scale=640:-1:flags=lanczos';
+    ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', `${filters},palettegen=max_colors=48:stats_mode=diff`, palette);
+    ffmpeg('-ss', String(LEAD), '-i', webm, '-i', palette, '-lavfi', `${filters}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle`, out('gif'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  return { source: sha(src, ...KIT) };
+}
+
+const file = path.join(VIDEOS, 'hashes.json');
+const names = process.argv.slice(2).length ? process.argv.slice(2)
+  : readdirSync(path.join(VIDEOS, 'src')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+mkdirSync(VIDEOS, { recursive: true });
+const hashes = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+for (const name of names) {
+  if (!/^[\w-]+$/.test(name)) throw new Error(`not a video name: ${name}`);
+  hashes[name] = await make(name);
+}
+writeFileSync(file, JSON.stringify(hashes, null, 1) + '\n');
