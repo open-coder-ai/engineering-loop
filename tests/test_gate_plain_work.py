@@ -49,7 +49,8 @@ class SpecsInHome(Round4):
         mine = tempfile.TemporaryDirectory()
         self.addCleanup(mine.cleanup)
         native = os.path.realpath(mine.name)
-        self.homed = {"HOME": native, "GIT_CONFIG_GLOBAL": os.path.join(native, ".gitconfig")}
+        self.homed = {"HOME": native, "USERPROFILE": native,  # Windows reads ~ from USERPROFILE, not HOME
+                      "GIT_CONFIG_GLOBAL": os.path.join(native, ".gitconfig")}
         self.mine = bashed(native)
         self.inside = bashed(os.path.join(self.mine, ".engineering-loop", "specs"))
         write(self.mine, ".gitconfig", "[user]\n\tname = T\n\temail = t@example.com\n")
