@@ -162,18 +162,35 @@ PREVIOUS_FOLDER = re.compile(r"\$\{OLDPWD(?::?[-=+?][^}]*)?\}|\$OLDPWD\b|(?<![^\
 CD_SEARCH = re.compile(r"""\bCDPATH=(?:"([^"]*)"|'([^']*)'|([^\s;&|)]*))""")
 
 
+DRIVE = re.compile(r"[A-Za-z]\Z")
+
+
+def bash_path_list(value, windows=os.name == "nt"):
+    """Split a path list as bash does, at each colon; on Windows a drive letter keeps its colon (`C:/x:D:\\y` is two
+    folders, not `C`, `/x`, `D` and `\\y`), since the folders there are Windows paths."""
+    entries = []
+    for entry in value.split(":"):
+        if windows and entries and DRIVE.match(entries[-1]) and entry[:1] in ("/", "\\"):
+            entries[-1] += ":" + entry
+        else:
+            entries.append(entry)
+    return entries
+
+
 def cd_search_path(command, variables):
-    """Return the CDPATH a cd may search: the line's own assignments, the environment's, as one list of folders."""
-    found = [value for value in (variables.get("CDPATH"), os.environ.get("CDPATH")) if value]
-    found += [next(part for part in match.groups() if part is not None) for match in CD_SEARCH.finditer(command)]
-    return [entry for value in found for entry in value.split(os.pathsep)] if found else []
+    """Return the CDPATH a cd may search: the line's own assignments (bash's list, split at colons), the
+    environment's (the system's list, split at os.pathsep), as one list of folders."""
+    found = [part for part in os.environ.get("CDPATH", "").split(os.pathsep)] if os.environ.get("CDPATH") else []
+    texts = [variables.get("CDPATH")] + [next(part for part in match.groups() if part is not None)
+                                         for match in CD_SEARCH.finditer(command)]
+    return found + [entry for text in texts if text for entry in bash_path_list(text)]
 
 
 def cd_destinations(cwd, target, cdpath):
     """Return the folders a cd to target may reach: where it points from cwd, and, when CDPATH is set and the target is
     a plain relative name (not /x, ./x, ../x or ~), the same name under every CDPATH entry (an empty one is cwd)."""
     first = moved_to(cwd, target)
-    if not cdpath or target.startswith(("/", "~", "./", "../")) or target in (".", ".."):
+    if not cdpath or target.startswith(("/", "~", "./", "../")) or os.path.isabs(target) or target in (".", ".."):
         return [first]
     places = [first]
     for entry in cdpath:
