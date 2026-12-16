@@ -28,6 +28,7 @@ def names():
 class VideoTests(unittest.TestCase):
     def test_there_is_a_video(self):
         self.assertIn("how-it-works", names())
+        self.assertIn("start-a-project", names())
 
     def test_each_video_has_its_files(self):
         for name in names():
