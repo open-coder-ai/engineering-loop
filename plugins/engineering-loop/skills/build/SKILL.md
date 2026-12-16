@@ -222,4 +222,6 @@ outside spec step 6, and never build against it as written.
   security reviewer's alongside it), through `save-findings --file` (script `collect_run_summary.py`), as above; the branch
   reviewer's reply ends with its verdicts after a `## Verdicts` line (`findings-format.md`, Branch review): save the lines
   after it, not the heading, as the triage file below.
-- The full suite runs at the start of verify. Continue to verify. If any task is failed, stop and report.
+- The full suite runs at the start of verify. Go straight on to verify in the same turn: asking whether to continue is a stop the rules do not allow.
+  If any task is failed, stop and report. Where a fix round ends with blocking findings, the rules (Autonomy) say what
+  follows: one more round, then the finding is listed as open; build asks the person nothing.
