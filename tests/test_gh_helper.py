@@ -27,7 +27,7 @@ class GhHelper(AccountConfig):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.bin, True))
         self.gh = os.path.join(self.bin, "gh")
         write(self.bin, "gh", FAKE_GH)
-        os.chmod(self.gh, 0o755)
+        os.chmod(self.gh, 0o700)
         path = mock.patch.dict(os.environ, {"PATH": self.bin + os.pathsep + os.environ["PATH"]})
         path.start()
         self.addCleanup(path.stop)
@@ -50,7 +50,7 @@ class GhHelper(AccountConfig):
     def test_another_program_a_relative_path_a_second_gh_and_extra_arguments_are_still_dropped(self):
         other = os.path.join(self.account, "gh")
         write(self.account, "gh", FAKE_GH)
-        os.chmod(other, 0o755)
+        os.chmod(other, 0o700)
         for helper in (f"!{other} auth git-credential", "!./gh auth git-credential", f"!{self.gh} auth git-credential x",
                        f"!{self.gh} auth x", f"!{self.program} auth git-credential", f"!{self.gh}"):
             with self.subTest(helper=helper):

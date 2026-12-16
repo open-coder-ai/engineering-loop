@@ -204,7 +204,7 @@ class Remote(Onboard):
                       'echo octo' if signed_in else 'exit 1', bare)
         with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as handle:
             handle.write(script)
-        os.chmod(os.path.join(folder, "gh"), 0o755)
+        os.chmod(os.path.join(folder, "gh"), 0o700)
         self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
         return bare
 
