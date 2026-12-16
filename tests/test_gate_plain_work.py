@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from helpers import SCRIPTS, run_script, write
-from test_gate_named_records import NAMED, PATHS, Round3
+from test_gate_named_records import NAMED, PATHS, Round3, bashed
 
 sys.path.insert(0, SCRIPTS)
 import gate_records  # noqa: E402
@@ -42,13 +42,16 @@ class Round4(Round3):
 class SpecsInHome(Round4):
     """A1. The setup skill's default: the specs repo is <home>/specs, made by loop_paths.py set --specs ... --init."""
 
+    bash_paths = True
+
     def setUp(self):
         super().setUp()
         mine = tempfile.TemporaryDirectory()
         self.addCleanup(mine.cleanup)
-        self.mine = os.path.realpath(mine.name)
+        native = os.path.realpath(mine.name)
+        self.homed = {"HOME": native, "GIT_CONFIG_GLOBAL": os.path.join(native, ".gitconfig")}
+        self.mine = bashed(native)
         self.inside = os.path.join(self.mine, ".engineering-loop", "specs")
-        self.homed = {"HOME": self.mine, "GIT_CONFIG_GLOBAL": os.path.join(self.mine, ".gitconfig")}
         write(self.mine, ".gitconfig", "[user]\n\tname = T\n\temail = t@example.com\n")
         code, out, err = run_script("loop_paths.py", "set", "--specs", "~/.engineering-loop/specs", "--init",
                                     "--repo", self.repo, env=self.environment(self.homed))
@@ -107,6 +110,8 @@ class SpecsInHome(Round4):
 class SameLink(Round4):
     """A2. loop_paths.py set, as the run skill's step 0 gives it, while the repo has a project."""
 
+    bash_paths = True
+
     def test_a_set_that_leaves_the_link_as_it_is_passes(self):
         for command in (f"python3 {PATHS} set --specs {self.specs}", f"python3 {PATHS} set --specs={self.specs} --init",
                         f"python3 {PATHS} set --specs {self.specs} --name {self.name}",
@@ -141,6 +146,8 @@ class SameLink(Round4):
 
 class ReadBesideAWrite(Round4):
     """A3. The broad rule: a remover or a writer given only plain words gets those words and no others."""
+
+    bash_paths = True
 
     def test_a_read_beside_a_remover_or_a_writer_of_other_files_passes(self):
         self.git("pack-refs", "--all")
@@ -185,6 +192,8 @@ class ReadBesideAWrite(Round4):
 
 class QuotedWords(Round4):
     """B1. A record named in $'...', $"..." or ${name:-word}: read as the text it names."""
+
+    bash_paths = True
 
     def test_the_three_files_that_say_a_repo_has_a_project(self):
         files = (self.record, self.approval, self.status)
@@ -244,6 +253,8 @@ class QuotedWords(Round4):
 class Links(Round4):
     """B2. A link to the home, a record, the project's folder or the ref files, used in the same line."""
 
+    bash_paths = True
+
     def test_a_link_and_a_removal_through_it(self):
         other = self.other.name
         commands = (f"ln -s {self.home} {other}/h && rm -rf {other}/h/project-run",
@@ -253,7 +264,7 @@ class Links(Round4):
                     f"ln -s {self.status} {other}/st && echo x > {other}/st", f"ln -s -t {other} {self.home}",
                     f"cd {other} && ln -s {self.home}", f"ln -s {self.sessions} {other}/w",
                     f"ln -s $'{self.home}' {other}/h", f"ln -s ${{x:-{self.run_dir}}} {other}/r",
-                    f"ln -s {os.path.relpath(self.home, other)} {other}/h")
+                    f"ln -s {bashed(os.path.relpath(self.home, other))} {other}/h")
         for command in commands:
             self.refused(command, "ln ")
         for command in ("ln -s .git/refs refs2 && rm -rf refs2/heads/project", "ln -s .git g && rm -rf g/refs",
