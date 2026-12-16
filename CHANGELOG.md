@@ -9,8 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.22.
+Version 0.3.23.
 
+- The run log records itself (RUN2-A): a background agent's end is recorded from its completion notice in the session
+  transcript, with the notice's tokens, by the next Agent call's hook (a failed one cancels its start); a return is
+  refused when every start of that agent already has one; the close review's start carries task `close` from the hook;
+  `finding-check` takes `--task branch` (or no task) for the branch review; the Models line lists the lead's model
+  (recorded by the hook from the transcript, or `record lead`); the skills record each question batch.
 - Agents are told what the gate and the tools refuse (RUN3-AGENTS): every agent with Bash carries one don't line
   (command substitution or backticks, a path built from a variable into the specs repo, a script written and run in one command);
   the plan reviewer, verifier and planner read the file they write when it exists, and the reviewer never reports a

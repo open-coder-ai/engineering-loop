@@ -21,7 +21,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    the branch, every stage and the end of the run.
 0b. **Models chosen?** Read `models.md` in the rules skill. Take each group's model from the flags, then the settings
    file's "Models" line, then the run's recorded answer. A group with none (`unset`, `inherit` or empty is none): ask the
-   person once for all missing groups, the lead included (`AskUserQuestion`; the recommendation may be shown, never applied unasked), record
+   person once for all missing groups, the lead included (`AskUserQuestion`; the recommendation may be shown, never applied unasked; record the batch, `question` in `run-log.md`), record
    the answers on the settings file's "Models" line, and only then go on. With `--no-questions` and a group missing, stop
    with one line: no model chosen for the [group] group. Every agent start of this run passes its group's model.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:

@@ -25,7 +25,7 @@ in the settings file's "Models" line, else the run's recorded answer (`run_model
 explicit answer. A value is whatever the tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full
 model id); pass it through and never check it against a list. `inherit`, `unset` and an empty value are no answer.
 - **At intake** (idea-to-pr, and run when started by hand with no answer on a flag or in the settings file) ask the
-  person once, in one batch of four questions (in Claude Code, `AskUserQuestion`): the model for explore/design,
+  person once, in one batch of four questions (in Claude Code, `AskUserQuestion`; record it, `question` in `run-log.md`): the model for explore/design,
   for write/code, for review and for the lead. Do not start the first agent, the first stage or the first session before the answers
   are in. Record them: for a direct run with `python "${CLAUDE_SKILL_DIR}/../../scripts/run_models.py" record [spec folder]
   --model-explore [x] --model-write [y] --model-review [z] --model-lead [w]`, which writes the run's own

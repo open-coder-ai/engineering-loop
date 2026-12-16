@@ -51,7 +51,7 @@ and the challenger judge the finished folder.
    production repo first: exit 1 means setup has not run, so follow the `engineering-loop:setup` skill now, its one
    message of questions first (it asks the four models, so do not ask them again); exit 2 means stop with its line. When the
    settings file's "Models" line already names all four groups, use them. Otherwise, before any other question, read `models.md` and ask the person for the model of each
-   group in one batch (`AskUserQuestion`): explore/design, write/code, review and the lead (every feature session). The tier rule may be shown as the
+   group in one batch (`AskUserQuestion`; record the batch, `question` in `run-log.md`): explore/design, write/code, review and the lead (every feature session). The tier rule may be shown as the
    recommendation, never applied unasked: the person must name a model for each group, and the run does not go on
    without it. `--model-explore`, `--model-write`, `--model-review` and `--model-lead` (`--model-agents` sets the first three) on this command are
    their answers. Write them in `decisions.md`; step 11 passes them to `project_step.py start`, which records them.
