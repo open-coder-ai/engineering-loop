@@ -29,9 +29,11 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
 3. **Guardrail forecast.** Check the plan's forecast table yourself against `chock status`: every task touching CI
    workflows, tests being removed, agent or MCP configuration, or adding dependencies is listed. Items only a
    person can clear join the batch in the next step.
-3a. **Architectural questions.** If the planner agent marked any decision "architectural impact: yes", ask the user
-   once, in one batch, with its recommendation (or assume, with `--no-questions`); record the batch, `question` in `run-log.md`. With `item.json`: no question; the
-   inputs and park conditions are in "Stages in item mode" in `project-mode.md`.
+3a. **Architectural decisions.** A decision the spec or the approved split's `decisions.md` already states is
+   settled: it is never a question, and the planner agent does not mark it "architectural impact: yes". For each
+   decision it marks so beyond them, take its recommendation and record it as assumed (the rules, Autonomy: a question
+   from the plan stage on does not stop the run); ask nothing. With `item.json`: the inputs and park conditions are in
+   "Stages in item mode" in `project-mode.md`.
 4. **Check it yourself.** Start
    `engineering-loop:plan-reviewer-agent` with spec.md, plan.md, `scripts/check_areas.json`, the Sensitive paths line of
    the settings file, the Plan section of each check pack and read access to the checkout, nothing else: it writes
@@ -57,4 +59,4 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    `findings-plan.md` and goes in the end-of-run report, nobody is asked; never edit `removed.md`. Findings go to the same planner agent as a fix round, at most the number `check_coverage.py` printed; re-challenge only what changed, and only when a finding it fixed was blocking. A PLAN
    GAP from build, or a failed requirement from verify, comes here too: the planner agent amends or adds only the
    tasks concerned, the challenger checks only those, and step 4 runs again.
-7. Update progress.md for stage plan (the rules' `.run/` entry): it lists every task of plan.md "not-started". Commit plan.md. Continue to build.
+7. Update progress.md for stage plan (the rules' `.run/` entry): it lists every task of plan.md "not-started". Commit plan.md. Go straight on to build in the same turn: asking whether to continue is a stop the rules do not allow.
