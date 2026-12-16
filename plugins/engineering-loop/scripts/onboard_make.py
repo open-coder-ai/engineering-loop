@@ -12,6 +12,7 @@ import gate_hooks
 import ignore_build_output
 import loop_gate
 import loop_paths
+import onboard_remote
 from onboard_undo import first_missing_parent
 
 TO_DETECT = "[to detect]"  # the commands a run finds by reading the repo; the setup skill fills them in
@@ -154,3 +155,19 @@ def commit(plan, paths, files):
     loop_paths.must(paths, "stage the settings file", "add", "--", *files)
     loop_paths.must(paths, "commit the settings file", "commit", "-q", "-m",
                     loop_paths.subject("onboard_settings", name=plan["name"]), "--", *files)
+
+
+def github_remote(plan):
+    """Create the private GitHub specs repository and make it the specs repo's origin (the last step before the commit,
+    since a GitHub repository is not taken back: a failure after it says it stays and the next run reuses it)."""
+    if plan["remote"] != "github":
+        return
+    try:
+        url = onboard_remote.make_github(plan)
+    except ValueError as error:
+        raise StepFailed(str(error)) from error
+    plan["created"] = f"{plan['github_owner']}/{plan['name']}-specs"
+    code, _, error = loop_paths.run_git(plan["specs"], "remote", "add", "origin", url)
+    if code != 0:
+        raise StepFailed(f"could not add the remote {url} in {plan['specs']}: {error}")
+    loop_paths.ANCHORS.pop(os.path.realpath(plan["specs"]), None)  # this step changed the config: take its hash anew

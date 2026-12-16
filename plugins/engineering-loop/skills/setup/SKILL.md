@@ -24,16 +24,24 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. It checks the platform
    first, before anything is created. Exit 2: print its line to the person word for word and stop (on native Windows it
    names WSL and the command to open it). Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
-2. Ask **one message** (`AskUserQuestion`, one batch), and nothing else before it: the model of each of the four groups
+2. Ask **one message** (`AskUserQuestion`, one batch), and nothing else before it: where the specs go (the one
+   `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
+   is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; a local repository with no
+   remote only as the labelled last choice, good for one direct run, because a project run later needs a remote);
+   the model of each of the four groups
    (explore, write, review, lead: mandatory, never assumed; `models.md` has the tier rule as a recommendation only); the
    budget per run, its default shown (80 agent runs, no token limit); Chock guardrails (recommended: none to start, or
    repo, agent, both: step 4 has the blocks); the git hooks (recommended: yes); and, only when `status` said the folder is
-   not a git repository, `git init` (recommended: yes). With `--no-questions`, stop: the models cannot be assumed.
+   not a git repository, `git init` (recommended: yes). With `--no-questions`, stop: the models and the specs location cannot be assumed. A question dismissed or left
+   unanswered is never read as a choice and never falls back to a local repository: ask it once more in plain text,
+   and if there is still no answer stop and print the one command that sets it (`onboard.py run ... --remote github`).
+   Never search the disk for a folder.
 3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
-   `--git-hooks yes` as answered, and `--specs [folder]` only when they named a specs folder. It makes, all or nothing:
-   the build-output lines, the specs repo as the sibling folder `<project>-specs` with its first commit, the saved link,
-   the identity check, the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
+   `--git-hooks yes` as answered, and `--remote github` (or `--remote local` only when they chose it) or `--specs [clone]` as answered. It makes, all or nothing:
+   the build-output lines, the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
+   remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
+   prints the one fix: an ssh remote or `gh auth setup-git`), the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
    person its message and what to do (for example set `user.name` and `user.email`), then run it again at their word.
    Never work round a failure by hand and never leave a half-made folder.
 4. Read the repo and fill the lines marked `[to detect]` in the settings file (step 3, the commands; **run each once**

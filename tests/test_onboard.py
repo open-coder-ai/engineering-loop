@@ -52,7 +52,7 @@ class Onboard(unittest.TestCase):
         self.assertEqual(os.listdir(self.top).count("proj-specs"), 0)
 
     def test_an_empty_folder_gets_a_repo_a_sibling_specs_repo_a_complete_settings_file_and_a_first_commit(self):
-        code, out, err = self.onboard("run", "--git-init")
+        code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
         specs = os.path.join(self.top, "proj-specs")
         settings = os.path.join(specs, "proj", "engineering-loop.md")
@@ -70,7 +70,7 @@ class Onboard(unittest.TestCase):
         self.git(self.project, "init", "-q")
         with open(os.path.join(self.project, "pyproject.toml"), "w", encoding="utf-8") as handle:
             handle.write("[project]\nname = \"p\"\n")
-        code, out, err = self.onboard("run")
+        code, out, err = self.onboard("run", "--remote", "local")
         self.assertEqual(code, 0, out + err)
         with open(os.path.join(self.project, ".gitignore"), encoding="utf-8") as handle:
             self.assertIn("__pycache__/", handle.read())
@@ -79,11 +79,11 @@ class Onboard(unittest.TestCase):
         shutil.rmtree(os.path.join(self.top, "loop-home"), ignore_errors=True)
         self.git(self.project, "add", "-A")
         self.git(self.project, "commit", "-q", "-m", "first")
-        code, out, err = self.onboard("run")
+        code, out, err = self.onboard("run", "--remote", "local")
         self.assertEqual(code, 0, out + err)
 
     def test_a_folder_that_is_not_a_repo_is_not_made_one_unasked(self):
-        code, _, err = self.onboard("run")
+        code, _, err = self.onboard("run", "--remote", "local")
         self.assertEqual(code, 1)
         self.assertIn("--git-init", err)
         self.assertFalse(os.path.exists(os.path.join(self.project, ".git")))
@@ -100,7 +100,7 @@ class Onboard(unittest.TestCase):
         empty = os.path.join(self.top, "empty")
         os.mkdir(empty)
         self.env.update(GIT_CONFIG_GLOBAL=os.path.join(empty, "none"), HOME=empty, USERPROFILE=empty)
-        code, _, err = self.onboard("run", "--git-init")
+        code, _, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 1)
         self.assertIn("git identity: REFUSED", err)
         self.assertEqual(sorted(os.listdir(self.top)), sorted(["empty", "home", "proj"]))
@@ -115,7 +115,7 @@ class Onboard(unittest.TestCase):
             handle.write("x = 1\n")
         with mock.patch.dict(os.environ, self.env), mock.patch.object(onboard_make, "settings_file",
                                                                       side_effect=onboard_make.StepFailed("boom")):
-            self.assertEqual(onboard.main(["run", "--repo", self.project, *MODELS]), 1)
+            self.assertEqual(onboard.main(["run", "--repo", self.project, "--remote", "local", *MODELS]), 1)
         with open(ignore, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "mine/\n")
         self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
@@ -129,7 +129,7 @@ class Onboard(unittest.TestCase):
                 shutil.rmtree(os.path.join(self.top, "proj-specs"), ignore_errors=True)
                 with mock.patch.dict(os.environ, self.env), \
                         mock.patch.object(onboard_make, step, side_effect=onboard_make.StepFailed("boom")):
-                    code = onboard.main(["run", "--repo", self.project, "--git-init", "--git-hooks", "yes", *MODELS])
+                    code = onboard.main(["run", "--repo", self.project, "--remote", "local", "--git-init", "--git-hooks", "yes", *MODELS])
                 self.assertEqual(code, 1)
                 self.assertEqual(os.listdir(self.project), [])
                 self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
@@ -153,7 +153,7 @@ class Onboard(unittest.TestCase):
         hook = os.path.join(self.project, ".git", "hooks", "pre-push")
         with open(hook, "w", encoding="utf-8") as handle:
             handle.write("#!/bin/sh\nexit 0\n")
-        code, _, err = self.onboard("run", "--git-hooks", "yes")
+        code, _, err = self.onboard("run", "--remote", "local", "--git-hooks", "yes")
         self.assertEqual(code, 1, err)
         self.assertIn("--git-hooks no", err)
         with open(hook, encoding="utf-8") as handle:
@@ -161,16 +161,16 @@ class Onboard(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
 
     def test_git_hooks_yes_installs_them_and_they_stay_when_the_run_works(self):
-        code, out, err = self.onboard("run", "--git-init", "--git-hooks", "yes")
+        code, out, err = self.onboard("run", "--remote", "local", "--git-init", "--git-hooks", "yes")
         self.assertEqual(code, 0, out + err)
         self.assertTrue(os.path.exists(os.path.join(self.project, ".git", "hooks", "pre-push")))
 
     def test_an_existing_settings_file_is_never_overwritten(self):
-        self.assertEqual(self.onboard("run", "--git-init")[0], 0)
+        self.assertEqual(self.onboard("run", "--remote", "local", "--git-init")[0], 0)
         settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
         with open(settings, "a", encoding="utf-8") as handle:
             handle.write("- Mine: kept\n")
-        code, _, err = self.onboard("run")
+        code, _, err = self.onboard("run", "--remote", "local")
         self.assertEqual(code, 1)
         self.assertIn("already exists", err)
         with open(settings, encoding="utf-8") as handle:
@@ -178,15 +178,78 @@ class Onboard(unittest.TestCase):
 
     def test_a_specs_folder_inside_the_project_or_not_empty_is_refused_before_anything_is_made(self):
         self.git(self.project, "init", "-q")
-        code, _, err = self.onboard("run", "--specs", os.path.join(self.project, "specs"))
+        code, _, err = self.onboard("run", "--remote", "local", "--specs", os.path.join(self.project, "specs"))
         self.assertEqual(code, 1)
         self.assertIn("inside the project folder", err)
         full = os.path.join(self.top, "full")
         os.mkdir(full)
         open(os.path.join(full, "x"), "w", encoding="utf-8").close()
-        code, _, err = self.onboard("run", "--specs", full)
+        code, _, err = self.onboard("run", "--remote", "local", "--specs", full)
         self.assertEqual(code, 1)
         self.assertIn("not a git repository", err)
+
+
+class Remote(Onboard):
+    """Where the specs go is never defaulted; GitHub (through a fake gh) and an existing clone's remote both work."""
+
+    def fake_gh(self, signed_in=True):
+        """Put a fake gh on PATH that answers the three calls onboarding makes; return the bare repo it hands out."""
+        bare = os.path.join(self.top, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, env={**os.environ, **self.env})
+        helpers.allow_remote(bare, home=self.env["ENGINEERING_LOOP_HOME"])
+        folder = os.path.join(self.top, "bin")
+        os.makedirs(folder, exist_ok=True)
+        script = ('#!/bin/sh\ncase "$*" in\n  "api user"*) %s;;\n  "api repos/"*) exit 1;;\n'
+                  '  "api -X POST user/repos"*) echo "%s";;\n  *) exit 1;;\nesac\n') % (
+                      'echo octo' if signed_in else 'exit 1', bare)
+        with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as handle:
+            handle.write(script)
+        os.chmod(os.path.join(folder, "gh"), 0o755)
+        self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
+        return bare
+
+    def test_no_answer_about_where_the_specs_go_makes_nothing_and_never_picks_a_local_repo(self):
+        code, _, err = run_script("onboard.py", "run", "--git-init", *MODELS, cwd=self.project, env=self.env)
+        self.assertEqual(code, 1)
+        self.assertIn("--remote github", err)
+        self.assertIn("never defaulted", err)
+        self.assertEqual(os.listdir(self.project), [])
+        self.assertFalse(os.path.exists(os.path.join(self.top, "proj-specs")))
+
+    def test_remote_github_makes_the_repo_pushes_the_settings_and_says_so(self):
+        bare = self.fake_gh()
+        code, out, err = self.onboard("run", "--git-init", "--remote", "github")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("pushed to origin", out)
+        self.assertIn("settings and project claim", self.git(bare, "log", "--format=%s", "-1", "HEAD"))
+
+    def test_remote_github_without_a_gh_login_stops_before_anything_is_made(self):
+        self.fake_gh(signed_in=False)
+        code, _, err = self.onboard("run", "--git-init", "--remote", "github")
+        self.assertEqual(code, 1)
+        self.assertIn("gh is not signed in", err)
+        self.assertEqual(os.listdir(self.project), [])
+
+    def test_status_recommends_github_when_gh_is_signed_in_and_says_why_not_otherwise(self):
+        self.fake_gh()
+        out = run_script("onboard.py", "status", cwd=self.project, env=self.env)[1]
+        self.assertIn("octo/proj-specs", out)
+        self.fake_gh(signed_in=False)
+        out = run_script("onboard.py", "status", cwd=self.project, env=self.env)[1]
+        self.assertIn("gh is not signed in", out)
+        self.assertIn("single direct run", out)
+
+    def test_a_clone_whose_remote_cannot_be_read_stops_with_the_one_fix_and_leaves_the_clone_alone(self):
+        specs = os.path.join(self.top, "mine")
+        os.mkdir(specs)
+        self.git(specs, "init", "-q")
+        self.git(specs, "remote", "add", "origin", os.path.join(self.top, "nowhere.git"))
+        self.git(self.project, "init", "-q")
+        code, _, err = self.onboard("run", "--specs", specs)
+        self.assertEqual(code, 1)
+        self.assertIn("gh auth setup-git", err)
+        self.assertIn("ssh", err)
+        self.assertEqual(sorted(os.listdir(specs)), [".git"])
 
 
 class Platform(unittest.TestCase):

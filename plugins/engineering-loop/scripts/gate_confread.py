@@ -33,6 +33,7 @@ import subprocess
 
 import gate_gitconfig  # noqa: F401  (read through this module by tests/test_gate_confread)
 import gate_trust  # noqa: F401
+import interpreter
 import person_step
 from gate_base import CannotCheck, read, write_json_atomically
 from gate_confread_keys import BARE, BASELINE, GIT_SECONDS, INCLUDE_KEY, JUDGE_KEYS, SCOPES, is_true, watched
@@ -151,6 +152,7 @@ def findings(folder, known, tree=False):
     git cannot name a work tree of a repo that is not bare. A first sight records the baseline."""
     if not known(folder):
         return []
+    python = interpreter.command()  # the python that runs here, for the command a refusal names
     try:
         found = readback(folder)
     except Unreadable as error:
@@ -175,13 +177,13 @@ def findings(folder, known, tree=False):
                     if state == "unreadable" or seen_state(git_dir) != "unseen":
                         return [f"{git_dir}: the gate has read this repo's protected settings before, or cannot tell, "
                                 f"and its baseline {baseline_path()} is missing or unreadable; a person who has "
-                                f"checked them runs `python loop_gate.py accept-config --repo {folder}`"]
+                                f"checked them runs `{python} loop_gate.py accept-config --repo {folder}`"]
                     record(git_dir, now)  # the lock is held once, for the read and the write
                     return []
         except StoreFailed as error:  # a first sight that cannot be recorded is not one that can be passed
             raise CannotCheck(f"cannot check {git_dir}: {error}; {error.fix}") from error
     out = [f"{git_dir}: {what} changed from {shown(before)} to {shown(after)}; a person who made the change "
-           f"runs `python loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
+           f"runs `{python} loop_gate.py accept-config --repo {folder}`" for what, before, after in changes(old, now)]
     if tree and not now["bare"]:
         code, _, error = ask(folder, "rev-parse", "--show-toplevel")
         if code != 0:

@@ -16,7 +16,13 @@ Version 0.3.11.
   budget, guardrails and git hooks, and `onboard.py` makes the build-output lines, the specs repo as the sibling folder
   `<project>-specs` with its first commit, the saved link, the identity check, the complete settings file and the hooks,
   all or nothing: a failed step removes everything the run made. No check is weaker; the person still approves the
-  split and names every model.
+  split and names every model. Where the specs go is never defaulted: a private GitHub `<owner>/<project>-specs`
+  made with gh (recommended), a clone with a remote, or a labelled local repository; a dismissed question is asked
+  again, never read as a choice. The specs repo's git now passes gh's credential helper written with its absolute path
+  (`!/usr/bin/gh auth git-credential`, what `gh auth setup-git` writes now) when it is the gh found on PATH, gives it
+  the account's gh config folder (the specs git runs with a null XDG_CONFIG_HOME), and prints no "not passed" line
+  for it; any other program or extra argument is still dropped. The `accept-config` refusal names the python that
+  runs here.
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
   a catch-up session starts only on a conflict or when the merged tree fails a check. `status.md` shows every live

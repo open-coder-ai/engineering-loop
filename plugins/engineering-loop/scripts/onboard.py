@@ -2,8 +2,8 @@
 
 Usage: onboard.py status [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
-                      [--specs FOLDER] [--git-init] [--runs N] [--tokens N|none] [--chock repo|agent|both|none]
-                      [--git-hooks yes|no]
+                      [--specs FOLDER | --remote github|local] [--git-init] [--runs N] [--tokens N|none]
+                      [--chock repo|agent|both|none] [--git-hooks yes|no]
 
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
 (the lines say what a run would make, and what the person must answer). Exit 2: stopped (this system cannot run the
@@ -11,7 +11,10 @@ loop yet; one line says what to do). `run` makes, in order: git init of the proj
 build-output lines, the specs repo (a sibling folder `<project>-specs` unless --specs names one) with its first commit,
 the saved link, the identity check, the complete settings file and the git hooks (only with --git-hooks yes). Every
 step records how to undo itself: when one fails, everything this run made is removed and the message says what to do.
-The four models are mandatory and never assumed. `run` never overwrites a settings file that exists.
+Where the specs go is never defaulted: `--remote github` makes a private `<owner>/<project>-specs` with gh (the
+recommended answer when gh is signed in), `--specs FOLDER` takes a clone, and `--remote local` is a labelled last
+choice (no remote: a project run later needs one). The four models are mandatory and never assumed.
+`run` never overwrites a settings file that exists.
 """
 import argparse
 import os
@@ -21,6 +24,7 @@ import check_settings
 import loop_paths
 import loop_paths_notice
 import onboard_make as make
+import onboard_remote as remote
 from loop_md import console_replace
 from onboard_undo import Undo
 
@@ -80,6 +84,10 @@ def status(args):
     print(f"project: {plan['name']}")
     print(f"git: {'repository' if plan['is_repo'] else 'not a repository (ask once: git init, recommended)'}")
     print(f"specs repo: {plan['specs']} ({'exists' if os.path.isdir(plan['specs']) else 'a new local repository'})")
+    login = remote.owner()
+    print("remote: " + (f"github, a private {login}/{plan['name']}-specs made with gh (recommended)" if login else
+                        "gh is not signed in: use an ssh remote (--specs <clone>); --remote local is the last choice, "
+                        + remote.LOCAL_NOTE))
     print("ask together, once: the model of each group (explore, write, review, lead), the budget (default 80 agent "
           "runs, no token limit), Chock (repo, agent, both, none) and git hooks (recommended: yes)")
     return 1
@@ -92,7 +100,18 @@ def checked(args):
     if absent:
         raise make.StepFailed("no model chosen for the " + ", ".join(absent) + " group: the person must name one "
                               "for each of explore, write, review and lead (never assumed, `inherit` is no answer)")
+    if not (args.specs or args.remote or loop_paths.configured(args.repo)):
+        raise make.StepFailed("say where the specs go (never defaulted: a project run needs a specs repo with a "
+                              "remote): --remote github (recommended: a private <owner>/<project>-specs made with "
+                              "gh), --specs "
+                              "<a clone with a remote>, or --remote local (no remote; " + remote.LOCAL_NOTE + ")")
     plan = project(args.repo, args.specs, args.git_init)
+    plan["remote"], plan["github_owner"] = args.remote, None
+    if args.remote == "github":
+        plan["github_owner"] = remote.owner()
+        if plan["github_owner"] is None:
+            raise make.StepFailed("gh is not signed in (a real call to the GitHub API failed): run `gh auth login` in "
+                                  "your own terminal, or pass --specs <a clone with an ssh remote>")
     plan.update(models=models, runs=args.runs, tokens=args.tokens, chock=args.chock,
                 hooks=args.git_hooks == "yes", branch="main")
     try:
@@ -101,7 +120,7 @@ def checked(args):
         return plan
     if os.path.exists(paths["settings"]):
         raise make.StepFailed(f"{paths['settings']} already exists: a person edits it (run `check_settings.py check`)")
-    plan["specs"] = paths["specs"]
+    plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
     return plan
 
 
@@ -110,7 +129,7 @@ def run(args):
     if (stop := platform_stop()):
         print(f"onboard: stopped: {stop}", file=sys.stderr)
         return 2
-    undo = Undo()
+    undo, plan = Undo(), {}
     try:
         plan = checked(args)
         if not plan["is_repo"]:
@@ -120,17 +139,27 @@ def run(args):
         plan["branch"] = make.default_branch(plan["root"])
         paths = make.specs_repo(plan, undo)
         make.identity(plan)
+        remote.reachable(plan)
         files = make.settings_file(plan, paths, undo)
         if plan["hooks"]:
             make.git_hooks(plan, undo)
+        make.github_remote(plan)
         make.commit(plan, paths, files)
+        pushed = remote.push(plan)
+    except remote.RemoteKept as error:
+        print(f"onboard: committed, not pushed: {error}", file=sys.stderr)
+        return 1
     except Exception as error:  # noqa: BLE001 - whatever stops a step, what it made is taken back
         left = undo.rollback()
         print(f"onboard: failed: {error}", file=sys.stderr)
+        if plan.get("created"):
+            print(f"the private GitHub repository {plan['created']} was made and stays empty: the next run reuses it",
+                  file=sys.stderr)
         print("nothing was kept: " + ("nothing was made, or all of it was removed" if not left else
               "could not remove: " + "; ".join(left) + " (remove these by hand)"), file=sys.stderr)
         return 1
     print(f"onboard: done: specs repo {plan['specs']}, settings file {paths['settings']}")
+    print("onboard: specs remote: " + ("pushed to origin" if pushed else "none (" + remote.LOCAL_NOTE + ")"))
     print("onboard: next: fill the commands marked [to detect] in the settings file, then go on")
     return 0
 
@@ -145,7 +174,9 @@ def main(argv=None):
     mk = commands.add_parser("run", help="make the specs repo and the settings file, all or nothing")
     for group in check_settings.GROUPS:
         mk.add_argument(f"--model-{group}", help=f"the model of the {group} group (mandatory)")
-    mk.add_argument("--specs", help="the specs repo's folder (default: a sibling folder <project>-specs)")
+    mk.add_argument("--specs", help="the folder of a clone to use as the specs repo (with a remote)")
+    mk.add_argument("--remote", choices=("github", "local"), help="github: a private <owner>/<project>-specs made "
+                    "with gh and cloned as the sibling folder <project>-specs; local: no remote (a last choice)")
     mk.add_argument("--git-init", action="store_true", help="git init the project folder when it is not a repository")
     mk.add_argument("--runs", type=int, default=80, help="agent runs allowed per run (default 80)")
     mk.add_argument("--tokens", default="none", help="tokens allowed per run, or none (default)")
