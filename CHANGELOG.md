@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.10.
+Version 0.3.11.
+
+- The gate judges GitHub writes only where the loop works (ES-6): the refusals of `gh pr` and `gh issue` writes and of
+  `gh api` REST and GraphQL writes to pull requests, issues, comments, labels, milestones and refs now apply, like the
+  GraphQL ones already did, in a loop-linked repo, on a loop or project branch, in an item session and in the loop's
+  home, and pass silently in any other repo, so installing the plugin account-wide no longer takes those writes from
+  an agent's other repos. Approvals, the default-branch merge rules and ref-rewrite rules are unchanged.
 
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;

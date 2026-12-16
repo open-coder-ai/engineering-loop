@@ -922,8 +922,11 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
   person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the loop's rules;
   in an item session a commit on the default branch is refused and its secret files and `--no-verify` are checked.
-- Everywhere, because no agent approves, reviews, comments on, closes or reopens a pull request, it refuses exactly
-  these gh writes, each with a message that says a person does it:
+- Where the loop works (a loop-linked repo, a loop or project branch, an item session, the loop's home; a folder it
+  knows nothing of is left alone, so the plugin installed account-wide takes no pull request or issue write from an
+  agent's other repos), because no agent reviews, comments on, closes or reopens a pull request, it refuses exactly
+  these gh writes, each with a message that says a person does it. An approval (`gh pr review --approve`, an API review
+  with `event=APPROVE`) is refused in every folder:
   - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none), a `gh api` write to
     `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
     `submitPullRequestReview`;
