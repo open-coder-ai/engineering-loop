@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
@@ -92,15 +92,15 @@ class GitOutputIsUtf8(unittest.TestCase):
 class ConsoleReplace(unittest.TestCase):
     """console_replace keeps a console that cannot encode a character from crashing a script that prints it."""
 
-    def test_a_cp1252_stream_prints_a_question_mark_after_it_where_it_raised_before(self):
+    def test_a_cp1252_stream_writes_utf8_after_it_where_it_raised_before(self):
         raw = io.BytesIO()
         stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict", write_through=True)
         with self.assertRaises(UnicodeEncodeError):
             stream.write("a \u2192 b")
         with mock.patch.object(sys, "stdout", stream), mock.patch.object(sys, "stderr", io.StringIO()):
             loop_md.console_replace()
-            print("a \u2192 b")
-        self.assertEqual(raw.getvalue(), b"a ? b\r\n" if os.name == "nt" else b"a ? b\n")
+            print("a \u2192 b \ud800")
+        self.assertEqual(raw.getvalue(), "a \u2192 b ?".encode("utf-8") + (b"\r\n" if os.name == "nt" else b"\n"))
 
     def test_a_stream_that_cannot_be_reconfigured_is_left_alone(self):
         with mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
@@ -116,6 +116,21 @@ class ConsoleReplace(unittest.TestCase):
             if entry and os.path.basename(path) not in quiet and "\n    console_replace()\n" not in entry.group(0):
                 missing.append(os.path.basename(path))
         self.assertEqual(missing, [])
+
+
+class StampLineBytes(RepoCase):
+    """The stamp line a script prints is UTF-8 byte for byte, whatever the console code page (a Windows pipe)."""
+
+    def test_the_stamp_line_is_utf8_when_the_process_would_print_cp1252(self):
+        spec = os.path.join(self.repo, "001-export")
+        write(spec, "spec.md", "# Spec\n")
+        self.commit("spec")
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "verify_record.py"), "stamp", spec, "--repo",
+                               self.repo], capture_output=True, env=env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(" \u00b7 Spec: sha256 ".encode("utf-8"), done.stdout)
+        self.assertNotIn(b"\xb7", done.stdout.replace("\u00b7".encode("utf-8"), b""))
 
 
 if __name__ == "__main__":

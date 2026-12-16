@@ -29,10 +29,11 @@ READ_SECONDS = 5
 
 
 def console_replace():
-    """Make stdout and stderr print a character the console cannot encode as `?`, not crash on it."""
+    """Make stdout and stderr write UTF-8 (a Windows pipe is the ANSI code page, which would turn the stamp line's `·`
+    into a byte the next reader decodes as U+FFFD), a character it cannot encode as `?`, never a crash."""
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, OSError, ValueError):
             pass
 

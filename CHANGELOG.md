@@ -11,6 +11,10 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.3.17.
 
+- Every script writes UTF-8 to stdout and stderr (F-EL-WINTESTS), not the console code page: on a Windows pipe the
+  stamp line's `·` was a single cp1252 byte that the next reader decoded as U+FFFD, and `verify_record.py seal` then
+  refused the record. A character the stream cannot encode is still `?`, never a crash.
+
 - The Windows snapshot removes a file through its checked handle (F-EL-WINTESTS): it clears the read-only bit on
   the handle, not on the name, so a name swapped in between cannot be made writable, and a file the snapshot made and
   then refused is removed, not left behind.
