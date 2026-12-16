@@ -242,7 +242,7 @@ class Kernels(unittest.TestCase):
         """GetFileAttributesW answers 0xFFFFFFFF for a name that is not there; the default int type would read -1,
         every bit set, as a reparse point (the Windows run lost every object that way)."""
         import ast
-        with open(win.__file__, encoding="utf-8") as handle:
+        with open(win.Kernel.__init__.__code__.co_filename, encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("GetFileAttributesW.restype = wintypes.DWORD", text)
         ast.parse(text)
