@@ -12,7 +12,9 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.3.26.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
-  the install has made it, is skipped there as on other systems, not run and failed. The rest of the change is tests.
+  the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited
+  is no longer taken for a running one while another process still holds a handle to it (a killed driver's lock
+  was refused as held by a live driver). The rest of the change is tests.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`

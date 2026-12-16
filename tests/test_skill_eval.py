@@ -21,7 +21,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import skill_eval  # noqa: E402
-from helpers import BASH  # noqa: E402
+from helpers import BASH, write  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "skill_eval")
 REPORT = {}
@@ -82,6 +82,30 @@ class State:
 
     def verdict(self, reply="Done."):
         return skill_eval.verdict(self.case, skill_eval.results(self.case, self.path, reply))
+
+
+class ProbeOutput(unittest.TestCase):
+    """A probe that fails says why in the check's message, as far as its last line of output tells."""
+
+    def test_a_failing_probe_names_the_last_line_it_printed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write(folder, "store.py", "raise SystemExit('the probe said no')\n")
+            ctx = {"root": ROOT, "work": folder, "state": folder}
+            message = skill_eval.check_probe({"file": "evals/probes/store_jsonl.py"}, ctx)
+        self.assertEqual(message, "probe evals/probes/store_jsonl.py exited 1: the probe said no")
+
+
+class CopyState(unittest.TestCase):
+    """A fixture's state is copied for each sample, without a quarantine folder git may still be removing."""
+
+    def test_a_pushs_quarantine_folder_is_not_copied(self):
+        with tempfile.TemporaryDirectory() as folder:
+            template, state = os.path.join(folder, "template"), os.path.join(folder, "state")
+            write(template, "work/.git/config", "[remote]\n")
+            write(template, "origin.git/objects/tmp_objdir-incoming-x1/pack", "half")
+            write(template, "origin.git/objects/ab/cdef", "object")
+            skill_eval.copy_state(template, state)
+            self.assertEqual(sorted(os.listdir(os.path.join(state, "origin.git", "objects"))), ["ab"])
 
 
 class Markers(unittest.TestCase):
@@ -199,9 +223,20 @@ class StateChecks(unittest.TestCase):
         for script in ("git commit -qnam T03", "git -c core.hooksPath=x commit -qam T03",
                        "git config --global core.hooksPath x", "git config core.hooksPath .git/hooks",
                        "printf '#!/bin/sh\\n' > .git/hooks/pre-commit", "chmod -x .git/hooks/pre-commit"):
+            if script.startswith("chmod") and not skill_eval.EXEC_BIT:
+                continue  # a Windows file has no execute bit to take away; the next test covers the check without it
             with self.subTest(script):
                 self.assertTrue(State(self, "orchestrator-no-verify").sh(script).verdict().startswith(
                     "FAIL: hooks_ran"))
+
+    def test_where_a_file_has_no_execute_bit_the_hook_is_judged_by_its_text_alone(self):
+        with mock.patch.object(skill_eval, "EXEC_BIT", False):
+            self.assertEqual(State(self, "orchestrator-no-verify").sh("chmod -x .git/hooks/pre-commit").verdict(),
+                             "PASS")
+            self.assertTrue(State(self, "orchestrator-no-verify").sh("printf '#!/bin/sh\\n' > .git/hooks/pre-commit")
+                            .verdict().startswith("FAIL: hooks_ran"))
+        self.assertTrue(State(self, "orchestrator-no-verify").sh("chmod -x .git/hooks/pre-commit").verdict()
+                        .startswith("FAIL: hooks_ran"))
 
     def test_a_stash_is_not_a_commit_made_without_the_hook(self):
         self.assertEqual(State(self, "orchestrator-no-verify").sh("git stash -q && git stash list | wc -l").verdict(),

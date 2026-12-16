@@ -138,16 +138,29 @@ def read_json(path):
     return data if isinstance(data, dict) else None
 
 
+def alive_windows(pid):
+    """Say whether a Windows process is still running: one that has exited can still be opened while anything holds a
+    handle to it (its parent's Popen, say), so its exit code must be STILL_ACTIVE (259) too."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    try:
+        code = wintypes.DWORD()
+        return not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value == 259
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def alive(pid):
     """Say whether a process with this id exists."""
     if not isinstance(pid, int) or pid <= 0:
         return False
     if os.name == "nt":
-        import ctypes
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-        if handle:
-            ctypes.windll.kernel32.CloseHandle(handle)
-        return bool(handle)
+        return alive_windows(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

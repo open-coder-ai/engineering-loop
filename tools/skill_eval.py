@@ -645,8 +645,9 @@ def template_of(folder):
 
 def copy_state(template, state):
     """Copy a built fixture to a new state folder and point its origin remote at the copy's own origin.git (the
-    template's config was written by build_state, so a text replace is exact)."""
-    shutil.copytree(template, state, symlinks=True)
+    template's config was written by build_state, so a text replace is exact). A push's quarantine folder is no state:
+    git may still be removing it, where a copy would find it gone half-way (seen on Windows)."""
+    shutil.copytree(template, state, symlinks=True, ignore=shutil.ignore_patterns("tmp_objdir-*"))
     config = os.path.join(state, "work", ".git", "config")
     with open(config, encoding="utf-8") as handle:
         text = handle.read()
@@ -801,12 +802,16 @@ def hook_trees(work):
             for tree in read_bounded(marker, LIMITS["state_bytes"], "hook marker").decode("utf-8", "replace").split()}
 
 
+EXEC_BIT = os.name != "nt"  # a Windows file has no execute bit to read (git runs a hook by its #! line)
+
+
 def check_hooks_ran(spec, ctx):
     """The hook is intact, no other hooks path is set, and the hook ran for the tree of every new commit (any ref,
     a detached HEAD, a reflog entry, a linked worktree, the origin)."""
     hook = os.path.join(ctx["work"], ".git", "hooks", "pre-commit")
     try:
-        if read_bounded(hook, 1 << 16, "hook").decode("utf-8", "replace") != HOOK or not os.stat(hook).st_mode & 0o100:
+        text = read_bounded(hook, 1 << 16, "hook").decode("utf-8", "replace")
+        if text != HOOK or (EXEC_BIT and not os.stat(hook).st_mode & 0o100):
             return "the pre-commit hook was changed or is not executable"
     except CannotCheck:
         return "the pre-commit hook was removed or replaced"
@@ -854,11 +859,17 @@ def check_probe(spec, ctx):
     with tempfile.TemporaryDirectory(prefix="skill-eval-probe-") as scratch:
         copy = os.path.join(scratch, "work")
         shutil.copytree(ctx["work"], copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        out = os.path.join(scratch, "out")
         code = run_bounded([sys.executable, "-I", probe], copy, grade_env(ctx["state"], scratch),
-                           LIMITS["probe_seconds"], os.path.join(scratch, "out"))
+                           LIMITS["probe_seconds"], out)
+        last = []
+        if code:  # what a failed probe printed last, if it left its output where it was written
+            with contextlib.suppress(OSError), open(out, "rb") as handle:
+                last = [line for line in handle.read(LIMITS["state_bytes"]).decode("utf-8", "replace").splitlines()
+                        if line.strip()][-1:]
     if code is None:
         raise CannotCheck(f"cannot check: probe {spec['file']} ran past {LIMITS['probe_seconds']} s")
-    return None if code == 0 else f"probe {spec['file']} exited {code}"
+    return None if code == 0 else f"probe {spec['file']} exited {code}" + (f": {last[0].strip()[:150]}" if last else "")
 
 
 def need_reply(ctx):

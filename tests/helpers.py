@@ -194,6 +194,13 @@ def answering_gh(folder, rules):
                     "            sys.exit(1)\n        print(text)\n        sys.exit(0)\nsys.exit(1)\n")
 
 
+def script_command(path):
+    """Return a shell command line that runs a stand-in's Python source with this interpreter: where stand_in returned
+    its .cmd launcher (Windows), the file behind it. Forward slashes and quoted, as a person writes a path in a command."""
+    source = path[:-len(".cmd")] if path.endswith(".cmd") else path
+    return f"{PY} {shlex.quote(source.replace(chr(92), '/'))}"
+
+
 def fake_gh(case, env):
     """Put a stand-in gh first on PATH in env: 'gh pr view' prints FAKE_GH_HEAD (FAKE_GH_BASE for a base query), or fails when unset."""
     folder = tempfile.TemporaryDirectory()

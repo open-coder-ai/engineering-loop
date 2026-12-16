@@ -1,5 +1,6 @@
 """Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
 import contextlib
+import ctypes
 import datetime
 import fnmatch
 import hashlib
@@ -207,7 +208,7 @@ with open(os.path.join(spec, ".run", "run-log.jsonl"), "w") as handle:
     handle.write('{"kind": "agent"}\\n' * (5000 if how == "inflate" else 2) + '{"kind": "start"}\\n')
 claimed = git("rev-parse", tip + "~1") if how == "wrongtip" else tip
 named = tip[:7] if how == "shortverify" else tip
-open(os.path.join(spec, "verify.md"), "w").write("Commit verified: " + named + "\\n")
+open(os.path.join(spec, "verify.md"), "w", newline="\\n").write("Commit verified: " + named + "\\n")
 if how != "verifyunsaved":
     commit_spec(os.path.join(spec, "verify.md"))
 result = {"item": item, "state": "merged", "commit": claimed, "reason": None}
@@ -542,6 +543,25 @@ class Unit(unittest.TestCase):
             project_run.end_group(process)
             project_run.end_group(process, grace=False)
         killpg.assert_not_called()
+
+    def test_a_windows_process_that_exited_is_not_alive_while_a_handle_to_it_stays_open(self):
+        for exit_code, expected in ((259, True), (0, False), (1, False)):
+            kernel = mock.MagicMock()
+            kernel.OpenProcess.return_value = 7  # opened: someone's handle keeps the exited process in the table
+
+            def exit_code_of(handle, where, code=exit_code):
+                """Report the process's exit code, as GetExitCodeProcess does."""
+                where._obj.value = code
+                return 1
+            kernel.GetExitCodeProcess.side_effect = exit_code_of
+            with self.subTest(exit_code=exit_code), mock.patch.object(project_run.os, "name", "nt"), \
+                    mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True):
+                self.assertIs(project_run.alive(4242), expected)
+                kernel.CloseHandle.assert_called_once_with(7)
+        kernel.OpenProcess.return_value = 0  # no such process
+        with mock.patch.object(project_run.os, "name", "nt"), \
+                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True):
+            self.assertFalse(project_run.alive(4242))
 
     def test_a_leftover_grandchild_is_killed_after_a_normal_exit_and_the_output_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1382,7 +1402,7 @@ class Projects(ProjectHarness):
         committed = self.run_git(self.specs, "ls-files").splitlines()
         self.assertEqual(sum(name.endswith("/result.json") for name in committed), 5)
         dirty = self.run_git(self.specs, "status", "--porcelain").splitlines()
-        self.assertEqual([line for line in dirty if line[:2] != "??"], [])
+        self.assertEqual([line for line in dirty if line[:2] != "??"], [], self.run_git(self.specs, "diff", "--stat"))
         self.assertEqual([line for line in dirty if "result.json" in line or "project-verify" in line], [])
 
     def test_finish_leaves_the_production_clone_on_the_project_branch_at_its_head(self):
