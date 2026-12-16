@@ -103,12 +103,14 @@ class LaunchProbe(unittest.TestCase):
         with mock.patch.object(preflight.subprocess, "Popen", side_effect=lambda *a, **k: seen.append((a, k)) or
                                real(*a, **k)):
             preflight.launch_lines(self.ctx)
-        [(args, kwargs)] = seen
+        # Ending the child's group is a program of its own where there is no process group (taskkill on Windows).
+        [(args, kwargs)] = [(args, kwargs) for args, kwargs in seen if args[0][0] == sys.executable]
         self.assertEqual(args[0][:3], [sys.executable, "-c", preflight.LAUNCH_CODE])
         self.assertEqual(kwargs["cwd"], self.prod)
-        self.assertNotIn("claude", os.path.basename(args[0][0]))
+        self.assertEqual([call for call in seen if "claude" in os.path.basename(call[0][0][0]).lower()], [])
 
     @unittest.skipIf(ROOT, "running as root: chmod 0500 does not stop root, so a real unwritable folder cannot be made")
+    @unittest.skipIf(os.name == "nt", "Windows takes no write permission from a folder with chmod: a real one needs an ACL")
     def test_unwritable_folders_by_mode_read_not_writable(self):
         for folder in (self.home, self.plugin):
             os.chmod(folder, 0o500)

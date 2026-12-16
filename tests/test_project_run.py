@@ -548,7 +548,7 @@ class Unit(unittest.TestCase):
             marker = os.path.join(tmp, "child")
             code = ("import subprocess, sys\n"
                     "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-                    f"open({marker!r}, 'w').write(str(child.pid))\nprint('done')\n")
+                    f"open({marker!r}, 'w').write(str(child.pid))\nsys.stdout.buffer.write(b'done\\n')\n")
             process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
             self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
@@ -581,6 +581,7 @@ class Unit(unittest.TestCase):
             self.assertEqual(seen, [None])
             self.assertEqual(process.returncode, 0)
 
+    @PROCESS_GROUPS
     def test_without_waitid_the_old_sweep_still_kills_a_leftover_grandchild_of_a_reaped_leader(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = os.path.join(tmp, "child")
@@ -611,7 +612,10 @@ class Unit(unittest.TestCase):
         process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    start_new_session=True)
         self.addCleanup(project_run.end_group, process)
-        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
+        # The wait that an interrupt reaches: the poll of the unreaped leader, or Popen.wait where there is no waitid.
+        interrupted = (mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt)
+                       if project_run.can_wait_unreaped() else mock.patch.object(process, "wait", side_effect=KeyboardInterrupt))
+        with interrupted:
             with self.assertRaises(KeyboardInterrupt):
                 project_run.communicate(process, 30)
         self.assertTrue(process.stdout.closed and process.stderr.closed)
