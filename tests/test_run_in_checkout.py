@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 import test_headless_rules as headless
-from helpers import MODELS, SCRIPTS, RepoCase, run_script, write
+from helpers import MODELS, PY, RepoCase, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -87,7 +87,7 @@ class Helper(RepoCase):
         write(self.repo, "a.txt", "a\n")
         self.commit("one file")
         self.env = {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": "",
-                    run_in_checkout.ALLOWED: json.dumps([f"{sys.executable} -c"])}
+                    run_in_checkout.ALLOWED: json.dumps([f"{PY} -c"])}
         code, out, err = run_script("verify_checkout.py", "prepare", "--repo", self.repo, "--into", self.home,
                                     env=self.env)
         self.assertEqual(code, 0, out + err)
@@ -318,7 +318,7 @@ class Boxed(Helper):
             os.mkdir(folder)
         shutil.copy(os.path.join(FIXTURES, "probe.py"), self.checkout)
         self.env["HOME"], self.env["TMPDIR"] = self.fake, self.tmp
-        self.env[run_in_checkout.ALLOWED] = json.dumps([f"{sys.executable} -c", f"{sys.executable} probe.py"])
+        self.env[run_in_checkout.ALLOWED] = json.dumps([f"{PY} -c", f"{PY} probe.py"])
         with open(os.path.join(self.fake, "secret.txt"), "w", encoding="utf-8") as handle:
             handle.write("s")
         self.server = socket.socket()

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import PY, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_md  # noqa: E402
@@ -153,7 +153,7 @@ class CannotCheck(unittest.TestCase):
         shim = os.path.join(self.scratch, "bin")
         os.makedirs(shim)
         with open(os.path.join(shim, "git"), "w", encoding="utf-8") as handle:
-            handle.write(f"#!{sys.executable}\nimport subprocess, sys\n"
+            handle.write(f"#!{PY}\nimport subprocess, sys\n"
                          f"done = subprocess.run([{shutil.which('git')!r}, *sys.argv[1:]], capture_output=True)\n"
                          "sys.stdout.buffer.write(done.stdout)\n"
                          "sys.stderr.buffer.write(done.stderr.replace(b'not a tree object', b'kein Baum-Objekt')"

@@ -16,7 +16,7 @@ import unittest
 import unittest.mock
 
 import test_dry_run_project as project
-from helpers import SCRIPTS, run_script, write
+from helpers import PY, SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -224,7 +224,7 @@ class AgentLed(Sandbox):
         write(self.sandbox, "plan.json", json.dumps({"lead": how}))
         env = {**self.person, gate_unread.ITEM_SESSION: "1"}  # the lead session must not inherit an item's mark
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command",
-                                    f"{sys.executable} {self.lead_script} __PROMPT__{mode}", *extra, env=env)
+                                    f"{PY} {self.lead_script} __PROMPT__{mode}", *extra, env=env)
         return code, out + err
 
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
@@ -416,7 +416,7 @@ class AgentLed(Sandbox):
         self.assertIn("dry run: fail (28 of 29 checks passed)", report)
         with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record in the sandbox's own home
-        code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
+        code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{PY} -c pass",
                                   env=self.person)
         self.assertEqual(code, 0, err)  # still an agent-led sandbox: the lead command is not refused (exit 2)
 
@@ -452,7 +452,7 @@ class AgentLed(Sandbox):
                         f"subprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)\n")
         began = time.monotonic()
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", "0.0003", "--agent-command",
-                                    f"{sys.executable} {sleeper}", env=self.person)
+                                    f"{PY} {sleeper}", env=self.person)
         self.assertEqual(code, 1, out + err)
         self.assertLess(time.monotonic() - began, 30)
         self.assertIn("lead session 1 was ended at its time limit of 0.0003 hour(s)", out)

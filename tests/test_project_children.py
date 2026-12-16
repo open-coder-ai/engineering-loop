@@ -9,7 +9,7 @@ import types
 import unittest
 from unittest import mock
 
-from helpers import MODELS, SCRIPTS
+from helpers import MODELS, PY, SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -46,7 +46,7 @@ class SessionEnvironment(unittest.TestCase):
                 handle.write(f"import os\nopen({seen!r}, 'w').write(os.environ.get({loop_paths.ENV_SPECS!r}, '-'))\n")
             specs = os.path.join(tmp, "specs")
             ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp,
-                   "specs": specs, "agent_command": f"{sys.executable} {script} __PROMPT__ __MODE__",
+                   "specs": specs, "agent_command": f"{PY} {script} __PROMPT__ __MODE__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                            "session_limits": {"turns": None, "usd": None}}}

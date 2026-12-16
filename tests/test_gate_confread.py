@@ -20,6 +20,7 @@ import unittest
 from unittest import mock
 
 from gate_patch import patch_gate
+import helpers
 from helpers import BASH, SCRIPTS, RepoCase
 from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
@@ -1026,7 +1027,7 @@ class WhenTheFirstSightCannotBeRecorded(ReadBack):
     def test_a_pipe_at_the_lock_name_refuses_and_does_not_hang(self):
         """mkfifo <home>/config-baseline.json.lock: opening it would block; it is not opened."""
         os.makedirs(self.home, exist_ok=True)
-        os.mkfifo(self.lock())
+        helpers.mkfifo(self.lock())
         started = __import__("time").time()
         self.refused_as_could_not_check()
         self.assertLess(__import__("time").time() - started, 10)

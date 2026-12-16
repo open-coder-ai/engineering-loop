@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import PY, SCRIPTS, write
 from step_layout2 import StepLayout2
 from test_project_run import ProjectHarness
 
@@ -42,7 +42,7 @@ class Layout2(StepLayout2):
         over = os.path.join(self.tmp, "overrides.json")
         with open(over, encoding="utf-8") as handle:
             data = json.load(handle)
-        data["gate_check"] = f"{sys.executable} {path} __FOLDER__"
+        data["gate_check"] = f"{PY} {path} __FOLDER__"
         with open(over, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
 
@@ -70,7 +70,7 @@ class Layout1(ProjectHarness):
     def checks(self):
         """Use the real rule_pushed as the gate stand-in."""
         path = write(self.tmp, "gate.py", RULE)
-        return [*super().checks()[:4], "--gate-check", f"{sys.executable} {path} __FOLDER__"]
+        return [*super().checks()[:4], "--gate-check", f"{PY} {path} __FOLDER__"]
 
     def test_a_delivered_item_passes_rule_pushed(self):
         self.driver("start")

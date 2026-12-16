@@ -9,6 +9,7 @@ import time
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
@@ -32,8 +33,8 @@ PLAN = """# Plan 001: Export
 """
 
 
-LAUNCHER = """
-import os, resource, runpy, sys
+LAUNCHER = helpers.PEAK_MB_SOURCE + """
+import os, runpy, sys
 script, report = sys.argv[1], sys.argv[2]
 sys.argv = [script] + sys.argv[3:]
 sys.path.insert(0, os.path.dirname(script))
@@ -43,9 +44,13 @@ try:
 except SystemExit as stop:
     code = stop.code if isinstance(stop.code, int) else (0 if stop.code is None else 1)
 sys.stdout.flush()
-with open("/proc/self/status", encoding="ascii") as handle:
-    own = next(int(line.split()[1]) for line in handle if line.startswith("VmHWM:"))
-kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+if os.path.exists("/proc/self/status"):
+    with open("/proc/self/status", encoding="ascii") as handle:
+        own = next(int(line.split()[1]) for line in handle if line.startswith("VmHWM:"))
+    import resource
+    kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+else:  # Windows: this process's own peak, in KB (its children are not counted)
+    own, kids = peak_mb() * 1024, 0
 with open(report, "w", encoding="ascii") as handle:
     handle.write(f"{max(own, kids)}")
 os._exit(code)

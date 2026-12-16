@@ -200,7 +200,7 @@ class Bounds(Runs):
     @FIFO
     def test_a_fifo_under_checks_stops_approve_quickly(self):
         folder = self.build()
-        os.mkfifo(os.path.join(folder, "checks", "fifo"))
+        helpers.mkfifo(os.path.join(folder, "checks", "fifo"))
         code, out, seconds = self.script("approve", folder, "--by", "Ann")
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {os.path.join(folder, 'checks', 'fifo')}: not a regular file", out)
@@ -210,7 +210,7 @@ class Bounds(Runs):
     @FIFO
     def test_a_fifo_under_checks_stops_verify_approval_quickly(self):
         folder = self.approved(self.build())
-        os.mkfifo(os.path.join(folder, "checks", "fifo"))
+        helpers.mkfifo(os.path.join(folder, "checks", "fifo"))
         code, out, seconds = self.script("verify-approval", folder)
         self.assertEqual(code, 2, out)
         self.assertIn("not a regular file", out)
@@ -264,7 +264,7 @@ class Bounds(Runs):
     @FIFO
     def test_a_fifo_in_design_is_not_read_and_refused(self):
         folder = self.designed()
-        os.mkfifo(os.path.join(folder, "design", "pipe"))
+        helpers.mkfifo(os.path.join(folder, "design", "pipe"))
         code, out, seconds = self.script("check", folder)
         self.assertEqual(code, 1, out)
         self.assertIn("not read: design/pipe: not a regular file", out)
@@ -319,7 +319,7 @@ class Bounds(Runs):
     @FIFO
     def test_a_fifo_beside_the_mock_is_not_read(self):
         folder = self.designed()
-        os.mkfifo(os.path.join(folder, "design", "S2-help.html"))
+        helpers.mkfifo(os.path.join(folder, "design", "S2-help.html"))
         code, out, seconds = self.script("check", folder)
         self.assertEqual(code, 1, out)
         self.assertIn("not read: design/S2-help.html: not a regular file", out)
@@ -516,7 +516,7 @@ class Edges(Runs):
     def test_a_name_with_control_characters_cannot_forge_a_line(self):
         folder = self.build()
         name = "\x1b[2J\x1b[31mX\nerror: fake\r.txt"
-        os.mkfifo(os.path.join(folder, "checks", name))
+        helpers.mkfifo(os.path.join(folder, "checks", name))
         code, out, _ = self.script("approve", folder, "--by", "Ann")
         self.assertEqual(code, 2, out)
         self.assertNotIn("\x1b", out)

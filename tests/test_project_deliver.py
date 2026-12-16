@@ -4,7 +4,7 @@ import os
 import sys
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, seal, write
+from helpers import PY, SCRIPTS, run_script, seal, write
 from test_loop_gate import SPEC, VERIFY
 from test_project_item import BASE, RULES, ItemRepo
 
@@ -47,7 +47,7 @@ class DeliverCase(ItemRepo):
         self.patch.start()
         self.addCleanup(self.patch.stop)
         self.ctx = {**loop_paths.resolve(self.repo, self.specs), "gate_check": project_run.GATE_CHECK,
-                    "cfg": {"default": "main", "suite": [f"{sys.executable} -c pass"], "hours": 1.0}}
+                    "cfg": {"default": "main", "suite": [f"{PY} -c pass"], "hours": 1.0}}
         self.status = {"branch": BASE, "items": {"W001": {**project_run.new_item(), "state": "running",
                                                           "base": self.project_tip}}}
         self.tip = self.git("rev-parse", "HEAD")
@@ -85,12 +85,12 @@ class Deliver(DeliverCase):
         self.assertEqual(self.project_head(), self.tip)
 
     def test_the_driver_records_the_commit_it_ran_green_and_a_red_suite_leaves_no_record(self):
-        self.ctx["cfg"]["suite"] = [f"{sys.executable} -c 'import sys; sys.exit(1)'"]
+        self.ctx["cfg"]["suite"] = [f"{PY} -c 'import sys; sys.exit(1)'"]
         self.assertEqual(self.deliver()[0], "failed")
         self.assertNotIn("suite_green", self.ctx)
-        self.ctx["cfg"]["suite"] = [f"{sys.executable} -c pass"]
+        self.ctx["cfg"]["suite"] = [f"{PY} -c pass"]
         self.assertIsNone(self.deliver())
-        self.assertEqual(self.ctx["suite_green"], (self.tip, (f"{sys.executable} -c pass",)))
+        self.assertEqual(self.ctx["suite_green"], (self.tip, (f"{PY} -c pass",)))
 
     def assertRefused(self, outcome, finding):
         """The gate refused the tip, and the driver's reason says which finding, not only that it refused."""

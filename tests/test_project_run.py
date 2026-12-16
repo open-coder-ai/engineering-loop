@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, MODELS, SCRIPTS, run_script, stand_in, write, allow_remote
+from helpers import MODELS, MODEL_FLAGS, PY, SCRIPTS, allow_remote, run_script, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -394,7 +394,7 @@ class Unit(unittest.TestCase):
     def test_a_running_session_writes_a_heartbeat_into_the_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp, "specs": tmp,
-                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(1.2)' __PROMPT__ __MODE__",
+                   "agent_command": f"{PY} -c 'import time; time.sleep(1.2)' __PROMPT__ __MODE__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                            "session_limits": {"turns": None, "usd": None}}}
@@ -641,7 +641,7 @@ class Unit(unittest.TestCase):
     def test_an_interrupted_session_ends_its_process_group_and_clears_the_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp, "specs": tmp,
-                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(60)' __PROMPT__ __MODE__",
+                   "agent_command": f"{PY} -c 'import time; time.sleep(60)' __PROMPT__ __MODE__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                            "session_limits": {"turns": None, "usd": None}}}
@@ -1011,7 +1011,7 @@ class ProjectHarness(unittest.TestCase):
         agent = write(self.tmp, "agent.py", AGENT)
         self.gh = stand_in(self.tmp, "gh", GH)
         self.rc_script = write(self.tmp, "rc.py", RC)
-        self.agent_command = f"{sys.executable} {agent} __PROMPT__ __MODE__"
+        self.agent_command = f"{PY} {agent} __PROMPT__ __MODE__"
         self.write_project()
 
     def set_identity(self, repo):
@@ -1065,9 +1065,9 @@ class ProjectHarness(unittest.TestCase):
 
     def checks(self):
         """Return the command lines of the approval and preflight stand-ins, both reading the rc file."""
-        return ["--backlog-check", f"{sys.executable} {self.rc_script} {self.rc}",
-                "--preflight", f"{sys.executable} {self.rc_script} {self.rc}",
-                "--gate-check", f"{sys.executable} {self.rc_script} {self.gate_rc}"]
+        return ["--backlog-check", f"{PY} {self.rc_script} {self.rc}",
+                "--preflight", f"{PY} {self.rc_script} {self.rc}",
+                "--gate-check", f"{PY} {self.rc_script} {self.gate_rc}"]
 
     def unrunnable_agent(self):
         """Return a command that is on disk, so start accepts it, but that no session can be started from."""
@@ -1108,7 +1108,7 @@ class BoxProbe:
     """A mixin for tests of a suite run in the verify box: a fake home folder and temp folder (never the real ones), a
     folder to write in outside the checkout, and a test command that exits 1 when the box lets a probe through."""
 
-    COMMAND = f"{sys.executable} suite_probe.py"
+    COMMAND = f"{PY} suite_probe.py"
 
     def box_setup(self):
         """Make the fake folders, a local server, and the probe command's plan; point HOME and TMPDIR at them."""
@@ -1140,7 +1140,7 @@ class BoxProbe:
 
 def says(text, code=0):
     """Return a suite command that prints text on stderr, as the code under test could, and exits with code."""
-    return f"{sys.executable} -c \"import sys; print('{text}', file=sys.stderr); sys.exit({code})\""
+    return f"{PY} -c \"import sys; print('{text}', file=sys.stderr); sys.exit({code})\""
 
 
 class SuiteBox(BoxProbe, unittest.TestCase):
@@ -1237,7 +1237,7 @@ class StepSuiteBox(BoxProbe, ProjectHarness):
         self.run_git(self.prod, "commit", "-q", "-m", "probe")
         self.run_git(self.prod, "push", "-q", "origin", "main")
         self.write_project(**{"Unit tests": "`python3 suite_probe.py`"})
-        rc = f"{sys.executable} {self.rc_script} "
+        rc = f"{PY} {self.rc_script} "
         overrides = write(self.tmp, "overrides.json", json.dumps({
             "backlog_check": rc + self.rc, "preflight": rc + self.rc, "gate_check": rc + self.gate_rc,
             "agent_command": self.agent_command}))
@@ -1524,7 +1524,7 @@ class Projects(ProjectHarness):
         counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
         calls = os.path.join(self.tmp, "preflight-calls")
         os.remove(os.path.join(self.folder, "project-verify.md"))
-        code, out, err = self.driver("finish", "--preflight", f"{sys.executable} {counter} {calls}")
+        code, out, err = self.driver("finish", "--preflight", f"{PY} {counter} {calls}")
         self.assertEqual(code, 0, out + err)
         self.assertTrue(os.path.exists(calls), "finish runs the preflight, which starts no session there")
         self.assertEqual(self.status()["totals"]["sessions"], 5)
@@ -1629,14 +1629,14 @@ class Projects(ProjectHarness):
         self.assertEqual(self.driver("start")[0], 1)
         counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
         calls = os.path.join(self.tmp, "preflight-calls")
-        code, out, _ = self.driver("resume", "--preflight", f"{sys.executable} {counter} {calls}")
+        code, out, _ = self.driver("resume", "--preflight", f"{PY} {counter} {calls}")
         self.assertEqual(code, 1, out)
         self.assertFalse(os.path.exists(calls))
 
     def test_the_probe_session_the_preflight_starts_is_counted_for_its_spend_not_as_an_item_session(self):
         probe = write(self.tmp, "probe.py", "import json, os\nopen(os.environ['ENGINEERING_LOOP_PROBE_OUT'], 'w')"
                       ".write(json.dumps({'usage': {'input_tokens': 7, 'output_tokens': 3}}))\n")
-        code, out, err = self.driver("start", "--preflight", f"{sys.executable} {probe}")
+        code, out, err = self.driver("start", "--preflight", f"{PY} {probe}")
         self.assertEqual(code, 0, out + err)
         sessions = len([line for line in self.events_seen() if line.startswith("session")])
         totals = self.status()["totals"]
@@ -1646,7 +1646,7 @@ class Projects(ProjectHarness):
     def test_the_preflight_runs_once_per_start_and_once_per_resume_not_once_per_item(self):
         counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
         calls = os.path.join(self.tmp, "preflight-calls")
-        use = ["--preflight", f"{sys.executable} {counter} {calls}"]
+        use = ["--preflight", f"{PY} {counter} {calls}"]
         self.set_plan({"W002": "stop"})
         self.driver("start", *use)
         self.assertEqual(self.states()["W001"], "merged")

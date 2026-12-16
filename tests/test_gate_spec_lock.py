@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import PY, SCRIPTS, run_script, write
 from test_state_integrity import MARKER, StateGateBase
 
 sys.path.insert(0, SCRIPTS)
@@ -89,7 +89,7 @@ class SpecLockGate(StateGateBase):
                        "tool_input": {"command": command}}
             code, out, err = run_script("loop_gate.py", "hook", env=env, stdin=json.dumps(payload))
             self.assertEqual((code, out.strip()), (0, ""), (command, out, err))
-            done = subprocess.run(command.replace("python ", f"{sys.executable} ", 1), shell=True, cwd=self.repo,
+            done = subprocess.run(command.replace("python ", f"{PY} ", 1), shell=True, cwd=self.repo,
                                   env={**os.environ, **env}, capture_output=True, text=True, check=False)
             self.assertEqual(done.returncode, 0, (command, done.stdout, done.stderr))
         with open(lock, encoding="utf-8") as handle:

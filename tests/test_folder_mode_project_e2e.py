@@ -33,7 +33,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -156,7 +156,7 @@ class FolderProject(unittest.TestCase):
             write(cls.split, f"{name}/approval.json", json.dumps({
                 "feature": name, "files": {"feature.md": sha(path)}, "split_content": content,
                 "by": "person:alice", "at": "then"}))
-        rc = f"{sys.executable} {write(cls.tmp, 'rc.py', 'import sys\nsys.exit(0)\n')}"  # the checks stood in for
+        rc = f"{PY} {write(cls.tmp, 'rc.py', 'import sys\nsys.exit(0)\n')}"  # the checks stood in for
         cls.world = write(cls.tmp, "world.json", json.dumps({
             "project": PROJECT, "split": cls.split, "changes": CHANGES,
             "backend": os.path.join(SCRIPTS, "folder_backend.py"),
@@ -165,7 +165,7 @@ class FolderProject(unittest.TestCase):
         agent = write(cls.tmp, "agent.py", AGENT)
         overrides = write(cls.tmp, "overrides.json", json.dumps({
             "backlog_check": rc, "preflight": rc, "gate_check": rc,
-            "agent_command": f"{sys.executable} {agent} __PROMPT__ __MODE__"}))
+            "agent_command": f"{PY} {agent} __PROMPT__ __MODE__"}))
         cls.wrapper = write(cls.tmp, "step.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
         cls.env = {**cls.env, "WORLD": cls.world}
 

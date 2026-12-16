@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import PY, SCRIPTS, write
 from step_layout2 import StepLayout2
 
 sys.path.insert(0, SCRIPTS)
@@ -184,8 +184,8 @@ class WorkCheckout(StepLayout2):
         with open(hook, "w", encoding="utf-8") as handle:
             handle.write(f"open({marker!r}, 'w').close()\n")
         with open(os.path.join(old, ".git", "config"), "a", encoding="utf-8") as handle:
-            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
-            handle.write(f"[filter \"x\"]\n\tclean = {sys.executable} {hook}\n")
+            handle.write(f"[core]\n\tfsmonitor = {PY} {hook}\n")
+            handle.write(f"[filter \"x\"]\n\tclean = {PY} {hook}\n")
         self.ok("run", "--feature", "alpha", split=False)
         self.assertFalse(os.path.exists(marker), "a program from the left checkout's config ran")
         self.assertEqual(self.status()["items"]["alpha"]["state"], "merged")
@@ -202,7 +202,7 @@ class WorkCheckout(StepLayout2):
         with open(hook, "w", encoding="utf-8") as handle:
             handle.write(f"open({marker!r}, 'w').close()\n")
         with open(os.path.join(folder, ".git", "config"), "a", encoding="utf-8") as handle:
-            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
+            handle.write(f"[core]\n\tfsmonitor = {PY} {hook}\n")
         with self.assertRaises(paths.NotSet):
             paths.run_in(folder, ["status"], capture_output=True, text=True, check=False)
         self.assertFalse(os.path.exists(marker))
@@ -731,7 +731,7 @@ class CloneEnvironment(StepLayout2):
         marker = os.path.join(self.tmp, "marker")
         hook = write(self.tmp, "hook.py", f"open({marker!r}, 'w').close()\n")
         with open(os.path.join(folder, ".git", "config"), "a", encoding="utf-8") as handle:
-            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
+            handle.write(f"[core]\n\tfsmonitor = {PY} {hook}\n")
         code, output = suite_clone.git(folder, "status")
         self.assertNotEqual(code, 0, output)
         self.assertFalse(os.path.exists(marker))

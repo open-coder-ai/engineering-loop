@@ -3,6 +3,7 @@ import atexit
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -44,6 +45,8 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # The shells a test runs. A bare "bash" on Windows is found in System32 first (WSL's stub, which prints its own
 # message), and "/bin/sh" is no path there: both name the shell on PATH, which is Git's.
 BASH = shutil.which("bash") or "bash"
+# This Python as a word of a command a shell runs (a suite command, a hook): forward slashes, as bash reads a path.
+PY = shlex.quote(sys.executable.replace("\\", "/"))
 SH = shutil.which("sh") or "/bin/sh"
 
 
@@ -69,6 +72,13 @@ def peak_mb():
         return info.peak // 1048576
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
 """  # source for a child process: the peak size of the process in MB, where `resource` exists or not (Windows)
+
+
+def mkfifo(path):
+    """Make a named pipe; a system without them (Windows) skips the test."""
+    if not hasattr(os, "mkfifo"):
+        raise unittest.SkipTest("this system has no named pipes (os.mkfifo)")
+    os.mkfifo(path)
 
 
 def rmtree(path):
@@ -198,7 +208,7 @@ MODEL_FLAGS = ["--model-agents", "sonnet", "--model-lead", "sonnet"]  # the pers
 
 def write(root, name, text):
     """Write a file under root, creating its folders; a name Windows cannot hold skips the test there."""
-    if os.name == "nt" and (any(ord(char) < 32 for char in name) or any(char in '<>"|?*' for char in name)):
+    if os.name == "nt" and (any(ord(char) < 32 for char in f"{root}{name}") or any(char in '<>"|?*' for char in name)):
         raise unittest.SkipTest("Windows cannot name a file with a control character or one of < > \" | ? *")
     path = os.path.join(root, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)

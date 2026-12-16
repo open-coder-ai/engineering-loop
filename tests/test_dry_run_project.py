@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from helpers import MODEL_FLAGS, SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
@@ -123,11 +123,11 @@ class ProjectDryRun(Sandbox):
     def driver(self, plan=None, command="start"):
         """Run the project driver in the sandbox with the stand-in session; return (exit code, output)."""
         write(self.sandbox, "plan.json", json.dumps(plan or {}))
-        sandbox_preflight = f"{sys.executable} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
+        sandbox_preflight = f"{PY} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
         done = subprocess.run(
             [sys.executable, os.path.join(SCRIPTS, "project_run.py"), command, "--repo", self.production,
-             "--agent-command", f"{sys.executable} {self.agent} __PROMPT__ __MODE__", "--preflight", sandbox_preflight,
-             "--gate-check", f"{sys.executable} -c pass", *MODEL_FLAGS],
+             "--agent-command", f"{PY} {self.agent} __PROMPT__ __MODE__", "--preflight", sandbox_preflight,
+             "--gate-check", f"{PY} -c pass", *MODEL_FLAGS],
             capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=300)
         return done.returncode, done.stdout + done.stderr
 

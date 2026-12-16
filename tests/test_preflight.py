@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
+from helpers import PY, RepoCase, SCRIPTS, allow_remote, run_script, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -139,7 +139,7 @@ class Case(RepoCase):
 
     def agent_command(self):
         """Return the command line that probes with the stand-in agent."""
-        return f"{sys.executable} {self.agent} __PROMPT__ __MODE__"
+        return f"{PY} {self.agent} __PROMPT__ __MODE__"
 
     def status(self, check, **changes):
         """Run one check by its function and return (status, message)."""
@@ -447,7 +447,7 @@ class Commands(Case):
         import time
         inner = "import time; time.sleep(60)"
         outer = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', '{inner}']); time.sleep(60)"
-        command = f'{sys.executable} -c "{outer}"'
+        command = f'{PY} -c "{outer}"'
         started = time.monotonic()
         code, why = preflight.run(command, self.repo, 1, shell=True)
         self.assertIsNone(code)
@@ -811,7 +811,7 @@ class Agent(Case):
 
     def test_fails_when_the_session_runs_too_long(self):
         slow = stand_in(self.tools, "slow", "#!{python}\nimport time\ntime.sleep(30)\n")
-        status, message = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__ __MODE__",
+        status, message = self.status(preflight.check_agent, agent_command=f"{PY} {slow} __PROMPT__ __MODE__",
                                       timeout=1)
         self.assertEqual((status, "did not finish" in message), ("fail", True))
 

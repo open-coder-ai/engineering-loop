@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import MODEL_FLAGS, SCRIPTS, run_script, write
+from helpers import MODEL_FLAGS, PY, SCRIPTS, run_script, write
 from test_project_step import WRAPPER, StepHarness
 
 sys.path.insert(0, SCRIPTS)
@@ -94,10 +94,10 @@ class FolderStart(unittest.TestCase):
         self.log = os.path.join(self.tmp, "sessions.jsonl")
         self.world = write(self.tmp, "world.json", json.dumps({"log": self.log, "split": self.split}))
         agent = write(self.tmp, "agent.py", AGENT)
-        rc = f"{sys.executable} {write(self.tmp, 'rc.py', 'import sys\nsys.exit(0)\n')}"
+        rc = f"{PY} {write(self.tmp, 'rc.py', 'import sys\nsys.exit(0)\n')}"
         overrides = write(self.tmp, "overrides.json", json.dumps({
             "backlog_check": rc, "preflight": rc, "gate_check": rc,
-            "agent_command": f"{sys.executable} {agent} __PROMPT__ __MODE__"}))
+            "agent_command": f"{PY} {agent} __PROMPT__ __MODE__"}))
         self.wrapper = write(self.tmp, "step.py", WRAPPER.format(scripts=SCRIPTS, overrides=overrides))
         self.env = {**self.env, "WORLD": self.world}
 

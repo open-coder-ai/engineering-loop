@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import PY, SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths
@@ -34,7 +34,7 @@ class Session(unittest.TestCase):
         os.mkdir(self.home)
         self.record(self.work, "feature-a")  # the driver's record of the work checkout the session runs in
         self.env = {ITEM: "1", FEATURE: "feature-a", PROJECT: self.work, loop_paths.ENV_HOME: self.home,
-                    run_in_checkout.ALLOWED: json.dumps([f"{sys.executable} -c"])}
+                    run_in_checkout.ALLOWED: json.dumps([f"{PY} -c"])}
 
     def record(self, folder, feature):
         """Record a feature's work checkout the way the driver does (project_step_clone.record_work_checkout)."""

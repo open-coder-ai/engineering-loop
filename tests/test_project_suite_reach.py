@@ -6,7 +6,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import PY, SCRIPTS, write
 from test_project_deliver import DeliverCase
 from test_project_item import BASE, ItemRepo
 
@@ -54,7 +54,7 @@ class Reach:
         forbidden = (self.bare, self.repo, self.git("remote", "get-url", "origin"))
         code = OBSERVE % (sorted(TOKENS), forbidden, os.path.realpath(self.repo), head)
         encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
-        return f"{sys.executable} -c \"import base64; exec(base64.b64decode('{encoded}'))\""
+        return f"{PY} -c \"import base64; exec(base64.b64decode('{encoded}'))\""
 
     def credentials(self):
         """Return the environment of a driver that holds tokens, an agent and a git credential helper."""
@@ -99,7 +99,7 @@ class ProjectBranchSuite(Reach, ItemRepo):
         tip = self.commit("a test that reads git")
         self.git("push", "-q", "origin", BASE)
         self.git("checkout", "-q", "main")
-        self.ctx["cfg"]["suite"] = [f"{sys.executable} -m unittest discover -s tests -q"]
+        self.ctx["cfg"]["suite"] = [f"{PY} -m unittest discover -s tests -q"]
         with mock.patch.dict(os.environ, self.credentials()):
             self.assertIsNone(project_run.suite_state(self.ctx, self.status))
         self.assertEqual(self.ctx["suite_tip"], tip)
