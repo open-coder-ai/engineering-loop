@@ -1,0 +1,73 @@
+"""Where the specs go, for onboarding: a private GitHub repository `<owner>/<project>-specs` made with gh, an existing
+clone's remote, or (a labelled last choice) a local repository with no remote."""
+import subprocess
+
+import loop_paths
+
+FIX = ("use an ssh remote (`git -C {specs} remote set-url origin git@github.com:<owner>/<name>.git`, with an ssh key "
+       "added to GitHub) or run `gh auth setup-git` in your own terminal, then run this again")
+LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
+
+
+class RemoteKept(Exception):
+    """The specs are committed and a repository made on GitHub stays: the message says what to do next."""
+
+
+def gh(*args):
+    """Run gh with an explicit argument list and no folder (a GitHub question, never a git repository); return
+    (exit code, stdout, stderr). A missing gh or no answer in 30 seconds is exit 127."""
+    try:
+        done = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return 127, "", "gh did not answer"
+    return done.returncode, done.stdout.strip(), done.stderr.strip()
+
+
+def owner():
+    """Return the login gh is signed in as (a real call, never `gh auth status`), or None."""
+    code, out, _ = gh("api", "user", "--jq", ".login")
+    login = out.splitlines()[0] if out else ""
+    return login if code == 0 and login.replace("-", "").replace("_", "").isalnum() else None
+
+
+def make_github(plan):
+    """Create the private repository `<owner>/<project>-specs` (or take an empty one that is there); return its clone
+    address. Raises StepFailed's message as ValueError when it cannot."""
+    login = plan["github_owner"]
+    name = f"{plan['name']}-specs"
+    code, out, err = gh("api", f"repos/{login}/{name}", "--jq", ".size,.clone_url")
+    if code == 0:
+        size, _, url = out.partition("\n")
+        if size.strip() != "0":
+            raise ValueError(f"{login}/{name} already exists on GitHub and is not empty: pass its clone with --specs")
+        return url.strip()
+    code, out, err = gh("api", "-X", "POST", "user/repos", "-f", f"name={name}", "-F", "private=true", "--jq",
+                        ".clone_url")
+    if code != 0 or not out:
+        raise ValueError(f"gh could not create {login}/{name}: {err or 'no answer'}")
+    return out.splitlines()[0]
+
+
+def reachable(plan):
+    """Raise ValueError with the one fix when the specs repo has a remote that git (the loop's own path) cannot read."""
+    code, remote, _ = loop_paths.run_git(plan["specs"], "remote", "get-url", "origin")
+    if code != 0 or not remote:
+        return
+    code, _, err = loop_paths.run_git(plan["specs"], "ls-remote", "origin")
+    if code != 0:
+        raise ValueError(f"the specs repo's remote {remote} cannot be read through the loop's own git ({err[:200]}): "
+                         + FIX.format(specs=plan["specs"]))
+
+
+def push(plan):
+    """Push the specs repo's branch to its origin (when it has one); raise RemoteKept when that fails."""
+    code, remote, _ = loop_paths.run_git(plan["specs"], "remote", "get-url", "origin")
+    if code != 0 or not remote:
+        return False
+    code, _, err = loop_paths.run_git(plan["specs"], "push", "-q", "-u", "origin", "HEAD")
+    if code != 0:
+        raise RemoteKept(f"the settings are committed in {plan['specs']} but the push to {remote} failed "
+                         f"({err[:200]}): " + FIX.format(specs=plan["specs"])
+                         + "; then `git -C <specs> push -u origin HEAD`")
+    return True

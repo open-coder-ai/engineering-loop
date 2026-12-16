@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.12.
+Version 0.3.13.
 
 - The gate judges GitHub writes only where the loop works (ES-6): the refusals of `gh pr` and `gh issue` writes and of
   `gh api` REST and GraphQL writes to pull requests, issues, comments, labels, milestones and refs now apply, like the
@@ -29,6 +29,18 @@ Version 0.3.12.
   without its comma (`python, 3.9 or later`, `git, gh`) and reads `python` as the interpreter the skills use, so a
   machine with only `python3` or `py -3` passes. The project preflight template shows the line format.
 
+- Install to first run in one step (F-EL-ONBOARD): the first `/engineering-loop:idea-to-pr` or `:run` sets itself up. A
+  platform check runs first (native Windows stops with one line naming WSL), then one message asks the four models, the
+  budget, guardrails and git hooks, and `onboard.py` makes the build-output lines, the specs repo as the sibling folder
+  `<project>-specs` with its first commit, the saved link, the identity check, the complete settings file and the hooks,
+  all or nothing: a failed step removes everything the run made. No check is weaker; the person still approves the
+  split and names every model. Where the specs go is never defaulted: a private GitHub `<owner>/<project>-specs`
+  made with gh (recommended), a clone with a remote, or a labelled local repository; a dismissed question is asked
+  again, never read as a choice. The specs repo's git now passes gh's credential helper written with its absolute path
+  (`!/usr/bin/gh auth git-credential`, what `gh auth setup-git` writes now) when it is the gh found on PATH, gives it
+  the account's gh config folder (the specs git runs with a null XDG_CONFIG_HOME), and prints no "not passed" line
+  for it; any other program or extra argument is still dropped. The `accept-config` refusal names the python that
+  runs here.
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;
   a catch-up session starts only on a conflict or when the merged tree fails a check. `status.md` shows every live
