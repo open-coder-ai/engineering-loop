@@ -11,7 +11,6 @@ import html
 import json
 import os
 import re
-import shutil
 import textwrap
 import subprocess
 import sys
@@ -20,6 +19,9 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "plugins", "engineering-loop", "scripts")
 DEMO = os.path.join(ROOT, "docs", "assets", "demo.json")
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
+
 SVG = os.path.join(ROOT, "docs", "assets", "demo.svg")
 STATIC = os.path.join(ROOT, "docs", "assets", "demo-static.svg")
 STEPS = (("onboard.py", "doctor", None), ("onboard.py", "status", None), ("dry_run.py", "start", 8))
@@ -27,6 +29,12 @@ SHOWN = "python3 <plugin-folder>/scripts/"
 NOTE = ("Captured from real runs on Linux in a throwaway folder. Replaced: the folder's path (~/work), the dry run's "
         "sandbox path (~/dry-run) and the GitHub login (you). The dry run's output is cut after its first lines.")
 WIDTH, LINE, PAD, SECONDS, COLUMNS = 880, 20, 24, 30, 104
+
+
+def run(words, folder, env):
+    """Start one command in the throwaway folder and return the finished process, its text read as UTF-8."""
+    return subprocess.run(words, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", check=False)
 
 
 def capture():
@@ -41,25 +49,21 @@ def capture():
             handle.write("[user]\n\tname = A Person\n\temail = person@example.com\n")
         env = {**os.environ, "HOME": os.path.join(top, "home"), "GIT_CONFIG_GLOBAL": config, "PYTHONUTF8": "1",
                "ENGINEERING_LOOP_HOME": os.path.join(top, "home", ".engineering-loop")}
-        subprocess.run(["git", "init", "-q", project], check=True, env=env)
-        login = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, check=False,
-                               env=env).stdout.strip()
+        run(["git", "init", "-q", project], project, env)
+        login = run(["gh", "api", "user", "--jq", ".login"], project, env).stdout.strip()
         steps = []
         for script, word, keep in STEPS:
-            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script), word], cwd=project, env=env,
-                                  capture_output=True, text=True, encoding="utf-8", check=False)
-            lines = done.stdout.splitlines()[:keep]
-            text = "\n".join(lines)
+            done = run([sys.executable, os.path.join(SCRIPTS, script), word], project, env)
+            text = "\n".join(done.stdout.splitlines()[:keep])
             text = text.replace(os.path.join(top, "work"), "~/work")
             text = re.sub(r"/tmp/engineering-loop-dry-run-\w+", "~/dry-run", text)
             text = text.replace(login, "you") if login else text
             steps.append({"command": f"{SHOWN}{script} {word}", "exit": done.returncode, "output": text.split("\n")})
             if word == "start":
-                subprocess.run([sys.executable, os.path.join(SCRIPTS, "dry_run.py"), "clean"], cwd=project, env=env,
-                               capture_output=True, check=False)
+                run([sys.executable, os.path.join(SCRIPTS, "dry_run.py"), "clean"], project, env)
         return {"note": NOTE, "steps": steps}
     finally:
-        shutil.rmtree(top, ignore_errors=True)
+        loop_paths.rmtree(top, ignore_errors=True)
 
 
 def rows(record):
