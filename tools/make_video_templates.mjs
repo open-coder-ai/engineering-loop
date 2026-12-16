@@ -8,32 +8,32 @@ const css = (C) => `
 html,body{width:1280px;height:720px;overflow:hidden;background:${C.paper};color:${C.ink};
  font-family:"Instrument Sans","DejaVu Sans",system-ui,sans-serif;font-weight:600}
 .mono{font-family:"JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;font-weight:500}
-.scene{display:none;position:absolute;inset:0;padding:64px 80px}
+.scene{display:none;position:absolute;inset:0;padding:72px 96px}
 .scene.on{display:block}
-.eyebrow{font-size:26px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
-.head{font-size:62px;line-height:1.12;margin-top:18px;max-width:1100px}
+.eyebrow{font-size:18px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
+.head{font-size:40px;line-height:1.2;margin-top:14px;max-width:1000px}
 .fade{opacity:0;animation:in .6s ease forwards}
 @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .title{display:flex;flex-direction:column;justify-content:center;height:100%}
-.title h1{font-size:110px;line-height:1.05}
-.title p{font-size:46px;color:${C.soft};margin-top:28px;font-weight:500}
-.rule{width:140px;height:8px;border-radius:4px;background:${C.accent};margin-top:36px}
-.card{margin-top:56px;max-width:980px;border:3px solid ${C.edge};border-radius:22px;background:${C.panel};
- padding:30px 40px 34px}
-.card .label{font-size:24px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:18px}
-.card .line{font-size:44px;line-height:1.35;color:${C.ink}}
-.flow{display:flex;align-items:center;gap:18px;margin-top:80px}
-.node{padding:30px 28px;border:3px solid ${C.edge};border-radius:22px;font-size:40px;white-space:nowrap}
-.arrow{font-size:52px;color:${C.accent}}
-.term{margin-top:40px;border:3px solid ${C.edge};border-radius:18px;background:${C.deep};overflow:hidden}
-.bar{display:flex;align-items:center;gap:12px;padding:14px 22px;background:${C.raised};color:${C.soft};font-size:22px}
-.bar i{width:16px;height:16px;border-radius:50%;background:${C.muted};display:inline-block}
-.body{padding:26px 34px 30px;font-size:29px;line-height:1.5;white-space:pre-wrap;word-break:break-word;min-height:300px}
+.title h1{font-size:72px;line-height:1.05}
+.title p{font-size:30px;color:${C.soft};margin-top:22px;font-weight:500}
+.rule{width:100px;height:6px;border-radius:3px;background:${C.accent};margin-top:30px}
+.card{margin-top:48px;max-width:760px;border:2px solid ${C.edge};border-radius:16px;background:${C.panel};
+ padding:22px 30px 26px}
+.card .label{font-size:16px;letter-spacing:.1em;text-transform:uppercase;color:${C.highlight};margin-bottom:12px}
+.card .line{font-size:28px;line-height:1.4;color:${C.ink}}
+.flow{display:flex;align-items:center;gap:16px;margin-top:64px}
+.node{padding:22px 24px;border:2px solid ${C.edge};border-radius:16px;font-size:28px;white-space:nowrap}
+.arrow{font-size:36px;color:${C.accent}}
+.term{margin-top:36px;max-width:900px;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
+.bar{display:flex;align-items:center;gap:12px;padding:10px 18px;background:${C.raised};color:${C.soft};font-size:16px}
+.bar i{width:12px;height:12px;border-radius:50%;background:${C.muted};display:inline-block}
+.body{padding:22px 28px 26px;font-size:20px;line-height:1.55;white-space:pre-wrap;word-break:break-word;min-height:200px}
 .cmd{color:${C.ink}}.cmd b{color:${C.ok}}.out{color:${C.warm};margin-top:10px}
-.note{font-size:30px;color:${C.soft};margin-top:26px;font-weight:500}
-.list{margin-top:56px;display:flex;flex-direction:column;gap:26px}
-.item{display:flex;align-items:center;gap:26px;font-size:50px}
-.tick{width:58px;height:58px;border-radius:14px;background:${C.ok};color:${C.on_accent};font-size:44px;
+.note{font-size:20px;color:${C.soft};margin-top:22px;font-weight:500}
+.list{margin-top:48px;display:flex;flex-direction:column;gap:22px}
+.item{display:flex;align-items:center;gap:20px;font-size:32px}
+.tick{width:40px;height:40px;border-radius:10px;background:${C.ok};color:${C.on_accent};font-size:28px;
  display:flex;align-items:center;justify-content:center}
 `;
 

@@ -75,7 +75,7 @@ async function make(name) {
     const out = (ext) => path.join(VIDEOS, `${name}.${ext}`);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-an', '-movflags', '+faststart', out('mp4'));
     const palette = path.join(dir, 'p.png');
-    const filters = 'fps=8,scale=640:-1:flags=lanczos';
+    const filters = 'fps=8,scale=480:-1:flags=lanczos';
     ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', `${filters},palettegen=max_colors=48:stats_mode=diff`, palette);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-i', palette, '-lavfi', `${filters}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle`, out('gif'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
