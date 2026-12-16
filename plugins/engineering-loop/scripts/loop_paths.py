@@ -103,7 +103,7 @@ def remove_private(path):
     something is still there."""
     until = time.monotonic() + REMOVE_SECONDS
     for _ in range(REMOVE_PASSES):
-        shutil.rmtree(path, ignore_errors=True)
+        below.remove_tree(path)
         if not os.path.lexists(path) or time.monotonic() > until:
             break
         time.sleep(0.02)

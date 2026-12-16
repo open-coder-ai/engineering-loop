@@ -23,6 +23,29 @@ WINDOWS = unittest.skipUnless(os.name == "nt", "real Windows calls run only on W
 POSIX = unittest.skipIf(os.name == "nt", "the fake kernel stands on POSIX paths")
 
 
+class RemoveTree(unittest.TestCase):
+    """A private folder holding read-only object files (git's on Windows) is deleted whole."""
+
+    def test_a_tree_with_read_only_files_is_removed_and_a_link_is_not_followed(self):
+        top = tempfile.mkdtemp()
+        outside = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, outside, True)
+        write(top, "objects/ab/cdef", "x\n")
+        write(outside, "keep", "kept\n")
+        os.chmod(os.path.join(top, "objects", "ab", "cdef"), 0o400)
+        loop_paths_below.remove_tree(top)
+        self.assertFalse(os.path.lexists(top))
+        self.assertTrue(os.path.exists(os.path.join(outside, "keep")))
+
+    def test_remove_private_goes_through_it(self):
+        top = tempfile.mkdtemp()
+        write(top, "objects/ab/cdef", "x\n")
+        with mock.patch.object(loop_paths_below, "remove_tree", wraps=loop_paths_below.remove_tree) as called:
+            loop_paths.remove_private(top)
+        self.assertTrue(called.called)
+        self.assertFalse(os.path.lexists(top))
+
+
 class Names(unittest.TestCase):
     """A name below a folder is one Windows opens as itself."""
 

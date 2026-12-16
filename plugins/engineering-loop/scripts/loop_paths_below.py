@@ -1,6 +1,8 @@
 """Open, list, make and remove names below an open folder: descriptors with dir_fd where the system has it, held folder
 handles on Windows (loop_paths_win). The snapshot calls these and never names a platform."""
 import os
+import shutil
+import stat
 try:
     import fcntl
 except ImportError:  # Windows: the lock is msvcrt's; the snapshot's own checks still refuse a lost update
@@ -162,3 +164,17 @@ def lock_now(descriptor):
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
     else:
         msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)  # one byte at the start of the file
+
+
+def remove_tree(path):
+    """Delete a folder tree, ignoring what cannot go. On Windows git writes its objects read-only and a read-only file
+    cannot be deleted, so every file and folder is made writable first (a link is never followed)."""
+    if os.name == "nt":
+        for folder, names, files in os.walk(path):
+            for name in names + files:
+                try:
+                    if not os.path.islink(os.path.join(folder, name)):
+                        os.chmod(os.path.join(folder, name), stat.S_IWRITE)
+                except OSError:
+                    pass
+    shutil.rmtree(path, ignore_errors=True)
