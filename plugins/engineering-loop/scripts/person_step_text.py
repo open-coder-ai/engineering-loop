@@ -25,6 +25,8 @@ WHAT = {
                      "core.fsmonitor and the other guarded keys), so a change made before this is no longer refused",
     "accept-finding": "accept one open blocking finding of the close-time security review, {target}, so the close is "
                       "no longer refused for it at that head (a new head voids it); read the row and the reason first",
+    "accept-check": "accept one failed preflight check of the approved split {target}, so start and resume pass it "
+                    "as accepted by the name you give and stop on every other fail; it holds for this approval only",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -54,6 +56,9 @@ def target(words):
             value("--head"), value("--row"), value("--reason"))), "?")
         return (f"row {value('--row') or '?'} of {spec} at head {value('--head') or '?'}, "
                 f"reason: {value('--reason') or '?'}")
+    if words[0] == "accept-check":
+        return (f"check {value('--check') or '?'} of {next((w for w in words[1:] if not w.startswith('-')), '?')}, "
+                f"by {value('--by') or '?'}, reason: {value('--reason') or '?'}")
     if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"

@@ -817,10 +817,11 @@ class Sensitive(Case):
         write(self.folder, "rules.md", "## Sensitive paths\n- secrets/**\n* .github/**\n")
         self.assertEqual(self.status(preflight.check_sensitive)[0], "pass")
 
-    def test_the_failure_says_to_edit_the_settings_line(self):
+    def test_the_failure_names_the_command_that_copies_the_list(self):
         write(self.folder, "rules.md", "## Sensitive paths\nsecrets/**, .github/**, infra/**\n")
         _, message = self.status(preflight.check_sensitive)
-        self.assertIn("edit the Sensitive paths line in the settings file to match rules.md", message)
+        self.assertIn("sync_settings.py", message)
+        self.assertIn("a person", message)
 
     def test_passes_with_none_on_both_sides(self):
         write(self.folder, "rules.md", "## Sensitive paths\n[globs, or none]   <!-- note -->\n")

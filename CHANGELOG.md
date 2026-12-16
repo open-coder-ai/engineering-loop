@@ -9,7 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.10.
+Version 0.3.11.
+
+- Intake leaves a folder that passes preflight, and a person can record an accepted check (ES-2): `sync_settings.py`
+  copies rules.md's Sensitive paths into the settings file (the template placeholder is no longer read as two paths);
+  `check_backlog.py check` refuses an Outside programs line the preflight cannot read and a settings file that differs
+  from rules.md; `preflight.py draft` runs every check but the approval, the agent probe and the settings lines on a
+  folder not yet approved; the intake skill runs these before the reviewers, and after the last review round makes only
+  the fixes that round asked for (any other change gets one more counted round). `preflight_accept.py accept-check` is
+  a person's step at the app's permission prompt: it records one failed check 7, 8 or 11 for one approved split, with
+  the person's name and reason, in the loop's home; `preflight.py` then passes it as "accepted by NAME: REASON" until
+  the approval changes and still fails on every other check.
 
 - Parallel features finish without catch-up sessions (F-EL-STATE2): when the project branch moved while a feature
   ran, the driver merges it into the feature itself when git finds no conflict and runs the same checks on the result;

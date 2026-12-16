@@ -9,6 +9,7 @@ import uuid
 import folder_context
 import gate_unread
 import loop_paths
+import preflight_accept
 import project_run
 import suite_clone
 from loop_md import console_replace
@@ -43,6 +44,8 @@ CHECKS = (
 
 
 REPO_CHECKS = (2, 3, 5, 6)
+DRAFT_SKIPS = {1: "no approval is asked for before the person approves", 11: "the probe session starts with the "
+               "project, not at intake", 13: "approve writes the settings lines this compares"}
 
 
 def run_checks(ctx, out=sys.stdout):
@@ -52,7 +55,11 @@ def run_checks(ctx, out=sys.stdout):
     for number, name, function in CHECKS:
         if ctx.get("repo_only") and number not in REPO_CHECKS:
             continue
-        if not ctx.get("repo_only") and number in GATED and found and found[0] != "pass":
+        if ctx.get("draft") and number in DRAFT_SKIPS:
+            print(f"{'skipped':<7} {number:>2} {name}: {DRAFT_SKIPS[number]} (draft)", file=out)
+            found.append("skipped")
+            continue
+        if not ctx.get("repo_only") and not ctx.get("draft") and number in GATED and found and found[0] != "pass":
             status, message = "fail", NOT_RUN
             print(f"{status:<7} {number:>2} {name}: {message}", file=out)
             found.append(status)
@@ -61,7 +68,10 @@ def run_checks(ctx, out=sys.stdout):
             status, message = folder_context.swap(ctx, number, function)(ctx)
         except (OSError, subprocess.SubprocessError) as error:
             status, message = "fail", f"could not run ({type(error).__name__}); a person must run this check by hand"
+        status, message, hint = preflight_accept.apply(ctx, number, status, message)
         print(f"{status:<7} {number:>2} {name}: {message}", file=out)
+        if hint:
+            print(hint, file=out)
         found.append(status)
         extra = ctx.pop("after", None)
         if extra:
@@ -74,9 +84,11 @@ def main(argv=None):
     """Run the checks; exit 0 when every one passes or skips, 1 when any fails, 2 when they could not run."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("words", nargs="*", help="[check | repo] [project folder]; found from the repo if omitted. "
-                                                 "repo runs only the repository checks (2, 3, 5, 6), which need no "
-                                                 "approval or backlog: intake runs it before it writes the backlog")
+    parser.add_argument("words", nargs="*", help="[check | repo | draft] [project folder]; found from the repo if "
+                                                 "omitted. repo runs only the repository checks (2, 3, 5, 6), which "
+                                                 "need no approval or backlog: intake runs it before it writes the "
+                                                 "backlog. draft runs every check but the approval, the agent probe "
+                                                 "and the settings lines (1, 11, 13) on a folder not yet approved")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--specs", help="use this specs repo instead of the saved one")
     parser.add_argument("--gh", default="gh", help="the gh command line")
@@ -86,17 +98,18 @@ def main(argv=None):
     parser.add_argument("--timeout", type=int, default=project_run.COMMAND_SECONDS,
                         help="seconds a command or the probe session may take")
     args = parser.parse_args(argv)
-    mode = args.words[0] if args.words[:1] in (["check"], ["repo"]) else "check"
-    words = args.words[1:] if args.words[:1] in (["check"], ["repo"]) else args.words
+    named = args.words[:1] in (["check"], ["repo"], ["draft"])
+    mode = args.words[0] if named else "check"
+    words = args.words[1:] if named else args.words
     if len(words) > 1:
         parser.error("at most one project folder")
-    if mode == "repo" and (gate_unread.item_session() or os.environ.get("ENGINEERING_LOOP_ALLOWED")):
-        print("error: preflight.py repo runs the commands preflight.md names with no approval, so it runs only at "
+    if mode != "check" and (gate_unread.item_session() or os.environ.get("ENGINEERING_LOOP_ALLOWED")):
+        print(f"error: preflight.py {mode} runs the commands preflight.md names with no approval, so it runs only at "
               "intake, in the person's own session, never in an item session", file=sys.stderr)
         return 2
     try:
         ctx = build_context(args, words)
-        ctx["repo_only"] = mode == "repo"
+        ctx["repo_only"], ctx["draft"] = mode == "repo", mode == "draft"
         found = run_checks(ctx)
         for line in folder_context.report(ctx, report_rules, token_rights, separation_lines):
             print(line)
