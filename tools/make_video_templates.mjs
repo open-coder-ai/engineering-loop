@@ -8,13 +8,14 @@ const css = (C) => `
 html,body{width:1280px;height:720px;overflow:hidden;background:${C.paper};color:${C.ink};
  font-family:"Instrument Sans","DejaVu Sans",system-ui,sans-serif;font-weight:600}
 .mono{font-family:"JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;font-weight:500}
-.scene{display:none;position:absolute;inset:0;padding:72px 96px}
-.scene.on{display:block}
+.scene{display:none;position:absolute;inset:0;padding:48px 96px;align-items:center;justify-content:center}
+.scene.on{display:flex}
+.block{width:max-content;max-width:1000px;text-align:left}
 .eyebrow{font-size:18px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
 .head{font-size:40px;line-height:1.2;margin-top:14px;max-width:1000px}
 .fade{opacity:0;animation:in .6s ease forwards}
 @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.title{display:flex;flex-direction:column;justify-content:center;height:100%}
+.title{display:flex;flex-direction:column}
 .title h1{font-size:72px;line-height:1.05}
 .title p{font-size:30px;color:${C.soft};margin-top:22px;font-weight:500}
 .rule{width:100px;height:6px;border-radius:3px;background:${C.accent};margin-top:30px}
@@ -25,7 +26,7 @@ html,body{width:1280px;height:720px;overflow:hidden;background:${C.paper};color:
 .flow{display:flex;align-items:center;gap:16px;margin-top:64px}
 .node{padding:22px 24px;border:2px solid ${C.edge};border-radius:16px;font-size:28px;white-space:nowrap}
 .arrow{font-size:36px;color:${C.accent}}
-.term{margin-top:36px;max-width:900px;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
+.term{margin-top:36px;width:820px;border:2px solid ${C.edge};border-radius:14px;background:${C.deep};overflow:hidden}
 .bar{display:flex;align-items:center;gap:12px;padding:10px 18px;background:${C.raised};color:${C.soft};font-size:16px}
 .bar i{width:12px;height:12px;border-radius:50%;background:${C.muted};display:inline-block}
 .body{padding:22px 28px 26px;font-size:20px;line-height:1.55;white-space:pre-wrap;word-break:break-word;min-height:200px}
@@ -70,8 +71,8 @@ const title = (s) => `<div class="title"><h1 class="fade">${esc(s.text)}</h1>` +
 const KINDS = { title, step, terminal, checklist };
 
 export function buildHtml(scenes, C) {
-  const html = scenes.map((s, i) => `<section class="scene" id="s${i}">${KINDS[s.kind](
-    s.flow ? { ...s, flow: s.flow.map((f) => ({ ...f, color: C.fill[f.fill] || C.panel })) } : s)}</section>`).join('');
+  const html = scenes.map((s, i) => `<section class="scene" id="s${i}"><div class="block">${KINDS[s.kind](
+    s.flow ? { ...s, flow: s.flow.map((f) => ({ ...f, color: C.fill[f.fill] || C.panel })) } : s)}</div></section>`).join('');
   const script = `window.show=(i)=>{document.querySelectorAll('.scene').forEach((e,k)=>{e.classList.remove('on');` +
     `if(k===i){void e.offsetWidth;e.classList.add('on')}})}`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>${css(C)}</style></head><body>${html}` +
