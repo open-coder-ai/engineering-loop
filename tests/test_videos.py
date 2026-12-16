@@ -117,9 +117,11 @@ class VideoTests(unittest.TestCase):
             palette = json.load(handle)
         paper = tuple(int(palette["paper"][i:i + 2], 16) for i in (1, 3, 5))
         for name in names():
-            _, _, pixels = first_frame(os.path.join(VIDEOS, f"{name}.gif"))
+            width, height, pixels = first_frame(os.path.join(VIDEOS, f"{name}.gif"))
             mean = sum(luminance(p) for p in pixels) / len(pixels)
             ink = sum(1 for p in pixels if luminance(p) > 180) / len(pixels)
+            edge = [pixels[y * width + width - 1] for y in range(height)]
+            self.assertLess(max(luminance(p) for p in edge), 60, f"{name}.gif has a bright line at its right edge")
             self.assertTrue(mean > luminance(paper) + 6 or ink > 0.005,
                             f"{name}.gif opens on a blank frame (mean {mean:.1f}, text pixels {ink:.4f})")
 
