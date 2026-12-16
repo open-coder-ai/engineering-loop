@@ -13,5 +13,6 @@ test_gate_positional_writes
 test_gate_review_round2
 test_gate_run3
 test_gate_trial_refusals
+test_gate_windows_forms
 test_skill_commands
 test_special_git_files
