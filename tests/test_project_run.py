@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import socket
@@ -28,6 +29,10 @@ import verify_box
 
 PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are POSIX: this system has no os.killpg")
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; os.kill with SIGTERM terminates there
+
+
+# `$!` in an MSYS bash is its own process number; where /proc/<pid>/winpid exists, the Windows one replaces it in the file
+WINPID = "[ -r /proc/$!/winpid ] && cat /proc/$!/winpid > {0}; "
 
 
 def kill_tree(pid):
@@ -483,7 +488,7 @@ class Unit(unittest.TestCase):
 
     def test_run_suite_ends_the_whole_group_on_a_timeout_and_on_an_interrupt(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
+            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; " + WINPID.format("pids") + "wait"], "hours": 2 / 3600}}
             self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
             pid = read_pid(os.path.join(tmp, "pids"))
             for _ in range(100):
@@ -491,7 +496,7 @@ class Unit(unittest.TestCase):
                     break
                 time.sleep(0.1)
             self.assertFalse(project_run.alive(pid))
-            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
+            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; " + WINPID.format("pids2") + "wait"], "hours": 1}
             def interrupt(*_args, **_kwargs):
                 """Wait for the suite to start its child (its pid written, not only the file made), then interrupt."""
                 read_pid(os.path.join(tmp, "pids2"))
@@ -1100,7 +1105,7 @@ class ProjectHarness(unittest.TestCase):
         path = os.path.join(folder, "agent-that-cannot-run")
         write(folder, "agent-that-cannot-run", "\x00not a program\n")
         os.chmod(path, 0o700)
-        return path
+        return shlex.quote(path.replace("\\", "/"))  # as a person writes a path in a command (a backslash is an escape)
 
     def command(self, name, *extra):
         """Return the full command line of one driver command, ready to run."""
@@ -1504,7 +1509,8 @@ class Projects(ProjectHarness):
         self.assertEqual(self.states()["W002"], "running")
         self.set_plan({})
         code, out, err = self.driver("resume")
-        self.assertEqual(code, 0, out + err)
+        self.assertEqual(code, 0, f"{out}{err} [driver {driver.pid} alive: {project_run.alive(driver.pid)}, "
+                                  f"session {session} alive: {project_run.alive(session)}]")
         self.assertEqual(set(self.states().values()), {"merged"})
         self.assertEqual(self.events_seen().count("branch_pushed W002"), 1)
         self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)

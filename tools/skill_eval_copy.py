@@ -1,4 +1,4 @@
-"""Copy a built fixture state for each sample (tools/skill_eval.py)."""
+"""Copy a built fixture state for each sample, and say how bash is given its script (tools/skill_eval.py)."""
 import os
 import shutil
 
@@ -27,3 +27,13 @@ def copy_state(template, state):
         raise CannotCheck(f"cannot check: the copy of {template} still names the template's origin")
     with open(config, "w", encoding="utf-8") as handle:
         handle.write(text)
+
+
+def script_argv(shell, script, folder):
+    """Return the command that runs a sample's bash script from a file written in folder (outside the work tree), not
+    from `bash -c`: on Windows bash reads its command line through the C runtime's rules, which take a backslash
+    off a `\\n` before the script sees it."""
+    path = os.path.join(folder, "sample.sh")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(script)
+    return [shell, "--noprofile", "--norc", path.replace("\\", "/")]

@@ -23,7 +23,7 @@ class BaseMoved(DeliverCase):
 
     def put_loose(self, sha):
         """Write a sha into the project branch's ref file, as a program with no git would."""
-        with open(self.ref_file(), "w", encoding="utf-8") as handle:
+        with open(self.ref_file(), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(sha + "\n")
 
     def assert_parked_naming_both(self, moved_to):
@@ -44,10 +44,10 @@ class BaseMoved(DeliverCase):
         self.git("pack-refs", "--all", repo=self.bare)
         self.assertFalse(os.path.exists(self.ref_file()))
         path = os.path.join(self.bare, "packed-refs")
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8", newline="") as handle:  # git's own line ends, not the platform's
             text = handle.read()
         self.assertIn(self.project_tip, text)
-        with open(path, "w", encoding="utf-8") as handle:
+        with open(path, "w", encoding="utf-8", newline="") as handle:
             handle.write(text.replace(self.project_tip, old))
         self.assert_parked_naming_both(old)
 

@@ -30,7 +30,7 @@ import time
 import uuid
 
 from skill_eval_commands import CannotCheck, check_commands, command_problems, commands_of_paths, commands_of_script
-from skill_eval_copy import copy_state
+from skill_eval_copy import copy_state, script_argv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1336,7 +1336,7 @@ def run_sample(case, sample, root=ROOT):
         state = os.path.join(scratch, "state")
         copy_state(template, state)
         out = os.path.join(scratch, "out")
-        code = run_bounded([shell, "--noprofile", "--norc", "-c", sample["script"]], os.path.join(state, "work"),
+        code = run_bounded(script_argv(shell, sample["script"], scratch), os.path.join(state, "work"),
                            git_env(state), LIMITS["sample_seconds"], out)
         if code is None:
             done = (f"ran past {LIMITS['sample_seconds']} s", [])
