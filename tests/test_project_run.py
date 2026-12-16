@@ -1488,6 +1488,13 @@ class Projects(ProjectHarness):
         self.assertIn("is not pushed", item["reason"])
         self.assertFalse(self.on_project_branch(item["commit"]))
 
+    def lock_holder(self):
+        """Return the pid the driver lock of this project names."""
+        tag = hashlib.sha256(self.folder.encode("utf-8")).hexdigest()[:10]
+        path = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run", f"{os.path.basename(self.folder)}-{tag}.lock")
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)["pid"]
+
     def test_killing_the_driver_in_the_middle_of_an_item_and_resuming_makes_no_second_item_branch(self):
         self.set_plan({"W001": "merge", "W002": "slow"})
         driver = subprocess.Popen(self.command("start"), env={**os.environ, **self.env}, stdout=subprocess.PIPE,
@@ -1499,8 +1506,11 @@ class Projects(ProjectHarness):
             time.sleep(0.1)
         self.assertTrue(os.path.exists(self.marker), "the stand-in never reached the slow item")
         session = self.status()["session"]["pid"]
+        held = self.lock_holder()
         driver.kill()
         driver.wait()
+        if held != driver.pid:  # os.execv starts a new process on Windows: the one that holds the lock is not the one started
+            kill_tree(held)
         kill_tree(session)
         for _ in range(100):
             if not project_run.alive(session):
@@ -1516,7 +1526,9 @@ class Projects(ProjectHarness):
         self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)
 
     def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
-        self.assertEqual(self.driver("start", "--agent-command", self.unrunnable_agent())[0], 2)
+        code, out, err = self.driver("start", "--agent-command", self.unrunnable_agent())
+        self.assertEqual(code, 2, out + err)
+        self.assertTrue(os.path.exists(os.path.join(self.project, "status.json")), out + err)
         status = self.status()
         status["session"] = {"pid": os.getpid(), "started_at": "x"}
         write(self.project, "status.json", json.dumps(status))
