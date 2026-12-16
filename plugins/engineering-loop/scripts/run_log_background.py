@@ -1,4 +1,5 @@
 """Close a background agent's start in the run log from its completion notice in the session transcript."""
+import html
 import json
 import os
 import re
@@ -63,39 +64,59 @@ def launches(lines, read_fields):
                 if fields is not None and block.get("id"):
                     found[block["id"]] = {"fields": fields, "model": block["input"].get("model"), "agent_id": None}
             elif block.get("type") == "tool_result" and block.get("tool_use_id") in found:
+                result = line.get("toolUseResult") if isinstance(line.get("toolUseResult"), dict) else {}
                 said = AGENT_ID.search(" ".join(strings(block.get("content"))))
-                if said:
-                    found[block["tool_use_id"]]["agent_id"] = said.group(1)
+                agent_id = result.get("agentId") if isinstance(result.get("agentId"), str) else None
+                found[block["tool_use_id"]]["agent_id"] = agent_id or (said.group(1) if said else None)
     return found
 
 
-def user_texts(line):
-    """Return the texts a person-side (user) turn carries as its own words: a string content, or text blocks. A tool
-    result is not one: an agent's reply is data, and a notice inside it is never a completion."""
-    message = line.get("message") if isinstance(line.get("message"), dict) else {}
-    content = message.get("content")
-    if line.get("type") != "user" or not message:
-        return []
-    if isinstance(content, str):
-        return [content]
-    return [block["text"] for block in blocks(line)
-            if block.get("type") == "text" and isinstance(block.get("text"), str)]
+def harness_notices(line):
+    """Return (text, usage dict) for a line the harness wrote as a task notice, else None. Two shapes only: a queued
+    command attachment (mid-turn) and a user turn marked with the notice origin (lead idle). Both carry a mark only the
+    harness sets, so a notice quoted in a reply or a tool result is never one."""
+    attachment = line.get("attachment") if isinstance(line.get("attachment"), dict) else {}
+    if line.get("type") == "attachment" and attachment.get("type") == "queued_command":
+        origin = attachment.get("origin") if isinstance(attachment.get("origin"), dict) else {}
+        if "task-notification" in (attachment.get("commandMode"), origin.get("kind")):
+            usage = attachment.get("usage") if isinstance(attachment.get("usage"), dict) else {}
+            return (attachment.get("prompt") if isinstance(attachment.get("prompt"), str) else ""), usage
+    origin = line.get("origin") if isinstance(line.get("origin"), dict) else {}
+    if line.get("type") == "user" and origin.get("kind") == "task-notification":
+        message = line.get("message") if isinstance(line.get("message"), dict) else {}
+        content = message.get("content")
+        if isinstance(content, list):
+            content = " ".join(block["text"] for block in blocks(line)
+                               if block.get("type") == "text" and isinstance(block.get("text"), str))
+        return (content if isinstance(content, str) else ""), {}
+    return None
+
+
+def count(*values):
+    """Return the first value that is a whole non-negative number, or a digit string as a number, else None."""
+    for value in values:
+        if type(value) is int and value >= 0:
+            return value
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+    return None
 
 
 def notices(lines):
-    """Return one dict (task, use, status, tokens, ms) for each completion notice in the transcript: a user turn
-    that begins with the notice, and only its first notice, so a reply that quotes one closes nothing."""
+    """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; only the
+    first notice of a line counts. The tokens are the usage the line carries, else the notice's subagent_tokens."""
     found = []
     for line in lines:
-        for text in user_texts(line):
-            body = NOTICE.match(text.lstrip())
-            if body is None:
-                continue
-            number = {name: tag(body.group(1), name) for name in ("total_tokens", "duration_ms")}
-            found.append({"task": tag(body.group(1), "task-id"), "use": tag(body.group(1), "tool-use-id"),
-                          "status": tag(body.group(1), "status").lower() or "completed",
-                          "tokens": int(number["total_tokens"]) if number["total_tokens"].isdigit() else None,
-                          "ms": int(number["duration_ms"]) if number["duration_ms"].isdigit() else None})
+        said = harness_notices(line)
+        body = NOTICE.search(html.unescape(said[0])) if said else None
+        if body is None:
+            continue
+        usage, text = said[1], body.group(1)
+        found.append({"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
+                      "status": tag(text, "status").lower() or "completed",
+                      "tokens": count(usage.get("totalTokens"), tag(text, "subagent_tokens"),
+                                      tag(text, "total_tokens")),
+                      "ms": count(usage.get("durationMs"), tag(text, "duration_ms"))})
     return found
 
 

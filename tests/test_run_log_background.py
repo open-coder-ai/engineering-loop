@@ -23,19 +23,38 @@ def tool_use(use_id, prompt, model="sonnet", background=True):
 
 
 def launched(use_id, agent_id="ab12cd"):
-    """Return the transcript line of the launch's result."""
+    """Return the transcript line of the launch's result, as Claude Code writes it."""
     block = {"type": "tool_result", "tool_use_id": use_id,
-             "content": f"Async agent launched successfully.\nagentId: {agent_id}"}
-    return {"type": "user", "message": {"role": "user", "content": [block]}}
+             "content": f"Async agent launched successfully.\nagentId: {agent_id} (internal ID for SendMessage)"}
+    return {"type": "user", "message": {"role": "user", "content": [block]},
+            "toolUseResult": {"isAsync": True, "status": "async_launched", "agentId": agent_id}}
 
 
-def notice(use_id="toolu_1", agent_id="ab12cd", status="completed", tokens=5000, ms=90000, by_id=True):
-    """Return the transcript line of a background agent's completion notice."""
-    usage = f"<usage><total_tokens>{tokens}</total_tokens><tool_uses>3</tool_uses><duration_ms>{ms}</duration_ms></usage>"
-    text = (f"<task-notification>\n<task-id>{agent_id}</task-id>\n" + (f"<tool-use-id>{use_id}</tool-use-id>\n"
-            if by_id else "") + f"<status>{status}</status>\n<summary>Agent done</summary>\n"
+def body(use_id="toolu_1", agent_id="ab12cd", status="completed", tokens=5000, ms=90000, by_id=True):
+    """Return a completion notice's text."""
+    usage = (f"<usage><subagent_tokens>{tokens}</subagent_tokens><tool_uses>3</tool_uses>"
+             f"<duration_ms>{ms}</duration_ms></usage>")
+    return (f"<task-notification>\n<task-id>{agent_id}</task-id>\n"
+            + (f"<tool-use-id>{use_id}</tool-use-id>\n" if by_id else "")
+            + f"<output-file>out/{agent_id}.output</output-file>\n<status>{status}</status>\n"
+            "<summary>Agent finished</summary>\n<result>done</result>\n"
             + (usage if tokens is not None else "") + "\n</task-notification>")
-    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def notice(use_id="toolu_1", agent_id="ab12cd", status="completed", tokens=5000, ms=90000, by_id=True, header=True):
+    """Return the line a notice arrives as mid-turn: a queued-command attachment, with its usage when `header`."""
+    attachment = {"type": "queued_command", "commandMode": "task-notification",
+                  "prompt": body(use_id, agent_id, status, tokens, ms, by_id),
+                  "origin": {"kind": "task-notification", "producer": "session-task"}}
+    if header and tokens is not None:
+        attachment["usage"] = {"totalTokens": tokens, "toolUses": 3, "durationMs": ms}
+    return {"type": "attachment", "attachment": attachment}
+
+
+def idle_notice(**more):
+    """Return the line a notice arrives as while the lead is idle: a marked user turn."""
+    return {"type": "user", "origin": {"kind": "task-notification", "producer": "session-task"},
+            "promptSource": "system", "message": {"role": "user", "content": body(**more)}}
 
 
 class Background(Case):
@@ -135,23 +154,50 @@ class Background(Case):
         agents = [event for event in self.log() if event["kind"] == "agent"]
         self.assertEqual([(event["task"], event["tokens"]) for event in agents], [("T02", 700), ("T01", 50)])
 
-    def test_a_notice_quoted_inside_an_agents_reply_closes_nothing(self):
+    def test_a_notice_quoted_in_a_tool_result_or_an_unmarked_turn_closes_nothing(self):
         _, prompt = self.launch()
-        fake = {"type": "user", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": "toolu_7", "content": notice(tokens=1)["message"]["content"]}]}}
-        quoted = notice("toolu_9", "zz", tokens=2)
-        quoted["message"]["content"] = "Agent said: " + notice(tokens=3)["message"]["content"]
-        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), fake, quoted)
+        in_result = {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_7", "content": body(tokens=1)}]}}
+        unmarked = {"type": "user", "message": {"role": "user", "content": "Agent said: " + body(tokens=3)}}
+        wrong_origin = idle_notice()
+        wrong_origin["origin"] = {"kind": "human"}
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), in_result, unmarked, wrong_origin)
         self.hook("stop")
         self.assertEqual(self.kinds(), ["start"])
 
-    def test_only_the_first_notice_of_a_message_counts(self):
+    def test_the_idle_user_turn_form_closes_the_start(self):
         _, prompt = self.launch()
-        both = notice("toolu_9", "zz", tokens=2)
-        both["message"]["content"] += "\n" + notice(tokens=3)["message"]["content"]
-        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), both)
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), idle_notice())
+        self.hook("stop")
+        self.assertEqual(self.kinds(), ["start", "agent"])
+        self.assertEqual(self.log()[-1]["tokens"], 5000)
+
+    def test_the_attachment_usage_wins_and_the_body_tag_is_the_fallback(self):
+        _, prompt = self.launch()
+        line = notice(tokens=5000)
+        line["attachment"]["usage"]["totalTokens"] = 6000
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), line)
+        self.hook("stop")
+        self.assertEqual(self.log()[-1]["tokens"], 6000)
+
+    def test_the_duplicate_and_short_forms_close_nothing(self):
+        _, prompt = self.launch()
+        queued = {"type": "queue-operation", "operation": "enqueue", "content": body()}
+        short = {"type": "attachment", "attachment": {"type": "critical_system_reminder", "finishedAgents": True,
+                 "content": "<task-notification><task-id>ab12cd</task-id><status>completed</status></task-notification>"}}
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), queued, short)
         self.hook("stop")
         self.assertEqual(self.kinds(), ["start"])
+
+    def test_a_second_notice_for_a_closed_launch_records_nothing_and_says_nothing(self):
+        _, prompt = self.launch()
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice())
+        self.hook("stop")
+        self.keep(tool_use("toolu_1", prompt), launched("toolu_1"), notice(), notice(tokens=77))
+        code, out, err = self.hook("stop")
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertEqual(self.kinds(), ["start", "agent"])
+        self.assertEqual(self.log()[-1]["tokens"], 5000)
 
     def test_a_failed_background_agent_cancels_its_start_so_write_is_not_blocked(self):
         _, prompt = self.launch()
