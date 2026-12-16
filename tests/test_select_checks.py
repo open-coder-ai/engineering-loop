@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
+from helpers import BASH, SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import select_checks
@@ -545,7 +545,7 @@ class SelectChecks(RepoCase):
     @unittest.skipUnless(shutil.which("bash") and os.path.exists("/dev/fd"), "needs bash process substitution")
     def test_a_plan_from_process_substitution_is_read(self):
         script = os.path.join(SCRIPTS, "select_checks.py")
-        result = subprocess.run(["bash", "-c", 'python3 "$0" plan <(cat "$1") --task T01 --repo "$2"', script,
+        result = subprocess.run([BASH, "-c", 'python3 "$0" plan <(cat "$1") --task T01 --repo "$2"', script,
                                  self.plan, self.repo], capture_output=True, text=True, env={**os.environ, **self.env},
                                 check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 import helpers  # noqa: F401  (sets the suite's own HOME and git config)
+from helpers import BASH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "commit-hygiene.yml")
@@ -52,7 +53,7 @@ class CommitHygiene(unittest.TestCase):
         with open(script, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(step_script())
         env = {**os.environ, "BASE_SHA": base, "HEAD_SHA": head, "ACTOR": "someone"}
-        done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", ".step.sh"], cwd=self.repo, env=env,
+        done = subprocess.run([BASH, "--noprofile", "--norc", "-eo", "pipefail", ".step.sh"], cwd=self.repo, env=env,
                               capture_output=True, text=True, check=False)
         return done.returncode, done.stdout + done.stderr
 

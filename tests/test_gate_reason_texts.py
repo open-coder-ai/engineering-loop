@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
@@ -39,7 +40,7 @@ class RemediesWork(unittest.TestCase):
     def test_an_unreadable_git_folder_keeps_the_decision_and_the_generic_text(self):
         repo = self.path("r")
         subprocess.run(["git", "init", "-q", repo], check=True)
-        shutil.rmtree(os.path.join(repo, ".git"))
+        helpers.rmtree(os.path.join(repo, ".git"))
         os.mkdir(os.path.join(repo, ".git"))
         with mock.patch("os.listdir", side_effect=PermissionError("denied")):
             why = loop_gate.stuck_repo(repo)
@@ -51,7 +52,7 @@ class RemediesWork(unittest.TestCase):
         for char in ("\u061c", "\u00ad", "\U000e0041", "\u2029", "\u200b"):
             folder = self.path(f"a{char}b")
             subprocess.run(["git", "init", "-q", folder], check=True)
-            shutil.rmtree(os.path.join(folder, ".git"))
+            helpers.rmtree(os.path.join(folder, ".git"))
             os.mkdir(os.path.join(folder, ".git"))
             why = loop_gate.stuck_repo(folder)
             self.assertNotIn(char, why)
@@ -60,7 +61,7 @@ class RemediesWork(unittest.TestCase):
     def test_bidi_and_format_controls_are_written_out(self):
         folder = self.path("a\u202eb\u2066c\u200fd")
         subprocess.run(["git", "init", "-q", folder], check=True)
-        shutil.rmtree(os.path.join(folder, ".git"))
+        helpers.rmtree(os.path.join(folder, ".git"))
         os.mkdir(os.path.join(folder, ".git"))
         why = loop_gate.stuck_repo(folder)
         for mark in ("\u202e", "\u2066", "\u200f"):

@@ -12,7 +12,8 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, accept_config, fake_gh, run_script, seal, write
+import helpers
+from helpers import SCRIPTS, SH, RepoCase, accept_config, fake_gh, run_script, seal, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -1398,7 +1399,7 @@ class LoopGate(RepoCase):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
                    "cwd": cwd or self.repo}
         env = {**self.env, "PATH": bin_folder.name, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS), **(extra or {})}
-        result = subprocess.run(["/bin/sh", "-c", self.hook_command()[0]], input=json.dumps(payload), env=env,
+        result = subprocess.run([SH, "-c", self.hook_command()[0]], input=json.dumps(payload), env=env,
                                 cwd=cwd or self.repo, capture_output=True, text=True, check=False)
         return result.returncode, result.stdout, result.stderr
 
@@ -1815,7 +1816,7 @@ class KnownFailsClosed(RepoCase):
         self.assert_plain_work_passes()
 
     def test_a_git_file_pointing_at_a_missing_folder_refuses_git_and_names_the_path(self):
-        shutil.rmtree(os.path.join(self.repo, ".git"))
+        helpers.rmtree(os.path.join(self.repo, ".git"))
         with open(os.path.join(self.repo, ".git"), "w", encoding="utf-8") as handle:
             handle.write("gitdir: /no/such/folder/worktrees/w\n")
         self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to repair it"])
@@ -1828,14 +1829,14 @@ class KnownFailsClosed(RepoCase):
             self.assert_plain_work_passes()
 
     def test_an_empty_git_folder_refuses_git_and_says_a_person_has_to_restore_it(self):
-        shutil.rmtree(os.path.join(self.repo, ".git"))
+        helpers.rmtree(os.path.join(self.repo, ".git"))
         os.mkdir(os.path.join(self.repo, ".git"))
         self.assert_refused_everywhere([os.path.join(self.repo, ".git"), "a person has to repair it"])
         self.assert_plain_work_passes()
 
     def test_a_git_file_that_cannot_be_read_still_fails_shut_for_every_command(self):
         # As on the base: reading the .git file raises, so the gate fails before it can look and refuses all of them.
-        shutil.rmtree(os.path.join(self.repo, ".git"))
+        helpers.rmtree(os.path.join(self.repo, ".git"))
         dot_git = os.path.join(self.repo, ".git")
         with open(dot_git, "w", encoding="utf-8") as handle:
             handle.write("gitdir: /no/such/folder\n")
@@ -1902,7 +1903,7 @@ class KnownFailsClosed(RepoCase):
         self.assertIn("git and gh commands here are refused", self.ask("git-lfs ls-files"))
 
     def test_a_git_file_is_read_with_a_cap(self):
-        shutil.rmtree(os.path.join(self.repo, ".git"))
+        helpers.rmtree(os.path.join(self.repo, ".git"))
         with open(os.path.join(self.repo, ".git"), "wb") as handle:
             handle.truncate(2 << 30)  # a sparse 2 GiB file
         error = "fatal: invalid gitfile format"

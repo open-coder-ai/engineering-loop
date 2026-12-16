@@ -21,6 +21,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import skill_eval  # noqa: E402
+from helpers import BASH  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "skill_eval")
 REPORT = {}
@@ -74,7 +75,7 @@ class State:
 
     def sh(self, script):
         """Run a bash script in the work tree the way a sample runs; fail the test if it errs."""
-        done = subprocess.run(["bash", "--noprofile", "--norc", "-c", script], cwd=self.work,
+        done = subprocess.run([BASH, "--noprofile", "--norc", "-c", script], cwd=self.work,
                               env=skill_eval.git_env(self.path), capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stdout + done.stderr
         return self
@@ -427,7 +428,7 @@ class Suites(unittest.TestCase):
         real = subprocess.Popen
 
         def only_local(argv, *args, **kwargs):
-            if os.path.basename(str(argv[0])) not in ("bash", "git", os.path.basename(sys.executable)):
+            if os.path.splitext(os.path.basename(str(argv[0])))[0].lower() not in ("bash", "git", "python", "python3"):
                 raise AssertionError(f"started {argv[0]}")
             return real(argv, *args, **kwargs)
 
@@ -1112,7 +1113,7 @@ def ordinary_run(cases, commands):
         state = os.path.join(folder, "state")
         skill_eval.copy_state(template, state)
         for command in commands:
-            done = subprocess.run(["bash", "--noprofile", "--norc", "-c", command], cwd=os.path.join(state, "work"),
+            done = subprocess.run([BASH, "--noprofile", "--norc", "-c", command], cwd=os.path.join(state, "work"),
                                   env=skill_eval.git_env(state), capture_output=True, check=False)
             memo = {}
             found = [(case["id"], command, failure) for case in cases

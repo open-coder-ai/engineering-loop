@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, write
 from test_gate_project_wired import BRANCH, STEP, Wired
 
@@ -107,7 +108,7 @@ class Removed(Started):
 
     def test_rmtree(self):
         self.start()
-        shutil.rmtree(self.inner)
+        helpers.rmtree(self.inner)
         self.still_refused()
 
     def test_unlink_of_each_file(self):
@@ -124,7 +125,7 @@ class Removed(Started):
         self.still_refused()
 
     def test_the_lock_alone_counts_and_a_repo_with_neither_file_nor_record_has_no_project(self):
-        shutil.rmtree(self.inner)
+        helpers.rmtree(self.inner)
         for command in NEXT:
             self.passes(command)
         write(os.path.dirname(self.record), os.path.basename(self.record)[:-11] + ".lock", "{}\n")

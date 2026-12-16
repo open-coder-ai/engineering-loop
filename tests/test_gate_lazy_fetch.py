@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 
+import helpers
 from helpers import run_script, write
 from test_state_integrity import StateGateBase
 
@@ -88,7 +89,7 @@ class GateLazyFetch(StateGateBase):
         with open(os.path.join(self.old, "git"), "w", encoding="utf-8") as handle:
             handle.write(f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec {shutil.which('git')} \"$@\"\n")
         os.chmod(os.path.join(self.old, "git"), 0o755)
-        shutil.rmtree(os.path.join(self.specs, ".git"))  # one item, no project run, from the first commit
+        helpers.rmtree(os.path.join(self.specs, ".git"))  # one item, no project run, from the first commit
         self.git("init", "-q", "-b", "main", repo=self.specs)
         for name in ("item.json", "tests-lock.json"):
             os.unlink(os.path.join(self.spec, name))

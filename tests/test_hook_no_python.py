@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, SH
 
 HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
 PAYLOAD = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git push origin main"}}
@@ -53,7 +53,7 @@ def run_hook(text, repo, interpreters, folder):
             os.chmod(path, 0o755)
     env = {"PATH": bin_folder, "HOME": folder, "CLAUDE_PROJECT_DIR": repo,
            "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS)}
-    done = subprocess.run(["/bin/sh", "-c", text], input=json.dumps({**PAYLOAD, "cwd": repo}), env=env, cwd=repo,
+    done = subprocess.run([SH, "-c", text], input=json.dumps({**PAYLOAD, "cwd": repo}), env=env, cwd=repo,
                           capture_output=True, text=True, check=False)
     return done.returncode, done.stdout, done.stderr
 

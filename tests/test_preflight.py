@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
@@ -79,7 +80,7 @@ class Case(RepoCase):
         self.addCleanup(production.cleanup)
         self.origin = os.path.join(production.name, "o", "demo.git")
         self.git("init", "-q", "--bare", "-b", "main", self.origin)
-        self.git("remote", "add", "origin", self.origin)
+        self.git("remote", "add", "origin", self.origin.replace("\\", "/"))  # the form a repo name is read from (a URL)
         self.git("push", "-q", "-u", "origin", "main")
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         write(self.repo, ".github/workflows/ci.yml", WORKFLOW)
@@ -199,7 +200,7 @@ class Repo(Case):
         self.assertEqual((status, "origin has no branch main" in message), ("fail", True), message)
 
     def test_fails_when_origin_cannot_be_read(self):
-        shutil.rmtree(self.origin)
+        helpers.rmtree(self.origin)
         status, message = self.status(preflight.check_repo)
         self.assertEqual((status, "cannot read origin" in message), ("fail", True), message)
 

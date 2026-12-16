@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 import helpers  # noqa: F401  (sets the suite's own HOME and git config)
+from helpers import BASH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISSUE_FORMS = ("bug-report.yml", "i-ran-the-loop.yml")
@@ -111,7 +112,7 @@ class RepoConfig(unittest.TestCase):
                    "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "A B",
                    "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": "a@users.noreply.github.com"}
             for _ in range(2):
-                subprocess.run(["bash", script, msg], check=True, env=env, cwd=folder)
+                subprocess.run([BASH, script, msg], check=True, env=env, cwd=folder)
             with open(msg, encoding="utf-8") as handle:
                 return handle.read()
 
@@ -127,7 +128,7 @@ class RepoConfig(unittest.TestCase):
             env = {**os.environ, "GIT_CONFIG_GLOBAL": os.path.join(folder, "gitconfig"), "GIT_CONFIG_SYSTEM": os.devnull,
                    "GIT_COMMITTER_NAME": "C D", "GIT_COMMITTER_EMAIL": "c@users.noreply.github.com",
                    "GIT_CEILING_DIRECTORIES": os.path.dirname(folder)}
-            done = subprocess.run(["bash", script, msg], env=env, cwd=folder, capture_output=True, text=True)
+            done = subprocess.run([BASH, script, msg], env=env, cwd=folder, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             with open(msg, encoding="utf-8") as handle:
                 self.assertEqual(handle.read().count("Signed-off-by:"), 1)

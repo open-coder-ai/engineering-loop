@@ -17,7 +17,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase
+from helpers import BASH, SCRIPTS, RepoCase
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -818,7 +818,7 @@ class CoreBare(RepoCase):
         repo is put back after."""
         env = {**os.environ, "HOME": os.path.dirname(config), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
         env.pop("GIT_CONFIG_PARAMETERS", None)
-        subprocess.run(["bash", "-c", command.replace("{F}", config)], cwd=cwd or self.repo, env=env,
+        subprocess.run([BASH, "-c", command.replace("{F}", config)], cwd=cwd or self.repo, env=env,
                        capture_output=True, timeout=60, check=False)
         got = subprocess.run(["git", "--git-dir", os.path.dirname(config), "config", "--get", "core.bare"],
                              capture_output=True, text=True, check=False)  # includes are followed, as in the repo

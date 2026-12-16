@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
@@ -73,7 +74,7 @@ def hostile(root):
         if name.endswith(".pack"):
             with open(os.path.join(packs, name), "rb") as pack:
                 subprocess.run(["git", "-C", work, "unpack-objects", "-q"], stdin=pack, check=True)
-    os.remove(os.path.join(work, ".git", "objects", missing[:2], missing[2:]))
+    helpers.remove(os.path.join(work, ".git", "objects", missing[:2], missing[2:]))
     marker = os.path.join(root, "MARK").replace("\\", "/")
     run(work, "config", "core.repositoryformatversion", "1")
     run(work, "config", "extensions.partialClone", "origin")
@@ -284,7 +285,7 @@ class Callers(unittest.TestCase):
         run(repo, "add", "-A")
         run(repo, "commit", "-q", "-m", "tests")
         tree = run(repo, "rev-parse", "HEAD:build")
-        os.remove(os.path.join(repo, ".git", "objects", tree[:2], tree[2:]))
+        helpers.remove(os.path.join(repo, ".git", "objects", tree[:2], tree[2:]))
         for name in ("build/test_x.py", "tests/test_a.py"):
             with open(os.path.join(repo, name), "w", encoding="utf-8") as handle:
                 handle.write("after\n")
@@ -301,7 +302,7 @@ class FirstRun(RepoCase):
     def setUp(self):
         """Replace the repo RepoCase made with a new one that has staged files and no commit."""
         super().setUp()
-        shutil.rmtree(os.path.join(self.repo, ".git"))
+        helpers.rmtree(os.path.join(self.repo, ".git"))
         os.remove(os.path.join(self.repo, "README.md"))
         write(self.repo, "tests/test_a.py", "assert 1\n")
         write(self.repo, "build/test_x.py", "assert 2\n")
@@ -373,7 +374,7 @@ def broken(repo, state):
     elif state == "orphan branch":
         run(repo, "checkout", "-q", "--orphan", "other")
     elif state == "not a repository":
-        shutil.rmtree(os.path.join(repo, ".git"))
+        helpers.rmtree(os.path.join(repo, ".git"))
     elif state == "missing folder":
         return os.path.join(repo, "nothing-here")
     elif state == "branch names a missing commit":
@@ -387,9 +388,9 @@ def broken(repo, state):
             with open(pack, "rb") as handle:
                 data = handle.read()
             for entry in os.listdir(packs):
-                os.remove(os.path.join(packs, entry))
+                helpers.remove(os.path.join(packs, entry))
             subprocess.run(["git", "-C", repo, "unpack-objects", "-q"], input=data, check=True)
-        os.remove(os.path.join(repo, ".git", "objects", name[:2], name[2:]))
+        helpers.remove(os.path.join(repo, ".git", "objects", name[:2], name[2:]))
     return repo
 
 

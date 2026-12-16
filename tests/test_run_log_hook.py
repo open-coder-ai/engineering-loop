@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, SH, run_script, write
 from test_check_coverage import SPEC
 
 sys.path.insert(0, SCRIPTS)
@@ -320,7 +320,7 @@ class FailsOpen(Case):
     def test_the_shell_command_lets_the_call_through_when_python_is_missing(self):
         for key in ("PreToolUse", "PostToolUse"):
             command = hook_command(key)
-            done = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True,
+            done = subprocess.run([SH, "-c", command], input="{}", capture_output=True, text=True,
                                   env={"PATH": "/nonexistent", "CLAUDE_PLUGIN_ROOT": PLUGIN}, check=False)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("not recorded", json.loads(done.stdout)["systemMessage"])
@@ -342,7 +342,7 @@ class TwoRunsAllowed(Case):
     def test_the_shell_command_passes_the_refusal_on(self):
         self.run_hook("pre", self.call())
         self.run_hook("post", self.call(reply={}))
-        done = subprocess.run(["/bin/sh", "-c", hook_command("PreToolUse")], text=True, capture_output=True,
+        done = subprocess.run([SH, "-c", hook_command("PreToolUse")], text=True, capture_output=True,
                               input=json.dumps(self.call("plan", "plan-reviewer-agent", None)), check=False,
                               env={**os.environ, "CLAUDE_PLUGIN_ROOT": PLUGIN})
         self.assertEqual(done.returncode, 2, done.stderr)

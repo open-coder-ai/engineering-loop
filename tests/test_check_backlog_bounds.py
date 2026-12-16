@@ -13,6 +13,7 @@ import time
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, can_symlink, write
 from test_check_backlog import DESIGN, MOCK, PERSON, UI_BACKLOG, Folder
 
@@ -26,8 +27,8 @@ DEADLINE = 20  # seconds a command may take before the test fails it as a hang
 QUICK = 5  # seconds a stop must come within
 FIFO = unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
 LINKS = unittest.skipUnless(can_symlink(), "needs symbolic links")
-CHILD = """
-import os, resource, sys, time
+CHILD = helpers.PEAK_MB_SOURCE + """
+import os, sys, time
 from unittest import mock
 sys.path.insert(0, sys.argv[1])
 import check_backlog
@@ -56,7 +57,7 @@ with mock.patch.object(check_backlog.os, "scandir", return_value=Listing()):
             list(check_backlog.walked(sys.argv[2]))
     except SystemExit as stop:
         code = stop.code
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+peak = peak_mb()
 print(f"{time.monotonic() - start:.3f} {peak} {len(taken)}", file=sys.stderr)
 sys.exit(code)
 """

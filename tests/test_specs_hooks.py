@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import helpers
 from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
@@ -292,7 +293,7 @@ class SpecsHooks(RepoCase):
         self.addCleanup(outside.cleanup)
         elsewhere = os.path.join(os.path.realpath(outside.name), "git")
         shutil.copytree(os.path.join(self.specs, ".git"), elsewhere)
-        shutil.rmtree(os.path.join(self.specs, ".git"))
+        helpers.rmtree(os.path.join(self.specs, ".git"))
         with open(os.path.join(self.specs, ".git"), "w", encoding="utf-8") as handle:
             handle.write(f"gitdir: {elsewhere}\n")
         self.refused_through_all(["status", "-s"], "outside the specs repo")

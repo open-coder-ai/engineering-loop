@@ -7,6 +7,7 @@ import shutil
 import sys
 import unittest
 
+import helpers
 from helpers import SCRIPTS, RepoCase, allow_remote, run_script, write
 import test_loop_gate
 
@@ -145,7 +146,7 @@ class NamedBranch(Harness):
         self.small_task()
         self.finish()
         self.git("checkout", "-q", "main")
-        shutil.rmtree(self.bare)
+        helpers.rmtree(self.bare)
         code, out, err = self.named()
         self.assertEqual(code, 2, out + err)
         self.assertNotIn("pass before", out)

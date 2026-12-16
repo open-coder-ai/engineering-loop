@@ -20,7 +20,7 @@ import unittest
 from unittest import mock
 
 from gate_patch import patch_gate
-from helpers import SCRIPTS, RepoCase
+from helpers import BASH, SCRIPTS, RepoCase
 from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
@@ -168,7 +168,7 @@ class ChangedByAnAllowedCommand(ReadBack):
                     self.start()
                     command = template.format(c=f"git config {key} {value}")
                     self.assertIsNone(self.hook(command, self.away), f"the hook refuses: {command}")
-                    subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, timeout=30)
+                    subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, timeout=30)
                     code, out = self.stage_end()
                     self.assertEqual(code, 1, f"the stage end is silent after {command}")
                     self.assertIn(key.lower() if key == "core.bare" else key.lower(), out.lower())
@@ -491,7 +491,7 @@ class CorrectWorkIsNotRefused(ReadBack):
     def silent(self, command, cwd=None):
         """Run a command for real after the stage start; assert the stage end is silent."""
         self.start()
-        done = subprocess.run(["bash", "-c", command], cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
+        done = subprocess.run([BASH, "-c", command], cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
 
@@ -517,7 +517,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.addCleanup(lambda folder=wt: __import__("shutil").rmtree(folder, ignore_errors=True))
                 self.start()
                 command = template.format(n=number, bare=bare)
-                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                done = subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
                 code, out = self.stage_end()
@@ -644,7 +644,7 @@ class IncludeDirectives(ReadBack):
             handle.write("[core]\n\thooksPath = /y\n")
         command = "bash <(echo 'git config includeIf.onbranch:feature.path hp.cfg')"
         self.assertIsNone(self.hook(command, self.away))
-        subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, timeout=30)
+        subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, timeout=30)
         code, out = self.stage_end()  # the branch has not matched yet: only the directive shows the change
         self.assertEqual(code, 1, out)
         self.assertIn("includeif.onbranch:feature.path", out)
@@ -754,7 +754,7 @@ class FilterKeys(ReadBack):
         for command in ("git lfs install --local", "git lfs install --local --skip-smudge"):
             with self.subTest(command=command):
                 self.start()
-                done = subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, text=True,
+                done = subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, text=True,
                 timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
@@ -768,7 +768,7 @@ class FilterKeys(ReadBack):
                 self.start()
                 command = f"bash <(echo \"git config {key} '{value}'\")"
                 self.assertIsNone(self.hook(command, self.away))
-                subprocess.run(["bash", "-c", command], cwd=self.repo, capture_output=True, timeout=30)
+                subprocess.run([BASH, "-c", command], cwd=self.repo, capture_output=True, timeout=30)
                 code, out = self.stage_end()
                 self.assertEqual(code, 1, out)
                 self.assertIn(key.lower(), out.lower())
