@@ -26,6 +26,7 @@ from test_gate_config_write_rules import CODE_KEYS, OTHER_KEYS
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread  # noqa: E402
+import gate_confread_lock  # noqa: E402
 import interpreter  # noqa: E402
 import gate_records  # noqa: E402
 import loop_gate  # noqa: E402
@@ -992,16 +993,65 @@ class TwoRepoFirstSightsAtOnce(ReadBack):
             subprocess.run(["git", "init", "-q", folder], check=True)
             folders.append(folder)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import gate_confread as g; "
-                "found = g.findings(sys.argv[2], lambda folder: True); print(len(found)); sys.exit(1 if found else 0)")
+                "found = g.findings(sys.argv[2], lambda folder: True); print(found); sys.exit(1 if found else 0)")
         env = {**os.environ, **self.env}
-        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, folder], env=env, stdout=subprocess.PIPE)
-                 for folder in folders]
-        self.assertEqual([proc.wait(timeout=120) for proc in procs], [0] * 16)
+        procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, folder], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True) for folder in folders]
+        answers = [proc.communicate(timeout=120) for proc in procs]
+        self.assertEqual([proc.returncode for proc in procs], [0] * 16,
+                         [(out, err[-600:]) for (out, err), proc in zip(answers, procs) if proc.returncode])
         with mock.patch.dict(os.environ, self.env):
             repos, state = gate_confread.load_baseline()
         self.assertEqual((state, len(repos)), ("ok", 16))
         self.assertEqual(len(os.listdir(os.path.join(self.home, gate_records.SEEN_DIR))), 16)
         self.assertEqual([name for name in os.listdir(self.home) if ".stale." in name], [])
+
+
+class TheLockWaitsOutAWindowsAccessDenied(ReadBack):
+    """Windows answers "access denied" for a lock file another process is creating or removing at that moment: that is
+    waited out like a held lock. Where it lasts the whole wait, or on any other system, it is refused as before."""
+
+    def taking(self, error_for_open, windows):
+        """Take the lock with os.open failing as given; return how many opens were made, or the StoreFailed."""
+        opens, real = [], os.open
+
+        def failing(path, *args, **options):
+            """Fail the first opens of the lock file, then open it."""
+            if not str(path).endswith(".lock"):
+                return real(path, *args, **options)
+            opens.append(path)
+            if error_for_open(len(opens)):
+                raise PermissionError(13, "Access is denied")
+            return real(path, *args, **options)
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(gate_confread_lock, "LOCK_TRIES", 5), mock.patch.object(gate_confread_lock, "LOCK_WAIT", 0), \
+                mock.patch.object(gate_confread_lock, "busy", lambda error: windows and isinstance(error, PermissionError)), \
+                mock.patch.object(os, "open", failing):
+            try:
+                with gate_confread_lock.locked():
+                    return len(opens)
+            except gate_confread_lock.StoreFailed as error:
+                return error
+
+    def test_an_access_denied_that_passes_is_waited_out_and_the_lock_is_taken(self):
+        self.assertEqual(self.taking(lambda number: number <= 2, windows=True), 3)
+
+    def test_an_access_denied_that_lasts_the_whole_wait_is_refused_naming_the_file(self):
+        found = self.taking(lambda number: True, windows=True)
+        self.assertIsInstance(found, gate_confread_lock.StoreFailed)
+        self.assertIn("cannot be opened", found.why)
+
+    def test_where_it_is_not_windows_the_first_access_denied_is_refused_at_once(self):
+        found = self.taking(lambda number: number <= 2, windows=False)
+        self.assertIsInstance(found, gate_confread_lock.StoreFailed)
+        self.assertIn("cannot be opened", found.why)
+
+    def test_busy_is_an_access_denied_on_windows_only(self):
+        with mock.patch.object(os, "name", "nt"):
+            self.assertTrue(gate_confread_lock.busy(PermissionError(13, "x")))
+            self.assertFalse(gate_confread_lock.busy(FileNotFoundError(2, "x")))
+        with mock.patch.object(os, "name", "posix"):
+            self.assertFalse(gate_confread_lock.busy(PermissionError(13, "x")))
 
 
 class WhenTheFirstSightCannotBeRecorded(ReadBack):
