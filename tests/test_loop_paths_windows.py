@@ -380,6 +380,10 @@ class SetInitOnWindows(RepoCase):
         code, out, err = self.paths("set", "--specs", folder, "--init")
         self.assertEqual(code, 0, err)
         self.assertNotIn("cannot do", err)
+        for place in (self.repo, folder):  # a runner has no git identity of its own: the check is right to refuse
+            for key, value in (("user.name", "Loop Test"), ("user.email", "loop@example.invalid")):
+                self.assertEqual(loop_paths.run_in(place, ["config", key, value], capture_output=True,
+                                                   check=False).returncode, 0)
         code, out, err = self.paths("identity")
         self.assertEqual(code, 0, out + err)
         write(folder, "engineering-loop.md", "settings\n")
