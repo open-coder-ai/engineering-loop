@@ -1102,8 +1102,9 @@ class ProjectHarness(unittest.TestCase):
         """Return a command that is on disk, so start accepts it, but that no session can be started from."""
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
-        path = os.path.join(folder, "agent-that-cannot-run")
-        write(folder, "agent-that-cannot-run", "\x00not a program\n")
+        name = "agent-that-cannot-run" + (".exe" if os.name == "nt" else "")  # Windows finds a program by its extension
+        path = os.path.join(folder, name)
+        write(folder, name, "\x00not a program\n")
         os.chmod(path, 0o700)
         return shlex.quote(path.replace("\\", "/"))  # as a person writes a path in a command (a backslash is an escape)
 
