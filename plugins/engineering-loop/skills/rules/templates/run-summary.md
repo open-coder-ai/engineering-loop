@@ -12,7 +12,7 @@
 | verify | | | | | | |
 | ship | | | | | | |
 
-- Models: explore [x] · write [y] · review [z]
+- Models: lead [w] · explore [x] · write [y] · review [z]
 
 | Task | Path (small / full / escalated: why) | Files declared / actual | Code lines added / removed | Test lines added / removed | Rounds | Commit(s) |
 | --- | --- | --- | --- | --- | --- | --- |

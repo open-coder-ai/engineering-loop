@@ -30,7 +30,7 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    workflows, tests being removed, agent or MCP configuration, or adding dependencies is listed. Items only a
    person can clear join the batch in the next step.
 3a. **Architectural questions.** If the planner agent marked any decision "architectural impact: yes", ask the user
-   once, in one batch, with its recommendation (or assume, with `--no-questions`). With `item.json`: no question; the
+   once, in one batch, with its recommendation (or assume, with `--no-questions`); record the batch, `question` in `run-log.md`. With `item.json`: no question; the
    inputs and park conditions are in "Stages in item mode" in `project-mode.md`.
 4. **Check it yourself.** Start
    `engineering-loop:plan-reviewer-agent` with spec.md, plan.md, `scripts/check_areas.json`, the Sensitive paths line of

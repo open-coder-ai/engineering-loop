@@ -20,7 +20,7 @@ Read in the build stage, beside `run-log.md`.
 - **Testing a blocking finding.** Try to reproduce each blocking finding: run the test or command it cites, or read
   the cited line. Record the batch once: `record [spec-folder] finding-check --task T[nn] --reproduced [n]
   --security-routed [n] --sent-back [n]` (security-routed: security findings routed without being reproduced;
-  sent-back: findings you did not reproduce). The command refuses a negative count and a batch whose three counts
+  sent-back: findings you did not reproduce). For the branch review's findings (the reviewer run on the whole branch, with no task) use `--task branch`, or no `--task`. The command refuses a negative count and a batch whose three counts
   do not add up to the task's blocking findings in its recorded reviewer returns. A finding you did not reproduce and
   that is not a security finding goes back, once, to the reviewer that raised it. Record the send before the run:
   `collect_run_summary.py send-back [spec-folder] --task T[nn] --findings [the original file] --row [n]` (repeat

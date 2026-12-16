@@ -24,7 +24,7 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
 1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" status` in the project folder. It checks the platform
    first, before anything is created. Exit 2: print its line to the person word for word and stop (on native Windows it
    names WSL and the command to open it). Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
-2. Ask **one message** (`AskUserQuestion`, one batch), and nothing else before it: where the specs go (the one
+2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; a local repository with no
    remote only as the labelled last choice, good for one direct run, because a project run later needs a remote);

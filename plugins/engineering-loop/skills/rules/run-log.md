@@ -23,15 +23,19 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
     challenger) is saved after it returns, so for those the hook says "reply not saved yet": save it (below), and
     `collect_run_summary.py save-findings` records the return itself. It records a return only when its `start` was recorded. **A call run in
     the background** (`run_in_background`, or a reply that says the agent was launched) has not run yet: the hook
-    records no return and prints the `end` command to run when its completion notice arrives, so the run time is the
-    time the agent ran, not zero.
+    records no return then. Its completion notice is in the session transcript, and the next Agent call's hook (before
+    or after) records the return from it, with the tokens and run time the notice reports ("unmeasured" when it
+    reports none), as it does a foreground return, and once only: a return recorded by hand or by `collect_run_summary.py save-findings`
+    first is not recorded again. A background agent that failed or was stopped has its start `cancelled`. Never type
+    the `end` for a background agent that has a notice; run it only for one whose line the hook printed as not recorded.
   - It prints one line each time, which the person sees: `[plan] planner started (model sonnet)` (the model only when
     the call names one) and `[plan] planner done 12m30s`.
   - **It fails open on its own faults.** A crash, a bad RUN-LOG line, a missing settings file, an unknown agent or a findings file that
     exists already prints one line (`... start not recorded (...)`, `... run-log hook failed (...)`) and lets the call
     through; the Python missing from PATH does the same. Read that line: what it did not record you record by hand.
 - **Recording by hand.** The `begin` and `end` commands remain, for a record the hook did not make (a `begin` for an agent that already has a start
-  with no return is refused):
+  with no return is refused, and so is an `end` or `record agent` for an agent whose every start already has its return:
+  `REFUSED ... is already recorded`, one line naming it):
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage [stage] --agent [name]
   --task T[nn] --model [model] [--findings-file [file]]` (exit 1: the budget is reached) and `end` with
   the same words and `[--tokens [n]]`. The record schema is the same either way.
@@ -50,7 +54,7 @@ build, verify, ship). The records only build uses are in `run-log-build.md`, and
   only in the summary's CI line, so it never uses a round), `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
-  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `finding-check` once per batch of blocking findings you tested (Testing a blocking finding, below), `task` when a task is committed, `plan-gap` for each PLAN GAP (task, `--why`; the third on one task exits 1 and fails it), `spec-gap` for a SPEC GAP (task, `--why`; the second in a run exits 1 and fails the task), `question` when you ask the user, `guardrails` once at the start. Leave
+  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `finding-check` once per batch of blocking findings you tested (Testing a blocking finding, below), `task` when a task is committed, `plan-gap` for each PLAN GAP (task, `--why`; the third on one task exits 1 and fails it), `spec-gap` for a SPEC GAP (task, `--why`; the second in a run exits 1 and fails the task), `question` once for each batch you ask the user, right after the answer (`--count [questions in the batch]`; a batch asked before the spec folder exists is recorded as soon as it does, so the summary's Questions line is the number asked, never 0), `lead` once at the start (`--model [the lead's own model]`; the hook records it from the session transcript when the log has none, and the summary's Models line lists it first), `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
   Every agent run has one `start` before and one `agent` after, each with `--model`.
 - **Saving a reply.** The agents that return findings (the spec critic, plan challenger, reviewer, security reviewer

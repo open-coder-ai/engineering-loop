@@ -64,3 +64,4 @@ test_standards_page
 test_state_integrity
 test_untrusted_request
 test_verify_foreground
+test_run_log_background

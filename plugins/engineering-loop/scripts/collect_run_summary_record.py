@@ -110,6 +110,21 @@ def open_runs(events):
     return held
 
 
+def return_refusal(events, args, command):
+    """Return why a return is refused, or '': the agent has a start and a return, and no start of it is still open,
+    so this return is a second one for the same start. A return with no start at all, or with a start still open, is
+    not refused."""
+    key = (str(args.stage), str(args.agent))
+    ours = [event for event in events if (str(event.get("stage")), str(event.get("agent"))) == key]
+    starts = [event for event in ours if event["kind"] == "start"]
+    returns = [event for event in ours if event["kind"] == "agent"]
+    if not starts or not returns or open_runs(events).get(key):
+        return ""
+    name = " ".join(part for part in (args.stage, args.agent, args.task) if part)
+    return (f"{command}: REFUSED, nothing recorded; {name} is already recorded (its return is at "
+            f"{returns[-1]['time']}) and no start of it is open; record a start (begin) before a second return")
+
+
 def pack_item_refusal(args):
     """Return why --pack-item is refused: a name that is not plain text, or a use outside a finding record."""
     items = getattr(args, "pack_item", None) or []
@@ -118,6 +133,14 @@ def pack_item_refusal(args):
     bad = [item for item in items if not PACK_ITEM.fullmatch(item)]
     return (f"--pack-item {bad[0][:40]!r} is not a check-pack item name (letters, digits, space and _.:/-, "
             "at most 80 characters)") if bad else ""
+
+
+BRANCH = "branch"  # the task name of a branch-level finding: the branch review reads the whole diff, so it has no task
+
+
+def of_task(event, task):
+    """Say whether a run-log event belongs to a task; the branch's own events are those with no task, or `branch`."""
+    return event.get("task") in (None, BRANCH) if task == BRANCH else event.get("task") == task
 
 
 def finding_check_refusal(args):
@@ -133,7 +156,7 @@ def finding_check_refusal(args):
     events = load_or_empty(args.spec_dir)
     replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
     ends = [event for event, begun in begin_files(events) if event["kind"] == "agent"
-            and event.get("task") == args.task and event.get("agent") in REVIEWERS and "blocking" in event
+            and of_task(event, args.task) and event.get("agent") in REVIEWERS and "blocking" in event
             and (begun or "") not in replies]
     if not ends:
         return (f"finding-check: no reviewer return with a blocking count is recorded for {args.task}, "
@@ -152,6 +175,7 @@ def record(args):
     if args.kind != "finding-check" and getattr(args, "pack_item", None):
         stop(pack_item_refusal(args))
     if args.kind == "finding-check":
+        args.task = args.task or BRANCH
         refusal = finding_check_refusal(args)
         if refusal:
             stop(refusal)

@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.17.
+Version 0.3.18.
+
+- The run log records itself (RUN2-A): a background agent's end is recorded from its completion notice in the session
+  transcript, with the notice's tokens, by the next Agent call's hook (a failed one cancels its start); a return is
+  refused when every start of that agent already has one; the close review's start carries task `close` from the hook;
+  `finding-check` takes `--task branch` (or no task) for the branch review; the Models line lists the lead's model
+  (recorded by the hook from the transcript, or `record lead`); the skills record each question batch.
 
 - The first task on a new package starts tests-first without a stop (ES-7): the test author (or builder) agent writes
   signature-only stubs (every body exactly `raise NotImplementedError`) when the planned module does not exist; the red

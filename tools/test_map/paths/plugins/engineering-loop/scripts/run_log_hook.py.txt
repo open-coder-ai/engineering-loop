@@ -1,4 +1,5 @@
 test_figure
 test_manifests
+test_run_log_background
 test_run_log_hook
 test_skill_commands
