@@ -69,3 +69,13 @@ def program_text(program, args):
     found = {word for word in found if word}
     found.update(piece for word in list(found) for piece in quoted(word))  # the gate also reads a program's pieces
     return {word for word in found if word not in operands and word not in files}
+
+
+def data_reaching(word, folder, wanted, contains, names_of):
+    """Return the word (as a list) when program text names a wanted place: it holds one of `contains`, or a part of it
+    split at spaces resolves to a wanted path. A part with a glob (the `.*` of a regex) is not matched on disk and a
+    lone slash (awk -F/) is no folder; a path the text spells (`w /a/b`) is still judged. names_of resolves a word."""
+    if any(place in word for place in contains):
+        return [word]
+    parts = [part for part in word.split() if not re.search(r"[*?\[]", part) and not re.fullmatch(r"[/\\]+", part)]
+    return [word] if any(wanted(path) for part in parts for path in names_of(part, folder)) else []
