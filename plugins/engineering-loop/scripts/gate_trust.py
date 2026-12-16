@@ -490,20 +490,13 @@ def subcommand_slot(args, folder):
 
 
 def missing_script(args, folder):
-    """Say whether python is given a .py file that is not there, in the plugin root's scripts folder.
-
-    Python then stops with "can't open file" before it reads another word, so no word after it writes anything: a
-    command that guesses a script name (python3 run_log.py save-findings --help) is not a write to the plugin. Only
-    plain flags (-u, -B, ...) may come before the script, so -c, -m and the like never count, and a name that exists
-    as anything (a file, a folder, a link) does not count either.
-    """
+    """Say whether python gets a .py that is not in the plugin's scripts folder (it runs nothing; flags only first)."""
     at = next((index for index, word in enumerate(args) if not re.fullmatch(r"-[BEIOSsuqv]+", word)), None)
     if at is None or not re.fullmatch(r"[\w.-]+\.py", os.path.basename(args[at])) or re.search(r"[$`*?\[~]", args[at]):
         return False
     script = os.path.normpath(os.path.join(folder, args[at]))
-    parent = os.path.realpath(os.path.dirname(script))
-    scripts = folded(os.path.join(PLUGIN_ROOT, "scripts"))
-    return folded(parent) == scripts and not os.path.lexists(script)
+    return folded(os.path.realpath(os.path.dirname(script))) == folded(os.path.join(PLUGIN_ROOT, "scripts")) \
+        and not os.path.lexists(script)
 
 
 def plugin_words(program, args, folder):
