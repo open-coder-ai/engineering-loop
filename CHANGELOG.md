@@ -9,7 +9,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.25.
+Version 0.3.26.
+
+- The README's quick start is the whole story (ES-4): the two install lines, the start command, the one message of
+  questions and the one command that makes the project and specs repos, `onboard.py doctor`, what the person is asked
+  and when, what each Allow prompt means, and WSL and native Windows. A test runs or checks every command it shows.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`
