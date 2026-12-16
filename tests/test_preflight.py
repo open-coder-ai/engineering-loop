@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 import helpers
-from helpers import PY, RepoCase, SCRIPTS, allow_remote, run_script, stand_in, write
+from helpers import PY, RepoCase, SCRIPTS, allow_remote, run_script, script_command, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -139,7 +139,7 @@ class Case(RepoCase):
 
     def agent_command(self):
         """Return the command line that probes with the stand-in agent."""
-        return f"{PY} {self.agent} __PROMPT__ __MODE__"
+        return f"{script_command(self.agent)} __PROMPT__ __MODE__"
 
     def status(self, check, **changes):
         """Run one check by its function and return (status, message)."""
@@ -731,6 +731,10 @@ class Hooks(Case):
 class Agent(Case):
     """Check 11: only a stand-in session ever runs here."""
 
+    def test_a_stand_in_is_run_through_its_source_not_its_windows_launcher(self):
+        self.assertEqual(script_command("C:\\t\\agent.cmd"), f"{PY} C:/t/agent")
+        self.assertEqual(script_command("/t/agent"), f"{PY} /t/agent")
+
     def test_passes_when_the_gate_refuses_the_probe(self):
         status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
         self.assertEqual(status, "pass", message)
@@ -811,7 +815,7 @@ class Agent(Case):
 
     def test_fails_when_the_session_runs_too_long(self):
         slow = stand_in(self.tools, "slow", "#!{python}\nimport time\ntime.sleep(30)\n")
-        status, message = self.status(preflight.check_agent, agent_command=f"{PY} {slow} __PROMPT__ __MODE__",
+        status, message = self.status(preflight.check_agent, agent_command=f"{script_command(slow)} __PROMPT__ __MODE__",
                                       timeout=1)
         self.assertEqual((status, "did not finish" in message), ("fail", True))
 
@@ -1118,7 +1122,12 @@ class TemplateCommands(unittest.TestCase):
 
 
 def without_gh(folder):
-    """Fill folder with a link to every program on PATH except gh, so the default gh command is not found."""
+    """Return a PATH where the default gh command is not found: folder filled with a link to every program on PATH except
+    gh, or on Windows (links need a privilege, and gh is gh.exe there) the folders of PATH that hold no gh."""
+    if os.name == "nt":
+        parts = os.environ["PATH"].split(os.pathsep)
+        return os.pathsep.join(part for part in parts if not any(
+            os.path.exists(os.path.join(part, "gh" + ext)) for ext in ("", ".exe", ".cmd", ".bat", ".com")))
     for part in os.environ["PATH"].split(os.pathsep):
         for name in os.listdir(part) if os.path.isdir(part) else ():
             if name != "gh" and not os.path.lexists(os.path.join(folder, name)):
@@ -1167,10 +1176,11 @@ class NoGh(Case):
     def test_the_command_line_runs_a_local_repo_with_no_remote_and_no_gh_and_prints_no_pass_for_the_forge(self):
         self.git("remote", "remove", "origin")
         self.git("remote", "remove", "origin", repo=self.specs)
-        bin_dir = without_gh(tempfile.mkdtemp())
+        bin_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bin_dir, True)
+        path = without_gh(bin_dir)
         code, out, err = run_script("preflight.py", "repo", self.folder, "--specs", self.specs, cwd=self.repo,
-                                    env={"PATH": bin_dir, "ENGINEERING_LOOP_HOME": os.environ["ENGINEERING_LOOP_HOME"]})
+                                    env={"PATH": path, "ENGINEERING_LOOP_HOME": os.environ["ENGINEERING_LOOP_HOME"]})
         self.assertEqual(code, 0, out + err)
         lines = {line.split()[1]: line for line in out.splitlines()[:-1]}
         self.assertTrue(lines["2"].startswith("skipped") and "not run: no remote" in lines["2"], out)

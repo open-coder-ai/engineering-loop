@@ -1,5 +1,6 @@
 """Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
 import contextlib
+import ctypes
 import datetime
 import fnmatch
 import hashlib
@@ -7,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import socket
@@ -27,6 +29,10 @@ import verify_box
 
 PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are POSIX: this system has no os.killpg")
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; os.kill with SIGTERM terminates there
+
+
+# `$!` in an MSYS bash is its own process number; where /proc/<pid>/winpid exists, the Windows one replaces it in the file
+WINPID = "[ -r /proc/$!/winpid ] && cat /proc/$!/winpid > {0}; "
 
 
 def kill_tree(pid):
@@ -207,7 +213,7 @@ with open(os.path.join(spec, ".run", "run-log.jsonl"), "w") as handle:
     handle.write('{"kind": "agent"}\\n' * (5000 if how == "inflate" else 2) + '{"kind": "start"}\\n')
 claimed = git("rev-parse", tip + "~1") if how == "wrongtip" else tip
 named = tip[:7] if how == "shortverify" else tip
-open(os.path.join(spec, "verify.md"), "w").write("Commit verified: " + named + "\\n")
+open(os.path.join(spec, "verify.md"), "w", newline="\\n").write("Commit verified: " + named + "\\n")
 if how != "verifyunsaved":
     commit_spec(os.path.join(spec, "verify.md"))
 result = {"item": item, "state": "merged", "commit": claimed, "reason": None}
@@ -482,7 +488,7 @@ class Unit(unittest.TestCase):
 
     def test_run_suite_ends_the_whole_group_on_a_timeout_and_on_an_interrupt(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
+            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; " + WINPID.format("pids") + "wait"], "hours": 2 / 3600}}
             self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
             pid = read_pid(os.path.join(tmp, "pids"))
             for _ in range(100):
@@ -490,7 +496,7 @@ class Unit(unittest.TestCase):
                     break
                 time.sleep(0.1)
             self.assertFalse(project_run.alive(pid))
-            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
+            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; " + WINPID.format("pids2") + "wait"], "hours": 1}
             def interrupt(*_args, **_kwargs):
                 """Wait for the suite to start its child (its pid written, not only the file made), then interrupt."""
                 read_pid(os.path.join(tmp, "pids2"))
@@ -543,12 +549,31 @@ class Unit(unittest.TestCase):
             project_run.end_group(process, grace=False)
         killpg.assert_not_called()
 
+    def test_a_windows_process_that_exited_is_not_alive_while_a_handle_to_it_stays_open(self):
+        for exit_code, expected in ((259, True), (0, False), (1, False)):
+            kernel = mock.MagicMock()
+            kernel.OpenProcess.return_value = 7  # opened: someone's handle keeps the exited process in the table
+
+            def exit_code_of(handle, where, code=exit_code):
+                """Report the process's exit code, as GetExitCodeProcess does."""
+                where._obj.value = code
+                return 1
+            kernel.GetExitCodeProcess.side_effect = exit_code_of
+            with self.subTest(exit_code=exit_code), mock.patch.object(project_run.os, "name", "nt"), \
+                    mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True):
+                self.assertIs(project_run.alive(4242), expected)
+                kernel.CloseHandle.assert_called_once_with(7)
+        kernel.OpenProcess.return_value = 0  # no such process
+        with mock.patch.object(project_run.os, "name", "nt"), \
+                mock.patch.object(ctypes, "windll", mock.Mock(kernel32=kernel), create=True):
+            self.assertFalse(project_run.alive(4242))
+
     def test_a_leftover_grandchild_is_killed_after_a_normal_exit_and_the_output_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = os.path.join(tmp, "child")
             code = ("import subprocess, sys\n"
                     "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-                    f"open({marker!r}, 'w').write(str(child.pid))\nprint('done')\n")
+                    f"open({marker!r}, 'w').write(str(child.pid))\nsys.stdout.buffer.write(b'done\\n')\n")
             process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
             self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
@@ -581,6 +606,7 @@ class Unit(unittest.TestCase):
             self.assertEqual(seen, [None])
             self.assertEqual(process.returncode, 0)
 
+    @PROCESS_GROUPS
     def test_without_waitid_the_old_sweep_still_kills_a_leftover_grandchild_of_a_reaped_leader(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = os.path.join(tmp, "child")
@@ -611,7 +637,10 @@ class Unit(unittest.TestCase):
         process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    start_new_session=True)
         self.addCleanup(project_run.end_group, process)
-        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
+        # The wait that an interrupt reaches: the poll of the unreaped leader, or Popen.wait where there is no waitid.
+        interrupted = (mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt)
+                       if project_run.can_wait_unreaped() else mock.patch.object(process, "wait", side_effect=KeyboardInterrupt))
+        with interrupted:
             with self.assertRaises(KeyboardInterrupt):
                 project_run.communicate(process, 30)
         self.assertTrue(process.stdout.closed and process.stderr.closed)
@@ -1073,10 +1102,11 @@ class ProjectHarness(unittest.TestCase):
         """Return a command that is on disk, so start accepts it, but that no session can be started from."""
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
-        path = os.path.join(folder, "agent-that-cannot-run")
-        write(folder, "agent-that-cannot-run", "\x00not a program\n")
+        name = "agent-that-cannot-run" + (".exe" if os.name == "nt" else "")  # Windows finds a program by its extension
+        path = os.path.join(folder, name)
+        write(folder, name, "\x00not a program\n")
         os.chmod(path, 0o700)
-        return path
+        return shlex.quote(path.replace("\\", "/"))  # as a person writes a path in a command (a backslash is an escape)
 
     def command(self, name, *extra):
         """Return the full command line of one driver command, ready to run."""
@@ -1378,7 +1408,7 @@ class Projects(ProjectHarness):
         committed = self.run_git(self.specs, "ls-files").splitlines()
         self.assertEqual(sum(name.endswith("/result.json") for name in committed), 5)
         dirty = self.run_git(self.specs, "status", "--porcelain").splitlines()
-        self.assertEqual([line for line in dirty if line[:2] != "??"], [])
+        self.assertEqual([line for line in dirty if line[:2] != "??"], [], self.run_git(self.specs, "diff", "--stat"))
         self.assertEqual([line for line in dirty if "result.json" in line or "project-verify" in line], [])
 
     def test_finish_leaves_the_production_clone_on_the_project_branch_at_its_head(self):
@@ -1459,6 +1489,13 @@ class Projects(ProjectHarness):
         self.assertIn("is not pushed", item["reason"])
         self.assertFalse(self.on_project_branch(item["commit"]))
 
+    def lock_holder(self):
+        """Return the pid the driver lock of this project names."""
+        tag = hashlib.sha256(self.folder.encode("utf-8")).hexdigest()[:10]
+        path = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run", f"{os.path.basename(self.folder)}-{tag}.lock")
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)["pid"]
+
     def test_killing_the_driver_in_the_middle_of_an_item_and_resuming_makes_no_second_item_branch(self):
         self.set_plan({"W001": "merge", "W002": "slow"})
         driver = subprocess.Popen(self.command("start"), env={**os.environ, **self.env}, stdout=subprocess.PIPE,
@@ -1470,8 +1507,11 @@ class Projects(ProjectHarness):
             time.sleep(0.1)
         self.assertTrue(os.path.exists(self.marker), "the stand-in never reached the slow item")
         session = self.status()["session"]["pid"]
+        held = self.lock_holder()
         driver.kill()
         driver.wait()
+        if held != driver.pid:  # os.execv starts a new process on Windows: the one that holds the lock is not the one started
+            kill_tree(held)
         kill_tree(session)
         for _ in range(100):
             if not project_run.alive(session):
@@ -1480,13 +1520,16 @@ class Projects(ProjectHarness):
         self.assertEqual(self.states()["W002"], "running")
         self.set_plan({})
         code, out, err = self.driver("resume")
-        self.assertEqual(code, 0, out + err)
+        self.assertEqual(code, 0, f"{out}{err} [driver {driver.pid} alive: {project_run.alive(driver.pid)}, "
+                                  f"session {session} alive: {project_run.alive(session)}]")
         self.assertEqual(set(self.states().values()), {"merged"})
         self.assertEqual(self.events_seen().count("branch_pushed W002"), 1)
         self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)
 
     def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
-        self.assertEqual(self.driver("start", "--agent-command", self.unrunnable_agent())[0], 2)
+        code, out, err = self.driver("start", "--agent-command", self.unrunnable_agent())
+        self.assertEqual(code, 2, out + err)
+        self.assertTrue(os.path.exists(os.path.join(self.project, "status.json")), out + err)
         status = self.status()
         status["session"] = {"pid": os.getpid(), "started_at": "x"}
         write(self.project, "status.json", json.dumps(status))

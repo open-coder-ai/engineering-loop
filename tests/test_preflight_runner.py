@@ -95,6 +95,13 @@ class Runner(Case):
         self.assertEqual(status, "skipped")
         self.assertIn("not probed", message)
 
+    def test_an_interpreter_path_with_a_slash_is_a_path_where_the_separator_is_a_backslash(self):
+        """A test command names `.venv/bin/python` with slashes on every system, so the separator Windows uses is no cue."""
+        with mock.patch.object(preflight_runner.os, "sep", "\\"):
+            status, message = preflight_runner.probe_runner(self.ctx(), [".venv/bin/python -m pytest"])
+        self.assertEqual(status, "skipped")
+        self.assertIn("not probed", message)
+
 
 class LatestRun(unittest.TestCase):
     """The newest CI run on a branch is success, failure, blocked, none or unknown, and a run never read is unknown."""

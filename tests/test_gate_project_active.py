@@ -102,7 +102,8 @@ class Removed(Started):
 
     def test_find_delete(self):
         self.start()
-        done = subprocess.run(["find", self.inner, "-delete"], capture_output=True, text=True)
+        done = subprocess.run([helpers.BASH, "-c", 'find "$1" -delete', "sh", self.inner.replace("\\", "/")],
+                              capture_output=True, text=True)  # bare `find` is the Windows one
         self.assertEqual(done.returncode, 0, done.stderr)
         self.still_refused()
 
