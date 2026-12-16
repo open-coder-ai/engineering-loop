@@ -6,9 +6,11 @@ send the command again, and where the hook's time went. A $(...) refusal says wh
 import io
 import json
 import os
+import collections
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -142,9 +144,25 @@ class LongCommandsAreDecidedFast(unittest.TestCase):
         command = (f"python3 \"{SCRIPTS}/collect_run_summary.py\" save-findings spec "
                    f"spec/.run/handoff/T01/findings-review.md <<'EOF'\n{body}\nEOF")
         self.assertGreater(len(command), 4000)
+        main, seen, running = threading.get_ident(), collections.Counter(), threading.Event()
+
+        def sample():
+            """Note where the main thread is every 5 ms, so a run over the bound says where its time went."""
+            while not running.wait(0.005):
+                frame = sys._current_frames().get(main)
+                while frame is not None:  # every frame up the stack, so the plugin's own function shows with its callers
+                    if "scripts" in frame.f_code.co_filename:
+                        seen[f"{os.path.basename(frame.f_code.co_filename)}:{frame.f_code.co_name}"] += 1
+                    frame = frame.f_back
+
+        watcher = threading.Thread(target=sample, daemon=True)
+        watcher.start()
         began = time.monotonic()
         said, ids = refusal_of(command, folder)
-        self.assertLess(time.monotonic() - began, 1.0)
+        took = time.monotonic() - began
+        running.set()
+        watcher.join()
+        self.assertLess(took, 1.0, f"{took:.2f} s; samples of 5 ms by plugin function: {seen.most_common(14)}")
         self.assertEqual((said, ids), ("", []))
         os.rmdir(folder)
 

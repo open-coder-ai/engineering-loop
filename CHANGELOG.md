@@ -14,6 +14,8 @@ Version 0.3.26.
 - The gate's hook starts fewer git processes (WIN-B): a repo question asked in a folder with no repo in or above it is
   answered without git, a path's mode and blob at a full commit id is read once, and a config's parsed pairs once per
   process. On a Windows runner a process start is most of a hook call's time.
+- The first-sight marker reads "a file where its folder should be" as unknown on Windows too (it answered "not found", so
+  "unseen"), as it does on Linux.
 
 - The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
   longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`
