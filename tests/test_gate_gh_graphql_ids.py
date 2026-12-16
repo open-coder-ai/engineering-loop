@@ -66,13 +66,16 @@ class NumericRepositoryWrites(Hooked):
         "gh api -X DELETE https://api.github.com/repositories/1/issues/comments/9",
     )
 
-    def test_each_write_is_refused_in_a_loop_repo_and_anywhere_else_like_its_repos_twin(self):
+    def test_each_write_is_refused_in_a_loop_repo_and_passes_in_a_plain_one_like_its_repos_twin(self):
         for command in self.WRITES:
             twin = command.replace("repositories/1", "repos/o/r")
-            for cwd in (self.repo, self.plain):
-                with self.subTest(command=command, cwd=os.path.basename(cwd)):
-                    self.assertIn("Engineering loop: refused", self.shell(twin, cwd=cwd), "the twin is refused")
-                    self.assertIn("Engineering loop: refused", self.shell(command, cwd=cwd))
+            with self.subTest(command=command):
+                self.assertIn("Engineering loop: refused", self.shell(twin, cwd=self.repo), "the twin is refused")
+                self.assertIn("Engineering loop: refused", self.shell(command, cwd=self.repo))
+                if "APPROVE" in command:  # an approval is refused everywhere
+                    continue
+                self.assertEqual(self.shell(twin, cwd=self.plain), "")
+                self.assertEqual(self.shell(command, cwd=self.plain), "")
 
     def test_the_default_branch_writes_by_id_are_refused_where_the_loop_judges(self):
         for command in ("gh api repositories/1/contents/a -X PUT -f message=m -f content=Zg== -f branch=main",
@@ -111,13 +114,10 @@ class EveryOtherMutationIsRefused(Hooked):
     def test_a_folder_the_loop_does_not_judge_is_left_alone_as_before(self):
         """The plugin is installed for all of a person's work: a mutation in a repo the loop never touched passes."""
         for name in MUTATIONS:
-            if name == "deleteIssueComment":  # on the older list of names, refused in every folder as before
-                continue
             with self.subTest(name=name):
                 self.assertEqual(self.shell(graphql(mutation(name)), cwd=self.plain), "")
         self.assertEqual(self.shell(graphql(mutation("addStar")), cwd=self.plain), "")
         self.assertEqual(self.shell(graphql(OPEN % "feature"), cwd=self.plain), "")
-        self.assertIn("Engineering loop: refused", self.shell(graphql(mutation("deleteIssueComment")), cwd=self.plain))
 
     def test_a_mutation_is_refused_in_every_spelling_that_hides_it(self):
         close = mutation("deleteRepository")[len("mutation "):]
