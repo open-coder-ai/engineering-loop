@@ -9,7 +9,13 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.28.
+Version 0.3.29.
+
+- The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
+  the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited
+  is no longer taken for a running one while another process still holds a handle to it (a killed driver's lock
+  was refused as held by a live driver). The suite check takes a sample that names its `platforms` and a `why` (orchestrator-no-verify's `chmod -x` sample is
+  `posix` only): elsewhere it is reported "not applicable", never graded or counted a pass. The rest of the change is tests.
 
 - The gate's protected-record rows read Windows paths (WIN-A): a glob past its limit that a path spells with both
   separators (`C:\work\x/big/d0*`) starts in its own folder, not in the folder that holds every checkout; a command

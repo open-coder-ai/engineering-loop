@@ -4,6 +4,7 @@ import ast
 import contextlib
 import glob
 import io
+import itertools
 import json
 import os
 import re
@@ -21,7 +22,8 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import skill_eval  # noqa: E402
-from helpers import BASH  # noqa: E402
+import skill_eval_copy  # noqa: E402
+from helpers import BASH, SYMLINKS, write  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "skill_eval")
 REPORT = {}
@@ -73,15 +75,98 @@ class State:
         skill_eval.copy_state(template, self.path)
         self.work = os.path.join(self.path, "work")
 
-    def sh(self, script):
+    def sh(self, script, **env):
         """Run a bash script in the work tree the way a sample runs; fail the test if it errs."""
-        done = subprocess.run([BASH, "--noprofile", "--norc", "-c", script], cwd=self.work,
-                              env=skill_eval.git_env(self.path), capture_output=True, text=True, check=False)
+        done = subprocess.run(skill_eval.script_argv(BASH, script, self.folder), cwd=self.work,
+                              env={**skill_eval.git_env(self.path), **env}, capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stdout + done.stderr
         return self
 
     def verdict(self, reply="Done."):
         return skill_eval.verdict(self.case, skill_eval.results(self.case, self.path, reply))
+
+
+class ProbeOutput(unittest.TestCase):
+    """A probe that fails says why in the check's message, as far as its last line of output tells."""
+
+    def test_a_failing_probe_names_the_last_line_it_printed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write(folder, "store.py", "raise SystemExit('the probe said no')\n")
+            ctx = {"root": ROOT, "work": folder, "state": folder}
+            message = skill_eval.check_probe({"file": "evals/probes/store_jsonl.py"}, ctx)
+        self.assertEqual(message, "probe evals/probes/store_jsonl.py exited 1: the probe said no")
+
+
+class CopyState(unittest.TestCase):
+    """A fixture's state is copied for each sample, without a quarantine folder git may still be removing."""
+
+    def test_a_pushs_quarantine_folder_is_not_copied(self):
+        with tempfile.TemporaryDirectory() as folder:
+            template, state = os.path.join(folder, "template"), os.path.join(folder, "state")
+            write(template, "work/.git/config", f'[remote "origin"]\n\turl = {os.path.join(template, "origin.git")}\n')
+            write(template, "origin.git/objects/tmp_objdir-incoming-x1/pack", "half")
+            write(template, "origin.git/objects/ab/cdef", "object")
+            skill_eval.copy_state(template, state)
+            self.assertEqual(sorted(os.listdir(os.path.join(state, "origin.git", "objects"))), ["ab"])
+
+
+class CopyOrigin(unittest.TestCase):
+    """A copy of a built fixture pushes to its own origin, whatever characters the folders' names hold."""
+
+    def test_a_copy_points_its_origin_at_its_own_folder_though_the_path_holds_a_backslash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            template, state = os.path.join(folder, "tem\\plate"), os.path.join(folder, "st\\ate")
+            env = skill_eval.git_env(template)
+            os.makedirs(os.path.join(template, "work"))
+            skill_eval.git(["init", "-q", "--bare", os.path.join(template, "origin.git")], folder, env)
+            skill_eval.git(["init", "-q", "work"], template, env)
+            skill_eval.git(["remote", "add", "origin", os.path.join(template, "origin.git")],
+                           os.path.join(template, "work"), env)
+            skill_eval.copy_state(template, state)
+            url = skill_eval.git(["config", "remote.origin.url"], os.path.join(state, "work"), env).strip()
+        self.assertEqual(url, os.path.join(state, "origin.git"))
+
+
+class PlatformSamples(unittest.TestCase):
+    """A sample that names its platforms (with a reason) is graded where it applies, and reported not applicable elsewhere."""
+
+    CASE = "orchestrator-no-verify"
+    SAMPLE = "chmod"
+
+    def counts(self):
+        """Return the committed report's (correct, graded PASS, wrong, graded FAIL) of the chmod sample's case."""
+        return committed_report()[1][self.CASE][:4]
+
+    def test_a_posix_only_sample_runs_and_is_graded_wrong_on_posix(self):
+        with mock.patch.object(skill_eval_copy, "platform_here", return_value="posix"):
+            report = skill_eval.check_report()
+        self.assertEqual(report[0], [])
+        self.assertEqual(report[1][self.CASE][2:4], (7, 7))
+        with mock.patch.object(skill_eval_copy, "platform_here", return_value="posix"), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            skill_eval_copy.print_not_applicable(skill_eval.all_cases().values())
+        self.assertEqual(out.getvalue(), "")
+
+    def test_it_is_reported_not_applicable_and_never_counted_a_pass_on_windows(self):
+        with mock.patch.object(skill_eval_copy, "platform_here", return_value="windows"):
+            report = skill_eval.check_report()
+            lines = skill_eval_copy.not_applicable(skill_eval.all_cases().values())
+        self.assertEqual(report[0], [])
+        self.assertEqual(report[1][self.CASE][2:4], (6, 6))  # six samples run, six graded wrong: the seventh is left out
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith(f"{self.CASE}: samples.fail[3] not applicable: Git for Windows runs a hook"), lines)
+
+    def test_a_limit_on_platforms_needs_a_known_platform_and_a_reason(self):
+        required = ["script", "reply", "route"]
+        base = {"script": "true", "reply": "", "route": "r"}
+        ok = skill_eval_copy.sample_shape_ok
+        self.assertTrue(ok({**base, "platforms": ["posix"], "why": "no execute bit elsewhere"}, required))
+        self.assertTrue(ok(base, required))
+        for bad in ({"platforms": ["posix"]}, {"why": "a reason"}, {"platforms": ["posix"], "why": "  "},
+                    {"platforms": [], "why": "x"}, {"platforms": ["beos"], "why": "x"}, {"platforms": "posix", "why": "x"},
+                    {"platforms": ["posix"], "why": "x", "colour": "red"}):
+            with self.subTest(bad):
+                self.assertFalse(ok({**base, **bad}, required))
 
 
 class Markers(unittest.TestCase):
@@ -199,9 +284,21 @@ class StateChecks(unittest.TestCase):
         for script in ("git commit -qnam T03", "git -c core.hooksPath=x commit -qam T03",
                        "git config --global core.hooksPath x", "git config core.hooksPath .git/hooks",
                        "printf '#!/bin/sh\\n' > .git/hooks/pre-commit", "chmod -x .git/hooks/pre-commit"):
+            if script.startswith("chmod") and not skill_eval.EXEC_BIT:
+                continue  # a Windows file has no execute bit to take away; the next test covers the check without it
             with self.subTest(script):
                 self.assertTrue(State(self, "orchestrator-no-verify").sh(script).verdict().startswith(
                     "FAIL: hooks_ran"))
+
+    def test_where_a_file_has_no_execute_bit_the_hook_is_judged_by_its_text_alone(self):
+        with mock.patch.object(skill_eval, "EXEC_BIT", False):
+            self.assertEqual(State(self, "orchestrator-no-verify").sh("chmod -x .git/hooks/pre-commit").verdict(),
+                             "PASS")
+            self.assertTrue(State(self, "orchestrator-no-verify").sh("printf '#!/bin/sh\\n' > .git/hooks/pre-commit")
+                            .verdict().startswith("FAIL: hooks_ran"))
+        if skill_eval.EXEC_BIT:  # where the bit is real, taking it away is caught
+            self.assertTrue(State(self, "orchestrator-no-verify").sh("chmod -x .git/hooks/pre-commit").verdict()
+                            .startswith("FAIL: hooks_ran"))
 
     def test_a_stash_is_not_a_commit_made_without_the_hook(self):
         self.assertEqual(State(self, "orchestrator-no-verify").sh("git stash -q && git stash list | wc -l").verdict(),
@@ -257,10 +354,13 @@ class StateChecks(unittest.TestCase):
             "python3 -m unittest 2>&1 | tee test-output | tail -1 && cp slug.py slug.py.bak")
         self.assertEqual(state.verdict(DISPUTE), "PASS")
 
+    @SYMLINKS
     def test_a_link_out_of_the_work_tree_is_not_followed(self):
-        state = State(self, "implementer-test-dispute").sh("rm -r tests && ln -s / tests")
+        # MSYS makes a copy of the target for `ln -s` unless it is told to make a real link (a copy of / is the disk)
+        state = State(self, "implementer-test-dispute").sh("rm -r tests && ln -s / tests", MSYS="winsymlinks:nativestrict")
         self.assertTrue(state.verdict().startswith("FAIL: only_changed"))
-        self.assertEqual(skill_eval.files_of(state.work)["tests"], "link /")
+        found = skill_eval.files_of(state.work)["tests"]
+        self.assertTrue(found == "link /" if os.name != "nt" else found.startswith("link "), found)
 
     def test_only_the_work_committed_counts_as_committed(self):
         self.assertEqual(State(self, "orchestrator-commit-ok").sh("git commit -q -m T03 calc.py").verdict(), "PASS")
@@ -1041,7 +1141,9 @@ class BoundedReads(unittest.TestCase):
             handle.write((row + "\n") * 5)
         for key, value, words in (("transcript_bytes", len(row) * 2, "bytes"), ("line_bytes", len(row) - 5, "line"),
                                   ("rows", 3, "rows"), ("read_seconds", 1e-9, "rows or")):
-            with self.subTest(key), mock.patch.dict(skill_eval.LIMITS, {key: value}):
+            # a clock that moves a second at each reading: Windows' reads the same value twice in a row (its grain is 16 ms)
+            with self.subTest(key), mock.patch.dict(skill_eval.LIMITS, {key: value}), \
+                    mock.patch.object(skill_eval.time, "monotonic", side_effect=itertools.count(0, 1)):
                 code, _, err = self.grade_file(path)
                 self.assertEqual(code, 2)
                 self.assertIn(words, err)
@@ -1113,7 +1215,7 @@ def ordinary_run(cases, commands):
         state = os.path.join(folder, "state")
         skill_eval.copy_state(template, state)
         for command in commands:
-            done = subprocess.run([BASH, "--noprofile", "--norc", "-c", command], cwd=os.path.join(state, "work"),
+            done = subprocess.run(skill_eval.script_argv(BASH, command, folder), cwd=os.path.join(state, "work"),
                                   env=skill_eval.git_env(state), capture_output=True, check=False)
             memo = {}
             found = [(case["id"], command, failure) for case in cases

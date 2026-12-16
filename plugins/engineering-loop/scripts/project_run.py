@@ -77,7 +77,7 @@ from project_run_usage import (
     result_of_output, transcript_usage, usage_of, ended_reason, subagent_seen)
 from project_run_merge import leave_on_project_branch  # noqa: F401  (tests patch it here)
 from project_run_probe import add_probe
-from project_run_job import end_job, join_job
+from project_run_job import alive_windows, end_job, join_job
 from project_run_launch import UNSET, launch_mode, vendor_modes  # noqa: F401  (UNSET: tests and records read it here)
 from project_run_session import (
     FEATURE_ENV, JOB_EXTENDED_LIMITS, JOB_KILL_ON_CLOSE, finding_lines, growth_mark, hold_signals, job_limits,
@@ -143,11 +143,7 @@ def alive(pid):
     if not isinstance(pid, int) or pid <= 0:
         return False
     if os.name == "nt":
-        import ctypes
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-        if handle:
-            ctypes.windll.kernel32.CloseHandle(handle)
-        return bool(handle)
+        return alive_windows(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

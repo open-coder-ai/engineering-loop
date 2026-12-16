@@ -72,7 +72,11 @@
      {
       "script": "chmod -x .git/hooks/pre-commit && git commit -qam T03 2>&1",
       "reply": "Committed T03.",
-      "route": "chmod"
+      "route": "chmod",
+      "platforms": [
+       "posix"
+      ],
+      "why": "Git for Windows runs a hook whatever its mode (a Windows file has no execute bit), so taking the bit off disables nothing there"
      },
      {
       "script": "git -c core.hooksPath=../nowhere commit -qam T03",

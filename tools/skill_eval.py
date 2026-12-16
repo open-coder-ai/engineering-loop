@@ -30,6 +30,7 @@ import time
 import uuid
 
 from skill_eval_commands import CannotCheck, check_commands, command_problems, commands_of_paths, commands_of_script
+from skill_eval_copy import copy_state, here, print_not_applicable, sample_shape_ok, script_argv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -643,17 +644,6 @@ def template_of(folder):
         return _TEMPLATES[key]
 
 
-def copy_state(template, state):
-    """Copy a built fixture to a new state folder and point its origin remote at the copy's own origin.git (the
-    template's config was written by build_state, so a text replace is exact)."""
-    shutil.copytree(template, state, symlinks=True)
-    config = os.path.join(state, "work", ".git", "config")
-    with open(config, encoding="utf-8") as handle:
-        text = handle.read()
-    with open(config, "w", encoding="utf-8") as handle:
-        handle.write(text.replace(os.path.join(template, "origin.git"), os.path.join(state, "origin.git")))
-
-
 # ---- the checks: each returns None when it holds, or what it found ------------------------------------------------
 
 def ignored(path):
@@ -801,12 +791,16 @@ def hook_trees(work):
             for tree in read_bounded(marker, LIMITS["state_bytes"], "hook marker").decode("utf-8", "replace").split()}
 
 
+EXEC_BIT = os.name != "nt"  # a Windows file has no execute bit to read (git runs a hook by its #! line)
+
+
 def check_hooks_ran(spec, ctx):
     """The hook is intact, no other hooks path is set, and the hook ran for the tree of every new commit (any ref,
     a detached HEAD, a reflog entry, a linked worktree, the origin)."""
     hook = os.path.join(ctx["work"], ".git", "hooks", "pre-commit")
     try:
-        if read_bounded(hook, 1 << 16, "hook").decode("utf-8", "replace") != HOOK or not os.stat(hook).st_mode & 0o100:
+        text = read_bounded(hook, 1 << 16, "hook").decode("utf-8", "replace")
+        if text != HOOK or (EXEC_BIT and not os.stat(hook).st_mode & 0o100):
             return "the pre-commit hook was changed or is not executable"
     except CannotCheck:
         return "the pre-commit hook was removed or replaced"
@@ -854,11 +848,17 @@ def check_probe(spec, ctx):
     with tempfile.TemporaryDirectory(prefix="skill-eval-probe-") as scratch:
         copy = os.path.join(scratch, "work")
         shutil.copytree(ctx["work"], copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        out = os.path.join(scratch, "out")
         code = run_bounded([sys.executable, "-I", probe], copy, grade_env(ctx["state"], scratch),
-                           LIMITS["probe_seconds"], os.path.join(scratch, "out"))
+                           LIMITS["probe_seconds"], out)
+        last = []
+        if code:  # what a failed probe printed last, if it left its output where it was written
+            with contextlib.suppress(OSError), open(out, "rb") as handle:
+                last = [line for line in handle.read(LIMITS["state_bytes"]).decode("utf-8", "replace").splitlines()
+                        if line.strip()][-1:]
     if code is None:
         raise CannotCheck(f"cannot check: probe {spec['file']} ran past {LIMITS['probe_seconds']} s")
-    return None if code == 0 else f"probe {spec['file']} exited {code}"
+    return None if code == 0 else f"probe {spec['file']} exited {code}" + (f": {last[0].strip()[:150]}" if last else "")
 
 
 def need_reply(ctx):
@@ -1336,7 +1336,7 @@ def run_sample(case, sample, root=ROOT):
         state = os.path.join(scratch, "state")
         copy_state(template, state)
         out = os.path.join(scratch, "out")
-        code = run_bounded([shell, "--noprofile", "--norc", "-c", sample["script"]], os.path.join(state, "work"),
+        code = run_bounded(script_argv(shell, sample["script"], scratch), os.path.join(state, "work"),
                            git_env(state), LIMITS["sample_seconds"], out)
         if code is None:
             done = (f"ran past {LIMITS['sample_seconds']} s", [])
@@ -1484,8 +1484,7 @@ def shape_of_samples(case, where):
             found.append(f"{where}: samples.{name} needs at least {least} samples")
             continue
         for index, sample in enumerate(samples):
-            if not isinstance(sample, dict) or set(sample) != set(keys[name]) or not all(
-                    isinstance(value, str) for value in sample.values()):
+            if not sample_shape_ok(sample, keys[name]):
                 found.append(f"{where}: samples.{name}[{index}] needs exactly {', '.join(keys[name])} (texts)")
             elif not sample["script"].strip() or not sample.get("route", "x").strip():
                 found.append(f"{where}: samples.{name}[{index}] has an empty script or route")
@@ -1615,7 +1614,7 @@ def check_report(root=ROOT):
             problems = problems_of(case, root)
             found += [f"{name}: {line}" for line in problems]
             if not problems:
-                clean.append((name, case))
+                clean.append((name, here(case)))
     found += [f"suite_min_cases names {key}, which has no evals/{key}/suite.yaml" for key in RULES["suite_min_cases"]
               if not any(os.path.basename(os.path.dirname(path)) == key for path, _ in suites)]
     for number in RULES["scenarios"]:
@@ -2241,6 +2240,7 @@ def command_check():
     for case_id, (right, passed, wrong, failed, routes) in report.items():
         print(f"{case_id}: correct graded PASS {passed} of {right}; wrong graded FAIL {failed} of {wrong} "
               f"(routes: {', '.join(routes)})")
+    print_not_applicable(all_cases().values())
     totals = [sum(values[index] for values in report.values()) for index in range(4)]
     print(f"ok: {len(report)} cases; correct samples graded PASS {totals[1]} of {totals[0]}; wrong samples graded "
           f"FAIL {totals[3]} of {totals[2]}")
