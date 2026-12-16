@@ -9,7 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.24.
+Version 0.3.25.
+
+- The gate and the run log read native Windows forms (F-EL-WINGATE): a command run from a drive root (`D:\`) is no
+  longer taken to write the plugin that sits on the drive, as one run from `/` never was (`git init --template= dest`
+  and `git clone --template=` were refused); a drive root is no dry-run sandbox; a `RUN-LOG:` line keeps the
+  backslashes of a drive-letter or UNC path on Windows; `${ENGINEERING_LOOP_HOME:=x}` is refused like an assignment
+  of the loop home (a read, `${V+x}` or `${V:-x}`, still passes); onboarding runs the `gh` that PATH finds, so a `gh`
+  installed as a `.cmd` launcher is found. A write to the plugin, `rm` of a drive root and the other assignments stay
+  refused.
 
 - Every script writes UTF-8 to stdout and stderr (F-EL-WINTESTS), not the console code page: on a Windows pipe the
   stamp line's `·` was a single cp1252 byte that the next reader decoded as U+FFFD, and `verify_record.py seal` then

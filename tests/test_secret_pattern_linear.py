@@ -3,10 +3,10 @@ import os
 import random
 import re
 import sys
-import time
 import unittest
 
 from guard_fixtures import guard_scan
+from helpers import CPU
 
 sys.path.insert(0, __import__("helpers").SCRIPTS)
 from guard_checks import secrets  # noqa: E402
@@ -39,9 +39,9 @@ def cpu(function, *args):
     """Return the least CPU seconds of five runs of a function."""
     least = []
     for _ in range(5):
-        start = time.process_time()
+        start = CPU()
         function(*args)
-        least.append(time.process_time() - start)
+        least.append(CPU() - start)
     return min(least)
 
 

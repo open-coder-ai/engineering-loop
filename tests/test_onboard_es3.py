@@ -33,13 +33,10 @@ class Doctor(unittest.TestCase):
             helpers.allow_remote(bare, home=self.env["ENGINEERING_LOOP_HOME"])
         folder = os.path.join(self.top, "bin")
         os.makedirs(folder, exist_ok=True)
-        script = ('#!/bin/sh\ncase "$*" in\n  "api user"*) %s;;\n  "api repos/"*) exit 1;;\n'
-                  '  "api -X POST user/repos -f name=proj-specs"*) echo "%s";;\n'
-                  '  "api -X POST user/repos -f name=proj "*) echo "%s";;\n  *) exit 1;;\nesac\n') % (
-                      'echo octo' if signed_in else 'exit 1', bares[0], bares[1])
-        with open(os.path.join(folder, "gh"), "w", encoding="utf-8") as handle:
-            handle.write(script)
-        os.chmod(os.path.join(folder, "gh"), 0o700)
+        helpers.answering_gh(folder, [
+            ("api user", "octo" if signed_in else None), ("api repos/", None),
+            ("api -X POST user/repos -f name=proj-specs", bares[0]),
+            ("api -X POST user/repos -f name=proj ", bares[1])])
         self.env["PATH"] = folder + os.pathsep + os.environ["PATH"]
         return bares
 
