@@ -75,8 +75,13 @@ class PluginSubcommand(TrustBase):
     def test_a_script_outside_the_plugin_gets_no_subcommand_reading(self):
         other = os.path.join(self.outside, "other.py")
         for command in (f"python3 {other} preflight", "python3 /elsewhere/other.py preflight",
-                        "python3 -c 'print(1)' preflight", "python3 missing.py preflight"):
+                        "python3 -c 'print(1)' preflight", "python3 ../hooks/missing.py preflight"):
             self.assertTrue(self.refused(command), command)
+
+    def test_a_script_that_is_not_in_the_scripts_folder_runs_nothing_so_its_words_are_not_a_write(self):
+        """F-EL-FINDCMD: python stops at a missing file, so a guessed script name with a subcommand is not refused."""
+        for command in ("python3 missing.py preflight", "python3 -u missing.py preflight --help"):
+            self.assertFalse(self.refused(command), command)
 
     def test_only_an_interpreter_running_a_plugin_script_is_read_that_way(self):
         for command in ("rm preflight", "cp dry_run.py preflight", "mv preflight x", "chmod +x preflight",

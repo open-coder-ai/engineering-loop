@@ -114,7 +114,7 @@ reason (no remote, a report to the person, CI pending), write progress.md one la
    (`git diff [merge base]..HEAD`; it reads it, you never paste it), the spec's requirements and constraints, the Code
    and Review sections of the security pack and of the dependencies pack when a dependency changed
    (`... select_checks.py" diff ... --section Code --section Review --only security,dependencies`) and the path of
-   `findings-format.md`. It returns its findings as its reply and you save it as build step 6 does (`save-findings --file`, which also records its `end`; `-round2`, `-round3`
+   `findings-format.md`. It returns its findings as its reply and you save it as build step 6 does (`save-findings --file` (script `collect_run_summary.py`; full command in `run-log.md`, Saving a reply), which also records its `end`; `-round2`, `-round3`
    for a later round, named on that round's RUN-LOG line), and on a later round also its earlier file; no other agent's
    findings. test each blocking finding as build step 6
    does, and list every finding, blocking or not, in the pull request body. `check pr` (step 6) refuses while a blocking close finding is open for
