@@ -35,6 +35,15 @@ SPECS_COMMAND_REFUSAL = ("specs repo: git {word} {does} in a specs repo; the rem
                          "repositories under it decide what the driver's git runs on this machine, so no session "
                          "writes them (any session kind; reading with status, log, show, diff or grep stays allowed).")
 CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--list", "-l")
+CONFIG_SHOWS = ("--show-origin", "--show-scope", "--null", "-z", "--name-only", "--includes", "--no-includes")
+CONFIG_WRITES = ("--add", "--unset", "--unset-all", "--replace-all", "--edit", "-e", "--rename-section",
+                 "--remove-section")
+
+
+def reads_config(args):
+    """Say whether git config args are a read: a read flag first, after any flags that only change how it shows."""
+    shown = [token for token in args if token not in CONFIG_SHOWS]
+    return bool(shown) and shown[0] in CONFIG_READS and not any(token in CONFIG_WRITES for token in args)
 INIT_WORDS = ("init", "clone")
 
 
@@ -58,7 +67,7 @@ def specs_command_refusal(word, args, target, specs):
     if not in_specs(target, specs):
         return []
     plain = [token for token in args if not token.startswith("-")]
-    if word == "config" and args[:1] and args[0] in CONFIG_READS:
+    if word == "config" and reads_config(args):
         return []
     if word == "remote" and (args in ([], ["-v"], ["--verbose"]) or args[:1] in (["show"], ["get-url"])):
         return []
