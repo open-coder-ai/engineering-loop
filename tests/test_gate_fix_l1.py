@@ -20,6 +20,7 @@ from test_gate_run3 import HOME, Run3
 
 sys.path.insert(0, SCRIPTS)
 import gate_confread_read  # noqa: E402
+import loop_gate_hookio  # noqa: E402
 import gate_layout2_home  # noqa: E402
 import person_step  # noqa: E402
 
@@ -72,6 +73,17 @@ class AcceptConfigIsOneCommand(ReadBack):
                         "loop_gate.py accept-config"):
             with self.subTest(command=command):
                 self.blocked(command)
+
+    def test_the_printed_line_in_the_form_windows_prints_passes_the_check(self):
+        """WIN-E prints `/` in the accept line on Windows (`py -3 "C:/.../loop_gate.py" accept-config --repo "C:/..."`):
+        the regex reads that form and own_script resolves the script as the plugin's own, so the line reaches the prompt."""
+        printed = gate_confread_read.accept_command(self.repo)
+        self.assertTrue(loop_gate_hookio.accepts_config(printed, self.repo), printed)
+        windows = 'py -3 "C:/Users/a b/x/scripts/loop_gate.py" accept-config --repo "C:/Users/a b/repo"'
+        found = loop_gate_hookio.ACCEPT_CONFIG.match(windows)
+        self.assertEqual(found.group("script"), '"C:/Users/a b/x/scripts/loop_gate.py"')
+        slashed = printed.replace(os.sep, "/")
+        self.assertTrue(loop_gate_hookio.accepts_config(slashed, self.repo), slashed)
 
     def test_the_correct_forms_still_reach_the_prompt(self):
         """The printed command, the plugin's script with or without its repo, single quotes, and a dotted path."""

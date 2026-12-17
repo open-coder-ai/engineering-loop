@@ -55,10 +55,17 @@ class IgnoreBuildOutput(unittest.TestCase):
         self.assertIn("__pycache__/", said)
 
     def test_a_gitignore_that_has_them_is_unchanged_byte_for_byte(self):
-        for before in (b"__pycache__/\n*.pyc\n", b"# mine\r\n/__pycache__\r\n*.pyc", b"**/__pycache__/\n*.pyc\nout/\n"):
+        for before in (b"__pycache__/\n*.pyc\n", b"# mine\r\n**/__pycache__\r\n*.pyc", b"**/__pycache__/\n*.pyc\nout/\n"):
             self.write(before)
             self.assertEqual(self.run_script("--language", "python"), (0, "nothing to add"))
             self.assertEqual(self.read(), before)
+
+    def test_root_anchored_lines_do_not_stand_for_the_unanchored_ones(self):
+        """C-O-12: `/__pycache__/` and `/*.pyc` cover the root only; a nested pkg/__pycache__/m.pyc stays visible."""
+        self.write(b"/__pycache__/\n/*.pyc\n")
+        self.assertEqual(self.run_script("--language", "python"), (0, "added to .gitignore: __pycache__/, *.pyc"))
+        self.assertEqual(self.read(), b"/__pycache__/\n/*.pyc\n__pycache__/\n*.pyc\n")
+        self.assertEqual(self.run_script("--language", "python"), (0, "nothing to add"))
 
     def test_a_gitignore_without_them_gets_only_the_missing_lines(self):
         self.write(b"build/\n*.pyc")

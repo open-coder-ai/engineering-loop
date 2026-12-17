@@ -1,7 +1,7 @@
 """Plain-folder backend: a content manifest, a snapshot store and a chained log; best-effort detection, no refusal.
 
-Every command takes --state, the folder that holds the store (keep it outside the folder you snapshot; if it is inside,
-it is skipped). The store is `log.jsonl`, `manifests/<sha256>.json` and `blobs/<sha256>`.
+Every command takes --state, the folder that holds the store (keep it outside the folder you snapshot; inside it, or
+the folder itself, the store's own files are skipped). The store is `log.jsonl`, `manifests/`, `blobs/`.
 
 snapshot ROOT   hash every regular file under ROOT (path, sha256, size, mode), copy each file the store lacks, append
                 one log entry that carries the previous entry's hash. Symbolic links, pipes and devices are skipped
@@ -43,12 +43,8 @@ MAX_DIFF_BYTES = 1 << 20
 DEADLINE_SECONDS = 600
 CHUNK = 1 << 20
 READ = os.O_RDONLY  # plus these where the platform has them
-if hasattr(os, "O_NONBLOCK"):
-    READ |= os.O_NONBLOCK
-if hasattr(os, "O_NOFOLLOW"):
-    READ |= os.O_NOFOLLOW
-if hasattr(os, "O_CLOEXEC"):
-    READ |= os.O_CLOEXEC
+for _flag in ("O_NONBLOCK", "O_NOFOLLOW", "O_CLOEXEC"):
+    READ |= vars(os).get(_flag, 0)
 
 
 class Stop(Exception):
@@ -146,6 +142,7 @@ def hash_file(path, rel, limits, blobs=None):
 def scan(root, state, limits, blobs=None):
     """Return ({path: {sha256, size, mode}}, skipped count, [unreadable paths]) under root; follow no link."""
     skip = os.path.realpath(state)
+    own = skip == os.path.realpath(root)  # the state folder is the root itself: its store's own names are skipped
     files, skipped, seen, stack, unreadable = {}, 0, 0, [("", root)], []
     while stack:
         rel_dir, folder = stack.pop()
@@ -154,6 +151,8 @@ def scan(root, state, limits, blobs=None):
         except OSError as error:
             raise Stop(f"cannot check: {folder} could not be listed: {error.strerror}") from error
         for entry in entries:
+            if own and not rel_dir and entry.name in ("log.jsonl", "manifests", "blobs", "chain.lock"):
+                continue
             seen += 1
             if seen > limits["entries"]:
                 raise Stop(f"cannot check: more than {limits['entries']} entries under {root}")

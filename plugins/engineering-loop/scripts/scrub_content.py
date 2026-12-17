@@ -13,6 +13,8 @@ A hidden <p> or <li> that is never closed also removes the visible text after it
 A line ends at CRLF, LF or a lone CR, as Markdown reads them.
 An unused link reference definition whose label spans lines, or whose title spans more than MAX_TITLE_LINES lines,
 is left in; so is image alt text that a blank line splits (Markdown does not read that as an image either).
+A `<!` or `<?` that opens no comment, declaration or processing instruction (`<!\\`, `<? extends`), and a declaration
+with no closing `>` or one that holds a backtick, are text as Markdown shows them, and stay.
 A scrub reduces the surface; it does not remove prompt injection.
 """
 import argparse
