@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import SCRIPTS, run_script
+from helpers import SCRIPTS, own_scripts, run_script
 import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)
@@ -365,7 +365,7 @@ class HookAsks(unittest.TestCase):
     def answer(self, command, mode="auto"):
         """Send a pre-tool hook event and return the hook's parsed answer, or None when it is silent."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.work, "session_id": SESSION,
-                   "tool_use_id": "toolu_1", "tool_input": {"command": command}, "permission_mode": mode}
+                   "tool_use_id": "toolu_1", "tool_input": {"command": own_scripts(command)}, "permission_mode": mode}
         code, out, err = run_script("loop_gate.py", "hook", env={"ENGINEERING_LOOP_HOME": self.home,
                                                                    "ENGINEERING_LOOP_SPECS": ""},
                                     stdin=json.dumps(payload))

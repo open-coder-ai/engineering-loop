@@ -40,7 +40,7 @@ class JudgeCoreSimple:
         """Return the findings of the loop's rules for one simple command."""
         step = person_step.step_of(tokens)
         if step:
-            word = person_step.script_word(tokens)
+            word = person_step.script_word(tokens, person_step.STEPS)
             if not person_step.LIVE.search(word or "") and not person_step.own_script(word, step[0], folder):
                 return [LOOKALIKE_REFUSAL.format(script=step[0], word=word or "-m")]
             self.steps.append((*step, folder))

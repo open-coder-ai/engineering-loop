@@ -79,8 +79,8 @@ def ask_reason(script, words, path=None):
     what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
                 ].format(target=target(words))
     where = f" The script: {path}." if path else ""
-    return (f"Engineering loop: a person's step ({script} {words[0]}).{where} Allowing it is your decision as the person: "
-            f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
+    return (f"Engineering loop: a person's step ({script} {words[0]}).{where} Allowing it is your decision as the "
+            f"person: it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
 
 
 def mode_refusal(mode):
