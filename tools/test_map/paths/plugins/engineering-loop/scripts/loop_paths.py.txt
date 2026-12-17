@@ -10,6 +10,7 @@ test_confirmation2_driver
 test_diff_text_hardened
 test_driver_cleanup
 test_dry_run
+test_dry_run_fix2
 test_dry_run_hook_mark
 test_dry_run_isolation
 test_dry_run_layout2

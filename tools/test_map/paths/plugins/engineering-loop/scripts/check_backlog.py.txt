@@ -12,6 +12,7 @@ test_close_record_lock
 test_design_tokens
 test_design_tokens_text
 test_dry_run_agent
+test_dry_run_fix2
 test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_project

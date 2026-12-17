@@ -8,6 +8,7 @@ test_ci_and_docs_drift
 test_diff_replay
 test_diff_text_hardened
 test_docs2
+test_dry_run_fix2
 test_e2e_run
 test_figure
 test_file_tools_gate

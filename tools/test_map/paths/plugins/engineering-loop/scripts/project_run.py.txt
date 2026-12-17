@@ -9,6 +9,8 @@ test_confirmation2_driver
 test_docs2
 test_driver_cleanup
 test_dry_run_agent
+test_dry_run_every_case
+test_dry_run_fix2
 test_dry_run_layout2
 test_dry_run_project
 test_dry_run_strict

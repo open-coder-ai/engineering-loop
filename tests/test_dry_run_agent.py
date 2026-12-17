@@ -353,10 +353,6 @@ class AgentLed(Sandbox):
         with open(os.path.join(self.person["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"),
                   encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)[self.sandbox]["lead_sessions"], [lead])
-        self.assertEqual(self.lead()[0], 0)  # a second lead session adds its id
-        with open(os.path.join(self.person["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"),
-                  encoding="utf-8") as handle:
-            self.assertEqual(len(json.load(handle)[self.sandbox]["lead_sessions"]), 2)
 
     def test_no_counted_call_of_an_item_session_fails(self):
         self.assertEqual(self.lead()[0], 0)

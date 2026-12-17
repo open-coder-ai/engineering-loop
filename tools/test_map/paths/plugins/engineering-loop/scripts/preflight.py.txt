@@ -8,6 +8,8 @@ test_command_census
 test_confirmation2_commands
 test_docs2
 test_dry_run_agent
+test_dry_run_every_case
+test_dry_run_fix2
 test_dry_run_isolation
 test_dry_run_layout2
 test_dry_run_project
