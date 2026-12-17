@@ -99,11 +99,11 @@ REMOVE_PASSES, REMOVE_SECONDS = 5, 2.0  # how hard the loop tries to delete a pr
 
 def remove_private(path):
     """Delete a private folder of the loop: up to REMOVE_PASSES passes, each listing the folder again, within
-    REMOVE_SECONDS in all (a process writing into it can make one pass lose); say once on stderr, with the path, if
-    something is still there."""
+    REMOVE_SECONDS in all, plus one listing (a process writing into it can make one pass lose, so no retry sleep
+    starts once the time is up); say once on stderr, with the path, if something is still there."""
     until = time.monotonic() + REMOVE_SECONDS
     for _ in range(REMOVE_PASSES):
-        rmtree(path, ignore_errors=True)
+        rmtree(path, ignore_errors=True, until=until)
         if not os.path.lexists(path) or time.monotonic() > until:
             break
         time.sleep(0.02)
@@ -112,8 +112,9 @@ def remove_private(path):
         sys.stderr.flush()
 
 
-def rmtree(path, ignore_errors=False):
-    """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
+def rmtree(path, ignore_errors=False, until=None):
+    """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise);
+    with `until` (a time.monotonic() value), no retry waits once it has passed."""
     def retry(function, failed, _error):
         """Make the failed path and its parent folder writable and retry the removal, a locked file for ~1 second."""
         for attempt in range(RETRIES):
@@ -124,10 +125,13 @@ def rmtree(path, ignore_errors=False):
             except FileNotFoundError:
                 return
             except OSError:
-                if attempt + 1 < RETRIES:
+                out_of_time = until is not None and time.monotonic() + RETRY_WAIT > until
+                if attempt + 1 < RETRIES and not out_of_time:
                     time.sleep(RETRY_WAIT)
                 elif not ignore_errors:
                     raise
+                else:
+                    return
 
     _open_up(path)
     if sys.version_info >= (3, 12):

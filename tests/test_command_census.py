@@ -148,13 +148,14 @@ def rules_for(shape):
     """
     with open(CASE, encoding="utf-8") as handle:
         commands = project_run.allowed_commands(handle.read())
-    where = os.path.join(tempfile.mkdtemp(), "s.json")
-    with mock.patch.object(project_run, "HERE", shape["root"] + "/scripts"), \
+    with tempfile.TemporaryDirectory() as scratch, \
+            mock.patch.object(project_run, "HERE", shape["root"] + "/scripts"), \
             mock.patch.object(project_run.os.path, "isdir", return_value=True), \
             mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value), \
             mock.patch.object(project_run.os.path, "dirname", side_effect=ntpath.dirname), \
             mock.patch("verify_box.available", return_value=(False, "forced by the census")), \
             contextlib.redirect_stderr(io.StringIO()):
+        where = os.path.join(scratch, "s.json")
         return rules_of(project_run.session_argv("claude", "p", commands, add_dir=shape["specs"], settings=where))
 
 
