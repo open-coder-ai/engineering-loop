@@ -14,12 +14,12 @@ def trusted_commit(checkout):
     commit is read from its marker alone.
     """
     import verify_checkout  # at the call, not the top: verify_checkout imports this module
-    marker, token = verify_checkout.recorded_commit(checkout)
+    marker, proof = verify_checkout.recorded_commit(checkout)
     entry = verify_checkout.read_record().get(os.path.realpath(checkout))
     kept = entry.get("commit") if isinstance(entry, dict) else None
     if not isinstance(kept, str):
         return marker, False
-    return kept, marker != kept or entry.get("token") != token
+    return kept, marker != kept or entry.get("token") != proof
 
 
 def hidden_from_status(checkout):
