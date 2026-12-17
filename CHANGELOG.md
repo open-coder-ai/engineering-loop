@@ -19,7 +19,12 @@ Version 0.3.57.
   is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
   read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
   (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
-  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
+  `--uns=`, `--unse`, and a cluster such as `-i0` or `-0u NAME`) are read as the whole option. In an agent's shell any
+  clearing or unsetting of CLAUDECODE, AI_AGENT or CHOCK_AGENT_COMMIT is refused whatever the command runs (owner
+  decision: a wrapper script, a link or copy of a step, xargs, and `env -i git commit`, which hides the agent from the
+  loop's git hooks, were ways round it); `env -u CLAUDECODE python3 other.py` and `env -iC . git push` were allowed
+  before and are refused now. A commit or pull-request message, a search pattern or an echo that mentions
+  `ENGINEERING_LOOP_HOME` in prose is no longer refused. `test_gate_confread` now asserts the block itself.
 - WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
   Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer
   they give elsewhere (it is a directory; a link is refused); `gate_records_base.plain` read a drive-relative name

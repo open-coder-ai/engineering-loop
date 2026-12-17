@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-=======
->>>>>>> origin/main
 test_figure
 test_gate_confread
 test_gate_fix_l1

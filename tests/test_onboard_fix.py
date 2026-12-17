@@ -12,11 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-<<<<<<< HEAD
-from helpers import SCRIPTS, own_scripts, run_script
-=======
-from helpers import SCRIPTS, file_url, run_script
->>>>>>> origin/main
+from helpers import SCRIPTS, file_url, own_scripts, run_script
 import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)

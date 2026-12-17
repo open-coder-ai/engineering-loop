@@ -613,20 +613,13 @@ class OnTheHook(ReadBack):
         """The person's step reaches its prompt; the same words with more after them do not skip the read-back."""
         self.start()
         self.config("core.hooksPath", "/x")
-<<<<<<< HEAD
-        plugin = os.path.join(SCRIPTS, "loop_gate.py")
-        self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {self.repo}", self.repo) or "")
+        plugin = bashed(os.path.join(SCRIPTS, "loop_gate.py"))
+        self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {bashed(self.repo)}", self.repo) or "")
         answer = self.hook(f"python3 {plugin} accept-config; git status", self.repo) or ""
         self.assertIn('"permissionDecision": "deny"', answer)  # the block itself (the prompt names core.hooksPath too)
         self.assertIn("Engineering loop: refused", answer)
         self.assertNotIn('"ask"', answer)
         self.assertIn("core.hookspath", answer.lower())
-=======
-        plugin = bashed(os.path.join(SCRIPTS, "loop_gate.py"))
-        self.assertIn('"ask"', self.hook(f"python3 {plugin} accept-config --repo {bashed(self.repo)}", self.repo) or "")
-        self.assertIn("core.hookspath", (self.hook(f"python3 {plugin} accept-config; git status",
-        self.repo) or "").lower())
->>>>>>> origin/main
 
     def test_the_command_the_refusal_prints_reaches_the_prompt_while_the_block_holds(self):
         """The accept-config line the block prints (script and repo in double quotes) is asked, not refused."""
