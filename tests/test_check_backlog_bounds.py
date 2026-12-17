@@ -556,9 +556,53 @@ class Edges(Runs):
         os.truncate(os.path.join(folder, "notes", "huge.bin"), 2 ** 40)
         start = time.monotonic()
         code, out = self.in_process("approve", folder, "--by", "Ann")
+        seconds = time.monotonic() - start
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {folder}: its files pass 1 GiB", out)
-        self.assertLess(time.monotonic() - start, QUICK)
+        if seconds >= QUICK:
+            self.fail(f"{seconds:.1f} s; {self.sizes(os.path.join(folder, 'notes'), 'huge.bin')}")
+
+    def sizes(self, folder, name):
+        """Return what the listing and what lstat say a file's size is, and how long an open of it takes, as one line."""
+        entry = next(entry for entry in os.scandir(folder) if entry.name == name)
+        start = time.monotonic()
+        os.close(os.open(entry.path, os.O_RDONLY | getattr(os, "O_BINARY", 0)))
+        return (f"listing size {entry.stat(follow_symlinks=False).st_size}, lstat size {os.lstat(entry.path).st_size}, "
+                f"an open takes {time.monotonic() - start:.1f} s")
+
+    def test_the_size_that_stops_a_file_past_the_hash_cap_is_the_files_own_not_a_stale_listing_s(self):
+        """L4 / WIN-E unread cause: a file past the cap must be stopped by its size before it is opened, whatever the
+        listing says (on Windows a listing's size can be an older one, and an open of a huge file can take seconds)."""
+        folder = self.build()
+        put(folder, "notes/huge.bin", b"")
+        path = os.path.join(folder, "notes", "huge.bin")
+        os.truncate(path, 2 ** 40)
+
+        class Stale:
+            """A listing entry whose size is the one before the file grew."""
+            name = "huge.bin"
+
+            def stat(self, follow_symlinks=True):
+                """Return the old size."""
+                return mock.Mock(st_size=0)
+
+        stops = []
+        with mock.patch.object(check_backlog.links, "WINDOWS", True):
+            check_backlog.links.listed_size(Stale(), {"left": 2 ** 30}, lambda budget, where: stops.append(where), path)
+        self.assertEqual(stops, [path])
+        with mock.patch.object(check_backlog.links, "WINDOWS", False):  # elsewhere the listing is trusted, as before
+            check_backlog.links.listed_size(Stale(), {"left": 2 ** 30}, lambda budget, where: stops.append(where), path)
+        self.assertEqual(stops, [path])
+
+    def test_the_listing_says_the_size_a_file_was_truncated_to(self):
+        """Records, where this system can say, whether a listing holds a file's current size (the failure names both)."""
+        folder = self.build()
+        put(folder, "notes/grown.bin", b"")
+        path = os.path.join(folder, "notes", "grown.bin")
+        os.truncate(path, 2 ** 40)
+        entry = next(entry for entry in os.scandir(os.path.dirname(path)) if entry.name == "grown.bin")
+        self.assertEqual(entry.stat(follow_symlinks=False).st_size, os.lstat(path).st_size,
+                         f"listing {entry.stat(follow_symlinks=False).st_size}, lstat {os.lstat(path).st_size}")
 
     def test_a_file_the_listing_says_is_past_the_hash_cap_is_never_opened(self):
         folder = self.build()
@@ -634,6 +678,18 @@ class FollowUps(Runs):
             code, out = self.in_process("approve", folder, "--by", "Ann", cap=CAP)
         self.assertTrue(swapped)
         return code, out
+
+    @LINKS
+    def test_a_spec_folder_reached_through_a_link_is_read_on_either_walk(self):
+        """L4 finding 1: the folder asked for may itself be a link or junction; only what is listed below is checked."""
+        folder = self.build()
+        linked = os.path.join(os.path.dirname(folder), "spec-link")
+        os.symlink(folder, linked)
+        for fd_walk in (True, False) if check_backlog.FD_WALK else (False,):
+            with self.subTest(fd_walk=fd_walk), mock.patch.object(check_backlog, "FD_WALK", fd_walk):
+                code, out = self.in_process("approve", linked, "--by", "Ann", cap=CAP)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("changed while it was read", out)
 
     @LINKS
     def test_a_subfolder_swapped_for_a_link_before_it_is_listed_is_not_walked(self):

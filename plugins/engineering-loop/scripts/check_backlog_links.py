@@ -6,6 +6,7 @@ import stat
 from check_backlog_text import shown
 from loop_md import stop
 
+WINDOWS = os.name == "nt"
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)  # 0 where an open cannot refuse a link (Windows)
 LINK_TAGS = (0xA000000C, 0xA0000003)  # Windows reparse tags: a symbolic link and a junction
 
@@ -42,7 +43,10 @@ def real_folder(entry):
 
 
 def under(path, root, dir_fd):
-    """Stop when, with no folder descriptor, the file is a link or a folder from it up to root became one."""
+    """Stop when, with no folder descriptor, the file or a folder from it up to (not counting) root became a link.
+
+    root is the folder the walk was asked to read, as the descriptor walk opens it: a root that is itself a link or a
+    junction is the person's own choice, so only what the walk listed below it is checked."""
     if dir_fd is not None:
         return
     here = path
@@ -51,7 +55,7 @@ def under(path, root, dir_fd):
             if is_link(os.lstat(here)):
                 changed(path)
             above = os.path.dirname(here)
-            if root is None or above == here or len(above) < len(root):
+            if root is None or above == here or len(above) <= len(root):
                 return
             here = above
     except OSError:
@@ -60,11 +64,14 @@ def under(path, root, dir_fd):
 
 def listed_size(entry, budget, stop_over, path):
     """Call stop_over(budget, path) when the listing's own size for a file passes what the walk may still hash, so a
-    file that large is never opened (opening one can be slow where a scanner hooks the open); no size, no stop."""
+    file that large is never opened (opening one can be slow where a scanner hooks the open); no size, no stop.
+
+    On Windows the size is the file's own (lstat, which opens no data), not the folder listing's: the listing's size
+    is the one its directory entry holds, which is not always the file's current one."""
     if entry is None or budget is None:
         return
     try:
-        size = entry.stat(follow_symlinks=False).st_size
+        size = (os.lstat(path) if WINDOWS else entry.stat(follow_symlinks=False)).st_size
     except OSError:
         return
     if size > budget["left"]:

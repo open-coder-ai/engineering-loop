@@ -15,8 +15,9 @@ BASIC_INFO, DISPOSITION_INFO = 0, 4  # FILE_INFO_BY_HANDLE_CLASS values
 
 def extended(path):
     """Return an absolute path in the extended-length form (`\\\\?\\C:\\...`), which has no 260-character limit and
-    which Windows takes as written (no `..`, no forward slash)."""
-    if path.startswith("\\\\?\\"):
+    which Windows takes as written (no `..`, no forward slash). A path already in the extended or the device form
+    (`\\\\.\\C:\\...`) is the one Windows takes as written, so it is returned as it is."""
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
         return path
     path = os.path.abspath(path)
     if path.startswith("\\\\"):

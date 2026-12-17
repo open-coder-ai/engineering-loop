@@ -34,7 +34,12 @@ PLAN = """# Plan 001: Export
 
 
 LAUNCHER = helpers.PEAK_MB_SOURCE + """
-import os, runpy, sys
+import os, runpy, subprocess, sys
+spawned, popen_init = [], subprocess.Popen.__init__
+def record(self, *args, **kwargs):
+    popen_init(self, *args, **kwargs)
+    spawned.append(self)  # kept, so a Windows process handle stays open to be asked for its peak
+subprocess.Popen.__init__ = record
 script, report = sys.argv[1], sys.argv[2]
 sys.argv = [script] + sys.argv[3:]
 sys.path.insert(0, os.path.dirname(script))
@@ -49,8 +54,8 @@ if os.path.exists("/proc/self/status"):
         own = next(int(line.split()[1]) for line in handle if line.startswith("VmHWM:"))
     import resource
     kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-else:  # Windows: this process's own peak, in KB (its children are not counted)
-    own, kids = peak_mb() * 1024, 0
+else:  # Windows: this process's own peak and the largest peak of the processes it started, in KB
+    own, kids = peak_mb() * 1024, max([peak_mb(child) for child in spawned], default=0) * 1024
 with open(report, "w", encoding="ascii") as handle:
     handle.write(f"{max(own, kids)}")
 os._exit(code)
@@ -683,6 +688,13 @@ class SelectChecks(RepoCase):
     def test_an_untracked_link_to_dev_zero_is_noted_not_read(self):
         os.symlink("/dev/zero", os.path.join(self.repo, "zero.txt"))
         self.assertIn("not read: zero.txt: a symbolic link to a file outside the checkout", self.quiet())
+
+    def test_the_diff_is_read_line_by_line_as_io_stringio_read_it_without_holding_it_again(self):
+        """The unread cause of the 282 MB peak: io.StringIO over a 32 MB text keeps it again at four bytes a character."""
+        import io
+        for text in ("", "\n", "a", "a\n", "a\nb", "a\n\nb\n", "\n\na", "x\r\ny\r\n", "é\n+ü\r\n"):
+            expected = [line.removesuffix("\n") for line in io.StringIO(text, newline="\n")]
+            self.assertEqual(list(select_checks_diff.lines_of(text)), expected, repr(text))
 
     def test_a_tracked_file_changed_by_150_mb_is_noted_not_diffed_in_memory(self):
         write(self.repo, "src/billing/huge.txt", "x\n")

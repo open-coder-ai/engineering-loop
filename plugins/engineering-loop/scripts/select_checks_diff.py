@@ -73,10 +73,10 @@ def bounded_git(argv, env=None):
         message = errors.read().decode("utf-8", errors="replace").strip()
     cut = None
     if len(data) > MAX_DIFF_BYTES:
-        cut, data = f"beyond {MAX_DIFF_BYTES // 1024 // 1024} MB", data[:MAX_DIFF_BYTES]
+        cut = f"beyond {MAX_DIFF_BYTES // 1024 // 1024} MB"
+        data = data[:data.rfind(b"\n", 0, MAX_DIFF_BYTES) + 1]  # one copy: the whole lines inside the cap
     elif late.is_set():
         cut = f"over {DIFF_SECONDS} s"
-    if cut:
         data = data[:data.rfind(b"\n") + 1]
     elif process.returncode != 0:
         stop(f"git diff: {message}")
@@ -135,12 +135,23 @@ def diff_text(repo, base, head, unread):
     return output
 
 
+def lines_of(text):
+    """Yield the lines of text without their line feed, one at a time: an io.StringIO over a 32 MB text holds it again
+    as four bytes a character (about 128 MB more), and a list of its lines holds each line again as an object."""
+    start, size = 0, len(text)
+    while start < size:
+        end = text.find("\n", start)
+        end = size if end < 0 else end
+        yield text[start:end]
+        start = end + 1
+
+
 def changed_lines(output, repo, files, unread):
     """Yield (path, 'adds' or 'removes', line) for every line the diff changes, then the work-tree lines of a file
     it shows no text for (an untracked file, or a binary one)."""
     old, new, seen, header = None, None, set(), False
-    for line in io.StringIO(output, newline="\n"):
-        line = line.removesuffix("\n").removesuffix("\r")
+    for line in lines_of(output):
+        line = line.removesuffix("\r")
         if line.startswith("diff --git "):
             old, new, header = None, None, True
         elif header and line.startswith("--- "):
