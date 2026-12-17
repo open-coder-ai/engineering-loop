@@ -56,6 +56,11 @@ HOSTILE = """[commit]
 """
 
 
+def hostile_text(program, hooks):
+    """Return the hostile config naming a program and a hooks folder: with / (a backslash escapes in a config value)."""
+    return HOSTILE.format(program=program.replace("\\", "/"), hooks=hooks.replace("\\", "/"))
+
+
 def run_module(module, env):
     """Run one module of the sample in a fresh process with `env`; return (its 'Ran N tests' count or None, whether it
     was OK, the output)."""
@@ -105,8 +110,8 @@ class HostileHome(unittest.TestCase):
         os.chmod(os.path.join(hooks, "pre-commit"), 0o755)
         plain, hostile = os.path.join(root, "plain"), os.path.join(root, "hostile")
         plain_config = write(plain, ".gitconfig", "")
-        hostile_config = write(hostile, ".gitconfig", HOSTILE.format(program=program, hooks=hooks))
-        write(hostile, ".config/git/config", HOSTILE.format(program=program, hooks=hooks))
+        hostile_config = write(hostile, ".gitconfig", hostile_text(program, hooks))
+        write(hostile, ".config/git/config", hostile_text(program, hooks))
         expected, found = run_samples(self.environment(plain, plain_config),
                                       self.environment(hostile, hostile_config))
         self.assertTrue(expected[1], expected[2][-3000:])
@@ -133,8 +138,8 @@ class RunnerUnderHostileHome(unittest.TestCase):
         write(hooks, "pre-commit", f"#!/bin/sh\necho hook >> {marker}\nexit 1\n")
         os.chmod(os.path.join(hooks, "pre-commit"), 0o755)
         home = os.path.join(root, "hostile")
-        config = write(home, ".gitconfig", HOSTILE.format(program=program, hooks=hooks))
-        write(home, ".config/git/config", HOSTILE.format(program=program, hooks=hooks))
+        config = write(home, ".gitconfig", hostile_text(program, hooks))
+        write(home, ".config/git/config", hostile_text(program, hooks))
         kept = {name: value for name, value in os.environ.items()
                 if not name.startswith(("GIT_", "XDG_", "ENGINEERING_LOOP")) and name not in ("HOME", "USERPROFILE")}
         env = {**kept, "HOME": home, "USERPROFILE": home, "XDG_CONFIG_HOME": os.path.join(home, ".config"),

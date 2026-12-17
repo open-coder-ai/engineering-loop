@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 import test_preflight
-from helpers import PY, SCRIPTS, stand_in, write
+from helpers import PY, SCRIPTS, script_command, stand_in, write
 from test_project_lock import ProjectCase
 
 sys.path.insert(0, SCRIPTS)
@@ -75,7 +75,7 @@ class ProbeRecord(test_preflight.Case):
         slow = stand_in(self.tools, "slow", "#!{python}\nimport os, time\nopen(%r, 'w').write(str(os.path.exists("
                         "os.environ[%r])))\ntime.sleep(30)\n" % (log, project_run.PROBE_OUT))
         with mock.patch.dict(os.environ, {project_run.PROBE_OUT: out}):
-            status, _ = self.status(preflight.check_agent, agent_command=f"{PY} {slow} __PROMPT__ __MODE__",
+            status, _ = self.status(preflight.check_agent, agent_command=f"{script_command(slow)} __PROMPT__ __MODE__",
                                     timeout=2)
         self.assertEqual(status, "fail")
         with open(log, encoding="utf-8") as handle:
