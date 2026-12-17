@@ -438,7 +438,8 @@ class CannotAnswer(unittest.TestCase):
         for how in ("file", "count"):
             with self.subTest(safe_directory_from=how):
                 repo = self.repo()
-                with mock.patch.dict(os.environ, self.owner(repo, **{how: [repo]}), clear=True):
+                trusted = repo.replace(chr(92), "/")  # git matches a safe.directory spelled with /
+                with mock.patch.dict(os.environ, self.owner(repo, **{how: [trusted]}), clear=True):
                     self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
                     self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), HEAD_FILES)
 

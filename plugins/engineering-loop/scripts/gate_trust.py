@@ -368,6 +368,10 @@ def relative(path, start):
 
 def at_root(path):
     """Say whether a real path is a file system root: / here, and a drive root (D:\\) or a share root on Windows."""
+    try:
+        path = path.replace(os.altsep or os.sep, os.sep)  # a bare / is the root of the current drive on Windows
+    except AttributeError:  # an os with no altsep (a test's stand-in)
+        pass
     return path == os.path.splitdrive(path)[0] + os.path.sep
 
 

@@ -75,7 +75,7 @@ def opened(path, entry=None, dir_fd=None, root=None):
         descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
         info = os.fstat(descriptor)
     except OSError as error:
-        stop(f"cannot read {shown(path)}: {error.strerror}")
+        stop(links.open_refusal(path, error, shown))
     if not stat.S_ISREG(info.st_mode):
         os.close(descriptor)
         stop(f"cannot check {shown(path)}: not a regular file")

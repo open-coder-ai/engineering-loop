@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.52.
+Version 0.3.56.
 
 - GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
   what git, bash and the programs read.
@@ -33,6 +33,17 @@ Version 0.3.52.
     GATE-FIX item's file); rows 12 and 16 belong to GATE-FIX.
 
 Version 0.3.51.
+
+- WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
+  Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer
+  they give elsewhere (it is a directory; a link is refused); `gate_records_base.plain` read a drive-relative name
+  `C:x.state.json` as `c`, so no record was named (the drive letter is now dropped before a stream name is);
+  `gate_trust.at_root` read a bare `/` as no root on Windows; `gate_gitrepo.plain_name` rebuilt a path with the
+  system's slash; `verify_box_scan.inside` compared `/` and `\\` paths as different; the run log was appended with
+  CRLF on Windows (now LF, as the repair and the hash chain read it).
+  `gate_confread_read.accept_command` printed the accept-config line with backslash paths on Windows, which the prompt's
+  reading refuses, so the line the block told the agent to run was itself refused (now printed with `/`);
+  `check_backlog` read a folder on Windows as "Permission denied" where it says it is not a regular file.
 
 - VERIFY-FIX: verify records, the close review, the ship scrub and the pull-request text hold what they claim (review
   C-V). A record's header is read from its stamp line only, so a hidden `Commit verified:` no longer stands for the real

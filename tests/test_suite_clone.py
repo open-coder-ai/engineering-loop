@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import test_preflight
-from helpers import SCRIPTS, RepoCase, write
+from helpers import PY, SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import preflight  # noqa: E402
@@ -33,7 +33,7 @@ class CheckSix(test_preflight.Case):
         self.git("init", "-q", "--bare", "-b", "main", repo=remote)
         self.git("remote", "set-url", "origin", remote)
         write(self.repo, "observe.py", OBSERVE + "\n")  # in the clone: the box hides a script left in the real temp folder
-        self.set_preflight(**{"Unit tests": f"`{sys.executable} observe.py`"})
+        self.set_preflight(**{"Unit tests": f"`{PY} observe.py`"})
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "preflight")
         outputs, real = [], suite_box.boxed_run  # the box stops a write outside the clone: the command prints it

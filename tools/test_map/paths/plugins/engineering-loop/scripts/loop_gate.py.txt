@@ -66,6 +66,7 @@ test_gate_split
 test_gate_trial_refusals
 test_gate_trust
 test_gate_unread_item
+test_gate_windows_forms
 test_gate_wrappers
 test_git_routing
 test_hook_seen_count

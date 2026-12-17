@@ -128,7 +128,11 @@ def plain_name(token):
     text = gate_trust.local_path(token, WINDOWS or os.path.sep == "\\")
     head, tail = os.path.split(text.rstrip("/\\") or text)
     stripped = tail.rstrip(" .")
-    return os.path.join(head, stripped) if stripped and tail not in (".", "..") else text
+    if not stripped or tail in (".", ".."):
+        return text
+    joined = os.path.join(head, stripped)
+    base = text.rstrip("/\\") or text
+    return base if joined.replace("\\", "/") == base.replace("\\", "/") else joined  # keep the given slashes
 
 
 def feeds_writer(command):

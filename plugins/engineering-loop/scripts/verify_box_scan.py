@@ -26,7 +26,8 @@ def load_policy(path=None):
 
 def inside(path, folder):
     """Say whether path is folder or lies under it (both resolved)."""
-    return os.path.commonpath([path, folder]) == folder
+    common = os.path.commonpath([path, folder])
+    return os.path.normcase(common) == os.path.normcase(folder)  # on Windows / and \\ are one
 
 
 def check_places(checkout, temp, home, secrets):

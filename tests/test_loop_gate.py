@@ -1618,8 +1618,8 @@ class LoopGate(RepoCase):
             self.assertEqual(loop_gate.pushed_to(self.repo, ["origin"], ["-c", "remote.origin.pushurl=https://x/a"]),
                              ["https://x/a"])
             self.assertEqual(loop_gate.pushed_to(
-                self.repo, ["origin"], ["-c", f"url.https://h/.pushInsteadOf={sandbox}/"]),
-                [os.path.join("https://h/", "origin.git")])
+                self.repo, ["origin"], ["-c", f"url.https://h/.pushInsteadOf={os.path.join(sandbox, '')}"]),
+                ["https://h/origin.git"])  # the prefix is the sandbox and the system's separator, as the path is held
             self.assertEqual(loop_gate.pushed_to(self.repo, ["real"], []), ["https://github.com/example/app.git"])
 
     def test_R3_P1_a_dry_run_still_pushes_to_its_own_origin_with_ordinary_options(self):

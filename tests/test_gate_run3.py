@@ -7,7 +7,7 @@ plugin script run through a variable that holds the plugin's scripts folder, (d)
 import os
 import sys
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, bashed
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -100,22 +100,23 @@ class PluginScriptThroughVariable(Run3):
     def setUp(self):
         """Name the plugin's scripts folder and a run folder in the specs repo."""
         super().setUp()
-        self.scripts = os.path.join(PLUGIN, "scripts")
+        self.scripts = bashed(os.path.join(PLUGIN, "scripts"))  # bash reads an unquoted backslash as an escape
         self.run = os.path.join(self.specs, "feat")
         os.makedirs(self.run, exist_ok=True)
+        self.run = bashed(self.run)
         self.script = "python3 $M/collect_run_summary.py write " + self.run + " x"
 
     def test_a_plugin_script_run_beside_a_write_elsewhere_passes(self):
-        handover = os.path.join(self.run, ".run", "handoff", "T02", "handover.json")
+        handover = self.run + "/.run/handoff/T02/handover.json"
         self.assert_passes([
             f"M={self.scripts} && {self.script} && python3 -c \"open('{handover}','w')\"",
-            f"M={self.scripts}; {self.script}; printf hi >> {self.repo}/pr-body.md",
-            f"M={self.scripts}\n{self.script}\nprintf hi >> {self.repo}/pr-body.md",
-            f"M='{self.scripts}' && {self.script} && python3 -c \"open('{self.repo}/x.txt','w')\""])
+            f"M={self.scripts}; {self.script}; printf hi >> {bashed(self.repo)}/pr-body.md",
+            f"M={self.scripts}\n{self.script}\nprintf hi >> {bashed(self.repo)}/pr-body.md",
+            f"M='{self.scripts}' && {self.script} && python3 -c \"open('{bashed(self.repo)}/x.txt','w')\""])
 
     def test_a_write_into_the_plugin_is_refused(self):
         mark = "engineering-loop plugin this gate runs from"
-        target = os.path.join(self.scripts, "gate_trust.py")
+        target = self.scripts + "/gate_trust.py"
         self.assert_refused([
             f"M={self.scripts} && {self.script} && python3 -c \"open('$M/gate_trust.py','w')\"",
             f"M={self.scripts} && {self.script} && python3 -c \"open('{target}','w')\"",
