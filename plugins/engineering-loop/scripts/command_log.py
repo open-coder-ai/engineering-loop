@@ -30,7 +30,7 @@ def open_log(path, checkout):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-        descriptor = os.open(path, flags, 0o644)  # not truncated yet: it may be a name for a file elsewhere
+        descriptor = os.open(path, flags, 0o600)  # not truncated yet: it may be a name for a file elsewhere
     except OSError as error:
         stop(f"--log {path} cannot be written: {error.strerror}")
     found = os.fstat(descriptor)
