@@ -45,7 +45,8 @@ from project_step_work import (  # noqa: F401
 )
 
 NotNow = run.NotNow  # a step the project is not ready for: refused, and the project is not marked stopped
-EXITS = "exit codes: 0 done; 1 stopped (the stop is named); 2 refused, or an internal error; 130 interrupted"
+EXITS = ("exit codes: 0 done; 1 stopped (the stop is named), or a failed item or a red tip (no stop: its output "
+         "names the next step); 2 refused, or an internal error; 130 interrupted")
 SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]
 
 
@@ -190,7 +191,7 @@ def main(argv=None):
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
         ("retry", retry, "put a failed item (--item) or feature (--feature) back to ready, as its own run: same "
                          "lock and claim checks, at most 2 retries each; the project's stop rules still count"),
-        ("finish", finish, "write the final record and print the pull request command; it starts no session"),
+        ("finish", finish, "write the final record (the finish report names the PR command); starts no session"),
         ("reopen", reopen, "a person's step: reverse a finish of a layout-2 split so it takes runs again"),
     ):
         sub = commands.add_parser(name, help=text, epilog=EXITS, allow_abbrev=False)

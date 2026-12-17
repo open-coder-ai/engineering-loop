@@ -5,8 +5,8 @@ loop runs `loop_gate.py check pr` and leaves the pull request for a person; it n
 
 A spec folder with an `item.json` is an item of a project: read `project-mode.md`. An item run opens no pull request
 and merges nothing: it pushes its own `loop/` branch, and the project driver delivers it to the project branch. The
-final pull request to the default branch is opened and merged by a person; `project_run.py finish` prints its
-command.
+final pull request to the default branch is opened and merged by a person; `project_run.py finish` writes the final
+record, and the project-lead skill's finish report names the command.
 
 No script prints a merge policy. The answer is always "merge policy: pr-only (only a person merges into the default
 branch)": the ship step records that line in progress.md's Merge policy field, and the project driver, never an

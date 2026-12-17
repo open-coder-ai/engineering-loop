@@ -139,10 +139,22 @@ def sweep_orphans():
     As the child subreaper the driver gets every orphan: it kills what is under it and every group one of those was
     in, reaps, and repeats. Nothing found in QUICK looks returns at once; after a kill it waits for QUIET seconds with
     nothing alive, or gives up after SETTLE (ADOPTED["unsettled"]; the driver stops). Nothing unless adopted; a process
-    started outside the tree (at, cron, systemd-run, a service) is not under the driver.
+    started outside the tree (at, cron, systemd-run, a service) is not under the driver. A process of another user
+    that /proc will not show and that is in no child list of the driver's tree is left alone, and named on stderr.
     """
     if not ADOPTED["on"]:
         return True
+    try:
+        return sweep_rounds()
+    finally:
+        if ADOPTED.get("skipped"):
+            shown = ", ".join(str(pid) for pid in ADOPTED["skipped"][:5])
+            print(f"sweep: left {len(ADOPTED['skipped'])} process(es) of another user alone: /proc does not show "
+                  f"them and the driver's tree does not hold them (pid {shown})", file=sys.stderr)
+
+
+def sweep_rounds():
+    """Kill and reap, round after round, as sweep_orphans says; return False if it never settles."""
     own, groups = {os.getpgrp(), os.getsid(0)}, set()
     begun, quiet, killed, empty = time.monotonic(), None, False, 0
     while True:
