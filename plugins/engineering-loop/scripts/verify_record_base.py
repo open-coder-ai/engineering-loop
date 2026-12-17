@@ -26,7 +26,6 @@ RESEAL = "Re-verify with a fresh verifier agent, then run verify_record.py seal 
 TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
 BRANCH_NAME = loop_paths.FEATURE_BRANCH
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
-TEST_FOLDERS = ("test", "tests", "spec", "specs", "__tests__")
 SUMMARY_LIMIT = 140
 HISTORY_NOTE = "lock history: not available in this checkout"
 MOVED_NOTE = "locked test changed, see record"

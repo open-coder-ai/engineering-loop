@@ -87,21 +87,23 @@ def matches(path, patterns):
 
 
 TEST_NAME = re.compile(
-    r"^(test_.*|.*_test\..*|.*_spec\..*|.*\.(test|spec)\..*|[A-Z]\w*Tests?\.(java|kt|scala|cs|swift))$")
-
-
+    r"^(test_.*|tests?\.\w+|.*[_.-]tests?\..*|.*_spec\..*|.*\.(test|spec|cy|e2e)\..*"
+    r"|[A-Z]\w*Tests?\.(java|kt|scala|cs|swift))$")
+TEST_FOLDERS = {"tests", "test", "__tests__", "t", "__mocks__"}  # compared in lower case; also any `*_tests`
 DOCUMENT = re.compile(r"\.(md|markdown|rst|txt|adoc)$", re.IGNORECASE)
 
 
 def is_test(path):
-    """Say whether a path is a test file: in a tests folder (tests, test, __tests__, spec), or named like a test.
+    """Say whether a path is a test file: in a tests folder (tests, test, t, spec, ...), or named like a test.
 
-    One exception: a document under a docs folder that only sits in a spec folder (docs/spec/api.md) is a spec, not a
-    test, so it needs no tests lock. Fixtures and documents in any other spec or tests folder stay tests.
+    The one classifier of the plugin (verify_record_form.looks_like_test calls it). Folder names are compared without
+    case, so SwiftPM's and .NET's Tests/ count, and so do `*_tests` folders, Perl's t/ and __mocks__. One exception:
+    a document under a docs folder that only sits in a spec folder (docs/spec/api.md) is a spec, not a test, so it
+    needs no tests lock. Fixtures and documents in any other spec or tests folder stay tests.
     """
-    parts = path.split("/")
-    folders = set(parts[:-1])
-    if folders & {"tests", "test", "__tests__"}:
+    parts = path.replace("\\", "/").split("/")
+    folders = {part.lower() for part in parts[:-1]}
+    if folders & TEST_FOLDERS or any(folder.endswith("_tests") for folder in folders):
         return True
     if "spec" in folders:
         return not (DOCUMENT.search(parts[-1]) and folders & {"docs", "doc"})

@@ -58,6 +58,39 @@ class Check(unittest.TestCase):
                                            "· lead mid", filled()))
         self.assertEqual(code, 0, out + err)
 
+    def test_every_spelling_of_the_models_line_a_person_writes_passes(self):
+        """C-1: a colon or an equals sign after the group, or a capital letter, is the same four groups."""
+        spellings = (
+            "explore model-a, write model-a, review model-b, lead model-b",
+            "explore [model-a] \u00b7 write [model-a] \u00b7 review [model-b] \u00b7 lead [model-b]",
+            "explore: model-a, write: model-a, review: model-b, lead: model-b",
+            "explore=model-a write=model-a review=model-b lead=model-b",
+            "explore = model-a, write = model-a, review = model-b, lead = model-b",
+            "Explore model-a, Write model-a, Review model-b, Lead model-b",
+            "EXPLORE: [model-a] \u00b7 Write: [model-a] \u00b7 review: [model-b] \u00b7 Lead: [model-b]",
+        )
+        for line in spellings:
+            with self.subTest(line=line):
+                code, out, err = self.check(re.sub(r"(?m)^- Models:.*$", lambda _: "- Models: " + line, filled()))
+                self.assertEqual(code, 0, out + err)
+
+    def test_a_models_line_with_a_group_missing_or_unnamed_is_still_refused_in_every_spelling(self):
+        """C-1: the wider spellings do not let a missing group, or a group with no model, through."""
+        wrong = (
+            "explore: model-a, write: model-a, review: model-b",
+            "explore=model-a write=model-a review=model-b",
+            "Explore model-a, Write model-a, Review model-b",
+            "explore: model-a, write: model-a, review: model-b, lead:",
+            "explore=model-a write=model-a review=model-b lead=",
+            "explore: model-a, write: , review: model-b, lead: model-b",
+            "explore: model-a, write: model-a, review: model-b, leader: model-b",
+        )
+        for line in wrong:
+            with self.subTest(line=line):
+                code, out, _ = self.check(re.sub(r"(?m)^- Models:.*$", lambda _: "- Models: " + line, filled()))
+                self.assertEqual(code, 1, out)
+                self.assertIn("Models: name all four groups", out)
+
     def test_a_budget_that_is_not_a_number_or_none_is_refused_with_why(self):
         code, out, _ = self.check(re.sub(r"(?m)^- Budget per run:.*$", "- Budget per run: lots agent runs · none tokens",
                                          filled()))
