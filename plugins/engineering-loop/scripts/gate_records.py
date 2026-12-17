@@ -7,7 +7,8 @@ marker of an item's live session); and in the home itself
 dry-run-sandboxes.json, which dry_run.py writes, and hook-seen.json, which the hook writes. The hash record is
 written when a project starts and stays until the next one of that name starts, so it also says a repo has a project
 (project_records, present); the driver's lock beside it, <project>-<tag>.lock, says so too while a driver runs,
-and is not protected. In a git folder: refs/**, packed-refs, HEAD, reftable/** and each linked
+and is protected as the record is. In a git folder: refs/**, packed-refs, HEAD, reftable/**, a stopped rebase's
+git-rebase-todo (its exec and update-ref lines run when the rebase goes on) and each linked
 worktree's HEAD and refs: a write there moves a branch with no git command, so a project branch could move outside
 `project_step.py run`. A git folder is known by its name (.git, in any case), so a bare repository or a git folder
 given another name is not seen (gate-layers.md).
@@ -101,14 +102,22 @@ def record_ids(home):
     return found
 
 
+DEVICE_PREFIX = re.compile(r"^[\\/]{2}[?.][\\/](UNC[\\/])?", re.IGNORECASE)  # \\?\D:\x, \\.\D:\x, \\?\UNC\s\x
+TODO_FILES = (["git-rebase-todo"], ["git-rebase-todo.backup"])
+
+
 def ref_file(path, above=False):
     """Return (the repo's folder, the file's name inside its git folder) when a path is a file git keeps refs in, or
     with above (a delete or a move) a folder that holds them: the git folder itself, refs or worktrees; else None."""
+    path = DEVICE_PREFIX.sub(lambda hit: os.sep * 2 if hit.group(1) else "", path, count=1)
+    unc = os.sep if re.match(r"^[\\/]{2}[^\\/]", path) else ""  # \\server\share\repo: two separators lead it
     parts = re.split(r"[\\/]+", path.rstrip("\\/"))
     at = next((index for index, part in enumerate(parts) if GIT_NAME.match(plain(part))), None)
     if at is None:
         return None
     rest = [plain(part) for part in parts[at + 1:]]
+    if rest[:1] in (["rebase-merge"], ["rebase-apply"]) and rest[1:2] in TODO_FILES:
+        return unc + (os.sep.join(parts[:at]) or os.sep), "/".join(parts[at:])  # the todo list: it runs its lines
     if rest[:1] == ["worktrees"] and len(rest) > 2:
         rest = rest[2:]
     elif rest[:1] == ["worktrees"]:
@@ -117,5 +126,4 @@ def ref_file(path, above=False):
         return None
     if rest in (["refs"], ["reftable"]) and not above and os.path.isdir(path):
         return None  # a write of the folder itself writes no ref
-    top = os.sep.join(parts[:at]) or os.sep
-    return top, "/".join(parts[at:])
+    return unc + (os.sep.join(parts[:at]) or os.sep), "/".join(parts[at:])

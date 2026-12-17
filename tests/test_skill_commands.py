@@ -120,6 +120,7 @@ HELPERS = {
     # R1 verify_record (this PR)
     "verify_record_base.py", "verify_record_ci.py", "verify_record_form.py", "verify_record_git.py",
     "verify_record_ran.py", "verify_record_stale.py", "verify_record_table.py",
+    "dry_run_repeat_report.py",  # the report of dry_run.py repeat (imported by dry_run_repeat.py)
     "dry_run_home.py",  # a dry run's loop-home and record helpers (DR-ISO-1)
     "close_witness.py",  # imported by close_review.py (SEC-1d)
     # W2-41 (#465)
@@ -151,7 +152,7 @@ HELPERS = {
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)

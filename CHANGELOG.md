@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.63.
+Version 0.3.68.
 
 - LEAD-FIX-3 (what LEAD-FIX-2 left, from review C-S):
   - Skill text that sent the lead the wrong way. project-lead: a parked feature is put back with `project_step.py
@@ -29,6 +29,44 @@ Version 0.3.63.
     grant is one use), and a person's own terminal is unchanged. `status.json` records such a stop with `person`.
   - A test of the clone-restore path through `project_step.py run` (P2-2): a clone that fails for now or for good
     leaves the feature's entry restored.
+
+- DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.
+  - `repeat` takes the four `--model-*` flags (required unless `--dry`) and tells every lead the answers to pass to
+    `project_step.py start`; before, the lead's first step exited 2 on every run.
+  - A repeat run whose checks did not pass, or that stopped before them, is recorded as failed, so a plain `clean` keeps it.
+  - A case command that does not finish in 60 seconds is a failed check; `report` no longer crashes on it.
+  - "the branch " (the driver's) no longer counts as stage work, so a project run with no agent stage prints no
+    witness line. A layout-2-only case on `--layout 1` is refused with a line. `repeat --dry` and its report quote the
+    folders they print. The home-child clean test now fails when that check is removed.
+Version 0.3.58.
+Version 0.3.59.
+
+
+- GATE-FIX-3 part 2 (review C-G3 rows 7, 8, 10, 11, 13, 14, 17 and the nits 18, 20, 21, 23 to 26): the gate reads
+  what git, bash and the programs read.
+  - A plain `git commit` and the git pre-commit hook judge the index: a staged edit of a locked test is caught though
+    the work tree was put back, and an unstaged edit no longer refuses a commit that leaves it out. `-a`, `-i`, `-o`,
+    a path, `--amend` and a command that stages first (`git add ... && git commit`) still judge the work tree.
+  - `git init <specs>/x -b main`, `git clone <o> <specs>/x --depth 1` and the other forms with an option after the
+    folder are read as a repository made inside a specs repo.
+  - `unzip -od`, `unzip -qd`, `tar -xvC`, `tar xvCf`, `--direc=` unpack targets, and `cp -rt`, `cp -at`,
+    `--target=`, `mv -ft` onto a verify checkout are read as cp, mv and the unpackers read them; `cp -t <verify> <src>`
+    no longer counts the verify folder as a source.
+  - A stopped rebase's `git-rebase-todo` is a file the gate protects (it runs `exec` and `update-ref` lines), and
+    `git rebase --continue` or `--skip` is refused over such a line in a repo with a `project/` branch.
+  - Windows: a UNC ref path keeps its two leading separators, and a glob at a drive's root starts at `C:\`.
+  - Nits: inline python `makedirs`, `mkdir`, `rmdir`, `removedirs`, `touch` and `extractall` into the plugin; a
+    non-UTF-8 file reads as none; `git config user.name`, `config get` and `git grep -eO` are no longer refused as
+    writes; `{001..003}` keeps its zeros; a tag named like a project branch no longer hides the branch; fetch's
+    `--refmap` counts as a refspec.
+  - New test modules for gate_folders and gate_session.
+  - Not done, listed for the next part: nits 19 (Windows, unmeasured), 22 (`git fetch -P`) and 27 (gate_step_env, the
+    GATE-FIX item's file); rows 12 and 16 belong to GATE-FIX.
+
+Version 0.3.51.
+
+
+Version 0.3.60.
 
 - GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
   form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
