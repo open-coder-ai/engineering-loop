@@ -7,8 +7,9 @@ import time
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "engineering-loop",
-                                "scripts"))
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
 import loop_paths_lock  # noqa: E402
 
