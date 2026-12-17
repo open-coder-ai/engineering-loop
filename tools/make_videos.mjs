@@ -44,6 +44,8 @@ function captured(scenes) {
   for (const k of keys) {
     if (k.startsWith('gate: ')) made[k] = py('gate', k.slice(6));
     if (!(k in made)) throw new Error(`not a capture: ${k}`);
+    if (NAME_RE && NAME_RE.test(made[k])) throw new Error(`${k}: a personal name is in the captured text`);
+    if (FORBIDDEN.test(made[k])) throw new Error(`${k}: a forbidden word is in the captured text: ${made[k].match(FORBIDDEN)[0]}`);
     kept[k] = made[k];
   }
   writeFileSync(CAPTURED, JSON.stringify(kept, null, 1) + '\n');
@@ -51,7 +53,13 @@ function captured(scenes) {
 }
 
 function capture(scenes, kept) {
-  for (const s of scenes) for (const l of s.lines || []) if (l.capture || l.gate) l.out = kept[l.capture || gateKey(l)];
+  for (const s of scenes) {
+    for (const l of s.lines || []) {
+      if (!(l.capture || l.gate)) continue;
+      // `omit`: line prefixes left out of the frame (the plugin version goes stale there on every release)
+      l.out = kept[l.capture || gateKey(l)].split('\n').filter((row) => !(l.omit || []).some((o) => row.startsWith(o))).join('\n');
+    }
+  }
 }
 
 async function record(name, scenes, dir) {

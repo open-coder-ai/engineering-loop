@@ -64,15 +64,14 @@ def capture():
         project = os.path.join(home, "my-app")
         os.makedirs(project)
         config = os.path.join(home, ".gitconfig")
-        with open(config, "w", encoding="utf-8") as handle:
-            handle.write("[user]\n\tname = Demo\n\temail = demo@example.com\n")
         env = {**os.environ, "HOME": home, "USERPROFILE": home, "GIT_CONFIG_GLOBAL": config,
                "ENGINEERING_LOOP_HOME": os.path.join(top, "loop-home"), "ENGINEERING_LOOP_MARKETPLACE_URL":
                "file://" + os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json")}
-        specs, remote = bare(top, "specs.git", env), bare(top, "project.git", env)
-        stand_in_gh(os.path.join(top, "bin"), [("api user", "demo"), ("api repos/", None),
-                    ("api -X POST user/repos -f name=my-app-specs", specs),
-                    ("api -X POST user/repos -f name=my-app ", remote)])
+        with open(config, "w", encoding="utf-8") as handle:
+            handle.write("[user]\n\tname = Demo\n\temail = demo@example.com\n")
+        repos = {name: bare(top, f"{name}.git", env) for name in ("my-app-specs", "my-app")}
+        stand_in_gh(os.path.join(top, "bin"), [("api user", "demo"), ("api repos/", None)] + [
+            (f"api -X POST user/repos -f name={name}", path) for name, path in repos.items()])
         env["PATH"] = os.path.join(top, "bin") + os.pathsep + env["PATH"]
         out = {"doctor": onboard(project, env, "doctor"), "status": onboard(project, env, "status")}
         out["run"] = onboard(project, env, "run", "--git-init", "--remote", "github", "--project-remote", "github",
@@ -97,8 +96,10 @@ def gate_refusal(command):
 
 
 def masked(text):
-    """Return text with version numbers and the platform name blanked: the parts that differ between machines."""
-    return re.sub(r"platform: \w+ runs it", "platform: P runs it", VERSION.sub("N", text))
+    """Return text as compared between machines: the platform, interpreter and git lines blanked whole (their words
+    and states differ on Windows and macOS), version numbers blanked, and the folder separator made a slash."""
+    text = re.sub(r"^(doctor: )\w+(: (?:platform|interpreter|git): ).*$", r"\1*\2X", text, flags=re.M)
+    return VERSION.sub("N", text.replace("\\", "/"))
 
 
 if __name__ == "__main__":

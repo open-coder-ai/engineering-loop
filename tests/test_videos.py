@@ -166,6 +166,31 @@ class VideoTests(unittest.TestCase):
             self.assertEqual(capture_onboard.masked(kept[key]), capture_onboard.masked(now),
                              f"{key} prints something else now: run node tools/make_videos.mjs")
 
+    def test_the_comparison_ignores_what_differs_between_machines_and_nothing_else(self):
+        kept = read_json("docs/videos/captured.json")["doctor"]
+        other = (kept.replace("platform: Linux runs it", "platform: Windows runs it")
+                 .replace("`python3` (this is python 3.13.18)", "`py -3` (this is python 3.9.1)")
+                 .replace("git version 2.43.0", "git version 2.47.1.windows.1")
+                 .replace("version 0.3.34 is", "version 0.9.9 is"))
+        self.assertNotEqual(kept, other)
+        self.assertEqual(capture_onboard.masked(kept), capture_onboard.masked(other))
+        mac = kept.replace("git version 2.43.0", "git version 2.39.5 (Apple Git-154)")
+        self.assertEqual(capture_onboard.masked(kept), capture_onboard.masked(mac))
+        fix = kept.replace("doctor: pass: platform: Linux runs it", "doctor: fix: platform: this system cannot run it")
+        self.assertEqual(capture_onboard.masked(kept), capture_onboard.masked(fix))
+        self.assertNotEqual(capture_onboard.masked(kept), capture_onboard.masked(kept.replace("gh is signed in as demo",
+                                                                                           "gh is not signed in")))
+        self.assertEqual(capture_onboard.masked("~\\my-app-specs"), capture_onboard.masked("~/my-app-specs"))
+
+    def test_the_kept_captures_hold_no_path_model_session_or_personal_name(self):
+        text = json.dumps(read_json("docs/videos/captured.json"))
+        self.assertIsNone(re.search(r"/home|/tmp|opus|sonnet|haiku|fable|session_|claude-|[A-Z]:\\\\", text, re.I), text)
+        for key, value in read_json("docs/videos/captured.json").items():
+            self.assertNotIn(os.path.expanduser("~"), value, key)
+            for name in (os.environ.get("USER", ""), os.environ.get("USERNAME", "")):
+                if len(name) > 2:
+                    self.assertNotIn(name, value, key)
+
     def test_each_video_is_at_most_45_seconds(self):
         for name in names():
             with open(os.path.join(VIDEOS, "src", f"{name}.json"), encoding="utf-8") as handle:

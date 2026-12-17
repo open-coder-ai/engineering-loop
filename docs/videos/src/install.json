@@ -1,5 +1,5 @@
 {
- "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured by tools/make_videos.mjs (through tools/capture_onboard.py) in a throwaway folder with a stand-in gh (a demo account), kept in docs/videos/captured.json; a line's `capture` names which output it shows. Paths are shortened to ~.",
+ "_": "The scenes of install.mp4/.gif/.png; tools/make_videos.mjs records them (node tools/make_videos.mjs install). One idea, big text, few words, no narration. The two install lines are shown in the terminal template, titled \"In Claude Code, type:\", so each fits whole. The terminal text is the real output of `onboard.py doctor` and `onboard.py run`, captured by tools/make_videos.mjs (through tools/capture_onboard.py) in a throwaway folder with a stand-in gh (a demo account), kept in docs/videos/captured.json; a line's `capture` names which output it shows. Paths are shortened to ~. The doctor line `omit` leaves out the plugin-version row, which would go stale in the frame on every release.",
  "name": "install",
  "scenes": [
   {
@@ -32,7 +32,8 @@
    "lines": [
     {
      "cmd": "onboard.py doctor",
-     "capture": "doctor"
+     "capture": "doctor",
+     "omit": ["doctor: pass: plugin"]
     }
    ],
    "note": "Each line is a pass, or the one fix.",
@@ -41,14 +42,14 @@
   {
    "kind": "terminal",
    "head": "One command makes both repos",
-   "title": "demo account",
+   "title": "demo account, local remotes",
    "lines": [
     {
      "cmd": "onboard.py run --remote github --project-remote github ...",
      "capture": "run"
     }
    ],
-   "note": "Your project and its specs. Real output; gh is a demo account.",
+   "note": "Real output. Demo account, local remotes: with GitHub it says https or ssh.",
    "seconds": 9
   },
   {
