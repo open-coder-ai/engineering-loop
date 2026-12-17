@@ -13,11 +13,12 @@ Version 0.3.93.
 
 - CHECK6-NEW-TESTS: preflight check 6 no longer fails a command for a test folder that the backlog says a feature
   will make. After approval the split's commands (`tests/invariants`, `tests/e2e`) name folders that do not exist
-  yet, both exited 4 and the fix needed a new approval. A command whose every missing path is named in backlog.md
-  (the path, a file inside it, or a folder of two or more segments around it) is now not run, and the line names the
-  path and the item (W002); a command that ran nothing (pytest exit 5, "no tests ran") in folders the backlog names
-  reads the same. A path the backlog does not name, a command whose paths exist and that fails, and any other exit
-  still fail. When no command ran the check says "skipped", not "pass" (`preflight_commands_new.py`). An `npm install`,
+  yet, both exited 4 and the fix needed a new approval. A command is now not run only when it is one plain command (no
+  &&, ||, ;, |, & or newline), every path it names is absent from the clone, and an item of backlog.md (under a `### W`
+  heading, on a line that does not say no, never, not or out of scope) names each one: the path, a file inside it, or
+  a folder of two or more segments around it that the clone lacks too. The line names the path and the item (W002).
+  Anything else still fails: an unnamed path, a path that exists, a compound command, and a folder that exists and
+  ran no test (pytest exit 5). When no command ran the check says "skipped", not "pass" (`preflight_commands_new.py`). An `npm install`,
   `ci`, `yarn` or `pnpm` install that fails in the box with a network error or npm's "Exit handler never called" gets a
   plain cause: the box cuts the network, it passes only when package-lock.json and the npm cache hold every package,
   and the "Ignoring extra certs ... Permission denied" warning is the box hiding the CA file. Measured: the box does

@@ -5,10 +5,12 @@ A path the backlog does not name, a command that exists and fails, and one that 
 does not name all still fail. Also: an npm install that fails in the box gets a plain cause, and a node project whose
 commands passed no longer reads "not provisioned ... run npm ci".
 """
+import contextlib
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -31,6 +33,13 @@ NPM_TAIL = ("Warning: Ignoring extra certs from <bundle>, load failed: "
             "error:8000000D:system library::Permission denied\n"
             "npm error Exit handler never called!\n"
             "npm error This is an error with npm itself. Please report this error at:\n")
+
+
+@contextlib.contextmanager
+def tempfile_dir():
+    """A folder standing for a clone."""
+    with tempfile.TemporaryDirectory() as folder:
+        yield folder
 
 
 class Folder(Project):
@@ -94,41 +103,85 @@ class NotYetThere(Folder):
         status, text = self.check(Unit_tests=UNIT, Rule_tests="`python3 -m unittest tests/invariants tests/nope`")
         self.assertEqual(status, "fail", text)
 
-    def test_a_folder_that_ran_nothing_waits_only_when_named(self):
-        """pytest exit 5 ("no tests ran") in a folder that exists reads as not run when the backlog names it."""
-        stub = "import sys\nprint('no tests ran in 0.01s')\nsys.exit(5)\n"
-        write(self.root, "tests/e2e/stub.py", stub)
+    def test_exit_5_in_a_folder_that_exists_fails_even_when_named(self):
+        """Review 5: pytest -k nothere in an existing named folder is a failure, never not run."""
+        write(self.root, "tests/e2e/stub.py", "import sys\nprint('no tests ran in 0.01s')\nsys.exit(5)\n")
         self.commit()
-        status, text = self.check(Unit_tests=UNIT, End_to_end_tests="`python3 tests/e2e/stub.py`")
-        self.assertEqual((status, "holds no test yet" in text), ("pass", True), text)
-        write(self.folder, "backlog.md", BACKLOG.replace("tests/e2e", "tests/flow"))
         status, text = self.check(Unit_tests=UNIT, End_to_end_tests="`python3 tests/e2e/stub.py`")
         self.assertEqual(status, "fail", text)
 
-    def test_an_exit_other_than_five_is_never_read_as_waiting(self):
+    def test_an_exit_other_than_five_fails(self):
         write(self.root, "tests/e2e/stub.py", "import sys\nprint('no tests ran')\nsys.exit(1)\n")
         self.commit()
         status, text = self.check(Unit_tests=UNIT, End_to_end_tests="`python3 tests/e2e/stub.py`")
         self.assertEqual(status, "fail", text)
 
+    def test_a_command_with_a_path_that_exists_runs(self):
+        """Review 1: `unittest tests/e2e tests/unit` with tests/unit present must run and fail on the missing one."""
+        write(self.root, "tests/unit/test_a.py", "")
+        self.commit()
+        status, text = self.check(Unit_tests=UNIT, End_to_end_tests="`python3 -m unittest tests/e2e tests/unit`")
+        self.assertEqual(status, "fail", text)
 
-class Paths(unittest.TestCase):
-    """What counts as a path a command names."""
+    def test_a_compound_command_runs(self):
+        """Review 1: &&, ||, ; and | never skip: the other half of the line still has to pass."""
+        for joined in ("python3 -c 'import sys; sys.exit(3)' && python3 -m unittest discover -s tests/e2e",
+                       "python3 -m unittest discover -s tests/e2e && false",
+                       "python3 -m unittest discover -s tests/e2e; false",
+                       "python3 -m unittest discover -s tests/e2e | cat"):
+            status, text = self.check(Unit_tests=UNIT, End_to_end_tests=f"`{joined}`")
+            self.assertNotIn("not run", text, joined)  # the pipe's exit is cat's, so only the others must fail
+            self.assertEqual(status, "pass" if "| cat" in joined else "fail", f"{joined}: {text}")
 
-    def test_paths_of(self):
-        paths = preflight_commands_new.paths_of
-        self.assertEqual(paths("pytest tests/invariants tests/e2e/test_a.py::test_x -q"),
-                         ["tests/invariants", "tests/e2e/test_a.py"])
-        self.assertEqual(paths(".venv/bin/python -m pytest --cov=src/pkg tests/e2e"), ["tests/e2e"])
-        self.assertEqual(paths("pytest ../tests /tmp/x tests/$DIR tests/*.py https://a/b"), [])
-        self.assertEqual(paths("python3 -m unittest discover -s tests"), [])
+    def test_a_typo_under_an_existing_folder_fails(self):
+        """Review 3: tally/sub exists, so a backlog line "Makes tally/sub" does not excuse tally/sub/typo."""
+        write(self.root, "tally/sub/__init__.py", "")
+        self.commit()
+        write(self.folder, "backlog.md", "### W001: a\n- Must:\n  - Makes tally/sub, the package\n")
+        status, text = self.check(Unit_tests=UNIT, End_to_end_tests="`python3 -m unittest discover -s tally/sub/typo`")
+        self.assertEqual(status, "fail", text)
+
+    def test_a_sentence_ending_in_the_path_names_it(self):
+        """Review 4: "Makes tests/e2e." names the folder."""
+        write(self.folder, "backlog.md", BACKLOG.replace("`tests/e2e` runs the whole flow", "Makes tests/e2e."))
+        status, text = self.check(Unit_tests=UNIT, End_to_end_tests=END_TO_END)
+        self.assertEqual(status, "pass", text)
+        self.assertIn("(W003)", text)
+
+    def test_text_before_any_item_and_negated_prose_name_nothing(self):
+        """Review 2: a note above the first item, and "never add tests/e2e", are not a feature making it."""
+        for text in ("Notes: tests/e2e comes later.\n\n### W001: a\n- Goal: x\n",
+                     "### W001: a\n- Goal: never add tests/e2e here\n- Not doing: tests/e2e (W004)\n"
+                     "- Must:\n  - tests/e2e is out of scope; someone else's\n"):
+            write(self.folder, "backlog.md", text)
+            status, why = self.check(Unit_tests=UNIT, End_to_end_tests=END_TO_END)
+            self.assertEqual(status, "fail", f"{text!r}: {why}")
+
+
+class Names(unittest.TestCase):
+    """What counts as a path a command names and as a backlog that names it."""
+
+    def test_words_of(self):
+        words = preflight_commands_new.words_of
+        self.assertEqual(words(".venv/bin/python -m pytest --cov=src/pkg tests/e2e/test_a.py::test_x -q"),
+                         ["pytest", "tests/e2e/test_a.py"])
 
     def test_a_name_must_be_a_whole_path(self):
         named = preflight_commands_new.named_by
         self.assertEqual(named(BACKLOG, "tests/invariants"), "W002")
         self.assertEqual(named(BACKLOG, "tests/e2e/"), "W003")
         self.assertEqual(named("### W001: x\nmytests/e2e and tests/e2e2\n", "tests/e2e"), "")
+        self.assertEqual(named("### W001: x\nMakes tests/e2e.\n", "tests/e2e"), "W001")
+        self.assertEqual(named("### W001: x\ntests/e2e.py\n", "tests/e2e"), "")
         self.assertEqual(named("", "tests/e2e"), "")
+
+    def test_a_folder_around_counts_only_when_the_clone_lacks_it(self):
+        named = preflight_commands_new.named_by
+        text = "### W001: x\nMakes tests/e2e.\n"
+        with tempfile_dir() as tree:
+            self.assertEqual(named(text, "tests/e2e/deep/x.py", tree), "W001")
+            os.makedirs(os.path.join(tree, "tests", "e2e"))
+            self.assertEqual(named(text, "tests/e2e/deep/x.py", tree), "")
 
 
 class Npm(unittest.TestCase):

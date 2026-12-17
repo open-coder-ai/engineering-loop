@@ -81,7 +81,6 @@ def check_commands(ctx):
         for command in commands:
             wait = new.waits(ctx, command, tree)
             code, why = (0, "") if wait else suite_box.boxed_run(ctx, command, env, tree, run, ctx["timeout"])
-            wait = wait or (new.waits(ctx, command, tree, code, why) if code else "")
             if wait:
                 unrun.append(f"`{command}`: {wait}")
             elif code is None:

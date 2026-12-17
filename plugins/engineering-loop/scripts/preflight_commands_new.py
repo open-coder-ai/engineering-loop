@@ -2,30 +2,26 @@
 
 After approval check 6 runs the split's commands in a fresh clone. A command such as `pytest tests/invariants` names a
 folder that does not exist yet when the backlog has a feature make it, so it would exit 4 (pytest: file or directory
-not found) and a fix would need a new approval. A path that the backlog does not name stays a failure, and so does a
-command whose paths all exist.
+not found) and a fix would need a new approval. A command is not run only when it is one plain command, every path
+it names is absent from the clone, and an item of backlog.md names each one as something to make. When in doubt it
+runs, and fails as before: an unnamed path, a path that exists, a compound command, a folder that exists and ran
+no test.
 """
 import os
 import re
 
 import toolchain
 
-PYTEST_EMPTY = re.compile(r"no tests ran|collected 0 items", re.IGNORECASE)
-ITEM = re.compile(r"^###\s+(W\d+)\b", re.MULTILINE)
-SHELL = re.compile(r"[$*?{}()<>|&;`\\\"'=\[\]:~]")
+ITEM = re.compile(r"^###\s+(W\d+)\b.*$", re.MULTILINE)
+SHELL = re.compile(r"[$*?{}()<>|&;`\\\"'=\[\]:~!#\n]")
+OPERATOR = re.compile(r"&&|\|\||[;|&`\n<>]|\$\(")
+NEGATED = re.compile(r"\b(?:not|never|no|none|without|out of scope|else|elsewhere|instead|leaves?|left|later|remov\w+|"
+                     r"delet\w+|drop\w*|exclud\w+|skip\w*)\b|n't", re.IGNORECASE)
 
 
-def paths_of(command):
-    """Return the relative paths a command names (words with a slash, no option, no shell syntax), in order."""
-    found = []
-    for word in command.split()[1:]:  # the first word is the program, which may be a path (.venv/bin/python)
-        word = word.split("::", 1)[0]
-        if word.startswith(("-", "/")) or SHELL.search(word) or "/" not in word:
-            continue
-        if ".." in word.split("/") or word in found:
-            continue
-        found.append(word)
-    return found
+def words_of(command):
+    """Return the words after the program word that are not options (the first word may be a path: .venv/bin/python)."""
+    return [word.split("::", 1)[0] for word in command.split()[1:] if not word.startswith("-")]
 
 
 def read_backlog(ctx):
@@ -37,40 +33,48 @@ def read_backlog(ctx):
         return ""
 
 
-def named_by(backlog, path):
-    """Return the ID of the backlog item whose text first names `path`, a file inside it, or a folder around it (two
-    or more segments: `tests` alone names nothing), else ""."""
+def items_of(backlog):
+    """Return [(item ID, its lines)]: only text under a `### W` heading counts, never what comes before the first."""
+    heads = list(ITEM.finditer(backlog))
+    return [(head.group(1), backlog[head.start():heads[i + 1].start() if i + 1 < len(heads) else len(backlog)]
+             .splitlines()) for i, head in enumerate(heads)]
+
+
+def named_by(backlog, path, tree=None):
+    """Return the ID of the item that names `path` as something to make, else "".
+
+    Named: the path, a file inside it, or (when `tree` is given) a folder of two or more segments around it that the
+    clone lacks too. A line that says no, never, not or out of scope names nothing; neither does text outside an item.
+    """
     wanted = path.removeprefix("./").rstrip("/")
     parts = wanted.split("/")
-    names = [wanted] + ["/".join(parts[:count]) for count in range(len(parts) - 1, 1, -1)]
-    starts = [found.start() for name in names if name for found in
-              [re.search(r"(?<![\w./-])" + re.escape(name) + r"(?![\w.-])", backlog)] if found]
-    if not starts:
-        return ""
-    heads = ITEM.findall(backlog[:min(starts)])
-    return heads[-1] if heads else "the backlog"
+    names = [wanted] + [around for around in ("/".join(parts[:count]) for count in range(len(parts) - 1, 1, -1))
+                        if tree is not None and not os.path.exists(os.path.join(tree, around))]
+    patterns = [re.compile(r"(?<![\w./-])" + re.escape(name) + r"(?![\w-])(?!\.\w)") for name in names if name]
+    for item, lines in items_of(backlog):
+        if any(pattern.search(line) and not NEGATED.search(line) for line in lines for pattern in patterns):
+            return item
+    return ""
 
 
-def waits(ctx, command, tree, code=None, output=""):
-    """Return why `command` is not run yet, or "" when it must run (before it: code is None) or fail (after it).
+def waits(ctx, command, tree):
+    """Return why `command` is not run yet, or "" when it must run.
 
-    Before the run: every path it names that the clone lacks is named by the backlog. After the run: pytest ran
-    nothing (exit 5) in folders that all exist and are all named by the backlog.
+    Not run only when it is one plain command (no &&, ||, ;, |, &, newline, substitution or redirect), names a path,
+    no word of it is a path that exists in the clone, and an item of the backlog names every absent path.
     """
-    paths = paths_of(command)
-    if code is not None:
-        if code != 5 or not PYTEST_EMPTY.search(output or ""):
-            return ""
-        absent, paths = [], [path for path in paths if os.path.exists(os.path.join(tree, path))]
-    else:
-        absent = [path for path in paths if not os.path.exists(os.path.join(tree, path))]
-        paths = absent
+    words = words_of(command)
+    if OPERATOR.search(command) or any(SHELL.search(word) for word in words):
+        return ""
+    if any(os.path.exists(os.path.join(tree, word)) for word in words):
+        return ""
+    paths = [word for word in words if "/" in word and not word.startswith(("/", "..")) and ".." not in word.split("/")]
+    paths = list(dict.fromkeys(paths))
     backlog = read_backlog(ctx)
-    items = {path: named_by(backlog, path) for path in paths}
+    items = {path: named_by(backlog, path, tree) for path in paths}
     if not paths or not all(items.values()):
         return ""
-    verb = "does not exist yet" if code is None else "holds no test yet"
-    return "; ".join(f"{path} {verb} and backlog.md names it ({items[path]})" for path in paths)
+    return "; ".join(f"{path} does not exist yet and backlog.md names it ({items[path]})" for path in paths)
 
 
 def settle(text, root):
