@@ -8742,6 +8742,9 @@
   "test_approver.Writes.test_a_symlink_out_of_the_root_does_not_hide_a_write": 0.001,
   "test_approver.Writes.test_a_write_outside_the_test_root_is_refused": 0.004,
   "test_approver.Writes.test_the_correct_form_passes": 0.004,
-  "test_approver.Writes.test_the_log_is_not_writable": 0.001
+  "test_approver.Writes.test_the_log_is_not_writable": 0.001,
+  "test_approver.FourthRound.test_a_force_push_behind_a_wrapper_or_name_trick_is_refused": 0.002,
+  "test_approver.FourthRound.test_a_gh_file_must_be_inside_the_root": 0.001,
+  "test_approver.FourthRound.test_the_correct_forms_still_pass": 0.002
  }
 }

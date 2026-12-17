@@ -168,6 +168,12 @@ def gh_rules(words, cfg):
             skip = True
         elif UNKNOWN.search(word) and not (rest[:1] != ["api"] and word.startswith(("--title=", "--body="))):
             return "unanalyzable", "gh has a word only known at run time ($ or a backtick), so it cannot be judged"
+    for index, word in enumerate(rest):  # a file gh would send to GitHub must be inside the test root
+        path = (rest[index + 1] if index + 1 < len(rest) else "") if word in ("--body-file", "-F") else (
+            word.split("=", 1)[1] if word.startswith("--body-file=") else (
+                word.split("=@", 1)[1] if "=@" in word and not word.startswith("-") else ""))
+        if path and path != "-" and "=" not in path[:1] and cfg.writable(path):
+            return "credentials", f"gh would send {path!r}, which is outside the test root, to GitHub"
     if rest[:1] == ["api"]:
         if "--input" in rest or any(w.startswith("--input=") for w in rest):
             return "unanalyzable", "gh api --input reads a request body from a file, which is not judged"

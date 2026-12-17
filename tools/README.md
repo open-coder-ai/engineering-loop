@@ -32,4 +32,6 @@ the test root. Known limits, not judged:
 - `xargs` or `parallel` feeding git, gh, curl or wget is refused, and so is a request body or GraphQL query read from a file;
 - git push, remote, clone, fetch and pull, gh, curl and wget are refused when any of their words holds `$` or a
   backtick (`--title` and `--body` text of gh is exempt), and so is `<(`; a loop's `do`/`then` does not hide a command;
+- git, gh, curl or wget behind any command the approver does not judge (`watch`, `flock`, `busybox`...) is refused, as
+  is a command whose name holds `$`, `alias`, and `eval`; `bash -c`, `script -c` and `su -c` text is judged;
 - a glob that expands to a credential only after other expansions.

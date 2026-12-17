@@ -345,6 +345,39 @@ class ThirdRound(Base):
             self.passes(command)
 
 
+class FourthRound(Base):
+    """Review L2's fourth round: a command hidden behind a wrapper, a function, a variable or an alias."""
+
+    def test_a_force_push_behind_a_wrapper_or_name_trick_is_refused(self):
+        self.refused("function f { git push --force origin main; }; f", "force-push")
+        self.refused("f() { git push -f; }; f", "force-push")
+        self.refused("time -p git push -f origin main", "force-push")
+        self.refused("script -c 'git push -f origin main' /dev/null", "force-push")
+        self.refused("bash -lc 'git push -f origin main'", "force-push")
+        self.refused("sh -ec 'git push -f'", "force-push")
+        for command in ["watch -n1 git push -f origin main", "flock /tmp/l git push -f origin main",
+                        "g=git; $g push -f origin main", "alias g=git; g push -f origin main", "busybox git push -f",
+                        "nohup watch git push -f", "chrt 1 git push -f", "$(echo git) push -f", "`echo git` push -f",
+                        "\"$G\" push -f", "stdbuf2 gh repo delete x", "env2 curl -X DELETE http://x"]:
+            self.refused(command, "unanalyzable")
+
+    def test_the_correct_forms_still_pass(self):
+        for command in ["time -p git status", "time git push", "function f { git status; }; f", "f() { git status; }",
+                        "echo git push -f", "grep -r git docs", "ls git", "which git", "python3 -m unittest -q",
+                        "script -c 'git status' /dev/null", "bash -c 'git status'", "cat git.txt", "man git",
+                        "env GIT_DIR=.git git status", "sudo -u x git status", "mv git git2", "cp git x"]:
+            self.passes(command)
+
+    def test_a_gh_file_must_be_inside_the_root(self):
+        for command in ["gh pr create --title x --body-file /etc/hostname", "gh issue create -F /etc/hostname --title x",
+                        "gh api repos/acme/el-test-s1/issues -F body=@/etc/passwd",
+                        "gh pr create --title x --body-file=/etc/hostname", "gh pr create --body-file ../x --title t"]:
+            self.refused(command, "credentials")
+        for command in ["gh pr create --title x --body-file b.md", "gh pr create --title x --body-file -",
+                        "gh issue create -F sub/b.md --title x", "gh api repos/acme/el-test-s1/issues -F body=@b.md"]:
+            self.passes(command)
+
+
 class Log(Base):
     def run_one(self, tool, tool_input, tool_use_id="toolu_1"):
         return approver.handle({"tool_name": tool, "input": tool_input, "tool_use_id": tool_use_id}, self.cfg)

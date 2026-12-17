@@ -6,6 +6,7 @@ import shlex
 import approver_cmds as cmds
 import approver_writes
 from approver_env import LISTERS, assignment_problem, lists_variables
+from approver_cmds import UNKNOWN as UNKNOWN_WORD
 from approver_paths import SECRET_NAME, credential_problem, glob_credential
 
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
@@ -15,6 +16,14 @@ WRAPPER_VALUES = {"timeout": 1, "nice": 0, "sudo": 0, "xargs": 0}
 VALUE_FLAGS = {"-n", "-u", "-g", "-I", "-P", "-L", "-d", "-E", "-s", "-k"}
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][\w]*)\1")
 MAX_DEPTH = 4
+NETWORK_WORD = re.compile(r"(?:^|[\s/;&|'\"=(`])(?:git|gh|curl|wget)(?:$|[\s;&|'\")`])")
+DATA_COMMANDS = {"echo", "printf", "cat", "ls", "grep", "egrep", "fgrep", "rg", "head", "tail", "wc", "diff", "which",
+                 "type", "test", "[", "true", "false", "sleep", "date", "pwd", "basename", "dirname", "stat", "file",
+                 "uniq", "cut", "tr", "realpath", "readlink", "whoami", "id", "hostname", "uname", "man", "less"}
+JUDGED = ({"git", "gh", "curl", "wget", "cd", "pushd", "find", "mktemp", "ln", "cp", "install"}
+          | approver_writes.ALL_PATHS | DATA_COMMANDS)
+ENV_VALUES = {"-C", "-u", "--chdir", "--unset"}
+COMMAND_FLAG = re.compile(r"^-[A-Za-z]*c$|^--command$")
 REMOTE_TOOLS = {"ssh", "scp", "sftp", "nc", "ncat", "netcat", "telnet"}
 def strip_heredocs(text):
     """Return the text without the bodies of its here-documents (data, not commands)."""
@@ -93,7 +102,7 @@ def segments(text):
     return [(w, t) for w, t in out if w or t]
 
 
-KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}", "time", "coproc"}
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}", "coproc"}
 
 
 def unwrap(words):
@@ -101,13 +110,16 @@ def unwrap(words):
     while words:
         if words[0] in KEYWORDS:
             words = words[1:]
+        elif words[0] == "function":
+            words = words[2:]  # `function f {` : the body is judged as the commands it holds
         elif re.match(r"^[A-Za-z_]\w*=", words[0]):
             words = words[1:]
         elif os.path.basename(words[0]) in WRAPPERS:
             name, words = os.path.basename(words[0]), words[1:]
             skip = WRAPPER_VALUES.get(name)
             while words and (words[0].startswith("-") or re.match(r"^[A-Za-z_]\w*=", words[0])):
-                words = words[2 if words[0] in VALUE_FLAGS and name != "env" else 1:]
+                values = ENV_VALUES if name == "env" else VALUE_FLAGS
+                words = words[2 if words[0] in values else 1:]
             if skip and words:
                 words = words[skip:]
             if name == "env" and not words:
@@ -126,6 +138,13 @@ def judge_words(words, cfg, depth):
     if not words:
         return None
     cmd = os.path.basename(words[0])
+    if UNKNOWN_WORD.search(words[0]):
+        return "unanalyzable", "the command's name is only known at run time ($ or a backtick)"
+    if cmd == "alias":
+        return "unanalyzable", "an alias changes what a later word runs, so it cannot be judged"
+    if cmd not in JUDGED and cmd not in SHELLS and cmd != "script" and any(
+            NETWORK_WORD.search(w) for w in words[1:]):
+        return "unanalyzable", f"git, gh, curl or wget runs behind {cmd}, a command this approver does not judge"
     if cmd in ("env", "printenv") and len(words) == 1 or cmd in LISTERS and lists_variables(cmd, words[1:]):
         return "credentials", "it dumps the environment or the shell's variables, which hold tokens"
     if cmd == "printenv" and any(SECRET_NAME.search(w) for w in words[1:]):
@@ -136,9 +155,10 @@ def judge_words(words, cfg, depth):
         return "unanalyzable", "rsync to or from another machine is not judged"
     if cmd == "eval":
         return "unanalyzable", "eval builds a command at run time, so it cannot be judged"
-    if cmd in SHELLS and "-c" in words[1:]:
-        index = words.index("-c")
-        return judge_text(words[index + 1], cfg, depth + 1) if index + 1 < len(words) else None
+    if cmd in SHELLS | {"script", "su"}:
+        for index, word in enumerate(words[1:], 1):
+            if COMMAND_FLAG.match(word):
+                return judge_text(words[index + 1], cfg, depth + 1) if index + 1 < len(words) else None
     linking = cmd == "cp" and (cmds.short_flags(words[1:]) & {"s", "l"} or any(
         w in ("--symbolic-link", "--link") for w in words[1:]))
     if cmd == "ln" or linking:
