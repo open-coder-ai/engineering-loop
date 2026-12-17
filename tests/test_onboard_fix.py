@@ -16,6 +16,7 @@ from helpers import SCRIPTS, run_script
 import test_project_unpark
 
 sys.path.insert(0, SCRIPTS)
+import loop_md  # noqa: E402
 import onboard_doctor as doctor  # noqa: E402
 import onboard_fix as fixer  # noqa: E402
 import person_step  # noqa: E402
@@ -118,6 +119,21 @@ class Plan(unittest.TestCase):
         results = lines(git=False)
         for text in ('ID=debian\n', 'ID=linuxmint\nID_LIKE="ubuntu debian"\n', "ID='ubuntu'\n"):
             self.assertEqual(fixer.plan(results, host(os_release=text))["packages"], ["git"], text)
+
+
+class DoctorWithoutGit(unittest.TestCase):
+    """A machine with no git still gets the doctor's lines, so there is a git fix to apply."""
+
+    def test_the_remotes_check_is_skipped_not_fatal_when_git_is_missing(self):
+        with mock.patch.object(doctor, "remotes_read", side_effect=loop_md.GitMissing(loop_md.NO_GIT)):
+            one = doctor.remotes(".")
+        self.assertEqual((one["name"], one["state"]), ("fetch", "skip"))
+        self.assertIn("git is not installed", one["text"])
+        self.assertEqual(doctor.blocking([one], True), [])  # a skip stops no run
+
+    def test_a_check_that_can_run_is_unchanged(self):
+        with mock.patch.object(doctor, "remotes_read", return_value=doctor.line("fetch", "pass", "ok")):
+            self.assertEqual(doctor.remotes(".")["state"], "pass")
 
 
 class Never(unittest.TestCase):
@@ -368,6 +384,108 @@ class HookAsks(unittest.TestCase):
             self.assertNotEqual(said["hookSpecificOutput"]["permissionDecision"], "allow", mode)
         for command in ("python3 onboard.py doctor", "python3 onboard.py doctor --repo .", "python3 onboard.py status"):
             self.assertIsNone(self.answer(command), command)
+
+
+DEBIAN_HOST = sys.platform.startswith("linux") and any(
+    word in (open("/etc/os-release", encoding="utf-8").read() if os.path.exists("/etc/os-release") else "").lower()
+    for word in ("debian", "ubuntu"))
+
+
+@unittest.skipUnless(DEBIAN_HOST, "the fake package manager is a shell script for a Debian-family host")
+class Cli(unittest.TestCase):
+    """The real `onboard.py doctor --fix` with a fake apt-get and sudo on a PATH that has nothing else."""
+
+    def setUp(self):
+        """Make a bin folder of fakes that record their arguments, a loop home, and an agent's environment."""
+        top = tempfile.TemporaryDirectory()
+        self.addCleanup(top.cleanup)
+        self.top = os.path.realpath(top.name)
+        self.bin, self.work = os.path.join(self.top, "bin"), os.path.join(self.top, "work")
+        os.mkdir(self.bin)
+        os.mkdir(self.work)
+        self.log = os.path.join(self.top, "calls.log")
+        for name, body in (("apt-get", 'echo "apt-get $*" >> "$LOG"\n'),
+                           ("sudo", 'echo "sudo $*" >> "$LOG"\ncase "$2" in true) exit "${SUDO_TRUE:-0}";; esac\n'
+                                    'shift; exec "$@"\n')):
+            path = os.path.join(self.bin, name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\n" + body)
+            os.chmod(path, 0o755)
+        self.env = {"PATH": self.bin, "LOG": self.log, "ENGINEERING_LOOP_HOME": os.path.join(self.top, "home"),
+                    "ENGINEERING_LOOP_MARKETPLACE_URL": "file://" + os.path.join(
+                        SCRIPTS, "..", ".claude-plugin", "plugin.json"),
+                    "CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+
+    def calls(self):
+        """Return what the fakes were called with, or an empty list."""
+        return open(self.log, encoding="utf-8").read().splitlines() if os.path.exists(self.log) else []
+
+    def onboard(self, *words, env=None):
+        """Run onboard.py in the work folder; return (exit code, output)."""
+        code, out, err = run_script("onboard.py", *words, cwd=self.work, env={**self.env, **(env or {})})
+        return code, out + err
+
+    def grant(self):
+        """Write the prompt's one-use grant into the child's own loop home."""
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.env["ENGINEERING_LOOP_HOME"]}):
+            person_step.write_grant("onboard.py", ["doctor", "--fix"], self.work, "x", "t", SESSION)
+
+    def agent(self, **more):
+        """Return an agent's shell that names its session."""
+        return {**AGENT, "ENGINEERING_LOOP_HOME": self.env["ENGINEERING_LOOP_HOME"], **more}
+
+    def test_an_agents_shell_with_no_grant_installs_nothing(self):
+        code, out = self.onboard("doctor", "--fix", env=self.agent())
+        self.assertEqual((code, self.calls()), (1, []))
+        self.assertIn("permission prompt", out)
+
+    def test_an_abbreviated_flag_is_refused_so_it_cannot_skip_the_prompt(self):
+        for flag in ("--fi", "--f"):
+            code, out = self.onboard("doctor", flag, env=self.agent())
+            self.assertEqual((code, self.calls()), (2, []), flag)
+            self.assertIn("unrecognized arguments", out)
+        self.assertIsNone(person_step.step_of(["python3", "onboard.py", "doctor", "--fi"]))  # the hook is silent too
+
+    def test_a_person_with_no_terminal_to_answer_at_installs_nothing(self):
+        code, out = self.onboard("doctor", "--fix")  # stdin is a pipe: no one can answer
+        self.assertEqual((code, self.calls()), (1, []))
+        self.assertIn("no Allow", out)
+        self.assertIn("apt-get install -y git gh", out)  # the one fix is shown, with each package named
+
+    def test_plain_doctor_installs_nothing_and_prints_the_fixes(self):
+        code, out = self.onboard("doctor")
+        self.assertEqual((code, self.calls()), (1, []))
+        self.assertIn("doctor: fix: git:", out)
+
+    def test_a_machine_with_no_git_still_gets_the_doctors_lines_instead_of_a_stop(self):
+        """The cause of a fix that could never run: with no git the remotes check stopped the whole doctor."""
+        code, out = self.onboard("doctor")
+        self.assertNotEqual(code, 2, out)
+        self.assertNotIn("nothing was checked", out)
+        self.assertIn("doctor: skip: fetch: not checked: git is not installed", out)
+
+    def test_the_prompts_grant_runs_the_one_fix_through_sudo_n_and_checks_again(self):
+        env = self.agent()
+        self.grant()
+        code, out = self.onboard("doctor", "--fix", env=env)
+        self.assertEqual(code, 1, out)  # the fake installs nothing, so the second check still fails: it did run
+        if os.geteuid() == 0:
+            self.assertEqual(self.calls(), ["apt-get install -y git gh"])
+        else:
+            self.assertEqual(self.calls(), ["sudo -n true", "sudo -n apt-get install -y git gh",
+                                            "apt-get install -y git gh"])
+        self.assertIn("installed git, gh", out)
+        self.assertEqual(out.count("doctor: fix: git:"), 2)  # before the fix and after it
+        self.assertEqual(self.onboard("doctor", "--fix", env=env)[0], 1)  # the grant served once: refused now
+
+    def test_a_sudo_that_wants_a_password_prints_the_line_and_runs_no_install(self):
+        if os.geteuid() == 0:
+            self.skipTest("root never uses sudo")
+        self.grant()
+        code, out = self.onboard("doctor", "--fix", env=self.agent(SUDO_TRUE="1"))
+        self.assertEqual((code, self.calls()), (1, ["sudo -n true"]))
+        self.assertIn("sudo needs your password", out)
+        self.assertIn("    sudo apt-get install -y git gh", out)
 
 
 if __name__ == "__main__":

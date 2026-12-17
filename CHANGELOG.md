@@ -18,6 +18,8 @@ Version 0.3.33.
   download piped to a shell, a third-party repository, a package for a passing line, or anything on a platform the
   table does not know (there the fixes stay printed). apt-get runs as root, or through `sudo -n` when `sudo -n true`
   succeeds; otherwise the one line is printed to run once, and a password is never stored, asked for or piped.
+  `doctor` on a machine with no git now prints its lines (the remotes check is skipped, the git line carries the fix)
+  instead of stopping at once with "git is not installed", so there is a fix to apply.
 
 - The skills say what the README says (ES-8). A first start asks one message of questions before the intake's own: the
   split name (`release-1` recommended) is now a question of setup's one message, not a separate one ahead of it. The

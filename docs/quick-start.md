@@ -41,6 +41,9 @@ which. To see what a machine needs before anything is made, run its checks (each
 
     python3 <plugin-folder>/scripts/onboard.py doctor
 
+When a line fails because python, git or gh is missing, `doctor --fix` installs just those with your system's package
+manager, after you Allow it at the prompt (it names each package); a sign-in or a network fix stays yours to do.
+
 `<plugin-folder>` is where Claude Code installed the plugin; the session fills it in for you.
 
 **4. What you are asked, and when.** You are asked at the start only: the setup message above, then the intake's

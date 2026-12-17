@@ -1,7 +1,7 @@
 """First-run setup in one step: check the platform, then make the specs repo and settings file, all or nothing.
 
 Usage: onboard.py status [--repo REPO]
-       onboard.py doctor [--repo REPO]
+       onboard.py doctor [--fix] [--repo REPO]
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
                       [--runs N] [--tokens N|none]
@@ -24,6 +24,8 @@ remote form is the one the loop's own git reads (https, else ssh), checked and n
 version against the marketplace's, and whether the loop's own git reads the remotes that exist. Each line is a pass
 or the one fix; exit 0 when none needs a fix, else 1. `run` makes the same checks first and stops, making nothing,
 on a fix that its answers need (the machine's always; GitHub's when `--remote` or `--project-remote` is github).
+`doctor --fix` installs what the failing lines lack, with the system's own package manager, in one fix shown with each
+package named and run only at the person's Allow (a person's step: onboard_fix.py), then checks again.
 `run` never overwrites a settings file that exists.
 """
 import argparse
@@ -34,6 +36,7 @@ import check_settings
 import loop_paths
 import loop_paths_notice
 import onboard_doctor as doctor
+import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
 import onboard_remote as remote
@@ -111,7 +114,9 @@ def status(args):
 
 
 def diagnose(args):
-    """Print the doctor's lines; exit 0 when none needs a fix, else 1."""
+    """Print the doctor's lines; exit 0 when none needs a fix, else 1. With --fix, install what is lacking first."""
+    if args.fix:
+        return fixer.fix(args, args.words, platform_stop())
     results = doctor.checks(args.repo, platform_stop())
     doctor.show(results)
     return 1 if any(one["state"] == "fix" for one in results) else 0
@@ -210,7 +215,9 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("status", help="say whether setup is done, and what it would make")
     shw.set_defaults(run=status)
-    doc = commands.add_parser("doctor", help="report what this machine needs, each line a pass or the one fix")
+    doc = commands.add_parser("doctor", help="report what this machine needs, each line a pass or the one fix",
+                              allow_abbrev=False)  # an abbreviated --fix would skip the permission prompt
+    doc.add_argument("--fix", action="store_true", help="install what the failing lines lack, at one Allow")
     doc.set_defaults(run=lambda args: diagnose(args))
     mk = commands.add_parser("run", help="make the specs repo and the settings file, all or nothing")
     for group in check_settings.GROUPS:
@@ -231,6 +238,7 @@ def main(argv=None):
     for sub in (shw, doc, mk):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
     args = parser.parse_args(argv)
+    args.words = list(sys.argv[1:] if argv is None else argv)  # the line a person's step's grant names
     return args.run(args)
 
 

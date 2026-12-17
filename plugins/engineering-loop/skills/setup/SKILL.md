@@ -26,7 +26,9 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    names WSL and the command to open it). Exit 0: setup is done; go back to the stage that called you. Exit 1: go on.
    `onboard.py doctor` prints what this machine needs (platform, python, git, gh sign-in, network, the plugin's version
    against the marketplace, whether the loop's own git reads the remotes), each line a pass or the one fix; `run`
-   makes the same checks first and stops, making nothing, on a fix its answers need.
+   makes the same checks first and stops, making nothing, on a fix its answers need. `onboard.py doctor --fix` is a
+   person's step: run it only at the app's permission prompt, whose text names each package (python3, git, gh, only
+   the ones that failed); it installs nothing else, and prints the one line when sudo needs a password.
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local

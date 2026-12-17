@@ -11,6 +11,7 @@ test_loop_features
 test_loop_md_bounded
 test_loop_md_no_filters
 test_loop_md_no_lazy_fetch
+test_onboard_fix
 test_pr_text_check
 test_readme_contracts
 test_select_tests
