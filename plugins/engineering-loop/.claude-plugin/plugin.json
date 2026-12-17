@@ -1,0 +1,35 @@
+{
+  "name": "engineering-loop",
+  "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
+  "version": "0.3.69",
+  "author": {
+    "name": "Jothi Mani Rajendran"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "agentic",
+    "autonomous",
+    "sdlc",
+    "tdd",
+    "verification"
+  ],
+  "repository": "https://github.com/open-coder-ai/engineering-loop",
+  "agents": [
+    "./skills/build/agents/builder-agent.md",
+    "./skills/build/agents/implementer-agent.md",
+    "./skills/build/agents/reviewer-agent.md",
+    "./skills/build/agents/security-reviewer-agent.md",
+    "./skills/build/agents/test-author-agent.md",
+    "./skills/plan/agents/explorer-agent.md",
+    "./skills/plan/agents/plan-challenger-agent.md",
+    "./skills/plan/agents/plan-reviewer-agent.md",
+    "./skills/plan/agents/planner-agent.md",
+    "./skills/idea-to-pr/agents/backlog-challenger-agent.md",
+    "./skills/idea-to-pr/agents/design-reviewer-agent.md",
+    "./skills/idea-to-pr/agents/runs-on-reviewer-agent.md",
+    "./skills/spec/agents/spec-critic-agent.md",
+    "./skills/verify/agents/verifier-agent.md",
+    "./skills/ship/agents/close-security-reviewer-agent.md"
+  ],
+  "hooks": "./hooks/claude-hooks.json"
+}
