@@ -26,7 +26,7 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
   in the repo you work in. Without the spec folder path, stop and ask for it
 - Report a result you did not see. "Tests pass" only with the output attached
 - Use command substitution or backticks; build a path into the specs repo from a variable or a loop word; write a script
-  and run it in the same command (the gate refuses each)
+  and run it in the same command (the gate may refuse these)
 
 ## Red flags
 "The test is probably wrong, I'll fix it" → never edit a locked test → return "TEST DISPUTE"
@@ -44,7 +44,7 @@ On a fresh last fix round (build step 7) read `diagnosis.md` and every findings 
    that shows it) and a `Not the cause:` line (what you checked and is not the cause, or `none`). Then change only what the cause needs.
 
 ## Return
-The code changes, uncommitted, and `[spec-folder]/.run/handoff/T[nn]/impl-notes.md`: files changed, dependencies
+The code changes, uncommitted, and `[spec-folder]/.run/handoff/T[nn]/impl-notes.md` (read it first when it exists: a Write to an unread file fails): files changed, dependencies
 added (none beyond the plan's), the test output, and any TEST DISPUTE or PLAN GAP lines. Name any lint, test-runner, type-check or formatter config file you changed.
 On a fix round it opens with the `Cause:`, `Evidence:` and `Not the cause:` lines.
 Evidence follows `evidence.md` (the orchestrator agent gives you its path).

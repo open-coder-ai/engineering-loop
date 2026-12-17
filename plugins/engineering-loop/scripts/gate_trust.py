@@ -9,7 +9,8 @@ import gate_folders
 import gate_sed
 import loop_paths
 from gate_trust_scripts import without_plugin_scripts
-from gate_trust_tar import tar_places
+from gate_trust_pathspec import landings
+from gate_trust_tar import HERE, tar_places
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
                   "of a known production repo that name where it pushes, and only a person changes them.")
@@ -470,7 +471,9 @@ def plugin_words(program, args, folder):
     """
     words = expanded = [word for arg in args for word in gate_folders.braces(arg)]
     if program == "tar":
-        words = tar_places(words)
+        places = tar_places(words)
+        here = HERE in places and in_plugin(os.path.realpath(folder))
+        words = [word for word in places if word != HERE] + (["."] if here else [])
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
@@ -487,7 +490,7 @@ def plugin_words(program, args, folder):
     for at, word in enumerate(words):
         if slot and at == 0:
             continue
-        word = re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word)
+        word = local_path(re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word))
         cut = re.search(r"[$`*?\[]", word)
         word = os.path.dirname(word[:cut.start()]) or "." if cut else word
         path = os.path.realpath(os.path.join(folder, home_path(word)))
@@ -499,7 +502,7 @@ def plugin_words(program, args, folder):
                 continue
             below = os.path.relpath(PLUGIN_ROOT, path).split(os.sep)[0]
             if not (transfer and last) or contents or any(
-                    os.path.basename(other.rstrip("/\\")) == below for other in words[:at]):
+                    folded(os.path.basename(other.rstrip("/\\"))) == folded(below) for other in words[:at]):
                 hits.append(path)
     return plugin_refusal(hits, folder, program)
 
@@ -511,11 +514,9 @@ def plugin_tree(word, args, where, folder):
     top = git_places(where)[2]
     if word not in TREE_WRITERS or not top or not in_plugin(top, above=True):
         return []
-    specs = args[args.index("--") + 1:] if "--" in args else [token for token in args if not token.startswith("-")] \
-        if word in ("restore", "rm", "mv") else None
-    if specs is not None:
-        landed = [os.path.realpath(os.path.join(where, spec)) for spec in specs]
-        if not any(in_plugin(path, above=True) for path in landed):
+    if word in ("restore", "rm", "mv") or "--" in args:
+        landed = landings(args, where, top)
+        if landed is not None and not any(in_plugin(path, above=True) for path in landed):
             return []
     return plugin_refusal([top], folder, f"git {word}")
 

@@ -234,10 +234,38 @@ class Called(GitCase):
         base = self.git("rev-parse", "HEAD")
         self.commit({"a.py": "x = 1\n"}, "one")
         head = self.commit({"a.py": "x = 2\n"}, "two")
-        with mock.patch.object(project_guard_run, "MAX_COMMITS", 1):
+        with mock.patch.object(project_guard_run, "MAX_COMMITS", 1), mock.patch.object(project_guard_run, "MAX_PARTS", 1):
             record = project_guard.scan(self.repo, base, head)
         self.assertEqual(record["outcome"], "not_run")
         self.assertIn("2 commits, more than the 1 the driver scans", record["reason"])
+
+    def scan_fake_commits(self, count):
+        """Scan `count` made-up commits with a stand-in for the scan itself; return (the record, each call's deadline)."""
+        fake = [(f"{number:040x}", [f"{number - 1:040x}"] if number else []) for number in range(count)]
+        deadlines = []
+        empty = {"guardrails": "ran", "packs": [], "results": [], "unscanned": []}
+
+        def call(prefix, tree, span, deadline, salt):
+            """Record the deadline; answer with a scan that found nothing."""
+            deadlines.append(deadline)
+            return empty, None
+        with mock.patch.object(project_guard_run, "commits_of", return_value=fake), \
+                mock.patch.object(project_guard_run, "call", call):
+            return project_guard.scan(self.repo, "a", "b"), deadlines
+
+    def test_an_item_of_many_commits_is_scanned_in_parts_each_with_its_own_time(self):
+        """450 commits (more than the old 200) are scanned: three parts, each given its own deadline."""
+        record, deadlines = self.scan_fake_commits(450)
+        self.assertNotEqual(record["outcome"], "not_run", record)
+        self.assertEqual((len(deadlines), len(set(deadlines))), (451, 3))  # 450 commits and the range, in 3 parts
+        self.assertEqual(record["commits"], 450)
+
+    def test_an_item_past_the_last_part_is_still_not_run_and_the_reason_says_why(self):
+        limit = project_guard_run.MAX_COMMITS * project_guard_run.MAX_PARTS
+        self.assertNotEqual(self.scan_fake_commits(limit)[0]["outcome"], "not_run")  # the limit itself is scanned
+        record, deadlines = self.scan_fake_commits(limit + 1)
+        self.assertEqual((record["outcome"], deadlines), ("not_run", []))
+        self.assertIn(f"{limit + 1} commits, more than the {limit} the driver scans", record["reason"])
 
 
 if __name__ == "__main__":

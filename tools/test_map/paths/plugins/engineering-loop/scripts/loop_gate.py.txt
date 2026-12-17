@@ -48,6 +48,7 @@ test_gate_own_specs
 test_gate_parse
 test_gate_plain_corpus
 test_gate_plain_work
+test_gate_plugin_holes
 test_gate_plugin_reach
 test_gate_plugin_root
 test_gate_project_active
@@ -100,6 +101,7 @@ test_readme_contracts
 test_repin_gate_layout2
 test_run_log_hook
 test_run_trace
+test_runlog_fix
 test_select_tests
 test_skill_commands
 test_skill_eval

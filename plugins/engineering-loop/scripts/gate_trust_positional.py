@@ -51,10 +51,17 @@ def positional_script(words):
     def put(found):
         number, many = found.group(2) or found.group(3), found.group(4) or found.group(5)
         raw = " ".join(args[1:]) if many else args[int(number)] if int(number) < len(args) else ""
-        quoted = " ".join(map(shlex.quote, args[1:])) if many else shlex.quote(raw) if raw else ""
         left, right = found.group(1), found.group(6)
-        return quoted if left and right or not (left or right) else (left or "") + raw + (right or "")
-    return POSITION.sub(put, parts[0])
+        whole = bool(left and right)
+        if many and bool(left) != bool(right) or '"' in raw and not whole and (many or not (left or right)):
+            raise ValueError("a positional inside a longer double-quoted word")
+        if whole or not (left or right):
+            return " ".join(map(shlex.quote, args[1:])) if many else shlex.quote(raw) if raw else ""
+        return (left or "") + re.sub(r'(["$`\\])', r"\\\1", raw) + (right or "")
+    try:
+        return POSITION.sub(put, parts[0])
+    except ValueError:
+        return None
 
 
 def positional_plugin(words, folder):

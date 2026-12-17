@@ -36,9 +36,11 @@ def rows(path, deadline, skipped):
     seen = set()
     for node in sorted(nodes, key=lambda n: n["node_id"])[:MAX_OPEN]:
         message = decoded(node.get("chat_message"), deadline, skipped, f"{path}:node {node['node_id']}")
-        if not isinstance(message, dict) or message.get("message_id") in seen:
+        known = message.get("message_id") if isinstance(message, dict) else None
+        if not isinstance(message, dict) or (known in seen if isinstance(known, (str, int)) else False):
             continue
-        seen.add(message.get("message_id"))
+        if isinstance(known, (str, int)):
+            seen.add(known)
         stamp = iso(node.get("created_at"))
         if message.get("role") == "user":
             yield node["node_id"], row("user", stamp, [text_part(message.get("content"))])
@@ -49,6 +51,7 @@ def rows(path, deadline, skipped):
 def tool(position, call, stamp, status, kinds):
     """Yield the rows of one call: the call, and its result when its status is recorded."""
     call_id, name = call.get("id"), call.get("name")
+    call_id = call_id if isinstance(call_id, (str, int)) else None  # a list or a mapping names no call
     given = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
     shell = name in SHELLS or kinds.get(call_id) == "execute"
     command = given.get("command") if isinstance(given.get("command"), str) else None

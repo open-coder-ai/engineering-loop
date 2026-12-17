@@ -69,6 +69,8 @@ test_loop_migrate
 test_loop_paths
 test_loop_paths_folder
 test_loop_paths_init
+test_loop_paths_lock
+test_loop_paths_syncback
 test_loop_paths_windows
 test_names_convention
 test_no_git
@@ -89,6 +91,7 @@ test_project_repin_layout2
 test_project_run
 test_project_run_layout2
 test_project_step
+test_project_step_outage
 test_project_suite_reach
 test_project_unpark_layout2
 test_project_verify_folder
@@ -96,6 +99,7 @@ test_project_verify_layout2
 test_record_lock
 test_repin_gate_layout2
 test_run_in_worktree
+test_runlog_fix
 test_session_environment
 test_skill_commands
 test_skill_eval
