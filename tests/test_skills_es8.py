@@ -121,6 +121,12 @@ class NoTypedCommands(unittest.TestCase):
         for command in ("amend", "amend --cancel", "resume --approval", "approve"):
             self.assertIn(command, person_step.WHAT)
 
+    def test_setup_says_a_failed_push_keeps_the_commit_and_is_finished_not_rerun(self):
+        text = re.sub(r"\s+", " ", skill("setup"))
+        self.assertIn("Exit 1 after \"nothing was kept\": it has removed everything it made", text)
+        self.assertIn("Exit 1 after \"committed, not pushed\": the settings are committed and kept, so do not run it "
+                      "again", text)
+
     def test_the_chock_repo_block_is_the_one_typed_block_and_the_quick_start_says_why(self):
         setup = skill("setup")
         self.assertIn("the one block a person types in their own terminal in the whole first run", setup)

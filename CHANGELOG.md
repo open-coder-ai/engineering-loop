@@ -23,6 +23,19 @@ Version 0.3.46.
   - Not done, listed for the next part: rows 7 (commit rules read the index), 8, 10, 11 (option forms), 13 and 14
     (Windows), 17 (rebase todo) and the nits; rows 12 and 16 belong to GATE-FIX.
 
+- ONBOARD-FIX: setup that fails partway leaves everything made and pushed, or nothing, and names what is left. A
+  failed specs push no longer skips the project repository's first commit and push: each push runs on its own, and
+  the message names both repositories and the command that finishes each (the specs one named a placeholder, not the
+  folder). A project folder already in the specs repo no longer keeps the settings file after a later step fails
+  ("all of it was removed" was false, and the next run was refused). An identity failure no longer sends the person to
+  set it "in that clone" when the run has just removed the clone: it names the account's own setting. A folder name
+  GitHub would not take (`?`, a space, `#`, `%`) is refused before any call, since gh reads `?` as a query and
+  escapes a space. `gh_helper_missing` counts only a credential helper for github.com or a global one, not one scoped
+  to another host. `onboard.py status` takes `--specs`, so the fix it names for a non-empty non-git `<project>-specs`
+  folder can be taken. The setup skill says what exit 1 means after a failed push: the commit is kept, finish the push,
+  do not run setup again. A rerun after the person removed only the settings file writes an identical file: the
+  commit is skipped when the staged files equal HEAD (it failed with an empty reason, since git prints "nothing to
+  commit" on stdout), and a commit failure shows git's stdout. A name ending in `.git` is refused.
 - CHECKS-FIX (review C-C): four checks stop refusing or misreading correct work. `check_settings.py` reads a Models
   line written `explore: model-a, ...`, `explore=model-a` or with capitalised groups (it refused all three as "name all
   four groups", which stopped a run at step 0); a group still needs a model after it, and `leader` is not `lead`.
@@ -31,7 +44,6 @@ Version 0.3.46.
   a `Tests/` (SwiftPM, .NET), Cypress, Perl or `integration_tests/` file after the lock is parked; `latest.py`,
   `contest.py`, `attest.py` and `spec.ts` no longer read as tests. The Size line reads number words up to ninety-nine (`twenty-one` is one number) and
   an em-dash range (`5—6 tasks`).
-
 - TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
   (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
   the folder and the store, and in an agent's shell the script runs it only on that grant (refused with no person, as
