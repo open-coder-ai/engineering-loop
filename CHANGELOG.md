@@ -33,7 +33,6 @@ Version 0.3.45.
   a `Tests/` (SwiftPM, .NET), Cypress, Perl or `integration_tests/` file after the lock is parked; `latest.py`,
   `contest.py`, `attest.py` and `spec.ts` no longer read as tests. The Size line reads number words up to ninety-nine (`twenty-one` is one number) and
   an em-dash range (`5—6 tasks`).
-
 - TYPED-2: no skill sends a person to a terminal for a step the app's prompt can carry. `folder_backend.py snapshot`
   (folder mode) is now a person's step, the fifteenth: the hook sends it to the app's permission prompt, which names
   the folder and the store, and in an agent's shell the script runs it only on that grant (refused with no person, as
