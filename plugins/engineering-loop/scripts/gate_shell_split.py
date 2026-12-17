@@ -102,6 +102,12 @@ def simple_commands(command):
                 targets += words(written)[:1]
             index = end
             continue
+        elif char == "(" and index and command[index - 1] in "@+!?*" and text.endswith(command[index - 1]) \
+                and closing(command, index + 1) < len(command):
+            end = closing(command, index + 1)  # an extglob (@(a|b), +(a), !(a)): one word, as bash reads it
+            text += command[index:end + 1]
+            index = end + 1
+            continue
         elif char == "&" and command[index - 1:index] == "|":
             pass
         elif char in ";|&\n()":
