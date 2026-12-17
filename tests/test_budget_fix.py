@@ -53,7 +53,7 @@ class Case(unittest.TestCase):
         """Run begin for an agent."""
         task_words = ["--task", task] if task else []
         return self.run_summary("begin", self.spec, "--stage", stage, "--agent", agent, *task_words,
-                                "--model", "sonnet", *more)
+                                "--model", "model-a", *more)
 
     def end(self, agent, task=None, stage="build", *more):
         """Run end for an agent."""
@@ -83,7 +83,7 @@ class SavedReplyKeepsItsTokens(Case):
         spec = self.spec.replace(os.sep, "/")
         line = f"RUN-LOG: spec={spec} stage=spec agent=spec-critic-agent findings={spec}/.run/handoff/findings-spec.md"
         call = {"hook_event_name": event, "tool_name": "Agent",
-                "tool_input": {"description": "critic", "prompt": f"Do it.\n{line}\n", "model": "sonnet"}}
+                "tool_input": {"description": "critic", "prompt": f"Do it.\n{line}\n", "model": "model-a"}}
         if reply is not None:
             call["tool_response"] = reply
         return json.dumps(call)
@@ -232,7 +232,7 @@ class HookLockWait(Case):
     def pre_call(self):
         """Return the hook input for a planner start."""
         spec = self.spec.replace(os.sep, "/")
-        tool = {"description": "plan", "model": "sonnet", "prompt": f"Do it.\nRUN-LOG: spec={spec} stage=plan agent=planner-agent task=T01\n"}
+        tool = {"description": "plan", "model": "model-a", "prompt": f"Do it.\nRUN-LOG: spec={spec} stage=plan agent=planner-agent task=T01\n"}
         return json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": tool})
 
     def test_the_wait_is_shorter_than_the_hooks_own_timeout(self):
