@@ -286,7 +286,8 @@ class GateRefusalsOfThisRun(Case):
     def test_a_session_that_ended_before_the_run_started_is_not_counted(self):
         self.gate_record(old=("2020-01-01T00:00:00Z", {"timeout": 9}), mine=("2999-01-01T00:00:00Z", {"timeout": 2}))
         _started, line = self.written()
-        self.assertEqual(line, "- Gate refusals: 2 (timeout ×2) · from the gate's own record")
+        self.assertEqual(line, "- Gate refusals: at most 2 (timeout ×2) · from the gate's own record"
+                         "; a session already running when the run began is counted whole")
 
     def test_only_older_sessions_means_none_for_this_run_not_their_total(self):
         self.gate_record(old=("2020-01-01T00:00:00Z", {"timeout": 9}))

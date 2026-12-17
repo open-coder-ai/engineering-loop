@@ -61,6 +61,13 @@ def harness_text(text):
     return text[:min(opens)] + text[max(closes):]
 
 
+def unknown_notice(part):
+    """Return the notice entry for one part of a line that holds several notices: its ids and status, and no count."""
+    text = harness_text(part.rsplit("</task-notification>", 1)[0])
+    return {"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
+            "status": tag(text, "status").lower() or "completed", "trusted": False, "tokens": None, "ms": None}
+
+
 def notices(lines):
     """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; a line is
     one notice, from its first open tag to its last close tag, so a close a subagent writes ends nothing. The tokens
@@ -75,6 +82,9 @@ def notices(lines):
             text = html.unescape(text)
         body = NOTICE.search(text) if said else None
         if body is None:
+            continue
+        if text.count("<task-notification>") > 1:  # two notices (or a forged open tag): no count for any of them
+            found.extend(unknown_notice(part) for part in text.split("<task-notification>")[1:])
             continue
         usage, text = said[1], harness_text(body.group(1))
         once = len(re.findall(r"<(?:subagent_tokens|total_tokens)>", text)) <= 1  # two candidates: the text names none

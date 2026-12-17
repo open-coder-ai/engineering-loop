@@ -9,6 +9,7 @@ test_close_review
 test_close_security_reviewer_agent
 test_close_witness
 test_collect_run_summary
+test_collect_run_summary_fix
 test_collect_run_summary_layout2
 test_collect_run_summary_stubs
 test_e2e_run
@@ -19,6 +20,7 @@ test_finding_check
 test_folder_mode_e2e
 test_folder_scripts
 test_gate_close_review
+test_gate_fix4_nits
 test_gate_own_specs
 test_gate_plugin_script_run
 test_gate_run3

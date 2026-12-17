@@ -160,7 +160,8 @@ def pre(args):
     if code == 1:
         return f"budget reached, start no agent ({reason})", 2
     if code == agent.LOCK_BUSY:
-        return f"budget lock busy, start no agent; try again once the other start is done ({reason})", 2
+        lock = "run log" if "error: run log:" in reason else "budget"  # the message names the lock that stayed held
+        return f"{lock} lock busy, start no agent; try again once the other start is done ({reason})", 2
     return f"start not recorded ({reason})", 0
 
 

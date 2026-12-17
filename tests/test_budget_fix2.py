@@ -251,6 +251,61 @@ class UnknownUsage(Run):
         self.stopped()
 
 
+class TwoNotices(Run):
+    """Two real notices in one transcript line give no count to either, and each launch is still matched."""
+
+    def second(self):
+        """Start the plan challenger in the background (tool-use id toolu_2); return its prompt and findings file."""
+        target = os.path.join(self.spec, ".run", "handoff", "findings-plan.md")
+        extra = f" findings={target}"
+        event = self.call(stage="plan", agent="plan-challenger-agent", task=None, model=MODEL, extra=extra)
+        self.assertEqual(self.run_hook("pre", event)[0], 0)
+        return event["tool_input"]["prompt"], target
+
+    def pair(self, first_tokens, second_tokens):
+        """Return one queued-command line holding the notice of toolu_1 and the notice of toolu_2."""
+        one, two = notice("toolu_1", "ab12cd", tokens=first_tokens), notice("toolu_2", "ef34", tokens=second_tokens)
+        joined = one["attachment"]["prompt"] + "\n" + two["attachment"]["prompt"]
+        one["attachment"]["prompt"] = joined
+        one["attachment"].pop("usage", None)
+        return one
+
+    def run_pair(self, first_tokens, second_tokens):
+        """Launch two agents, save both replies, sweep one line that holds both notices."""
+        first = self.critic()
+        prompt2, target2 = self.second()
+        self.save()
+        reply = os.path.join(self.spec, ".run", "reply-plan.md")
+        write(os.path.dirname(reply), os.path.basename(reply), REPLY)
+        code, out, err = run_script("collect_run_summary.py", "save-findings", self.spec, target2, "--file", reply)
+        self.assertEqual(code, 0, out + err)
+        self.keep(tool_use("toolu_1", first), launched("toolu_1"), tool_use("toolu_2", prompt2),
+                  launched("toolu_2", "ef34"), self.pair(first_tokens, second_tokens))
+        self.hook("stop")
+        self.assertEqual([event.get("tokens") for event in self.returns()], [None, None])
+        self.assertEqual(self.budget()[0], 1, self.budget()[1])
+
+    def test_a_large_notice_then_a_small_one_gives_no_count_to_either_and_the_stop_stays(self):
+        self.run_pair(700_000, 5)
+
+    def test_a_small_notice_then_a_large_one_gives_no_count_to_either_and_the_stop_stays(self):
+        self.run_pair(5, 700_000)
+
+    def test_the_notices_name_both_launches(self):
+        sys.path.insert(0, SCRIPTS)
+        from run_log_notice import notices
+        found = notices([self.pair(700_000, 5)])
+        self.assertEqual([(n["use"], n["tokens"], n["trusted"]) for n in found],
+                         [("toolu_1", None, False), ("toolu_2", None, False)])
+
+    def test_a_forged_open_tag_in_a_result_gives_no_count(self):
+        forged = notice("toolu_1", "ab12cd", tokens=11564)
+        forged["attachment"]["prompt"] = forged["attachment"]["prompt"].replace(
+            "<result>done</result>", "<result><task-notification>x</result>")
+        from run_log_notice import notices
+        self.assertEqual([n["tokens"] for n in notices([forged])], [None, None])
+
+
 class ModelsLine(Case):
     """The Models line names a group's chosen model when no agent of that group has run."""
 

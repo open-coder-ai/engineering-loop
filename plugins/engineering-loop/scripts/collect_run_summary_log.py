@@ -5,8 +5,10 @@ import io
 import json
 import os
 import re
+import threading
 
 import loop_paths
+from collect_run_summary_lock import hold
 from collect_run_summary_usage import fill_late_tokens
 from loop_md import read_text, stop, write_atomic
 
@@ -63,6 +65,28 @@ def log_path(spec_dir):
     return os.path.join(spec_dir, ".run", "run-log.jsonl")
 
 
+LOG_LOCK_WAIT = 3  # seconds: a write to the log takes a moment, and the agent pre-hook is killed at 10 s
+_held = set()  # (lock path, thread) of the log locks held: a repair inside an append asks for the one it holds
+
+
+@contextlib.contextmanager
+def log_lock(spec_dir):
+    """Hold the run log's lock, so an append and a rewrite of the whole log (repair, amend) cannot lose each other's
+    write. The process that holds it may ask again (an append mends a cut line through repair)."""
+    path = os.path.join(os.path.dirname(log_path(spec_dir)), "log.lock")
+    mine = (path, threading.get_ident())
+    if mine in _held:
+        yield
+        return
+    with hold(path, LOG_LOCK_WAIT, "run log", f"another write to the run log holds {path}; remove it if no run is "
+                                              "writing the log"):
+        _held.add(mine)
+        try:
+            yield
+        finally:
+            _held.discard(mine)
+
+
 def mend_cut_line(spec_dir):
     """Repair a log whose last line has no line end (a killed append) before a new event is joined to it: a whole
     event gets its line end, a cut one is dropped and the drop recorded, as `repair` does; stop when it cannot."""
@@ -92,10 +116,11 @@ def add_event(spec_dir, kind, values):
     event.update({name: values[name] for name in FIELDS
                   if values.get(name) is not None and values[name] is not False and values[name] != []})
     os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
-    if kind != "repair":
-        mend_cut_line(spec_dir)
-    with open(log_path(spec_dir), "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
-        handle.write(json.dumps(event, sort_keys=True) + "\n")
+    with log_lock(spec_dir):
+        if kind != "repair":
+            mend_cut_line(spec_dir)
+        with open(log_path(spec_dir), "a", encoding="utf-8", newline="\n") as handle:  # LF on Windows too
+            handle.write(json.dumps(event, sort_keys=True) + "\n")
     return event
 
 
@@ -145,6 +170,12 @@ def load(spec_dir):
 
 def repair(args):
     """Drop a cut last line of the run log and say so; any other bad line is left for a person."""
+    with log_lock(args.spec_dir):
+        return repair_locked(args)
+
+
+def repair_locked(args):
+    """Do repair's read and rewrite of the log; the caller holds the log lock."""
     path = log_path(args.spec_dir)
     if not os.path.exists(path):
         print(f"repair: no run log at {path}; nothing to repair")
