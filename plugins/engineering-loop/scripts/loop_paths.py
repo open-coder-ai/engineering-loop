@@ -46,6 +46,7 @@ from loop_paths_snapfiles import (
     in_git_folder, shared_names, REF_FORBIDDEN, Part, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
 )
 import loop_paths_restore as restore
+import loop_paths_keep as keep
 from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
 from loop_paths_records import (
     TIME_FORM, OWNER, CLAIM, RESERVATION, SUBJECTS, subject, utc_now, parse_utc, IGNORE, WORKING, TOKEN,
@@ -440,7 +441,7 @@ def guard(top, nested=True):
             raise NotSet(NESTED.format(place=place, top=top))
         if anchor_of(top) != first:
             raise NotSet(CHANGED.format(top=top))
-    if ANCHORS.setdefault(top, first) != first:
+    if keep.moved(top, first, ANCHORS):
         raise NotSet(CHANGED.format(top=top))
 
 
@@ -923,6 +924,7 @@ class Snapshot:
                     kept = os.lstat(os.path.join(self.base(name), name))
                     os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
             self.carry_info(root, real, common)
+            keep.carry(self, root, real, common)
             for name in shared_names(real, self.real):  # a split index's base (a link, pipe or big file: refused)
                 data = read_below(real, name, os.path.join(self.real, name))
                 self.originals[name] = data
@@ -1058,6 +1060,7 @@ class Snapshot:
                 now[name] = read_below(root, name, os.path.join(self.folder, name))
             for name in SNAP_FILES:
                 now[name] = read_below(root, name, os.path.join(self.folder, name))
+            keep.now(self, root, now)
             refs = open_below(root, "refs")
             try:
                 for rel, data in walk_below(refs, os.path.join(self.folder, "refs"), "refs/"):
@@ -1096,12 +1099,9 @@ class Snapshot:
             where = os.path.join(self.base(rel), rel)
             raise NotSet(f"{where} changed while git ran in {self.top}, so what the command did to it is not applied; "
                          "run the step again.")
-        text = (new or b"").decode("utf-8", "replace")
-        if rel.startswith("refs/") and new is not None and not (re.match(r"^[0-9a-f]{40,64}\n?$", text)
-                                                                or self.head_ok(new)):
-            raise NotSet(f"git wrote {rel} in a form the loop does not carry; nothing was applied.")
-        if rel == "HEAD" and (new is None or not self.head_ok(new)):
-            raise NotSet("git wrote a HEAD the loop does not carry; nothing was applied.")
+        why = keep.refusal(rel, new, self.head_ok)
+        if why:
+            raise NotSet(why)
         if apply:
             write_below(descriptor, rel, new, self.base(rel))
 
@@ -1243,7 +1243,7 @@ class Snapshot:
         clean = scan_index(index, self.hash_length())[1:] == (False, True)
         now = self.private_now()
         same = all(now.get(name) == data for name, data in self.originals.items()
-                   if name != "config" and name != "index")
+                   if name not in ("config", "index") and not keep.extra(name))
         if clean and same:
             return ("no path is unmerged and HEAD and the refs are as before (checked); nothing it did is applied. The "
                     "work tree was reset by git, not compared file by file.")
@@ -1263,7 +1263,7 @@ class Snapshot:
         The objects are copied first and every change is checked before one is written, so a refusal at any point leaves
         no ref, HEAD or index that names an object that is not there, and the work tree is put back by `rollback`."""
         try:
-            replaced = config_signature(self.top) != self.signature
+            replaced = keep.replaced(self)
             left = [name for name in IN_PROGRESS if os.path.lexists(os.path.join(self.folder, name))]
             if left:
                 self.abort(left[0])
@@ -1320,7 +1320,7 @@ class Snapshot:
         config first (refused when its settings are outside the allow-list)."""
         found = []
         written = self.private_config() or b""
-        base = self.config if self.word in CONFIG_FILE_WORDS else self.skeleton()
+        base = keep.base(self, written)
         if written.strip() and written != base:
             if self.word in CONFIG_FILE_WORDS:
                 planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)

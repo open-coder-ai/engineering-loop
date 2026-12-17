@@ -70,6 +70,7 @@ test_loop_gate_bypass
 test_loop_gate_unread
 test_loop_migrate
 test_loop_paths
+test_loop_paths_a2
 test_loop_paths_alternates
 test_loop_paths_folder
 test_loop_paths_init

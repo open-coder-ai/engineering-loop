@@ -153,9 +153,9 @@ def git_dirs(top, contained=True):
     return list(dict.fromkeys(found))
 
 
-def anchor_of(specs):
+def anchor_of(specs, settings=True):
     """Return a hash of a specs repo's config files and its whole hooks tree (in its git folders, a gitfile's target
-    and commondir included): names, types, modes and contents."""
+    and commondir included): names, types, modes and contents. Without `settings` the config files are left out."""
     digest = hashlib.sha256()
 
     def feed(label, path):
@@ -176,8 +176,9 @@ def anchor_of(specs):
                 digest.update(b"special")  # swapped for a pipe or a link while it was read
     feed(".git", os.path.join(specs, ".git"))
     for base in git_dirs(specs):
-        feed(f"{base}/config", os.path.join(base, "config"))
-        feed(f"{base}/config.worktree", os.path.join(base, "config.worktree"))
+        if settings:
+            feed(f"{base}/config", os.path.join(base, "config"))
+            feed(f"{base}/config.worktree", os.path.join(base, "config.worktree"))
         feed(f"{base}/objects/info/alternates", os.path.join(base, "objects", "info", "alternates"))
         hooks = os.path.join(base, "hooks")
         feed(f"{base}/hooks", hooks)

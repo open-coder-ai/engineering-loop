@@ -30,6 +30,30 @@ Version 0.3.68.
   - A test of the clone-restore path through `project_step.py run` (P2-2): a clone that fails for now or for good
     leaves the feature's entry restored.
 
+- PATHS-FIX-A2 (review C-L 4, 5, 8, 14, 15, 16 and #634 nit 2): the rest of PATHS-FIX-A. Each item has a test that fails
+  on main (run before the fix) and a control that the normal path still works.
+  - `git branch -m` keeps the branch's upstream (`branch.<new>.remote` and `.merge`), and `branch --unset-upstream` works:
+    `branch` is among the commands that run on the repository's own checked config file.
+  - Another process writing an allowed config key (`branch.x.description`) while a command runs no longer locks the
+    specs repo out ("a config of the repository was replaced", "a program may have run"): a change whose settings all
+    pass the allow-list is taken as the new base, and the command's own settings merge into it. A key outside the list,
+    a changed hook or a config that cannot be read still refuses, as before. When the command wrote the config too (`branch -m`, `config`, `remote`), the other write is not merged
+    silently: the command is refused with "run it again".
+  - Reflogs (`logs/HEAD`, `logs/refs/**`), `FETCH_HEAD` and `ORIG_HEAD` are carried into the command's private git folder
+    and back (new `loop_paths_keep.py`), so `HEAD@{1}`, `merge FETCH_HEAD` and `reset ORIG_HEAD` work and a commit the
+    loop makes is in the reflog plain git reads.
+  - `loop_migrate.py`'s dry run refuses what `--apply` stops at part-way (new `loop_migrate_check.py`): a split named
+    `single` beside single-run folders, a feature named like a file or folder already in project/, a spec folder named
+    like one, and a project-verify.md of project/'s own. A backlog.md that starts with a byte order mark keeps its first
+    item (the BOM hid its heading, so `--apply` deleted the file without it).
+  - `split add` with no name numbers release-N among the splits here and the upstream's, and a name taken only upstream
+    says "pull first".
+  - The reservation lock's refresh survives one failed touch (it ended the refresh, so the lock went stale while held),
+    and a taker moves a stale lock aside and looks again before removing it, so a refresh landing between the check
+    and the removal keeps the lock.
+
+Version 0.3.66.
+
 - SPECS-REMOTE-STEP (INTAKE-FIX S-I3): `specs_remote.py add [specs repo] [address]` is a person's step
   (`person_step.STEPS`) that gives a specs repo with no remote its `origin`, at an https, ssh or `git@host:` address; the
   Allow prompt names the address and the specs repo (read with the script's own parser), and the step runs in an agent's
@@ -37,6 +61,8 @@ Version 0.3.68.
   non-ASCII-host or `..` address, and contacts nothing. The gate still refuses `git remote add` in a specs repo, so the
   step is the only way. idea-to-pr names it when preflight check 3 fails for want of a remote (check 3's message names
   it too), and the short folder form at project-lead step 1 and run is `[specs repo]/[project]/[split]`.
+
+Version 0.3.65.
 
 - DRYRUN-FIX (review C-D 3 to 10): `dry_run.py repeat` delivers a run and keeps a failed one.
   - `repeat` takes the four `--model-*` flags (required unless `--dry`) and tells every lead the answers to pass to

@@ -10,7 +10,9 @@ from loop_paths_files import NotSet
 GITLINK_WORDS = frozenset({"status", "diff", "add", "commit", "stash", "reset", "checkout", "switch", "restore", "rm",
                            "mv", "merge", "pull"})
 
-CONFIG_FILE_WORDS = frozenset({"remote", "config", "gh"})  # commands that need the settings as the repo's own file
+# commands that need the settings as the repo's own file (`branch -m` moves a branch's section, as does
+# `--unset-upstream`)
+CONFIG_FILE_WORDS = frozenset({"remote", "config", "gh", "branch"})
 
 UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "stash", "bisect", "replace",
                          "filter-branch"})
@@ -32,7 +34,7 @@ SHARED_LIMIT = 16  # the shared indexes the snapshot carries (git keeps a few un
 def in_git_folder(rel):
     """Return whether a file of the snapshot belongs to the worktree's own git folder (HEAD, the index and the shared
     indexes of a split index), not to the common one."""
-    return rel in ("HEAD", "index") or bool(SHARED.match(rel))
+    return rel in ("HEAD", "index", "ORIG_HEAD", "FETCH_HEAD", "logs/HEAD") or bool(SHARED.match(rel))
 
 
 def shared_names(folder, shown):
