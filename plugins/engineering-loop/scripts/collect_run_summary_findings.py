@@ -125,6 +125,17 @@ def given_paths(spec_dir):
     return {event["findings_file"] for event in events if event["kind"] == "start" and event.get("findings_file")}
 
 
+def plain_count_line(text):
+    """Return a findings text whose last line, if it is a count line in backticks (a file saved before they were
+    refused), has them taken off; any other text comes back as it was."""
+    lines = file_lines(text)
+    last = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip()), None)
+    marked = MARKED_COUNT_LINE.match(lines[last].rstrip()) if last is not None else None
+    if marked:
+        lines[last] = marked.group(1) + marked.group(2)
+    return "\n".join(lines)
+
+
 def file_lines(text):
     """Return a findings file's lines, split at line ends only; U+2028 and U+2029 stay inside their row."""
     return LINE_END.split(text)

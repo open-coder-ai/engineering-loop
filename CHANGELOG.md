@@ -28,8 +28,11 @@ Version 0.3.87.
     (`save-findings` takes them off a reply and says so), as findings-format.md says. The Gate refusals line reads
     `at most N`, since a session that began before the run is counted whole. verify/SKILL.md says what `save-evidence`
     does with a missing reply (it refuses; an empty file saves `0 items listed`).
-  - The red record's `--stub` files must be modules the locked test imports and must define a function; a decorator
-    call, a default, an annotation or a base class that runs code on import is refused.
+  - The red record's `--stub` files must be modules the locked test imports and must define a function; any decorator,
+    and a default, an annotation or a base class that runs code on import, is refused.
+  - A lock file records its holder (`pid host`): a lock whose holder is gone on this host is taken at once, not after
+    120 s. The agent pre-hook names the lock that stayed held (`run log` or `budget`). A count line in backticks in a
+    file saved before they were refused is read with them off by `recheck` and the close review.
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

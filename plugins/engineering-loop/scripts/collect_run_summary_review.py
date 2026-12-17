@@ -13,6 +13,7 @@ from collect_run_summary_findings import (
     file_lines,
     findings_rel,
     inside_handoff,
+    plain_count_line,
 )
 from collect_run_summary_log import add_event, load_or_empty
 from collect_run_summary_record import pack_item_refusal
@@ -67,7 +68,7 @@ def recheck(args):
     done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
             for line in event.get("lines", [])}
     withdrawn, stood = [], []
-    for number, raw in enumerate(file_lines(read_text(args.reply)), 1):
+    for number, raw in enumerate(file_lines(plain_count_line(read_text(args.reply))), 1):
         line = raw.strip()
         if not line or COUNT_LINE.match(line):
             continue

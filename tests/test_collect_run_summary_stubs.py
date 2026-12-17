@@ -86,6 +86,9 @@ class FirstTaskOnANewPackage(unittest.TestCase):
             "a return annotation call": "def add(a) -> print('x'):\n    raise NotImplementedError\n",
             "a base call": "class Calc(make_base()):\n    def add(self):\n        raise NotImplementedError\n",
             "a field annotation call": "class Calc:\n    x: print('x')\n\n    def add(self):\n        raise NotImplementedError\n",
+            "a bare decorator": "import os\n\n\n@os.abort\ndef add(a, b):\n    raise NotImplementedError\n",
+            "a bare class decorator": "import os\n\n\n@os.abort\nclass Calc:\n    def add(self):\n"
+                                      "        raise NotImplementedError\n",
             "a class decorator call": "import os\n\n\n@os.system('x')\nclass Calc:\n    def add(self):\n"
                                       "        raise NotImplementedError\n",
         }
@@ -96,12 +99,10 @@ class FirstTaskOnANewPackage(unittest.TestCase):
                 self.assertNotEqual(code, 0)
                 self.assertIn("not a signature-only stub", err)
 
-    def test_plain_decorators_defaults_and_annotations_still_pass(self):
-        write(self.repo, "calc.py", "import abc\nimport dataclasses\n\n\n@dataclasses.dataclass(frozen=True)\n"
-              "class Calc(abc.ABC):\n    x: int\n    names: list[str]\n\n    @property\n"
+    def test_plain_defaults_and_annotations_still_pass(self):
+        write(self.repo, "calc.py", "import abc\n\n\nclass Calc(abc.ABC):\n    x: int\n    names: list[str]\n\n"
               "    def add(self, a: int = -1, b: 'int' = 2, *rest: str, mode=None, items=(1, 2), **kw) -> 'Calc':\n"
-              "        raise NotImplementedError\n\n    @staticmethod\n    @abc.abstractmethod\n"
-              "    def make(text='a'):\n        raise NotImplementedError\n")
+              "        raise NotImplementedError\n\n    def make(text='a'):\n        raise NotImplementedError\n")
         self.assertEqual(self.red(STUBBED, "calc.py"), (0, ""))
 
     def test_a_stub_file_with_no_function_in_it_is_refused(self):

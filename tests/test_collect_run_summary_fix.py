@@ -1,5 +1,6 @@
 """Tests for RUNSUMMARY-FIX: the run summary's counts, locks, paths and texts (one test of each reproduced case, and
 one that the correct case still passes)."""
+import json
 import os
 import subprocess
 import sys
@@ -128,6 +129,39 @@ class Locks(Case):
             self.assertEqual(proc.returncode, 0)
         self.assertEqual(self.log_text().count('"kind": "stage"'), 1200)
 
+    def test_a_lock_whose_holder_has_gone_is_cleared_at_once_and_a_live_holders_is_waited_for(self):
+        if os.name == "nt":
+            self.skipTest("no way to ask whether a process runs")
+        import socket
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        path = os.path.join(self.spec, ".run", "budget.lock")
+        write(self.spec, ".run/budget.lock", f"{gone.pid} {socket.gethostname()}")
+        with budget.budget_lock(self.spec):  # a fresh file, but its holder is dead: taken at once
+            with open(path, encoding="ascii") as handle:
+                self.assertEqual(handle.read().split()[0], str(os.getpid()))
+        for held in (f"{os.getpid()} {socket.gethostname()}", f"{gone.pid} another-host", "not a holder"):
+            write(self.spec, ".run/budget.lock", held)
+            with self.subTest(held), mock.patch.object(budget, "LOCK_WAIT", 0.2), mock.patch("sys.stderr"), \
+                    self.assertRaises(SystemExit):
+                with budget.budget_lock(self.spec):
+                    self.fail("a lock held by a live or unknown holder was taken")
+            os.remove(path)
+
+    def test_the_hook_names_the_lock_that_stayed_held(self):
+        spec = self.spec.replace(os.sep, "/")
+        tool = {"description": "plan", "model": "model-a",
+                "prompt": f"Do it.\nRUN-LOG: spec={spec} stage=plan agent=planner-agent task=T01\n"}
+        call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": tool})
+        for lock, said in (("log.lock", "run log lock busy"), ("budget.lock", "budget lock busy")):
+            with self.subTest(lock):
+                write(self.spec, f".run/{lock}", "")
+                done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "run_log_hook.py"), "pre"], input=call,
+                                      capture_output=True, text=True, timeout=30, check=False)
+                os.remove(os.path.join(self.spec, ".run", lock))
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn(said, done.stderr)
+
     def lock_file(self, age):
         """Make the budget lock, `age` seconds old; return its path."""
         path = os.path.join(self.spec, ".run", "budget.lock")
@@ -246,6 +280,14 @@ class FindingsFiles(Case):
         self.assertEqual(code, 2, out + err)
         self.assertIn("symbolic link", err)
         self.assertEqual(os.listdir(outside.name), [])
+
+    def test_a_count_line_in_backticks_from_before_is_read_with_them_off(self):
+        import collect_run_summary_findings as found
+        old = "blocking: [behaviour] a row is dropped\n`findings: 1 blocking, 0 non-blocking`\n"
+        self.assertEqual(found.check_findings(old, "f")[0], None)
+        self.assertEqual(found.check_findings(found.plain_count_line(old), "f")[0], (1, 0))
+        plain = "blocking: [behaviour] a row is dropped\nfindings: 1 blocking, 0 non-blocking\n"
+        self.assertEqual(found.plain_count_line(plain), plain)
 
     def test_the_real_handoff_folder_still_takes_a_findings_file(self):
         self.assertEqual(self.begin("findings-x.md")[0], 0)

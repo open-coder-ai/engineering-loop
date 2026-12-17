@@ -1,6 +1,7 @@
 """The lock files of collect_run_summary: one holder at a time, and a dead holder's lock cleared by one waiter only."""
 import contextlib
 import os
+import socket
 import sys
 import time
 
@@ -10,10 +11,33 @@ LOCK_BUSY = 3  # the exit code of a caller that gave up waiting for a lock (a re
 STALE = 120  # seconds after which a lock's holder is taken to have died
 
 
-def is_stale(path):
-    """Say whether a lock file is older than STALE seconds; one that is gone is not."""
+def holder_gone(path):
+    """Say whether the lock file names a holder (`pid host`) on this host that is no longer running. A lock that names
+    none (an older one, or one not yet written) or one from another host or a system with no way to ask is not."""
+    if os.name == "nt":  # os.kill(pid, 0) is a console event there, not a question
+        return False
     try:
-        return time.time() - os.path.getmtime(path) > STALE
+        with open(path, encoding="ascii") as handle:
+            pid, host = handle.read(200).split()
+        pid = int(pid)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    if host != socket.gethostname() or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def is_stale(path):
+    """Say whether a lock is stale: older than STALE seconds, or held by a process that has gone. A lock that is gone is
+    not stale."""
+    try:
+        return time.time() - os.path.getmtime(path) > STALE or holder_gone(path)
     except OSError:
         return False
 
@@ -47,7 +71,10 @@ def hold(path, wait, label, hint):
     last = None
     for _ in range(max(1, int(wait / 0.05))):
         try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with contextlib.suppress(OSError):
+                os.write(descriptor, f"{os.getpid()} {socket.gethostname()}".encode("ascii", "replace"))
+            os.close(descriptor)
             break
         except OSError as error:
             if not loop_paths.lock_busy(error):

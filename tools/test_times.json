@@ -8735,7 +8735,6 @@
   "test_collect_run_summary_fix.Locks.test_a_lock_that_is_really_stale_is_cleared_and_taken_and_a_fresh_one_is_waited_for": 0.253,
   "test_collect_run_summary_fix.Progress.test_a_dead_end_with_a_long_reason_is_one_line_after_a_rewrite_not_two": 0.238,
   "test_collect_run_summary_stubs.FirstTaskOnANewPackage.test_a_stub_file_with_no_function_in_it_is_refused": 0.176,
-  "test_collect_run_summary_stubs.FirstTaskOnANewPackage.test_plain_decorators_defaults_and_annotations_still_pass": 0.071,
   "test_collect_run_summary.Findings.test_a_count_line_is_still_checked_against_the_rows": 0.108,
   "test_collect_run_summary_fix.BudgetText.test_no_limit_and_a_real_limit_still_read_as_before": 0.114,
   "test_collect_run_summary_fix.Counts.test_red_runs_shows_an_escape_or_a_bidi_mark_as_text": 0.106,
@@ -8753,6 +8752,11 @@
   "test_collect_run_summary_fix.Locks.test_a_waiter_that_saw_a_stale_lock_does_not_remove_the_fresh_one_made_since": 0.253,
   "test_collect_run_summary_fix.Progress.test_a_short_reason_is_unchanged_and_a_hand_written_long_line_of_no_form_is_still_cut": 0.162,
   "test_collect_run_summary_stubs.FirstTaskOnANewPackage.test_a_stub_of_a_module_the_test_does_not_import_is_refused": 0.055,
-  "test_collect_run_summary.Findings.test_the_count_line_with_a_trailing_period_or_blanks_is_accepted": 0.138
+  "test_collect_run_summary.Findings.test_the_count_line_with_a_trailing_period_or_blanks_is_accepted": 0.138,
+  "test_collect_run_summary_fix.Locks.test_the_hook_names_the_lock_that_stayed_held": 8.248,
+  "test_collect_run_summary_fix.FindingsFiles.test_a_count_line_in_backticks_from_before_is_read_with_them_off": 0.001,
+  "test_finding_check.FindingCheck.test_a_reply_saved_with_backticks_on_its_count_line_is_read_with_them_off": 0.445,
+  "test_collect_run_summary_fix.Locks.test_a_lock_whose_holder_has_gone_is_cleared_at_once_and_a_live_holders_is_waited_for": 0.684,
+  "test_collect_run_summary_stubs.FirstTaskOnANewPackage.test_plain_defaults_and_annotations_still_pass": 0.055
  }
 }

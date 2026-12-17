@@ -6,7 +6,6 @@ import re
 # what an annotation, a base class or a keyword may be made of: names, dots, subscripts, literals; no call
 PLAIN = (ast.Name, ast.Attribute, ast.Subscript, ast.Constant, ast.Tuple, ast.List, ast.BinOp, ast.BitOr, ast.Load,
          ast.Slice, ast.UnaryOp, ast.USub)
-CALLABLE_DECORATORS = ("dataclass", "dataclasses.dataclass")  # the one decorator that is called, with literal arguments
 
 
 def dotted(node):
@@ -34,13 +33,9 @@ def plain(node):
 
 
 def decorator_problem(node):
-    """Return why a decorator is not a bare name (or the one literal-argument call), or '' when it is."""
-    if dotted(node):
-        return ""
-    if isinstance(node, ast.Call) and dotted(node.func) in CALLABLE_DECORATORS and all(
-            literal(part) for part in [*node.args, *(keyword.value for keyword in node.keywords)]):
-        return ""
-    return f"line {node.lineno} has a decorator that is more than a name: it runs when the file is imported"
+    """Return why a decorator is refused: it is a call to code that runs when the file is imported, whatever its name
+    (a stub has no use for one)."""
+    return f"line {node.lineno} has a decorator: it runs when the file is imported"
 
 
 def signature_problem(node):
