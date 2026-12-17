@@ -9,7 +9,9 @@ from loop_md import read_text, stop
 LINE_END = re.compile(r"\r\n|\r|\n")
 # a character str.splitlines breaks at but a findings file does not, then a row label: a row hidden inside another
 HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:", re.IGNORECASE)
-COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
+COUNT_LINE = re.compile(r"^findings: (\d+) blocking, (\d+) non-blocking\.?$")
+# a count line in backticks, which findings-format.md says it has none of: save-findings takes them off
+MARKED_COUNT_LINE = re.compile(r"^`(findings: \d+ blocking, \d+ non-blocking)`(\.?)$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
 COUNTED_LINE = re.compile(r"^counted:\s*\S", re.IGNORECASE)
@@ -29,12 +31,28 @@ PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 
 
+def handoff_base(spec_dir):
+    """Return the folder findings files live in, `.run/handoff` under the real spec folder, or '' when the folder, its
+    `.run` or the spec folder's own path holds a symbolic link there that would move it elsewhere."""
+    base = os.path.join(os.path.realpath(spec_dir), ".run", "handoff")
+    return base if os.path.normcase(os.path.realpath(base)) == os.path.normcase(base) else ""
+
+
+def inside_handoff(spec_dir, path):
+    """Say whether a path's real location is under the spec folder's `.run/handoff`, which is no link."""
+    base = handoff_base(spec_dir)
+    return bool(base) and os.path.normcase(os.path.realpath(path)).startswith(os.path.normcase(base + os.sep))
+
+
 def findings_target(spec_dir, file):
-    """Return a findings file's real path, or stop when it is not findings-*.md under the spec folder's .run/handoff."""
-    base = os.path.realpath(os.path.join(spec_dir, ".run", "handoff"))
+    """Return a findings file's real path, or stop when it is not findings-*.md under the spec folder's .run/handoff
+    (a link in place of that folder moves the base with it, so it is refused, not followed)."""
+    base = os.path.join(os.path.realpath(spec_dir), ".run", "handoff")
+    if not handoff_base(spec_dir):
+        stop(f"save-findings writes only under {base}, which is a symbolic link or has one on its path; "
+             "a person replaces it with a real folder")
     target = os.path.realpath(file)
-    inside = target.startswith(base + os.sep)
-    if not inside or not re.fullmatch(r"findings-[\w.-]*\.md", os.path.basename(target)):
+    if not inside_handoff(spec_dir, file) or not re.fullmatch(r"findings-[\w.-]*\.md", os.path.basename(target)):
         stop(f"save-findings writes only findings-*.md under {base}, not {file}")
     return target
 
@@ -164,6 +182,11 @@ def tidy_findings(text):
                and not LABEL_WORD.search(line) and not HIDDEN_ROW.search(line)]
     kept = [line for number, line in enumerate(raw) if number not in dropped]
     notes = [f"save-findings: dropped {len(dropped)} 'none:' line(s) beside the finding rows"] if dropped else []
+    last = next((i for i in range(len(kept) - 1, -1, -1) if kept[i].strip()), None)
+    marked = MARKED_COUNT_LINE.match(kept[last].rstrip()) if last is not None else None
+    if marked:
+        kept[last] = marked.group(1) + marked.group(2)
+        notes.append("save-findings: took the backticks off the count line (the format has none)")
     left = [line for line in kept if line.strip()]
     if left and not COUNT_LINE.match(left[-1].rstrip()) and (rows or any(NONE_LINE.match(line) for line in left)):
         blocking = sum(FINDING_ROW.match(line).group(1).lower() == "blocking" for line in rows)

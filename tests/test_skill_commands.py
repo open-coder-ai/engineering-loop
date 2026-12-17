@@ -159,7 +159,7 @@ HELPERS = {
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)
     "collect_run_summary_close.py", "collect_run_summary_gate.py", "collect_run_summary_spend.py",  # EL-REC: no CLI
-    "collect_run_summary_ci.py", "collect_run_summary_reply.py",
+    "collect_run_summary_ci.py", "collect_run_summary_reply.py", "collect_run_summary_lock.py",
     "collect_run_summary_plan.py", "run_log_background.py",  # RUN2-A: libraries of collect_run_summary and the hook
     "run_log_notice.py", "project_run_find.py",  # RUNLOG-FIX: libraries of the run-log hook and of project_run
     "gate_confread.py",  # the stage-end read-back of protected git settings (W2-06c): read by the gate, no CLI

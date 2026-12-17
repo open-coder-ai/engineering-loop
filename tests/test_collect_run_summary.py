@@ -553,14 +553,13 @@ class Findings(unittest.TestCase):
             self.assertEqual(code, 1, text + out)
             self.assertIn("does not end with the line", out)
 
-    def test_the_count_line_in_backticks_or_with_a_trailing_period_is_accepted(self):
-        for ending in ("`findings: 2 blocking, 2 non-blocking`\n", "findings: 2 blocking, 2 non-blocking.\n",
-                       "`findings: 2 blocking, 2 non-blocking`.\n", "findings: 2 blocking, 2 non-blocking  \n"):
+    def test_the_count_line_with_a_trailing_period_or_blanks_is_accepted(self):
+        for ending in ("findings: 2 blocking, 2 non-blocking.\n", "findings: 2 blocking, 2 non-blocking  \n"):
             code, out = self.check(self.REPLY.replace("findings: 2 blocking, 2 non-blocking\n", ending))
             self.assertEqual(code, 0, ending + out)
 
-    def test_a_backticked_count_line_is_still_checked_against_the_rows(self):
-        for ending in ("`findings: 3 blocking, 2 non-blocking`\n", "findings: 2 blocking, 1 non-blocking.\n"):
+    def test_a_count_line_is_still_checked_against_the_rows(self):
+        for ending in ("findings: 3 blocking, 2 non-blocking\n", "findings: 2 blocking, 1 non-blocking.\n"):
             code, out = self.check(self.REPLY.replace("findings: 2 blocking, 2 non-blocking\n", ending))
             self.assertEqual(code, 1, ending + out)
             self.assertIn("non-blocking row(s); its last line says", out)
@@ -1191,10 +1190,10 @@ class Progress(RepoCase):
         """Record one event in the run log."""
         self.assertEqual(run_script("collect_run_summary.py", "record", self.spec_dir, kind, *args)[0], 0)
 
-    def test_a_state_needs_a_task_and_a_state_outside_the_list_is_refused(self):
-        self.assertEqual(self.progress("--stage", "plan", "--state", "done")[0], 2)
-        self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--state", "finished")[0], 2)
-        self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--state", "done")[0], 0)
+    def test_progress_takes_no_state_option_that_it_would_check_and_never_write(self):
+        for args in (("--state", "done"), ("--task", "T01", "--state", "done"), ("--task", "T01", "--state", "finished")):
+            self.assertEqual(self.progress("--stage", "plan", *args)[0], 2, args)
+        self.assertEqual(self.progress("--stage", "plan", "--task", "T01", "--ruled-out", "retry")[0], 0)
 
     def test_lines_an_agent_dropped_from_the_block_come_back_and_compare_says_so(self):
         self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
@@ -1248,7 +1247,7 @@ class Progress(RepoCase):
         self.put(self.text())
         self.progress("--stage", "build")
         line = self.ruled_out()[0]
-        self.assertEqual(len(line), 300)
+        self.assertEqual(line, "- T01 | none | " + "y" * 300)
         write(self.spec_dir, ".run/ruled-out.txt", "- T01 | none | a\x1b[31m\u202eb\n")
         os.remove(os.path.join(self.spec_dir, ".run", "progress.md"))
         self.progress("--stage", "build")
@@ -1312,7 +1311,7 @@ class Progress(RepoCase):
         self.bad_run("FAIL test_a\nAssertionError: 1 != 2\n")
         self.round_()
         self.bad_run("FAIL test_a\nAssertionError: 3 != 4\n")
-        self.progress("--task", "T01", "--state", "in-progress")
+        self.progress("--stage", "build")
         self.assertEqual(self.ruled_out(), ["none"])
         code, out = self.progress("--compare")
         self.assertEqual((code, len(out.strip().splitlines())), (0, 1))
@@ -1328,7 +1327,7 @@ class Progress(RepoCase):
 
     def test_the_block_survives_a_rewrite_and_a_repeat_adds_no_second_line(self):
         self.progress("--stage", "build", "--task", "T01", "--ruled-out", "widen the lock")
-        for args in (("--task", "T01", "--state", "failed"), ("--stage", "verify"), ("--pr", "9")):
+        for args in (("--stage", "build"), ("--stage", "verify"), ("--pr", "9")):
             self.progress(*args)
         self.progress("--task", "T01", "--ruled-out", "widen the lock")
         self.assertEqual(self.ruled_out(), ["- T01 | none | widen the lock"])
@@ -1383,7 +1382,7 @@ class Progress(RepoCase):
         path = os.path.join(self.spec_dir, ".run", "progress.md")
         with open(path, "a", encoding="utf-8") as handle:
             handle.write("- T02 | ABCDEF0123456789 | upper hex\n- T03 |  | \n- note\x1b[0m by hand\n")
-        self.progress("--task", "T01", "--state", "failed")
+        self.progress("--stage", "build")
         self.assertEqual(self.ruled_out(), ["- T01 | none | keep me", "- T02 | ABCDEF0123456789 | upper hex",
                                             "- T03 |  | ", "- note\\u001b[0m by hand"])
 
@@ -1438,7 +1437,7 @@ class Progress(RepoCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(old)
         self.assertEqual(self.progress("--compare")[0], 0)
-        self.assertEqual(self.progress("--task", "T01", "--state", "failed")[0], 0)
+        self.assertEqual(self.progress("--stage", "build")[0], 0)
         self.assertEqual(self.ruled_out(), ["none"])
 
     def test_a_dead_end_needs_a_task_a_reason_and_a_real_fingerprint(self):

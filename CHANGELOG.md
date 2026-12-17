@@ -9,7 +9,27 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.80.
+Version 0.3.87.
+
+- RUNSUMMARY-FIX (the run summary counts and reads right; the 15 open findings of the leftovers audit):
+  - Locks: the run log has its own lock (`log.lock`). An append, `repair` and `amend` hold it, so a rewrite of the whole
+    log no longer drops an append made at the same time (3 processes appending 400 events each while a fourth amends
+    400 times: all 1,200 kept; main failed that test in 3 of 3 runs). A stale lock is cleared by one waiter at a time, which looks at the lock
+    again before it removes it, so it cannot remove the fresh lock the previous holder's successor just made. A lock's
+    timeout message names its own lock (`begin:`, `progress:`, `run log:`), not always `begin:`.
+  - Paths: a symbolic link in place of the spec folder's `.run/handoff` is refused, where save-findings followed it and
+    wrote outside the spec folder. `send-back` and `recheck` read findings only from that folder (they checked the file
+    name only). A save closes the start that named its file and takes that start's model and head, not those of the
+    latest start of the same stage, agent and task.
+  - Counts and text: `record question --count` takes one or more (a negative count was recorded and summed). A limit of
+    0 reads `0 of 0 agent runs`, not `0 of no limit`. `red-runs` shows an escape or a bidi mark as text. A ruled-out line
+    over 300 characters is one line after a rewrite, not two (its copy was cut as a whole line, the live line only by
+    its reason). `progress --state` is removed: it was checked and never written. The count line takes no backticks
+    (`save-findings` takes them off a reply and says so), as findings-format.md says. The Gate refusals line reads
+    `at most N`, since a session that began before the run is counted whole. verify/SKILL.md says what `save-evidence`
+    does with a missing reply (it refuses; an empty file saves `0 items listed`).
+  - The red record's `--stub` files must be modules the locked test imports and must define a function; a decorator
+    call, a default, an annotation or a base class that runs code on import is refused.
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

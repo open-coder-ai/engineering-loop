@@ -76,6 +76,80 @@ class FirstTaskOnANewPackage(unittest.TestCase):
             self.assertNotEqual(code, 0, name)
             self.assertIn(f"--stub {name!r}", err)
 
+    def test_a_decorator_default_or_annotation_that_runs_code_on_import_is_refused(self):
+        bad = {
+            "a decorator call": "import functools\n\n\n@functools.lru_cache(maxsize=sum(range(10)))\n"
+                                "def add(a, b):\n    raise NotImplementedError\n",
+            "a default call": "def add(a, c=open('x', 'w').write('y')):\n    raise NotImplementedError\n",
+            "a keyword default call": "def add(a, *, c=print('x')):\n    raise NotImplementedError\n",
+            "an annotation call": "def add(a: print('x')) -> int:\n    raise NotImplementedError\n",
+            "a return annotation call": "def add(a) -> print('x'):\n    raise NotImplementedError\n",
+            "a base call": "class Calc(make_base()):\n    def add(self):\n        raise NotImplementedError\n",
+            "a field annotation call": "class Calc:\n    x: print('x')\n\n    def add(self):\n        raise NotImplementedError\n",
+            "a class decorator call": "import os\n\n\n@os.system('x')\nclass Calc:\n    def add(self):\n"
+                                      "        raise NotImplementedError\n",
+        }
+        for name, source in bad.items():
+            with self.subTest(name):
+                write(self.repo, "calc.py", source)
+                code, err = self.red(STUBBED, "calc.py")
+                self.assertNotEqual(code, 0)
+                self.assertIn("not a signature-only stub", err)
+
+    def test_plain_decorators_defaults_and_annotations_still_pass(self):
+        write(self.repo, "calc.py", "import abc\nimport dataclasses\n\n\n@dataclasses.dataclass(frozen=True)\n"
+              "class Calc(abc.ABC):\n    x: int\n    names: list[str]\n\n    @property\n"
+              "    def add(self, a: int = -1, b: 'int' = 2, *rest: str, mode=None, items=(1, 2), **kw) -> 'Calc':\n"
+              "        raise NotImplementedError\n\n    @staticmethod\n    @abc.abstractmethod\n"
+              "    def make(text='a'):\n        raise NotImplementedError\n")
+        self.assertEqual(self.red(STUBBED, "calc.py"), (0, ""))
+
+    def test_a_stub_file_with_no_function_in_it_is_refused(self):
+        for source in ("", "import math\n", "class Calc:\n    x: int\n"):
+            write(self.repo, "calc.py", source)
+            code, err = self.red(STUBBED, "calc.py")
+            self.assertNotEqual(code, 0, source)
+            self.assertIn("defines no function or method", err)
+
+    def test_a_stub_of_a_module_the_test_does_not_import_is_refused(self):
+        write(self.repo, "other.py", GOOD_STUB)
+        code, err = self.red(STUBBED, "other.py")
+        self.assertNotEqual(code, 0)
+        self.assertIn("is not a module tests/test_calc.py imports", err)
+
+    def test_a_stub_the_test_imports_passes_in_each_import_form(self):
+        forms = {
+            "import calc": "calc.py", "from calc import Calc": "calc.py", "from pkg import calc": "pkg/calc.py",
+            "from pkg.calc import Calc": "pkg/calc.py", "import pkg.calc": "pkg/calc.py",
+            "from pkg import Calc": "pkg/__init__.py", "from pkg.calc import Calc as C": "src/pkg/calc.py",
+        }
+        for line, stub in forms.items():
+            with self.subTest(line):
+                write(self.repo, "tests/test_calc.py", f"{line}\n\n\ndef test_adds():\n    assert 1\n")
+                write(self.repo, stub, GOOD_STUB)
+                self.assertEqual(self.red(STUBBED, stub), (0, ""))
+
+    def test_a_relative_import_and_a_dotted_test_name_find_the_stub(self):
+        write(self.repo, "tests/test_calc.py", "from ..calc import Calc\n\n\ndef test_adds():\n    assert 1\n")
+        write(self.repo, "calc.py", GOOD_STUB)
+        self.assertEqual(self.red(STUBBED, "calc.py"), (0, ""))
+        write(self.repo, "tests/test_calc.py", "from . import calc\n\n\ndef test_adds():\n    assert 1\n")
+        write(self.repo, "tests/calc.py", GOOD_STUB)
+        self.assertEqual(self.red(STUBBED, "tests/calc.py"), (0, ""))
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "red", "--task", "T01", "--test",
+                                  "tests.test_calc.test_adds", "--output", "FAILED tests.test_calc.test_adds - "
+                                  "NotImplementedError", "--repo", self.repo, "--stub", "tests/calc.py")
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_test_that_names_no_file_of_the_repo_is_refused_when_a_stub_is_named(self):
+        write(self.repo, "calc.py", GOOD_STUB)
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "red", "--task", "T01", "--test",
+                                  "gone/test_calc.py::test_adds", "--output",
+                                  "FAILED gone/test_calc.py::test_adds - NotImplementedError", "--repo", self.repo,
+                                  "--stub", "calc.py")
+        self.assertNotEqual(code, 0)
+        self.assertIn("names no Python file of the repo", err)
+
     def test_an_ordinary_failure_needs_no_stub(self):
         code, err = self.red("FAILED tests/test_calc.py::test_adds - assert 0 == 3")
         self.assertEqual((code, err), (0, ""))

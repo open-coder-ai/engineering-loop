@@ -14,6 +14,7 @@ test_check_skill_frontmatter
 test_check_tests_locked
 test_ci_and_docs_drift
 test_collect_run_summary
+test_collect_run_summary_fix
 test_command_census
 test_community_files
 test_docs2
