@@ -9,6 +9,7 @@ import threading
 
 import loop_paths
 from collect_run_summary_lock import hold
+from collect_run_summary_usage import fill_late_tokens
 from loop_md import read_text, stop, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
@@ -149,7 +150,7 @@ def parse_event(line):
 
 
 def load(spec_dir):
-    """Return the events in the run log, or stop when a line is not an event."""
+    """Return the run log's events (a return's late `usage` tokens filled in), or stop when a line is not an event."""
     try:
         lines = read_text(log_path(spec_dir)).splitlines()
     except UnicodeDecodeError:
@@ -164,7 +165,7 @@ def load(spec_dir):
             hint = "; a cut last line is dropped by 'repair'" if number == last else ""
             stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
         events.append(event)
-    return events
+    return fill_late_tokens(events)
 
 
 def repair(args):

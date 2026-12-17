@@ -9,8 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.112.
-
+Version 0.3.113.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
   question only before the plan stage, the `assumed.md` line is added by reading the file first, item sessions are
   judged on every branch, and a layout-1 folder is migrated by the agent's own `loop_migrate.py` run (`--apply` once the
@@ -23,6 +22,9 @@ Version 0.3.112.
   reads test files from `tasks[task].files`. The spec template holds the `Read:` line the spec skill requires (no
   script checks it). Retro's deny-zero list names the ids the hook records itself. Build says `run_in_worktree.py`
   works only in layout 2. `tests/test_skills_text_2.py` pins each sentence against its script.
+
+Version 0.3.101.
+Version 0.3.110.
 
 - LEAD-FIX-4 (the project step, `project_run` and the trust sweep; ten findings from the leftovers audit):
   - `project_step.py` exit codes: the exit contract now names a failed item and a red `tip` as exit 1 with no stop (C-S
@@ -104,6 +106,24 @@ Version 0.3.112.
   output (7.4 s and 3.6 s at 80 KB), except that a comment ending `--!>` now ends too, as the HTML parser reads it.
   A new test holds each to under 1 s at 320 KB and under 6 times the time of 80 KB.
 
+- BUDGET-FIX-2 (a false budget stop halted a run, from cloud S5):
+  - A background agent's tokens reach the run log. The completion notice's count is read from the text the harness
+    wrote (never from the agent's own summary or result), and when the notice arrives after the return was recorded
+    (the reply was saved first), the next Agent call's hook appends a `usage` event that the run log reader gives to
+    that return. The log stays append-only.
+  - A return whose usage is truly unknown keeps the REACHED stop, now naming the agent run(s) that reported no count
+    and what the person can do. The agent-run limit and the token limit are unchanged.
+  - The notice reader takes a line as one notice (first open tag to last close tag), so a close tag a subagent writes in
+    its result ends nothing; it reads one count from the harness's own part and none when two appear; a count above
+    10^12 reads as unknown.
+    A line that holds more than one notice open tag gives no count to any of its notices (each is still matched by its ids),
+    so two real notices in one line cannot lend one the other's count.
+    Each such part is a `completed` return and never a cancel (a forged `failed` sibling would lower the run count); the
+    first return of a launch wins, and a later notice for it adds only its trusted tokens; a failed notice for a launch
+    already recorded is said once (`<agent> reported failed after it was recorded`) and records nothing.
+  - The run summary's Models line shows the model chosen for a group (`.run/models.json`) when no agent of that group
+    ran (`write m (chosen, none ran)`), not `not recorded`.
+  - Tests: `tests/test_budget_fix2.py`; one test of a forged count in a notice with no header now reads the harness's own usage fields.
 - RUNSUMMARY-FIX (the run summary counts and reads right; the 15 open findings of the leftovers audit):
   - Locks: the run log has its own lock (`log.lock`). An append, `repair` and `amend` hold it, so a rewrite of the whole
     log no longer drops an append made at the same time (3 processes appending 400 events each while a fourth amends
