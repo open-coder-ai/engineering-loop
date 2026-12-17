@@ -61,7 +61,7 @@ class Mode(Folder):
         self.assertFalse(loop_folder.in_git(plain))
 
     def test_mode_names_the_real_folder_and_its_state_folder_for_the_chosen_folder(self):
-        self.assertEqual(loop_folder.mode(self.folder), (self.folder, self.state))
+        self.assertEqual(loop_folder.mode(self.folder), (os.path.realpath(self.folder), self.state))
 
     def test_mode_follows_a_link_to_the_chosen_folder(self):
         link = os.path.join(self.tmp, "link")
@@ -69,7 +69,7 @@ class Mode(Folder):
             os.symlink(self.folder, link)
         except (OSError, NotImplementedError):
             self.skipTest("no symbolic links here")
-        self.assertEqual(loop_folder.mode(link), (self.folder, self.state))
+        self.assertEqual(loop_folder.mode(link), (os.path.realpath(self.folder), self.state))
 
     def test_mode_is_none_for_a_folder_that_was_not_chosen(self):
         other = os.path.join(self.tmp, "other")

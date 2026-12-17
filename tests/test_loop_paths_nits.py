@@ -147,18 +147,18 @@ class CloneWords(unittest.TestCase):
     def test_a_config_env_or_namespace_before_clone_takes_its_value(self):
         for lead in (["--config-env", "user.name=FOO"], ["--namespace", "ns"], ["-c", "a=b"]):
             self.assertEqual(loop_paths_gitargs.clone_destination(["git", *lead, "clone", "src", "dest"], "/w"),
-                             "/w/dest", lead)
+                             os.path.join("/w", "dest"), lead)
 
     def test_an_abbreviated_origin_takes_its_value_and_so_leaves_no_destination_in_the_records_case(self):
         argv = ["git", "clone", "--orig", "up", "src"]
         self.assertIsNone(loop_paths_gitargs.clone_destination(argv, "/w"))
-        self.assertEqual(loop_paths_gitargs.clone_destination([*argv, "dst"], "/w"), "/w/dst")
+        self.assertEqual(loop_paths_gitargs.clone_destination([*argv, "dst"], "/w"), os.path.join("/w", "dst"))
 
     def test_a_clone_with_no_such_option_is_read_as_before(self):
         for argv in (["git", "clone", "src", "dest"], ["git", "clone", "--bare", "--quiet", "src", "dest"],
                      ["git", "clone", "--origin", "up", "--depth", "1", "src", "dest"],
                      ["git", "clone", "--depth=1", "src", "dest"]):
-            self.assertEqual(loop_paths_gitargs.clone_destination(argv, "/w"), "/w/dest", argv)
+            self.assertEqual(loop_paths_gitargs.clone_destination(argv, "/w"), os.path.join("/w", "dest"), argv)
 
 
 class Headings(unittest.TestCase):
