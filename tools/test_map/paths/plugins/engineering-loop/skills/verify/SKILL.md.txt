@@ -32,6 +32,7 @@ test_guard_packs_choice
 test_guard_scan_skills
 test_headless_rules
 test_import_spec_publish
+test_intake_fix
 test_interpreter
 test_keep_run_log
 test_loop_gate_refs
