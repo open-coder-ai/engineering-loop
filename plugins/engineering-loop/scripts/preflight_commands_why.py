@@ -15,6 +15,8 @@ WRITE = re.compile(r"Errno 13\]? Permission denied.*site-packages|PermissionErro
 NODE_INSTALL = re.compile(r"(?:^|[\s;&|(])(?:npm|yarn|pnpm)\s+(?:install|i|ci|add)\b")
 NODE_FAIL = re.compile(r"exit handler never called|\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
                        r"ENETUNREACH|EHOSTUNREACH)\b|npm (?:error|ERR!) network", re.IGNORECASE)
+NOT_FOUND = re.compile(r"(?:^|\n)(?:[\w./-]+: )?(?:line \d+: |\d+: )?([\w.@/+-]+): (?:command )?not found",
+                       re.IGNORECASE)
 NO_START = re.compile(r"failed to import the site module|init_import_site|pyvenv\.cfg", re.IGNORECASE)
 
 
@@ -47,9 +49,13 @@ def user_site_only(module, env):
     return code == 0
 
 
-def cause(command, output, env, tree):
+def cause(command, output, env, tree, code=None):
     """Return the plain cause of a failed command, or "" when the output does not say."""
     text = output or ""
+    missing = NOT_FOUND.search(text) if code == 127 else None
+    if missing:
+        return (f"`{missing.group(1)}` was not found in the box: it is not installed in a fresh clone (node_modules "
+                "and venvs are not part of one), so make Install put it there; if Install failed, that is the cause")
     if NO_START.search(text) and "ermission denied" in text:
         return "python could not start inside the verify box: it cannot read its own environment"
     if WRITE.search(text):

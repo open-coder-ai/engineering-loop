@@ -87,7 +87,7 @@ def check_commands(ctx):
             elif code is None:
                 failed.append(f"`{command}` could not run ({why})")
             elif code != 0:
-                reason = cause(command, why, env, tree)
+                reason = cause(command, why, env, tree, code)
                 failed.append(f"`{command}` exited {code}" + (f": {reason}" if reason else ""))
                 shown += [] if shown else [f"    output of `{command}`:"] + [f"    | {line}" for line in tail(why)]
     if failed:

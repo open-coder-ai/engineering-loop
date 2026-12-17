@@ -25,6 +25,7 @@ Version 0.3.93.
   here); the box has no network, so granting it would add nothing and widen the box, and it is not granted. A pass
   line says "node: on PATH; the loop does not install it, and the commands passed" when node and npm are on PATH,
   instead of "not provisioned ... run npm ci"; a missing tool keeps its not-provisioned line and fix.
+  A command that exits 127 names the program the box could not find (`jest` not found: not installed in a fresh clone).
 
 - CHECK6-3: a command in the verify box no longer dies with `PermissionError` on a `pyvenv.cfg`. python looks for
   that file beside the folder it was found in on PATH and beside its parent, and opens the one that exists; the box

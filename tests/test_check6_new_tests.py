@@ -148,6 +148,26 @@ class Npm(unittest.TestCase):
                          "the install")
 
 
+class NotFound(Folder):
+    """Exit 127 names the program the box could not find."""
+
+    def test_127_names_the_missing_program(self):
+        why = preflight_commands_why.cause("npm test", "sh: 1: jest: not found\n", {}, "", 127)
+        self.assertIn("`jest` was not found in the box", why)
+        why = preflight_commands_why.cause("npm test", "bash: tsc: command not found\n", {}, "", 127)
+        self.assertIn("`tsc` was not found", why)
+
+    def test_the_same_words_with_another_exit_are_not_read_as_missing(self):
+        """The control: a test that prints 'not found' and exits 1 is a failing test."""
+        self.assertEqual(preflight_commands_why.cause("npm test", "sh: 1: jest: not found\n", {}, "", 1), "")
+        self.assertEqual(preflight_commands_why.cause("npm test", "sh: 1: jest: not found\n", {}, ""), "")
+
+    def test_a_command_that_exits_127_fails_with_the_cause_end_to_end(self):
+        status, text = self.check(Unit_tests="`nosuchprogramxyz --run`")
+        self.assertEqual(status, "fail", text)
+        self.assertIn("`nosuchprogramxyz` was not found in the box", text)
+
+
 class RealNpm(Folder):
     """The same, with the npm of this machine."""
 
