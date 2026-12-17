@@ -30,6 +30,8 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    person's step: run it only at the app's permission prompt, whose text names each package (python3, git, gh, only
    the ones that failed); it installs nothing else, and prints the one line when sudo needs a password. When gh is
    signed in and git has no gh credential helper, the same Allow also runs `gh auth setup-git` (never a typed command).
+   When the person finds that gh's own sign-in report and `doctor` disagree, tell them what the quick start says under
+   `doctor`: `doctor` makes a real call, the one setup makes, and that call decides.
 2. Ask **one message** (`AskUserQuestion`, one batch; record it once the spec folder exists, `question` in `run-log.md`), and nothing else before it: where the specs go (the one
    `remote:` line of `status` says what is possible: **a private GitHub repo `<owner>/<project>-specs` made with gh**
    is the recommended answer when gh is signed in; otherwise a clone with an ssh remote; `--remote local`, a local

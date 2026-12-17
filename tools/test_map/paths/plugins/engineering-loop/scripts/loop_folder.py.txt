@@ -1,3 +1,4 @@
 test_figure
 test_folder_scripts
+test_loop_folder
 test_skill_commands

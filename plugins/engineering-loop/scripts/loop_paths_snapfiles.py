@@ -64,7 +64,7 @@ def ref_ok(name):
     parts = name.split("/")
     return len(parts) > 1 and name != "@" and not name.endswith(".") and all(PART.match(part) for part in parts)
 
-HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\n]+)|([0-9a-f]{40}|[0-9a-f]{64}))\n?$")
+HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\r\n]+)|([0-9a-f]{40}|[0-9a-f]{64}))(?:\r?\n)?$")
 
 def open_below(parent, name):
     """Open a folder by name below an open folder, never following a link; NotSet when it is one (or not a folder)."""
