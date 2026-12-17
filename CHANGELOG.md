@@ -9,7 +9,31 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.80.
+Version 0.3.88.
+
+- LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
+  - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
+    that spells it is hardened like any other and no longer runs a specs repo's hooks (n20).
+  - `gh_config_dir` follows gh's own order, GH_CONFIG_DIR, then XDG_CONFIG_HOME/gh, then `%AppData%\GitHub CLI` on
+    Windows, then `~/.config/gh`: the first one set, not the first that exists (n25). `origin_key` reads a UNC path
+    (`\\server\share\prod`) as the local path git reads, so two spellings of one repository are one key (n26).
+    `file:///C:\x` is the path `C:\x`, not `C:\C:\x` (n27).
+  - A backlog.md or feature.md that is not UTF-8 stops with exit 2 (`loop_md`) or a NotSet (`loop_features`) naming the
+    file, not a traceback (n28). `command_value` on Windows quotes an empty argument and one that starts with a quote,
+    so `split_command` reads each back; an argument with both quote kinds has no such spelling and raises ValueError
+    instead of coming back changed (n31).
+  - The way back of a half-migrated folder adds the step a failed step before its commit needs: `restore --staged
+    --worktree --source=HEAD` puts the staged moves back (n29); `refuse_half_migrated` moved to `loop_migrate_check`
+    (`loop_migrate.py` 498 to 481 lines, its baseline lowered).
+  - `git fsck --lost-found` (any prefix of the option from `--l`) writes into the git folder the private copy cannot
+    carry back, so it is refused like `gc` or `stash`; the other `fsck` forms still run (n32). A gitlink kept in the
+    shared index of a split index is refused as one in the main index is; one the main file deletes or replaces
+    (read from its `link` extension's bitmaps) is not a gitlink, and a split index whose shared index is gone is
+    refused, not taken for clean (n33). The index reading moved from `loop_paths_gitargs` to `loop_paths_snapfiles`.
+  - A staged file the checkout (or merge, pull, rebase and the other commands that move the work tree) made equal to
+    its new commit was dropped from the work tree when the sync-back was refused and the command rolled back: the
+    restore read the index after the reset, which had already dropped the entry, so it never ran. It reads the index
+    as the command left it, before the reset, and `test_loop_paths_syncback` now tests a refused checkout (H-PATHS-FIX-A-10.4).
 
 - TESTINFRA-FIX: `loop_paths.remove_private` keeps its own 2-second bound. The deadline is checked inside the removal
   retry, so no 0.3-second wait starts once it has passed (it was checked only between passes, so a folder a writer kept

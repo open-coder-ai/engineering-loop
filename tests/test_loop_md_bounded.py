@@ -156,12 +156,11 @@ class Odd(unittest.TestCase):
             handle.write(b"a")
         self.refused(path, "it is over 2 MB")
 
-    def test_bytes_that_are_not_utf8_still_raise_unicode_decode_error(self):
+    def test_bytes_that_are_not_utf8_stop_naming_the_file(self):
         path = os.path.join(self.dir, "bad.md")
         with open(path, "wb") as handle:
             handle.write(b"\xff\xfe")
-        with self.assertRaises(UnicodeDecodeError):
-            loop_md.read_text(path)
+        self.refused(path, "it is not UTF-8 text")
 
 
 @unittest.skipIf(os.name == "nt", "needs /dev/stdin and /dev/null")
