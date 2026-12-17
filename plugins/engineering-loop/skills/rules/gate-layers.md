@@ -1123,10 +1123,10 @@ A proposal that cannot name a near-identical correct case is not ready: it is no
 
 ## Limit: `check pr` and a close review that was never begun
 
-`close_review.py pr_findings` (the `check pr` rule for a standalone run's close security review) is silent for a head
+`pr_findings` (in the close review script; the `check pr` rule for a standalone run's close security review) is silent for a head
 with no close review begun, no witness in the loop's home and no trace in the run folder. This is not closed on
 purpose: the ship skill runs `check pr` at step 3, before the close review of step 5, so the gate cannot tell that
 first call from the last one at step 6, and refusing at step 3 would stop every run (decision of the orchestrator,
 2026-12-17: refuse only where the flow requires it; it cannot be told apart reliably here). A review that was begun and
 not returned, or a trace of one without its begin, is refused. The ship skill's step 6 rerun of `check pr` is the
-agent's to make; no script enforces that it ran the review. `tests/test_gate_close_review.py` pins the pass.
+agent's to make; no script enforces that it ran the review. The gate's close-review test pins the pass.

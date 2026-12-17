@@ -17,8 +17,8 @@ Version 0.3.119.
   interpreter's limit (`loop_paths.rmtree` uses the new iterative `loop_tree.remove`; `shutil.rmtree` recurses before Python 3.13). Folder-mode `prepare` and `clean` change the
   checkout registry under the record lock; `status` says an unreadable file could not be read (exit 2) instead of
   "removed"; a `.git` added to a folder copy is named as that, not as a missing marker. `accept-finding` checks the
-  reason and the row before it spends the person's grant. A bare `claude.ai/code/<page-name>` link is no session link
-  (an id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
+  reason and the row before it spends the person's grant. An ordinary page link under the vendor's code docs is no session link
+  (a session id without its prefix holds a digit). `approval_chain.own_spec` says the flag is set at approval, before the
   merge. C-V-d1 stays open on purpose: `check pr` runs at ship step 3, before the close review of step 5, so it cannot refuse a
   head with no review begun; `gate-layers.md` records this as a limit.
 - SKILLS-TEXT: thirteen skill sentences now say what the code does. Rules: a planner's architectural choice is a
