@@ -96,7 +96,9 @@ def plain_path(data, prefix, path, top):
     except UnicodeDecodeError:
         text = None
     named = text[len(prefix):] if text is not None and text.startswith(prefix) else None
-    if named is not None and named.endswith("\n"):
+    if named is not None and named.endswith("\r\n"):  # a Windows editor's line end: git reads the path without it
+        named = named[:-2]
+    elif named is not None and named.endswith("\n"):
         named = named[:-1]
     if (named is None or not named or named != named.strip()
             or any(unicodedata.category(char) == "Cc" for char in named)):
@@ -220,6 +222,9 @@ def check_git_file_types(top):
             continue
         for name in names:
             path = os.path.join(info_folder, name)
-            kind = os.lstat(path).st_mode
+            try:
+                kind = os.lstat(path).st_mode
+            except FileNotFoundError:  # gone since the listing: nothing there to refuse
+                continue
             if not (stat.S_ISREG(kind) or stat.S_ISDIR(kind)):
                 raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(kind)))

@@ -268,9 +268,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
     gate's own calls) has `GIT_ALLOW_PROTOCOL=https:ssh`, so a remote that is a local path or a `file://` address, whose
     hooks (pre-receive, update, post-receive) would run on this machine, is refused. `file` is added only when every
     local path the command or the repo's remote settings (`remote.*.url`, `pushurl`, `branch.*.remote`, `pushremote`,
-    `remote.pushDefault`) name is in `local-remotes.json` in the loop's home, which the driver writes (a dry run lists
+    `remote.pushDefault`, and the `<base>` of `url.<base>.insteadOf` and `pushInsteadOf`, which is the address a
+    remote is rewritten to) name is in `local-remotes.json` in the loop's home, which the driver writes (a dry run lists
     its sandbox's own origin, and removes it when the sandbox is cleaned) or in the process's own list of a repo it
-    fetches from itself; the repo's config grants nothing, and the gate refuses a session's write to the record.
+    fetches from itself; the repo's config grants nothing, and the gate refuses a session's write to the record. The
+    same holds for a path given as `--repo` (or an abbreviation of at least `--rep`) of a push and for a remote
+    setting given with `-c` or `--config`; a `file://` address keeps its `?query` in the path, as git does, so
+    `file://<trusted>?x` is not the trusted path. A remote setting given with `--config-env` is never read, so it
+    allows no `file`. The system and global config count as remote settings too, whether found by git's own search or named by
+    `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` or the `GIT_CONFIG_COUNT` pairs. A program run in a specs repo (`gh`,
+    `sh`) gets `https:ssh` only for the git it starts; a trusted local remote is reached through the loop's own git.
   - The driver's git in a specs repo is pinned to the repo itself (`--git-dir` and `--work-tree` of the specs repo, and
     `GIT_DIR` and `GIT_WORK_TREE` for a program such as `gh` run there), so a repository nested in a folder of the specs
     repo is never discovered, whichever folder git is told to work in. A `.git` entry found anywhere under a specs repo
