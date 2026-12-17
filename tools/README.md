@@ -18,5 +18,13 @@ deleting a repository or branch, force-pushing, writing outside the test root, r
 it allows. The log is one JSON line per request (time, tool, input with secret-looking values redacted, decision,
 rule, reason) and sits outside the test root. Each line is a stop for a person in the scenario record.
 
+Where it cannot read a command's shape (an address, path or folder variable that holds `$`, a backtick or `%`, `eval`,
+`ssh`/`scp`/`sftp`, an `env -S`, a git setting that changes what a later command does) it refuses. A wrong refusal costs
+one logged line; a wrong allow could cost a repository. The test root may not be the home folder or hold it.
+
 It is best-effort: it reads shell commands, not what a script does once it runs, and it takes a relative path from
-the test root.
+the test root. Known limits, not judged:
+- a command built at run time (`A=.ssh; cat ~/$A/x`), and what `python -c`, `node -e` and a script's own code do;
+- a remote name such as `origin` (its URL is not looked up), and git aliases made before the approver started;
+- a write by a tool not listed in `tools/approver_cmds.py` (`sed` `w` commands, `make -C`, `npm -g`, `pip install`);
+- a glob that expands to a credential only after other expansions.

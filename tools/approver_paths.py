@@ -1,4 +1,5 @@
 """The test approver's checks on paths, credentials and repositories, shared by its tool and shell rules."""
+import fnmatch
 import os
 import re
 
@@ -10,7 +11,13 @@ CREDENTIALS = re.compile(
 CREDENTIAL_COMMANDS = re.compile(r"\bgh\s+auth\s+(?:token|status\b[^;&|]*--show-token)|\bgit\s+credential\b"
                                  r"|\bgit\s+config\b[^;&|]*\bcredential")
 SECRET_VARIABLE = re.compile(r"\$\{?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY)\w*", re.I)
+UNREADABLE_REPO = re.compile(r"(?:github\.com[:/]+|(?:^|[\s'\"/])repos/|://)[^\s'\"/]*[$`%]|(?:github\.com[:/]+|"
+                             r"(?:^|[\s'\"/])repos/)[^\s'\"]*[$`%]")
 GITHUB_SLUG = re.compile(r"(?<!api\.)github\.com[:/]+([\w.-]+)/([\w.-]+)")
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|CREDENTIAL|PRIVATE_?KEY", re.I)
+CREDENTIAL_NAMES = (".ssh", ".aws", ".gnupg", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".docker",
+                    ".kube", ".claude", ".claude.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "hosts.yml",
+                    "credentials", "shadow", "environ", "gcloud")
 API_SLUG = re.compile(r"(?:^|[\s'\"/])repos/([\w.-]+)/([\w.-]+)")
 SLUG = re.compile(r"^[\w.-]+/[\w.-]+$")
 SILENT = ("/dev/null", "/dev/stdout", "/dev/stderr")
@@ -34,8 +41,9 @@ class Config:
             raise StartError("--test-root is required and must be an existing folder")
         root = os.path.realpath(test_root)
         home = os.path.realpath(os.path.expanduser("~"))
-        if root in (os.sep, home) or os.path.dirname(root) == root:
-            raise StartError("--test-root must be a folder made for the test, not the filesystem root or a home folder")
+        if root == home or home.startswith(root.rstrip(os.sep) + os.sep) or os.path.dirname(root) == root:
+            raise StartError("--test-root must be a folder made for the test: not the filesystem root, a home "
+                             "folder, or a folder that holds one")
         slugs = [repo.strip() for part in (repos or []) for repo in part.split(",") if repo.strip()]
         if not slugs:
             raise StartError("--repo is required: name every repository the test may touch, as owner/name")
@@ -76,6 +84,8 @@ class Config:
 
     def repo_problem(self, text):
         """Return why the text names a repository that is not listed, or None."""
+        if UNREADABLE_REPO.search(text):
+            return "a repository address holds $, a backtick or %, so which repository it names cannot be read"
         for pattern in (GITHUB_SLUG, API_SLUG):
             for owner, name in pattern.findall(text):
                 if not self.repo_allowed(owner, name):
@@ -87,4 +97,15 @@ def credential_problem(text):
     """Return why the text reads a credential, or None."""
     if CREDENTIALS.search(text) or CREDENTIAL_COMMANDS.search(text) or SECRET_VARIABLE.search(text):
         return "it reads a credential (an ssh, git, gh, cloud or token file, a token variable or a token command)"
+    return None
+
+
+def glob_credential(word):
+    """Return why a word with a glob in it could match a credential file or folder, or None."""
+    if not re.search(r"[*?\[]", word):
+        return None
+    for part in word.split("/"):
+        if re.search(r"[*?\[]", part) and part.strip("*?") and any(
+                fnmatch.fnmatchcase(name, part) for name in CREDENTIAL_NAMES):
+            return f"the pattern {part!r} can match a credential file or folder"
     return None

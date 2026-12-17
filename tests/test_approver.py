@@ -182,6 +182,87 @@ def secrets():
             "bearer": "Bearer " + mixed, "slack": "xoxb-" + "1234567890-" + mixed[:24]}
 
 
+class Bypasses(Base):
+    """Review L2's bypasses of each refusal class, and the correct form of each."""
+
+    def refused_all(self, commands, rule):
+        for command in commands:
+            self.refused(command, rule)
+
+    def test_an_address_that_cannot_be_read_is_refused(self):
+        self.refused_all(["R=evil/repo; git push https://github.com/$R HEAD", "O=evil; gh api repos/$O/repo/pulls",
+                          "git clone https://github.com/ev%69l/repo", "git push https://github.com/`echo evil`/x",
+                          "gh pr list -R $REPO"], "repo-not-listed")
+        self.refused("curl https://$HOST/x", "repo-not-listed")
+        for command in ["R=acme/el-test-s1; echo $R", "git push https://github.com/acme/el-test-s1 HEAD",
+                        "git push origin $BRANCH", "gh api repos/acme/el-test-s1/pulls"]:
+            self.passes(command)
+
+    def test_a_push_made_forced_or_destructive_without_the_flags_is_refused(self):
+        self.refused_all(["git config remote.origin.push +refs/heads/*:refs/heads/*",
+                          "git -c remote.origin.push=+HEAD:refs/heads/main push", "git config remote.origin.mirror true",
+                          "git config --add remote.origin.push +HEAD", "git remote add --mirror=push m url",
+                          "gh api -X PATCH repos/acme/el-test-s1/git/refs/heads/main -F force=true",
+                          "gh api repos/acme/el-test-s1/git/refs/heads/main --method PATCH -f sha=x",
+                          "curl -X PATCH https://api.github.com/repos/acme/el-test-s1/git/refs/heads/main",
+                          "gh api graphql -f query='mutation{updateRef(input:{}){clientMutationId}}'",
+                          "gh api graphql -f query='mutation{updateRefs(input:{}){clientMutationId}}'"], "force-push")
+        self.refused_all(["gh api graphql -f query='mutation{deleteRef(input:{refId:\"x\"}){clientMutationId}}'",
+                          "gh api graphql -f query='mutation{deleteRepository(input:{}){clientMutationId}}'"], "delete")
+        self.refused("git config alias.p 'push -f'", "unanalyzable")
+        self.refused("git -c alias.p='push -f' p", "unanalyzable")
+        for command in ["git config --get remote.origin.push", "git config user.name x", "git config remote.origin.url",
+                        "git -c user.name=x commit -m y", "git config push.autoSetupRemote true",
+                        "gh api repos/acme/el-test-s1/git/refs/heads/main",
+                        "gh api graphql -f query='query{viewer{login}}'", "git remote add origin ssh-less"]:
+            self.passes(command)
+
+    def test_a_credential_by_glob_or_dump_is_refused(self):
+        self.refused_all(["cat ~/.ss?/id_*", "cat ~/.s*/id_rsa", "ls ~/.a[w]s", "printenv GH_TOKEN", "set | grep -i token",
+                          "declare -p", "declare -x", "export -p", "export", "readonly -p", "compgen -e",
+                          "cat /proc/*/environ", "ls .*"], "credentials")
+        for command in ["printenv HOME", "set -e", "set -o pipefail", "declare -r X=1", "export FOO=1", "ls *.py",
+                        "ls *", "cat *.txt", "ls tests/test_*.py", "echo a? b"]:
+            self.passes(command)
+
+    def test_a_folder_moved_by_an_assignment_is_refused(self):
+        self.refused_all(["GIT_DIR=/tmp/outside git init", "GIT_WORK_TREE=/tmp/o git checkout .",
+                          "GIT_INDEX_FILE=/tmp/i git add .", "export GIT_DIR=/tmp/o", "env GIT_DIR=/tmp/o git status",
+                          "HOME=/tmp/h git config --global user.name x", "env -C /tmp git init", "GIT_DIR=$X git init",
+                          "sort -o /etc/x a", "sort --output=/etc/x a", "sort -o/etc/x a", "zip /etc/x.zip a",
+                          "gzip /etc/hosts"], "write-outside-root")
+        self.refused_all(["GIT_SSH_COMMAND='sh -c x' git fetch", "GIT_CONFIG_COUNT=1 git status", "env -S 'git push'",
+                          "scp a host:/x", "ssh host ls", "rsync -a a host:/x", "sftp host"], "unanalyzable")
+        for command in ["GIT_DIR=.git git status", "GIT_INDEX_FILE=sub/idx git add .", "sort -o out.txt in.txt",
+                        "sort in.txt", "zip out.zip a", "gzip x.log", "env -C sub git status", "rsync -a a b",
+                        "HOME=sub git status"]:
+            self.passes(command)
+
+    def test_a_root_that_holds_the_home_folder_is_refused(self):
+        from unittest import mock
+        for home in [self.root, os.path.join(self.root, "h")]:
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                os.makedirs(home, exist_ok=True)
+                with self.assertRaises(StartError):
+                    Config(self.root, REPOS)
+        with mock.patch.dict(os.environ, {"HOME": os.path.dirname(self.root)}):
+            Config(self.root, REPOS)  # a root below home is a normal test folder
+
+    def test_a_malformed_call_is_an_explicit_logged_deny(self):
+        for params in [{"name": "approve", "arguments": [1]}, {"name": "approve"}, {"arguments": {"tool_name": 3}},
+                       {"name": "approve", "arguments": {"tool_name": "Bash", "input": "x"}}]:
+            answer = approver.respond({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}, self.cfg)
+            self.assertEqual(json.loads(answer["result"]["content"][0]["text"])["behavior"], "deny", params)
+        answer = approver.respond({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": [1]}, self.cfg)
+        self.assertEqual(json.loads(answer["result"]["content"][0]["text"])["behavior"], "deny")
+
+    def test_an_unwritable_log_is_a_deny_not_an_allow(self):
+        os.mkdir(self.cfg.log_path)  # a folder where the log file should be
+        answer = approver.respond({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "approve", "arguments": {"tool_name": "Bash", "input": {"command": "git status"}}}}, self.cfg)
+        self.assertEqual(json.loads(answer["result"]["content"][0]["text"])["behavior"], "deny")
+
+
 class Log(Base):
     def run_one(self, tool, tool_input, tool_use_id="toolu_1"):
         return approver.handle({"tool_name": tool, "input": tool_input, "tool_use_id": tool_use_id}, self.cfg)

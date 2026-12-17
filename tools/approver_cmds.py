@@ -14,6 +14,14 @@ CLONE_VALUE = {"-b", "--branch", "--depth", "-o", "--origin", "--reference", "--
 ALL_PATHS = {"rm", "rmdir", "mkdir", "touch", "chmod", "chown", "chgrp", "truncate", "tee", "unlink", "shred", "mv"}
 DEST_LAST = {"cp", "ln", "install", "rsync"}
 FORCE_LONG = ("--force", "--force-with-lease", "--force-if-includes")
+PUSH_KEY = re.compile(r"^remote\.[^=]*\.(?:push|mirror)$", re.I)
+UNREADABLE_KEY = re.compile(r"^(?:alias\..*|url\..*|remote\.[^=]*\.(?:pushurl|url|proxy)|core\.(?:sshcommand|hookspath|"
+                            r"fsmonitor|pager|editor|askpass)|credential.*|include.*|sequence\.editor|"
+                            r"gpg\.program|diff\.external|http\..*)$", re.I)
+CONFIG_WRITE_FLAGS = ("--add", "--replace-all", "--unset", "--unset-all", "--edit", "-e", "--rename-section",
+                      "--remove-section")
+REF_API = re.compile(r"\b(?:delete(?:Ref|Repository)|update(?:Ref|Refs))\b")
+FORCE_FIELD = re.compile(r"\bforce\b[\"']?\s*[=:]\s*[\"']?true", re.I)
 DELETE_METHOD = re.compile(r"^(?:-X|--method|--request)?=?DELETE$", re.I)
 
 
@@ -46,12 +54,38 @@ def delete_method(words):
     return False
 
 
+def config_key(key, writing):
+    """Return a Problem when setting this git config key could force-push, delete, or hide where a push goes."""
+    if PUSH_KEY.match(key):
+        return "force-push", f"setting {key} can make a plain push force or mirror"
+    if writing and UNREADABLE_KEY.match(key):
+        return "unanalyzable", f"setting {key} changes what a later git command does, so it cannot be judged"
+    return None
+
+
+def api_rules(text):
+    """Return a Problem for a request to the GitHub API that moves or deletes a ref, or a repository."""
+    found = REF_API.search(text)
+    if found:
+        return ("delete" if found.group(0).startswith("delete") else "force-push"), f"{found.group(0)} is refused"
+    if FORCE_FIELD.search(text):
+        return "force-push", "a forced ref update is refused"
+    if "git/refs" in text and re.search(r"(?i)(?:-X|--method|--request)[ =]?(?:PATCH|PUT)\b", text):
+        return "force-push", "changing a ref through the API is refused"
+    return None
+
+
 def git_rules(words, cfg):
     """Return a Problem for a git command line, or None."""
     sub, index, places = None, 1, []
     while index < len(words):
         word = words[index]
-        if word.split("=")[0] in GIT_GLOBAL_VALUE:
+        if word == "-c" and index + 1 < len(words):
+            bad = config_key(words[index + 1].split("=", 1)[0], True)
+            if bad:
+                return bad
+            index += 2
+        elif word.split("=")[0] in GIT_GLOBAL_VALUE:
             places.append(words[index + 1] if "=" not in word and index + 1 < len(words) else word.split("=", 1)[-1])
             index += 1 if "=" in word else 2
         elif word.startswith("-"):
@@ -79,6 +113,15 @@ def git_rules(words, cfg):
         return "delete", "deleting a branch is refused"
     if sub == "update-ref" and "-d" in rest:
         return "delete", "deleting a ref is refused"
+    if sub == "remote" and any(w.startswith("--mirror") for w in rest):
+        return "force-push", "a mirror remote pushes every ref, deletions and forced updates included"
+    if sub == "config":
+        keys = positionals(rest, {"--file", "-f", "--blob", "--type", "--default"})[:1]
+        writes = len(positionals(rest, {"--file", "-f", "--blob", "--type", "--default"})) > 1 or any(
+            w in rest for w in CONFIG_WRITE_FLAGS)
+        bad = config_key(keys[0], True) if keys and writes else None
+        if bad:
+            return bad
     if sub == "config" and ("--global" in rest or "--system" in rest) and not any(
             w in rest for w in ("--get", "--get-all", "--get-regexp", "--list", "-l")):
         return "write-outside-root", "git config --global or --system writes outside the test root"
@@ -176,6 +219,14 @@ def write_targets(cmd, words):
     if cmd == "sed" and any(w.startswith("-i") or w == "--in-place" for w in rest):
         found = positionals(rest, {"-e", "-f", "--expression", "--file"})
         return found if any(w in ("-e", "-f", "--expression", "--file") for w in rest) else found[1:]
+    if cmd == "sort":
+        return [rest[i + 1] for i, w in enumerate(rest[:-1]) if w in ("-o", "--output")] + [
+            w[2:] for w in rest if w.startswith("-o") and len(w) > 2] + [
+            w.split("=", 1)[1] for w in rest if w.startswith("--output=")]
+    if cmd in ("gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz"):
+        return positionals(rest)
+    if cmd == "zip":
+        return positionals(rest)[:1]
     if cmd == "dd":
         return [w[3:] for w in rest if w.startswith("of=") and w[3:] not in SILENT]
     if cmd == "unzip":

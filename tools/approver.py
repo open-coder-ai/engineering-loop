@@ -64,6 +64,7 @@ def reply(allow, rule, reason, tool_input):
 
 def handle(arguments, cfg):
     """Judge one tools/call, log it, and return the reply text."""
+    arguments = arguments if isinstance(arguments, dict) else {}
     tool, tool_input = arguments.get("tool_name"), arguments.get("input")
     allow, rule, reason = decide(tool, tool_input, cfg)
     entry = approver_log.record(tool, tool_input if isinstance(tool_input, dict) else {}, arguments.get("tool_use_id"),
@@ -88,8 +89,13 @@ def respond(message, cfg):
     elif method == "tools/list":
         result = {"tools": [{"name": "approve", "description": "Answer a permission prompt in a throwaway test "
                              "container; every request is logged.", "inputSchema": SCHEMA}]}
-    elif method == "tools/call" and (message.get("params") or {}).get("name") == "approve":
-        text = handle((message["params"].get("arguments") or {}), cfg)
+    elif method == "tools/call" and (not isinstance(message.get("params"), dict)
+                                     or message["params"].get("name") in ("approve", None)):
+        params = message.get("params")
+        try:
+            text = handle(params.get("arguments") if isinstance(params, dict) else None, cfg)
+        except Exception as error:  # a request that cannot be judged or logged is an explicit deny, never an error
+            text = reply(False, "internal-error", f"{type(error).__name__}: {error}", {})
         result = {"content": [{"type": "text", "text": text}]}
     elif method == "ping":
         result = {}

@@ -4,7 +4,7 @@ import re
 import shlex
 
 import approver_cmds as cmds
-from approver_paths import credential_problem
+from approver_paths import SECRET_NAME, credential_problem, glob_credential
 
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 WRAPPERS = {"env", "sudo", "time", "nohup", "nice", "timeout", "command", "exec", "builtin", "stdbuf", "xargs",
@@ -13,6 +13,13 @@ WRAPPER_VALUES = {"timeout": 1, "nice": 0, "sudo": 0, "xargs": 0}
 VALUE_FLAGS = {"-n", "-u", "-g", "-I", "-P", "-L", "-d", "-E", "-s", "-k"}
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][\w]*)\1")
 MAX_DEPTH = 4
+PATH_VARS = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_CONFIG",
+             "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE_DIR",
+             "HOME", "XDG_CONFIG_HOME", "GIT_TEMPLATE_DIR", "GIT_EXEC_PATH", "TMPDIR"}
+HOOK_VARS = re.compile(r"^(?:GIT_CONFIG_COUNT|GIT_CONFIG_KEY_\w+|GIT_CONFIG_VALUE_\w+|GIT_CONFIG_PARAMETERS|GIT_SSH\w*|"
+                       r"GIT_ASKPASS|GIT_PAGER|GIT_EDITOR|GIT_PROXY_COMMAND|SSH_ASKPASS|BASH_ENV|ENV|LD_PRELOAD)=")
+REMOTE_TOOLS = {"ssh", "scp", "sftp", "nc", "ncat", "netcat", "telnet"}
+LISTERS = {"set", "export", "declare", "typeset", "readonly", "compgen"}
 
 
 def strip_heredocs(text):
@@ -111,15 +118,51 @@ def unwrap(words):
     return words
 
 
+def lists_variables(cmd, args):
+    """Return True when a shell builtin would list variables (set, export, declare -p ...) rather than set one."""
+    names = [w for w in args if not w.startswith(("-", "+"))]
+    if cmd == "compgen":
+        return any(w in ("-e", "-v") for w in args) or "variable" in args or "export" in args
+    if cmd == "set":
+        return not args
+    return not names or any(w in ("-p", "-x") for w in args)
+
+
+def assignment_problem(words, cfg):
+    """Return a Problem for a NAME=value word that moves git's folders, or home, outside the test root."""
+    for word in words:
+        if HOOK_VARS.match(word):
+            return "unanalyzable", f"{word.split('=')[0]} changes what a later command runs, so it cannot be judged"
+        name, equal, value = word.partition("=")
+        if equal and name in PATH_VARS:
+            why = cfg.writable(value) if value else None
+            if why:
+                return "write-outside-root", f"{name}: {why}"
+    if words and os.path.basename(words[0]) == "env":
+        for index, word in enumerate(words):
+            if word in ("-C", "--chdir") and index + 1 < len(words):
+                why = cfg.writable(words[index + 1])
+                if why:
+                    return "write-outside-root", f"env {word}: {why}"
+            if word in ("-S", "--split-string"):
+                return "unanalyzable", "env -S builds a command at run time"
+    return None
+
+
 def judge_words(words, cfg, depth):
     """Return a Problem for one command's words, or None."""
     words = unwrap(words)
     if not words:
         return None
     cmd = os.path.basename(words[0])
-    if cmd in ("env", "printenv") and len(words) == 1 or words[:2] == ["export", "-p"] or words[:2] == [
-            "declare", "-x"]:
-        return "credentials", "it dumps the environment, which holds tokens"
+    if cmd in ("env", "printenv") and len(words) == 1 or cmd in LISTERS and lists_variables(cmd, words[1:]):
+        return "credentials", "it dumps the environment or the shell's variables, which hold tokens"
+    if cmd == "printenv" and any(SECRET_NAME.search(w) for w in words[1:]):
+        return "credentials", "it prints a token variable"
+    if cmd in REMOTE_TOOLS:
+        return "unanalyzable", f"{cmd} reaches other machines, which this approver does not judge"
+    if cmd == "rsync" and any(":" in w and not w.startswith("-") for w in words[1:]):
+        return "unanalyzable", "rsync to or from another machine is not judged"
     if cmd == "eval":
         return "unanalyzable", "eval builds a command at run time, so it cannot be judged"
     if cmd in SHELLS and "-c" in words[1:]:
@@ -167,6 +210,12 @@ def judge_text(text, cfg, depth=0):
         why = credential_problem(" ".join(words + targets))  # what the shell sees once its quotes are gone
         if why:
             return "credentials", why
+        why = next((glob_credential(w) for w in words + targets if glob_credential(w)), None)
+        if why:
+            return "credentials", why
+        problem = assignment_problem(words, cfg)
+        if problem:
+            return problem
         for target in targets:
             why = cfg.writable(target)
             if why:
@@ -189,4 +238,4 @@ def judge_command(text, cfg):
     why = cfg.repo_problem(text)
     if why:
         return "repo-not-listed", why
-    return judge_text(text, cfg)
+    return cmds.api_rules(text) or judge_text(text, cfg)
