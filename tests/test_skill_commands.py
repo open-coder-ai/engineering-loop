@@ -79,6 +79,7 @@ HELPERS = {
     # H5b gate_layout2.py split
     "gate_layout2_base.py", "gate_layout2_state.py", "gate_layout2_specs.py",
     "gate_layout2_account.py", "gate_layout2_verify.py", "gate_layout2_home.py",
+    "gate_heredoc_data.py", "person_step_script.py",
     # H5b gate_gitrepo split
     "gate_gitrepo_known.py", "gate_gitrepo_attacks.py", "gate_gitrepo_scripts.py", "gate_gitrepo_commits.py",
     "gate_gitrepo_paths.py", "gate_gitrepo_specs.py",
@@ -150,7 +151,7 @@ HELPERS = {
     "import_spec_publish_files.py", "import_spec_publish_text.py", "import_spec_publish_write.py",  # import_spec_publish.py split (R1)
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
-    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
+    "gate_trust_positional.py", "gate_trust_tar.py", "gate_trust_pathspec.py", "gate_option_words.py", "gate_sed.py", "gate_judge_core_texts.py",  # split out of gate_trust.py, gate_judge_core.py
     "collect_run_summary_agent.py", "collect_run_summary_budget.py", "collect_run_summary_findings.py",
     "collect_run_summary_log.py", "collect_run_summary_progress.py", "collect_run_summary_record.py", "collect_run_summary_stubs.py",
     "collect_run_summary_review.py", "collect_run_summary_tool.py",  # collect_run_summary.py split (R1)

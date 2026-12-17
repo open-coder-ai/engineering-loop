@@ -25,7 +25,9 @@ import person_step
 from gate_base import git
 from gate_gitrepo import default_names, known
 
-PUSH = re.compile(r"\s*git\s+push(?:\s+(?:-u|--set-upstream))?\s+origin\s+([A-Za-z0-9][A-Za-z0-9._-]*)\s*\Z")
+# one line: spaces and tabs between the words, never a newline (the shell would run two commands)
+PUSH = re.compile(
+    r"[ \t]*git[ \t]+push(?:[ \t]+(?:-u|--set-upstream))?[ \t]+origin[ \t]+([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*\Z")
 ACTIVE = {"facts": None}  # set by the hook for the one call it judges
 SUBJECTS, FILES, WIDTH, DEPTH = 10, 30, 80, 3  # commits and files the prompt lists, their width, folder depth
 STATE = ("approval.json", "status.json")
