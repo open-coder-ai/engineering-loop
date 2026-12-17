@@ -72,12 +72,14 @@ def target(words):
     return f"repo {value('--repo') or '.'}"
 
 
-def ask_reason(script, words):
-    """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs."""
+def ask_reason(script, words, path=None):
+    """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs,
+    and the full path of the script it runs when that is given."""
     flag = {"resume": "--approval", "amend": "--cancel", "clean": "--failed-too", "doctor": "--fix"}.get(words[0])
     what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
                 ].format(target=target(words))
-    return (f"Engineering loop: a person's step ({script} {words[0]}). Allowing it is your decision as the person: "
+    where = f" The script: {path}." if path else ""
+    return (f"Engineering loop: a person's step ({script} {words[0]}).{where} Allowing it is your decision as the person: "
             f"it will {what}. Choose Allow only if you have read what it accepts; Deny and it does not run.")
 
 

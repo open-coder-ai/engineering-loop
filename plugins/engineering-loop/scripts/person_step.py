@@ -87,6 +87,19 @@ def script_call(tokens, names):
     A python interpreter with its options, then the script's path; or the script itself as the program; or -m and
     the module's name.
     """
+    found = locate_script(tokens, names)
+    return (found[0], found[2]) if found else None
+
+
+def script_word(tokens, names=None):
+    """Return the word that names the script a simple command runs (its path as written; None for -m and its module
+    name), or None when the command runs none of the named scripts (a person's steps by default)."""
+    found = locate_script(tokens, STEPS if names is None else names)
+    return found[1] if found else None
+
+
+def locate_script(tokens, names):
+    """Return (script, the word that names it or None for -m, its words after it) or None; see script_call."""
     def named(word):
         """Return the script a word names among the names, else None."""
         base = re.split(r"[/\\]", word)[-1]
@@ -94,7 +107,7 @@ def script_call(tokens, names):
 
     program = re.split(r"[/\\]", tokens[0])[-1].lower()
     program = re.sub(r"\.exe$", "", program)
-    script, rest = named(tokens[0]), tokens[1:]
+    script, rest, word = named(tokens[0]), tokens[1:], tokens[0]
     if not script and PYTHON.fullmatch(program):
         index, module = 1, False
         while index < len(tokens) and tokens[index].startswith("-") and tokens[index] != "-":
@@ -111,8 +124,20 @@ def script_call(tokens, names):
             index += 2 if flag in PYTHON_VALUE_FLAGS else 1
         if index < len(tokens):
             script = named(tokens[index] + ".py" if module else tokens[index])
-            rest = tokens[index + 1:]
-    return (script, list(rest)) if script else None
+            rest, word = tokens[index + 1:], None if module else tokens[index]
+    return (script, word, list(rest)) if script else None
+
+
+def own_script(word, script, folder):
+    """Say whether a word names this plugin's own copy of a step's script: the word, read from the folder the command
+    runs in, has the real path of the file in this plugin's scripts folder. Another file of the same name, a
+    relative name that leads to one, and -m (no word) are look-alikes."""
+    if not word or LIVE.search(word):
+        return False
+    path = os.path.expanduser(word)
+    path = path if os.path.isabs(path) else os.path.join(folder or "", path)
+    ours = os.path.join(os.path.dirname(os.path.abspath(__file__)), script)
+    return os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(ours))
 
 
 def line_digest(script, words, folder):

@@ -9,7 +9,17 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.34.
+Version 0.3.36.
+
+- GATE-FIX: six holes review L1 found in the gate, each with a test of the reproduced command and one that the correct
+  form still passes. `accept-config` goes past the unaccepted-config block only as one line with no assignment before
+  it and a script that resolves to this plugin's own `loop_gate.py` (a newline, `PATH=<folder>loop_gate.py` and a
+  look-alike file ran any program while the block held). A person's step is the plugin's own script by its real path:
+  a file of the same name is refused as a look-alike, and the prompt shows the script's full path. The bootstrap push
+  is one line (spaces and tabs), not two commands. A heredoc inside another heredoc or a quoted string is no longer
+  read as data, so it cannot hide an `ENGINEERING_LOOP_HOME` export; a heredoc that only mentions the variable in prose
+  (data fed to a file or to python) is no longer refused as an export. `env`'s abbreviated options (`--ignore-env`,
+  `--uns=`, `--unse`) are read as the whole option. `test_gate_confread` now asserts the block itself.
 
 - RUN4-SETUP: setup leaves the person no git step, no remote switch and no accept outside Claude Code.
   The remote form is tested the way the driver reads it: `onboard_remote.readable` ran the person's whole git config

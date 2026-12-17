@@ -6,6 +6,7 @@ test_dry_run_agent
 test_dry_run_clean_step
 test_easy_start_intake
 test_figure
+test_gate_fix_l1
 test_gate_layout2
 test_gate_trial_refusals
 test_onboard_fix

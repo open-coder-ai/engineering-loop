@@ -17,6 +17,7 @@ test_dry_run_layout2
 test_dry_run_project
 test_dry_run_strict
 test_figure
+test_gate_fix_l1
 test_gate_layout2
 test_gate_own_spec2
 test_git_routing

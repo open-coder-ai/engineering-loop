@@ -39,6 +39,19 @@ def same(name, value):
     return value == own or os.path.realpath(os.path.expanduser(value)) == os.path.realpath(os.path.expanduser(own))
 
 
+def long_form(word, full):
+    """Say whether a word is GNU env's long option `full` or an abbreviation of it (--uns=NAME, --ignore-env): env
+    takes any prefix of an option name that no other option shares, and an ambiguous one makes env fail, so a prefix
+    that clears or unsets is read as the whole option."""
+    name = word.partition("=")[0]
+    return len(name) >= 3 and name.startswith("--") and full.startswith(name)
+
+
+def prefixes(full):
+    """Return a regex that matches the long option `full` and each abbreviation of it down to --x (GNU env)."""
+    return "(?:" + "|".join(re.escape(full[:size]) for size in range(3, len(full) + 1)) + ")(?![\\w-])"
+
+
 def noted(variables, setting=None, unset=()):
     """Note in the gate's variables each of the two names an assignment, an export or an unset changes."""
     kept = dict(variables.get(NOTED) or {})
@@ -66,10 +79,12 @@ def changed(raw, tokens, env, variables):
             return called[0], name
     if raw and os.path.basename(raw[0]).lower() in ("env", "env.exe"):
         for at, word in enumerate(raw[1:], 1):
-            if word in ("-i", "-", "--ignore-environment"):
+            if word in ("-i", "-") or long_form(word, "--ignore-environment"):
                 return called[0], NAMES[0]
-            named = raw[at + 1] if word in ("-u", "--unset") and at + 1 < len(raw) else word.partition("=")[2] \
-                if word.startswith("--unset=") else word[2:] if word.startswith("-u") and len(word) > 2 else None
+            unsets = long_form(word, "--unset")
+            named = raw[at + 1] if (word == "-u" or unsets and "=" not in word) and at + 1 < len(raw) else \
+                word.partition("=")[2] if unsets and "=" in word else \
+                word[2:] if word.startswith("-u") and len(word) > 2 else None
             if named in names:
                 return called[0], named
             if word.partition("=")[0] in names and not same(*word.partition("=")[::2]):
@@ -82,8 +97,8 @@ def changed(raw, tokens, env, variables):
 MARKERS = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")  # what tells a person's step it runs in an agent's shell
 _M = "(?:" + "|".join(MARKERS) + ")"
 CLEARING = re.compile(
-    r"\benv\b[^|;&\n]*\s(?:-[A-Za-z]*i[A-Za-z]*\b|--ignore-environment\b)"  # env -i
-    r"|\benv\b[^|;&\n]*\s(?:-u\s*|--unset[= ])['\"]?" + _M + r"\b"  # env -u NAME
+    r"\benv\b[^|;&\n]*\s(?:-[A-Za-z]*i[A-Za-z]*\b|-(?=\s)|" + prefixes("--ignore-environment") + r")"  # env -i
+    r"|\benv\b[^|;&\n]*\s(?:-[A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _M + r"\b"  # env -u NAME
     r"|\bunset\b[^|;&\n]*\b" + _M + r"\b"  # unset NAME
     r"|(?<![A-Za-z0-9_])" + _M + r"\+?=(?!1(?:[\s;&|)]|$))"  # NAME= or NAME=anything but CLAUDECODE's own 1
 )
