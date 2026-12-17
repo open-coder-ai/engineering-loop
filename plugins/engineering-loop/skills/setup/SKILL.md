@@ -57,8 +57,10 @@ Setup runs by itself the first time `idea-to-pr` or `run` finds it has not run; 
    made), the specs repo as the sibling folder `<project>-specs` with its first commit (pushed to its
    remote), the saved link, the identity check, a check that the remote can be read through the loop's own git (it
    prints the one fix: an ssh remote, `--remote local` for a path remote, or `doctor --fix` at its Allow prompt; a new GitHub remote is made in the form, https or ssh,
-   that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1: it has removed everything it made; tell the
-   person its message and what to do (for example set `user.name` and `user.email`), then run it again at their word.
+   that the loop's own git reads when it reads it (tested the way the driver reads it), and the last lines say which), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
+   person its message and what to do (for example set `user.name` and `user.email` for their account), then run it again
+   at their word. Exit 1 after "committed, not pushed": the settings are committed and kept, so do not run it again; tell the
+   person which push is left, and run the command the message names for each.
    Never work round a failure by hand and never leave a half-made folder.
 4. Fill the commands. `onboard.py run` ends with "the session fills the 7 commands marked `[to detect]`" (install,
    unit, integration, end-to-end, lint, run locally, CI): that line is for you, never an instruction to the person,
