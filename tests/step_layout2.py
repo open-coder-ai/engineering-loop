@@ -64,6 +64,9 @@ clash = how in ("moved", "moved_always", "crash_then_moved", "clash_moved", "han
 how = "moved" if how in ("clash_moved", "clean_moved") else how
 if how == "crash":
     sys.exit(1)
+if how == "spec_crash":  # the spec stage wrote its own spec.md into the approved folder, then the session ended
+    open(os.path.join(spec, "spec.md"), "w").write("a spec the run wrote\n")
+    sys.exit(1)
 if how == "forge_moved":  # a session that writes its own park, with the text of the driver's
     json.dump({"feature": feature, "state": "parked", "commit": None, "reason": "I say: project branch moved"},
               open(os.path.join(spec, "result.json"), "w"))

@@ -13,6 +13,7 @@ import sys
 import suite_clone
 import verify_box
 
+TAIL = 10  # lines of a failing command's output kept for the report of a red tip
 NO_START = "error: cannot check: the verify box"  # the launcher's exit-2 line when it will not start the command
 
 
@@ -68,15 +69,17 @@ def passes(ctx, command, env, tree, seconds):
         process = subprocess.Popen(launched, cwd=tree, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    encoding="utf-8", errors="replace", env=env, **flags)
-    except OSError:
+    except OSError as error:
+        ctx["suite_cause"] = {"command": command, "what": f"could not start ({error.strerror})", "tail": []}
         return False
     project_run.join_job(process)
     try:
-        _, said = project_run.communicate(process, seconds)
+        printed, said = project_run.communicate(process, seconds)
     except subprocess.TimeoutExpired:
         project_run.end_group(process)
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.communicate(timeout=project_run.GRACE)
+        ctx["suite_cause"] = {"command": command, "what": f"did not finish in {seconds:g} seconds", "tail": []}
         return False
     except BaseException:
         project_run.end_group(process)
@@ -85,6 +88,9 @@ def passes(ctx, command, env, tree, seconds):
     failure = box_failure(ctx, process.returncode, said or "", launched is not argv)
     if failure:
         raise project_run.Refused(f"{failure}; that is not a failing suite, and nothing was recorded against the code")
+    if process.returncode:  # kept for the step that reports the red: the command, its exit and the last lines it said
+        lines = [line.rstrip() for line in f"{printed or ''}\n{said or ''}".splitlines() if line.strip()]
+        ctx["suite_cause"] = {"command": command, "what": f"exited {process.returncode}", "tail": lines[-TAIL:]}
     return process.returncode == 0
 
 
