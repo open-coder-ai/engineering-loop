@@ -171,19 +171,20 @@ class WitnessLine(Sandbox):
     """dry_run.py report ends with one line to paste into an issue."""
 
     def setUp(self):
-        """Start a dry run in a fresh folder."""
+        """Start a dry run in a fresh folder and play the agent's stages through: only then is there a witness."""
         self.begin()
+        self.complete()
 
     def lines(self, *args):
         """Return the report's witness lines."""
         code, out, err = run_script("dry_run.py", "report", *args, env=self.person)
-        self.assertEqual(code, 1, out + err)
+        self.assertEqual(code, 0, out + err)
         self.assertEqual(out.splitlines()[-1].split(":")[0], "witness")
         return [line for line in out.splitlines() if line.startswith("witness:")]
 
     def test_the_line_names_tool_version_case_result_and_date(self):
         line, = self.lines("--tool-version", "2.1.336")
-        self.assertRegex(line, r"^witness: tool=Claude Code; version=2\.1\.336; case=word-count; result=fail; "
+        self.assertRegex(line, r"^witness: tool=Claude Code; version=2\.1\.336; case=word-count; result=pass; "
                                r"date=\d{4}-\d{2}-\d{2}$")
 
     def test_another_tool_with_no_version_given_says_unmeasured_and_odd_characters_are_dropped(self):

@@ -194,7 +194,7 @@ class Isolation(unittest.TestCase):
         code, out, err = self.main("report", sandbox, "--lead", "agent")
         self.assertIn(code, (0, 1), out + err)  # the stand-in lead did nothing: the report may fail, it must not stop
         self.only_the_record_in_the_persons_home()
-        code, out, err = self.main("clean", sandbox)
+        code, out, err = self.main("clean", sandbox, "--failed-too")  # its report failed: a person step
         self.assertEqual(code, 0, out + err)
         self.assertFalse(os.path.exists(sandbox))
         self.only_the_record_in_the_persons_home()

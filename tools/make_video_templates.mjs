@@ -1,6 +1,7 @@
 // The video kit's HTML: a title card, a diagram step, a terminal window and a checklist, in the palette of
 // docs/assets/palette.json. buildHtml(scenes, palette) returns one page; show(i) in it displays scene i, and
-// the CSS animations replay each time a scene is shown. Used by tools/make_videos.mjs.
+// the CSS animations replay each time a scene is shown, except the first scene, which is drawn in full from the
+// first frame (no fade from black: a still GIF or poster must show the title). Used by tools/make_videos.mjs.
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const css = (C) => `
@@ -14,6 +15,7 @@ html,body{width:1280px;height:541px;overflow:hidden;background:${C.paper};color:
 .eyebrow{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:${C.accent}}
 .head{font-size:32px;line-height:1.2;margin-top:12px;max-width:1080px}
 .fade{opacity:0;animation:in .6s ease forwards}
+.still .fade{opacity:1;animation:none}
 @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .title{display:flex;flex-direction:column}
 .title h1{font-size:56px;line-height:1.05}
@@ -71,10 +73,10 @@ const title = (s) => `<div class="title"><h1 class="fade">${esc(s.text)}</h1>` +
 const KINDS = { title, step, terminal, checklist };
 
 export function buildHtml(scenes, C) {
-  const html = scenes.map((s, i) => `<section class="scene" id="s${i}"><div class="block">${KINDS[s.kind](
+  const html = scenes.map((s, i) => `<section class="scene${i ? '' : ' on still'}" id="s${i}"><div class="block">${KINDS[s.kind](
     s.flow ? { ...s, flow: s.flow.map((f) => ({ ...f, color: C.fill[f.fill] || C.panel })) } : s)}</div></section>`).join('');
   const script = `window.show=(i)=>{document.querySelectorAll('.scene').forEach((e,k)=>{e.classList.remove('on');` +
-    `if(k===i){void e.offsetWidth;e.classList.add('on')}})}`;
+    `if(k===i){void e.offsetWidth;e.classList.add('on');if(i===0)e.classList.add('still')}})}`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>${css(C)}</style></head><body>${html}` +
     `<script>${script}</script></body></html>`;
 }

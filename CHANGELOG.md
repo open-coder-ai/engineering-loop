@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.31.
+Version 0.3.32.
 
 - The skills say what the README says (ES-8). A first start asks one message of questions before the intake's own: the
   split name (`release-1` recommended) is now a question of setup's one message, not a separate one ahead of it. The
@@ -21,6 +21,13 @@ Version 0.3.31.
   refused with `--remote local` for a path or file remote, and with ssh or a person's step, not a typed
   `gh auth setup-git`, for a GitHub one. The rules skill is the one place that says what `python` means in a
   printed command (the interpreter `doctor` names); retro and import-spec point to it.
+  `dry_run.py clean --failed-too` is now a person's step: an Allow prompt in the app, refused in a session with no
+  person and in an agent's shell without the prompt's grant (and `dry_run.py` no longer takes an abbreviated flag).
+
+- The dry run's report and clean keep to the rules (ES-10): `dry_run.py report` prints the `witness:` line only when
+  the checks show an agent stage ran, and otherwise says "no agent stage ran; nothing witnessed". `dry_run.py clean`
+  refuses a sandbox whose last report failed (a failed run is evidence) unless the person passes `--failed-too`; the
+  last result is kept in the person's own record, which a session in the sandbox cannot write.
 
 - The runner probe takes a path with a slash for a path on Windows too (WIN-C): `.venv/bin/python -m pytest`, before
   the install has made it, is skipped there as on other systems, not run and failed. A Windows process that has exited

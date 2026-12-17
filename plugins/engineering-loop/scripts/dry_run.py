@@ -27,7 +27,8 @@ import project_run
 import scrub_content
 from collect_run_summary import STAGES
 from dry_run_home import (LAST, SANDBOXES, Stop, in_home, inside_a_sandbox, inside_home, last_path,  # noqa: F401
-                          person_home, person_record, read_last, record_sandbox, remember, sandbox_home, sandbox_record)
+                          person_home, person_record, read_last, record_sandbox, refuse_failed, remember,
+                          remember_gone, sandbox_home, sandbox_record, step_refused, write_record)
 from guard_checks.report import esc
 from loop_md import console_replace, table_rows
 
@@ -1057,8 +1058,27 @@ def report_in_home(args, sandbox):
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'fail' if failed else 'pass'} ({len(results) - len(failed)} of {len(results)} checks passed)")
-    print(witness_line(args, sandbox, failed))
+    if stages_ran(results):
+        print(witness_line(args, sandbox, failed))
+    else:
+        print("no agent stage ran; nothing witnessed")
+    note_report(sandbox, bool(failed))
     return 1 if failed else 0
+
+
+STAGE_WORK = ("a loop/", "the branch ", "spec.md ", "plan.md ", "verify.md ", "run-summary.md ")
+
+
+def stages_ran(results):
+    """Say whether the checks show an agent stage ran: its branch, or a record only a stage writes, is there."""
+    return any(passed and what.startswith(STAGE_WORK) for what, passed, _ in results)
+
+
+def note_report(sandbox, failed):
+    """Keep the last report's result in the person's own record, which clean reads and a session cannot write."""
+    entry = person_record().get(sandbox)
+    if isinstance(entry, dict):
+        write_record(person_home(), sandbox, {**entry, "last_report": "fail" if failed else "pass"})
 
 
 def notes(args):
@@ -1085,9 +1105,13 @@ def notes(args):
 def clean(args):
     """Remove the sandbox with everything its run made: its own loop home (checkouts, records, grants, hook logs, the
     saved link to its specs repo) is a folder in it. The person's own loop home is not read or written."""
+    if (refused := step_refused(args)):  # a person's step: an agent's shell needs the prompt's grant
+        print(refused)
+        return 1
     sandbox = sandbox_of(args.dir)
     with inside_home(sandbox):  # its record, grants and checkouts are in its own home, which goes with it
         refuse_unproven(sandbox)
+        refuse_failed(sandbox, args.failed_too)
         loop_paths.rmtree(sandbox)
     record_sandbox(sandbox, None)  # the person's record forgets it
     remember_gone(sandbox)
@@ -1095,21 +1119,10 @@ def clean(args):
     return 0
 
 
-def remember_gone(sandbox):
-    """Forget the last-started pointer when it names the sandbox that was just removed; a pointer that is a link or
-    corrupt is left as it is and never stops the clean."""
-    try:
-        ours = read_last() is not None and os.path.realpath(read_last()) == sandbox
-    except Stop:
-        return
-    if ours:
-        remember(None)
-
-
 def main(argv=None):
     """Run start, lead, repeat, report, notes, preflight or clean; exit 0 when done or passed, 1 on a fail, 2 if not."""
     console_replace()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)  # a person's step is its exact words
     commands = parser.add_subparsers(dest="command", required=True)
     sta = commands.add_parser("start", help="build the sandbox and print the use case")
     sta.add_argument("--dir", help="where to build the sandbox: a new or empty folder (default: the temp folder)")
@@ -1149,11 +1162,14 @@ def main(argv=None):
     nts = commands.add_parser("notes", help="print the notes sub-agent's lead/notes.json, escaped")
     nts.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     nts.set_defaults(run=notes)
-    cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
+    cln = commands.add_parser("clean", help="remove the sandbox and the saved link", allow_abbrev=False)
     cln.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    cln.add_argument("--failed-too", action="store_true", help="also remove a sandbox whose last report failed "
+                     "(a person step: a failed run is evidence)")
     cln.set_defaults(run=clean)
     dry_run_repeat.add_parser(commands, sys.modules[__name__])
     args = parser.parse_args(argv)
+    args.argv = list(sys.argv[1:] if argv is None else argv)
     try:
         return args.run(args)
     except Stop as error:

@@ -60,6 +60,8 @@ async function record(name, scenes, dir) {
   return video.path();
 }
 
+// Playwright's recording has a few bright columns at its right edge, so every output drops the right 8 px (and the odd row).
+const CROP = 'crop=1272:540:0:0';
 function ffmpeg(...args) { execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args]); }
 
 async function make(name) {
@@ -73,9 +75,9 @@ async function make(name) {
   try {
     const webm = await record(name, scenes, dir);
     const out = (ext) => path.join(VIDEOS, `${name}.${ext}`);
-    ffmpeg('-ss', String(LEAD), '-i', webm, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-an', '-movflags', '+faststart', out('mp4'));
+    ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', CROP, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '23', '-an', '-movflags', '+faststart', out('mp4'));
     const palette = path.join(dir, 'p.png');
-    const filters = 'fps=8,scale=960:406:flags=lanczos';
+    const filters = `${CROP},fps=8,scale=960:406:flags=lanczos`;
     ffmpeg('-ss', String(LEAD), '-i', webm, '-vf', `${filters},palettegen=max_colors=48:stats_mode=diff`, palette);
     ffmpeg('-ss', String(LEAD), '-i', webm, '-i', palette, '-lavfi', `${filters}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle`, out('gif'));
   } finally { rmSync(dir, { recursive: true, force: true }); }

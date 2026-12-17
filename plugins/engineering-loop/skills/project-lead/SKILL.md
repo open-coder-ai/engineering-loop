@@ -112,9 +112,10 @@ output and `status.json`:
   - It writes next-command.json in your scratch folder: who (person), the exact command line with --repo quoted for a
     shell and --split when the project is laid out in splits, and one sentence why.
   - `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval HASH` are
-    a person's steps: you never run them. So are `check_backlog.py approve`, `loop_features.py ship`,
-    `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding` and `preflight_accept.py accept-check`,
-    which run only on the person's Allow at the app's permission prompt or in their own terminal.
+    a person's steps: run each only at the app's permission prompt, where the person's Allow is the step. So are `check_backlog.py approve`,
+    `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
+    `preflight_accept.py accept-check` and `dry_run.py clean --failed-too`, which run only on the person's Allow at
+    the app's permission prompt or in their own terminal.
   Pass the command to the person unchanged. Run, a refusal or a no-op is all a wrong command can cause.
 
 Overlaps (a split only; detected, never a stop): after each `tip`, before you deliver a feature and before step 4,
