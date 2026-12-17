@@ -177,12 +177,15 @@ class FinishText(unittest.TestCase):
 
 
 class SpecsRemote(unittest.TestCase):
-    """S-I3: no command of the loop gives the specs repo a remote, and the skill and the check say so."""
+    """S-I3, then SPECS-REMOTE-STEP: the specs repo gets its remote by a person's step, and the skill and the check
+    name that step."""
 
-    def test_the_skill_does_not_promise_a_way_to_add_the_remote(self):
+    def test_the_skill_names_the_step_and_not_a_way_round_the_gate(self):
         text = text_of("idea-to-pr/SKILL.md")
         self.assertNotIn("Give the specs repo a remote the same way the person's prompts go", text)
-        self.assertIn("no command of the loop adds a remote to the specs repo", text)
+        self.assertNotIn("no command of the loop adds a remote to the specs repo", text)
+        self.assertIn("`python [plugin scripts path]/specs_remote.py add [specs repo] [address]`", text)
+        self.assertIn("the gate refuses `git remote add` there", text)
 
     def test_check_3_does_not_send_a_person_to_type_a_command(self):
         with open(os.path.join(SCRIPTS, "preflight_repo.py"), encoding="utf-8") as handle:
