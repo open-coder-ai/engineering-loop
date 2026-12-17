@@ -217,7 +217,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
     a `/proc/1` in another PID namespace. Any of these counts as an agent's; the host's own namespaces, a rootful
     container's and a person's terminal do not. This is best-effort against an agent that builds a fake process
     environment, and it is not a boundary: root can bind-mount over `/proc`, or give a PID namespace its own `/proc`
-    (`unshare -pf --mount-proc`), and the reads then say what it wrote. The other layers still stand: the person's
+    (`unshare -pf --mount-proc`), and the reads then say what it wrote. Code loaded into the step's own Python (`PYTHONPATH` with a `sitecustomize.py`, `PYTHONSTARTUP`,
+    `LD_PRELOAD`) can replace the check itself: the same cooperating-agent class, named and not fixed. The other layers still stand: the person's
     prompt and the one-use grant (a step with no grant is refused in the markers' own case), the gate's refusal of a
     write to the grant folder and of a command that names a step with the markers cleared, and the person's review at
     merge. Left, too: a step started so that no agent is among its parents is not seen (`tmux new-session -d`,
