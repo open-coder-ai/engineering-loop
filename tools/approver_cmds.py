@@ -22,6 +22,9 @@ CONFIG_WRITE_FLAGS = ("--add", "--replace-all", "--unset", "--unset-all", "--edi
                       "--remove-section")
 REF_API = re.compile(r"\b(?:delete(?:Ref|Repository)|update(?:Ref|Refs))\b")
 FORCE_FIELD = re.compile(r"\bforce\b[\"']?\s*[=:]\s*[\"']?true", re.I)
+NET_GIT = {"push", "remote", "clone", "fetch", "pull", "ls-remote", "submodule"}
+TEXT_FLAGS = {"--title", "-t", "--body", "-b", "--notes", "--subject", "--description"}
+UNKNOWN = re.compile(r"[$`]")
 DELETE_METHOD = re.compile(r"^(?:-X|--method|--request)?=?DELETE$", re.I)
 
 
@@ -81,6 +84,8 @@ def git_rules(words, cfg):
     while index < len(words):
         word = words[index]
         if word == "-c" and index + 1 < len(words):
+            if UNKNOWN.search(words[index + 1]):
+                return "unanalyzable", "a git -c setting holds a word only known at run time"
             bad = config_key(words[index + 1].split("=", 1)[0], True)
             if bad:
                 return bad
@@ -102,6 +107,8 @@ def git_rules(words, cfg):
             if why:
                 return "write-outside-root", f"git {sub} would change a repository: {why}"
     flags = short_flags(rest)
+    if sub in NET_GIT and any(UNKNOWN.search(w) for w in rest):
+        return "unanalyzable", f"git {sub} has a word only known at run time ($ or a backtick), so it cannot be judged"
     if sub == "push":
         if any(w.startswith(FORCE_LONG) for w in rest) or "f" in flags or any(
                 w.startswith("+") or ":+" in w for w in positionals(rest)):
@@ -156,6 +163,14 @@ def gh_repo_word(word, cfg, create=False):
 def gh_rules(words, cfg):
     """Return a Problem for a gh command line, or None."""
     rest = words[1:]
+    skip = False
+    for word in rest:  # a word only known at run time can name anything; commit-like text (--title, --body) is data
+        if skip:
+            skip = False
+        elif rest[:1] != ["api"] and word in TEXT_FLAGS:
+            skip = True
+        elif UNKNOWN.search(word) and not (rest[:1] != ["api"] and word.startswith(("--title=", "--body="))):
+            return "unanalyzable", "gh has a word only known at run time ($ or a backtick), so it cannot be judged"
     if rest[:1] == ["api"]:
         if "--input" in rest or any(w.startswith("--input=") for w in rest):
             return "unanalyzable", "gh api --input reads a request body from a file, which is not judged"
@@ -195,6 +210,8 @@ def gh_rules(words, cfg):
 
 def http_rules(words, cfg):
     """Return a Problem for a curl or wget line, or None."""
+    if any(UNKNOWN.search(w) for w in words[1:]):
+        return "unanalyzable", "curl or wget has a word only known at run time ($ or a backtick)"
     if delete_method(words[1:]):
         return "delete", "an HTTP DELETE is refused"
     if any("graphql" in w for w in words) and any(w.startswith("@") or "=@" in w for w in words[1:]):

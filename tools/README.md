@@ -30,4 +30,6 @@ the test root. Known limits, not judged:
 - a link made by a script, an archive or a checked-out repo (`ln` to a target outside the root is refused, and a link
   already on disk is followed before a write is judged);
 - `xargs` or `parallel` feeding git, gh, curl or wget is refused, and so is a request body or GraphQL query read from a file;
+- git push, remote, clone, fetch and pull, gh, curl and wget are refused when any of their words holds `$` or a
+  backtick (`--title` and `--body` text of gh is exempt), and so is `<(`; a loop's `do`/`then` does not hide a command;
 - a glob that expands to a credential only after other expansions.

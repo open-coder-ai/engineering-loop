@@ -99,10 +99,15 @@ def segments(text):
     return [(w, t) for w, t in out if w or t]
 
 
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}", "time", "coproc"}
+
+
 def unwrap(words):
-    """Return the command words after assignments and wrappers such as env, sudo, time and xargs."""
+    """Return the command words after assignments, shell keywords and wrappers such as env, sudo, time and xargs."""
     while words:
-        if re.match(r"^[A-Za-z_]\w*=", words[0]):
+        if words[0] in KEYWORDS:
+            words = words[1:]
+        elif re.match(r"^[A-Za-z_]\w*=", words[0]):
             words = words[1:]
         elif os.path.basename(words[0]) in WRAPPERS:
             name, words = os.path.basename(words[0]), words[1:]
@@ -171,7 +176,9 @@ def judge_words(words, cfg, depth):
     if cmd in SHELLS and "-c" in words[1:]:
         index = words.index("-c")
         return judge_text(words[index + 1], cfg, depth + 1) if index + 1 < len(words) else None
-    if cmd == "ln":
+    linking = cmd == "cp" and (cmds.short_flags(words[1:]) & {"s", "l"} or any(
+        w in ("--symbolic-link", "--link") for w in words[1:]))
+    if cmd == "ln" or linking:
         for target in cmds.positionals(words[1:], {"-t", "--target-directory", "-S", "--suffix"})[:-1]:
             why = cfg.writable(target)
             if why:
@@ -243,6 +250,8 @@ def judge_command(text, cfg):
     why = credential_problem(text)
     if why:
         return "credentials", why
+    if "<(" in text or ">(" in text:
+        return "unanalyzable", "a process substitution runs a command whose words are not judged"
     why = cfg.repo_problem(text)
     if why:
         return "repo-not-listed", why
