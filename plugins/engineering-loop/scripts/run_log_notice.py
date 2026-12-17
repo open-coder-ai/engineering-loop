@@ -2,7 +2,8 @@
 import html
 import re
 
-NOTICE = re.compile(r"<task-notification>(.*?)</task-notification>", re.DOTALL)
+NOTICE = re.compile(r"<task-notification>(.*)</task-notification>", re.DOTALL)  # greedy: a forged close is no end
+MOST = 10 ** 12  # a count above this is not one a host reports: it reads as unknown
 
 
 def blocks(line):
@@ -42,9 +43,9 @@ def harness_notices(line):
 def count(*values):
     """Return the first value that is a whole non-negative number, or a digit string as a number, else None."""
     for value in values:
-        if type(value) is int and value >= 0:
+        if type(value) is int and 0 <= value <= MOST:
             return value
-        if isinstance(value, str) and value.isdigit():
+        if isinstance(value, str) and value.isdigit() and int(value) <= MOST:
             return int(value)
     return None
 
@@ -61,9 +62,11 @@ def harness_text(text):
 
 
 def notices(lines):
-    """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; only the
-    first notice of a line counts. The tokens are the usage the line carries, else the notice's subagent_tokens. The
-    notice is read as the harness wrote it, never through html.unescape, so a subagent's escaped tags stay text."""
+    """Return one dict (task, use, status, tokens, ms) for each harness completion notice in the transcript; a line is
+    one notice, from its first open tag to its last close tag, so a close a subagent writes ends nothing. The tokens
+    are the usage the line carries, else the one subagent_tokens (or total_tokens) the harness's own part holds (two
+    candidates: none). The notice is read as the harness wrote it, never through html.unescape, so a subagent's
+    escaped tags stay text."""
     found = []
     for line in lines:
         said = harness_notices(line)
@@ -74,7 +77,9 @@ def notices(lines):
         if body is None:
             continue
         usage, text = said[1], harness_text(body.group(1))
-        tokens = count(usage.get("totalTokens"), tag(text, "subagent_tokens"), tag(text, "total_tokens"))
+        once = len(re.findall(r"<(?:subagent_tokens|total_tokens)>", text)) <= 1  # two candidates: the text names none
+        tokens = count(usage.get("totalTokens"), *((tag(text, "subagent_tokens"), tag(text, "total_tokens")) if once
+                                                    else ()))
         found.append({"task": tag(text, "task-id"), "use": tag(text, "tool-use-id"),
                       "status": tag(text, "status").lower() or "completed",
                       "trusted": tokens is not None,  # harness-written: the header, or text outside the agent's own

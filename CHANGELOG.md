@@ -18,6 +18,9 @@ Version 0.3.92.
     that return. The log stays append-only.
   - A return whose usage is truly unknown keeps the REACHED stop, now naming the agent run(s) that reported no count
     and what the person can do. The agent-run limit and the token limit are unchanged.
+  - The notice reader takes a line as one notice (first open tag to last close tag), so a close tag a subagent writes in
+    its result ends nothing; it reads one count from the harness's own part and none when two appear; a count above
+    10^12 reads as unknown.
   - The run summary's Models line shows the model chosen for a group (`.run/models.json`) when no agent of that group
     ran (`write m (chosen, none ran)`), not `not recorded`.
   - Tests: `tests/test_budget_fix2.py`; one test of a forged count in a notice with no header now reads the harness's own usage fields.
