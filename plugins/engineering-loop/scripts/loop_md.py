@@ -53,12 +53,27 @@ def split_command(text, windows=None):
 
 
 def command_value(argv, windows=None):
-    """Return argv as a value that split_command reads back as argv: single quotes on Windows, shlex.quote elsewhere."""
+    """Return argv as a value that split_command reads back as argv: single quotes on Windows, shlex.quote elsewhere.
+
+    On Windows an argument that needs quoting and holds both kinds of quote has no spelling split_command reads back:
+    ValueError."""
     if not (WINDOWS if windows is None else windows):
         return " ".join(shlex.quote(part) for part in argv)
-    # single quotes: Windows PowerShell 5.1 strips double quotes from a native command's argument
-    return " ".join((("'" if "'" not in part else '"') + part + ("'" if "'" not in part else '"'))
-                    if re.search(r"\s", part) else part for part in argv)
+    # single quotes: Windows PowerShell 5.1 strips double quotes from a native command's argument. An empty argument,
+    # one with a space, and one that starts with a quote are wrapped (split_command takes a word that starts and ends
+    # with one quote kind as quoted); one holding both quote kinds has no wrapper split_command reads back: refused.
+    return " ".join(windows_word(part) for part in argv)
+
+
+def windows_word(part):
+    """Return one argument as a word split_command reads back whole on Windows; ValueError for one it cannot."""
+    if part and not re.search(r"\s", part) and part[0] not in "\"'":
+        return part
+    if "'" not in part:
+        return f"'{part}'"
+    if '"' not in part:
+        return f'"{part}"'
+    raise ValueError(f"cannot write {part!r} as one argument: it needs quoting and holds both kinds of quote")
 
 
 def shell_command(argv, windows=None):
@@ -92,13 +107,26 @@ def read_bounded(descriptor):
     return b"".join(chunks)
 
 
+class NotUtf8(UnicodeDecodeError):
+    """The bytes of a file are not UTF-8 text; its message names the file. It stays a UnicodeDecodeError (a ValueError),
+    so a caller that takes such bytes for a cut record or an unreadable one still catches it as before."""
+
+    def __init__(self, path, error):
+        super().__init__(error.encoding, error.object, error.start, error.end, error.reason)
+        self.path = path
+
+    def __str__(self):
+        return f"cannot check {shown(self.path)}: it is not UTF-8 text ({super().__str__()}); save it as UTF-8"
+
+
 def read_text(path):
     """Return the file's text; stop (cannot check) naming it when it is a directory, over 2 MB or gives no data in 5 s.
 
     Every caller needs the file for its verdict, so none skips an unreadable one. Any type but a directory is read, as
     before (a pipe, a device, /dev/stdin, a process substitution), but never past 2 MB and never waiting on a stalled
     writer: the descriptor is non-blocking and the whole read has a 5 s deadline. A FIFO nobody writes to reads as
-    empty. CRLF and CR read as LF, as a text-mode open does; bytes that are not UTF-8 raise UnicodeDecodeError.
+    empty. CRLF and CR read as LF, as a text-mode open does; bytes that are not UTF-8 raise NotUtf8, a
+    UnicodeDecodeError that names the file.
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
@@ -119,7 +147,10 @@ def read_text(path):
         stop(f"cannot check {shown(path)}: no data within {READ_SECONDS} s")
     if len(data) > MAX_BYTES:
         stop(f"cannot check {shown(path)}: it is over {MAX_BYTES // 1024 // 1024} MB")
-    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError as error:
+        raise NotUtf8(path, error) from None
 
 
 def write_atomic(path, text):

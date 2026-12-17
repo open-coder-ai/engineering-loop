@@ -77,6 +77,7 @@ test_loop_paths_folder
 test_loop_paths_init
 test_loop_paths_lock
 test_loop_paths_nits
+test_loop_paths_nits_b
 test_loop_paths_sparse
 test_loop_paths_syncback
 test_loop_paths_untrusted

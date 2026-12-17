@@ -9,7 +9,7 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.96.
+Version 0.3.103.
 
 - DRYRUN-FIX-2 (a built-in dry run needs no person's grant; the blockers B1 to B4 of cloud S2c, and the review findings
   C-D-s2, C-D-s3 and C-S-n13): the dry run is the loop's own sandbox, so a session in it never sets
@@ -51,6 +51,49 @@ Version 0.3.96.
     shell with the agent's markers set and no grant). `test_dry_run_running.py`'s cut-off test now does some work first:
     a sandbox with none is B4's unused one.
 
+- LOOP-PATHS-NITS (the small faults left by review C-L, each with a test that failed before its fix and a control):
+  - The mark of an argv already hardened (`-c loop.hardened=1`) is a per-process random value, so a caller's argv
+    that spells it is hardened like any other and no longer runs a specs repo's hooks (n20).
+  - `gh_config_dir` follows gh's own order, GH_CONFIG_DIR, then XDG_CONFIG_HOME/gh, then `%AppData%\GitHub CLI` on
+    Windows, then `~/.config/gh`: the first one set, not the first that exists (n25). `origin_key` reads a UNC path
+    (`\\server\share\prod`) as the local path git reads, so two spellings of one repository are one key (n26).
+    `file:///C:\x` is the path `C:\x`, not `C:\C:\x` (n27).
+  - A feature.md that is not UTF-8 stops `loop_features` with exit 2 and an error that names the file (a NotSet from
+    `loop_features_git.read_text`), not a traceback; `loop_md.read_text` raises `NotUtf8`, a UnicodeDecodeError whose
+    message names the file (callers that take such bytes for a cut record catch it as before). The check scripts that
+    read backlog.md still end with a traceback that now names the file, not exit 2: that needs a catch in
+    `check_backlog.py`, left to CHECKS-FIX-2 (n28). `command_value` on Windows quotes an empty argument and one that
+    starts with a quote, so `split_command` reads each back; an argument with both quote kinds has no such spelling and
+    raises ValueError instead of coming back changed (n31).
+  - The way back of a half-migrated folder adds the step a failed step before its commit needs: `restore --staged
+    --worktree --source=HEAD` puts the staged moves back (n29); `refuse_half_migrated` moved to `loop_migrate_check`
+    (`loop_migrate.py` 498 to 481 lines, its baseline lowered).
+  - `git fsck --lost-found` (any prefix of the option from `--l`) writes into the git folder the private copy cannot
+    carry back, so it is refused like `gc` or `stash`; the other `fsck` forms still run (n32). A gitlink kept in the
+    shared index of a split index is refused as one in the main index is; one the main file deletes or replaces
+    (read from its `link` extension's bitmaps) is not a gitlink, and a split index whose shared index is gone is
+    refused, not taken for clean (n33). The index reading moved from `loop_paths_gitargs` to `loop_paths_snapfiles`.
+  - A staged file the checkout (or merge, pull, rebase and the other commands that move the work tree) made equal to
+    its new commit was dropped from the work tree when the sync-back was refused and the command rolled back: the
+    restore read the index after the reset, which had already dropped the entry, so it never ran. It reads the index
+    as the command left it, before the reset, and `test_loop_paths_syncback` now tests a refused checkout (H-PATHS-FIX-A-10.4).
+
+- CHECK6-NEW-TESTS: preflight check 6 no longer fails a command for a test folder that the backlog says a feature
+  will make. After approval the split's commands (`tests/invariants`, `tests/e2e`) name folders that do not exist
+  yet, both exited 4 and the fix needed a new approval. A command is now not run only when it is one plain command (no
+  &&, ||, ;, |, & or newline), every path it names is absent from the clone, and an item of backlog.md (under a `### W`
+  heading, on a line that does not say no, never, not or out of scope) names each one: the path, a file inside it, or
+  a folder of two or more segments around it that the clone lacks too. The line names the path and the item (W002).
+  Anything else still fails: an unnamed path, a path that exists, a compound command, and a folder that exists and
+  ran no test (pytest exit 5). When no command ran the check says "skipped", not "pass" (`preflight_commands_new.py`). An `npm install`,
+  `ci`, `yarn` or `pnpm` install that fails in the box with a network error or npm's "Exit handler never called" gets a
+  plain cause: the box cuts the network, it passes only when package-lock.json and the npm cache hold every package,
+  and the "Ignoring extra certs ... Permission denied" warning is the box hiding the CA file. Measured: the box does
+  deny the CA file named by NODE_EXTRA_CA_CERTS, SSL_CERT_FILE and REQUESTS_CA_BUNDLE (it is under the home folder
+  here); the box has no network, so granting it would add nothing and widen the box, and it is not granted. A pass
+  line says "node: on PATH; the loop does not install it, and the commands passed" when node and npm are on PATH,
+  instead of "not provisioned ... run npm ci"; a missing tool keeps its not-provisioned line and fix.
+  A command that exits 127 names the program the box could not find (`jest` not found: not installed in a fresh clone).
 - PERF-TEXT-2: no quadratic comment reading in the backlog check. `check_backlog.design_findings` reads `design.md`
   with `hidden_text.drop_comments` (it was `re.sub(r"<!--.*?-->")`: 8.6 s at 80 KB of `<!--`, measured, and 4 times the
   input took 16 times as long); a comment never closed now hides the rest of `design.md`, as GitHub shows it, and the check says so

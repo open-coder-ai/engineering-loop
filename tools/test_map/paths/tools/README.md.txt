@@ -37,6 +37,7 @@ test_gate_verify_checkouts
 test_guard_checks
 test_loop_gate
 test_loop_md_no_lazy_fetch
+test_loop_paths_nits_b
 test_loop_paths_syncback
 test_project_item
 test_project_run

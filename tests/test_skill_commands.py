@@ -32,6 +32,7 @@ HELPERS = {
     "preflight_runner.py", "preflight_ci.py", "project_run_probe.py",
     # EL-TOOLCHAIN: the venv table and its provisioning; imported by preflight_commands.py and project_run.py, no CLI
     "toolchain.py", "toolchain_venv.py", "preflight_toolchain.py",
+    "preflight_commands_new.py",  # CHECK6-NEW-TESTS: a test folder a feature makes is not run; imported by preflight_commands.py
     "preflight_commands_why.py",  # CHECK6-CAUSE: the cause and output tail of a failed check-6 command; imported by preflight_commands.py, no CLI
     # EL-X2: reads another agent's hook input as Claude Code's; imported by gate_rules.py, no CLI
     "gate_agents.py",
