@@ -9,8 +9,15 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
-Version 0.3.35.
+Version 0.3.38.
 
+- WIN-E: the Windows remainder (measured by a script-tests-windows run on main, 123 distinct failing ids).
+  Product: `check_skill_frontmatter` and `loop_md.read_text` read a folder or a symbolic link on Windows with the answer
+  they give elsewhere (it is a directory; a link is refused); `gate_records_base.plain` read a drive-relative name
+  `C:x.state.json` as `c`, so no record was named (the drive letter is now dropped before a stream name is);
+  `gate_trust.at_root` read a bare `/` as no root on Windows; `gate_gitrepo.plain_name` rebuilt a path with the
+  system's slash; `verify_box_scan.inside` compared `/` and `\\` paths as different; the run log was appended with
+  CRLF on Windows (now LF, as the repair and the hash chain read it).
 - A stopped preflight says which check failed (RUN4-START part 1): when the preflight or the approval check exits
   non-zero, `check_run` prints its `fail` lines and summary to stderr (a check that crashed, its last three lines; at
   most 12 lines of 200 characters) and writes the whole output to `preflight-output.txt` in the run's sessions folder.
