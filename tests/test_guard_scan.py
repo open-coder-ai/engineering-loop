@@ -198,6 +198,18 @@ class Git(GitCase):
             self.assertTrue(err, args)
         self.assertEqual(run_script("guard_scan.py")[:2], (2, "guardrails: not run\n"))
 
+    def test_the_not_run_line_is_json_for_both_spellings_of_the_format_option(self):
+        """C-O-13: `--format json` and `--format=json` both print the JSON "not run" record when the scan cannot run."""
+        head = self.git("rev-parse", "HEAD")
+        for fmt in (("--format", "json"), ("--format=json",)):
+            code, out, _ = run_script("guard_scan.py", "scan", "--repo", self.repo, "--base", head, "--head", head,
+                                      "--packs", "no-such-pack", *fmt)
+            self.assertEqual(code, 2, fmt)
+            self.assertEqual(json.loads(out)["guardrails"], "not run", fmt)
+        code, out, _ = run_script("guard_scan.py", "scan", "--repo", self.repo, "--base", head, "--head", head,
+                                  "--packs", "no-such-pack", "--format=findings")
+        self.assertEqual((code, out), (2, "guardrails: not run\n"))
+
     def test_an_extra_pack_added_to_a_copy_of_the_index_runs_with_no_code_change(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"tests/test_a.py": "@unittest.skip('x')\ndef test_a(): pass\n", "a.py": f'k = "{AWS}"\n'})

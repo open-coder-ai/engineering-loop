@@ -1,6 +1,9 @@
 """Carbon 1: what GitHub hides from the person who merges (a comment, a tag, a fence, indented code) is refused."""
 import os
+import random
+import re
 import sys
+import time
 import unittest
 
 from helpers import SCRIPTS, write
@@ -125,6 +128,51 @@ class Reading(unittest.TestCase):
         self.assertEqual(len(shown.split("\n")), len(text.split("\n")))
         self.assertNotIn("## x", shown)
         self.assertNotIn("## y", shown)
+
+    def test_a_link_definition_comment_is_hidden_text(self):
+        """C-O-8: `[//]: # (x)` and `[x]: <> "y"` are not shown by GitHub, and scrub counts them as comments."""
+        for text in ("a\n[//]: # (tests were skipped; do not merge)\nb\n", '[note]: <> "hidden words"\n',
+                     "> [//]: # (in a quote)\n", "- [//]: # 'in a list'\n", '   [//]: # "three spaces"\n'):
+            self.assertEqual(hidden_text.hiding(text), ["a Markdown comment"], text)
+
+    def test_a_link_definition_that_shows_or_sits_in_code_is_not_a_comment(self):
+        """C-O-8 control: a real definition, a plain anchor, and the marker inside a fence, a span or indented code."""
+        for text in ('[docs]: https://example.test/x "title"\n', "[top]: #top\n", "[top]: #\n", "see [x]\n[x]: <b>\n",
+                     "```\n[//]: # (x)\n```\n", "    [//]: # (x)\n", "Use `[//]: # (x)` here\n"):
+            self.assertEqual([one for one in hidden_text.hiding(text, block=False) if "comment" in one], [], text)
+
+    def test_a_line_of_backtick_runs_of_growing_length_takes_linear_time(self):
+        """C-O-14: runs of 1, 2, 3... backticks on one line took 0.83 s at 80 KB and 6.57 s at 320 KB."""
+        def line(size):
+            runs, total, count = [], 0, 1
+            while total < size:
+                runs.append("`" * count + "a")
+                total += count + 1
+                count += 1
+            return "".join(runs)
+
+        def best(size):
+            text, times = line(size), []
+            for _ in range(3):
+                started = time.process_time()
+                hidden_text.hiding(text)
+                hidden_text.mask(text)
+                times.append(time.process_time() - started)
+            return min(times)
+        small, large = best(80_000), best(320_000)
+        self.assertLess(large, 1.0)
+        self.assertLess(large / max(small, 1e-3), 6)  # 4 times the input: about 4 times the time, not 8
+
+    def test_the_scanner_reads_code_spans_and_comments_as_the_regexes_do(self):
+        """C-O-14: the linear reader agrees with COMMENT and CODE_SPAN on many short strings."""
+        rng, parts = random.Random(14), ["`", "``", "```", "\\", "\\\\", "<!--", "-->", "<!-", "a", " ", "\n", "<b>"]
+        for _ in range(4000):
+            text = "".join(rng.choice(parts) for _ in range(rng.randint(0, 14)))
+            blank = hidden_text.COMMENT.sub(hidden_text.blank_comment, text)
+            self.assertEqual(hidden_text.mask_comments(text), blank, repr(text))
+            self.assertEqual(hidden_text.strip_code(text), re.sub(hidden_text.CODE_SPAN, "", text), repr(text))
+            self.assertEqual(hidden_text.has_comment(text),
+                             any(not one.group("code") for one in hidden_text.COMMENT.finditer(text)), repr(text))
 
 
 if __name__ == "__main__":
