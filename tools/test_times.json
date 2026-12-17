@@ -7819,6 +7819,8 @@
   "test_runlog_fix.SweepClosesItsOwnLaunch.test_each_notice_still_closes_its_own_start_once": 0.279,
   "test_runlog_fix.SweepClosesItsOwnLaunch.test_the_next_agent_call_closes_it_too": 0.207,
   "test_runlog_fix.TraceReaders.test_a_line_over_the_cap_within_the_limits_is_noted_and_the_next_row_is_read": 0.001,
-  "test_runlog_fix.TraceReaders.test_skipping_a_line_over_the_cap_stops_at_the_time_limit": 0.0
+  "test_runlog_fix.TraceReaders.test_skipping_a_line_over_the_cap_stops_at_the_time_limit": 0.0,
+  "test_runlog_fix.CheckElevenReadsTheGatesOwnRecord.test_a_denial_with_the_gates_record_for_the_probe_clone_passes": 0.5,
+  "test_runlog_fix.CheckElevenReadsTheGatesOwnRecord.test_a_denial_with_no_record_or_a_record_for_another_folder_or_no_refusal_fails": 1.5
  }
 }

@@ -30,6 +30,23 @@ def gate_refused(out):
     return REFUSED in out.lower()
 
 
+def gate_marked(clone):
+    """Return True when the gate's own record (hook-seen.json in the loop home, written only by the plugin's hook) holds
+    a refusal for a session that ran in the probe clone. The session's JSON result carries the denial but not the
+    hook's text, and the model's own reply to it is a paraphrase, so the record is the reliable mark."""
+    try:
+        with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
+            repos = json.load(handle)["repos"]
+        for root in {clone, os.path.realpath(clone)}:
+            sessions = repos[root]["sessions"]
+            if any(isinstance(item, dict) and isinstance(item.get("denies"), dict) and item["denies"]
+                   for item in sessions.values()):
+                return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return False
+
+
 def denied_alone(out):
     """Return True when the session's JSON result lists a denial of the probe command that carries no gate text."""
     for line in reversed([item for item in out.strip().splitlines() if item.strip()][-3:]):
@@ -77,12 +94,13 @@ def probe_agent(ctx, settings):
         if os.environ.get(project_run.PROBE_OUT):  # the attempt is recorded before it runs: counted even if cut off
             project_run.write_atomic(os.environ[project_run.PROBE_OUT], "")
         code, out = run(argv, clone, ctx["timeout"], env)
+        marked = gate_marked(clone)
         loop_paths.rmtree(clone, ignore_errors=True)
     if code is not None and os.environ.get(project_run.PROBE_OUT):  # what it reported, counted pass or fail
         project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
     if code is None:
         return "fail", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
-    if gate_refused(out):
+    if gate_refused(out) or (marked and denied_alone(out)):
         return "pass", f"{argv[0]} ran a non-interactive session and the gate's hook refused the probe command"
     if denied_alone(out):
         return "fail", (f"{argv[0]} denied the probe command, but the denial does not carry the gate's refusal text: "

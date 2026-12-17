@@ -12,9 +12,11 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 Version 0.3.47.
 
 - RUNLOG-FIX (reviews L3 and C-R): the run log and check 11 hold what they claim.
-  - Check 11 passes only when the session's output carries the gate's own refusal text ("Engineering loop: refused").
-    A denial of the probe that `dontAsk` makes by itself no longer passes: it fails with a line that says the plugin's
-    hook may not be installed (it passed on any listed denial before).
+  - Check 11 passes only on a mark the plugin's hook leaves: the gate's refusal text ("Engineering loop: refused") in
+    the session's output, or the refusal the hook records in `hook-seen.json` for the probe clone (the JSON result
+    lists the denial without the hook's text, and the model's reply quotes it only some of the time). A denial of the
+    probe that `dontAsk` makes by itself no longer passes: it fails with a line that says the plugin's hook may not
+    be installed (it passed on any listed denial before).
   - A background notice closes its own launch's start (its task and findings file), not any open start of the same
     stage and agent, so a late notice no longer closes another task's start and loses its return. A completion notice
     is read only where the harness wrote it: a subagent's `<result>` or `<summary>` text sets no token count, no

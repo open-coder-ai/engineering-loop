@@ -436,3 +436,32 @@ class AgentTextSaysWhatIsTrue(unittest.TestCase):
             for file in notes:
                 at = text.index(f"/{file}`")
                 self.assertIn("read it first when it exists", text[at:at + 160], (name, file))
+
+
+class CheckElevenReadsTheGatesOwnRecord(test_preflight.Case):
+    """Measured on a real session: the JSON result lists the denial without the hook's text, and the model's reply
+    paraphrases it (2 of 3 runs under dontAsk did not quote it). The plugin's hook records each refusal in
+    hook-seen.json; no other denial writes there."""
+
+    BARE = json.dumps({"type": "result", "result": "The command didn't run: a hook blocked it.",
+                       "permission_denials": [PROBE]})
+
+    def probed(self, record=None, root=None):
+        """Run check 11 with a session whose output is BARE; the gate's record is written for `root` (the probe
+        clone, or this folder) when record is true."""
+        def run(argv, cwd, timeout=120, env=None, shell=False):
+            if record:
+                entry = {"calls": 1, "sessions": {"s1": {"calls": 1, "denies": record}}}
+                write(os.environ["ENGINEERING_LOOP_HOME"], "hook-seen.json",
+                      json.dumps({"repos": {root or cwd: entry}}))
+            return 0, self.BARE
+        with mock.patch.object(preflight_agent, "run", run):
+            return self.status(preflight.check_agent, agent_command=self.agent_command())
+
+    def test_a_denial_with_the_gates_record_for_the_probe_clone_passes(self):
+        self.assertEqual(self.probed({"other": 1})[0], "pass")
+
+    def test_a_denial_with_no_record_or_a_record_for_another_folder_or_no_refusal_fails(self):
+        self.assertEqual(self.probed()[0], "fail")
+        self.assertEqual(self.probed({"other": 1}, root=self.repo)[0], "fail")
+        self.assertEqual(self.probed({})[0], "fail")
