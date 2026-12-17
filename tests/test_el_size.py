@@ -56,6 +56,32 @@ class Classes(unittest.TestCase):
         for line, expected in cases.items():
             self.assertEqual(check_size.parse_size(line), expected, line)
 
+    def test_number_words_past_twelve_and_an_em_dash_range_are_read(self):
+        """C-6: 'thirteen tasks' read as no count, and '5\u20146 tasks' read as 6."""
+        cases = {"large \u00b7 thirteen tasks \u00b7 big": ("large", 13, 13),
+                 "large \u00b7 twenty tasks \u00b7 big": ("large", 20, 20),
+                 "large \u00b7 fourteen to sixteen tasks \u00b7 big": ("large", 14, 16),
+                 "large \u00b7 5\u20146 tasks \u00b7 big": ("large", 5, 6),
+                 "large \u00b7 5\u20136 tasks \u00b7 big": ("large", 5, 6),
+                 "large \u00b7 5-6 tasks \u00b7 big": ("large", 5, 6)}
+        for line, expected in cases.items():
+            self.assertEqual(check_size.parse_size(line), expected, line)
+
+    def test_a_hyphenated_number_word_is_one_number_not_a_range(self):
+        """The review of C-6: 'twenty-one tasks' was read as the range twenty to one and refused."""
+        cases = {"large \u00b7 twenty-one tasks \u00b7 big": ("large", 21, 21),
+                 "large \u00b7 Thirty-five tasks \u00b7 big": ("large", 35, 35),
+                 "large \u00b7 twenty-one to twenty-five tasks \u00b7 big": ("large", 21, 25),
+                 "large \u00b7 21-25 tasks \u00b7 big": ("large", 21, 25),
+                 "large \u00b7 five-six tasks \u00b7 big": ("large", 5, 6)}
+        for line, expected in cases.items():
+            self.assertEqual(check_size.parse_size(line), expected, line)
+
+    def test_a_number_that_is_still_no_number_or_a_backwards_em_dash_range_is_refused(self):
+        for line in ("large \u00b7 twentyish tasks \u00b7 big", "large \u00b7 6\u20145 tasks \u00b7 big",
+                     "large \u00b7 many tasks \u00b7 big"):
+            self.assertIn("names no task count", check_size.parse_size(line), line)
+
     def test_a_size_line_with_no_class_or_no_task_count_is_refused_with_what_to_write(self):
         self.assertIn("write small, normal or large", check_size.parse_size("medium · 3 tasks"))
         for line in ("normal · one line on why", "normal", "normal · 0 tasks", "normal · 6-4 tasks"):

@@ -1,5 +1,7 @@
 """Onboarding makes the project's own GitHub repository, as the person did by hand: a private `<owner>/<project>`
 made with gh as origin of the folder, the first commit when the folder has none, and the push."""
+import sys
+
 import gate_base
 import loop_paths
 import onboard_remote as remote
@@ -59,7 +61,8 @@ def push(plan):
             code, _, error = loop_paths.run_git(root, *words)
             if code != 0:
                 raise remote.RemoteKept(f"could not {what} in {root} ({error[:200]}): the private GitHub repository "
-                                        f"{plan['project_created']} was made and stays empty and the specs are done; "
+                                        f"{plan['project_created']} was made and stays empty and the specs are "
+                                        "committed; "
                                         f"finish with `git -C {root} add -A`, `git -C {root} commit -m \"{FIRST}\"` "
                                         f"and `git -C {root} push -u origin HEAD`")
     code, _, error = loop_paths.run_git(root, "push", "-q", "-u", "origin", "HEAD")
@@ -68,3 +71,28 @@ def push(plan):
                                 f"failed ({error[:200]}): " + remote.FIX.format(specs=root)
                                 + f"; then `git -C {root} push -u origin HEAD`")
     return f"project repo: {plan['project_created']} (private, pushed over {plan['project_form'] or 'https'})"
+
+
+def pushes(plan):
+    """Push the specs repo and the project, each on its own: one failing never skips the other. Return (whether the
+    specs went to a remote, the project's line, what was kept: one message for each push that failed)."""
+    pushed, project_line, kept = False, "", []
+    for step in (remote.push, push):
+        try:
+            result = step(plan)
+        except remote.RemoteKept as error:
+            kept.append(str(error))
+        else:
+            pushed, project_line = (result, project_line) if step is remote.push else (pushed, result)
+    return pushed, project_line, kept
+
+
+def stopped(kept, project_line):
+    """Say what is left after a push failed (every repository named, with its command); return the exit code 1."""
+    for line in kept:
+        print(f"onboard: committed, not pushed: {line}", file=sys.stderr)
+    if project_line:
+        print(f"onboard: {project_line}", file=sys.stderr)
+    print("onboard: stopped with the pushes above left: the settings file is made and committed, so do not run "
+          "setup again; run the commands named above", file=sys.stderr)
+    return 1

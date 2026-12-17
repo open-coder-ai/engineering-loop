@@ -92,7 +92,7 @@ def status(args):
     except loop_paths.NotSet:
         pass
     try:
-        plan = project(args.repo, git_init=True)
+        plan = project(args.repo, args.specs, git_init=True)
     except make.StepFailed as error:
         print(f"onboard: stopped: {error}", file=sys.stderr)
         return 2
@@ -135,6 +135,8 @@ def checked(args):
                               "gh), --specs "
                               "<a clone with a remote>, or --remote local (no remote; " + remote.LOCAL_NOTE + ")")
     plan = project(args.repo, args.specs, args.git_init)
+    if (problem := remote.names_problem(plan["name"], args.remote, args.project_remote)):
+        raise make.StepFailed(problem)
     plan["remote"], plan["github_owner"], plan["project_remote"] = args.remote, None, args.project_remote
     if "github" in (args.remote, args.project_remote):
         plan["github_owner"] = remote.owner()
@@ -182,11 +184,7 @@ def run(args):
             make.git_hooks(plan, undo)
         make.github_remote(plan)
         make.commit(plan, paths, files)
-        pushed = remote.push(plan)
-        project_line = project_repo.push(plan)
-    except remote.RemoteKept as error:
-        print(f"onboard: committed, not pushed: {error}", file=sys.stderr)
-        return 1
+        pushed, project_line, kept = project_repo.pushes(plan)
     except Exception as error:  # noqa: BLE001 - whatever stops a step, what it made is taken back
         left = undo.rollback()
         print(f"onboard: failed: {error}", file=sys.stderr)
@@ -199,6 +197,8 @@ def run(args):
         print("nothing was kept: " + ("nothing was made, or all of it was removed" if not left else
               "could not remove: " + "; ".join(left) + " (remove these by hand)"), file=sys.stderr)
         return 1
+    if kept:
+        return project_repo.stopped(kept, project_line)
     print(f"onboard: done: specs repo {plan['specs']}, settings file {paths['settings']}")
     print("onboard: specs remote: " + (f"pushed to origin over {plan.get('specs_form') or 'the saved form'}" if pushed
                                        else "none (" + remote.LOCAL_NOTE + ")"))
@@ -214,6 +214,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("status", help="say whether setup is done, and what it would make")
+    shw.add_argument("--specs", help="the folder of a clone to use as the specs repo (what a run would be given)")
     shw.set_defaults(run=status)
     doc = commands.add_parser("doctor", help="report what this machine needs, each line a pass or the one fix",
                               allow_abbrev=False)  # an abbreviated --fix would skip the permission prompt

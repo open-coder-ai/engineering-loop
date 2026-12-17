@@ -8,6 +8,7 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import check_sizing  # noqa: E402
+import verify_record_form  # noqa: E402
 
 PLAN = """# Plan 001: Export
 
@@ -63,6 +64,32 @@ class IsTest(unittest.TestCase):
                      "spec/snap.markdown", "spec/helper.rb", "docs/spec/example.py", "docs/spec/fixtures/a.json",
                      "tests/notes.md", "docs/tests/a.md", "test/golden/b.txt", "spec/models/user_spec.rb"):
             self.assertTrue(check_sizing.is_test(path), path)
+
+
+class OneClassifier(unittest.TestCase):
+    """C-2 and C-5: check_sizing.is_test and verify_record_form.looks_like_test agree, and read the paths a project has."""
+
+    TESTS = (
+        "Tests/MyLibTests/Parser.swift", "Tests/Unit/Calc.cs", "cypress/e2e/login.cy.ts", "t/basic.t",
+        "integration_tests/a.py", "src/__mocks__/x.js", "unit_tests/b.py", "web/e2e/home.e2e.ts", "TEST/x.txt",
+        "App/Spec/Models/User.rb", "tests\\unit\\a.py", "tests.py", "test.py", "src/foo-test.js", "src/foo_spec.rb",
+        "src/a.spec.ts", "src/main/FooTest.java", "spec/helper.rb",
+    )
+    NOT_TESTS = (
+        "src/latest.py", "src/contest.py", "attest.py", "src/spec.ts", "src/app.py", "src/Contest.java",
+        "src/Latest.cs", "specs/plan.md", "src/Footest.java", "docs/specification.md", "docs/spec/api.md",
+        "tools/t.py", "reqs/test-requirements.in", "src/interest.rb", "src/protest.js", "lib/inspect.rb",
+    )
+
+    def test_the_two_classifiers_take_every_test_path(self):
+        for path in self.TESTS:
+            self.assertTrue(check_sizing.is_test(path), path)
+            self.assertTrue(verify_record_form.looks_like_test(path), path)
+
+    def test_the_two_classifiers_refuse_every_production_path(self):
+        for path in self.NOT_TESTS:
+            self.assertFalse(check_sizing.is_test(path), path)
+            self.assertFalse(verify_record_form.looks_like_test(path), path)
 
 
 class CheckSizing(RepoCase):
