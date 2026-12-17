@@ -115,6 +115,25 @@ class TarNamesTheArchiveDecides(OnItemBranch):
         self.assertFalse(self.refused(f"tar -c --no-such-option -f {self.outside}/o.tar x", self.outside))
 
 
+class TarSideFiles(OnItemBranch):
+    """tar writes a snapshot (-g), a listing (--index-file) and a volume number (--volno-file) where it is told."""
+
+    def test_a_file_tar_writes_in_the_plugin_is_refused_whatever_the_mode(self):
+        scripts = os.path.join(self.root, "scripts")
+        out = f"tar -cf {self.outside}/o.tar"
+        for command in (f"{out} -g {scripts}/snap x", f"{out} -g{scripts}/s x", f"{out} --index-file={scripts}/i x",
+                        f"tar -tf a.tar --index-file {scripts}/i", f"{out} -M --volno-file={scripts}/v x",
+                        f"{out} --listed-incremental {scripts}/snap x", f"{out} --index={scripts}/i x"):
+            self.assertTrue(self.refused(command, self.outside), command)
+
+    def test_the_same_files_elsewhere_pass(self):
+        scripts = os.path.join(self.root, "scripts")
+        for command in (f"tar -cf {self.outside}/o.tar -g {self.outside}/snap x", f"tar -tf a.tar -v",
+                        f"tar -cf {self.outside}/o.tar --index-file={self.outside}/i x",
+                        f"tar -cf {self.outside}/o.tar --volno-file {self.outside}/v -M x"):
+            self.assertFalse(self.refused(command, scripts), command)
+
+
 class TarTable(OnItemBranch):
     """The table read by tar_places: a long option by exact name or unique prefix, a value only where tar takes one."""
 
@@ -129,7 +148,8 @@ class TarTable(OnItemBranch):
         self.assertFalse({"anchored", "wildcards", "totals", "ignore-case", "no-anchored"} & value)
 
     def test_each_list_gives_the_next_word_only_to_an_option_that_asks_for_it(self):
-        for name in set(gate_trust_tar.WITH_VALUE) - {"directory", "file"}:  # these two keep the word as their value
+        kept = {"directory", "file", "listed-incremental", "index-file", "volno-file"}  # their word is a place
+        for name in set(gate_trust_tar.WITH_VALUE) - kept:
             places = self.places("-x", f"--{name}", "-C", "d")
             self.assertEqual([place for place in places if place != gate_trust_tar.UNKNOWN],
                              [gate_trust_tar.HERE], name)
@@ -138,7 +158,7 @@ class TarTable(OnItemBranch):
                 self.assertEqual(self.places("-x", f"--{name}", "-C", "d"), ["d"], name)
 
     def test_the_short_options_that_take_a_value_and_the_ones_that_do_not(self):
-        for letter in gate_trust_tar.SHORT_WITH_VALUE.replace("C", "").replace("f", ""):
+        for letter in gate_trust_tar.SHORT_WITH_VALUE.replace("C", "").replace("f", "").replace("g", ""):
             places = [place for place in self.places("-x", f"-{letter}", "-C", "d") if place != gate_trust_tar.UNKNOWN]
             self.assertEqual(places, [gate_trust_tar.HERE], letter)
         for letter in gate_trust_tar.SHORT_FLAGS.replace("x", "").replace("O", "").replace("P", ""):

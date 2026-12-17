@@ -22,7 +22,9 @@ Version 0.3.86.
     read at all; a `-C` after a `-C` is read from the first, as tar does (`-C /out -C ../plugin`); `--one-top-level=DIR`
     is read from the last `-C`; and an extract whose target the archive or a list decides is refused (`-P`, and `-T` or
     `--files-from` unless `--verbatim-files-from` is the last word on it, as a list can hold `-C` lines), as is an
-    extract with an option that is not in the table (tar may read the next word, or fail). `gate_trust.plugin_words`
+    extract with an option that is not in the table (tar may read the next word, or fail). The files tar writes for `-g`,
+    `--listed-incremental`, `--index-file` and `--volno-file` (a snapshot, a listing, a volume number: measured, any file
+    it is told) count as written places in every mode. `gate_trust.plugin_words`
     turns that into a refusal. Measured against GNU tar 1.35 on 950 made-up command lines: 36 wrote into the plugin
     folder and passed on main, none passes now.
   - C-G3-22: `git fetch -P` (prune tags) is refused in a specs repo, as `-p` and `--prune-tags` were.

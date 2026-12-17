@@ -57,15 +57,17 @@ def tar_places(words):
 
     -C and --directory count only when it extracts, each one joined onto the one before (a relative -C goes on from
     the last), and --one-top-level=DIR joined onto the last; an extract with no -C goes into the cwd (HERE). -f and
-    --file count only when it writes an archive. UNKNOWN is returned when the archive's own text decides where files
-    go: an extract with -P (absolute names), or with -T or --files-from unless --verbatim-files-from is the last word
-    on the matter (a list can hold -C lines), or any option that is not in GNU tar's table (so that tar cannot be
-    read: it may take the next word, or write elsewhere). Short options are read as bundles with an attached or
-    separate value (-C/dir, -xvCdir, -xfa=b); long ones by their unique prefix (--direc=dir, --dir dir). Only an
-    option that asks for a value takes the next word (--anchored, --totals and --checkpoint do not); options may
-    come after the archive name; everything after -- is a name; a first word with no dash is a bundle.
+    --file count only when it writes an archive; -g, --listed-incremental, --index-file and --volno-file always
+    count, as tar writes a snapshot, a listing or a volume number there. UNKNOWN is returned when the archive's own
+    text decides where files go: an extract with -P (absolute names), or with -T or --files-from unless
+    --verbatim-files-from is the last word on the matter (a list can hold -C lines), or any option that is not in
+    GNU tar's table (so that tar cannot be read: it may take the next word, or write elsewhere). Short options are
+    read as bundles with an attached or separate value (-C/dir, -xvCdir, -xfa=b); long ones by their unique prefix
+    (--direc=dir, --dir dir). Only an option that asks for a value takes the next word (--anchored, --totals and
+    --checkpoint do not); options may come after the archive name; everything after -- is a name; a first word with
+    no dash is a bundle.
     """
-    found = {"C": [], "f": [], "top": []}
+    found = {"C": [], "f": [], "top": [], "w": []}
     letters, base, index = "", "", 0
     sure, listed, verbatim = True, False, False
     while index < len(words):
@@ -80,7 +82,8 @@ def tar_places(words):
                 value, index = words[index], index + 1
             sure = sure and name is not None
             letters += LONG_MODE.get(name, "")
-            kind = {"directory": "C", "file": "f", "one-top-level": "top"}.get(name)
+            kind = {"directory": "C", "file": "f", "one-top-level": "top", "listed-incremental": "w", "index-file": "w",
+                    "volno-file": "w"}.get(name)
             listed = listed or name == "files-from"
             verbatim = name == "verbatim-files-from" or verbatim and name != "no-verbatim-files-from"
             if kind and value:
@@ -96,11 +99,11 @@ def tar_places(words):
                     if not value and index < len(words):
                         value, index = words[index], index + 1
                     listed = listed or letter == "T"
-                    if letter in "Cf" and value:
-                        base = chain(found, letter, base, value)
+                    if letter in "Cfg" and value:
+                        base = chain(found, "w" if letter == "g" else letter, base, value)
     extracts = "x" in letters and "O" not in letters
     other = bool(set(letters) & set("ctdruA"))
-    places = list(found["f"]) if set(letters) & set("cruA") else []
+    places = (list(found["f"]) if set(letters) & set("cruA") else []) + found["w"]
     if extracts or not sure and not other:
         places += found["C"] + found["top"]
         places += [HERE] if not found["C"] and not found["top"] else []
@@ -110,10 +113,10 @@ def tar_places(words):
 
 
 def chain(found, kind, base, value):
-    """Record a -C/--directory, -f or --one-top-level value in found and return the folder the last -C reached."""
+    """Record a -C, -f, -g or --one-top-level value in found and return the folder the last -C reached."""
     if kind == "C":
         base = value if value.startswith(("~", "$")) else os.path.join(base, value)
         found["C"].append(base)
     else:
-        found[kind].append(value if kind == "f" else os.path.join(base, value))
+        found[kind].append(os.path.join(base, value) if kind == "top" else value)
     return base
