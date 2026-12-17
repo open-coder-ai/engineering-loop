@@ -546,7 +546,7 @@ class CorrectWorkIsNotRefused(ReadBack):
                 self.assertIn("not set", lines[0])
                 self.assertIn(repr(value), lines[0])
                 self.assertIn("accept-config", lines[0])
-                script = os.path.join(SCRIPTS, "loop_gate.py")  # the python found here, and the script where it is
+                script = bashed(os.path.join(SCRIPTS, "loop_gate.py"))  # the python found here, the script where it is, in /
                 self.assertIn(f'`{interpreter.command()} "{script}" accept-config', lines[0])
                 self.assertEqual(self.person("accept-config", "--repo", self.repo)[0], 0)
                 self.assertEqual(self.stage_end(), (0, "loop rules: pass before commit\n"))
